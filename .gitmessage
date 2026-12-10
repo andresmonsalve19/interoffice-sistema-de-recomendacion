@@ -1,0 +1,23 @@
+# <tipo>(<alcance opcional>): <resumen corto en imperativo, máx. 72>
+#
+# - <cambio 1, corto y preciso>
+# - <cambio 2>
+#
+# Tipos permitidos:
+#   feat     Nueva característica para el usuario
+#   fix      Arregla un bug que afecta al usuario
+#   perf     Mejora de rendimiento
+#   build    Build, despliegue, instalación o herramientas
+#   ci       Integración continua
+#   docs     Documentación
+#   refactor Refactorización sin cambio de comportamiento
+#   style    Formato (espacios, comas…), sin efecto para el usuario
+#   test     Añade o refactoriza tests
+#
+# Alcances sugeridos: web, admin, api, worker, db, ai, shared, infra, context, git, deps
+# Cambio incompatible: agrega "!" tras el tipo y un pie "BREAKING CHANGE: ..."
+# Ejemplo:
+#   feat(api): agrega identificación de cliente por NIT
+#
+#   - valida el DV del NIT con el algoritmo DIAN
+#   - asocia la lista de precios a la sesión

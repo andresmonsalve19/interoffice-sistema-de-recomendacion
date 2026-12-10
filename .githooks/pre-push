@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Bloquea pushes a main (y borrados de main/dev) sin autorización explícita.
+set -euo pipefail
+CERO="0000000000000000000000000000000000000000"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main)
+      if [[ "${INTEROFFICE_ALLOW_MAIN:-0}" != "1" ]]; then
+        echo "✖ Push a main bloqueado: requiere autorización del dueño del proyecto." >&2
+        echo "  Con autorización: INTEROFFICE_ALLOW_MAIN=1 git push origin main" >&2
+        exit 1
+      fi ;;
+  esac
+  if [[ "$local_sha" == "$CERO" && "$remote_ref" =~ ^refs/heads/(main|dev)$ ]]; then
+    echo "✖ No se permite borrar la rama remota ${remote_ref#refs/heads/}." >&2
+    exit 1
+  fi
+done
+exit 0
