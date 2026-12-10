@@ -1,0 +1,29 @@
+# Normaliza finales de línea a LF en el repositorio
+* text=auto eol=lf
+
+# Scripts y hooks siempre LF (se ejecutan en Git Bash / Linux)
+*.sh       text eol=lf
+.githooks/* text eol=lf
+
+# Archivos de Windows
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary
+*.xlsx binary
+*.xls  binary
+*.docx binary
+*.zip  binary
+*.woff binary
+*.woff2 binary
+
+# Lockfiles: sin diff ruidoso
+pnpm-lock.yaml -diff linguist-generated

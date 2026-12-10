@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Bloquea merges en main sin autorización explícita del dueño del proyecto.
+set -euo pipefail
+RAMA="$(git symbolic-ref --short HEAD 2>/dev/null || echo '')"
+if [[ "$RAMA" == "main" && "${INTEROFFICE_ALLOW_MAIN:-0}" != "1" ]]; then
+  echo "✖ main está protegida: un merge a main requiere autorización del dueño." >&2
+  echo "  Con autorización: INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff <rama>" >&2
+  exit 1
+fi
+exit 0
