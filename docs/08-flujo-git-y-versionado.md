@@ -131,11 +131,14 @@ git switch dev && git merge --no-ff release/0.2.0 && git push origin dev
 | 0.8.0 | Fase 7: aprendizaje |
 | 1.0.0 | Fase 8: producción |
 
-## 7. Conectar con GitHub (pendiente del dueño)
-1. Instalar GitHub CLI: `winget install --id GitHub.cli` y luego `gh auth login`.
-2. Crear el repo **privado**: `gh repo create <owner>/interoffice-asesor-ia --private --source . --remote origin`.
-3. Subir solo `dev` (y las ramas de trabajo): `git push -u origin dev`. **`main` se sube cuando el dueño lo autorice.**
-4. En GitHub: rama por defecto `dev`; reglas para `main` (si el plan lo permite); secret scanning y push protection; Dependabot.
+## 7. Repositorio en GitHub
+- **Remoto:** `origin` → https://github.com/andresmonsalve19/interoffice-sistema-de-recomendacion (**privado**).
+- **Ramas publicadas:** `dev` (con seguimiento a `origin/dev`). **`main` existe solo en local** y se publica cuando el dueño lo autorice.
+- **Pendiente del dueño (en GitHub → Settings):**
+  1. *General → Default branch*: cambiar a `dev` (hoy GitHub la toma como predeterminada por ser la única).
+  2. *Code security*: activar secret scanning, push protection y Dependabot alerts.
+  3. *Branches/Rulesets* para `main`: PR obligatorio, CI en verde y sin force push. En repos privados requiere GitHub Pro o Team.
+- **GitHub CLI** (opcional, para PRs desde la terminal): `winget install --id GitHub.cli` y luego `gh auth login`.
 
 ## 8. Qué no se versiona
 - `.env*` (excepto `.env.example`), llaves, `settings.local.json`, `node_modules`, builds y backups.
