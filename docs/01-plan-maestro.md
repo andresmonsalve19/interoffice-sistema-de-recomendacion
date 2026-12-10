@@ -1,0 +1,152 @@
+# 01 · Plan maestro
+
+> Proyecto: **Asesor IA de Comercializadora Interoffice**. La memoria del negocio está en [`context/`](../context/README.md) y los requerimientos en [`context/10`](../context/10-requerimientos-sistema.md).
+> Estado: **Fase 0 completada** (planeación y contexto). Aún no hay código de la aplicación.
+
+## 1. Visión
+Un asesor comercial con IA, disponible 24/7, que reemplace el ir y venir de catálogos por WhatsApp (20–30 consultas diarias). El asesor:
+- hace las preguntas correctas;
+- recomienda sillas, partes, kits y tapizados del catálogo real;
+- muestra el precio de la lista del cliente (1 o 2, según su NIT o cédula);
+- envía la cotización por correo.
+
+El administrador controla catálogo, precios, clientes, inventario, la IA y su costo, con seguridad alta.
+
+## 2. Alcance
+| Incluido (v1) | Futuro |
+|---|---|
+| App cliente: identificación, registro, OTP para lista 2, chat asesor, tarjetas de producto, carrito, cotización PDF por correo | Botón y bot de WhatsApp |
+| App admin: CRUD completo, importación por Excel, inventario, gestión de IA, gasto en vivo, auditoría | Estado de pedidos |
+| IA multiagente agnóstica de proveedor (OpenAI, Anthropic, Gemini) | Aprendizaje con historial de pedidos |
+| Bucle de mejora: los agentes proponen y el admin aprueba | Pagos en línea |
+| Despliegue en Hostinger VPS KVM 2 con CI/CD desde GitHub | Migración del WordPress |
+
+**MVP demostrable = fases 1 a 6.** Las fases 7 a 9 completan la v1.
+
+> ⚠️ En la reunión se mencionó un **SLA de 20 días** ([context/12 B7](../context/12-pendientes-y-preguntas.md)). El alcance pedido es mayor. Hay que acordar con el usuario si los 20 días aplican al MVP.
+
+## 3. Cómo se trabaja cada tarea
+1. **Planear:** `arquitecto-planificador` divide la tarea y la valida contra `context/`.
+2. **Implementar:** el agente dueño implementa en cortes pequeños y verificables (skill `agent-skills:incremental-implementation`), con pruebas primero cuando hay lógica (`agent-skills:test-driven-development`).
+3. **Revisar (obligatorio antes de integrar):**
+   - siempre `revisor-codigo` (o `agent-skills:code-reviewer`);
+   - si hay UI: `revisor-ui` + `agent-skills:accessibility-auditor`;
+   - si toca autenticación, datos, secretos, IA o infraestructura: `auditor-seguridad` (o `agent-skills:security-auditor`);
+   - si cambia un flujo de usuario: `qa-e2e`.
+4. **Integrar:** PR a `main` con CI en verde (lint, typecheck, tests y build).
+5. **Dudas:** van a `context/12-pendientes-y-preguntas.md` y se consultan al usuario. **No se inventan datos.**
+
+### Definición de terminado (DoD)
+- Cumple los criterios de aceptación de la tarea.
+- Tests en verde y CI en verde.
+- Revisiones obligatorias aprobadas, sin hallazgos críticos abiertos.
+- Sin secretos en el código, con los `.env.example` actualizados.
+- Documentación actualizada (`docs/` y ADR si hubo una decisión de arquitectura).
+
+## 4. Fases y tareas
+
+### Fase 0 · Planeación y contexto ✅
+| Tarea | Resultado |
+|---|---|
+| 0.1 Extraer el contexto de la reunión, el catálogo, las listas y los clientes | `context/01–13` |
+| 0.2 Extraer las 87 imágenes del catálogo y verificarlas | `context/catalogo/` |
+| 0.3 Generar datos ficticios (NIT con DV, cédulas, correos, stock) | `context/data/*.csv` |
+| 0.4 Plan, arquitectura, seguridad, agentes y despliegue | `docs/01–07` |
+| 0.5 Agentes de desarrollo y `CLAUDE.md` | `.claude/agents/`, `CLAUDE.md` |
+
+### Fase 1 · Fundaciones
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 1.1 Repo privado en GitHub; monorepo pnpm + Turborepo (`apps/web`, `apps/admin`, `apps/api`, `apps/worker`, `packages/db`, `packages/shared`, `packages/ai`, `infra/`) | `pnpm i && pnpm build` funciona desde cero | devops-hostinger |
+| 1.2 TypeScript estricto, ESLint, Prettier, Vitest; Husky + lint-staged | `pnpm lint typecheck test` en verde | arquitecto-planificador |
+| 1.3 CI en GitHub Actions (lint, typecheck, test, build) + Dependabot + escaneo de secretos | El PR muestra los checks | devops-hostinger |
+| 1.4 Docker Compose de desarrollo: Postgres + pgvector, Mailpit, API, web, admin y worker | `docker compose up` levanta todo y hay un healthcheck en verde | devops-hostinger |
+| 1.5 Checklist de cuentas ([07](07-checklist-cuentas-y-requisitos.md)): dominio, Cloudflare, VPS, correo y clave de IA | Cuentas creadas por el usuario | usuario + devops |
+| 1.6 ADR-001 stack y ADR-002 estructura | Archivos en `docs/adr/` | arquitecto-planificador |
+
+### Fase 2 · Datos
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 2.1 Esquema Prisma ([02 §4](02-arquitectura.md)) y migraciones | Migración inicial aplicada y revisada | backend-api |
+| 2.2 Seed ficticio desde `context/data/*.csv` + imágenes + atributos del catálogo + mapeo [13](../context/13-mapeo-catalogo-lista.md) | 156 ítems, 87 productos con imagen, 65 clientes y 2 listas; todo marcado `esPrueba` | datos-importacion |
+| 2.3 Parser del **Excel actual de Interoffice** (listas 1 y 2, celdas combinadas → paquetes, encabezado "RFERENCIA") | Con los 2 Excel de `assets/` produce exactamente `listas-precios.csv` | datos-importacion |
+| 2.4 Parser del Excel de clientes y **plantillas descargables** (clientes, listas, productos y stock) | Pruebas con archivos válidos, inválidos y duplicados | datos-importacion |
+| 2.5 Validaciones: DV del NIT, códigos duplicados (avisar, no fallar), precios > 0 | Pruebas unitarias | datos-importacion |
+| 2.6 Embeddings de productos (pgvector) para búsqueda semántica | "silla para cajero con apoyo de pies" devuelve DC-* | ingeniero-ia |
+
+### Fase 3 · API y seguridad del admin
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 3.1 NestJS (Fastify): módulos, validación con Zod, manejo de errores, logs estructurados, `/health` | — | backend-api |
+| 3.2 Autenticación del admin: Argon2id, TOTP obligatorio, códigos de recuperación, sesiones en servidor, bloqueo progresivo | Pruebas de cada rama; revisión de auditor-seguridad | backend-api + auditor-seguridad |
+| 3.3 RBAC (superadmin, comercial, lector), CSRF, reautenticación en acciones sensibles, auditoría con antes y después | Matriz de permisos probada | backend-api |
+| 3.4 CRUD de productos, imágenes (sharp), categorías, listas, ítems, clientes y stock | Pruebas e2e de la API | backend-api |
+| 3.5 Importación masiva: subir → vista previa → simulación → aplicar (upsert o reemplazo) → reporte; como job en pg-boss | Archivo de 5.000 filas sin bloquear la API | backend-api + datos-importacion |
+| 3.6 Identificación del cliente: documento → lista; registro; OTP por correo (6 dígitos, 10 min, 5 intentos); Turnstile; límite de intentos por IP y documento | Pruebas de enumeración y fuerza bruta | backend-api + auditor-seguridad |
+| 3.7 Sesión del cliente firmada y atada a la lista **en el servidor** | Cambiar cookies o el body no cambia la lista | auditor-seguridad |
+
+### Fase 4 · Panel admin
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 4.1 App Next.js admin: login, TOTP, layout y navegación por rol | Revisión de revisor-ui y accesibilidad | frontend-admin |
+| 4.2 Tablas de productos, listas, clientes y stock (filtros, edición en línea, paginación) | — | frontend-admin |
+| 4.3 Asistente de importación Excel: plantilla, vista previa con errores por fila, confirmar y reporte | Flujo e2e con un archivo inválido y uno válido | frontend-admin + qa-e2e |
+| 4.4 IA: proveedores y claves (solo últimos 4 caracteres), modelo por agente, prompts versionados | La clave nunca llega al navegador | frontend-admin + auditor-seguridad |
+| 4.5 Tablero de gasto en vivo (SSE): hoy, mes, por agente y por conversación; tope y alertas | Se actualiza sin recargar | frontend-admin |
+| 4.6 Conversaciones, cotizaciones, retroalimentación y auditoría | — | frontend-admin |
+
+### Fase 5 · Capa de IA
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 5.1 `packages/ai`: gateway con Vercel AI SDK (OpenAI, Anthropic, Google), selección por agente, reintentos y respaldo | Cambiar de proveedor desde el admin sin desplegar | ingeniero-ia |
+| 5.2 Herramientas: `buscar_productos`, `obtener_producto`, `precio_para_cliente`, `disponibilidad`, `compatibilidad_partes`, `politicas`, `agregar_a_cotizacion` | Ninguna herramienta acepta la lista como parámetro: sale de la sesión | ingeniero-ia + auditor-seguridad |
+| 5.3 Agentes asesor, experto en repuestos, cotizador y guardián de políticas ([04](04-agentes-ia.md)) | Set dorado inicial de 30 casos ≥ 85% | ingeniero-ia |
+| 5.4 Guardarraíles: precios y stock solo desde datos estructurados, defensa contra prompt injection, límites de tokens y mensajes | Pruebas adversariales | auditor-seguridad |
+| 5.5 Medición: `UsageEvent` por llamada, tabla `ModelPricing` y tope de presupuesto que degrada o corta | El gasto coincide con el panel del proveedor (±5%) | ingeniero-ia |
+
+### Fase 6 · App cliente
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 6.1 Identificación, registro (con correo y Habeas Data) y pantalla OTP | Flujo e2e con lista 1, lista 2 y no registrado | frontend-cliente + qa-e2e |
+| 6.2 Chat con streaming, tarjetas de producto, comparación y "ver otra opción" | Móvil primero; LCP < 2,5 s | frontend-cliente + revisor-ui |
+| 6.3 Carrito y cotización: subtotal, IVA 19%, total; PDF con condiciones comerciales; envío por correo | El PDF coincide con los precios de la BD | frontend-cliente + backend-api |
+| 6.4 Retroalimentación 👍/👎 y "hablar con un asesor" (teléfonos y correo) | — | frontend-cliente |
+| 6.5 Auditoría de accesibilidad y rendimiento | WCAG 2.2 AA sin errores críticos | revisor-ui + agent-skills:web-performance-auditor |
+
+### Fase 7 · Aprendizaje
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 7.1 Evaluador asíncrono: califica cada conversación | Rúbrica en `docs/04` | ingeniero-ia |
+| 7.2 Set dorado versionado (≥ 60 casos) y runner de evaluaciones en CI | Reporte comparativo | evaluador-recomendaciones |
+| 7.3 Optimizador: agrupa fallas y **propone** cambios de prompt o reglas | La propuesta muestra las diferencias y las métricas del set dorado | ingeniero-ia |
+| 7.4 Aprobación en el admin, publicación de `PromptVersion` y opción de volver atrás | Volver atrás en un clic | frontend-admin |
+| 7.5 Memoria de casos exitosos (pgvector) aprobados por el admin | — | ingeniero-ia |
+
+### Fase 8 · Endurecimiento y salida a producción
+| Tarea | Criterios de aceptación | Agente |
+|---|---|---|
+| 8.1 VPS endurecido: usuario sin root, solo llaves, UFW, fail2ban, actualizaciones automáticas | Checklist en [05](05-guia-despliegue-hostinger.md) | devops-hostinger |
+| 8.2 Cloudflare: DNS, proxy, WAF, Turnstile y Access para el admin | El admin no abre sin pasar por Access | devops-hostinger |
+| 8.3 CD: GHCR → SSH → `docker compose pull && up -d` + migraciones | Desplegar es hacer merge a `main` | devops-hostinger |
+| 8.4 Backups cifrados fuera del VPS + **prueba de restauración** | Restauración documentada | devops-hostinger |
+| 8.5 Monitoreo: Uptime Kuma, Sentry, alertas de gasto | — | devops-hostinger |
+| 8.6 Pentest con checklist OWASP ASVS L2 + revisión final | Cero críticos o altos abiertos | auditor-seguridad |
+| 8.7 Piloto con datos ficticios junto a Interoffice | Retroalimentación registrada | usuario |
+
+### Fase 9 · Entrega
+| Tarea | Agente |
+|---|---|
+| 9.1 Manual del admin (cargar Excel, gestionar IA, aprobar mejoras) | arquitecto-planificador |
+| 9.2 Borrar los datos `esPrueba` y cargar los reales por Excel | usuario + datos-importacion |
+| 9.3 Migrar a interoffice.com.co (subdominio `asesor.`) | devops-hostinger |
+| 9.4 Resolver los pendientes de `context/12` | usuario + Interoffice |
+
+## 5. Riesgos
+| Riesgo | Mitigación |
+|---|---|
+| La IA inventa precios o especificaciones | Precios y stock solo por herramientas; guardián de políticas; set dorado con casos trampa |
+| Costo de IA descontrolado | Tope mensual, límites por sesión, modelos baratos para tareas simples, tablero en vivo |
+| Enumeración de NIT para ver la lista 2 | OTP, Turnstile, límites por IP y documento, mensajes genéricos |
+| Datos de catálogo incompletos (peso, medidas, compatibilidades) | Pendientes con Interoffice; la IA remite a comercial |
+| Un VPS único es punto de falla | Backups probados, monitoreo y una guía de recuperación |
+| El alcance supera el SLA de 20 días | El MVP por fases se acuerda con el usuario |
