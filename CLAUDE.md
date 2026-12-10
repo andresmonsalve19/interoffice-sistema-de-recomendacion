@@ -1,0 +1,58 @@
+# CLAUDE.md: Asesor IA de Comercializadora Interoffice
+
+Sitio web con IA que asesora a los clientes de **Comercializadora Interoffice S.A.S.** (Barranquilla), importadora de sillas de oficina y partes que vende a distribuidores de todo el país y a personas naturales. La IA pregunta, entiende la necesidad, recomienda productos del catálogo y muestra el precio de la lista del cliente (1 o 2, según su NIT o cédula). También envía la cotización por correo. El panel admin es muy protegido y gestiona catálogo, precios, clientes, stock, IA y costos.
+
+## Leer primero
+- **Memoria del proyecto:** [`context/README.md`](context/README.md). Cuando el usuario dice "memoria" se refiere a la carpeta `context/`, con un `.md` por tema.
+- **Plan y fases:** [`docs/01-plan-maestro.md`](docs/01-plan-maestro.md) · Arquitectura: [`docs/02`](docs/02-arquitectura.md) · Seguridad: [`docs/03`](docs/03-seguridad.md) · Agentes IA: [`docs/04`](docs/04-agentes-ia.md) · Despliegue: [`docs/05`](docs/05-guia-despliegue-hostinger.md).
+- **Pendientes:** [`context/12-pendientes-y-preguntas.md`](context/12-pendientes-y-preguntas.md).
+
+## Reglas
+1. **No inventar nada. Validar con el usuario antes.** Si un dato no está en `context/`, se agrega a `context/12` y se pregunta.
+2. **Datos ficticios hasta la carga real.** Todo lo de `assets/` es falso (lo confirmó el usuario). Los NIT, cédulas, correos y stock fueron inventados y van marcados `esPrueba`. Los datos reales se cargarán por Excel desde el admin.
+3. `assets/` es **solo lectura**. Los datos normalizados están en `context/data/`.
+4. **Un precio nunca sale del texto del LLM:** siempre de la BD, con la lista atada a la sesión en el servidor.
+5. Precios en COP **más IVA 19%**. La lista 1 es la de defecto; la lista 2 exige OTP al correo registrado.
+6. Las políticas (condiciones, garantía, advertencias) se citan **literalmente** desde `context/04–06`.
+7. Seguridad alta: ver `docs/03`. No se ponen secretos en el repo.
+8. Idioma: español de Colombia, en el código de dominio, la UI y la documentación.
+9. **Git** (detalle en [`docs/08`](docs/08-flujo-git-y-versionado.md), agente `git-github`):
+   - **`main` es intocable sin autorización explícita del usuario en ese momento.** Eso incluye commit, merge, push y tag.
+   - Todo trabajo va en una rama `feature/…`, `fix/…`, `docs/…`, `build/…`, etc., creada desde `dev`, y se integra en `dev` con `merge --no-ff` (`scripts/git/integrar.sh`).
+   - **Commit después de cada cambio lógico** (código, docs o configuración), sin que haga falta pedirlo, con el formato `tipo(alcance): resumen` + viñetas `- `. Tipos: `feat`, `fix`, `perf`, `build`, `ci`, `docs`, `refactor`, `style`, `test`.
+   - Se puede hacer push de `dev` y de las ramas de trabajo cuando exista el remoto. Nunca `--force` en `dev` o `main`, nunca `--no-verify`.
+
+## Stack
+Monorepo pnpm + Turborepo con estas piezas:
+- `apps/web` (Next.js, cliente) y `apps/admin` (Next.js separado)
+- `apps/api` (NestJS + Fastify) y `apps/worker` (pg-boss)
+- `packages/db` (Prisma + PostgreSQL/pgvector), `packages/shared` (Zod) y `packages/ai` (Vercel AI SDK: OpenAI, Anthropic o Google)
+- `infra/` (Docker Compose, Caddy)
+
+Se despliega en **Hostinger VPS KVM 2** vía GitHub Actions → GHCR → SSH, detrás de Cloudflare.
+
+## Qué agente usar
+| Tarea | Agente |
+|---|---|
+| Planear, dividir tareas, ADR | `arquitecto-planificador` |
+| Ramas, commits, integración a dev, releases, PRs | `git-github` |
+| API, auth, OTP, CRUD, jobs | `backend-api` |
+| App del cliente (chat, cotización) | `frontend-cliente` |
+| Panel admin | `frontend-admin` |
+| Gateway IA, agentes, prompts, costos | `ingeniero-ia` |
+| Excel, seeds, mapeo de catálogo | `datos-importacion` |
+| Docker, CI/CD, VPS, Cloudflare, backups | `devops-hostinger` |
+| **Revisión obligatoria antes de integrar** | `revisor-codigo` (o `agent-skills:code-reviewer`) |
+| Revisión de UI y accesibilidad | `revisor-ui` + `agent-skills:accessibility-auditor` |
+| Revisión de seguridad | `auditor-seguridad` + `agent-skills:security-auditor` |
+| Pruebas e2e | `qa-e2e` (+ `agent-skills:test-engineer`) |
+| Calidad de recomendaciones y set dorado | `evaluador-recomendaciones` |
+| Rendimiento web | `agent-skills:web-performance-auditor` |
+
+Skills útiles:
+- `frontend-design`, `web-design-guidelines`, `vercel-react-best-practices`, `vercel-composition-patterns`
+- `agent-skills:incremental-implementation`, `agent-skills:test-driven-development`, `agent-skills:security-and-hardening`, `agent-skills:documentation-and-adrs`
+
+## Estado
+- **Fase 0 completa** (contexto, planeación y agentes).
+- Lo siguiente es la **fase 1, Fundaciones** (ver `docs/01 §4`), cuando el usuario lo indique.
