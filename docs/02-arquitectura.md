@@ -1,0 +1,168 @@
+# 02 · Arquitectura
+
+## 1. Stack
+| Capa | Tecnología | Razón |
+|---|---|---|
+| Monorepo | **pnpm + Turborepo** | Un solo repo de GitHub, apps separadas y tipos compartidos. |
+| App cliente (`apps/web`) | **Next.js (App Router) + Tailwind + shadcn/ui** | Chat con streaming, SSR y buen rendimiento móvil. |
+| App admin (`apps/admin`) | **Next.js separada** | El código del admin nunca se sirve al público; despliegue y acceso independientes. |
+| API (`apps/api`) | **NestJS sobre Fastify** | Módulos, guards, validación y throttling; estructura clara para trabajar con varios agentes. |
+| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. |
+| IA (`packages/ai`) | **Vercel AI SDK** (`ai`, `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`) | Una interfaz para los 3 proveedores; herramientas y streaming. |
+| Base de datos | **PostgreSQL 16 + pgvector** | Datos relacionales y búsqueda semántica en el mismo motor. |
+| ORM (`packages/db`) | **Prisma** | Migraciones versionadas y tipos. |
+| Validación (`packages/shared`) | **Zod** | Los mismos esquemas en frontend, API e importadores. |
+| Excel | **exceljs** | Leer el formato actual (celdas combinadas) y generar plantillas. |
+| PDF | **@react-pdf/renderer** | Cotización. |
+| Correo | **Resend o Brevo** (API) + Mailpit en desarrollo | OTP y cotizaciones; SPF, DKIM y DMARC. |
+| Imágenes | Volumen del VPS + **sharp** (recodificar a WebP) | Barato; se puede migrar a R2. |
+| Borde | **Cloudflare** (DNS, proxy, WAF, Turnstile, Access) + **Caddy** | TLS automático y protección gratuita. |
+| CI/CD | **GitHub Actions → GHCR → SSH** | Hacer merge a `main` despliega. |
+| Observabilidad | **pino** (logs JSON), **Sentry**, **Uptime Kuma** | — |
+
+## 2. Diagrama
+```
+                    ┌──────────────── Cloudflare (DNS · WAF · Turnstile) ────────────────┐
+ Cliente ──HTTPS──▶ │ asesor.<dominio>                       <panel-no-obvio>.<dominio>  │ ◀── Admin
+                    │                                        + Cloudflare Access (SSO/OTP)│
+                    └───────────────┬──────────────────────────────────┬─────────────────┘
+                                    ▼                                  ▼
+ VPS Hostinger KVM 2 ┌──────────────────────── Caddy (TLS, headers) ─────────────────────┐
+ (Docker Compose)    │                                                                  │
+                     │  web (Next.js)      admin (Next.js)        api (NestJS/Fastify)   │
+                     │      │                  │   /api/*  ─────────▶  │                 │
+                     │      └──── /api/* ──────┴─────────────────────▶ │                 │
+                     │                                                 ├─▶ LLM (OpenAI / │
+                     │                                                 │   Anthropic /    │
+                     │  worker (pg-boss) ◀───── jobs ──────────────────┤   Gemini)        │
+                     │      │  PDF · correo · import · embeddings · evals                 │
+                     │      ▼                                          ▼                  │
+                     │  postgres + pgvector (red interna, sin puerto público)            │
+                     │  volumen /data/uploads (imágenes)   uptime-kuma                   │
+                     └──────────────────────────────────────────────────────────────────┘
+                                    │ backup diario cifrado (restic) ──▶ Backblaze B2 / R2
+```
+- La API escucha **solo en la red interna** de Docker; Caddy enruta `/api/*` de cada dominio.
+- El admin usa un **prefijo de API distinto** (`/admin-api/*`) con su propio guard y cookie.
+
+## 3. Estructura del repositorio
+```
+/
+├─ apps/
+│  ├─ web/            # cliente: identificación, chat, cotización
+│  ├─ admin/          # panel admin
+│  ├─ api/            # NestJS: módulos auth-admin, clients, catalog, pricing, stock, import, chat, quotes, ai-admin, audit
+│  └─ worker/         # jobs: email, pdf, import, embeddings, eval, optimizer
+├─ packages/
+│  ├─ db/             # schema.prisma, migraciones, seed (lee context/data)
+│  ├─ shared/         # esquemas Zod, tipos, utilidades (DV NIT, dinero COP)
+│  └─ ai/             # gateway de proveedores, agentes, herramientas, prompts, evals
+├─ infra/
+│  ├─ docker-compose.yml / docker-compose.dev.yml
+│  ├─ Caddyfile
+│  └─ scripts/        # backup, restore, hardening
+├─ context/           # memoria del proyecto (no se despliega)
+├─ docs/
+└─ .github/workflows/ # ci.yml, deploy.yml
+```
+
+## 4. Modelo de datos (Prisma, resumen)
+```
+// Seguridad
+AdminUser(id, email, nombre, rol[SUPERADMIN|COMERCIAL|LECTOR], passwordHash, totpSecretEnc, recoveryCodesHash[], failedAttempts, lockedUntil, activo)
+AdminSession(id, adminId, createdAt, lastSeenAt, expiresAt, ip, userAgent, reauthAt)
+AuditLog(id, actorId, accion, entidad, entidadId, antes Json, despues Json, ip, createdAt)
+
+// Clientes
+Client(id, tipo[NATURAL|JURIDICA], tipoDoc[CC|NIT|CE], documento, dv, nombre, email, priceListId, origen[IMPORT|REGISTRO|ADMIN], habeasDataAt, esPrueba)
+  @@unique([tipoDoc, documento])
+OtpCode(id, clientId, codeHash, expiresAt, attempts, usedAt)
+ClientSession(id, clientId?, priceListId, createdAt, expiresAt, ipHash)
+
+// Catálogo
+Category(id, slug, nombre, orden)
+Product(id, codigo?, referencia, nombre, alias[], tipo[SILLA|PARTE|KIT|TAPIZADO|ADICIONAL], categoryId,
+        descripcion, atributos Json {mecanismo, brazos, base, rodachina, columna, material, espaldar, ...},
+        estado[DISPONIBLE|AGOTADO|PROXIMAMENTE|NO_APLICA|INACTIVO], disponibleDesde?, stock Int?, embedding vector, esPrueba)
+  // codigo NO es único (hay duplicados en la fuente); se indexa
+ProductImage(id, productId, path, alt, orden)
+ProductOption(id, productId, grupo[MECANISMO|BRAZO], valor, varianteProductId?)
+ProductCompatibility(id, parteId, productoId, fuente, verificado)
+ProductBundle(id, clave, nombre)  BundleItem(bundleId, productId)
+
+// Precios e inventario
+PriceList(id, nombre, descripcion, esDefault, vigencia, ivaIncluido=false)
+PriceListItem(id, priceListId, productId?, bundleId?, precio Int)   // COP sin IVA
+StockMovement(id, productId, delta, motivo, actorId, importJobId?, createdAt)
+
+// Conversación y cotización
+Conversation(id, clientSessionId, estado, createdAt, resumen, puntaje?)
+Message(id, conversationId, rol, contenido, toolCalls Json, tokensIn, tokensOut)
+Recommendation(id, conversationId, productId, motivo, aceptada?)
+Quote(id, numero, conversationId, clientId?, subtotal, iva, total, pdfPath, enviadaA[], createdAt)
+QuoteItem(id, quoteId, productId?, bundleId?, cantidad, precioUnit, descripcion)
+Feedback(id, conversationId, messageId?, valor[UP|DOWN], comentario)
+
+// IA
+AIProviderConfig(id, proveedor[OPENAI|ANTHROPIC|GOOGLE], apiKeyEnc, last4, activo, createdBy)
+AgentConfig(id, agente, proveedor, modelo, temperatura, promptVersionId, maxTokens)
+PromptVersion(id, agente, version, contenido, estado[BORRADOR|PROPUESTA|ACTIVA|ARCHIVADA], autor[HUMANO|OPTIMIZADOR], evalRunId?)
+ImprovementProposal(id, tipo[PROMPT|REGLA|FAQ|EJEMPLO], diff, justificacion, evidencia Json, estado, revisadoPor, revisadoAt)
+EvalCase(id, nombre, conversacion Json, esperado Json, tags[])
+EvalRun(id, promptVersionId, resultados Json, puntaje, createdAt)
+UsageEvent(id, agente, proveedor, modelo, tokensIn, tokensOut, costoUsd, conversationId?, createdAt)
+ModelPricing(proveedor, modelo, usdPorMTokIn, usdPorMTokOut, vigenteDesde)
+BudgetConfig(topeMensualUsd, alertaPct, accionAlTope[DEGRADAR|BLOQUEAR])
+
+// Importación
+ImportJob(id, tipo[CLIENTES|LISTA|PRODUCTOS|STOCK], archivoPath, modo[SIMULACION|UPSERT|REEMPLAZO], estado, preview Json, errores Json, resultado Json, actorId)
+```
+
+## 5. API (resumen)
+**Cliente (`/api`)**: rate limit + Turnstile en identificación.
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/identify` | `{tipo, documento}` → `{estado: LISTA1_OK | OTP_ENVIADO(emailMasked) | NO_REGISTRADO}`, con respuesta en tiempo constante |
+| POST | `/register` | Alta con correo y Habeas Data → sesión con lista 1 |
+| POST | `/otp/verify` | Código → sesión con lista 2 |
+| POST | `/chat` | Mensaje → streaming (SSE) con texto y bloques estructurados (tarjetas) |
+| GET/POST/DELETE | `/cart/items` | Carrito de cotización |
+| POST | `/quotes` | Genera el PDF y lo envía por correo |
+| POST | `/feedback` | 👍/👎 |
+
+**Admin (`/admin-api`)**: sesión, CSRF y RBAC.
+- `auth/login`, `auth/totp`, `auth/logout`, `auth/reauth`
+- `products`, `categories`, `images`, `price-lists`, `price-lists/:id/items`, `clients`, `stock`
+- `imports` (upload, preview, apply, report) y `templates/:tipo`
+- `ai/providers`, `ai/agents`, `ai/prompts`, `ai/proposals`, `ai/evals`, `ai/usage/stream` (SSE)
+- `conversations`, `quotes`, `audit`
+
+## 6. Flujo de recomendación
+```
+Cliente ─▶ /chat ─▶ Asesor (orquestador)
+                     ├─ ¿falta información? → pregunta (uso, piso, horas, ajustes, brazos, material, cantidad, ciudad)
+                     ├─ buscar_productos(filtros + texto) → candidatos (SQL + pgvector)
+                     ├─ disponibilidad(ids) → descarta AGOTADO y marca PROXIMAMENTE
+                     ├─ ¿repuesto o reparación? → Experto en repuestos → compatibilidad_partes
+                     ├─ politicas(tema) → Guardián (garantía, advertencias, condiciones)
+                     └─ respuesta: recomendación principal + alternativa + complementos + justificación
+                            └─ tarjetas = {productId} → el FRONT pide el precio a la API (precio_para_cliente con la lista de la sesión)
+Cliente "agregar" ─▶ Cotizador: valida stock y paquetes → carrito → /quotes → PDF + correo
+Después ─▶ Evaluador (job) → puntaje → Optimizador (semanal) → propuesta → Admin aprueba
+```
+**Regla clave:** el modelo de IA **nunca escribe precios**. Las tarjetas y la cotización los obtienen del servidor con la lista atada a la sesión.
+
+## 7. Entornos
+| Entorno | Dónde | Datos |
+|---|---|---|
+| Desarrollo | Docker Compose local + Mailpit | Seed ficticio |
+| Staging (opcional) | Mismo VPS, otro compose project y subdominio | Ficticio |
+| Producción | VPS KVM 2 | Ficticio hasta la fase 9; luego real |
+
+## 8. Decisiones a registrar como ADR
+- ADR-001: Monorepo TypeScript (pnpm + Turborepo).
+- ADR-002: NestJS para la API frente a rutas API de Next.
+- ADR-003: pg-boss en lugar de Redis/BullMQ.
+- ADR-004: Vercel AI SDK como capa multi-proveedor.
+- ADR-005: Precios fuera del LLM (bloques estructurados).
+- ADR-006: Imágenes en volumen local + backup (y no en S3/R2) para el MVP.
