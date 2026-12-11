@@ -1,4 +1,5 @@
-import { Controller, Get, HttpException, HttpStatus, Inject } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Inject, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { type ReporteSalud, SaludService } from './salud.service.js';
 
 /**
@@ -10,11 +11,9 @@ export class SaludController {
   constructor(@Inject(SaludService) private readonly salud: SaludService) {}
 
   @Get()
-  async revisar(): Promise<ReporteSalud> {
+  async revisar(@Res({ passthrough: true }) respuesta: FastifyReply): Promise<ReporteSalud> {
     const reporte = await this.salud.revisar();
-    if (reporte.estado !== 'ok') {
-      throw new HttpException(reporte, HttpStatus.SERVICE_UNAVAILABLE);
-    }
+    if (reporte.estado !== 'ok') respuesta.status(HttpStatus.SERVICE_UNAVAILABLE);
     return reporte;
   }
 }
