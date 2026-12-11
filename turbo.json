@@ -31,6 +31,15 @@
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/context/data/clientes-ficticios.csv"],
       "outputs": ["coverage/**"]
     },
+    "@interoffice/importacion#test": {
+      "dependsOn": ["^build", "generate"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/context/data/listas-precios.csv",
+        "$TURBO_ROOT$/assets/*.xlsx"
+      ],
+      "outputs": ["coverage/**"]
+    },
     "@interoffice/db#test": {
       "dependsOn": ["^build", "generate"],
       "inputs": [

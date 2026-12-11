@@ -1,0 +1,337 @@
+import { crc32, deflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import {
+  ArchivoInvalidoError,
+  armarZip,
+  extraerPartes,
+  LIMITES_XLSX,
+  prepararXlsx,
+  revisarPartes,
+} from './archivo.js';
+
+interface Entrada {
+  nombre: string;
+  datos: string | Uint8Array;
+  /** Comprimir con deflate (método 8). */
+  comprimir?: boolean;
+  /** Tamaño descomprimido declarado (por defecto, el real). */
+  declarado?: number;
+  /** CRC declarado (por defecto, el real). */
+  crc?: number;
+  /** Nombre en el encabezado local (por defecto, el mismo del directorio central). */
+  nombreLocal?: string;
+  /** Campo extra del directorio central: [id, ...bytes]. */
+  extra?: [number, ...number[]];
+  banderas?: number;
+}
+
+/** ZIP armado a mano para probar los casos que un ZIP "bien hecho" nunca tiene. */
+function zip(
+  entradas: Entrada[],
+  opciones: { contar?: number; cola?: number[]; antesDelFin?: number[] } = {},
+): Uint8Array {
+  const bytes: number[] = [];
+  const central: number[] = [];
+  const u16 = (n: number) => [n & 0xff, (n >>> 8) & 0xff];
+  const u32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+  const cod = new TextEncoder();
+  for (const e of entradas) {
+    const plano = typeof e.datos === 'string' ? cod.encode(e.datos) : e.datos;
+    const datos = e.comprimir ? deflateRawSync(plano) : plano;
+    const metodo = e.comprimir ? 8 : 0;
+    const crc = e.crc ?? crc32(plano) >>> 0;
+    const declarado = e.declarado ?? plano.length;
+    const nombre = [...cod.encode(e.nombre)];
+    const nombreLocal = [...cod.encode(e.nombreLocal ?? e.nombre)];
+    const extra = e.extra
+      ? [...u16(e.extra[0]), ...u16(e.extra.length - 1), ...e.extra.slice(1)]
+      : [];
+    const desplazamiento = bytes.length;
+    bytes.push(...u32(0x04034b50), ...u16(20), ...u16(e.banderas ?? 0), ...u16(metodo));
+    bytes.push(...u32(0), ...u32(crc), ...u32(datos.length), ...u32(declarado));
+    bytes.push(...u16(nombreLocal.length), ...u16(0), ...nombreLocal, ...datos);
+    central.push(...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(e.banderas ?? 0));
+    central.push(...u16(metodo), ...u32(0), ...u32(crc), ...u32(datos.length), ...u32(declarado));
+    central.push(...u16(nombre.length), ...u16(extra.length), ...u16(0), ...u16(0), ...u16(0));
+    central.push(...u32(0), ...u32(desplazamiento), ...nombre, ...extra);
+  }
+  const inicio = bytes.length;
+  const total = opciones.contar ?? entradas.length;
+  bytes.push(...central, ...(opciones.antesDelFin ?? []));
+  bytes.push(...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(total), ...u16(total));
+  bytes.push(...u32(central.length), ...u32(inicio), ...u16(0), ...(opciones.cola ?? []));
+  return new Uint8Array(bytes);
+}
+
+const TIPOS = { nombre: '[Content_Types].xml', datos: '<Types/>' };
+const LIBRO = { nombre: 'xl/workbook.xml', datos: '<workbook/>', comprimir: true };
+const hoja = (xml: string) => ({ nombre: 'xl/worksheets/sheet1.xml', datos: xml, comprimir: true });
+
+describe('extraerPartes y prepararXlsx', () => {
+  it('acepta un libro mínimo y lo rearma con las mismas partes', () => {
+    const partes = extraerPartes(zip([TIPOS, LIBRO]));
+    expect([...partes.keys()]).toEqual(['[Content_Types].xml', 'xl/workbook.xml']);
+    expect(new TextDecoder().decode(partes.get('xl/workbook.xml'))).toBe('<workbook/>');
+    const rearmado = extraerPartes(new Uint8Array(prepararXlsx(zip([TIPOS, LIBRO]))));
+    expect(rearmado).toEqual(partes);
+  });
+
+  it.each<[string, Uint8Array, RegExp]>([
+    ['vacío', new Uint8Array(), /vacío/],
+    ['que no es ZIP (CSV)', new TextEncoder().encode('a,b\n1,2\n3,4\n5,6\n7,8\n9'), /No es un/],
+    ['ZIP truncado', zip([TIPOS, LIBRO]).slice(0, 60), /dañado/],
+    ['con bytes después del fin', zip([TIPOS, LIBRO], { cola: [0, 0] }), /dañado/],
+    ['con partes fuera del conteo (T1/T4)', zip([TIPOS, LIBRO], { contar: 1 }), /dañado/],
+    [
+      'con ZIP64',
+      zip([TIPOS, LIBRO], { antesDelFin: [0x50, 0x4b, 0x06, 0x07, ...Array<number>(16).fill(0)] }),
+      /ZIP64/,
+    ],
+    [
+      'con macros',
+      zip([TIPOS, LIBRO, { nombre: 'xl/vbaProject.bin', datos: 'x' }]),
+      /no se acepta/,
+    ],
+    [
+      'con ActiveX',
+      zip([TIPOS, LIBRO, { nombre: 'xl/activeX/activeX1.xml', datos: 'x' }]),
+      /no se acepta/,
+    ],
+    [
+      'con un objeto OLE incrustado',
+      zip([TIPOS, LIBRO, { nombre: 'xl/embeddings/oleObject1.bin', datos: 'x' }]),
+      /no se acepta/,
+    ],
+    [
+      'con nombre local distinto al del directorio (T2)',
+      zip([TIPOS, { ...LIBRO, nombreLocal: 'xl/vbaProject.bin' }]),
+      /dañado/,
+    ],
+    [
+      'con ruta Unicode alternativa (T3)',
+      zip([TIPOS, { ...LIBRO, extra: [0x7075, 1, 0, 0, 0, 0] }]),
+      /dañado/,
+    ],
+    [
+      'con rutas que salen de la carpeta (T5)',
+      zip([TIPOS, LIBRO, { nombre: 'xl/../xl/vbaProject.bin', datos: 'x' }]),
+      /dañado/,
+    ],
+    [
+      'con partes repetidas',
+      zip([TIPOS, LIBRO, { ...LIBRO, nombre: 'XL/workbook.xml' }]),
+      /parte repetida/,
+    ],
+    ['con CRC falso', zip([TIPOS, { ...LIBRO, crc: 1 }]), /dañado/],
+    ['protegido con contraseña', zip([TIPOS, { ...LIBRO, banderas: 1 }]), /contraseña/],
+    ['sin libro de Excel', zip([TIPOS]), /no es un libro/],
+    [
+      'con una carpeta que trae datos',
+      zip([TIPOS, LIBRO, { nombre: 'xl/', datos: 'x' }]),
+      /dañado/,
+    ],
+  ])('rechaza un archivo %s', (_, archivo, mensaje) => {
+    expect(() => prepararXlsx(archivo)).toThrow(ArchivoInvalidoError);
+    expect(() => prepararXlsx(archivo)).toThrow(mensaje);
+  });
+
+  it('rechaza archivos de más de 10 MB', () => {
+    const grande = new Uint8Array(LIMITES_XLSX.bytesMaximos + 1);
+    expect(() => prepararXlsx(grande)).toThrow(/10 MB/);
+  });
+
+  it('corta una bomba que miente sobre su tamaño sin descomprimirla entera', () => {
+    // 50 MB de ceros comprimidos (~50 KB) que declaran 1000 bytes.
+    const bomba = zip([
+      TIPOS,
+      { ...LIBRO, datos: new Uint8Array(50 * 1024 * 1024), declarado: 1000 },
+    ]);
+    expect(bomba.byteLength).toBeLessThan(200_000);
+    expect(() => prepararXlsx(bomba)).toThrow(/dañado/);
+  });
+
+  it('rechaza contenido declarado por encima del máximo descomprimido', () => {
+    const grande = zip([
+      TIPOS,
+      { ...LIBRO, declarado: LIMITES_XLSX.bytesDescomprimidosMaximos + 1 },
+    ]);
+    expect(() => prepararXlsx(grande)).toThrow(/demasiado grande/);
+  });
+
+  it('rechaza demasiadas partes', () => {
+    expect(() =>
+      prepararXlsx(zip([TIPOS, LIBRO]), { ...LIMITES_XLSX, entradasMaximas: 1 }),
+    ).toThrow(/demasiadas partes/);
+  });
+
+  it('rechaza tipos de contenido de libros con macros', () => {
+    const tipos = {
+      ...TIPOS,
+      datos: '<Types><Default ContentType="…macroEnabled.main+xml"/></Types>',
+    };
+    expect(() => prepararXlsx(zip([tipos, LIBRO]))).toThrow(/macros/);
+  });
+});
+
+describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
+  const revisar = (xml: string, limites = LIMITES_XLSX) =>
+    revisarPartes(extraerPartes(zip([TIPOS, LIBRO, hoja(xml)])), limites);
+  const hojaXml = (cuerpo: string) => `<worksheet><sheetData/>${cuerpo}</worksheet>`;
+
+  it('acepta las combinaciones normales y una selección de toda la hoja', () => {
+    const xml = hojaXml(
+      '<sheetViews><sheetView><selection sqref="A1:XFD1048576"/></sheetView></sheetViews>' +
+        '<mergeCells count="2"><mergeCell ref="A3:N3"/><mergeCell ref="E110:E112"/></mergeCells>' +
+        '<cols><col min="1" max="2" width="9"/><col min="3" max="16384" width="5"/></cols>',
+    );
+    expect(() => revisar(xml)).not.toThrow();
+  });
+
+  it.each([
+    [
+      'una combinación de toda la hoja',
+      '<mergeCells><mergeCell ref="A1:XFD1048576"/></mergeCells>',
+    ],
+    ['una combinación de 200 000 celdas', '<mergeCells><mergeCell ref="A1:CV2000"/></mergeCells>'],
+    [
+      'una validación de datos de columna completa',
+      '<dataValidations><dataValidation type="list" sqref="B1:B1048576"/></dataValidations>',
+    ],
+    ['un rango que no es de celdas', '<mergeCells><mergeCell ref="A:A"/></mergeCells>'],
+    [
+      'una combinación con prefijo de espacio de nombres',
+      '<x:mergeCells><x:mergeCell ref="A1:XFD1048576"/></x:mergeCells>',
+    ],
+    ['un ancho de columnas hasta la 16 000 000', '<cols><col min="1" max="16000000"/></cols>'],
+    ['una columna después de XFD', '<cols><col min="20000" max="20001"/></cols>'],
+    ['una columna sin límites', '<cols><col width="9"/></cols>'],
+    [
+      'un ancho de columnas con un max señuelo dentro de otro atributo',
+      `<cols><col xx=' min="1" max="2"' min="1" max="16000000" width="9"/></cols>`,
+    ],
+    [
+      'una combinación con un ref señuelo dentro de otro atributo',
+      `<mergeCells><mergeCell xx=' ref="F1"' ref="F1:XFD1048576"/></mergeCells>`,
+    ],
+    [
+      'una validación con un sqref señuelo dentro de otro atributo',
+      `<dataValidations><dataValidation xx=' sqref="A1"' sqref="A1:XFD1048576"/></dataValidations>`,
+    ],
+    ['un atributo repetido', '<mergeCells><mergeCell ref="A1" ref="A1:XFD1048576"/></mergeCells>'],
+    ['XML mal formado', '<mergeCells><mergeCell ref="A1:B1"></mergeCells>'],
+  ])('rechaza %s', (_, cuerpo) => {
+    expect(() => revisar(hojaXml(cuerpo))).toThrow(ArchivoInvalidoError);
+  });
+
+  it('suma los topes de todas las hojas, también las ocultas', () => {
+    // Cada hoja, sola, está justo en el tope de 100 000 celdas combinadas.
+    const conCombinacion = (n: number) => ({
+      nombre: `xl/worksheets/sheet${n}.xml`,
+      datos: hojaXml('<mergeCells><mergeCell ref="A1:CV1000"/></mergeCells>'),
+      comprimir: true,
+    });
+    expect(() =>
+      revisarPartes(extraerPartes(zip([TIPOS, LIBRO, conCombinacion(1)])), LIMITES_XLSX),
+    ).not.toThrow();
+    expect(() =>
+      revisarPartes(
+        extraerPartes(zip([TIPOS, LIBRO, conCombinacion(1), conCombinacion(2)])),
+        LIMITES_XLSX,
+      ),
+    ).toThrow(/demasiado contenido/);
+  });
+
+  it('rechaza más de 5 hojas', () => {
+    const hojas = Array.from({ length: 6 }, (_, i) => ({
+      nombre: `xl/worksheets/sheet${i + 1}.xml`,
+      datos: hojaXml(''),
+    }));
+    expect(() => revisarPartes(extraerPartes(zip([TIPOS, LIBRO, ...hojas])), LIMITES_XLSX)).toThrow(
+      /más de 5 hojas/,
+    );
+  });
+
+  it('cuenta como elementos las etiquetas con nombres no ASCII', () => {
+    const limites = { ...LIMITES_XLSX, elementosXmlMaximos: 10 };
+    expect(() => revisar(hojaXml('<é/>'.repeat(5)), limites)).not.toThrow();
+    expect(() => revisar(hojaXml('<é/>'.repeat(10)), limites)).toThrow(/demasiado contenido/);
+  });
+
+  it('rechaza demasiadas combinaciones', () => {
+    const muchas = Array.from(
+      { length: 1_001 },
+      (_, i) => `<mergeCell ref="A${i + 1}:B${i + 1}"/>`,
+    );
+    expect(() => revisar(hojaXml(`<mergeCells>${muchas.join('')}</mergeCells>`))).toThrow(
+      /demasiado contenido/,
+    );
+  });
+
+  it('rechaza filas o celdas por encima del límite', () => {
+    const limites = { ...LIMITES_XLSX, filasMaximas: 3, celdasMaximas: 4 };
+    const filas = (n: number) =>
+      `<worksheet><sheetData>${'<row><c/></row>'.repeat(n)}</sheetData></worksheet>`;
+    expect(() => revisar(filas(3), limites)).not.toThrow();
+    expect(() => revisar(filas(4), limites)).toThrow(/más de 3 filas/);
+    expect(() =>
+      revisar('<worksheet><sheetData><row r="1048576"><c/></row></sheetData></worksheet>'),
+    ).toThrow(/más de 5000 filas/);
+    expect(() =>
+      revisar(
+        `<worksheet><sheetData><row>${'<c/>'.repeat(5)}</row></sheetData></worksheet>`,
+        limites,
+      ),
+    ).toThrow(/celdas/);
+  });
+});
+
+describe('prepararXlsx: nombres definidos', () => {
+  const libroCon = (xml: string) =>
+    zip([TIPOS, { nombre: 'xl/workbook.xml', datos: xml, comprimir: true }]);
+  const libroFinal = (archivo: Uint8Array) =>
+    new TextDecoder().decode(
+      extraerPartes(new Uint8Array(prepararXlsx(archivo))).get('xl/workbook.xml'),
+    );
+
+  it('quita los nombres definidos, que exceljs expandiría celda por celda', () => {
+    const xml =
+      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><x:definedNames>' +
+      '<x:definedName name="_xlnm.Print_Area">\'L\'!$A$1:$XFD$1048576</x:definedName>' +
+      '</x:definedNames><calcPr/></workbook>';
+    expect(libroFinal(libroCon(xml))).toBe(
+      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><calcPr/></workbook>',
+    );
+    expect(libroFinal(libroCon('<workbook><definedNames/></workbook>'))).toBe(
+      '<workbook></workbook>',
+    );
+  });
+
+  it('rechaza un nombre definido que la limpieza no alcanza', () => {
+    expect(() =>
+      prepararXlsx(
+        libroCon(
+          '<workbook><definedNames><!-- </definedNames> -->' +
+            '<definedName name="x">A1:XFD1048576</definedName></definedNames></workbook>',
+        ),
+      ),
+    ).toThrow(ArchivoInvalidoError);
+  });
+
+  it('rechaza un nombre definido suelto', () => {
+    expect(() =>
+      prepararXlsx(
+        libroCon('<workbook><definedName name="x">A1:XFD1048576</definedName></workbook>'),
+      ),
+    ).toThrow(ArchivoInvalidoError);
+  });
+});
+
+describe('armarZip', () => {
+  it('produce un ZIP que pasa la misma revisión', () => {
+    const partes = new Map([
+      ['[Content_Types].xml', new TextEncoder().encode('<Types/>')],
+      ['xl/workbook.xml', new TextEncoder().encode('<workbook/>')],
+    ]);
+    expect(extraerPartes(new Uint8Array(armarZip(partes)))).toEqual(partes);
+  });
+});

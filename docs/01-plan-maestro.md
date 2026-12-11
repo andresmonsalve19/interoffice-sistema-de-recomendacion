@@ -1,7 +1,7 @@
 # 01 · Plan maestro
 
 > Proyecto: **Asesor IA de Comercializadora Interoffice**. La memoria del negocio está en [`context/`](../context/README.md) y los requerimientos en [`context/10`](../context/10-requerimientos-sistema.md).
-> Estado: **Fase 0 completada.** **Fase 1:** tareas 1.1–1.4 y 1.6 completas; la 1.5 (cuentas) depende del usuario. **Fase 2:** 2.1 y 2.2 completas.
+> Estado: **Fase 0 completada.** **Fase 1:** tareas 1.1–1.4 y 1.6 completas; la 1.5 (cuentas) depende del usuario. **Fase 2:** 2.1, 2.2 y 2.3 completas.
 
 ## 1. Visión
 Un asesor comercial con IA, disponible 24/7, que reemplace el ir y venir de catálogos por WhatsApp (20–30 consultas diarias). El asesor:
@@ -69,7 +69,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 |---|---|---|
 | ✅ 2.1 Esquema Prisma ([02 §4](02-arquitectura.md)) y migraciones | Migración inicial aplicada y revisada | backend-api |
 | ✅ 2.2 Seed ficticio desde `context/data/*.csv` + imágenes + atributos del catálogo + mapeo [13](../context/13-mapeo-catalogo-lista.md) | 156 ítems, 87 productos con imagen, 65 clientes y 2 listas; todo marcado `esPrueba` | datos-importacion |
-| 2.3 Parser del **Excel actual de Interoffice** (listas 1 y 2, celdas combinadas → paquetes, encabezado "RFERENCIA") | Con los 2 Excel de `assets/` produce exactamente `listas-precios.csv` | datos-importacion |
+| ✅ 2.3 Parser del **Excel actual de Interoffice** (listas 1 y 2, celdas combinadas → paquetes, encabezado "RFERENCIA") | Con los 2 Excel de `assets/` produce exactamente `listas-precios.csv` | datos-importacion |
 | 2.4 Parser del Excel de clientes y **plantillas descargables** (clientes, listas, productos y stock) | Pruebas con archivos válidos, inválidos y duplicados | datos-importacion |
 | 2.5 Validaciones: DV del NIT, códigos duplicados (avisar, no fallar), precios > 0 | Pruebas unitarias | datos-importacion |
 | 2.6 Embeddings de productos (pgvector) para búsqueda semántica | "silla para cajero con apoyo de pies" devuelve DC-* | ingeniero-ia |
