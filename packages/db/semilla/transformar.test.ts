@@ -191,7 +191,7 @@ describe('construirSemilla con los datos de context/data (criterios de la tarea 
       // Columnas por el texto literal del catálogo ("Columna secretarial" / "Columna cajero").
       'CN-50(120)': [0, 42],
       'CN-50(260)': [0, 11],
-      // Adicionales: EVO, TREK y AMARI (37) verificados; línea ISOSCELES (4) no.
+      // Adicionales: EVO (15), TREK (15) y AMARI (6) verificados; línea ISOSCELES (4) no.
       PRANNA: [36, 4],
       MURANO: [36, 4],
       SILVERTEX: [36, 4],

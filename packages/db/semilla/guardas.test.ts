@@ -32,6 +32,16 @@ describe('validarEntornoSemilla', () => {
     },
   );
 
+  it.each(['?host=db.remoto.com', '?hostaddr=10.0.0.5', '?sslmode=disable&host=/var/run/x'])(
+    'rechaza el host por parámetros %s',
+    (consulta) => {
+      const url = `${LOCAL}${consulta}`;
+      expect(() => validarEntornoSemilla({ NODE_ENV: 'test', DATABASE_URL: url })).toThrow(
+        /parámetros/,
+      );
+    },
+  );
+
   it('rechaza si falta DATABASE_URL o no es una URL', () => {
     expect(() => validarEntornoSemilla({ NODE_ENV: 'test' })).toThrow(/Falta/);
     expect(() => validarEntornoSemilla({ NODE_ENV: 'test', DATABASE_URL: 'x' })).toThrow(/válida/);
