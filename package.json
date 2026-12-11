@@ -15,7 +15,12 @@
     "test": "turbo run test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verificar": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "verificar": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "docker:dev": "docker compose -f infra/compose.dev.yml --env-file .env up -d --build --wait",
+    "docker:db": "docker compose -f infra/compose.dev.yml --env-file .env up -d --wait postgres mailpit",
+    "docker:estado": "docker compose -f infra/compose.dev.yml --env-file .env ps",
+    "docker:logs": "docker compose -f infra/compose.dev.yml --env-file .env logs -f --tail=100",
+    "docker:down": "docker compose -f infra/compose.dev.yml --env-file .env down"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
