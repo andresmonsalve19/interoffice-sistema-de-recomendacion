@@ -10,7 +10,6 @@ const encabezadosSeguridad = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-  { key: 'Cache-Control', value: 'no-store' },
 ];
 
 const config: NextConfig = {
@@ -18,7 +17,14 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   headers() {
-    return Promise.resolve([{ source: '/:path*', headers: encabezadosSeguridad }]);
+    return Promise.resolve([
+      { source: '/:path*', headers: encabezadosSeguridad },
+      // Páginas y datos del admin nunca se guardan en caché; los estáticos con hash sí.
+      {
+        source: '/((?!_next/static|_next/image).*)',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+    ]);
   },
 };
 
