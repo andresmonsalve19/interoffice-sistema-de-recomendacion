@@ -1,0 +1,30 @@
+/**
+ * Revisa un Excel de clientes con el lector de la plantilla, sin escribir en la BD.
+ * Uso: pnpm --filter @interoffice/importacion clientes:revisar <archivo.xlsx>
+ *
+ * Solo imprime conteos y la fila + el problema: nunca documentos, nombres ni correos (Ley 1581),
+ * así la salida se puede pegar en un reporte o en un ticket. Sale con código 1 si hay errores.
+ */
+import { readFileSync } from 'node:fs';
+import { leerClientes } from '../clientes/leer-clientes.js';
+
+async function main() {
+  const [ruta] = process.argv.slice(2);
+  if (!ruta) throw new Error('Uso: clientes:revisar <archivo.xlsx>');
+  const { hoja, filas, errores, avisos } = await leerClientes(readFileSync(ruta));
+  for (const p of errores) console.error(`Error (fila ${p.fila}): ${p.mensaje}`);
+  for (const p of avisos) console.error(`Aviso (fila ${p.fila}): ${p.mensaje}`);
+  const porLista = new Map<number, number>();
+  for (const f of filas) porLista.set(f.lista, (porLista.get(f.lista) ?? 0) + 1);
+  console.error(
+    `Hoja "${hoja}": ${filas.length} clientes válidos ` +
+      `(${[...porLista].map(([l, n]) => `lista ${l}: ${n}`).join(', ') || 'ninguno'}), ` +
+      `${errores.length} errores, ${avisos.length} avisos.`,
+  );
+  if (errores.length > 0) process.exitCode = 1;
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});

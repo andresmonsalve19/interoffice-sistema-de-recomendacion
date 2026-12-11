@@ -36,6 +36,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/context/data/listas-precios.csv",
+        "$TURBO_ROOT$/context/data/clientes-ficticios.csv",
         "$TURBO_ROOT$/assets/*.xlsx"
       ],
       "outputs": ["coverage/**"]

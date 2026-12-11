@@ -65,14 +65,14 @@ export const PRECIO_MAXIMO = 2_147_483_647;
 /** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
 const LARGO_MAXIMO = { referencia: 200, descripcion: 1_000 } as const;
 
-const COLUMNAS = {
+export const COLUMNAS_LISTA = {
   grupo: ['GRUPO'],
   codigo: ['CODIGO'],
   referencia: ['REFERENCIA', 'RFERENCIA'],
   descripcion: ['DESCRIPCION'],
   precio: ['VALOR UNITARIO'],
 } as const;
-type Columna = keyof typeof COLUMNAS;
+type Columna = keyof typeof COLUMNAS_LISTA;
 
 export async function leerListaPrecios(
   archivo: Uint8Array,
@@ -82,7 +82,7 @@ export async function leerListaPrecios(
   const { hoja, filaEncabezado, columnas } = hojaConEncabezado(
     libro,
     limites,
-    COLUMNAS,
+    COLUMNAS_LISTA,
     'GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO',
     (mensaje) => new FormatoListaError(mensaje),
   );
@@ -120,7 +120,7 @@ function leerHoja(
     const fila = hoja.getRow(n);
     const celda = (c: Columna) => fila.getCell(columnas[c]);
     const texto = (c: Columna) => textoCelda(celda(c).value);
-    const valores = (Object.keys(COLUMNAS) as Columna[]).map(texto);
+    const valores = (Object.keys(COLUMNAS_LISTA) as Columna[]).map(texto);
     if (valores.every((v) => v === '')) continue;
 
     // ── Fila de sección ──

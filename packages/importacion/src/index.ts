@@ -7,6 +7,7 @@ export {
 } from './xlsx/archivo.js';
 export { FormatoExcelError, type OpcionesLectura, type Problema } from './xlsx/libro.js';
 export {
+  COLUMNAS_LISTA,
   FormatoListaError,
   leerListaPrecios,
   PRECIO_MAXIMO,
@@ -26,3 +27,15 @@ export {
   type TipoCliente,
   type TipoDocumento,
 } from './clientes/leer-clientes.js';
+export {
+  COLUMNAS_STOCK,
+  crearPlantilla,
+  ESTADOS_STOCK,
+  PLANTILLA_CLIENTES,
+  PLANTILLA_LISTA,
+  PLANTILLA_STOCK,
+  PLANTILLAS,
+  ULTIMA_FILA_PLANTILLA,
+  type ColumnaPlantilla,
+  type Plantilla,
+} from './plantillas/plantillas.js';
