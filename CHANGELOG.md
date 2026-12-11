@@ -19,8 +19,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Seed de datos ficticios (`pnpm db:semilla`): 156 productos, 87 imágenes, 7 paquetes, listas 1 y 2, 474 compatibilidades de context/13 y 65 clientes, todo `esPrueba`. Solo corre con `NODE_ENV=development|test` contra una base local, y se niega si hay datos reales. Nuevo `context/data/catalogo.csv` derivado de context/03 + 13 (sin las notas editoriales).
 - `@interoffice/db` exporta la normalización de claves naturales (`normalizarEspacios`, `slug`, `normalizarCodigo`, `claveProducto`, `clavePaquete`) para el seed y los importadores.
 - CI verifica los conteos del seed y sus guardas (`scripts/db/verificar-semilla.sh`).
+- Paquete `@interoffice/importacion` con el parser del Excel actual de listas de precios: celdas combinadas → secciones y paquetes, encabezado "RFERENCIA", duplicados y precios inválidos como errores por fila. Con los 2 Excel de `assets/` produce exactamente `context/data/listas-precios.csv` (`pnpm --filter @interoffice/importacion listas:csv`).
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
 - Migraciones solo con el rol dueño; `AuditLog` de solo inserción y `_prisma_migrations` inaccesible para el rol de la app; reglas CHECK de integridad, verificadas en CI.
 - `minimatch` 11.0.10 forzado en `@nestjs/cli` (GHSA-3924-r96c-gp9w, baja).
+- `effect` 3.22.1 forzado en `@prisma/config` (ReDoS, Dependabot #2).
+- Los Excel se validan antes de abrirlos: tamaño, firma ZIP, directorio central (sin ZIP64, límite de entradas y de tamaño descomprimido contra bombas ZIP), sin macros ni ActiveX y una sola hoja visible. Las fórmulas nunca se evalúan: solo se lee el último valor guardado.
+- `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).

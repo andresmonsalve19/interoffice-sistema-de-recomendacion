@@ -12,7 +12,7 @@
 | Base de datos | **PostgreSQL 16 + pgvector** | Datos relacionales y búsqueda semántica en el mismo motor. |
 | ORM (`packages/db`) | **Prisma** | Migraciones versionadas y tipos. |
 | Validación (`packages/shared`) | **Zod** | Los mismos esquemas en frontend, API e importadores. |
-| Excel | **exceljs** | Leer el formato actual (celdas combinadas) y generar plantillas. |
+| Excel | **exceljs** 4.4.0 (`packages/importacion`) | Leer el formato actual (celdas combinadas) y generar plantillas. Sin mantenimiento activo: se fuerza `unzipper` 0.12.5 y cada archivo se valida antes de abrirlo (tamaño, ZIP, macros). Si aparece una vulnerabilidad alta sin parche, se evalúa reemplazarlo. |
 | PDF | **@react-pdf/renderer** | Cotización. |
 | Correo | **Resend o Brevo** (API) + Mailpit en desarrollo | OTP y cotizaciones; SPF, DKIM y DMARC. |
 | Imágenes | Volumen del VPS + **sharp** (recodificar a WebP) | Barato; se puede migrar a R2. |
