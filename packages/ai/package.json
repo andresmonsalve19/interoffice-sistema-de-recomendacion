@@ -2,7 +2,7 @@
   "name": "@interoffice/ai",
   "version": "0.0.0",
   "private": true,
-  "description": "Gateway de IA multiproveedor (OpenAI, Anthropic, Google). Se implementa en la fase 5.",
+  "description": "Gateway de IA multiproveedor (OpenAI, Anthropic, Google): embeddings del catálogo (tarea 2.6); el resto en la fase 5.",
   "type": "module",
   "exports": {
     ".": {
@@ -19,5 +19,10 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
+  },
+  "dependencies": {
+    "@ai-sdk/openai": "^4.0.129",
+    "ai": "^7.1.0",
+    "zod": "^4.6.7"
   }
 }
