@@ -150,7 +150,7 @@ function leerHoja(
   // Paquetes por etiqueta: sus filas y el precio de la primera.
   const paquetes = new Map<
     string,
-    { filas: FilaLista[]; precio: number | null; precioConError: boolean }
+    { filas: FilaLista[]; filaPrincipal: number; precio: number | null; precioConError: boolean }
   >();
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
@@ -236,6 +236,7 @@ function leerHoja(
       item.paquete = `PAQ-${celdaPrecio.master.address}-${rangoPrecio.filaHasta}`;
       const abierto = paquetes.get(item.paquete) ?? {
         filas: [],
+        filaPrincipal: rangoPrecio.filaDesde,
         precio: null,
         precioConError: false,
       };
@@ -257,9 +258,14 @@ function leerHoja(
     filas.push(item);
   }
 
+  const filasConError = new Set(errores.map((e) => e.fila));
   for (const [etiqueta, p] of paquetes) {
     const primera = p.filas[0]!.fila;
-    if (p.precio === null && !p.precioConError) {
+    // Si la fila principal se descartó por otro error (p. ej. el formato del código), su precio no
+    // se leyó: decir además "no tiene precio" confundiría. (Una principal vacía se descarta sin
+    // error: ahí sí falta el precio.)
+    const principalDescartada = primera !== p.filaPrincipal && filasConError.has(p.filaPrincipal);
+    if (p.precio === null && !p.precioConError && !principalDescartada) {
       errores.push({ fila: primera, mensaje: `El paquete ${etiqueta} no tiene precio.` });
     }
     // La clave del paquete son los códigos de sus ítems (ADR-003).

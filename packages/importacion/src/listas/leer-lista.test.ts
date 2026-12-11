@@ -252,6 +252,22 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     ]);
   });
 
+  it('no dice "sin precio" si la fila principal del paquete ya tiene otro error', async () => {
+    const lista = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 99.6, 'A', 'D', 10], [SECCION, 'C-2', 'B', 'D', null]], {
+        combinar: ['E4:E5'],
+      }),
+    );
+    expect(lista.errores).toEqual([
+      { fila: 4, mensaje: 'CODIGO debe ser un número entero de hasta 11 cifras o un texto.' },
+    ]);
+    // La principal vacía se descarta sin error: el paquete sí queda sin precio.
+    const vacia = await leerListaPrecios(
+      await libro([[SECCION], [], [SECCION, 'C-2', 'B', 'D', null]], { combinar: ['E4:E5'] }),
+    );
+    expect(vacia.errores).toEqual([{ fila: 5, mensaje: 'El paquete PAQ-E4-5 no tiene precio.' }]);
+  });
+
   it('rechaza referencias demasiado largas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'R'.repeat(201), 'D', 10]]),
