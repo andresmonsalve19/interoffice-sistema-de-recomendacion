@@ -21,10 +21,18 @@ describe('formatos que muestran otro valor (auditoría, ronda 3)', () => {
       '#,##0',
       '0',
       '#,##0_);(#,##0)',
+      '[$$]#,##0.00',
+      '"$"#,##0.00',
+      '000000000',
+      // Contabilidad, como viene en los Excel de Interoffice.
+      '_-"$"\\ * #,##0_-;\\-"$"\\ * #,##0_-;_-"$"\\ * "-"_-;_-@_-',
     ];
     for (const bien of buenos) expect(formatoDePrecioValido(bien), String(bien)).toBe(true);
     const malos = ['"250.000"', '#,##0,', '#,##0,,"M"', '0%', '0.00E+00', '[Red]#,##0', '[>100]0'];
-    for (const malo of [...malos, '\\2#', ';;;', '"$"', '@']) {
+    // Escala con la coma antes del punto (cuarta ronda), fracciones y textos sin dígitos.
+    const escala = ['#,##0,.00', '0,.0', '0.,', '#,##0.,', '0 ?/1000', '# ??/100', '0 "mil"'];
+    const otros = ['[$mil-240A]0', '0*0', '0.0.0', '"$', '0 COP'];
+    for (const malo of [...malos, ...escala, ...otros, '\\2#', ';;;', '"$"', '@']) {
       expect(formatoDePrecioValido(malo), malo).toBe(false);
     }
   });

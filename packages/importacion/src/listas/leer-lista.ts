@@ -20,6 +20,7 @@ import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   formatoDePrecioValido,
+  formatoMuestraElValor,
   numeroCelda,
   rangoDeCelda,
   rangosCombinados,
@@ -71,6 +72,9 @@ export class FormatoListaError extends FormatoExcelError {
 /** La columna `precio` es INTEGER de 32 bits (ADR-003). */
 export const PRECIO_MAXIMO = 2_147_483_647;
 /** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
+/** Columnas que identifican el producto de cada precio. */
+const CLAVES = ['codigo', 'referencia'] as const;
+
 const LARGO_MAXIMO = { referencia: 200, descripcion: 1_000 } as const;
 /**
  * Tope de caracteres de cada celda, medido antes de leerla (`columnaMuyLarga`): las celdas
@@ -179,6 +183,16 @@ function leerHoja(
     if (filaOculta(fila)) {
       avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
     }
+    // El código y la referencia atan el precio al producto: un formato como
+    // General;General;General;"SIL-100" mostraría otro código del que se importa.
+    const conFormato = CLAVES.filter((c) => !formatoMuestraElValor(celda(c).numFmt));
+    if (conFormato.length > 0) {
+      errores.push({
+        fila: n,
+        mensaje: `El formato de ${conFormato.map((c) => NOMBRES[c]).join(' y ')} puede mostrar en Excel otro valor: use el formato General o Texto.`,
+      });
+      continue;
+    }
 
     const referencia = texto('referencia');
     const descripcion = texto('descripcion');
@@ -263,8 +277,8 @@ function leerPrecio(celda: Cell, fila: number, errores: Problema[]): number | nu
   // Un formato como "250.000" o #,##0, hace que Excel muestre otro precio del que se importa.
   if (!formatoDePrecioValido(celda.numFmt)) {
     return error(
-      'El formato del precio puede mostrar en Excel otro valor: use un formato de número sin ' +
-        'textos con dígitos, escala, porcentaje ni colores.',
+      'El formato del precio puede mostrar en Excel otro valor: use un formato de número o de ' +
+        'moneda ($) sin textos, escala, fracciones, porcentaje ni colores.',
     );
   }
   if (valor !== null && typeof valor === 'object' && !(valor instanceof Date)) {

@@ -269,26 +269,43 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(lista.filas[0]?.seccion).toBe(titulo);
   });
 
-  it('rechaza formatos de precio con los que Excel muestra otro valor (ronda 3)', async () => {
-    const conFormato = async (formato: string) => {
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(
-        (await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 25_000]])) as unknown as ArrayBuffer,
-      );
-      wb.worksheets[0]!.getCell('E4').numFmt = formato;
-      return leerListaPrecios(new Uint8Array(await wb.xlsx.writeBuffer()));
-    };
-    expect((await conFormato('[$$-240A]#,##0')).errores).toEqual([]);
-    for (const formato of ['"250.000"', '#,##0,', '0%']) {
-      expect((await conFormato(formato)).errores, formato).toEqual([
+  const conFormato = async (formatos: Record<string, string>) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      (await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 25_000]])) as unknown as ArrayBuffer,
+    );
+    for (const [celda, formato] of Object.entries(formatos)) {
+      wb.worksheets[0]!.getCell(celda).numFmt = formato;
+    }
+    return leerListaPrecios(new Uint8Array(await wb.xlsx.writeBuffer()));
+  };
+
+  it('rechaza formatos de precio con los que Excel muestra otro valor (rondas 3 y 4)', async () => {
+    expect((await conFormato({ E4: '[$$-240A]#,##0' })).errores).toEqual([]);
+    for (const formato of ['"250.000"', '#,##0,', '0%', '#,##0,.00', '0 "mil"']) {
+      expect((await conFormato({ E4: formato })).errores, formato).toEqual([
         {
           fila: 4,
           mensaje:
             'El formato del precio puede mostrar en Excel otro valor: use un formato de número ' +
-            'sin textos con dígitos, escala, porcentaje ni colores.',
+            'o de moneda ($) sin textos, escala, fracciones, porcentaje ni colores.',
         },
       ]);
     }
+  });
+
+  it('rechaza formatos que cambian el código o la referencia que muestra Excel (ronda 4)', async () => {
+    expect((await conFormato({ B4: '@', C4: 'General' })).errores).toEqual([]);
+    const lista = await conFormato({ B4: 'General;General;General;"SIL-100"', C4: ';;;' });
+    expect(lista.filas).toEqual([]);
+    expect(lista.errores).toEqual([
+      {
+        fila: 4,
+        mensaje:
+          'El formato de CODIGO y REFERENCIA puede mostrar en Excel otro valor: use el formato ' +
+          'General o Texto.',
+      },
+    ]);
   });
 
   it('avisa las filas ocultas (no las secciones) y acepta hojas ocultas', async () => {

@@ -60,11 +60,17 @@ export function formatoMuestraElValor(formato: string | undefined): boolean {
   return formato === undefined || formato === '' || FORMATOS_LITERALES.has(formato);
 }
 
+/** Únicos caracteres de texto que puede mostrar el formato de un precio: el símbolo y separadores. */
+const TEXTO_DE_PRECIO = /^[ $()-]*$/;
+
 /**
- * El formato de un precio muestra el número tal cual: su primera sección (la de los positivos)
- * tiene 0, # o ?, y no tiene escala (coma final), porcentaje, notación científica, colores ni
- * condiciones, ni textos con dígitos (`"250.000"`). Se acepta el símbolo de moneda de los Excel
- * actuales (`[$$-240A]#,##0`) y textos sin dígitos (`"$"#,##0`).
+ * El formato de un precio muestra el número tal cual. Solo se mira la primera sección (la de los
+ * positivos): debe tener 0, # o ?, y solo puede mostrar además `$`, espacios, guiones y
+ * paréntesis, entre comillas, escapados o como relleno (`_-`, `* `). Así se rechazan los textos
+ * (`"250.000"`, `0 "mil"`), la escala (una coma que no va entre dígitos: `#,##0,`,
+ * `#,##0,.00`), las fracciones, el porcentaje, la notación científica, los colores y las
+ * condiciones. Se aceptan los formatos de moneda de los Excel actuales: `[$$-240A]#,##0`,
+ * `[$$]#,##0.00`, `"$"#,##0.00` y el de contabilidad (`_-"$"\ * #,##0_-;...`).
  */
 export function formatoDePrecioValido(formato: string | undefined): boolean {
   if (formato === undefined || formato === '' || formato === 'General') return true;
@@ -74,21 +80,28 @@ export function formatoDePrecioValido(formato: string | undefined): boolean {
     if (c === ';') break;
     if (c === '"') {
       const fin = formato.indexOf('"', i + 1);
-      const literal = formato.slice(i + 1, fin < 0 ? undefined : fin);
-      if (/\d/.test(literal)) return false;
-      i = fin < 0 ? formato.length : fin;
+      if (fin < 0 || !TEXTO_DE_PRECIO.test(formato.slice(i + 1, fin))) return false;
+      i = fin;
     } else if (c === '\\' || c === '_' || c === '*') {
       // Carácter escapado, espacio del ancho de otro o relleno: es texto.
-      if (/\d/.test(formato[i + 1] ?? '')) return false;
+      if (!TEXTO_DE_PRECIO.test(formato[i + 1] ?? 'x')) return false;
       i++;
+    } else if (c === '[') {
+      // Solo el símbolo $ con o sin idioma: [$$-240A], [$$], [$-240A].
+      const fin = formato.indexOf(']', i);
+      if (fin < 0 || !/^\[\$\$?(?:-[0-9A-Fa-f]{1,8})?\]$/.test(formato.slice(i, fin + 1))) {
+        return false;
+      }
+      i = fin;
     } else codigo += c;
   }
-  codigo = codigo.replace(/\[\$[^\]]*\]/g, '');
   return (
+    /^[0#?,. $()-]*$/.test(codigo) &&
     /[0#?]/.test(codigo) &&
-    !/[[%Ee]/.test(codigo) &&
-    // Coma después del último dígito: divide entre 1000 al mostrar.
-    !/[0#?],+[^0#?]*$/.test(codigo)
+    // La coma de miles va entre dígitos; cualquier otra divide entre 1000 al mostrar.
+    !/(?<![0#?]),|,(?![0#?])/.test(codigo) &&
+    // Un solo punto decimal, sin comas después.
+    /^[^.]*(?:\.[^.,]*)?$/.test(codigo)
   );
 }
 
