@@ -77,6 +77,7 @@ DATABASE_URL=postgresql://…@postgres:5432/interoffice
 MASTER_KEY=<32 bytes base64: openssl rand -base64 32>      # cifra el TOTP del admin y las claves de IA
 MASTER_KEY_VERSION=1                                         # súbala al rotar la clave
 ADMIN_ORIGEN=https://<panel>.<dominio>                       # origen exacto del panel (CSRF, docs/03 §12)
+IMAGENES_DIR=/data/uploads/imagenes                          # imágenes de los productos (volumen, ADR-008)
 SESSION_SECRET=<openssl rand -base64 48>
 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET=…
 EMAIL_PROVIDER=resend  EMAIL_API_KEY=…  EMAIL_FROM=cotizaciones@<dominio>
