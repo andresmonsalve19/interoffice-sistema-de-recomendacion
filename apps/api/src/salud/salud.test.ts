@@ -1,17 +1,14 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crearApp } from '../app.js';
+import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 
 describe('GET /api/health', () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
     // Base inalcanzable a propósito: la prueba no depende de Docker.
-    app = await crearApp({
-      NODE_ENV: 'test',
-      API_PUERTO: 4000,
-      DATABASE_URL: 'postgres://u:p@127.0.0.1:1/x',
-    });
+    app = await crearApp(ENTORNO_PRUEBA);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });

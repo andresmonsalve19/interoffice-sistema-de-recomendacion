@@ -13,7 +13,8 @@
     "start": "node dist/main.js",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
+    "admin": "tsx --env-file-if-exists=../../.env src/auth-admin/cli.ts"
   },
   "dependencies": {
     "@interoffice/db": "workspace:*",
@@ -26,6 +27,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@nestjs/cli": "^12.0.15"
+    "@nestjs/cli": "^12.0.15",
+    "tsx": "^4.23.15"
   }
 }

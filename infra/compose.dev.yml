@@ -55,6 +55,8 @@ services:
       NODE_ENV: production # igual que en el despliegue
       API_PUERTO: 4000
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MASTER_KEY: ${MASTER_KEY:?Falta MASTER_KEY en .env (openssl rand -base64 32)}
+      MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
     ports:
       - '127.0.0.1:4000:4000'
     depends_on:

@@ -1,13 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { EstadoBaseDeDatos } from '@interoffice/db';
+import { RELOJ, type Reloj } from '../configuracion.js';
 
 /** Función que comprueba la base de datos (inyectable para pruebas). */
 export const COMPROBAR_BASE_DE_DATOS = Symbol('COMPROBAR_BASE_DE_DATOS');
 export type ComprobarBaseDeDatos = () => Promise<EstadoBaseDeDatos>;
-
-/** Reloj inyectable (ms) para probar la caché sin esperas reales. */
-export const RELOJ = Symbol('RELOJ');
-export type Reloj = () => number;
 
 /** Vigencia del último resultado: limita a 1 conexión a la BD cada 5 s, sin importar el tráfico. */
 export const VIGENCIA_CACHE_MS = 5_000;

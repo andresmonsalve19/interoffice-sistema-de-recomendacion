@@ -1,0 +1,429 @@
+import { randomBytes } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { RolAdmin } from '@interoffice/db';
+import { cifrar, descifrar } from '../comun/cifrado.js';
+import { ErrorApi } from '../comun/error-api.js';
+import { ENTORNO, RELOJ, type Reloj } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
+import {
+  hashCodigoRecuperacion,
+  nuevosCodigosRecuperacion,
+  nuevoToken,
+  sha256,
+} from './codigos.js';
+import { hashContrasena, verificarContrasena } from './contrasenas.js';
+import {
+  REPOSITORIO_AUTH,
+  UMBRAL_BLOQUEO,
+  type AdminGuardado,
+  type EventoAuditoria,
+  type RepositorioAuthAdmin,
+} from './repositorio.js';
+import { base32, nuevoSecretoTotp, uriOtpauth, verificarTotp } from './totp.js';
+
+/** Para completar el segundo paso (código o enrolamiento) después de la contraseña. */
+export const VIGENCIA_PENDIENTE_MS = 10 * 60_000;
+/** docs/03 §2: 30 min de inactividad y 8 h absolutas. */
+export const INACTIVIDAD_MS = 30 * 60_000;
+export const VIGENCIA_MAXIMA_MS = 8 * 60 * 60_000;
+/** La última actividad se guarda como mucho una vez por minuto (no una escritura por clic). */
+const INTERVALO_TOQUE_MS = 60_000;
+export const EMISOR_TOTP = 'Interoffice Admin';
+
+/** Qué sesión exige una ruta del admin. */
+export type NivelAcceso = 'publico' | 'pendiente' | 'completa';
+
+/** La sesión validada, tal como la ven los controladores. */
+export interface SesionAdmin {
+  sesionId: string;
+  adminId: string;
+  rol: RolAdmin;
+  nombre: string;
+  /** ¿Ya pasó el segundo factor? */
+  mfa: boolean;
+}
+
+export interface Contexto {
+  ip: string;
+  userAgent: string;
+}
+
+export interface SesionEmitida {
+  token: string;
+  segundos: number;
+}
+
+/** El mismo mensaje para correo inexistente, contraseña o código errados y cuenta bloqueada. */
+function credencialesInvalidas() {
+  return new ErrorApi(
+    401,
+    'credenciales_invalidas',
+    'Correo, contraseña o código incorrectos. Tras varios intentos fallidos la cuenta se bloquea por un tiempo.',
+  );
+}
+
+/**
+ * Hash de una contraseña al azar: cuando el correo no existe, la cuenta está inactiva o
+ * bloqueada, se verifica contra él para que la respuesta tarde lo mismo que con un correo real.
+ */
+let hashFicticio: Promise<string> | undefined;
+function verificarFicticio(contrasena: string) {
+  hashFicticio ??= hashContrasena(randomBytes(32).toString('base64'));
+  return hashFicticio.then((hash) => verificarContrasena(hash, contrasena));
+}
+
+const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
+
+@Injectable()
+export class AuthAdminService {
+  constructor(
+    @Inject(REPOSITORIO_AUTH) private readonly repositorio: RepositorioAuthAdmin,
+    @Inject(ENTORNO) private readonly entorno: Entorno,
+    @Inject(RELOJ) private readonly reloj: Reloj,
+  ) {}
+
+  private ahora() {
+    return new Date(this.reloj());
+  }
+
+  private auditar(evento: Omit<EventoAuditoria, 'ip'>, contexto: Contexto) {
+    return this.repositorio.auditar({ ...evento, ip: contexto.ip });
+  }
+
+  /**
+   * Primer paso: correo y contraseña. Deja una sesión pendiente (10 min) que solo sirve para
+   * el código TOTP, un código de recuperación o, si aún no lo tiene, enrolar el TOTP.
+   */
+  async login(
+    correo: string,
+    contrasena: string,
+    contexto: Contexto,
+  ): Promise<SesionEmitida & { siguientePaso: 'totp' | 'enrolar_totp' }> {
+    const admin = await this.repositorio.buscarPorCorreo(correo);
+    if (!admin?.activo) {
+      await verificarFicticio(contrasena);
+      await this.auditar(
+        {
+          actorId: admin?.id ?? null,
+          accion: 'admin.login_fallido',
+          entidadId: admin?.id ?? null,
+          despues: { motivo: admin ? 'inactivo' : 'correo_desconocido' },
+        },
+        contexto,
+      );
+      throw credencialesInvalidas();
+    }
+
+    const ahora = this.ahora();
+    if (!this.puedeEntrarSinTotp(admin, ahora)) {
+      await verificarFicticio(contrasena);
+      await this.auditar(
+        {
+          actorId: admin.id,
+          accion: 'admin.login_fallido',
+          entidadId: admin.id,
+          despues: { motivo: 'enrolamiento_vencido' },
+        },
+        contexto,
+      );
+      throw credencialesInvalidas();
+    }
+
+    const intento = await this.repositorio.reservarIntento(admin.id, ahora);
+    if (intento === null) {
+      await verificarFicticio(contrasena);
+      await this.auditar(
+        { actorId: admin.id, accion: 'admin.acceso_bloqueado', entidadId: admin.id },
+        contexto,
+      );
+      throw credencialesInvalidas();
+    }
+
+    if (!(await verificarContrasena(admin.passwordHash, contrasena))) {
+      await this.registrarFallo(admin, intento, 'contrasena', contexto);
+      throw credencialesInvalidas();
+    }
+    // La contraseña es correcta, pero el ingreso aún no: el intento no cuenta como fallo.
+    await this.repositorio.devolverIntento(admin.id);
+
+    const token = nuevoToken();
+    await this.repositorio.crearSesion({
+      adminId: admin.id,
+      tokenHash: sha256(token),
+      lastSeenAt: ahora,
+      expiresAt: new Date(ahora.getTime() + VIGENCIA_PENDIENTE_MS),
+      mfaVerificadaAt: null,
+      ip: contexto.ip,
+      userAgent: contexto.userAgent,
+    });
+    return {
+      token,
+      segundos: VIGENCIA_PENDIENTE_MS / 1000,
+      siguientePaso: admin.totpActivadoAt ? 'totp' : 'enrolar_totp',
+    };
+  }
+
+  /** Segundo paso con el código de la app autenticadora. */
+  async verificarTotp(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    // Se descifra antes de contar el intento: una MASTER_KEY mal configurada da 500 sin dejar
+    // fallos fantasma que terminen bloqueando a todos (auditoría de la 3.2).
+    const totp = await this.secretoTotp(admin.id);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    const paso = totp ? verificarTotp(totp.secreto, codigo, this.reloj()) : null;
+    // El paso se marca como usado de forma atómica: el mismo código no sirve dos veces.
+    if (paso === null || !(await this.repositorio.usarPasoTotp(admin.id, paso))) {
+      await this.registrarFallo(admin, intento, 'totp', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    return this.entrar(admin, sesion, contexto, { metodo: 'totp' });
+  }
+
+  /** Segundo paso con un código de recuperación (sirve una sola vez). */
+  async usarCodigoRecuperacion(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    const restantes = await this.repositorio.consumirCodigo(
+      admin.id,
+      hashCodigoRecuperacion(codigo),
+      this.ahora(),
+    );
+    if (restantes === null) {
+      await this.registrarFallo(admin, intento, 'codigo_recuperacion', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    const emitida = await this.entrar(admin, sesion, contexto, {
+      metodo: 'codigo_recuperacion',
+      codigosRestantes: restantes,
+    });
+    return { ...emitida, codigosRestantes: restantes };
+  }
+
+  /**
+   * Enrolamiento, paso 1: genera un secreto nuevo (reemplaza el anterior si nunca se activó)
+   * y devuelve lo que la app autenticadora necesita. No se puede si el TOTP ya está activo:
+   * cambiarlo exige que un superadmin lo restablezca (3.3) o la consola.
+   */
+  async enrolarTotp(sesion: SesionAdmin, contexto: Contexto) {
+    const admin = await this.adminParaSegundoPaso(sesion, false);
+    const secreto = nuevoSecretoTotp();
+    const cifrado = cifrar(this.entorno.MASTER_KEY, secreto, contextoTotp(admin.id));
+    if (
+      !(await this.repositorio.guardarTotpPendiente(
+        admin.id,
+        cifrado,
+        this.entorno.MASTER_KEY_VERSION,
+      ))
+    ) {
+      throw totpYaActivo();
+    }
+    await this.auditar(
+      { actorId: admin.id, accion: 'admin.totp_enrolamiento_iniciado', entidadId: admin.id },
+      contexto,
+    );
+    return { secreto: base32(secreto), uri: uriOtpauth(secreto, EMISOR_TOTP, admin.email) };
+  }
+
+  /**
+   * Enrolamiento, paso 2: el primer código confirma que la app quedó bien configurada. Activa
+   * el TOTP, entrega los 10 códigos de recuperación (se muestran UNA vez) y completa el ingreso.
+   */
+  async activarTotp(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
+    const admin = await this.adminParaSegundoPaso(sesion, false);
+    const totp = await this.secretoTotp(admin.id);
+    if (!totp) throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero genere el código QR.');
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    const paso = verificarTotp(totp.secreto, codigo, this.reloj());
+    if (paso === null) {
+      await this.registrarFallo(admin, intento, 'totp', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    const codigos = nuevosCodigosRecuperacion();
+    const activado = await this.repositorio.activarTotp(
+      admin.id,
+      totp.enc,
+      paso,
+      codigos.map(hashCodigoRecuperacion),
+      this.ahora(),
+    );
+    if (!activado) {
+      await this.repositorio.devolverIntento(admin.id);
+      throw new ErrorApi(409, 'conflicto', 'El código QR cambió. Genérelo de nuevo.');
+    }
+    await this.auditar(
+      { actorId: admin.id, accion: 'admin.totp_activado', entidadId: admin.id },
+      contexto,
+    );
+    const emitida = await this.entrar(admin, sesion, contexto, { metodo: 'totp_enrolado' });
+    // Si alguien más tenía una sesión pendiente (p. ej. con la misma contraseña), ya no sirve.
+    await this.repositorio.revocarPendientesDe(admin.id, this.ahora());
+    return { ...emitida, codigosRecuperacion: codigos };
+  }
+
+  /**
+   * Valida el token de la cookie. Revoca la sesión vencida por inactividad. Devuelve `null`
+   * si no sirve, sin decir por qué (no hace falta y no se le da información a un atacante).
+   */
+  async validarSesion(token: string): Promise<SesionAdmin | null> {
+    const guardada = await this.repositorio.buscarSesion(sha256(token));
+    if (!guardada) return null;
+    const ahora = this.ahora();
+    if (guardada.revokedAt || guardada.expiresAt <= ahora || !guardada.admin.activo) return null;
+
+    const mfa = guardada.mfaVerificadaAt !== null;
+    if (mfa) {
+      const inactiva = ahora.getTime() - guardada.lastSeenAt.getTime();
+      if (inactiva >= INACTIVIDAD_MS) {
+        await this.repositorio.revocarSesion(guardada.id, ahora);
+        return null;
+      }
+      if (inactiva >= INTERVALO_TOQUE_MS) await this.repositorio.tocarSesion(guardada.id, ahora);
+    }
+    return {
+      sesionId: guardada.id,
+      adminId: guardada.adminId,
+      rol: guardada.admin.rol,
+      nombre: guardada.admin.nombre,
+      mfa,
+    };
+  }
+
+  async cerrarSesion(sesion: SesionAdmin, contexto: Contexto) {
+    await this.repositorio.revocarSesion(sesion.sesionId, this.ahora());
+    await this.auditar(
+      { actorId: sesion.adminId, accion: 'admin.logout', entidadId: sesion.adminId },
+      contexto,
+    );
+  }
+
+  /** Cierra todas las sesiones de la persona (p. ej. si cree que alguien más entró). */
+  async cerrarTodas(sesion: SesionAdmin, contexto: Contexto) {
+    const cerradas = await this.repositorio.revocarSesionesDe(sesion.adminId, this.ahora());
+    await this.auditar(
+      {
+        actorId: sesion.adminId,
+        accion: 'admin.logout_todas',
+        entidadId: sesion.adminId,
+        despues: { sesionesCerradas: cerradas },
+      },
+      contexto,
+    );
+  }
+
+  // ─── Auxiliares ───
+
+  private async adminDeSesion(sesion: SesionAdmin): Promise<AdminGuardado> {
+    const admin = await this.repositorio.buscarPorId(sesion.adminId);
+    if (!admin?.activo) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    return admin;
+  }
+
+  /** Sin TOTP activo solo se entra dentro del plazo que fijó la consola (24 h). */
+  private puedeEntrarSinTotp(admin: AdminGuardado, ahora: Date): boolean {
+    return admin.totpActivadoAt !== null || (admin.enrolarAntesDe ?? ahora) > ahora;
+  }
+
+  /** El TOTP debe estar activo (código o recuperación) o pendiente y en plazo (enrolar). */
+  private async adminParaSegundoPaso(sesion: SesionAdmin, conTotp: boolean) {
+    const admin = await this.adminDeSesion(sesion);
+    if (conTotp && !admin.totpActivadoAt) {
+      throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero configure la app autenticadora.');
+    }
+    if (!conTotp && admin.totpActivadoAt) throw totpYaActivo();
+    if (!this.puedeEntrarSinTotp(admin, this.ahora())) {
+      throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    }
+    return admin;
+  }
+
+  /** Reserva el intento; si la cuenta quedó bloqueada, la sesión pendiente ya no sirve. */
+  private async reservarSegundoPaso(admin: AdminGuardado, sesion: SesionAdmin, contexto: Contexto) {
+    const ahora = this.ahora();
+    const intento = await this.repositorio.reservarIntento(admin.id, ahora);
+    if (intento === null) {
+      await this.repositorio.revocarSesion(sesion.sesionId, ahora);
+      await this.auditar(
+        { actorId: admin.id, accion: 'admin.acceso_bloqueado', entidadId: admin.id },
+        contexto,
+      );
+      throw credencialesInvalidas();
+    }
+    return intento;
+  }
+
+  private async registrarFallo(
+    admin: AdminGuardado,
+    intento: number,
+    motivo: string,
+    contexto: Contexto,
+    sesionPendiente?: SesionAdmin,
+  ) {
+    const bloqueada = intento >= UMBRAL_BLOQUEO;
+    if (bloqueada && sesionPendiente) {
+      await this.repositorio.revocarSesion(sesionPendiente.sesionId, this.ahora());
+    }
+    await this.auditar(
+      {
+        actorId: admin.id,
+        accion: 'admin.login_fallido',
+        entidadId: admin.id,
+        despues: { motivo, intento, bloqueada },
+      },
+      contexto,
+    );
+  }
+
+  private async secretoTotp(adminId: string) {
+    const guardado = await this.repositorio.leerTotp(adminId);
+    if (!guardado?.secretoEnc) return null;
+    if (guardado.version !== this.entorno.MASTER_KEY_VERSION) {
+      // Rotación de la clave sin recifrar: es un error de operación, no del usuario (500).
+      throw new Error('El secreto TOTP está cifrado con otra versión de MASTER_KEY');
+    }
+    const secreto = descifrar(this.entorno.MASTER_KEY, guardado.secretoEnc, contextoTotp(adminId));
+    return { enc: guardado.secretoEnc, secreto };
+  }
+
+  /**
+   * Ingreso completo: la sesión pendiente se revoca, el contador vuelve a cero y se emite otra
+   * sesión (token nuevo: rotación al subir de privilegio) con 8 h de vigencia máxima.
+   */
+  private async entrar(
+    admin: AdminGuardado,
+    pendiente: SesionAdmin,
+    contexto: Contexto,
+    detalle: Record<string, string | number>,
+  ): Promise<SesionEmitida & { nombre: string; rol: RolAdmin }> {
+    const ahora = this.ahora();
+    // Se canjea la sesión pendiente primero y de forma atómica: dos códigos válidos enviados
+    // a la vez no abren dos sesiones.
+    if (!(await this.repositorio.revocarSesion(pendiente.sesionId, ahora))) {
+      throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    }
+    await this.repositorio.registrarEntrada(admin.id, ahora);
+    const token = nuevoToken();
+    await this.repositorio.crearSesion({
+      adminId: admin.id,
+      tokenHash: sha256(token),
+      lastSeenAt: ahora,
+      expiresAt: new Date(ahora.getTime() + VIGENCIA_MAXIMA_MS),
+      mfaVerificadaAt: ahora,
+      ip: contexto.ip,
+      userAgent: contexto.userAgent,
+    });
+    await this.auditar(
+      { actorId: admin.id, accion: 'admin.login', entidadId: admin.id, despues: detalle },
+      contexto,
+    );
+    return {
+      token,
+      segundos: VIGENCIA_MAXIMA_MS / 1000,
+      nombre: admin.nombre,
+      rol: admin.rol,
+    };
+  }
+}
+
+function totpYaActivo() {
+  return new ErrorApi(409, 'totp_ya_activo', 'La app autenticadora ya está configurada.');
+}

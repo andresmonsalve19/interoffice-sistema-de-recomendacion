@@ -1,0 +1,117 @@
+import type { RolAdmin } from '@interoffice/db';
+
+/**
+ * Acceso a datos de la autenticación del admin. Las operaciones que deciden la seguridad
+ * (reservar un intento, usar un paso TOTP, consumir un código) son atómicas en la BD: dos
+ * solicitudes simultáneas no pueden usar el mismo código ni saltarse el bloqueo.
+ */
+export const REPOSITORIO_AUTH = Symbol('REPOSITORIO_AUTH');
+
+/** Bloqueo progresivo (docs/03 §2): 5 fallos → 15 min; luego se duplica, hasta 24 h. */
+export const UMBRAL_BLOQUEO = 5;
+export const MINUTOS_BLOQUEO = 15;
+export const MAX_MINUTOS_BLOQUEO = 24 * 60;
+/** Fallos más viejos que esto se olvidan: el contador vuelve a empezar (auditoría de la 3.2). */
+export const HORAS_OLVIDO_INTENTOS = 24;
+/** Plazo para el primer ingreso (enrolar el TOTP) tras crear o restablecer la cuenta. */
+export const HORAS_PARA_ENROLAR = 24;
+
+/** Minutos de bloqueo que deja el intento fallido número `n` (0 si aún no bloquea). */
+export function minutosDeBloqueo(n: number): number {
+  if (n < UMBRAL_BLOQUEO) return 0;
+  const exponente = Math.min(n - UMBRAL_BLOQUEO, 7);
+  return Math.min(MINUTOS_BLOQUEO * 2 ** exponente, MAX_MINUTOS_BLOQUEO);
+}
+
+export interface AdminGuardado {
+  id: string;
+  email: string;
+  nombre: string;
+  rol: RolAdmin;
+  activo: boolean;
+  passwordHash: string;
+  totpActivadoAt: Date | null;
+  /** Sin TOTP activo, el ingreso solo se permite hasta esta fecha (null: nunca). */
+  enrolarAntesDe: Date | null;
+}
+
+export interface SesionGuardada {
+  id: string;
+  adminId: string;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  mfaVerificadaAt: Date | null;
+  revokedAt: Date | null;
+  admin: { activo: boolean; rol: RolAdmin; nombre: string };
+}
+
+export interface TotpGuardado {
+  secretoEnc: Uint8Array | null;
+  version: number | null;
+  activadoAt: Date | null;
+}
+
+export interface NuevaSesion {
+  adminId: string;
+  tokenHash: string;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  mfaVerificadaAt: Date | null;
+  ip: string;
+  userAgent: string;
+}
+
+/** Fila de auditoría: solo campos no sensibles (ni correos, ni códigos, ni hashes). */
+export interface EventoAuditoria {
+  actorId: string | null;
+  accion: string;
+  entidadId: string | null;
+  despues?: Record<string, string | number | boolean>;
+  ip: string;
+}
+
+export interface RepositorioAuthAdmin {
+  buscarPorCorreo(correo: string): Promise<AdminGuardado | null>;
+  buscarPorId(id: string): Promise<AdminGuardado | null>;
+  /**
+   * Cuenta un intento ANTES de verificarlo y, si llega al umbral, deja la cuenta bloqueada en
+   * la misma actualización. Devuelve el número del intento o `null` si la cuenta está
+   * bloqueada. Así, una ráfaga simultánea no consigue más de 5 verificaciones. Si el último
+   * intento fue hace más de 24 h, el contador arranca de cero.
+   */
+  reservarIntento(adminId: string, ahora: Date): Promise<number | null>;
+  /** El intento reservado resultó correcto, pero aún falta un paso: se descuenta. */
+  devolverIntento(adminId: string): Promise<void>;
+  /** Entrada completa: contador a cero, sin bloqueo y con la fecha del último ingreso. */
+  registrarEntrada(adminId: string, ahora: Date): Promise<void>;
+
+  crearSesion(sesion: NuevaSesion): Promise<void>;
+  buscarSesion(tokenHash: string): Promise<SesionGuardada | null>;
+  tocarSesion(id: string, ahora: Date): Promise<void>;
+  /** `false` si ya estaba revocada: así una sesión pendiente solo se canjea una vez. */
+  revocarSesion(id: string, ahora: Date): Promise<boolean>;
+  revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
+  /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
+  revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
+
+  leerTotp(adminId: string): Promise<TotpGuardado | null>;
+  /** Guarda un secreto nuevo solo si el TOTP no está activo. */
+  guardarTotpPendiente(adminId: string, secretoEnc: Buffer, version: number): Promise<boolean>;
+  /**
+   * Activa el TOTP solo si sigue pendiente con ESE secreto (si otra solicitud lo cambió en el
+   * medio, no se activa uno que la persona no tiene) y guarda los códigos de recuperación.
+   */
+  activarTotp(
+    adminId: string,
+    secretoEnc: Uint8Array,
+    paso: number,
+    hashesCodigos: string[],
+    ahora: Date,
+  ): Promise<boolean>;
+  /** Marca el paso como usado si es posterior al último: `false` si el código ya se usó. */
+  usarPasoTotp(adminId: string, paso: number): Promise<boolean>;
+  /** Quita el código si existe; devuelve cuántos quedan o `null` si no existía. */
+  consumirCodigo(adminId: string, hash: string, ahora: Date): Promise<number | null>;
+
+  auditar(evento: EventoAuditoria): Promise<void>;
+}
