@@ -44,7 +44,7 @@ La tarea 2.1 crea el esquema de la base de datos. Ese esquema guarda la lista de
 
 ### Reglas en SQL dentro de la migración
 Prisma no expresa CHECK, triggers ni permisos, así que van a mano al final de la migración. Prisma no los borra en migraciones futuras.
-- **32 CHECK de integridad:** documento, DV, correos en minúsculas, Habeas Data, intentos de OTP (≤ 5), estado ↔ stock, ruta de imagen relativa, OTP por lista, precios > 0, totales que cuadran, tasa de IVA, fila única de presupuesto, destino de la importación y SHA-256.
+- **33 CHECK de integridad:** documento, DV, correos en minúsculas, TOTP con versión de clave, Habeas Data (fecha y versión), intentos de OTP (≤ 5), estado ↔ stock, ruta de imagen relativa (lista blanca), OTP por lista, precios > 0, totales que cuadran, tasa de IVA, fila única de presupuesto, destino de la importación y SHA-256.
 - **`AuditLog` inmutable para cualquier rol:** triggers que rechazan UPDATE, DELETE y TRUNCATE. Así, un GRANT futuro o una restauración sin privilegios no reabren la tabla.
 - **Revocaciones:** sobre la ACL completa (`pg_class.relacl`), comparando contra el dueño de cada tabla e incluyendo `PUBLIC`:
   - UPDATE, DELETE y TRUNCATE de `AuditLog`;
@@ -78,6 +78,7 @@ Prisma no expresa CHECK, triggers ni permisos, así que van a mano al final de l
 |---|---|
 | 2.2–2.4 | Importadores idempotentes por la clave natural; derivar la clave de paquete de los códigos; cerrar paquetes que desaparecen; calcular `estado` al importar stock. |
 | 3 | Consumir OTP y códigos de recuperación de forma atómica; invalidar los OTP anteriores; HMAC con `OTP_PEPPER` e `IP_PEPPER`. |
+| 3 | En **cada** solicitud: si la lista de la sesión exige OTP, `clientId` y `otpVerificadoAt` deben existir y la lista debe coincidir con la del cliente (si no, se revoca la sesión). |
 | 3 | Sesión de admin válida solo con `mfaVerificadaAt`; AAD en AES-GCM (`tabla:columna:id`); revocar las sesiones del cliente al cambiarle la lista. |
 | 3 | Redacción con lista permitida en `AuditLog`; anonimización para la supresión (Ley 1581); serializador de `BigInt`. |
 | 3 | Decidir si se separan roles de BD (API pública vs admin/worker) o si se revoca SELECT por columna; la API se niega a arrancar si su rol es superusuario o dueño. |
