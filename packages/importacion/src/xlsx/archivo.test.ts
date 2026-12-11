@@ -223,6 +223,40 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     expect(() => revisar(hojaXml(cuerpo))).toThrow(ArchivoInvalidoError);
   });
 
+  it('suma los topes de todas las hojas, también las ocultas', () => {
+    // Cada hoja, sola, está justo en el tope de 100 000 celdas combinadas.
+    const conCombinacion = (n: number) => ({
+      nombre: `xl/worksheets/sheet${n}.xml`,
+      datos: hojaXml('<mergeCells><mergeCell ref="A1:CV1000"/></mergeCells>'),
+      comprimir: true,
+    });
+    expect(() =>
+      revisarPartes(extraerPartes(zip([TIPOS, LIBRO, conCombinacion(1)])), LIMITES_XLSX),
+    ).not.toThrow();
+    expect(() =>
+      revisarPartes(
+        extraerPartes(zip([TIPOS, LIBRO, conCombinacion(1), conCombinacion(2)])),
+        LIMITES_XLSX,
+      ),
+    ).toThrow(/demasiado contenido/);
+  });
+
+  it('rechaza más de 5 hojas', () => {
+    const hojas = Array.from({ length: 6 }, (_, i) => ({
+      nombre: `xl/worksheets/sheet${i + 1}.xml`,
+      datos: hojaXml(''),
+    }));
+    expect(() => revisarPartes(extraerPartes(zip([TIPOS, LIBRO, ...hojas])), LIMITES_XLSX)).toThrow(
+      /más de 5 hojas/,
+    );
+  });
+
+  it('cuenta como elementos las etiquetas con nombres no ASCII', () => {
+    const limites = { ...LIMITES_XLSX, elementosXmlMaximos: 10 };
+    expect(() => revisar(hojaXml('<é/>'.repeat(5)), limites)).not.toThrow();
+    expect(() => revisar(hojaXml('<é/>'.repeat(10)), limites)).toThrow(/demasiado contenido/);
+  });
+
   it('rechaza demasiadas combinaciones', () => {
     const muchas = Array.from(
       { length: 1_001 },

@@ -27,13 +27,15 @@ export interface LimitesXlsx {
   bytesDescomprimidosMaximos: number;
   /** Máximo de partes del ZIP. */
   entradasMaximas: number;
+  /** Máximo de hojas, ocultas incluidas (las listas actuales tienen 1). */
+  hojasMaximas: number;
   /** Máximo de filas por hoja (docs/03: Excel con límite de filas). */
   filasMaximas: number;
-  /** Máximo de celdas por hoja, y de textos compartidos del libro. */
+  /** Máximo de celdas en todo el libro, y de textos compartidos. */
   celdasMaximas: number;
-  /** Máximo de rangos (celdas combinadas y validaciones) por hoja. */
+  /** Máximo de rangos (celdas combinadas y validaciones) en todo el libro. */
   rangosMaximos: number;
-  /** Suma máxima de celdas cubiertas por esos rangos, por hoja. */
+  /** Suma máxima de celdas cubiertas por esos rangos, en todo el libro. */
   celdasEnRangosMaximas: number;
   /** Máximo de elementos XML en todo el libro. */
   elementosXmlMaximos: number;
@@ -47,6 +49,7 @@ export const LIMITES_XLSX: LimitesXlsx = {
   bytesMaximos: 10 * 1024 * 1024,
   bytesDescomprimidosMaximos: 20 * 1024 * 1024,
   entradasMaximas: 100,
+  hojasMaximas: 5,
   filasMaximas: 5_000,
   celdasMaximas: 100_000,
   rangosMaximos: 1_000,
@@ -222,10 +225,21 @@ export function extraerPartes(
   return partes;
 }
 
+/** Lo que exceljs crearía al cargar el libro entero, también las hojas ocultas. */
+interface Presupuesto {
+  elementos: number;
+  celdas: number;
+  rangos: number;
+  celdasEnRangos: number;
+}
+
+const ES_HOJA = /^xl\/worksheets\/sheet\d+\.xml$/;
+
 /**
  * Revisa que sea un libro de Excel sin macros y mide lo que le costaría a exceljs cargarlo:
- * filas, celdas, textos, rangos (cada celda de un rango combinado o validado se vuelve un objeto)
- * y elementos XML.
+ * hojas, filas, celdas, textos, rangos (cada celda de un rango combinado o validado se vuelve un
+ * objeto) y elementos XML. Los topes son del libro entero: exceljs carga todas las hojas, también
+ * las ocultas, antes de que el parser elija la visible.
  */
 export function revisarPartes(partes: Map<string, Uint8Array>, limites: LimitesXlsx): void {
   const tipos = partes.get('[Content_Types].xml');
@@ -235,18 +249,35 @@ export function revisarPartes(partes: Map<string, Uint8Array>, limites: LimitesX
   if (/macroEnabled|vbaProject|activeX|oleObject/i.test(texto(tipos))) {
     throw new ArchivoInvalidoError('El archivo tiene macros o controles ActiveX: no se acepta.');
   }
+  const hojas = [...partes.keys()].filter((nombre) => ES_HOJA.test(nombre)).length;
+  if (hojas > limites.hojasMaximas) {
+    throw new ArchivoInvalidoError(`El libro tiene más de ${limites.hojasMaximas} hojas.`);
+  }
 
-  let elementos = 0;
+  const presupuesto: Presupuesto = { elementos: 0, celdas: 0, rangos: 0, celdasEnRangos: 0 };
   for (const [nombre, datos] of partes) {
     if (!/\.(xml|rels|vml)$/.test(nombre)) continue;
     const xml = texto(datos);
-    elementos += contar(xml, /<[A-Za-z_]/g);
-    if (elementos > limites.elementosXmlMaximos) throw demasiado('contenido');
-    if (nombre === 'xl/sharedStrings.xml' && contar(xml, etiqueta('si')) > limites.celdasMaximas) {
-      throw demasiado('textos');
+    if (ES_HOJA.test(nombre)) {
+      revisarHoja(xml, limites, presupuesto);
+      continue;
     }
-    if (/^xl\/worksheets\/sheet\d+\.xml$/.test(nombre)) revisarHoja(xml, limites);
+    let textos = 0;
+    recorrerEtiquetas(xml, (etiqueta) => {
+      contarElemento(presupuesto, limites);
+      if (
+        nombre === 'xl/sharedStrings.xml' &&
+        etiqueta === 'si' &&
+        ++textos > limites.celdasMaximas
+      ) {
+        throw demasiado('textos');
+      }
+    });
   }
+}
+
+function contarElemento(presupuesto: Presupuesto, limites: LimitesXlsx): void {
+  if (++presupuesto.elementos > limites.elementosXmlMaximos) throw demasiado('contenido');
 }
 
 /**
@@ -270,17 +301,15 @@ function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
 /** Columna más alta de Excel (XFD). */
 const COLUMNA_MAXIMA = 16_384;
 
-function revisarHoja(xml: string, limites: LimitesXlsx): void {
-  // Conteos por texto: una etiqueta real siempre aparece como "<row", "<c"; a lo sumo sobran.
-  if (contar(xml, etiqueta('row')) > limites.filasMaximas) throw demasiadasFilas(limites);
-  if (contar(xml, etiqueta('c')) > limites.celdasMaximas) throw demasiado('celdas');
-
+function revisarHoja(xml: string, limites: LimitesXlsx, presupuesto: Presupuesto): void {
   // Los atributos se leen con saxes, el mismo parser de exceljs. Con una regex, un atributo
   // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
-  const rangos: string[] = [];
+  let filas = 0;
   recorrerEtiquetas(xml, (nombre, atributos) => {
+    contarElemento(presupuesto, limites);
     switch (nombre) {
       case 'row': {
+        if (++filas > limites.filasMaximas) throw demasiadasFilas(limites);
         // exceljs crea la fila r aunque esté vacía.
         const r = atributos['r'];
         if (r === undefined) break;
@@ -288,6 +317,9 @@ function revisarHoja(xml: string, limites: LimitesXlsx): void {
         if (Number(r) > limites.filasMaximas) throw demasiadasFilas(limites);
         break;
       }
+      case 'c':
+        if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
+        break;
       case 'col': {
         // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
         const min = numeroColumna(atributos['min']);
@@ -296,31 +328,32 @@ function revisarHoja(xml: string, limites: LimitesXlsx): void {
         break;
       }
       case 'mergeCell':
-        rangos.push(atributos['ref'] ?? '');
+        agregarRango(atributos['ref'] ?? '', limites, presupuesto);
         break;
       case 'dataValidation': {
         // (La selección y el formato condicional también tienen sqref, pero exceljs no los expande.)
         const sqref = atributos['sqref'];
         if (sqref === undefined) throw danado('validación de datos');
-        rangos.push(...sqref.trim().split(/\s+/));
+        for (const rango of sqref.trim().split(/\s+/)) agregarRango(rango, limites, presupuesto);
         break;
       }
     }
-    if (rangos.length > limites.rangosMaximos) throw demasiado('celdas combinadas');
   });
+}
 
-  // Rangos que exceljs expande celda por celda: combinaciones y validaciones de datos.
-  let celdas = 0;
-  for (const rango of rangos) {
-    const r = areaDeRango(rango);
-    if (r === null) throw danado(`rango ${rango.slice(0, 30)}`);
-    if (r.filaHasta > limites.filasMaximas) {
-      throw new ArchivoInvalidoError(
-        `Hay celdas combinadas o con validación de datos más allá de la fila ${limites.filasMaximas}.`,
-      );
-    }
-    celdas += r.area;
-    if (celdas > limites.celdasEnRangosMaximas) throw demasiado('celdas combinadas');
+/** Un rango que exceljs expandirá celda por celda (combinación o validación de datos). */
+function agregarRango(rango: string, limites: LimitesXlsx, presupuesto: Presupuesto): void {
+  if (++presupuesto.rangos > limites.rangosMaximos) throw demasiado('celdas combinadas');
+  const r = areaDeRango(rango);
+  if (r === null) throw danado(`rango ${rango.slice(0, 30)}`);
+  if (r.filaHasta > limites.filasMaximas) {
+    throw new ArchivoInvalidoError(
+      `Hay celdas combinadas o con validación de datos más allá de la fila ${limites.filasMaximas}.`,
+    );
+  }
+  presupuesto.celdasEnRangos += r.area;
+  if (presupuesto.celdasEnRangos > limites.celdasEnRangosMaximas) {
+    throw demasiado('celdas combinadas');
   }
 }
 
@@ -479,17 +512,6 @@ function iguales(a: Uint8Array, b: Uint8Array): boolean {
 
 const decodificador = new TextDecoder();
 const texto = (datos: Uint8Array) => decodificador.decode(datos);
-
-/** Cuántas veces aparece `re` (con bandera g) sin crear un arreglo con todas las coincidencias. */
-function contar(s: string, re: RegExp): number {
-  let n = 0;
-  re.lastIndex = 0;
-  while (re.exec(s) !== null) n++;
-  return n;
-}
-
-/** Apertura de un elemento, con o sin prefijo de espacio de nombres: <c …>, <x:c …>. */
-const etiqueta = (nombre: string) => new RegExp(`<(?:[\\w.-]+:)?${nombre}[\\s/>]`, 'g');
 
 const danado = (detalle: string) =>
   new ArchivoInvalidoError(`El archivo .xlsx está dañado o no es válido (${detalle}).`);
