@@ -98,7 +98,7 @@ export function revisarHoja(
         ubicacion(nombre, padre?.nombre);
       }
       pila.push(marco(nombre));
-      // Con "Mostrar un cero en las celdas que tienen un valor cero" apagado, un stock 0 se ve
+      // Con "Mostrar un cero en celdas que tienen un valor cero" apagado, un stock 0 se ve
       // vacío y se importa 0. Se mira en cualquier elemento: Excel lo lee de <sheetView>.
       if (/^(0|false)$/.test(atributos['showZeros'] ?? '')) throw ocultaCeros();
       switch (nombre) {
@@ -313,7 +313,7 @@ const ocultasPorDefecto = () =>
 
 const ocultaCeros = () =>
   new ArchivoInvalidoError(
-    'Una hoja oculta los ceros: en Opciones de Excel, Avanzadas, active "Mostrar un cero en las ' +
+    'Una hoja oculta los ceros: en Archivo > Opciones > Avanzadas, active "Mostrar un cero en ' +
       'celdas que tienen un valor cero" para esa hoja y guarde el archivo.',
   );
 

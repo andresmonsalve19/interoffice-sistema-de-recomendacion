@@ -76,6 +76,34 @@ describe('plantillas llenas armadas por el código', () => {
   });
 });
 
+/** Lo que el archivo dice de quien lo guardó (vacío si nada). */
+function datosPersonales(archivo: Uint8Array): string[] {
+  const partes = extraerPartes(archivo);
+  const xml = (nombre: string) => {
+    const datos = partes.get(nombre);
+    return datos ? new TextDecoder().decode(datos) : '';
+  };
+  const valor = (texto: string, elemento: string) =>
+    new RegExp(`<${elemento}>([^<]*)</${elemento}>`).exec(texto)?.[1] ?? '';
+  const hallados: string[] = [];
+  const core = xml('docProps/core.xml');
+  for (const campo of ['dc:creator', 'cp:lastModifiedBy']) {
+    // "Comercializadora Interoffice" lo pone la plantilla y "Unknown", exceljs.
+    if (!['', 'Comercializadora Interoffice', 'Unknown'].includes(valor(core, campo))) {
+      hallados.push(campo);
+    }
+  }
+  const app = xml('docProps/app.xml');
+  for (const campo of ['Company', 'Manager']) if (valor(app, campo) !== '') hallados.push(campo);
+  if (/absPath/.test(xml('xl/workbook.xml'))) hallados.push('ruta del archivo (absPath)');
+  for (const nombre of partes.keys()) {
+    if (/^(docProps\/custom\.xml|xl\/persons\/|xl\/comments|xl\/threadedComments\/)/.test(nombre)) {
+      hallados.push(nombre);
+    }
+  }
+  return hallados;
+}
+
 describe('plantillas llenas guardadas en Excel de escritorio (B17)', () => {
   for (const { tipo, llena, ruta } of casos) {
     it.skipIf(!existsSync(ruta))(`${llena.archivo}: se lee igual que la del código`, async () => {
@@ -85,15 +113,10 @@ describe('plantillas llenas guardadas en Excel de escritorio (B17)', () => {
     });
 
     it.skipIf(!existsSync(ruta))(`${llena.archivo}: no trae datos personales`, () => {
-      // Excel guarda el nombre de quien crea o modifica el archivo; antes de versionarlo se quita
-      // con "Inspeccionar documento" (ver el README de la carpeta).
-      const core = extraerPartes(new Uint8Array(readFileSync(ruta))).get('docProps/core.xml');
-      const xml = core ? new TextDecoder().decode(core) : '';
-      for (const campo of ['dc:creator', 'cp:lastModifiedBy']) {
-        const valor = new RegExp(`<${campo}>([^<]*)</${campo}>`).exec(xml)?.[1] ?? '';
-        // "Comercializadora Interoffice" lo pone la plantilla y "Unknown", exceljs.
-        expect(['', 'Comercializadora Interoffice', 'Unknown'], campo).toContain(valor);
-      }
+      // Excel guarda quién creó o modificó el archivo, la empresa, la ruta local (con el usuario
+      // de Windows) y, en algunas cuentas, etiquetas de confidencialidad. Antes de versionarlo se
+      // quitan con "Inspeccionar documento" (README de la carpeta). Ley 1581.
+      expect(datosPersonales(new Uint8Array(readFileSync(ruta)))).toEqual([]);
     });
   }
 });

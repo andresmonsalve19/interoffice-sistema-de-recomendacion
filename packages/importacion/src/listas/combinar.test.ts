@@ -29,6 +29,12 @@ describe('listasACsv', () => {
     expect(linea({ descripcion: 'BASE "NEGRA", NYLON' })).toContain(',"BASE ""NEGRA"", NYLON",');
   });
 
+  it('cita el punto y coma, el separador de Excel en Colombia (auditoría de la 2.7)', () => {
+    expect(linea({ descripcion: 'SILLA;=HYPERLINK("http://x";"clic")' })).toContain(
+      ',"SILLA;=HYPERLINK(""http://x"";""clic"")",',
+    );
+  });
+
   it('antepone un apóstrofo a lo que se abriría como fórmula', () => {
     for (const formula of ['=1+1', '+57', '-5', '@SUMA(A1)', ' =1']) {
       expect(linea({ descripcion: formula }), formula).toContain(`,'`);
@@ -47,7 +53,7 @@ describe('listasACsv', () => {
     expect(datos).not.toMatch(/[\p{Cc}\p{Cf}\u2028\u2029]/u);
     // Los espacios (salto, retorno, tabulador) quedan como espacio, igual que en la BD.
     expect(datos).toContain(',LINEA 1 LINEA 2  FIN\uFFFDOCULTO ,');
-    expect(datos).toContain(',SILLA\uFFFD[2J\uFFFD]52;c;SGFjaw==\uFFFD,');
+    expect(datos).toContain(',"SILLA\uFFFD[2J\uFFFD]52;c;SGFjaw==\uFFFD",');
     expect(csv.split('\n')).toHaveLength(3);
   });
 });
