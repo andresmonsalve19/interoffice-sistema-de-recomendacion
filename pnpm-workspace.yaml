@@ -23,3 +23,7 @@ overrides:
   # Dependabot #2 (alta): ReDoS en Schema.TemplateLiteral de effect <= 3.22.0. Llega por
   # @prisma/config (solo lee nuestro prisma.config.ts). Quitar cuando Prisma traiga >= 3.22.1.
   '@prisma/config>effect': 3.22.1
+  # exceljs 4.4.0 (el último) fija unzipper ^0.10: GHSA Zip Slip (alta) en unzipper <= 0.12.3.
+  # exceljs solo lo usa para leer en memoria (no extrae a disco), pero se fuerza la versión
+  # corregida. Quitar cuando exceljs publique una versión con unzipper >= 0.12.4.
+  'exceljs>unzipper': 0.12.5
