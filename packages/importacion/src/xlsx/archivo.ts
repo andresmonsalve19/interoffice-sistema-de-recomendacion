@@ -13,7 +13,11 @@
  * 4. Se cuentan filas, celdas, rangos, elementos XML y texto antes de cargar el libro. Los
  *    atributos se leen con saxes, el mismo parser de exceljs, para ver lo mismo que verá él. El
  *    texto se cuenta por cada celda que lo usa: un texto compartido de 14 MB (20 KB comprimido)
- *    usado en muchas celdas obligaba a los lectores a recorrerlo una vez por celda.
+ *    usado en muchas celdas obligaba a los lectores a recorrerlo una vez por celda. Cada celda
+ *    se mide como la arma exceljs (todo el texto de sus <v> y <t>, y el número de texto
+ *    compartido con parseInt), y los tramos con formato cuentan aunque estén vacíos.
+ *    Opcionalmente se rechaza cualquier fórmula, mirando el XML (exceljs la esconde si la celda
+ *    además tiene un hipervínculo).
  * 5. Se arma un ZIP nuevo, sin comprimir, solo con las partes revisadas: lo que lee exceljs es
  *    exactamente lo que se validó.
  *
@@ -48,6 +52,11 @@ export interface LimitesXlsx {
   textoMaximo: number;
   /** Máximo de caracteres de un texto (el de una celda de Excel es 32 767). */
   largoTextoMaximo: number;
+}
+
+export interface RevisionXlsx {
+  /** Rechazar cualquier celda con fórmula (`<f>`), aunque esté en una hoja oculta. */
+  sinFormulas?: boolean;
 }
 
 /**
@@ -111,9 +120,10 @@ const EXTRAS_PROHIBIDOS = new Set([0x0001, 0x7075]);
 export function prepararXlsx(
   archivo: Uint8Array,
   limites: LimitesXlsx = LIMITES_XLSX,
+  revision: RevisionXlsx = {},
 ): ArrayBuffer {
   const partes = extraerPartes(archivo, limites);
-  revisarPartes(partes, limites);
+  revisarPartes(partes, limites, revision);
   quitarNombresDefinidos(partes);
   return armarZip(partes);
 }
@@ -256,7 +266,11 @@ const ES_HOJA = /^xl\/worksheets\/sheet\d+\.xml$/;
  * objeto) y elementos XML. Los topes son del libro entero: exceljs carga todas las hojas, también
  * las ocultas, antes de que el parser elija la visible.
  */
-export function revisarPartes(partes: Map<string, Uint8Array>, limites: LimitesXlsx): void {
+export function revisarPartes(
+  partes: Map<string, Uint8Array>,
+  limites: LimitesXlsx,
+  revision: RevisionXlsx = {},
+): void {
   const tipos = partes.get('[Content_Types].xml');
   if (!tipos || !partes.has('xl/workbook.xml')) {
     throw new ArchivoInvalidoError('El archivo no es un libro de Excel (.xlsx).');
@@ -277,53 +291,70 @@ export function revisarPartes(partes: Map<string, Uint8Array>, limites: LimitesX
     texto: 0,
   };
   // Los textos compartidos primero: las hojas los usan por número.
-  const largos = partes.has(TEXTOS_COMPARTIDOS)
+  const costos = partes.has(TEXTOS_COMPARTIDOS)
     ? revisarTextosCompartidos(texto(partes.get(TEXTOS_COMPARTIDOS)!), limites, presupuesto)
     : [];
   for (const [nombre, datos] of partes) {
     if (!/\.(xml|rels|vml)$/.test(nombre) || nombre === TEXTOS_COMPARTIDOS) continue;
     const xml = texto(datos);
     if (ES_HOJA.test(nombre)) {
-      revisarHoja(xml, limites, presupuesto, largos);
+      revisarHoja(xml, limites, presupuesto, costos, revision);
       continue;
     }
     recorrerEtiquetas(xml, () => contarElemento(presupuesto, limites));
   }
 }
 
-/** Largo de cada texto compartido (`<si>`), en orden; cada uno ≤ largoTextoMaximo. */
+/**
+ * Tramos con formato (`<r>`, `<rPh>`) de un texto. Excel usa pocos; leer un texto con formato
+ * recorre cada tramo, y miles de tramos vacíos costaban sin sumar caracteres.
+ */
+const TRAMOS_MAXIMOS = 256;
+
+/**
+ * Costo de leer cada texto compartido (`<si>`), en orden: sus caracteres más sus tramos. Cada
+ * texto tiene ≤ largoTextoMaximo caracteres y ≤ TRAMOS_MAXIMOS tramos.
+ */
 function revisarTextosCompartidos(
   xml: string,
   limites: LimitesXlsx,
   presupuesto: Presupuesto,
 ): number[] {
-  const largos: number[] = [];
+  const costos: number[] = [];
+  let caracteres = 0;
+  let tramos = 0;
   let enTexto = 0;
   recorrerEtiquetas(
     xml,
     (etiqueta) => {
       contarElemento(presupuesto, limites);
-      if (etiqueta === 'si' && largos.push(0) > limites.celdasMaximas) throw demasiado('textos');
-      if (etiqueta === 't') enTexto++;
+      if (etiqueta === 'si') {
+        if (costos.push(0) > limites.celdasMaximas) throw demasiado('textos');
+        caracteres = 0;
+        tramos = 0;
+      } else if (etiqueta === 'r' || etiqueta === 'rPh') {
+        if (++tramos > TRAMOS_MAXIMOS) throw demasiado('texto con formato');
+        if (costos.length > 0) costos[costos.length - 1]! += 1;
+      } else if (etiqueta === 't') enTexto++;
     },
     {
       alTexto: (t) => {
-        const i = largos.length - 1;
-        if (enTexto === 0 || i < 0) return;
-        largos[i]! += t.length;
-        if (largos[i]! > limites.largoTextoMaximo) throw textoLargo(limites);
+        if (enTexto === 0 || costos.length === 0) return;
+        caracteres += t.length;
+        if (caracteres > limites.largoTextoMaximo) throw textoLargo(limites);
+        costos[costos.length - 1]! += t.length;
       },
       alCerrar: (etiqueta) => {
-        if (etiqueta === 't') enTexto--;
+        if (etiqueta === 't' && enTexto > 0) enTexto--;
       },
     },
   );
-  return largos;
+  return costos;
 }
 
-function sumarTexto(caracteres: number, limites: LimitesXlsx, presupuesto: Presupuesto): void {
-  if (caracteres > limites.largoTextoMaximo) throw textoLargo(limites);
-  presupuesto.texto += caracteres;
+/** Suma al presupuesto de texto del libro lo que costará leer una celda. */
+function sumarTexto(costo: number, limites: LimitesXlsx, presupuesto: Presupuesto): void {
+  presupuesto.texto += costo;
   if (presupuesto.texto > limites.textoMaximo) throw demasiado('texto');
 }
 
@@ -352,28 +383,58 @@ function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
 /** Columna más alta de Excel (XFD). */
 const COLUMNA_MAXIMA = 16_384;
 
+/** La celda abierta, medida como la arma exceljs (cell-xform.js). */
+interface CeldaAbierta {
+  /** Atributo `t`: "s" = el valor es el número de un texto compartido. */
+  tipo: string | undefined;
+  referencia: string | undefined;
+  /** Todo el texto de sus `<v>` y `<t>`, juntos: exceljs los concatena. */
+  texto: string;
+  tramos: number;
+  formula: boolean;
+}
+
 function revisarHoja(
   xml: string,
   limites: LimitesXlsx,
   presupuesto: Presupuesto,
-  largos: readonly number[],
+  costos: readonly number[],
+  revision: RevisionXlsx,
 ): void {
   // Los atributos se leen con saxes, el mismo parser de exceljs. Con una regex, un atributo
   // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
   let filas = 0;
-  /** Tipo de la celda abierta (`t`): "s" = el valor es el número de un texto compartido. */
-  let tipoCelda: string | undefined;
-  /** Dentro de <v> o <t> de una celda; su texto se junta hasta cerrar, como hace exceljs. */
+  let celda: CeldaAbierta | null = null;
+  /** Profundidad dentro de <v> o <t> de la celda abierta. */
   let enValor = 0;
-  let valor = '';
   recorrerEtiquetas(
     xml,
     (nombre, atributos) => {
       contarElemento(presupuesto, limites);
       switch (nombre) {
+        case 'c':
+          if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
+          celda = {
+            tipo: atributos['t'],
+            referencia: atributos['r'],
+            texto: '',
+            tramos: 0,
+            formula: false,
+          };
+          enValor = 0;
+          break;
         case 'v':
         case 't':
-          if (enValor++ === 0) valor = '';
+          if (celda) enValor++;
+          break;
+        case 'r':
+        case 'rPh':
+          if (celda && ++celda.tramos > TRAMOS_MAXIMOS) throw demasiado('texto con formato');
+          break;
+        case 'f':
+          if (!celda) break;
+          celda.formula = true;
+          if (revision.sinFormulas) throw conFormula(celda.referencia);
           break;
         case 'row': {
           if (++filas > limites.filasMaximas) throw demasiadasFilas(limites);
@@ -384,10 +445,6 @@ function revisarHoja(
           if (Number(r) > limites.filasMaximas) throw demasiadasFilas(limites);
           break;
         }
-        case 'c':
-          if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
-          tipoCelda = atributos['t'];
-          break;
         case 'col': {
           // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
           const min = numeroColumna(atributos['min']);
@@ -409,29 +466,42 @@ function revisarHoja(
     },
     {
       alTexto: (t) => {
-        if (enValor === 0) return;
-        valor += t;
-        if (valor.length > limites.largoTextoMaximo) throw textoLargo(limites);
+        if (!celda || enValor === 0) return;
+        celda.texto += t;
+        // El tope es de la celda entera, no de cada <t>: exceljs junta todos sus tramos.
+        if (celda.texto.length > limites.largoTextoMaximo) throw textoLargo(limites);
       },
       alCerrar: (nombre) => {
-        if ((nombre !== 'v' && nombre !== 't') || enValor === 0 || --enValor > 0) return;
-        // En una celda de texto compartido, <v> es el número del texto: cuenta su largo.
-        const indice = nombre === 'v' && tipoCelda === 's' ? Number(valor.trim()) : NaN;
-        sumarTexto(
-          Number.isInteger(indice) ? (largos[indice] ?? 0) : valor.length,
-          limites,
-          presupuesto,
-        );
+        if ((nombre === 'v' || nombre === 't') && celda && enValor > 0) enValor--;
+        if (nombre !== 'c' || !celda) return;
+        sumarTexto(costoDeCelda(celda, costos), limites, presupuesto);
+        celda = null;
       },
     },
   );
+}
+
+/**
+ * Lo que costará leer la celda. Una celda de texto compartido (`t="s"`, sin fórmula) vale lo que
+ * su texto; exceljs toma el número con parseInt sobre todo el texto de la celda ("0.5", "0x" o
+ * "1" + "0" en dos <v>), así que aquí se exige un número limpio y que el texto exista.
+ */
+function costoDeCelda(celda: CeldaAbierta, costos: readonly number[]): number {
+  if (celda.tipo !== 's' || celda.formula || celda.texto === '') {
+    return celda.texto.length + celda.tramos;
+  }
+  const indice =
+    celda.tramos === 0 && /^\s*\d{1,7}\s*$/.test(celda.texto) ? Number(celda.texto) : NaN;
+  if (!(indice < costos.length)) throw danado('número de texto compartido');
+  return costos[indice]!;
 }
 
 /** Un rango que exceljs expandirá celda por celda (combinación o validación de datos). */
 function agregarRango(rango: string, limites: LimitesXlsx, presupuesto: Presupuesto): void {
   if (++presupuesto.rangos > limites.rangosMaximos) throw demasiado('celdas combinadas');
   const r = areaDeRango(rango);
-  if (r === null) throw danado(`rango ${rango.slice(0, 30)}`);
+  // Sin repetir el rango: es texto del archivo.
+  if (r === null) throw danado('rango de celdas');
   if (r.filaHasta > limites.filasMaximas) {
     throw new ArchivoInvalidoError(
       `Hay celdas combinadas o con validación de datos más allá de la fila ${limites.filasMaximas}.`,
@@ -616,6 +686,13 @@ const demasiado = (que: string) =>
 const textoLargo = (limites: LimitesXlsx) =>
   new ArchivoInvalidoError(
     `Hay una celda con más de ${limites.largoTextoMaximo} caracteres (el máximo de Excel).`,
+  );
+
+/** La referencia solo se repite si es una dirección de celda (es texto del archivo). */
+const conFormula = (referencia: string | undefined) =>
+  new ArchivoInvalidoError(
+    `${referencia && /^[A-Z]{1,3}\d{1,7}$/.test(referencia) ? `La celda ${referencia}` : 'Una celda'} ` +
+      'tiene una fórmula: copie los datos y péguelos como solo valores.',
   );
 
 const demasiadasFilas = (limites: LimitesXlsx) =>

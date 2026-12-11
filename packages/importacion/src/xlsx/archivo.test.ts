@@ -319,6 +319,82 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     ).not.toThrow();
   });
 
+  describe('evasiones del tope de texto (auditoría A1-bis)', () => {
+    const limites = { ...LIMITES_XLSX, textoMaximo: 1_000 };
+    /** Once textos: del 0 al 9 de un carácter y el 10 de 100. */
+    const compartidos = {
+      nombre: 'xl/sharedStrings.xml',
+      datos: `<sst>${'<si><t>x</t></si>'.repeat(10)}<si><t>${'a'.repeat(100)}</t></si></sst>`,
+      comprimir: true,
+    };
+    const conCeldas =
+      (celda: string, veces: number, otras = compartidos) =>
+      () =>
+        revisarPartes(
+          extraerPartes(
+            zip([
+              TIPOS,
+              LIBRO,
+              otras,
+              hoja(
+                `<worksheet><sheetData><row>${celda.repeat(veces)}</row></sheetData></worksheet>`,
+              ),
+            ]),
+          ),
+          limites,
+        );
+
+    it('a) mide el número de texto compartido como exceljs (parseInt de todo el texto)', () => {
+      expect(conCeldas('<c t="s"><v>10</v></c>', 10)).not.toThrow();
+      expect(conCeldas('<c t="s"><v>10</v></c>', 11)).toThrow(/demasiado contenido \(texto\)/);
+      // "1" y "0" en dos <v>: exceljs lee 10.
+      expect(conCeldas('<c t="s"><v>1</v><v>0</v></c>', 11)).toThrow(/demasiado contenido/);
+      // <t> en vez de <v>: exceljs también lo toma como el número.
+      expect(conCeldas('<c t="s"><t>10</t></c>', 11)).toThrow(/demasiado contenido/);
+      for (const raro of ['0.5', '0x', '10a', ' ', '99']) {
+        expect(conCeldas(`<c t="s"><v>${raro}</v></c>`, 1), raro).toThrow(/texto compartido/);
+      }
+    });
+
+    it('b) cuenta los tramos con formato aunque estén vacíos, con tope por texto', () => {
+      const vacios = (n: number) => ({
+        ...compartidos,
+        datos: `<sst><si>${'<r><t></t></r>'.repeat(n)}</si></sst>`,
+      });
+      expect(conCeldas('<c t="s"><v>0</v></c>', 5, vacios(200))).not.toThrow();
+      expect(conCeldas('<c t="s"><v>0</v></c>', 6, vacios(200))).toThrow(/demasiado contenido/);
+      expect(conCeldas('<c t="s"><v>0</v></c>', 1, vacios(257))).toThrow(/texto con formato/);
+      expect(conCeldas(`<c t="inlineStr"><is>${'<r><t/></r>'.repeat(257)}</is></c>`, 1)).toThrow(
+        /texto con formato/,
+      );
+    });
+
+    it('d) el tope de 32 767 es de la celda entera, no de cada <t>', () => {
+      const mitad = 'a'.repeat(20_000);
+      expect(
+        conCeldas(`<c t="inlineStr"><is><r><t>${mitad}</t></r><r><t>${mitad}</t></r></is></c>`, 1),
+      ).toThrow(/más de 32767 caracteres/);
+    });
+  });
+
+  it('con sinFormulas rechaza cualquier <f>, sin repetir referencias raras', () => {
+    const conFormula = (referencia: string) =>
+      zip([
+        TIPOS,
+        LIBRO,
+        hoja(
+          `<worksheet><sheetData><row><c r="${referencia}" t="str"><f>H2</f><v>x</v></c></row></sheetData></worksheet>`,
+        ),
+      ]);
+    expect(() => prepararXlsx(conFormula('F2'))).not.toThrow();
+    expect(() => prepararXlsx(conFormula('F2'), LIMITES_XLSX, { sinFormulas: true })).toThrow(
+      'La celda F2 tiene una fórmula: copie los datos y péguelos como solo valores.',
+    );
+    expect(() =>
+      prepararXlsx(conFormula('Ana Pérez'), LIMITES_XLSX, { sinFormulas: true }),
+    ).toThrow('Una celda tiene una fórmula: copie los datos y péguelos como solo valores.');
+  });
+
   it('rechaza filas o celdas por encima del límite', () => {
     const limites = { ...LIMITES_XLSX, filasMaximas: 3, celdasMaximas: 4 };
     const filas = (n: number) =>
