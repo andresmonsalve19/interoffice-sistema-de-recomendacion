@@ -178,3 +178,28 @@ export async function conApp(
 export function cuerpo<T = Record<string, unknown>>(respuesta: LightMyRequestResponse): T {
   return respuesta.json<T>();
 }
+
+/** Un producto creado directo en la BD (sin pasar por la API), con su categoría. */
+export async function productoEnBd(
+  bd: ClientePrisma,
+  datos: { codigo: string | null; referencia: string },
+): Promise<{ id: string }> {
+  const categoria = await bd.category.upsert({
+    where: { slug: 'prueba-e2e' },
+    create: { slug: 'prueba-e2e', nombre: 'Prueba E2E', orden: 999 },
+    update: {},
+    select: { id: true },
+  });
+  return bd.product.create({
+    data: {
+      ...datos,
+      nombre: datos.referencia,
+      tipo: 'PARTE',
+      categoryId: categoria.id,
+      descripcion: 'Producto de prueba',
+      estado: 'NO_APLICA',
+      stock: null,
+    },
+    select: { id: true },
+  });
+}

@@ -10,6 +10,7 @@ import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@i
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
+import { PreciosModule } from './precios/precios.module.js';
 import { REPOSITORIO_AUTH } from './auth-admin/repositorio.js';
 import { RepositorioAuthPrisma } from './auth-admin/repositorio-prisma.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from './configuracion.js';
@@ -72,6 +73,7 @@ export class AppModule {
         }),
         AuditoriaModule,
         CatalogoModule,
+        PreciosModule,
       ],
     };
   }

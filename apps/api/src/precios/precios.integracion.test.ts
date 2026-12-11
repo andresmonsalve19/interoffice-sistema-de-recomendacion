@@ -1,0 +1,313 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  clientePruebas,
+  conApp,
+  conBd,
+  cuerpo,
+  productoEnBd,
+  TOPE_E2E,
+} from '../pruebas/app-bd.prueba.js';
+
+/** Listas, precios y paquetes de punta a punta (tarea 3.4). */
+describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TOPE_E2E }, () => {
+  const prisma = clientePruebas();
+  afterAll(() => prisma.$disconnect());
+
+  interface Fila {
+    id: string;
+    [campo: string]: unknown;
+  }
+
+  const NO_EXISTE = '0190f5b8-0000-7000-8000-000000000000';
+
+  describe('listas', () => {
+    it('crea una lista que exige OTP y no es la de defecto, la edita y la borra con reautenticación', async () => {
+      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        const creada = await enviar('POST', '/admin-api/listas', {
+          numero: 9001,
+          nombre: ' Distribuidores  E2E ',
+          vigencia: 'ENERO 2027',
+        });
+        expect(creada.statusCode).toBe(201);
+        const lista = cuerpo<Fila>(creada);
+        expect(lista).toMatchObject({
+          numero: 9001,
+          nombre: 'Distribuidores E2E',
+          descripcion: null,
+          esDefault: false,
+          requiereOtp: true,
+        });
+        const repetida = await enviar('POST', '/admin-api/listas', {
+          numero: 9001,
+          nombre: 'Otra',
+        });
+        expect(repetida.statusCode).toBe(409);
+        for (const datos of [
+          { numero: 0, nombre: 'X' },
+          { numero: 9002, nombre: 'X', esDefault: true },
+          { numero: 9002, nombre: 'X', requiereOtp: false },
+        ]) {
+          expect((await enviar('POST', '/admin-api/listas', datos)).statusCode).toBe(400);
+        }
+
+        const editada = await enviar('PATCH', `/admin-api/listas/${lista.id}`, {
+          vigencia: null,
+          descripcion: 'Para distribuidores',
+        });
+        expect(cuerpo(editada)).toMatchObject({
+          vigencia: null,
+          descripcion: 'Para distribuidores',
+        });
+        expect(
+          (await enviar('PATCH', `/admin-api/listas/${lista.id}`, { numero: 5 })).statusCode,
+        ).toBe(400);
+
+        const todas = cuerpo<{ filas: Fila[] }>(await enviar('GET', '/admin-api/listas'));
+        expect(todas.filas.find((f) => f.id === lista.id)).toMatchObject({
+          precios: 0,
+          clientes: 0,
+        });
+
+        const sinReauth = await enviar('DELETE', `/admin-api/listas/${lista.id}`);
+        expect(sinReauth.statusCode).toBe(403);
+        await reautenticar();
+        expect((await enviar('DELETE', `/admin-api/listas/${lista.id}`)).statusCode).toBe(204);
+        expect(await bd.priceList.findUnique({ where: { id: lista.id } })).toBeNull();
+      });
+    });
+
+    it('no borra la de defecto ni una con clientes; borra sus precios y sesiones viejas', async () => {
+      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        await reautenticar();
+        const porDefecto =
+          (await bd.priceList.findFirst({ where: { esDefault: true }, select: { id: true } })) ??
+          (await bd.priceList.create({
+            data: { numero: 9100, nombre: 'Defecto E2E', esDefault: true, requiereOtp: false },
+            select: { id: true },
+          }));
+        const deDefecto = await enviar('DELETE', `/admin-api/listas/${porDefecto.id}`);
+        expect(deDefecto.statusCode).toBe(409);
+        expect(cuerpo(deDefecto)).toMatchObject({ error: 'lista_por_defecto' });
+
+        const lista = await bd.priceList.create({
+          data: { numero: 9003, nombre: 'Con clientes E2E' },
+          select: { id: true },
+        });
+        const cliente = await bd.client.create({
+          data: {
+            tipo: 'EMPRESA',
+            tipoDoc: 'NIT',
+            documento: '900000001',
+            dv: 0,
+            nombre: 'Cliente E2E',
+            email: 'cliente-e2e@ejemplo.co',
+            priceListId: lista.id,
+            origen: 'ADMIN',
+          },
+          select: { id: true },
+        });
+        const conClientes = await enviar('DELETE', `/admin-api/listas/${lista.id}`);
+        expect(conClientes.statusCode).toBe(409);
+        expect(cuerpo(conClientes)).toMatchObject({ error: 'en_uso' });
+
+        // Reasignado: queda una sesión vieja (revocada) atada a la lista, y un precio.
+        await bd.clientSession.create({
+          data: {
+            clientId: cliente.id,
+            priceListId: lista.id,
+            tokenHash: 'e2e'.padEnd(64, '0'),
+            expiresAt: new Date(Date.now() + 60_000),
+            revokedAt: new Date(),
+            ipHash: 'x',
+          },
+        });
+        await bd.client.update({ where: { id: cliente.id }, data: { priceListId: porDefecto.id } });
+        const producto = await productoEnBd(bd, { codigo: 'E2E-L1', referencia: 'PARTE E2E' });
+        await enviar('PUT', `/admin-api/listas/${lista.id}/productos/${producto.id}`, {
+          precio: 1000,
+        });
+
+        expect((await enviar('DELETE', `/admin-api/listas/${lista.id}`)).statusCode).toBe(204);
+        expect(await bd.clientSession.count({ where: { priceListId: lista.id } })).toBe(0);
+        expect(await bd.priceListItem.count({ where: { priceListId: lista.id } })).toBe(0);
+      });
+    });
+  });
+
+  describe('precios', () => {
+    it('fija, cambia, lista y quita el precio de un producto, con auditoría', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const lista = await bd.priceList.create({
+          data: { numero: 9004, nombre: 'Precios E2E' },
+          select: { id: true },
+        });
+        const producto = await productoEnBd(bd, { codigo: 'E2E-P1', referencia: 'RUEDA E2E' });
+        const url = `/admin-api/listas/${lista.id}/productos/${producto.id}`;
+
+        const creado = await enviar('PUT', url, { precio: 125000 });
+        expect(creado.statusCode).toBe(200);
+        const item = cuerpo<Fila>(creado);
+        expect(item).toMatchObject({ precio: 125000, productId: producto.id, bundleId: null });
+        const cambiado = await enviar('PUT', url, { precio: 130000 });
+        expect(cuerpo(cambiado)).toMatchObject({ id: item.id, precio: 130000 });
+
+        for (const precio of [0, -5, 1.5, '125000', 2_000_000_000]) {
+          expect((await enviar('PUT', url, { precio })).statusCode, String(precio)).toBe(400);
+        }
+        expect(
+          (
+            await enviar('PUT', `/admin-api/listas/${lista.id}/productos/${NO_EXISTE}`, {
+              precio: 1,
+            })
+          ).statusCode,
+        ).toBe(404);
+        expect(
+          (
+            await enviar('PUT', `/admin-api/listas/${NO_EXISTE}/productos/${producto.id}`, {
+              precio: 1,
+            })
+          ).statusCode,
+        ).toBe(404);
+
+        const precios = cuerpo<{ filas: Fila[]; total: number }>(
+          await enviar('GET', `/admin-api/listas/${lista.id}/precios?q=rueda&de=producto`),
+        );
+        expect(precios.total).toBe(1);
+        expect(precios.filas[0]).toMatchObject({
+          precio: 130000,
+          producto: { id: producto.id, codigo: 'E2E-P1' },
+          paquete: null,
+        });
+
+        expect((await enviar('DELETE', url)).statusCode).toBe(204);
+        expect((await enviar('DELETE', url)).statusCode).toBe(404);
+        const auditoria = await bd.auditLog.findMany({
+          where: { entidadId: item.id },
+          orderBy: { id: 'asc' },
+          select: { accion: true, antes: true, despues: true },
+        });
+        expect(auditoria).toEqual([
+          {
+            accion: 'precio.creado',
+            antes: null,
+            despues: {
+              priceListId: lista.id,
+              productId: producto.id,
+              bundleId: null,
+              precio: 125000,
+            },
+          },
+          { accion: 'precio.cambiado', antes: { precio: 125000 }, despues: { precio: 130000 } },
+          {
+            accion: 'precio.quitado',
+            antes: {
+              priceListId: lista.id,
+              productId: producto.id,
+              bundleId: null,
+              precio: 130000,
+            },
+            despues: null,
+          },
+        ]);
+      });
+    });
+  });
+
+  describe('paquetes', () => {
+    it('crea con la clave de los códigos, cambia sus productos, fija su precio y lo borra', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const espalda = await productoEnBd(bd, { codigo: 'E2E-ESP', referencia: 'E-NOVA E2E' });
+        const asiento = await productoEnBd(bd, { codigo: 'E2E-ASI', referencia: 'A-NOVA E2E' });
+        const brazo = await productoEnBd(bd, { codigo: 'E2E-BRA', referencia: 'BRAZO E2E' });
+
+        const creado = await enviar('POST', '/admin-api/paquetes', {
+          nombre: 'E-NOVA + A-NOVA E2E',
+          productos: [espalda.id, asiento.id],
+        });
+        expect(creado.statusCode).toBe(201);
+        const paquete = cuerpo<Fila & { productos: Fila[] }>(creado);
+        expect(paquete.clave).toBe('PAQ:E2E-ASI+E2E-ESP');
+        expect(paquete.productos.map((p) => p.id)).toEqual([espalda.id, asiento.id]);
+
+        const mismo = await enviar('POST', '/admin-api/paquetes', {
+          nombre: 'Otro nombre',
+          productos: [asiento.id, espalda.id],
+        });
+        expect(mismo.statusCode).toBe(409);
+
+        const lista = await bd.priceList.create({
+          data: { numero: 9005, nombre: 'Paquetes E2E' },
+          select: { id: true },
+        });
+        const precio = await enviar('PUT', `/admin-api/listas/${lista.id}/paquetes/${paquete.id}`, {
+          precio: 350000,
+        });
+        expect(cuerpo(precio)).toMatchObject({
+          bundleId: paquete.id,
+          productId: null,
+          precio: 350000,
+        });
+
+        const editado = await enviar('PATCH', `/admin-api/paquetes/${paquete.id}`, {
+          productos: [espalda.id, asiento.id, brazo.id],
+        });
+        expect(editado.statusCode).toBe(200);
+        expect(cuerpo(editado)).toMatchObject({
+          clave: 'PAQ:E2E-ASI+E2E-BRA+E2E-ESP',
+          precios: [{ priceListId: lista.id, precio: 350000 }],
+        });
+        const ultima = await bd.auditLog.findFirst({
+          where: { entidadId: paquete.id },
+          orderBy: { id: 'desc' },
+          select: { accion: true, antes: true, despues: true },
+        });
+        expect(ultima).toEqual({
+          accion: 'paquete.editado',
+          antes: { clave: 'PAQ:E2E-ASI+E2E-ESP', productos: `${espalda.id},${asiento.id}` },
+          despues: {
+            clave: 'PAQ:E2E-ASI+E2E-BRA+E2E-ESP',
+            productos: `${espalda.id},${asiento.id},${brazo.id}`,
+          },
+        });
+
+        const lista2 = cuerpo<{ filas: Fila[]; total: number }>(
+          await enviar('GET', '/admin-api/paquetes?q=a-nova%20e2e'),
+        );
+        expect(lista2.total).toBe(1);
+
+        expect((await enviar('DELETE', `/admin-api/paquetes/${paquete.id}`)).statusCode).toBe(204);
+        expect(await bd.priceListItem.count({ where: { bundleId: paquete.id } })).toBe(0);
+        expect(await bd.product.count({ where: { id: { in: [espalda.id, asiento.id] } } })).toBe(2);
+      });
+    });
+
+    it('rechaza productos sin código, inexistentes, repetidos o uno solo', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const conCodigo = await productoEnBd(bd, {
+          codigo: 'E2E-C1',
+          referencia: 'CON CODIGO E2E',
+        });
+        const sinCodigo = await productoEnBd(bd, { codigo: null, referencia: 'SIN CODIGO E2E' });
+        const casos: [string, string[]][] = [
+          ['sin código', [conCodigo.id, sinCodigo.id]],
+          ['inexistente', [conCodigo.id, NO_EXISTE]],
+          ['repetidos', [conCodigo.id, conCodigo.id]],
+          ['uno solo', [conCodigo.id]],
+        ];
+        for (const [caso, productos] of casos) {
+          const respuesta = await enviar('POST', '/admin-api/paquetes', { nombre: 'X', productos });
+          expect(respuesta.statusCode, caso).toBe(400);
+        }
+        const respuesta = await enviar('POST', '/admin-api/paquetes', {
+          nombre: 'X',
+          productos: [conCodigo.id, sinCodigo.id],
+        });
+        expect(cuerpo(respuesta)).toMatchObject({
+          detalles: [
+            { campo: 'productos.1', mensaje: 'Un producto sin código no puede ir en un paquete.' },
+          ],
+        });
+      });
+    });
+  });
+});
