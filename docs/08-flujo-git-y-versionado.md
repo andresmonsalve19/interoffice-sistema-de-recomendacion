@@ -133,7 +133,10 @@ git switch dev && git merge --no-ff release/0.2.0 && git push origin dev
 
 ## 7. Repositorio en GitHub
 - **Remoto:** `origin` → https://github.com/andresmonsalve19/interoffice-sistema-de-recomendacion (**privado**).
-- **Ramas publicadas:** `dev` (con seguimiento a `origin/dev`). **`main` existe solo en local** y se publica cuando el dueño lo autorice.
+- **Ramas publicadas:**
+  - `dev`, con seguimiento a `origin/dev`.
+  - `main`, publicada por el dueño el 2026-12-10 con el commit raíz `717fd3d`.
+  - Todo push posterior a `main` sigue requiriendo su autorización: lo ejecuta él con `INTEROFFICE_ALLOW_MAIN=1 git push origin main`. El agente tiene ese push denegado en `.claude/settings.json`.
 - **Rama predeterminada en GitHub:** `dev` (verificado con `gh repo view`).
 - **Dependabot:** alertas de vulnerabilidades y actualizaciones automáticas de seguridad **activas** (habilitadas con `gh api`).
   - Sus PRs se revisan y pasan CI como cualquier otro; nada se une solo.
