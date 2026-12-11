@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { leerListaPreciosAislado, leerStockAislado } from '../aislado/aislado.js';
 import { cruzarStock } from '../stock/cruzar.js';
 import type { Problema } from '../xlsx/libro.js';
+import { escribir } from './terminal.js';
 
 async function main() {
   const [rutaStock, rutaLista] = process.argv.slice(2);
@@ -18,21 +19,21 @@ async function main() {
   if (rutaLista) {
     const lista = await leerListaPreciosAislado(readFileSync(rutaLista));
     if (lista.errores.length > 0) {
-      console.error(`La lista tiene ${lista.errores.length} errores: revísela con listas:csv.`);
+      escribir(`La lista tiene ${lista.errores.length} errores: revísela con listas:csv.`);
     }
     Object.assign(cruce, cruzarStock(filas, lista.filas));
   }
   const donde = (fila: number | null) => (fila === null ? 'archivo' : `fila ${fila}`);
   for (const p of [...errores, ...cruce.errores]) {
-    console.error(`Error (${donde(p.fila)}): ${p.mensaje}`);
+    escribir(`Error (${donde(p.fila)}): ${p.mensaje}`);
   }
   for (const p of [...avisos, ...cruce.avisos]) {
-    console.error(`Aviso (${donde(p.fila)}): ${p.mensaje}`);
+    escribir(`Aviso (${donde(p.fila)}): ${p.mensaje}`);
   }
   const porEstado = new Map<string, number>();
   for (const f of filas) porEstado.set(f.estado, (porEstado.get(f.estado) ?? 0) + 1);
   const totalErrores = errores.length + cruce.errores.length;
-  console.error(
+  escribir(
     `${filas.length} filas válidas ` +
       `(${[...porEstado].map(([e, n]) => `${e}: ${n}`).join(', ') || 'ninguna'}), ` +
       `${totalErrores} errores, ${avisos.length + cruce.avisos.length} avisos.`,
@@ -41,6 +42,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  escribir(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });
