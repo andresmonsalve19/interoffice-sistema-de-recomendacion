@@ -10,3 +10,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Memoria del proyecto en `context/`: empresa, reunión, catálogo (87 productos con imagen), condiciones, garantía, advertencias, listas de precios, clientes e inventario ficticios, requerimientos, glosario, pendientes y mapeo catálogo ↔ lista.
 - Planeación en `docs/`: plan maestro por fases, arquitectura, seguridad, agentes de IA, guía de despliegue en Hostinger, alternativas de hosting y checklist de cuentas.
 - Agentes de desarrollo en `.claude/agents/`, skills del proyecto y `CLAUDE.md`.
+- Monorepo pnpm + Turborepo: `apps/web`, `apps/admin` (Next.js 16), `apps/api` (NestJS 12 + Fastify, `GET /api/health`), `apps/worker` (pg-boss) y `packages/shared` (DV del NIT), `db` y `ai`.
+- Calidad: TypeScript estricto, ESLint con tipos, Prettier, Vitest y lint-staged en el hook `pre-commit`.
+- CI en GitHub Actions: formato, lint, tipos, pruebas, build, `pnpm audit`, integración con PostgreSQL + pgvector y gitleaks; Dependabot para npm, acciones e imágenes Docker.
+- Entorno Docker de desarrollo: PostgreSQL + pgvector, Mailpit, API, worker, web y admin con healthchecks.
+- ADR-001 (stack) y ADR-002 (estructura y convenciones).
+
+### Seguridad
+- Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
+- `minimatch` 11.0.10 forzado en `@nestjs/cli` (GHSA-3924-r96c-gp9w, baja).

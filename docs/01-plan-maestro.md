@@ -1,7 +1,7 @@
 # 01 · Plan maestro
 
 > Proyecto: **Asesor IA de Comercializadora Interoffice**. La memoria del negocio está en [`context/`](../context/README.md) y los requerimientos en [`context/10`](../context/10-requerimientos-sistema.md).
-> Estado: **Fase 0 completada** (planeación y contexto). Aún no hay código de la aplicación.
+> Estado: **Fase 0 completada.** **Fase 1:** tareas 1.1–1.4 y 1.6 completas; la 1.5 (cuentas) depende del usuario.
 
 ## 1. Visión
 Un asesor comercial con IA, disponible 24/7, que reemplace el ir y venir de catálogos por WhatsApp (20–30 consultas diarias). El asesor:
@@ -57,12 +57,12 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ### Fase 1 · Fundaciones
 | Tarea | Criterios de aceptación | Agente |
 |---|---|---|
-| 1.1 Repo privado en GitHub; monorepo pnpm + Turborepo (`apps/web`, `apps/admin`, `apps/api`, `apps/worker`, `packages/db`, `packages/shared`, `packages/ai`, `infra/`) | `pnpm i && pnpm build` funciona desde cero | devops-hostinger |
-| 1.2 TypeScript estricto, ESLint, Prettier, Vitest; lint-staged en el hook `pre-commit` de `.githooks/` (sin Husky: ver ADR-002) | `pnpm lint typecheck test` en verde | arquitecto-planificador |
-| 1.3 CI en GitHub Actions (lint, typecheck, test, build) + Dependabot + escaneo de secretos | El PR muestra los checks | devops-hostinger |
-| 1.4 Docker Compose de desarrollo: Postgres + pgvector, Mailpit, API, web, admin y worker | `docker compose up` levanta todo y hay un healthcheck en verde | devops-hostinger |
-| 1.5 Checklist de cuentas ([07](07-checklist-cuentas-y-requisitos.md)): dominio, Cloudflare, VPS, correo y clave de IA | Cuentas creadas por el usuario | usuario + devops |
-| 1.6 ADR-001 stack y ADR-002 estructura | Archivos en `docs/adr/` | arquitecto-planificador |
+| ✅ 1.1 Repo privado en GitHub; monorepo pnpm + Turborepo (`apps/web`, `apps/admin`, `apps/api`, `apps/worker`, `packages/db`, `packages/shared`, `packages/ai`, `infra/`) | `pnpm i && pnpm build` funciona desde cero | devops-hostinger |
+| ✅ 1.2 TypeScript estricto, ESLint, Prettier, Vitest; lint-staged en el hook `pre-commit` de `.githooks/` (sin Husky: ver ADR-002) | `pnpm lint typecheck test` en verde | arquitecto-planificador |
+| ✅ 1.3 CI en GitHub Actions (lint, typecheck, test, build) + Dependabot + escaneo de secretos | El PR muestra los checks | devops-hostinger |
+| ✅ 1.4 Docker Compose de desarrollo: Postgres + pgvector, Mailpit, API, web, admin y worker | `docker compose up` levanta todo y hay un healthcheck en verde | devops-hostinger |
+| ⏳ 1.5 Checklist de cuentas ([07](07-checklist-cuentas-y-requisitos.md)): dominio, Cloudflare, VPS, correo y clave de IA | Cuentas creadas por el usuario | usuario + devops |
+| ✅ 1.6 ADR-001 stack y ADR-002 estructura | Archivos en `docs/adr/` | arquitecto-planificador |
 
 ### Fase 2 · Datos
 | Tarea | Criterios de aceptación | Agente |
@@ -132,6 +132,8 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | 8.5 Monitoreo: Uptime Kuma, Sentry, alertas de gasto | — | devops-hostinger |
 | 8.6 Pentest con checklist OWASP ASVS L2 + revisión final | Cero críticos o altos abiertos | auditor-seguridad |
 | 8.7 Piloto con datos ficticios junto a Interoffice | Retroalimentación registrada | usuario |
+
+> Además, el endurecimiento de contenedores y CI que la auditoría de la fase 1 dejó para esta fase: ver [03 §8](03-seguridad.md).
 
 ### Fase 9 · Entrega
 | Tarea | Agente |
