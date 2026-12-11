@@ -27,7 +27,10 @@ async function main() {
     return;
   }
   process.stdout.write(listasACsv(filas));
-  console.error(`${filas.length} ítems: "${l1.hoja}" (lista 1) y "${l2.hoja}" (lista 2).`);
+  // Hoja y título de cada archivo: así se nota si se pasaron en el orden equivocado.
+  console.error(`${filas.length} ítems.`);
+  console.error(`Lista 1: hoja "${l1.hoja}", ${l1.titulo || '(sin título)'}`);
+  console.error(`Lista 2: hoja "${l2.hoja}", ${l2.titulo || '(sin título)'}`);
 }
 
 main().catch((error: unknown) => {

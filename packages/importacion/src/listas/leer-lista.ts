@@ -4,18 +4,20 @@
  * - Una hoja por libro (p. ej. "CLIENTE FINAL" = lista 1, "CLIENTE FINAL REPETITIVO" = lista 2).
  * - Encabezado `GRUPO | CODIGO | RFERENCIA [sic] | DESCRIPCION | VALOR UNITARIO` (también se acepta
  *   "REFERENCIA"). Las columnas se ubican por su encabezado, no por su posición.
- * - Fila de sección: una fila combinada de GRUPO a VALOR UNITARIO, o una fila con solo GRUPO
+ * - Fila de sección: una fila combinada que cubre las 5 columnas, o una fila con solo GRUPO
  *   (p. ej. "KIT SILLAS EJECUTIVAS", que no está combinada).
  * - Celda de precio combinada en varias filas = paquete: los ítems se venden juntos con un solo
  *   precio, que va en la primera fila. Se etiqueta con el rango (p. ej. "PAQ-E110-112").
  * - GRUPO vacío → se usa la sección (PRANNA, MURANO y SILVERTEX no lo traen).
  * - Precio: número entero > 0 o el resultado guardado de una fórmula (nunca se evalúa).
  *
- * No escribe en la BD ni normaliza claves: devuelve las filas tal como están (sin espacios al
- * borde), con errores por fila (que impiden importar) y avisos (que no; tarea 2.5).
+ * No escribe en la BD: devuelve las filas tal como están (sin espacios al borde), con errores por
+ * fila (impiden importar) y avisos (no lo impiden; tarea 2.5). Los duplicados se detectan con la
+ * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
-import ExcelJS, { type Row, type Worksheet } from 'exceljs';
-import { validarArchivoXlsx, type LimitesXlsx, LIMITES_XLSX } from '../xlsx/archivo.js';
+import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
+import ExcelJS, { type CellValue, type Row, type Worksheet } from 'exceljs';
+import { LIMITES_XLSX, prepararXlsx, type LimitesXlsx } from '../xlsx/archivo.js';
 import { numeroCelda, rangoDeCelda, rangosCombinados, textoCelda } from '../xlsx/celdas.js';
 
 export interface FilaLista {
@@ -49,16 +51,19 @@ export interface ListaLeida {
 }
 
 export interface OpcionesLectura {
-  limites?: LimitesXlsx;
-  /** Máximo de filas de la hoja (docs/03: Excel con límite de filas). */
-  filasMaximas?: number;
+  /** Cambia algunos límites técnicos del archivo (p. ej. en pruebas). */
+  limites?: Partial<LimitesXlsx>;
 }
 
 export class FormatoListaError extends Error {
   override readonly name = 'FormatoListaError';
 }
 
-const FILAS_MAXIMAS = 5_000;
+/** La columna `precio` es INTEGER de 32 bits (ADR-003). */
+export const PRECIO_MAXIMO = 2_147_483_647;
+/** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
+const LARGO_MAXIMO = { referencia: 200, descripcion: 1_000 } as const;
+
 const COLUMNAS = {
   grupo: ['GRUPO'],
   codigo: ['CODIGO'],
@@ -68,22 +73,25 @@ const COLUMNAS = {
 } as const;
 type Columna = keyof typeof COLUMNAS;
 
-const sinTildes = (s: string) =>
+/** Para comparar encabezados y posibles duplicados: sin tildes, mayúsculas y espacios simples. */
+const comparable = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
 
 export async function leerListaPrecios(
   archivo: Uint8Array,
   opciones: OpcionesLectura = {},
 ): Promise<ListaLeida> {
-  validarArchivoXlsx(archivo, opciones.limites ?? LIMITES_XLSX);
+  const limites = { ...LIMITES_XLSX, ...opciones.limites };
+  // Valida, descomprime con topes y rearma el ZIP: exceljs solo ve las partes revisadas.
+  const zip = prepararXlsx(archivo, limites);
 
   const libro = new ExcelJS.Workbook();
   try {
-    // exceljs tipa la entrada como ArrayBuffer (su propio "Buffer"); JSZip lo acepta tal cual.
-    const copia = archivo.buffer.slice(archivo.byteOffset, archivo.byteOffset + archivo.byteLength);
-    await libro.xlsx.load(copia as ArrayBuffer);
-  } catch {
-    throw new FormatoListaError('No se pudo leer el archivo de Excel (¿está dañado?).');
+    await libro.xlsx.load(zip);
+  } catch (error) {
+    throw new FormatoListaError('No se pudo leer el archivo de Excel (¿está dañado?).', {
+      cause: error,
+    });
   }
   const hojas = libro.worksheets.filter((h) => h.state === 'visible' || h.state === undefined);
   if (hojas.length !== 1) {
@@ -92,10 +100,9 @@ export async function leerListaPrecios(
     );
   }
   const hoja = hojas[0]!;
-  const filasMaximas = opciones.filasMaximas ?? FILAS_MAXIMAS;
-  if (hoja.rowCount > filasMaximas) {
+  if (hoja.rowCount > limites.filasMaximas) {
     throw new FormatoListaError(
-      `La hoja tiene ${hoja.rowCount} filas; el máximo es ${filasMaximas}.`,
+      `La hoja tiene ${hoja.rowCount} filas; el máximo es ${limites.filasMaximas}.`,
     );
   }
   return leerHoja(hoja);
@@ -103,6 +110,9 @@ export async function leerListaPrecios(
 
 function leerHoja(hoja: Worksheet): ListaLeida {
   const { filaEncabezado, columnas } = buscarEncabezado(hoja);
+  const indices = Object.values(columnas);
+  const primeraColumna = Math.min(...indices);
+  const ultimaColumna = Math.max(...indices);
   const rangos = rangosCombinados(hoja);
   const filas: FilaLista[] = [];
   const errores: Problema[] = [];
@@ -113,10 +123,11 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     textoCelda(hoja.getRow(i + 1).getCell(columnas.grupo).value),
   )
     .filter(Boolean)
-    .join(' ');
+    .join(' ')
+    .replace(/\s+/g, ' ');
 
   // Paquetes por etiqueta: sus filas y el precio de la primera.
-  const paquetes = new Map<string, { filas: number[]; precio: number | null }>();
+  const paquetes = new Map<string, { filas: FilaLista[]; precio: number | null }>();
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
@@ -124,14 +135,17 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     const texto = (c: Columna) => textoCelda(celda(c).value);
     const valores = (Object.keys(COLUMNAS) as Columna[]).map(texto);
     if (valores.every((v) => v === '')) continue;
+    if (fila.hidden) {
+      avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
+    }
 
     // ── Fila de sección ──
     const rangoGrupo = rangoDeCelda(rangos, celda('grupo'));
     const seccionCombinada =
       rangoGrupo !== null &&
       rangoGrupo.filaDesde === rangoGrupo.filaHasta &&
-      rangoGrupo.columnaDesde <= columnas.grupo &&
-      rangoGrupo.columnaHasta >= columnas.precio;
+      rangoGrupo.columnaDesde <= primeraColumna &&
+      rangoGrupo.columnaHasta >= ultimaColumna;
     const soloGrupo = valores.slice(1).every((v) => v === '');
     if (seccionCombinada || soloGrupo) {
       seccion = textoCelda(celda('grupo').master.value);
@@ -139,54 +153,64 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     }
 
     const referencia = texto('referencia');
+    const descripcion = texto('descripcion');
     const codigo = texto('codigo') || null;
     if (!referencia) errores.push({ fila: n, mensaje: 'Falta la referencia.' });
     if (!seccion) errores.push({ fila: n, mensaje: 'La fila no está bajo ninguna sección.' });
+    if (referencia.length > LARGO_MAXIMO.referencia) {
+      errores.push({
+        fila: n,
+        mensaje: `La referencia es muy larga (máximo ${LARGO_MAXIMO.referencia} caracteres).`,
+      });
+    }
+    if (descripcion.length > LARGO_MAXIMO.descripcion) {
+      errores.push({
+        fila: n,
+        mensaje: `La descripción es muy larga (máximo ${LARGO_MAXIMO.descripcion} caracteres).`,
+      });
+    }
 
     // ── Precio: propio o de un paquete (celda combinada en varias filas) ──
     const celdaPrecio = celda('precio');
     const rangoPrecio = rangoDeCelda(rangos, celdaPrecio);
-    let paquete: string | null = null;
-    let precio: number | null = null;
-    if (rangoPrecio && rangoPrecio.filaHasta > rangoPrecio.filaDesde) {
-      paquete = `PAQ-${celdaPrecio.master.address}-${rangoPrecio.filaHasta}`;
-      const abierto = paquetes.get(paquete) ?? { filas: [], precio: null };
-      abierto.filas.push(n);
-      if (celdaPrecio.address === celdaPrecio.master.address) {
-        precio = leerPrecio(celdaPrecio.value, n, errores);
-        abierto.precio = precio;
-      }
-      paquetes.set(paquete, abierto);
-    } else {
-      precio = leerPrecio(celdaPrecio.value, n, errores);
-      if (precio === null && !errores.some((e) => e.fila === n)) {
-        errores.push({ fila: n, mensaje: 'Falta el precio.' });
-      }
-    }
-
-    filas.push({
+    const item: FilaLista = {
       fila: n,
       seccion,
       grupo: texto('grupo') || seccion,
       codigo,
       referencia,
-      descripcion: texto('descripcion'),
-      precio,
-      paquete,
-    });
+      descripcion,
+      precio: null,
+      paquete: null,
+    };
+    if (rangoPrecio && rangoPrecio.filaHasta > rangoPrecio.filaDesde) {
+      item.paquete = `PAQ-${celdaPrecio.master.address}-${rangoPrecio.filaHasta}`;
+      const abierto = paquetes.get(item.paquete) ?? { filas: [], precio: null };
+      abierto.filas.push(item);
+      if (celdaPrecio.address === celdaPrecio.master.address) {
+        item.precio = leerPrecio(celdaPrecio.value, n, errores);
+        abierto.precio = item.precio;
+      }
+      paquetes.set(item.paquete, abierto);
+    } else {
+      item.precio = leerPrecio(celdaPrecio.value, n, errores);
+      if (item.precio === null && !errores.some((e) => e.fila === n)) {
+        errores.push({ fila: n, mensaje: 'Falta el precio.' });
+      }
+    }
+    filas.push(item);
   }
 
   for (const [etiqueta, p] of paquetes) {
-    if (p.filas.length < 2) {
-      errores.push({
-        fila: p.filas[0] ?? null,
-        mensaje: `El paquete ${etiqueta} tiene un solo ítem.`,
-      });
+    const primera = p.filas[0]!.fila;
+    if (p.precio === null && !errores.some((e) => e.fila === primera)) {
+      errores.push({ fila: primera, mensaje: `El paquete ${etiqueta} no tiene precio.` });
     }
-    if (p.precio === null && !errores.some((e) => e.fila === p.filas[0])) {
+    // La clave del paquete son los códigos de sus ítems (ADR-003).
+    for (const f of p.filas.filter((f) => f.codigo === null)) {
       errores.push({
-        fila: p.filas[0] ?? null,
-        mensaje: `El paquete ${etiqueta} no tiene precio.`,
+        fila: f.fila,
+        mensaje: `El ítem no tiene código y es parte del paquete ${etiqueta}.`,
       });
     }
   }
@@ -203,7 +227,7 @@ function buscarEncabezado(hoja: Worksheet): {
     const fila: Row = hoja.getRow(n);
     const columnas: Partial<Record<Columna, number>> = {};
     fila.eachCell((celda, c) => {
-      const nombre = sinTildes(textoCelda(celda.value));
+      const nombre = comparable(textoCelda(celda.value));
       for (const [clave, nombres] of Object.entries(COLUMNAS) as [Columna, readonly string[]][]) {
         if (nombres.includes(nombre) && columnas[clave] === undefined) columnas[clave] = c;
       }
@@ -218,60 +242,84 @@ function buscarEncabezado(hoja: Worksheet): {
   );
 }
 
-function leerPrecio(valor: ExcelJS.CellValue, fila: number, errores: Problema[]): number | null {
+function leerPrecio(valor: CellValue, fila: number, errores: Problema[]): number | null {
+  const error = (mensaje: string) => {
+    errores.push({ fila, mensaje });
+    return null;
+  };
+  if (valor !== null && typeof valor === 'object' && !(valor instanceof Date)) {
+    if ('error' in valor) return error(`El precio tiene un error de Excel (${valor.error}).`);
+    if ('formula' in valor || 'sharedFormula' in valor) {
+      const resultado = (valor as { result?: CellValue }).result;
+      if (resultado === undefined || resultado === null) {
+        return error(
+          'El precio es una fórmula sin resultado guardado: abra el archivo en Excel, ' +
+            'guárdelo y vuelva a subirlo.',
+        );
+      }
+      if (typeof resultado === 'object' && 'error' in resultado) {
+        return error(`La fórmula del precio da error (${resultado.error}).`);
+      }
+    }
+  }
   const texto = textoCelda(valor);
   if (texto === '') return null;
   const numero = numeroCelda(valor);
-  if (numero === null) {
-    errores.push({ fila, mensaje: `El precio no es un número: "${texto.slice(0, 40)}".` });
-    return null;
-  }
+  if (numero === null) return error(`El precio no es un número: "${texto.slice(0, 40)}".`);
   if (!Number.isInteger(numero)) {
-    errores.push({
-      fila,
-      mensaje: `El precio tiene decimales (${numero}); se esperan pesos enteros.`,
-    });
-    return null;
+    return error(`El precio tiene decimales (${numero}); se esperan pesos enteros.`);
   }
-  if (numero <= 0) {
-    errores.push({ fila, mensaje: `El precio debe ser mayor que cero (${numero}).` });
-    return null;
-  }
+  if (numero <= 0) return error(`El precio debe ser mayor que cero (${numero}).`);
+  if (numero > PRECIO_MAXIMO) return error(`El precio es demasiado alto (${numero}).`);
   return numero;
 }
 
 /**
- * (código, referencia) repetido = error: es la clave natural (ADR-003).
- * Código repetido con otra referencia = aviso: pasa en la lista actual (context/12 A1–A2).
- * Sin código = aviso (context/12 A3).
+ * - (código, referencia) repetido, con la clave natural de la BD (ADR-003) = error.
+ * - Misma clave salvo tildes, mayúsculas o espacios = aviso (probable error de digitación).
+ * - Código repetido con otra referencia = aviso: pasa en la lista actual (context/12 A1–A2).
+ * - Sin código = aviso (context/12 A3).
  */
 function revisarDuplicados(filas: FilaLista[], errores: Problema[], avisos: Problema[]): void {
   const porClave = new Map<string, number>();
+  const parecidas = new Map<string, number>();
   const porCodigo = new Map<string, FilaLista>();
   for (const f of filas) {
-    const clave = `${f.codigo ?? ''}|${sinTildes(f.referencia)}`;
+    const codigo = normalizarCodigo(f.codigo);
+    const clave = claveProducto(codigo, f.referencia);
     const previa = porClave.get(clave);
     if (previa !== undefined) {
       errores.push({
         fila: f.fila,
         mensaje: `Código y referencia repetidos (también en la fila ${previa}).`,
       });
+      continue;
+    }
+    porClave.set(clave, f.fila);
+
+    const parecida = `${codigo ?? ''}|${comparable(f.referencia)}`;
+    const otraParecida = parecidas.get(parecida);
+    if (otraParecida !== undefined) {
+      avisos.push({
+        fila: f.fila,
+        mensaje: `La referencia "${f.referencia}" se parece a la de la fila ${otraParecida}.`,
+      });
     } else {
-      porClave.set(clave, f.fila);
+      parecidas.set(parecida, f.fila);
     }
 
-    if (f.codigo === null) {
+    if (codigo === null) {
       avisos.push({ fila: f.fila, mensaje: `"${f.referencia}" no tiene código.` });
       continue;
     }
-    const otra = porCodigo.get(f.codigo);
-    if (otra && previa === undefined) {
+    const otra = porCodigo.get(codigo);
+    if (otra) {
       avisos.push({
         fila: f.fila,
-        mensaje: `El código ${f.codigo} también está en la fila ${otra.fila} ("${otra.referencia}").`,
+        mensaje: `El código ${codigo} también está en la fila ${otra.fila} ("${otra.referencia}").`,
       });
-    } else if (!otra) {
-      porCodigo.set(f.codigo, f);
+    } else {
+      porCodigo.set(codigo, f);
     }
   }
 }

@@ -1,12 +1,14 @@
 export {
   ArchivoInvalidoError,
   LIMITES_XLSX,
-  validarArchivoXlsx,
+  extraerPartes,
+  prepararXlsx,
   type LimitesXlsx,
 } from './xlsx/archivo.js';
 export {
   FormatoListaError,
   leerListaPrecios,
+  PRECIO_MAXIMO,
   type FilaLista,
   type ListaLeida,
   type OpcionesLectura,

@@ -62,8 +62,13 @@ const ENCABEZADO = [
   'paquete_precio',
 ];
 
+/**
+ * Un texto que empieza con = + - @ (o tabulador / retorno) se abriría como fórmula en Excel u
+ * hojas de cálculo (inyección de fórmulas): se antepone un apóstrofo para que quede como texto.
+ */
 const campoCsv = (v: string | number | null) => {
-  const s = v === null ? '' : String(v);
+  let s = v === null ? '' : String(v);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
