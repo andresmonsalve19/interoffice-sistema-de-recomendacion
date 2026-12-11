@@ -15,6 +15,7 @@ import { Reautenticacion, SesionActual } from './guardia.js';
 export const MIN_CONTRASENA = 12;
 
 const esquemaContrasena = z.strictObject({
+  actual: z.string().min(1).max(MAX_CONTRASENA),
   nueva: z
     .string()
     .max(MAX_CONTRASENA)
@@ -31,7 +32,7 @@ const esquemaContrasena = z.strictObject({
 export class CuentaController {
   constructor(@Inject(AuthAdminService) private readonly auth: AuthAdminService) {}
 
-  /** Cierra las demás sesiones de la persona; esta sigue abierta. */
+  /** Pide también la contraseña actual. Cierra las demás sesiones; esta sigue abierta. */
   @Post('contrasena')
   @HttpCode(204)
   @Reautenticacion()
@@ -40,10 +41,10 @@ export class CuentaController {
     @SesionActual() sesion: SesionAdmin,
     @Req() peticion: FastifyRequest,
   ) {
-    await this.auth.cambiarContrasena(sesion, cuerpo.nueva, contextoDe(peticion));
+    await this.auth.cambiarContrasena(sesion, cuerpo.actual, cuerpo.nueva, contextoDe(peticion));
   }
 
-  /** Los anteriores dejan de servir. Los nuevos se muestran una sola vez. */
+  /** Gasta la reautenticación. Los anteriores dejan de servir; los nuevos se muestran una vez. */
   @Post('codigos-recuperacion')
   @HttpCode(200)
   @Reautenticacion()

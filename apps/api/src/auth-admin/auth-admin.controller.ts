@@ -144,21 +144,28 @@ export class AuthAdminController {
     };
   }
 
-  /** Contraseña + TOTP: abre 5 min para acciones sensibles en esta sesión (docs/03 §2). */
+  /**
+   * Contraseña + TOTP: abre 5 min para acciones sensibles (docs/03 §2). Rota la sesión: llegan
+   * otra cookie y otro token CSRF.
+   */
   @Post('reautenticar')
   @HttpCode(200)
   async reautenticar(
     @Body(new ValidacionZod(esquemaReautenticar)) cuerpo: z.output<typeof esquemaReautenticar>,
     @SesionActual() sesion: SesionAdmin,
     @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
-    const { vigenteHasta } = await this.auth.reautenticar(
+    const resultado = await this.auth.reautenticar(
       sesion,
       cuerpo.contrasena,
       cuerpo.codigo,
       contextoDe(peticion),
     );
-    return { reautenticacionHasta: vigenteHasta.toISOString() };
+    return {
+      csrf: emitir(respuesta, resultado),
+      reautenticacionHasta: resultado.vigenteHasta.toISOString(),
+    };
   }
 
   /**

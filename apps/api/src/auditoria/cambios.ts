@@ -47,12 +47,26 @@ function esDecimal(valor: unknown): valor is { toFixed(): string } {
   );
 }
 
+/** El valor completo, para comparar: el recorte de los textos se hace solo al guardar. */
+function valorComparable(valor: unknown): ValorAuditable {
+  return typeof valor === 'string' ? valor : valorAuditable(valor);
+}
+
+function recortado(valor: ValorAuditable): ValorAuditable {
+  return typeof valor === 'string' ? valorAuditable(valor) : valor;
+}
+
 function foto(entidad: EntidadAuditable, fila: Readonly<Record<string, unknown>>): FotoAuditable {
   const resultado: FotoAuditable = {};
   for (const campo of CAMPOS_AUDITABLES[entidad]) {
-    if (Object.hasOwn(fila, campo)) resultado[campo] = valorAuditable(fila[campo]);
+    if (Object.hasOwn(fila, campo)) resultado[campo] = valorComparable(fila[campo]);
   }
   return resultado;
+}
+
+function recortarFoto(foto: FotoAuditable | null): FotoAuditable | null {
+  if (!foto) return null;
+  return Object.fromEntries(Object.entries(foto).map(([campo, v]) => [campo, recortado(v)]));
 }
 
 /**
@@ -69,15 +83,17 @@ export function cambiosAuditables(
 ): { antes: FotoAuditable | null; despues: FotoAuditable | null } {
   const fotoAntes = antes ? foto(entidad, antes) : null;
   const fotoDespues = despues ? foto(entidad, despues) : null;
-  if (!fotoAntes || !fotoDespues) return { antes: fotoAntes, despues: fotoDespues };
+  if (!fotoAntes || !fotoDespues) {
+    return { antes: recortarFoto(fotoAntes), despues: recortarFoto(fotoDespues) };
+  }
 
   const soloAntes: FotoAuditable = {};
   const soloDespues: FotoAuditable = {};
   for (const [campo, nuevo] of Object.entries(fotoDespues)) {
     const previo = Object.hasOwn(fotoAntes, campo) ? (fotoAntes[campo] ?? null) : null;
     if (previo !== nuevo) {
-      soloAntes[campo] = previo;
-      soloDespues[campo] = nuevo;
+      soloAntes[campo] = recortado(previo);
+      soloDespues[campo] = recortado(nuevo);
     }
   }
   return { antes: soloAntes, despues: soloDespues };

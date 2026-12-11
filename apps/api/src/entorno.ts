@@ -47,10 +47,12 @@ const esquemaEntorno = z
     (entorno) => entorno.NODE_ENV !== 'production' || new Set(entorno.MASTER_KEY).size >= 16,
     { path: ['MASTER_KEY'], message: 'Clave maestra débil' },
   )
-  .refine((entorno) => entorno.NODE_ENV !== 'production' || entorno.ADMIN_ORIGEN !== undefined, {
-    path: ['ADMIN_ORIGEN'],
-    message: 'Falta el origen del panel',
-  })
+  .refine(
+    // Sin valor por defecto en producción: falla al arrancar y no con un 403 en cada cambio.
+    // Se acepta http://localhost porque el Docker de desarrollo corre en modo producción.
+    (entorno) => entorno.NODE_ENV !== 'production' || entorno.ADMIN_ORIGEN !== undefined,
+    { path: ['ADMIN_ORIGEN'], message: 'Falta el origen del panel' },
+  )
   .transform((entorno) => ({
     ...entorno,
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,

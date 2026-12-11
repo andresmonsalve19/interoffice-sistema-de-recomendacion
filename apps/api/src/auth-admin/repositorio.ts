@@ -93,18 +93,30 @@ export interface RepositorioAuthAdmin {
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
   /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
   revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
-  /** Marca la reautenticación en la sesión si sigue viva; `false` si ya estaba revocada. */
-  marcarReautenticacion(sesionId: string, ahora: Date): Promise<boolean>;
   /**
-   * Cambia el hash de la contraseña de una cuenta activa y revoca todas sus sesiones menos
-   * `sesionQueQueda`, en una sola sentencia. Devuelve cuántas cerró o `null` si la cuenta no
-   * está activa.
+   * Reautenticación correcta: revoca la sesión (si sigue viva y sin vencer) y crea otra con un
+   * token nuevo, el mismo vencimiento absoluto y `reauthAt = ahora`, en una sola sentencia. La
+   * copia robada de la cookie anterior deja de servir (auditoría de la 3.3). `false` si la
+   * sesión ya no estaba viva.
+   */
+  rotarConReautenticacion(
+    sesionId: string,
+    nuevoTokenHash: string,
+    ahora: Date,
+    contexto: { ip: string; userAgent: string },
+  ): Promise<boolean>;
+  /**
+   * Cambia el hash de la contraseña y revoca todas las demás sesiones, en una sola sentencia y
+   * solo si la cuenta está activa y `sesion` sigue viva con una reautenticación posterior a
+   * `reautenticadaDesde`, que se gasta (`reauthAt = null`). Devuelve cuántas sesiones cerró o
+   * `null` si no se cumplió alguna condición (y entonces no cambia nada).
    */
   cambiarContrasena(
     adminId: string,
     passwordHash: string,
-    sesionQueQueda: string,
+    sesion: string,
     ahora: Date,
+    reautenticadaDesde: Date,
   ): Promise<number | null>;
 
   leerTotp(adminId: string): Promise<TotpGuardado | null>;
@@ -125,8 +137,18 @@ export interface RepositorioAuthAdmin {
   usarPasoTotp(adminId: string, paso: number): Promise<boolean>;
   /** Quita el código si existe; devuelve cuántos quedan o `null` si no existía. */
   consumirCodigo(adminId: string, hash: string, ahora: Date): Promise<number | null>;
-  /** Reemplaza todos los códigos si el TOTP está activo; `false` si no lo está. */
-  reemplazarCodigos(adminId: string, hashes: string[], ahora: Date): Promise<boolean>;
+  /**
+   * Reemplaza todos los códigos si el TOTP está activo y `sesion` sigue viva con una
+   * reautenticación posterior a `reautenticadaDesde`, que se gasta; todo en una sentencia.
+   * `false` si no se cumplió alguna condición.
+   */
+  reemplazarCodigos(
+    adminId: string,
+    hashes: string[],
+    sesion: string,
+    ahora: Date,
+    reautenticadaDesde: Date,
+  ): Promise<boolean>;
 
   auditar(evento: EventoAuditoria): Promise<void>;
 }

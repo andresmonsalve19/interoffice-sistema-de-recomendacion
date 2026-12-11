@@ -71,6 +71,21 @@ describe('cambiosAuditables', () => {
     });
   });
 
+  it('un cambio después del carácter 500 se audita (se compara antes de recortar)', () => {
+    const base = 'x'.repeat(MAX_TEXTO_AUDITADO);
+    const { antes, despues } = cambiosAuditables(
+      'AdminUser',
+      { nombre: `${base}a` },
+      { nombre: `${base}b` },
+    );
+    expect(antes).toEqual({ nombre: `${base}…` });
+    expect(despues).toEqual({ nombre: `${base}…` });
+    // Al crear también se recorta.
+    expect(cambiosAuditables('AdminUser', null, { nombre: `${base}a` }).despues).toEqual({
+      nombre: `${base}…`,
+    });
+  });
+
   it('no toma campos heredados del prototipo', () => {
     const conPrototipo = Object.create({ nombre: 'heredado' }) as Record<string, unknown>;
     expect(cambiosAuditables('AdminUser', null, conPrototipo)).toEqual({

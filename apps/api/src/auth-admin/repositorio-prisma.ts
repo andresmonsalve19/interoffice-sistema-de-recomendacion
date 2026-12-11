@@ -140,33 +140,77 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     return count;
   }
 
-  async marcarReautenticacion(sesionId: string, ahora: Date): Promise<boolean> {
-    const { count } = await this.bd.adminSession.updateMany({
-      where: { id: sesionId, revokedAt: null },
-      data: { reauthAt: ahora },
-    });
-    return count === 1;
+  async rotarConReautenticacion(
+    sesionId: string,
+    nuevoTokenHash: string,
+    ahora: Date,
+    contexto: { ip: string; userAgent: string },
+  ): Promise<boolean> {
+    const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
+    const filas = await this.bd.$queryRaw<{ id: string }[]>`
+      WITH vieja AS (
+        UPDATE "AdminSession"
+        SET "revokedAt" = ${t}
+        WHERE id = ${sesionId}::uuid AND "revokedAt" IS NULL AND "expiresAt" > ${t}
+          AND "mfaVerificadaAt" IS NOT NULL
+        RETURNING "adminId", "expiresAt", "mfaVerificadaAt"
+      )
+      INSERT INTO "AdminSession"
+        (id, "adminId", "tokenHash", "createdAt", "lastSeenAt", "expiresAt", "mfaVerificadaAt",
+         "reauthAt", ip, "userAgent")
+      SELECT gen_random_uuid(), "adminId", ${nuevoTokenHash}, ${t}, ${t}, "expiresAt",
+        "mfaVerificadaAt", ${t}, ${contexto.ip}, ${contexto.userAgent}
+      FROM vieja
+      RETURNING id`;
+    return filas.length === 1;
+  }
+
+  /**
+   * La sesión que pide un cambio de credenciales, bloqueada para el resto de la sentencia
+   * (`FOR UPDATE`: si otra solicitud la revoca a la vez, se vuelve a evaluar) y con su
+   * reautenticación vigente, que se gasta en la misma sentencia.
+   */
+  private sesionReautenticada(
+    adminId: string,
+    sesion: string,
+    t: Prisma.Sql,
+    reautenticadaDesde: Date,
+  ) {
+    return Prisma.sql`
+      bloqueada AS (
+        SELECT id FROM "AdminSession"
+        WHERE id = ${sesion}::uuid AND "adminId" = ${adminId}::uuid AND "revokedAt" IS NULL
+          AND "expiresAt" > ${t}
+          AND "reauthAt" > (${utc(reautenticadaDesde)}::timestamptz AT TIME ZONE 'UTC')
+        FOR UPDATE
+      ), gastada AS (
+        UPDATE "AdminSession" SET "reauthAt" = NULL
+        WHERE id IN (SELECT id FROM bloqueada)
+        RETURNING id
+      )`;
   }
 
   async cambiarContrasena(
     adminId: string,
     passwordHash: string,
-    sesionQueQueda: string,
+    sesion: string,
     ahora: Date,
+    reautenticadaDesde: Date,
   ): Promise<number | null> {
     const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
-    // Una sola sentencia: no queda la contraseña cambiada con las otras sesiones abiertas.
+    // Una sola sentencia: no queda la contraseña cambiada con las otras sesiones abiertas, ni
+    // se cambia desde una sesión que otra solicitud acaba de cerrar (revisión de la 3.3).
     const filas = await this.bd.$queryRaw<{ cerradas: number }[]>`
-      WITH cuenta AS (
+      WITH ${this.sesionReautenticada(adminId, sesion, t, reautenticadaDesde)}, cuenta AS (
         UPDATE "AdminUser"
         SET "passwordHash" = ${passwordHash}, "updatedAt" = ${t}
-        WHERE id = ${adminId}::uuid AND activo
+        WHERE id = ${adminId}::uuid AND activo AND EXISTS (SELECT 1 FROM gastada)
         RETURNING id
       ), cerradas AS (
         UPDATE "AdminSession"
         SET "revokedAt" = ${t}
         WHERE "adminId" IN (SELECT id FROM cuenta)
-          AND id <> ${sesionQueQueda}::uuid
+          AND id <> ${sesion}::uuid
           AND "revokedAt" IS NULL
         RETURNING 1
       )
@@ -238,12 +282,22 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     return filas[0]?.restantes ?? null;
   }
 
-  async reemplazarCodigos(adminId: string, hashes: string[], ahora: Date): Promise<boolean> {
-    const { count } = await this.bd.adminUser.updateMany({
-      where: { id: adminId, totpActivadoAt: { not: null } },
-      data: { recoveryCodesHash: hashes, updatedAt: ahora },
-    });
-    return count === 1;
+  async reemplazarCodigos(
+    adminId: string,
+    hashes: string[],
+    sesion: string,
+    ahora: Date,
+    reautenticadaDesde: Date,
+  ): Promise<boolean> {
+    const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
+    const filas = await this.bd.$queryRaw<{ id: string }[]>`
+      WITH ${this.sesionReautenticada(adminId, sesion, t, reautenticadaDesde)}
+      UPDATE "AdminUser"
+      SET "recoveryCodesHash" = ${hashes}::text[], "updatedAt" = ${t}
+      WHERE id = ${adminId}::uuid AND "totpActivadoAt" IS NOT NULL
+        AND EXISTS (SELECT 1 FROM gastada)
+      RETURNING id`;
+    return filas.length === 1;
   }
 
   async auditar(evento: EventoAuditoria): Promise<void> {

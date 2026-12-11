@@ -162,8 +162,8 @@ debe_fallar "Ruta de imagen inválida: ${ruta}" \
    INSERT INTO \"ProductImage\" (id, \"productId\", path, alt) VALUES (gen_random_uuid(), '00000000-0000-7000-8000-000000000005', '${ruta}', 'x')" \
   'ProductImage_ruta_relativa'
 done
-ADMIN="INSERT INTO \"AdminUser\" (id, email, nombre, rol, \"passwordHash\", \"updatedAt\")
-       VALUES ('00000000-0000-7000-8000-000000000006', 'prueba@ejemplo.co', 'p', 'LECTOR', 'x', now())"
+ADMIN="INSERT INTO \"AdminUser\" (id, email, nombre, \"passwordHash\", \"updatedAt\")
+       VALUES ('00000000-0000-7000-8000-000000000006', 'prueba@ejemplo.co', 'p', 'x', now())"
 debe_fallar 'TOTP activo sin secreto' \
   "${ADMIN}; UPDATE \"AdminUser\" SET \"totpActivadoAt\" = now() WHERE id = '00000000-0000-7000-8000-000000000006'" \
   'AdminUser_totp_activo_con_secreto'

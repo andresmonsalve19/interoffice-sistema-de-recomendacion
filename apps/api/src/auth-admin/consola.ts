@@ -4,8 +4,8 @@ import { hashContrasena } from './contrasenas.js';
 import { HORAS_PARA_ENROLAR } from './repositorio.js';
 
 /**
- * Operaciones de consola sobre cuentas del admin (las usa cli.ts). Son el camino para crear la
- * cuenta del admin (context/12 C6; no hay otra forma: el panel no crea cuentas) y para recuperar una cuenta si la persona perdió el
+ * Operaciones de consola sobre cuentas del admin (las usa cli.ts). Son la única forma de crear
+ * una cuenta (context/12 C6: el panel no crea cuentas) y de recuperarla si la persona perdió el
  * celular y los códigos de recuperación. Quien corre la consola ya tiene acceso al servidor.
  */
 export type ConsultasConsola = Pick<ClientePrisma, 'adminUser' | 'adminSession' | 'auditLog'>;

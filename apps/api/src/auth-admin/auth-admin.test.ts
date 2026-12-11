@@ -1,10 +1,11 @@
-import { Controller, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
+import { Controller, Delete, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { crearAppCon } from '../app.js';
 import { descifrar } from '../comun/cifrado.js';
-import { ENTORNO, RELOJ } from '../configuracion.js';
+import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { ENTORNO, PRISMA, RELOJ } from '../configuracion.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import { AuthAdminModule } from './auth-admin.module.js';
 import {
@@ -35,8 +36,10 @@ let ahora = Date.parse('2026-12-11T15:00:00Z');
   providers: [
     { provide: ENTORNO, useValue: ENTORNO_PRUEBA },
     { provide: RELOJ, useValue: () => ahora },
+    // Solo para la ruta de la auditoría (su SQL se prueba contra PostgreSQL).
+    { provide: PRISMA, useValue: { auditLog: { findMany: () => Promise.resolve([]) } } },
   ],
-  exports: [ENTORNO, RELOJ],
+  exports: [ENTORNO, RELOJ, PRISMA],
 })
 class ConfiguracionPrueba {}
 
@@ -72,6 +75,11 @@ class RutasPrueba {
     return { ok: true };
   }
 
+  /** Un cambio con DELETE: también exige el origen. */
+  @Delete('admin-api/prueba')
+  @HttpCode(204)
+  borrar() {}
+
   /** Acción sensible de prueba (como borrar una lista o importar en modo reemplazo). */
   @Post('admin-api/prueba/sensible')
   @HttpCode(200)
@@ -85,6 +93,7 @@ class RutasPrueba {
   imports: [
     ConfiguracionPrueba,
     AuthAdminModule.con({ provide: REPOSITORIO_AUTH, useValue: repositorio }),
+    AuditoriaModule,
   ],
   controllers: [RutasPrueba],
 })
@@ -723,6 +732,41 @@ describe('autenticación del admin (HTTP)', () => {
       expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
     });
 
+    it.each(['cross-site', 'same-site'])(
+      'rechaza cualquier solicitud del admin con Sec-Fetch-Site %s, también las lecturas',
+      async (sitio) => {
+        const { token } = await enrolar();
+        const lectura = await app.inject({
+          method: 'GET',
+          url: '/admin-api/auth/sesion',
+          headers: { cookie: `${NOMBRE_GALLETA}=${token}`, 'sec-fetch-site': sitio },
+        });
+        expect(lectura.statusCode).toBe(403);
+        expect(lectura.json<{ error: string }>().error).toBe('origen_invalido');
+      },
+    );
+
+    it('un DELETE sin Origin se rechaza', async () => {
+      const { token } = await enrolar();
+      const respuesta = await app.inject({
+        method: 'DELETE',
+        url: '/admin-api/prueba',
+        headers: { cookie: `${NOMBRE_GALLETA}=${token}`, [CABECERA_CSRF]: tokenCsrf(token) },
+      });
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json<{ error: string }>().error).toBe('origen_invalido');
+      const conOrigen = await app.inject({
+        method: 'DELETE',
+        url: '/admin-api/prueba',
+        headers: {
+          origin: ENTORNO_PRUEBA.ADMIN_ORIGEN,
+          cookie: `${NOMBRE_GALLETA}=${token}`,
+          [CABECERA_CSRF]: tokenCsrf(token),
+        },
+      });
+      expect(conOrigen.statusCode).toBe(204);
+    });
+
     it('las lecturas no piden Origin ni token; fuera del admin no aplica', async () => {
       const { token } = await enrolar();
       const lectura = await app.inject({
@@ -737,6 +781,17 @@ describe('autenticación del admin (HTTP)', () => {
 
   // ─── Reautenticación (docs/03 §2) ───
 
+  /** Reautentica y devuelve el token NUEVO de la sesión (la reautenticación la rota). */
+  async function reautenticada(token: string) {
+    const respuesta = await enviar('POST', '/admin-api/auth/reautenticar', token, {
+      contrasena: CONTRASENA,
+      codigo: codigo(),
+    });
+    expect(respuesta.statusCode).toBe(200);
+    ahora += 30_000; // el código usado ya no sirve
+    return tokenDe(respuesta);
+  }
+
   describe('reautenticación', () => {
     const reautenticar = (token: string, contrasena = CONTRASENA, codigoTotp = codigo()) =>
       enviar('POST', '/admin-api/auth/reautenticar', token, {
@@ -744,27 +799,37 @@ describe('autenticación del admin (HTTP)', () => {
         codigo: codigoTotp,
       });
 
-    it('una acción sensible la exige; sirve 5 minutos', async () => {
+    it('una acción sensible la exige; rota la sesión y sirve 5 minutos', async () => {
       const { token } = await enrolar();
       const sinReautenticar = await enviar('POST', '/admin-api/prueba/sensible', token);
       expect(sinReautenticar.statusCode).toBe(403);
       expect(sinReautenticar.json<{ error: string }>().error).toBe('reautenticacion_requerida');
 
+      const expiraAntes = [...repositorio.sesiones.values()].find((x) => !x.revokedAt)!.expiresAt;
       const respuesta = await reautenticar(token);
       expect(respuesta.statusCode).toBe(200);
+      const nuevo = tokenDe(respuesta);
+      expect(nuevo).not.toBe(token);
       const hasta = new Date(ahora + VIGENCIA_REAUTENTICACION_MS).toISOString();
-      expect(respuesta.json()).toEqual({ reautenticacionHasta: hasta });
+      expect(respuesta.json()).toEqual({ csrf: tokenCsrf(nuevo), reautenticacionHasta: hasta });
+      // La cookie nueva vence cuando vencía la anterior (8 h desde el ingreso, no desde ahora).
+      expect(respuesta.headers['set-cookie']).toContain(
+        `Max-Age=${Math.floor((expiraAntes.getTime() - ahora) / 1000)};`,
+      );
       expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.reautenticacion' });
-      expect((await enviar('GET', '/admin-api/auth/sesion', token)).json()).toMatchObject({
+
+      // La copia vieja de la cookie ya no sirve.
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+      expect((await enviar('GET', '/admin-api/auth/sesion', nuevo)).json()).toMatchObject({
         reautenticacionHasta: hasta,
       });
-      expect((await enviar('POST', '/admin-api/prueba/sensible', token)).statusCode).toBe(200);
+      expect((await enviar('POST', '/admin-api/prueba/sensible', nuevo)).statusCode).toBe(200);
 
       ahora += VIGENCIA_REAUTENTICACION_MS - 1000;
-      expect((await enviar('POST', '/admin-api/prueba/sensible', token)).statusCode).toBe(200);
+      expect((await enviar('POST', '/admin-api/prueba/sensible', nuevo)).statusCode).toBe(200);
       ahora += 1000;
-      expect((await enviar('POST', '/admin-api/prueba/sensible', token)).statusCode).toBe(403);
-      expect((await enviar('GET', '/admin-api/auth/sesion', token)).json()).toMatchObject({
+      expect((await enviar('POST', '/admin-api/prueba/sensible', nuevo)).statusCode).toBe(403);
+      expect((await enviar('GET', '/admin-api/auth/sesion', nuevo)).json()).toMatchObject({
         reautenticacionHasta: null,
       });
     });
@@ -772,7 +837,7 @@ describe('autenticación del admin (HTTP)', () => {
     it('vale solo para la sesión en que se hizo', async () => {
       const { token } = await enrolar();
       const otra = await entrar();
-      expect((await reautenticar(token)).statusCode).toBe(200);
+      await reautenticada(token);
       expect((await enviar('POST', '/admin-api/prueba/sensible', otra)).statusCode).toBe(403);
     });
 
@@ -800,9 +865,10 @@ describe('autenticación del admin (HTTP)', () => {
       expect(repositorio.auditoria.at(-1)).toMatchObject({
         despues: { motivo: 'reautenticacion_totp' },
       });
-      expect((await reautenticar(token)).statusCode).toBe(200);
+      const respuesta = await reautenticar(token);
+      expect(respuesta.statusCode).toBe(200);
       // El mismo código no sirve dos veces.
-      expect((await reautenticar(token)).statusCode).toBe(401);
+      expect((await reautenticar(tokenDe(respuesta))).statusCode).toBe(401);
     });
 
     it('no acepta un código de recuperación', async () => {
@@ -810,7 +876,7 @@ describe('autenticación del admin (HTTP)', () => {
       expect((await reautenticar(token, CONTRASENA, codigos[0])).statusCode).toBe(400);
     });
 
-    it('5 fallos bloquean la cuenta y cierran la sesión con que se intentó', async () => {
+    it('5 fallos propios bloquean la cuenta y cierran la sesión con que se intentó', async () => {
       const { token } = await enrolar();
       for (let i = 1; i <= 5; i++) {
         expect((await reautenticar(token, `contraseña errada número ${i}`)).statusCode).toBe(401);
@@ -822,12 +888,16 @@ describe('autenticación del admin (HTTP)', () => {
       });
     });
 
-    it('con la cuenta bloqueada se rechaza sin verificar y cierra la sesión', async () => {
+    it('si alguien bloqueó la cuenta desde el login, responde 403 sin cerrar la sesión', async () => {
       const { token } = await enrolar();
-      admin.lockedUntil = new Date(ahora + 60_000);
-      expect((await reautenticar(token)).statusCode).toBe(401);
+      for (let i = 1; i <= 5; i++) await login(`intento ajeno número ${i}`);
+      expect(admin.lockedUntil).not.toBeNull();
+      const respuesta = await reautenticar(token);
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json<{ error: string }>().error).toBe('cuenta_bloqueada');
       expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.acceso_bloqueado' });
-      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+      // La dueña sigue trabajando con su sesión.
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
     });
 
     it('exige la sesión completa', async () => {
@@ -845,36 +915,23 @@ describe('autenticación del admin (HTTP)', () => {
 
   describe('cuenta propia', () => {
     const NUEVA = 'otra frase larga para el admin';
-
-    async function reautenticada() {
-      const { token, codigos } = await enrolar();
-      const respuesta = await enviar('POST', '/admin-api/auth/reautenticar', token, {
-        contrasena: CONTRASENA,
-        codigo: codigo(),
-      });
-      expect(respuesta.statusCode).toBe(200);
-      ahora += 30_000;
-      return { token, codigos };
-    }
+    const cambiar = (token: string, nueva = NUEVA, actual = CONTRASENA) =>
+      enviar('POST', '/admin-api/cuenta/contrasena', token, { actual, nueva });
 
     it('cambiar la contraseña exige reautenticación', async () => {
       const { token } = await enrolar();
-      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, {
-        nueva: NUEVA,
-      });
+      const respuesta = await cambiar(token);
       expect(respuesta.statusCode).toBe(403);
       expect(respuesta.json<{ error: string }>().error).toBe('reautenticacion_requerida');
     });
 
     it('cambia la contraseña y cierra las demás sesiones, no esta', async () => {
-      const { token } = await reautenticada();
+      const { token: primera } = await enrolar();
+      const token = await reautenticada(primera);
       const segunda = await entrar();
       const pendiente = tokenDe(await login());
 
-      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, {
-        nueva: NUEVA,
-      });
-      expect(respuesta.statusCode).toBe(204);
+      expect((await cambiar(token)).statusCode).toBe(204);
       expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
       expect((await enviar('GET', '/admin-api/auth/sesion', segunda)).statusCode).toBe(401);
       expect(
@@ -889,34 +946,51 @@ describe('autenticación del admin (HTTP)', () => {
       expect((await login(NUEVA)).statusCode).toBe(200);
     });
 
+    it('con la contraseña actual errada no cambia y cuenta como fallo', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      const respuesta = await cambiar(token, NUEVA, 'no es la actual de nadie');
+      expect(respuesta.statusCode).toBe(401);
+      expect(admin.failedAttempts).toBe(1);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        despues: { motivo: 'cambio_contrasena', intento: 1 },
+      });
+      expect((await login()).statusCode).toBe(200);
+    });
+
+    it('una reautenticación sirve para una sola acción de credenciales', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      expect((await cambiar(token)).statusCode).toBe(204);
+      // Contraseña nueva y códigos nuevos con la misma reautenticación: no.
+      const codigos = await enviar('POST', '/admin-api/cuenta/codigos-recuperacion', token);
+      expect(codigos.statusCode).toBe(403);
+      expect(codigos.json<{ error: string }>().error).toBe('reautenticacion_requerida');
+      expect((await cambiar(token, 'una tercera frase larga', NUEVA)).statusCode).toBe(403);
+    });
+
     it.each([
       ['corta', 'once letras'],
       ['de 11 caracteres con emojis', '😀😀😀😀😀😀😀😀😀😀😀'],
       ['muy larga', 'x'.repeat(257)],
     ])('rechaza una contraseña %s', async (_caso, nueva) => {
-      const { token } = await reautenticada();
-      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, { nueva });
-      expect(respuesta.statusCode).toBe(400);
+      const token = await reautenticada((await enrolar()).token);
+      expect((await cambiar(token, nueva)).statusCode).toBe(400);
     });
 
     it('acepta 12 caracteres aunque sean emojis', async () => {
-      const { token } = await reautenticada();
-      const nueva = '😀'.repeat(12);
-      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, { nueva });
-      expect(respuesta.statusCode).toBe(204);
+      const token = await reautenticada((await enrolar()).token);
+      expect((await cambiar(token, '😀'.repeat(12))).statusCode).toBe(204);
     });
 
     it('rechaza la misma contraseña', async () => {
-      const { token } = await reautenticada();
-      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, {
-        nueva: CONTRASENA,
-      });
+      const token = await reautenticada((await enrolar()).token);
+      const respuesta = await cambiar(token, CONTRASENA);
       expect(respuesta.statusCode).toBe(400);
       expect(respuesta.json<{ error: string }>().error).toBe('contrasena_repetida');
     });
 
     it('regenera los códigos de recuperación: los anteriores dejan de servir', async () => {
-      const { token, codigos: anteriores } = await reautenticada();
+      const { token: primera, codigos: anteriores } = await enrolar();
+      const token = await reautenticada(primera);
       const respuesta = await enviar('POST', '/admin-api/cuenta/codigos-recuperacion', token);
       expect(respuesta.statusCode).toBe(200);
       const { codigosRecuperacion } = respuesta.json<{ codigosRecuperacion: string[] }>();
@@ -938,6 +1012,24 @@ describe('autenticación del admin (HTTP)', () => {
       const { token } = await enrolar();
       const respuesta = await enviar('POST', '/admin-api/cuenta/codigos-recuperacion', token);
       expect(respuesta.statusCode).toBe(403);
+    });
+  });
+
+  // ─── Auditoría (la ruta; el SQL se prueba con PostgreSQL) ───
+
+  describe('consulta de la auditoría', () => {
+    it('exige la sesión completa y valida los filtros', async () => {
+      expect((await enviar('GET', '/admin-api/auditoria')).statusCode).toBe(401);
+      const { token } = await enrolar();
+      const respuesta = await enviar('GET', '/admin-api/auditoria?limite=5', token);
+      expect(respuesta.statusCode).toBe(200);
+      expect(respuesta.json()).toEqual({ filas: [], siguiente: null });
+      const repetido = await enviar(
+        'GET',
+        '/admin-api/auditoria?accion=admin.login&accion=admin.logout',
+        token,
+      );
+      expect(repetido.statusCode).toBe(400);
     });
   });
 });

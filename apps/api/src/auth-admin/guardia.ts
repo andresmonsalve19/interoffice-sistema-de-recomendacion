@@ -11,8 +11,13 @@ import type { FastifyRequest } from 'fastify';
 import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
-import { AuthAdminService, type NivelAcceso, type SesionAdmin } from './auth-admin.service.js';
-import { CABECERA_CSRF, csrfValido, esCambio, origenValido } from './csrf.js';
+import {
+  AuthAdminService,
+  type NivelAcceso,
+  reautenticacionRequerida,
+  type SesionAdmin,
+} from './auth-admin.service.js';
+import { CABECERA_CSRF, csrfValido, esCambio, origenValido, sitioPermitido } from './csrf.js';
 import { leerToken } from './galleta.js';
 
 declare module 'fastify' {
@@ -67,6 +72,11 @@ export class GuardiaAdmin implements CanActivate {
     const nivel = declarado ?? (delAdmin ? 'completa' : undefined);
     if (nivel === undefined) return true;
 
+    // Ninguna solicitud de otro sitio, ni siquiera una lectura (<img src>, XS-Leaks): con
+    // SameSite=Strict la cookie viaja entre subdominios del mismo sitio (auditoría de la 3.3).
+    if (!sitioPermitido(peticion)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
     const cambio = esCambio(peticion.method);
     if (cambio && !origenValido(peticion, this.entorno.ADMIN_ORIGEN)) {
       throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
@@ -93,11 +103,7 @@ export class GuardiaAdmin implements CanActivate {
       this.reflector.getAllAndOverride<boolean | undefined>(CLAVE_REAUTENTICACION, objetivos) &&
       !this.auth.reautenticacionVigente(sesion)
     ) {
-      throw new ErrorApi(
-        403,
-        'reautenticacion_requerida',
-        'Confirme su contraseña y el código de la app autenticadora.',
-      );
+      throw reautenticacionRequerida();
     }
     peticion.sesionAdmin = sesion;
     return true;
