@@ -91,7 +91,7 @@ docs(context): agrega el glosario de mecanismos y brazos
 ## 4. Protecciones activas
 | Capa | Qué hace |
 |---|---|
-| Hook `pre-commit` | Bloquea commits directos en `main`. Bloquea `.env`, llaves, `settings.local.json`, `assets/` y archivos de más de 5 MB. Escanea secretos (claves OpenAI, Anthropic, Google, GitHub, AWS y llaves privadas). |
+| Hook `pre-commit` | Bloquea commits directos en `main`. Bloquea `.env`, llaves, `settings.local.json`, `assets/` y archivos de más de 5 MB. Escanea secretos (claves OpenAI, Anthropic, Google, GitHub, AWS y llaves privadas). Luego ejecuta **lint-staged** (ESLint + Prettier sobre lo preparado). No se usa Husky: los hooks ya viven en `.githooks/` (`core.hooksPath`). |
 | Hook `commit-msg` | Valida el formato y los prefijos. |
 | Hook `pre-merge-commit` | Bloquea merges en `main`. |
 | Hook `pre-push` | Bloquea el push a `main` y el borrado remoto de `main` o `dev`. |
