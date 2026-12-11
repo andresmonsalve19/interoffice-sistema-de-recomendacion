@@ -23,7 +23,7 @@
 | A14 | **Kits para tapizar**: el catálogo muestra opciones de brazos, pero la lista no tiene esas variantes. ¿Los brazos se cotizan aparte? | I | 🟡 | La IA sugiere agregar los brazos como parte aparte (sección BRAZOS), indicando que comercial confirma. |
 | A15 | **Tornillos** TR-100/200/210/GOLOSO: ¿a qué pieza o silla corresponde cada uno? | I | ⚪ | La IA no lo infiere; remite a comercial. |
 | A16 | Definiciones 🛈 del [glosario](11-glosario.md) (MS, MB2, MB3, syncro, nylon vs goma…). ¿Son correctas? | I | 🟡 | Se usan como explicación general, no como especificación. |
-| A17 | **Compatibilidades** entre partes y sillas, más allá de las explícitas en [13](13-mapeo-catalogo-lista.md). Es clave para el experto en repuestos. | I | 🟡 | Solo se usan las explícitas. |
+| A17 | **Compatibilidades** entre partes y sillas, más allá de las explícitas en [13](13-mapeo-catalogo-lista.md). Es clave para el experto en repuestos. | I | 🟡 | Solo se usan las explícitas. En el seed, las que nombran un tipo de silla (CN-50: "columna secretarial" o "cajero") se resuelven por ese texto literal del catálogo, y las que nombran una "línea" se resuelven a sus modelos; todas esas quedan **sin verificar**. |
 | A18 | **Imágenes en alta resolución** de los productos (las actuales salen del PDF). | I | ⚪ | Se usan los recortes del PDF. |
 | A19 | La lista está fechada en **abril 2026**. ¿Sigue vigente? | I | ⚪ | Los datos son ficticios; el admin cargará la lista real. |
 
@@ -49,6 +49,7 @@
 | C4 | **Proveedor y clave de IA inicial** (OpenAI, Anthropic o Gemini) y quién paga. | U/I | 🔴 | Sistema agnóstico: se cambia desde el admin. |
 | C5 | Cuenta de **GitHub** (organización o personal) y quién es dueño del repo. | U | 🔴 | — |
 | C6 | Usuarios del **admin** (nombres, correos, roles). | U/I | 🔴 | Se crea un superadmin inicial. |
+| C7 | **Datos del piloto** (tarea 8.7): ¿el piloto en el VPS usa los datos ficticios o ya la lista y los clientes reales? | U | 🟡 | El seed ficticio (`pnpm db:semilla`) solo corre en local y en CI (lo impiden sus guardas). Los datos del piloto se cargarían por Excel desde el admin. |
 
 ## D. Futuro (fuera del alcance actual, confirmado)
 - Botón de WhatsApp y bot de WhatsApp.

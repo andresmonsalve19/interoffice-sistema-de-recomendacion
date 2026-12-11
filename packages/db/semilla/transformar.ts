@@ -5,13 +5,20 @@
  * Reglas (todas salen de context/, nada se inventa):
  * - Producto = una fila de la lista de precios (context/07). Nombre = referencia de la lista.
  * - El catálogo (context/data/catalogo.csv, de context/03 + 13) aporta familia, alias,
- *   características textuales e imagen a las filas que le corresponden.
+ *   características textuales e imagen. Sus notas editoriales (`nota_fuente`) NO se cargan.
  * - Mecanismo y brazo de cada variante salen de su referencia (.MS/.N1, .B2, .B3; SIN BRAZO,
- *   BR-T, BR00xPP), como explican context/03 §5–6 y context/13.
+ *   S/B, BR-T, BR00xPP), como explican context/03 §5–6, context/11 y context/13.
  * - Paquetes = celdas de precio combinadas (`paquete_precio`); el precio va en su primera fila.
  * - Stock y estado: context/data/stock-ficticio.csv, unido por (código, referencia).
  * - Compatibilidades: solo las de context/13 (compatibilidades.ts).
  */
+import {
+  claveProducto,
+  clavePaquete,
+  normalizarCodigo,
+  normalizarEspacios,
+  slug,
+} from '../src/normalizacion.js';
 import type { ReglaCompatibilidad } from './compatibilidades.js';
 
 export type Tipo = 'SILLA' | 'PARTE' | 'KIT' | 'TAPIZADO' | 'ADICIONAL';
@@ -114,29 +121,26 @@ const TIPO_POR_SECCION: Record<string, Tipo> = {
 
 const ESTADOS: readonly Estado[] = ['DISPONIBLE', 'AGOTADO', 'PROXIMAMENTE', 'NO_APLICA'];
 
-const espacios = (s: string) => s.replace(/\s+/g, ' ').trim();
 const vacioANulo = (s: string | undefined) =>
   s === undefined || s.trim() === '' ? null : s.trim();
 const lista = (s: string | undefined) =>
   (s ?? '')
     .split('·')
-    .map(espacios)
+    .map(normalizarEspacios)
     .filter((x) => x !== '');
-
-export function slug(texto: string): string {
-  return espacios(texto)
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
 
 function entero(valor: string | undefined, campo: string, fila: number | string): number | null {
   const v = vacioANulo(valor);
   if (v === null) return null;
   if (!/^\d+$/.test(v)) throw new Error(`${campo} inválido en la fila ${fila}: "${v}"`);
   return Number(v);
+}
+
+/** Precio en COP sin IVA: entero > 0 (tarea 2.5) o vacío. */
+function precio(valor: string | undefined, campo: string, fila: number): number | null {
+  const n = entero(valor, campo, fila);
+  if (n === 0) throw new Error(`${campo} en cero en la fila ${fila}.`);
+  return n;
 }
 
 /** Mecanismo de una variante según su referencia (.MS/.N1 = MS, .B2 = MB2, .B3 = MB3). */
@@ -147,27 +151,24 @@ export function mecanismoDeReferencia(referencia: string): 'MS' | 'MB2' | 'MB3' 
   return undefined;
 }
 
-/** Brazo de una silla según el final de su referencia (SIN BRAZO, BR-T, BR00xPP). */
+/** Brazo de una silla según el final de su referencia. S/B = sin brazos (context/11). */
 export function brazoDeReferencia(referencia: string): string | undefined {
+  if (/\bS\/B$/.test(referencia)) return 'SIN BRAZO';
   return /(SIN BRAZO|BR-T|BR\d{3}PP)$/.exec(referencia)?.[1];
 }
 
-/** Clave estable de un paquete: los códigos que lo forman, ordenados (ADR-003). */
-export function clavePaquete(codigos: (string | null)[]): string {
-  if (codigos.some((c) => c === null))
-    throw new Error('Un paquete no puede tener ítems sin código.');
-  return `PAQ:${[...(codigos as string[])].sort().join('+')}`;
-}
-
-const claveProducto = (codigo: string | null, referencia: string) =>
-  `${codigo ?? ''}|${referencia}`;
-
 export function construirSemilla(f: Fuentes): Semilla {
+  const filasLista = new Set(f.listas.map((l) => Number(l.fila_excel)));
+
   // ── Catálogo: fila de la lista → entrada del catálogo ──
   const catalogoPorFila = new Map<number, Fila>();
   for (const c of f.catalogo) {
     for (const n of (c.filas ?? '').split(';').filter(Boolean)) {
+      if (!/^\d+$/.test(n)) throw new Error(`Catálogo "${c.catalogo}": fila inválida "${n}".`);
       const fila = Number(n);
+      if (!filasLista.has(fila)) {
+        throw new Error(`Catálogo "${c.catalogo}": la fila ${fila} no existe en la lista.`);
+      }
       if (catalogoPorFila.has(fila))
         throw new Error(`La fila ${fila} está en dos entradas del catálogo.`);
       catalogoPorFila.set(fila, c);
@@ -177,7 +178,7 @@ export function construirSemilla(f: Fuentes): Semilla {
   // ── Stock por (código, referencia) ──
   const stockPorClave = new Map<string, Fila>();
   for (const s of f.stock) {
-    const clave = claveProducto(vacioANulo(s.codigo), espacios(s.referencia ?? ''));
+    const clave = claveProducto(normalizarCodigo(s.codigo), s.referencia ?? '');
     if (stockPorClave.has(clave)) throw new Error(`Stock duplicado para ${clave}.`);
     stockPorClave.set(clave, s);
   }
@@ -185,22 +186,30 @@ export function construirSemilla(f: Fuentes): Semilla {
   const categorias: CategoriaSemilla[] = [];
   const productos: ProductoSemilla[] = [];
   const precios: PrecioSemilla[] = [];
-  const filasPorPaquete = new Map<string, number[]>();
+  const claves = new Set<string>();
+  const paquetesPorEtiqueta = new Map<
+    string,
+    { filas: number[]; p1: number | null; p2: number | null }
+  >();
 
   for (const l of f.listas) {
     const fila = entero(l.fila_excel, 'fila_excel', '?');
     if (fila === null) throw new Error('Fila de la lista sin número.');
-    const seccion = espacios(l.seccion ?? '');
+    const seccion = normalizarEspacios(l.seccion ?? '');
     const categoriaSlug = slug(seccion);
     if (!categorias.some((c) => c.slug === categoriaSlug)) {
       categorias.push({ slug: categoriaSlug, nombre: seccion, orden: categorias.length + 1 });
     }
 
-    const codigo = vacioANulo(l.codigo);
-    const referencia = espacios(l.referencia ?? '');
+    const codigo = normalizarCodigo(l.codigo);
+    const referencia = normalizarEspacios(l.referencia ?? '');
+    const clave = claveProducto(codigo, referencia);
+    if (claves.has(clave))
+      throw new Error(`(código, referencia) repetido en la fila ${fila}: ${clave}`);
+    claves.add(clave);
     const tipo = TIPO_POR_SECCION[seccion] ?? 'PARTE';
 
-    const s = stockPorClave.get(claveProducto(codigo, referencia));
+    const s = stockPorClave.get(clave);
     if (!s) throw new Error(`Sin stock para la fila ${fila} (${referencia}).`);
     const estado = s.estado as Estado;
     if (!ESTADOS.includes(estado))
@@ -209,7 +218,8 @@ export function construirSemilla(f: Fuentes): Semilla {
     const c = catalogoPorFila.get(fila);
     const atributos: ProductoSemilla['atributos'] = {};
     if (c) {
-      atributos.caracteristicas = lista(c.caracteristicas);
+      const caracteristicas = lista(c.caracteristicas);
+      if (caracteristicas.length > 0) atributos.caracteristicas = caracteristicas;
       atributos.catalogo = { seccion: c.seccion ?? '', pagina: c.pagina ?? '' };
       const mecs = lista(c.mecanismos);
       const brazos = lista(c.brazos);
@@ -225,7 +235,7 @@ export function construirSemilla(f: Fuentes): Semilla {
       if (brazo) atributos.brazo = brazo;
     }
 
-    const familia = c ? espacios(c.catalogo ?? '') : null;
+    const familia = c ? normalizarEspacios(c.catalogo ?? '') : null;
     productos.push({
       fila,
       codigo,
@@ -235,7 +245,7 @@ export function construirSemilla(f: Fuentes): Semilla {
       alias: familia && familia !== referencia ? [familia] : [],
       tipo,
       categoriaSlug,
-      descripcion: espacios(l.descripcion ?? ''),
+      descripcion: normalizarEspacios(l.descripcion ?? ''),
       atributos,
       estado,
       stock: entero(s.stock, 'stock', fila),
@@ -244,49 +254,39 @@ export function construirSemilla(f: Fuentes): Semilla {
       imagenes: c ? [{ path: c.imagen ?? '', alt: familia ?? referencia, orden: 0 }] : [],
     });
 
-    const p1 = entero(l.precio_lista_1, 'precio_lista_1', fila);
-    const p2 = entero(l.precio_lista_2, 'precio_lista_2', fila);
-    const paquete = vacioANulo(l.paquete_precio);
-    if (paquete) {
-      filasPorPaquete.set(paquete, [...(filasPorPaquete.get(paquete) ?? []), fila]);
-    } else if (p1 === null || p2 === null) {
-      throw new Error(`La fila ${fila} no tiene precio en las dos listas y no es de un paquete.`);
-    }
-    if ((p1 === null) !== (p2 === null)) {
+    const p1 = precio(l.precio_lista_1, 'precio_lista_1', fila);
+    const p2 = precio(l.precio_lista_2, 'precio_lista_2', fila);
+    if ((p1 === null) !== (p2 === null))
       throw new Error(`La fila ${fila} tiene precio en una sola lista.`);
-    }
-    if (p1 !== null && p2 !== null && !paquete) {
+    const etiqueta = vacioANulo(l.paquete_precio);
+    if (etiqueta) {
+      const paquete = paquetesPorEtiqueta.get(etiqueta) ?? { filas: [], p1: null, p2: null };
+      paquete.filas.push(fila);
+      if (p1 !== null) {
+        if (paquete.p1 !== null)
+          throw new Error(`El paquete ${etiqueta} tiene precio en dos filas.`);
+        paquete.p1 = p1;
+        paquete.p2 = p2;
+      }
+      paquetesPorEtiqueta.set(etiqueta, paquete);
+    } else if (p1 === null || p2 === null) {
+      throw new Error(`La fila ${fila} no tiene precio y no es de un paquete.`);
+    } else {
       precios.push({ lista: 1, fila, paquete: null, precio: p1 });
       precios.push({ lista: 2, fila, paquete: null, precio: p2 });
     }
   }
 
-  // ── Paquetes: precio en su primera fila; clave por códigos ──
+  // ── Paquetes: clave por códigos (ADR-003) ──
   const porFila = new Map(productos.map((p) => [p.fila, p]));
   const paquetes: PaqueteSemilla[] = [];
-  for (const [etiqueta, filas] of filasPorPaquete) {
-    const items = filas.map((n) => porFila.get(n)!);
-    const conPrecio = f.listas.filter(
-      (l) => vacioANulo(l.paquete_precio) === etiqueta && vacioANulo(l.precio_lista_1) !== null,
-    );
-    if (conPrecio.length !== 1 || items.length < 2) {
-      throw new Error(`El paquete ${etiqueta} debe tener 2+ ítems y precio en una sola fila.`);
-    }
+  for (const [etiqueta, q] of paquetesPorEtiqueta) {
+    if (q.p1 === null || q.p2 === null) throw new Error(`El paquete ${etiqueta} no tiene precio.`);
+    const items = q.filas.map((n) => porFila.get(n)!);
     const clave = clavePaquete(items.map((p) => p.codigo));
-    paquetes.push({ clave, nombre: items.map((p) => p.referencia).join(' + '), filas });
-    const filaPrecio = conPrecio[0]!;
-    precios.push({
-      lista: 1,
-      fila: null,
-      paquete: clave,
-      precio: Number(filaPrecio.precio_lista_1),
-    });
-    precios.push({
-      lista: 2,
-      fila: null,
-      paquete: clave,
-      precio: Number(filaPrecio.precio_lista_2),
-    });
+    paquetes.push({ clave, nombre: items.map((p) => p.referencia).join(' + '), filas: q.filas });
+    precios.push({ lista: 1, fila: null, paquete: clave, precio: q.p1 });
+    precios.push({ lista: 2, fila: null, paquete: clave, precio: q.p2 });
   }
 
   // ── Clientes ──
@@ -306,44 +306,11 @@ export function construirSemilla(f: Fuentes): Semilla {
       tipoDoc,
       documento: (c.numero_documento ?? '').trim(),
       dv: tipoDoc === 'NIT' ? entero(c.dv, 'dv', i + 2) : null,
-      nombre: espacios(c.nombre_razon_social ?? ''),
+      nombre: normalizarEspacios(c.nombre_razon_social ?? ''),
       email: (c.correo ?? '').trim().toLowerCase(),
       lista: listaCliente,
     };
   });
-
-  // ── Compatibilidades: parte (referencia) × todas las variantes de cada modelo ──
-  const porReferencia = new Map<string, ProductoSemilla[]>();
-  for (const p of productos)
-    porReferencia.set(p.referencia, [...(porReferencia.get(p.referencia) ?? []), p]);
-  const familias = new Set(productos.map((p) => p.familia).filter((x): x is string => x !== null));
-  const compatibilidades = new Map<string, CompatibilidadSemilla>();
-  for (const regla of f.reglas) {
-    for (const modelo of regla.modelos) {
-      if (!familias.has(modelo)) throw new Error(`Compatibilidad: modelo desconocido "${modelo}".`);
-    }
-    for (const ref of regla.partes) {
-      const partes = porReferencia.get(ref);
-      if (partes?.length !== 1)
-        throw new Error(`Compatibilidad: referencia "${ref}" no es única o no existe.`);
-      const parte = partes[0]!;
-      for (const producto of productos.filter(
-        (p) => p.familia && regla.modelos.includes(p.familia),
-      )) {
-        const clave = `${parte.fila}>${producto.fila}`;
-        // Si dos reglas cubren el mismo par, gana la verificada.
-        const previa = compatibilidades.get(clave);
-        if (!previa || (!previa.verificado && regla.verificado)) {
-          compatibilidades.set(clave, {
-            parteFila: parte.fila,
-            productoFila: producto.fila,
-            fuente: regla.fuente,
-            verificado: regla.verificado,
-          });
-        }
-      }
-    }
-  }
 
   return {
     categorias,
@@ -351,6 +318,63 @@ export function construirSemilla(f: Fuentes): Semilla {
     paquetes,
     precios,
     clientes,
-    compatibilidades: [...compatibilidades.values()],
+    compatibilidades: construirCompatibilidades(productos, f.reglas),
   };
+}
+
+/** Parte (por referencia) × cada silla que cumple la regla (por modelo o por característica). */
+function construirCompatibilidades(
+  productos: ProductoSemilla[],
+  reglas: readonly ReglaCompatibilidad[],
+): CompatibilidadSemilla[] {
+  const porReferencia = new Map<string, ProductoSemilla[]>();
+  for (const p of productos)
+    porReferencia.set(p.referencia, [...(porReferencia.get(p.referencia) ?? []), p]);
+  const familias = new Set(productos.map((p) => p.familia).filter((x): x is string => x !== null));
+
+  const resultado = new Map<string, CompatibilidadSemilla>();
+  for (const regla of reglas) {
+    let destinos: ProductoSemilla[];
+    if (regla.modelos) {
+      for (const modelo of regla.modelos) {
+        if (!familias.has(modelo))
+          throw new Error(`Compatibilidad: modelo desconocido "${modelo}".`);
+      }
+      destinos = productos.filter((p) => p.familia !== null && regla.modelos.includes(p.familia));
+    } else {
+      const buscada = regla.caracteristica.toLowerCase();
+      destinos = productos.filter((p) =>
+        p.atributos.caracteristicas?.some((c) => c.toLowerCase() === buscada),
+      );
+      if (destinos.length === 0) {
+        throw new Error(`Compatibilidad: ninguna silla dice "${regla.caracteristica}".`);
+      }
+    }
+    for (const destino of destinos) {
+      if (destino.tipo !== 'SILLA') {
+        throw new Error(`Compatibilidad: "${destino.referencia}" no es una silla.`);
+      }
+    }
+
+    for (const ref of regla.partes) {
+      const partes = porReferencia.get(ref);
+      if (partes?.length !== 1)
+        throw new Error(`Compatibilidad: referencia "${ref}" no es única o no existe.`);
+      const parte = partes[0]!;
+      for (const destino of destinos) {
+        const clave = `${parte.fila}>${destino.fila}`;
+        // Si dos reglas cubren el mismo par, gana la verificada.
+        const previa = resultado.get(clave);
+        if (!previa || (!previa.verificado && regla.verificado)) {
+          resultado.set(clave, {
+            parteFila: parte.fila,
+            productoFila: destino.fila,
+            fuente: regla.fuente,
+            verificado: regla.verificado,
+          });
+        }
+      }
+    }
+  }
+  return [...resultado.values()];
 }

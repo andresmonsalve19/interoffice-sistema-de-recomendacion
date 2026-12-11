@@ -1,20 +1,24 @@
 /**
- * Compatibilidades parte → modelo, transcritas de la tabla "Compatibilidades explícitas en las
+ * Compatibilidades parte → silla, transcritas de la tabla "Compatibilidades explícitas en las
  * fuentes" de context/13-mapeo-catalogo-lista.md. No se agrega ninguna que no esté allí
- * (context/12 A17).
+ * (context/12 A17), y no se expande a modelos que la tabla no nombra.
  *
  * - `partes`: referencias exactas de la lista de precios (context/data/listas-precios.csv).
- * - `modelos`: nombres del catálogo (context/data/catalogo.csv); la regla aplica a TODAS las
- *   variantes del modelo (p. ej. las 15 de EVO EJ-260).
- * - `verificado`: true solo si la fuente lo dice textualmente para ese modelo. Lo inferido o
- *   marcado ⚠️ en context/13, y la expansión de "línea X" a modelos concretos, va en false.
+ * - Destino, uno de dos:
+ *   - `modelos`: nombres del catálogo (context/data/catalogo.csv); aplica a TODAS las variantes
+ *     del modelo (p. ej. las 15 de EVO EJ-260);
+ *   - `caracteristica`: sillas cuyo catálogo dice literalmente ese texto (p. ej. "Columna
+ *     secretarial"), para las filas de context/13 que hablan de un tipo de silla y no de un modelo.
+ * - `verificado`: true solo si la fuente lo dice para ESE modelo. Es false si context/13 lo marca
+ *   ⚠️ o "inferido", y cuando una "línea X" o un tipo de silla se traduce a modelos concretos.
+ *   Por eso NOVAISO (un modelo con ese nombre exacto) es verificado y los demás modelos de la
+ *   "línea NOVAISO" o de la "línea ISOSCELES" (no existe un modelo "ISOSCELES" a secas) no.
  */
-export interface ReglaCompatibilidad {
+export type ReglaCompatibilidad = {
   partes: string[];
-  modelos: string[];
   fuente: string;
   verificado: boolean;
-}
+} & ({ modelos: string[]; caracteristica?: never } | { caracteristica: string; modelos?: never });
 
 const KIT_ESPALDAR_EVO = ['INT-E-EVO', 'PL-E-EVO EJ-260/261', 'EXT-E-EVO'];
 const KIT_ESPALDAR_TREK = ['INT-E-TREK', 'PL-E-TREK EJ-280-281', 'EXT-E-TREK'];
@@ -102,12 +106,6 @@ export const REGLAS_COMPATIBILIDAD: readonly ReglaCompatibilidad[] = [
     verificado: true,
   },
   {
-    partes: ['ESP-ISOMALLA'],
-    modelos: ['ISOMALLA GIRATORIA SECRETARIAL'],
-    fuente: 'context/13: catálogo (versión giratoria, sin confirmar)',
-    verificado: false,
-  },
-  {
     partes: CARCASAS_NOVA,
     modelos: ['NOVAISO'],
     fuente: 'context/13: catálogo',
@@ -142,6 +140,18 @@ export const REGLAS_COMPATIBILIDAD: readonly ReglaCompatibilidad[] = [
     modelos: ['EVO EJ-260', 'TREK EJ-280', 'AMARI'],
     fuente: 'context/13: lista',
     verificado: true,
+  },
+  {
+    partes: ['CN-50(120)'],
+    caracteristica: 'Columna secretarial',
+    fuente: 'context/13: catálogo ("sillas con columna secretarial")',
+    verificado: false,
+  },
+  {
+    partes: ['CN-50(260)'],
+    caracteristica: 'Columna cajero',
+    fuente: 'context/13: catálogo ("sillas con columna cajero")',
+    verificado: false,
   },
   {
     partes: ADICIONALES,
