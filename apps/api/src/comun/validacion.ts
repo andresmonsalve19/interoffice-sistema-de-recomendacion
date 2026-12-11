@@ -7,30 +7,48 @@ z.config(z.locales.es());
 
 /** Tope de detalles por respuesta: un cuerpo enorme no debe producir una respuesta enorme. */
 export const MAX_DETALLES = 20;
-const MAX_CAMPO = 100;
 const MAX_MENSAJE = 200;
+/** Un segmento de la ruta del campo que no parece un nombre de campo se muestra como `*`. */
+const SEGMENTO = /^[\w-]{1,40}$/;
 
 function recortar(texto: string, maximo: number): string {
   return texto.length > maximo ? `${texto.slice(0, maximo - 1)}…` : texto;
 }
 
-/** Convierte los problemas de Zod en detalles sin valores recibidos. */
+/**
+ * Convierte los problemas de Zod en detalles sin valores recibidos. Las claves también son
+ * datos del cliente (`{"900123456": 1}`): las desconocidas no se nombran y en la ruta del
+ * campo solo aparecen las que parecen nombres de campo.
+ */
 export function detallesDe(error: z.ZodError): DetalleError[] {
   return error.issues.slice(0, MAX_DETALLES).map((problema) => ({
-    campo: recortar(problema.path.map(String).join('.'), MAX_CAMPO),
-    mensaje: recortar(problema.message, MAX_MENSAJE),
+    campo: problema.path
+      .map((segmento) => {
+        const texto = String(segmento);
+        return SEGMENTO.test(texto) ? texto : '*';
+      })
+      .join('.'),
+    mensaje:
+      problema.code === 'unrecognized_keys'
+        ? 'Hay campos que no se esperaban.'
+        : recortar(problema.message, MAX_MENSAJE),
   }));
 }
 
 /**
  * Valida una entrada con un esquema de Zod (de `@interoffice/shared` cuando lo comparte el
- * frontend): `@Body(new ValidacionZod(esquema))`. Devuelve el dato ya transformado por el esquema.
+ * frontend): `@Body(new ValidacionZod(esquema))`. Devuelve el dato ya transformado por el
+ * esquema. Los esquemas de entrada son estrictos (`z.strictObject`), sin `looseObject`,
+ * `passthrough` ni `record` que dejen pasar campos que nadie revisó (docs/03 §10).
  */
-export class ValidacionZod<T extends z.ZodType> implements PipeTransform<unknown, z.output<T>> {
+export class ValidacionZod<T extends z.ZodType> implements PipeTransform<
+  unknown,
+  Promise<z.output<T>>
+> {
   constructor(private readonly esquema: T) {}
 
-  transform(valor: unknown): z.output<T> {
-    const resultado = this.esquema.safeParse(valor);
+  async transform(valor: unknown): Promise<z.output<T>> {
+    const resultado = await this.esquema.safeParseAsync(valor);
     if (!resultado.success) {
       throw new ErrorApi(
         400,

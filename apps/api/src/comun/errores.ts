@@ -17,6 +17,7 @@ const POR_ESTADO: Readonly<Record<number, readonly [string, string]>> = {
   405: ['metodo_no_permitido', 'Esta acción no está permitida aquí.'],
   409: ['conflicto', 'La información cambió mientras tanto. Recargue e intente de nuevo.'],
   413: ['demasiado_grande', 'Lo que envió es demasiado grande.'],
+  414: ['demasiado_grande', 'Lo que envió es demasiado grande.'],
   415: ['tipo_no_admitido', 'El tipo de contenido no se admite.'],
   429: ['demasiadas_solicitudes', 'Demasiadas solicitudes. Intente de nuevo en unos minutos.'],
   503: ['no_disponible', 'El servicio no está disponible. Intente de nuevo más tarde.'],
@@ -24,12 +25,23 @@ const POR_ESTADO: Readonly<Record<number, readonly [string, string]>> = {
 const GENERICO_4XX = POR_ESTADO[400]!;
 const INTERNO = ['interno', 'Ocurrió un error interno. Intente de nuevo más tarde.'] as const;
 
+const esEstadoDeError = (estado: unknown): estado is number =>
+  typeof estado === 'number' && Number.isInteger(estado) && estado >= 400 && estado <= 599;
+
+/**
+ * Estado de la respuesta. Solo se respeta el de un `HttpException` y el de un error propio
+ * de Fastify (código `FST_…`: JSON mal formado, cuerpo muy grande, tipo no admitido…).
+ * Un error de otra librería con `statusCode` (p. ej. el 401 de un proveedor de IA con la
+ * clave vencida) es un error interno: va al log y el cliente no lo confunde con su sesión.
+ */
 function estadoDe(error: unknown): number {
-  if (error instanceof HttpException) return error.getStatus();
-  // Errores propios de Fastify (cuerpo demasiado grande, JSON mal formado, tipo no admitido…).
-  const codigo = (error as { statusCode?: unknown } | null)?.statusCode;
-  if (typeof codigo === 'number' && Number.isInteger(codigo) && codigo >= 400 && codigo <= 599) {
-    return codigo;
+  if (error instanceof HttpException) {
+    const estado = error.getStatus();
+    return esEstadoDeError(estado) ? estado : HttpStatus.INTERNAL_SERVER_ERROR;
+  }
+  const { code, statusCode } = (error ?? {}) as { code?: unknown; statusCode?: unknown };
+  if (typeof code === 'string' && code.startsWith('FST_') && esEstadoDeError(statusCode)) {
+    return statusCode;
   }
   return HttpStatus.INTERNAL_SERVER_ERROR;
 }
@@ -37,7 +49,7 @@ function estadoDe(error: unknown): number {
 /**
  * Arma la respuesta de error con un formato único. Solo `ErrorApi` decide el mensaje;
  * de cualquier otro error sale el genérico del estado, para no filtrar detalles internos
- * (la causa original va solo a los logs, docs/03).
+ * (el error va solo a los logs, docs/03 §10).
  */
 export function cuerpoDeError(
   error: unknown,
@@ -61,6 +73,8 @@ export function cuerpoDeError(
 export function responderError(error: unknown, peticion: FastifyRequest, respuesta: FastifyReply) {
   const { estado, cuerpo } = cuerpoDeError(error, peticion.id);
   if (estado >= 500) peticion.log.error({ err: error }, 'Error al atender la solicitud');
+  // Un controlador que ya respondió y luego falla: queda el log, no se responde dos veces.
+  if (respuesta.sent) return respuesta;
   return respuesta.status(estado).send(cuerpo);
 }
 

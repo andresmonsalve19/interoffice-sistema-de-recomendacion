@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Module, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Module, Param, Post, Query, Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { crearAppCon } from '../app.js';
 import { ErrorApi } from './error-api.js';
+import { RegistroNest } from './registro.js';
 import { MAX_DETALLES, ValidacionZod } from './validacion.js';
 
 const esquemaCliente = z.strictObject({
@@ -37,6 +39,41 @@ class PruebaController {
   @Get('interno-api')
   internoApi() {
     throw new ErrorApi(500, 'secreto', 'Detalle interno que no debe salir');
+  }
+
+  @Post('registro')
+  registro(@Body(new ValidacionZod(z.record(z.string(), z.number()))) cuerpo: object) {
+    return cuerpo;
+  }
+
+  @Get('p/:id')
+  parametro(@Param('id') id: string) {
+    return { largo: id.length };
+  }
+
+  @Get('proveedor')
+  proveedor() {
+    // Como el APICallError del AI SDK: trae statusCode y la conversación del cliente.
+    throw Object.assign(new Error('Incorrect API key'), {
+      statusCode: 401,
+      requestBodyValues: { messages: [{ content: 'mi NIT es 900123456' }] },
+    });
+  }
+
+  @Get('base')
+  base() {
+    // Como una violación de unicidad de PostgreSQL envuelta en un error propio.
+    const causa = Object.assign(new Error('duplicate key value'), {
+      code: '23505',
+      detail: 'Key (documento)=(900123456) already exists.',
+    });
+    throw new Error('No se pudo guardar el cliente', { cause: causa });
+  }
+
+  @Get('ya-respondio')
+  yaRespondio(@Res() respuesta: FastifyReply) {
+    void respuesta.send({ listo: true });
+    throw new Error('falla después de responder');
   }
 
   @Get('consulta')
@@ -97,8 +134,21 @@ describe('base de la API', () => {
     expect(cuerpo.error).toBe('entrada_invalida');
     expect(cuerpo.mensaje).toBe('Revise los datos enviados.');
     expect(cuerpo.detalles.map((d) => d.campo)).toEqual(['documento', 'correo', 'cantidad', '']);
-    expect(r.body).not.toMatch(/SECRETO|secreto/);
-    expect(r.body).toMatch(/Llave desconocida/);
+    expect(r.body).not.toMatch(/SECRETO|secreto|extra/);
+    expect(cuerpo.detalles.at(-1)).toEqual({
+      campo: '',
+      mensaje: 'Hay campos que no se esperaban.',
+    });
+  });
+
+  it('no devuelve las claves recibidas que no parecen nombres de campo', async () => {
+    const r = await enviar('/api/prueba/registro', { '900123456': 'x', 'juan@correo.co': 'y' });
+    expect(r.statusCode).toBe(400);
+    expect(r.json<{ detalles: unknown[] }>().detalles).toEqual([
+      { campo: '900123456', mensaje: expect.any(String) as unknown },
+      { campo: '*', mensaje: expect.any(String) as unknown },
+    ]);
+    expect(r.body).not.toContain('juan');
   });
 
   it('valida también la consulta de la URL', async () => {
@@ -170,15 +220,70 @@ describe('base de la API', () => {
     expect(r.json()).toMatchObject({ error: 'demasiado_grande' });
   });
 
-  it('responde 415 a un tipo de contenido que no admite', async () => {
-    const r = await app.inject({
-      method: 'POST',
-      url: '/api/prueba/cliente',
-      headers: { 'content-type': 'application/x-otro' },
-      payload: 'hola',
+  it.each(['application/x-otro', 'application/x-www-form-urlencoded', 'text/plain'])(
+    'responde 415 a %s: solo acepta JSON',
+    async (tipo) => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/prueba/cliente',
+        headers: { 'content-type': tipo },
+        payload: 'documento=12345678&correo=a%40b.co&cantidad=1',
+      });
+      expect(r.statusCode).toBe(415);
+      expect(r.json()).toMatchObject({ error: 'tipo_no_admitido' });
+    },
+  );
+
+  it.each([
+    ['/api/%', 400, 'solicitud_invalida'],
+    ['/api/prueba/p/%E0%A4%A', 400, 'solicitud_invalida'],
+    [`/api/prueba/p/${'9'.repeat(150)}`, 414, 'demasiado_grande'],
+  ])('responde %s con el formato propio y sus cabeceras', async (url, estado, error) => {
+    lineas.length = 0;
+    const r = await app.inject({ method: 'GET', url });
+    expect(registros().map((l) => [l['ruta'], l['estado']])).toEqual([['(sin ruta)', estado]]);
+    expect(r.statusCode).toBe(estado);
+    expect(r.json()).toEqual({ error, mensaje: expect.any(String) as unknown });
+    expect(r.body).not.toMatch(/E0|999|url/);
+    expect(r.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.headers['content-security-policy']).toBe("default-src 'none';frame-ancestors 'none'");
+  });
+
+  it('trata como interno el statusCode de un error que no es HTTP ni de Fastify', async () => {
+    lineas.length = 0;
+    const r = await app.inject({ method: 'GET', url: '/api/prueba/proveedor' });
+    expect(r.statusCode).toBe(500);
+    expect(r.json()).toMatchObject({ error: 'interno' });
+    const error = registros().find((l) => l['level'] === 50);
+    expect(error).toMatchObject({ err: { type: 'Error', message: 'Incorrect API key' } });
+    expect(lineas.join('')).not.toContain('900123456');
+  });
+
+  it('registra la causa del error sin las propiedades que traen datos', async () => {
+    lineas.length = 0;
+    await app.inject({ method: 'GET', url: '/api/prueba/base' });
+    const error = registros().find((l) => l['level'] === 50);
+    expect(error).toMatchObject({
+      err: {
+        message: 'No se pudo guardar el cliente',
+        cause: { message: 'duplicate key value', code: '23505' },
+      },
     });
-    expect(r.statusCode).toBe(415);
-    expect(r.json()).toMatchObject({ error: 'tipo_no_admitido' });
+    expect(lineas.join('')).not.toContain('900123456');
+  });
+
+  it('no responde dos veces si el controlador ya respondió', async () => {
+    lineas.length = 0;
+    const r = await app.inject({ method: 'GET', url: '/api/prueba/ya-respondio' });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ listo: true });
+    expect(registros().filter((l) => (l['level'] as number) >= 40)).toEqual([
+      expect.objectContaining({
+        level: 50,
+        err: expect.objectContaining({ message: 'falla después de responder' }) as unknown,
+      }),
+    ]);
   });
 
   it('pone sus cabeceras en toda respuesta y no acepta un id de solicitud de afuera', async () => {
@@ -192,6 +297,17 @@ describe('base de la API', () => {
     expect(r.headers['x-content-type-options']).toBe('nosniff');
     expect(r.headers['content-security-policy']).toBe("default-src 'none';frame-ancestors 'none'");
     expect(r.headers['x-frame-options']).toBe('DENY');
+  });
+
+  it('registra el patrón de la ruta, no el dato que va en ella', async () => {
+    lineas.length = 0;
+    await app.inject({ method: 'GET', url: '/api/prueba/p/900123456' });
+    await app.inject({ method: 'GET', url: '/api/escaner/900123456' });
+    expect(registros().map((l) => [l['ruta'], l['estado']])).toEqual([
+      ['/api/prueba/p/:id', 200],
+      ['(sin ruta)', 404],
+    ]);
+    expect(lineas.join('')).not.toContain('900123456');
   });
 
   it('registra una línea JSON por solicitud, sin la consulta de la URL', async () => {
@@ -226,21 +342,17 @@ describe('base de la API', () => {
     expect((error?.['err'] as { stack?: string }).stack).toContain('interno');
   });
 
-  it('oculta en el log los campos sensibles y las cabeceras de sesión', () => {
+  it('oculta en el log los campos sensibles en la raíz y hasta dos niveles', () => {
     lineas.length = 0;
-    app
-      .getHttpAdapter()
-      .getInstance()
-      .log.info({
-        cuerpo: {
-          contrasena: 'x1',
-          clave: 'x2',
-          codigo: '123456',
-          documento: '9001',
-          correo: 'a@b',
-        },
-        req: { headers: { authorization: 'Bearer x3', cookie: 'sesion=x4' } },
-      });
-    expect(lineas.join('')).not.toMatch(/x1|x2|123456|9001|a@b|x3|x4/);
+    const log = app.getHttpAdapter().getInstance().log;
+    log.info({ documento: 'v01', correo: 'v02', otp: 'v03' });
+    log.info({
+      cuerpo: { contrasena: 'v04', clave: 'v05', nit: 'v06', nombre: 'v07', telefono: 'v08' },
+      req: { headers: { authorization: 'v09', cookie: 'v10' } },
+    });
+    log.info({ a: { b: { cedula: 'v11', apiKey: 'v12' } } });
+    new RegistroNest(log).log({ documento: 'v13' }, 'Contexto');
+    expect(lineas).toHaveLength(4);
+    expect(lineas.join('')).not.toMatch(/v\d\d/);
   });
 });
