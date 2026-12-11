@@ -28,7 +28,6 @@ const CAMPOS_ADMIN = {
   id: true,
   email: true,
   nombre: true,
-  rol: true,
   activo: true,
   passwordHash: true,
   totpActivadoAt: true,
@@ -100,7 +99,7 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         expiresAt: true,
         mfaVerificadaAt: true,
         revokedAt: true,
-        admin: { select: { activo: true, rol: true, nombre: true } },
+        admin: { select: { activo: true, nombre: true } },
       },
     });
   }

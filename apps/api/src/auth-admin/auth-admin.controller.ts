@@ -71,7 +71,7 @@ export class AuthAdminController {
   ) {
     const resultado = await this.auth.verificarTotp(sesion, cuerpo.codigo, contextoDe(peticion));
     respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
-    return { nombre: resultado.nombre, rol: resultado.rol };
+    return { nombre: resultado.nombre };
   }
 
   @Post('recuperacion')
@@ -91,7 +91,6 @@ export class AuthAdminController {
     respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
     return {
       nombre: resultado.nombre,
-      rol: resultado.rol,
       codigosRestantes: resultado.codigosRestantes,
     };
   }
@@ -116,14 +115,13 @@ export class AuthAdminController {
     respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
     return {
       nombre: resultado.nombre,
-      rol: resultado.rol,
       codigosRecuperacion: resultado.codigosRecuperacion,
     };
   }
 
   @Get('sesion')
   sesion(@SesionActual() sesion: SesionAdmin) {
-    return { nombre: sesion.nombre, rol: sesion.rol };
+    return { nombre: sesion.nombre };
   }
 
   /**

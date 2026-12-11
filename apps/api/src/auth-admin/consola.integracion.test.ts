@@ -26,7 +26,7 @@ describe.skipIf(!conBd)('cuentas del admin desde la consola (rol de la aplicaci√
 
   it('crea la cuenta con una contrase√±a al azar, sin TOTP, y lo audita', async () => {
     await enTransaccion(async (tx) => {
-      const datos = { correo: 'nueva@ejemplo.co', nombre: 'Nueva', rol: 'SUPERADMIN' } as const;
+      const datos = { correo: 'nueva@ejemplo.co', nombre: 'Nueva' };
       const ahora = new Date('2026-12-11T15:00:00.000Z');
       const { id, contrasena } = await crearAdmin(tx, datos, ahora);
       expect(contrasena).toMatch(/^[A-Za-z0-9_-]{24}$/);
@@ -34,14 +34,14 @@ describe.skipIf(!conBd)('cuentas del admin desde la consola (rol de la aplicaci√
         where: { id },
         omit: { passwordHash: false },
       });
-      expect(fila).toMatchObject({ email: 'nueva@ejemplo.co', rol: 'SUPERADMIN', activo: true });
+      expect(fila).toMatchObject({ email: 'nueva@ejemplo.co', activo: true });
       expect(fila.totpActivadoAt).toBeNull();
       // 24 h para el primer ingreso (enrolar el TOTP).
       expect(fila.enrolarAntesDe).toEqual(new Date('2026-12-12T15:00:00.000Z'));
       expect(await verificarContrasena(fila.passwordHash, contrasena)).toBe(true);
       expect(
         await tx.auditLog.findFirstOrThrow({ where: { entidadId: id, accion: 'admin.creado' } }),
-      ).toMatchObject({ actorId: null, despues: { rol: 'SUPERADMIN', origen: 'consola' } });
+      ).toMatchObject({ actorId: null, despues: { origen: 'consola' } });
 
       await expect(crearAdmin(tx, datos)).rejects.toThrow('Ya existe una cuenta con ese correo.');
     });
@@ -52,7 +52,6 @@ describe.skipIf(!conBd)('cuentas del admin desde la consola (rol de la aplicaci√
       const { id, contrasena: anterior } = await crearAdmin(tx, {
         correo: 'perdio@ejemplo.co',
         nombre: 'Perdi√≥ el celular',
-        rol: 'COMERCIAL',
       });
       await tx.adminUser.update({
         where: { id },

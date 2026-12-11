@@ -1,5 +1,3 @@
-import type { RolAdmin } from '@interoffice/db';
-
 /**
  * Acceso a datos de la autenticación del admin. Las operaciones que deciden la seguridad
  * (reservar un intento, usar un paso TOTP, consumir un código) son atómicas en la BD: dos
@@ -27,7 +25,6 @@ export interface AdminGuardado {
   id: string;
   email: string;
   nombre: string;
-  rol: RolAdmin;
   activo: boolean;
   passwordHash: string;
   totpActivadoAt: Date | null;
@@ -42,7 +39,7 @@ export interface SesionGuardada {
   expiresAt: Date;
   mfaVerificadaAt: Date | null;
   revokedAt: Date | null;
-  admin: { activo: boolean; rol: RolAdmin; nombre: string };
+  admin: { activo: boolean; nombre: string };
 }
 
 export interface TotpGuardado {

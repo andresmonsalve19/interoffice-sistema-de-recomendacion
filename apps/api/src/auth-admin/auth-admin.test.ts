@@ -43,13 +43,13 @@ class RutasPrueba {
   /** Ruta del admin sin @AccesoAdmin: debe quedar protegida por defecto. */
   @Get('admin-api/prueba')
   protegida(@SesionActual() sesion: SesionAdmin) {
-    return { rol: sesion.rol };
+    return { nombre: sesion.nombre };
   }
 
   /** `/admin-api` sin barra final también es del admin. */
   @Get('admin-api')
   raiz(@SesionActual() sesion: SesionAdmin) {
-    return { rol: sesion.rol };
+    return { nombre: sesion.nombre };
   }
 
   /** Comparte el comienzo del prefijo, pero no es del admin. */
@@ -230,7 +230,7 @@ describe('autenticación del admin (HTTP)', () => {
       ['correo inválido', { correo: 'no-es-correo', contrasena: 'x' }],
       ['contraseña vacía', { correo: CORREO, contrasena: '' }],
       ['contraseña de más de 256', { correo: CORREO, contrasena: 'a'.repeat(257) }],
-      ['campos de más', { correo: CORREO, contrasena: CONTRASENA, rol: 'SUPERADMIN' }],
+      ['campos de más', { correo: CORREO, contrasena: CONTRASENA, extra: 'x' }],
     ])('400 si llega %s (no cuenta como intento)', async (_caso, cuerpo) => {
       const respuesta = await enviar('POST', '/admin-api/auth/login', undefined, cuerpo);
       expect(respuesta.statusCode).toBe(400);
@@ -325,10 +325,9 @@ describe('autenticación del admin (HTTP)', () => {
       expect(activada.statusCode).toBe(200);
       const cuerpo = activada.json<{
         nombre: string;
-        rol: string;
         codigosRecuperacion: string[];
       }>();
-      expect(cuerpo).toMatchObject({ nombre: 'Admin de prueba', rol: 'SUPERADMIN' });
+      expect(cuerpo).toMatchObject({ nombre: 'Admin de prueba' });
       expect(cuerpo.codigosRecuperacion).toHaveLength(10);
       expect(admin.recoveryCodesHash).toHaveLength(10);
       expect(admin.totpActivadoAt).not.toBeNull();
@@ -339,7 +338,7 @@ describe('autenticación del admin (HTTP)', () => {
       expect((await enviar('GET', '/admin-api/auth/sesion', pendiente)).statusCode).toBe(401);
       const sesion = await enviar('GET', '/admin-api/auth/sesion', completa);
       expect(sesion.statusCode).toBe(200);
-      expect(sesion.json()).toEqual({ nombre: 'Admin de prueba', rol: 'SUPERADMIN' });
+      expect(sesion.json()).toEqual({ nombre: 'Admin de prueba' });
       expect(activada.headers['set-cookie']).toContain('Max-Age=28800;');
       expect(repositorio.auditoria.map((e) => e.accion)).toEqual([
         'admin.totp_enrolamiento_iniciado',
@@ -520,7 +519,7 @@ describe('autenticación del admin (HTTP)', () => {
       const { token } = await enrolar();
       const con = await enviar('GET', '/admin-api/prueba', token);
       expect(con.statusCode).toBe(200);
-      expect(con.json()).toEqual({ rol: 'SUPERADMIN' });
+      expect(con.json()).toEqual({ nombre: 'Admin de prueba' });
     });
 
     it('vence tras 30 min sin actividad; la actividad la mantiene viva', async () => {

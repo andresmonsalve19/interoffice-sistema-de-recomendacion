@@ -26,18 +26,14 @@ datasource db {
 
 // ───────────────────────────── Seguridad del admin ─────────────────────────────
 
-enum RolAdmin {
-  SUPERADMIN
-  COMERCIAL
-  LECTOR
-}
-
+/// Un solo rol: toda cuenta del admin tiene acceso completo (context/12 C6, decisión del
+/// usuario en la 3.3). Los clientes nunca entran al admin. Las cuentas se crean solo desde la
+/// consola del servidor.
 model AdminUser {
   id                String    @id @default(uuid(7)) @db.Uuid
   /// En minúsculas (CHECK).
   email             String    @unique
   nombre            String
-  rol               RolAdmin
   /// Argon2id (docs/03 §2).
   passwordHash      String
   /// Secreto TOTP cifrado con AES-256-GCM (MASTER_KEY). Nulo hasta enrolar el TOTP.

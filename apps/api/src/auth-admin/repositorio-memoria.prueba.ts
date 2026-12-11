@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { RolAdmin } from '@interoffice/db';
 import {
   HORAS_OLVIDO_INTENTOS,
   minutosDeBloqueo,
@@ -41,14 +40,12 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     email: string;
     passwordHash: string;
     enrolarAntesDe: Date | null;
-    rol?: RolAdmin;
     nombre?: string;
   }) {
     const admin: AdminEnMemoria = {
       id: randomUUID(),
       email: datos.email,
       nombre: datos.nombre ?? 'Admin de prueba',
-      rol: datos.rol ?? 'SUPERADMIN',
       activo: true,
       passwordHash: datos.passwordHash,
       totpActivadoAt: null,
@@ -121,7 +118,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
   buscarSesion(tokenHash: string): Promise<SesionGuardada | null> {
     const sesion = [...this.sesiones.values()].find((s) => s.tokenHash === tokenHash);
     if (!sesion) return Promise.resolve(null);
-    const { activo, rol, nombre } = this.admin(sesion.adminId);
+    const { activo, nombre } = this.admin(sesion.adminId);
     return Promise.resolve({
       id: sesion.id,
       adminId: sesion.adminId,
@@ -129,7 +126,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
       expiresAt: sesion.expiresAt,
       mfaVerificadaAt: sesion.mfaVerificadaAt,
       revokedAt: sesion.revokedAt,
-      admin: { activo, rol, nombre },
+      admin: { activo, nombre },
     });
   }
 

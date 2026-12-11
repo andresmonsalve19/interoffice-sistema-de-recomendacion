@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { RolAdmin } from '@interoffice/db';
 import { cifrar, descifrar } from '../comun/cifrado.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO, RELOJ, type Reloj } from '../configuracion.js';
@@ -37,7 +36,6 @@ export type NivelAcceso = 'publico' | 'pendiente' | 'completa';
 export interface SesionAdmin {
   sesionId: string;
   adminId: string;
-  rol: RolAdmin;
   nombre: string;
   /** ¿Ya pasó el segundo factor? */
   mfa: boolean;
@@ -282,7 +280,6 @@ export class AuthAdminService {
     return {
       sesionId: guardada.id,
       adminId: guardada.adminId,
-      rol: guardada.admin.rol,
       nombre: guardada.admin.nombre,
       mfa,
     };
@@ -393,7 +390,7 @@ export class AuthAdminService {
     pendiente: SesionAdmin,
     contexto: Contexto,
     detalle: Record<string, string | number>,
-  ): Promise<SesionEmitida & { nombre: string; rol: RolAdmin }> {
+  ): Promise<SesionEmitida & { nombre: string }> {
     const ahora = this.ahora();
     // Se canjea la sesión pendiente primero y de forma atómica: dos códigos válidos enviados
     // a la vez no abren dos sesiones.
@@ -419,7 +416,6 @@ export class AuthAdminService {
       token,
       segundos: VIGENCIA_MAXIMA_MS / 1000,
       nombre: admin.nombre,
-      rol: admin.rol,
     };
   }
 }

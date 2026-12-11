@@ -34,7 +34,6 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci√
           data: {
             email: 'prueba-integracion@ejemplo.co',
             nombre: 'Prueba',
-            rol: 'LECTOR',
             passwordHash: 'x',
           },
           select: { id: true },
@@ -152,7 +151,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci√
         expiresAt: minutos(10),
         mfaVerificadaAt: null,
         revokedAt: null,
-        admin: { activo: true, rol: 'LECTOR', nombre: 'Prueba' },
+        admin: { activo: true, nombre: 'Prueba' },
       });
       expect(await repositorio.buscarSesion('c'.repeat(64))).toBeNull();
 
@@ -200,7 +199,6 @@ describe.skipIf(!conBd)(
         data: {
           email: `carreras-${randomUUID()}@ejemplo.co`,
           nombre: 'Carreras',
-          rol: 'LECTOR',
           passwordHash: 'x',
           recoveryCodesHash: ['unico'],
         },
