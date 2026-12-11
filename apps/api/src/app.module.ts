@@ -11,6 +11,8 @@ import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
+import type { Encolador } from './importaciones/cola.js';
+import { ImportacionesModule } from './importaciones/importaciones.module.js';
 import { PreciosModule } from './precios/precios.module.js';
 import { REPOSITORIO_AUTH } from './auth-admin/repositorio.js';
 import { RepositorioAuthPrisma } from './auth-admin/repositorio-prisma.js';
@@ -57,6 +59,8 @@ class ConfiguracionModule {
 export interface OpcionesApp {
   /** Otro cliente de la BD (p. ej. una transacción que se deshace al final de la prueba). */
   prisma?: ClientePrisma;
+  /** Otro encolador (las pruebas no levantan pg-boss). */
+  encolador?: Encolador;
 }
 
 @Module({})
@@ -76,6 +80,7 @@ export class AppModule {
         CatalogoModule,
         PreciosModule,
         ClientesModule,
+        ImportacionesModule.con(opciones.encolador),
       ],
     };
   }

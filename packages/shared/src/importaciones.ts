@@ -77,3 +77,23 @@ export const MAX_CAMBIOS_VISTA_PREVIA = 5_000;
 
 /** Tamaño máximo del Excel subido (docs/03 §9). */
 export const TOPE_ARCHIVO_IMPORTACION = 10 * 1024 * 1024;
+
+/**
+ * Opciones de las colas de importación en pg-boss. Las crea quien llegue primero (la API al
+ * encolar o el worker al arrancar), así que las dos partes usan las mismas. Sin reintentos: un
+ * error de formato no se arregla repitiendo. El vencimiento cubre la transacción que aplica
+ * (10 minutos) con margen.
+ */
+export const OPCIONES_COLA_IMPORTACION = {
+  retryLimit: 0,
+  expireInSeconds: 12 * 60,
+  retentionSeconds: 24 * 60 * 60,
+  deleteAfterSeconds: 7 * 24 * 60 * 60,
+} as const;
+
+/** Una vista previa sin aplicar vence a las 24 horas (context/12 B30): se cancela y se borra. */
+export const VIGENCIA_VISTA_PREVIA_MS = 24 * 60 * 60_000;
+
+/** Importaciones sin terminar que puede tener cada admin, y toda la API (context/12 B30). */
+export const MAX_IMPORTACIONES_POR_ADMIN = 3;
+export const MAX_IMPORTACIONES_EN_CURSO = 20;

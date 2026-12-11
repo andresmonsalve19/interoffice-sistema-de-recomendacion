@@ -8,6 +8,7 @@ import {
   COLA_ANALIZAR,
   COLA_APLICAR,
   COLA_LIMPIAR,
+  OPCIONES_COLA_IMPORTACION,
   type TrabajoAnalisis,
   type TrabajoAplicacion,
 } from '@interoffice/shared';
@@ -21,13 +22,10 @@ import {
   type OpcionesProceso,
 } from './procesar.js';
 
-const OPCIONES_COLA = {
-  retryLimit: 0,
-  // Un poco más que la transacción que aplica, para que pg-boss no la dé por vencida antes.
-  expireInSeconds: TIEMPO_APLICACION_MS / 1000 + 120,
-  retentionSeconds: 24 * 60 * 60,
-  deleteAfterSeconds: 7 * 24 * 60 * 60,
-} as const;
+// pg-boss no debe dar por vencido un job mientras su transacción sigue abierta.
+if (OPCIONES_COLA_IMPORTACION.expireInSeconds * 1000 <= TIEMPO_APLICACION_MS) {
+  throw new Error('El vencimiento de las colas debe superar el tiempo de la aplicación.');
+}
 
 /** Cada hora, al minuto 7 (hora de Colombia). */
 const CRON_LIMPIEZA = '7 * * * *';
@@ -42,7 +40,7 @@ const esquemaAplicacion = z.object({
 
 /** `createQueue` no es idempotente en pg-boss 12: solo se crea la que falta. */
 async function asegurarCola(boss: PgBoss, nombre: string) {
-  if (!(await boss.getQueue(nombre))) await boss.createQueue(nombre, OPCIONES_COLA);
+  if (!(await boss.getQueue(nombre))) await boss.createQueue(nombre, OPCIONES_COLA_IMPORTACION);
 }
 
 export async function iniciarColas(boss: PgBoss, bd: ClientePrisma, op: OpcionesProceso) {

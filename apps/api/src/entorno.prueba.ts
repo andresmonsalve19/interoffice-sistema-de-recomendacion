@@ -10,4 +10,5 @@ export const ENTORNO_PRUEBA: Entorno = {
   ADMIN_ORIGEN: 'https://admin.prueba.co',
   // Las pruebas que escriben imágenes usan una carpeta temporal propia.
   IMAGENES_DIR: '/ruta/inexistente/imagenes',
+  IMPORTACIONES_DIR: '/ruta/inexistente/importaciones',
 };

@@ -3,12 +3,14 @@ import type { DynamicModule, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule, type OpcionesApp } from './app.module.js';
-import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AuthAdminService } from './auth-admin/auth-admin.service.js';
 import { verificarAcceso } from './auth-admin/guardia.js';
 import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
+import { TOPE_ARCHIVO_IMPORTACION } from '@interoffice/shared';
 import { MENSAJE_OCUPADO, TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
 import { ErrorApi } from './comun/error-api.js';
+import { RUTA_SUBIDA_IMPORTACION, TIPO_XLSX } from './importaciones/importaciones.controller.js';
 import { leerCuerpo, solicitudIncompleta } from './comun/leer-cuerpo.js';
 import { FiltroErrores, responderError } from './comun/errores.js';
 import { type DestinoDeRegistro, opcionesDeRegistro, RegistroNest } from './comun/registro.js';
@@ -24,22 +26,47 @@ declare module 'fastify' {
 /** Tope del cuerpo JSON. Una ruta que necesite más (p. ej. una carga) lo sube solo para ella. */
 export const TOPE_CUERPO = 64 * 1024;
 
-/** Rutas que reciben una imagen como cuerpo; en las demás, ese tipo es un 415 sin leerlo. */
-const RUTAS_CON_IMAGEN = new Set([RUTA_SUBIDA_IMAGEN]);
-
 /**
- * Imágenes que se leen a la vez en toda la API. Cada una retiene hasta 5 MB en memoria; la
- * cola de sharp (imagen.ts) solo cuenta las que ya se leyeron (auditoría de la 3.4).
+ * Cuerpos binarios que la API acepta, cada uno solo en sus rutas y con su tope. En las demás
+ * rutas, el tipo es un 415 sin leerlo.
  */
-const MAX_LECTURAS_IMAGEN = 4;
+interface CuerpoBinario {
+  tipos: readonly string[];
+  rutas: ReadonlySet<string>;
+  tope: number;
+  /** Lecturas a la vez en toda la API: cada una retiene hasta `tope` bytes en memoria. */
+  maxLecturas: number;
+  demasiadoGrande: () => ErrorApi;
+  ocupado: () => ErrorApi;
+}
+
+const CUERPOS_BINARIOS: readonly CuerpoBinario[] = [
+  {
+    // La cola de sharp (imagen.ts) solo cuenta las que ya se leyeron (auditoría de la 3.4).
+    tipos: TIPOS_IMAGEN,
+    rutas: new Set([RUTA_SUBIDA_IMAGEN]),
+    tope: TOPE_IMAGEN,
+    maxLecturas: 4,
+    demasiadoGrande: () => new ErrorApi(413, 'demasiado_grande', 'La imagen pesa más de 5 MB.'),
+    ocupado: () => new ErrorApi(503, 'servicio_ocupado', MENSAJE_OCUPADO),
+  },
+  {
+    // Excel para la importación masiva (3.5, ADR-009): se guarda en disco y lo lee el worker.
+    tipos: [TIPO_XLSX],
+    rutas: new Set([RUTA_SUBIDA_IMPORTACION]),
+    tope: TOPE_ARCHIVO_IMPORTACION,
+    maxLecturas: 2,
+    demasiadoGrande: () => new ErrorApi(413, 'demasiado_grande', 'El archivo pesa más de 10 MB.'),
+    ocupado: () =>
+      new ErrorApi(503, 'servicio_ocupado', 'Hay otro archivo subiéndose. Intente de nuevo.'),
+  },
+];
 
 /**
  * Tiempo máximo para recibir una solicitud completa. Sin él (el valor de Fastify), un envío a
  * un byte por segundo retiene la conexión y su memoria sin límite.
  */
 export const TOPE_RECEPCION_MS = 60_000;
-
-const demasiadoGrande = () => new ErrorApi(413, 'demasiado_grande', 'La imagen pesa más de 5 MB.');
 
 /** La API solo responde JSON: no carga nada ni se deja enmarcar. */
 const CSP = { 'default-src': ["'none'"], 'frame-ancestors': ["'none'"] };
@@ -135,44 +162,14 @@ export async function crearAppCon(
   // Solo JSON: un formulario o texto plano son envíos "simples" que cualquier página ajena
   // puede disparar sin preflight de CORS (CSRF). Nest no registra los suyos (bodyParser: false).
   fastify.removeContentTypeParser('text/plain');
-  // Imágenes de productos (3.4): solo en su ruta y con su propio tope. Pedir un tipo de imagen
-  // es una solicitud "no simple" (preflight de CORS). El parser corre antes que la guardia de
-  // Nest, así que aquí se exigen ya la sesión, el origen y el token CSRF: sin ellos no se lee
-  // ni un byte (auditoría de la 3.4). La guardia vuelve a revisarlos después.
+  // Imágenes de productos (3.4) y Excel de importación (3.5): solo en su ruta y con su tope.
+  // Pedir esos tipos es una solicitud "no simple" (preflight de CORS). El parser corre antes
+  // que la guardia de Nest, así que aquí se exigen ya la sesión, el origen y el token CSRF:
+  // sin ellos no se lee ni un byte (auditoría de la 3.4). La guardia vuelve a revisarlos.
   let auth: AuthAdminService | undefined;
-  let lecturas = 0;
-  fastify.addContentTypeParser([...TIPOS_IMAGEN], (peticion, flujo, listo) => {
-    const fallar = (error: unknown) => {
-      // Lo que quede del cuerpo no se lee: la conexión se cierra tras la respuesta.
-      peticion.cerrarConexion = true;
-      listo(error as Error, undefined);
-    };
-    if (!RUTAS_CON_IMAGEN.has(peticion.routeOptions.url ?? '')) {
-      fallar(new ErrorApi(415, 'tipo_no_admitido', 'El tipo de contenido no se admite.'));
-      return;
-    }
-    if (Number(peticion.headers['content-length'] ?? 0) > TOPE_IMAGEN) {
-      fallar(demasiadoGrande());
-      return;
-    }
-    if (!auth) {
-      fallar(new Error('Ruta de imágenes sin el módulo de autenticación del admin'));
-      return;
-    }
-    verificarAcceso(peticion, 'completa', auth, entorno.ADMIN_ORIGEN)
-      .then(() => {
-        // Si el cliente cortó mientras se revisaba la sesión, no se ocupa un cupo.
-        if (flujo.destroyed) throw solicitudIncompleta();
-        if (lecturas >= MAX_LECTURAS_IMAGEN) {
-          throw new ErrorApi(503, 'servicio_ocupado', MENSAJE_OCUPADO);
-        }
-        lecturas++;
-        return leerCuerpo(flujo, TOPE_IMAGEN, demasiadoGrande).finally(() => {
-          lecturas--;
-        });
-      })
-      .then((datos) => listo(null, datos), fallar);
-  });
+  for (const cuerpo of CUERPOS_BINARIOS) {
+    agregarLectorBinario(fastify, cuerpo, () => auth, entorno.ADMIN_ORIGEN);
+  }
   fastify.addHook('onSend', (peticion, respuesta, cuerpo, listo) => {
     if (peticion.cerrarConexion) respuesta.header('connection', 'close');
     listo(null, cuerpo);
@@ -192,7 +189,7 @@ export async function crearAppCon(
     bodyParser: false,
   });
   app.useLogger(new RegistroNest(fastify.log));
-  // Los módulos de prueba sin autenticación del admin no tienen la ruta de imágenes.
+  // Los módulos de prueba sin autenticación del admin no tienen las rutas binarias.
   try {
     auth = app.get(AuthAdminService, { strict: false });
   } catch {
@@ -207,4 +204,45 @@ export async function crearAppCon(
   });
   app.enableShutdownHooks();
   return app;
+}
+
+/** Registra el parser de un cuerpo binario (ver `CUERPOS_BINARIOS`). */
+function agregarLectorBinario(
+  fastify: FastifyInstance,
+  cuerpo: CuerpoBinario,
+  auth: () => AuthAdminService | undefined,
+  adminOrigen: string,
+) {
+  let lecturas = 0;
+  fastify.addContentTypeParser([...cuerpo.tipos], (peticion, flujo, listo) => {
+    const fallar = (error: unknown) => {
+      // Lo que quede del cuerpo no se lee: la conexión se cierra tras la respuesta.
+      peticion.cerrarConexion = true;
+      listo(error as Error, undefined);
+    };
+    if (!cuerpo.rutas.has(peticion.routeOptions.url ?? '')) {
+      fallar(new ErrorApi(415, 'tipo_no_admitido', 'El tipo de contenido no se admite.'));
+      return;
+    }
+    if (Number(peticion.headers['content-length'] ?? 0) > cuerpo.tope) {
+      fallar(cuerpo.demasiadoGrande());
+      return;
+    }
+    const servicio = auth();
+    if (!servicio) {
+      fallar(new Error('Ruta binaria sin el módulo de autenticación del admin'));
+      return;
+    }
+    verificarAcceso(peticion, 'completa', servicio, adminOrigen)
+      .then(() => {
+        // Si el cliente cortó mientras se revisaba la sesión, no se ocupa un cupo.
+        if (flujo.destroyed) throw solicitudIncompleta();
+        if (lecturas >= cuerpo.maxLecturas) throw cuerpo.ocupado();
+        lecturas++;
+        return leerCuerpo(flujo, cuerpo.tope, cuerpo.demasiadoGrande).finally(() => {
+          lecturas--;
+        });
+      })
+      .then((datos) => listo(null, datos), fallar);
+  });
 }

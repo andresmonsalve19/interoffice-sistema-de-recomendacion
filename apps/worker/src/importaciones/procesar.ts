@@ -19,6 +19,7 @@ import {
 import { Prisma, type ClientePrisma, type EstadoImportacion } from '@interoffice/db';
 import {
   MAX_CAMBIOS_VISTA_PREVIA,
+  VIGENCIA_VISTA_PREVIA_MS,
   type ProblemaImportacion,
   type TrabajoAplicacion,
   type VistaPreviaImportacion,
@@ -56,8 +57,6 @@ export interface OpcionesProceso {
 export const MAX_PROBLEMAS = 1_000;
 /** Tiempo máximo de la transacción que aplica (con 5.000 filas tarda segundos). */
 export const TIEMPO_APLICACION_MS = 10 * 60_000;
-/** Una vista previa sin aplicar vence a las 24 horas (context/12 B30). */
-export const VIGENCIA_VISTA_PREVIA_MS = 24 * 60 * 60_000;
 /** Un job sin terminar más de esto se da por interrumpido. */
 export const TIEMPO_MAXIMO_EN_CURSO_MS = 30 * 60_000;
 

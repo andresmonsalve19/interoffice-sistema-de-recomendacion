@@ -1,0 +1,347 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { type ClientePrisma, type EstadoImportacion, Prisma } from '@interoffice/db';
+import {
+  crearPlantilla,
+  type Plantilla,
+  PLANTILLAS,
+  plantillaClientes,
+} from '@interoffice/importacion';
+import {
+  COLA_ANALIZAR,
+  COLA_APLICAR,
+  MAX_IMPORTACIONES_EN_CURSO,
+  MAX_IMPORTACIONES_POR_ADMIN,
+  NOMBRE_ARCHIVO_IMPORTACION,
+  type ResumenImportacion,
+  type TrabajoAnalisis,
+  type TrabajoAplicacion,
+  VIGENCIA_VISTA_PREVIA_MS,
+} from '@interoffice/shared';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import type { Actor } from '../auth-admin/guardia.js';
+import { noEncontrado } from '../comun/bd.js';
+import { ErrorApi } from '../comun/error-api.js';
+import { type Pagina, rango } from '../comun/paginacion.js';
+import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
+import { ENCOLADOR, type Encolador } from './cola.js';
+import type { FiltroImportaciones, Subida } from './importaciones.esquemas.js';
+
+/** Un .xlsx es un ZIP: empieza con la firma de un archivo local (`PK\x03\x04`). */
+const FIRMA_ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+
+/** Estados de una importación sin terminar: cuentan para el tope (context/12 B30). */
+const EN_CURSO: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVIA', 'APLICANDO'];
+/** Estados desde los que se puede cancelar: antes de aplicar. */
+const CANCELABLES: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVIA'];
+
+/** Llave del candado de las subidas (`pg_advisory_xact_lock`): los topes no se pasan a la vez. */
+const CANDADO_SUBIDAS = 'importaciones.subida';
+
+const SIN_IMPORTACION = 'La importación no existe.';
+/** Un 5xx sale con el mensaje genérico (errores.ts): el admin vuelve a intentar. */
+const COLA_CAIDA = () =>
+  new ErrorApi(503, 'no_disponible', 'No pudimos procesar la importación en este momento.');
+
+/** Campos de una importación en el listado (sin la vista previa ni los errores, que pesan). */
+const CAMPOS_LISTADO = {
+  id: true,
+  tipo: true,
+  modo: true,
+  estado: true,
+  nombreOriginal: true,
+  resultado: true,
+  createdAt: true,
+  updatedAt: true,
+  lista: { select: { id: true, numero: true, nombre: true } },
+  actor: { select: { id: true, nombre: true } },
+} as const;
+
+const CAMPOS_DETALLE = { ...CAMPOS_LISTADO, preview: true, errores: true } as const;
+
+/** Lo que la auditoría guarda de una importación (lista permitida de `ImportJob`). */
+function fotoDe(job: {
+  tipo: string;
+  modo: string;
+  estado: string;
+  priceListId: string | null;
+  archivoSha256: string;
+}) {
+  return {
+    tipo: job.tipo,
+    modo: job.modo,
+    estado: job.estado,
+    priceListId: job.priceListId,
+    archivoSha256: job.archivoSha256,
+  };
+}
+
+/**
+ * Importación masiva por Excel (tarea 3.5, ADR-009). La API guarda el archivo y encola: nunca
+ * lo lee. El worker de importaciones lo analiza, arma la vista previa y lo aplica.
+ */
+@Injectable()
+export class ImportacionesService {
+  private readonly registro = new Logger(ImportacionesService.name);
+
+  constructor(
+    @Inject(PRISMA) private readonly bd: ClientePrisma,
+    @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+    @Inject(ENTORNO) private readonly entorno: Entorno,
+    @Inject(RELOJ) private readonly reloj: Reloj,
+    @Inject(ENCOLADOR) private readonly cola: Encolador,
+  ) {}
+
+  /** Guarda el archivo, crea la importación (`PENDIENTE`) y encola el análisis. */
+  async subir(subida: Subida, datos: Buffer, actor: Actor) {
+    if (datos.length < FIRMA_ZIP.length || !datos.subarray(0, 4).equals(FIRMA_ZIP)) {
+      throw new ErrorApi(400, 'archivo_invalido', 'El archivo no es un Excel (.xlsx).');
+    }
+    if (subida.listaId !== undefined) {
+      const lista = await this.bd.priceList.findUnique({
+        where: { id: subida.listaId },
+        select: { id: true },
+      });
+      if (!lista) throw noEncontrado('La lista no existe.');
+    }
+    const archivoSha256 = createHash('sha256').update(datos).digest('hex');
+    const archivoPath = `${randomUUID()}.xlsx`;
+    await mkdir(this.entorno.IMPORTACIONES_DIR, { recursive: true, mode: 0o750 });
+    await writeFile(join(this.entorno.IMPORTACIONES_DIR, archivoPath), datos, {
+      flag: 'wx',
+      mode: 0o640,
+    });
+    let job: { id: string; estado: EstadoImportacion };
+    try {
+      job = await this.bd.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CANDADO_SUBIDAS}))`;
+        const [propias, total] = await Promise.all([
+          tx.importJob.count({ where: { estado: { in: EN_CURSO }, actorId: actor.actorId } }),
+          tx.importJob.count({ where: { estado: { in: EN_CURSO } } }),
+        ]);
+        if (propias >= MAX_IMPORTACIONES_POR_ADMIN || total >= MAX_IMPORTACIONES_EN_CURSO) {
+          throw new ErrorApi(
+            429,
+            'demasiadas_importaciones',
+            propias >= MAX_IMPORTACIONES_POR_ADMIN
+              ? `Tiene ${propias} importaciones sin terminar: aplique o cancele alguna primero.`
+              : 'Hay muchas importaciones en curso. Intente de nuevo en unos minutos.',
+          );
+        }
+        const creado = await tx.importJob.create({
+          data: {
+            tipo: subida.tipo,
+            modo: subida.modo,
+            priceListId: subida.listaId ?? null,
+            archivoPath,
+            nombreOriginal: subida.nombre,
+            archivoSha256,
+            actorId: actor.actorId,
+          },
+          select: { id: true, estado: true, tipo: true, modo: true, priceListId: true },
+        });
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'importacion.subida',
+            entidad: 'ImportJob',
+            entidadId: creado.id,
+            antes: null,
+            despues: fotoDe({ ...creado, archivoSha256 }),
+          },
+          tx,
+        );
+        return creado;
+      });
+    } catch (error) {
+      await this.borrarArchivo(archivoPath);
+      throw error;
+    }
+    try {
+      await this.cola.enviar(COLA_ANALIZAR, { importacionId: job.id } satisfies TrabajoAnalisis);
+    } catch (error) {
+      this.registro.error(`No se pudo encolar el análisis (${nombreDe(error)}).`);
+      await this.bd.importJob.updateMany({
+        where: { id: job.id, estado: 'PENDIENTE' },
+        data: {
+          estado: 'FALLIDA',
+          errores: [{ fila: null, mensaje: 'No se pudo encolar el análisis: súbalo otra vez.' }],
+        },
+      });
+      await this.borrarArchivo(archivoPath);
+      throw COLA_CAIDA();
+    }
+    return { id: job.id, estado: job.estado };
+  }
+
+  async listar(filtro: FiltroImportaciones): Promise<Pagina<unknown>> {
+    const where: Prisma.ImportJobWhereInput = {
+      ...(filtro.tipo && { tipo: filtro.tipo }),
+      ...(filtro.estado && { estado: filtro.estado }),
+    };
+    const [filas, total] = await Promise.all([
+      this.bd.importJob.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        ...rango(filtro),
+        select: CAMPOS_LISTADO,
+      }),
+      this.bd.importJob.count({ where }),
+    ]);
+    // El resumen y la cantidad de errores salen de la BD sin traer la vista previa entera
+    // (hasta 5.000 cambios por importación).
+    const ids = filas.map((fila) => fila.id);
+    const extras =
+      ids.length === 0
+        ? []
+        : await this.bd.$queryRaw<
+            { id: string; resumen: ResumenImportacion | null; errores: number }[]
+          >`
+            SELECT id::text AS id, preview -> 'resumen' AS resumen,
+                   CASE WHEN jsonb_typeof(errores) = 'array'
+                        THEN jsonb_array_length(errores) ELSE 0 END AS errores
+            FROM "ImportJob" WHERE id = ANY(${ids}::uuid[])`;
+    const porId = new Map(extras.map((extra) => [extra.id, extra]));
+    return {
+      filas: filas.map((fila) => ({
+        ...fila,
+        resumen: porId.get(fila.id)?.resumen ?? null,
+        cantidadErrores: Number(porId.get(fila.id)?.errores ?? 0),
+      })),
+      total,
+      pagina: filtro.pagina,
+      porPagina: filtro.porPagina,
+    };
+  }
+
+  /** La importación con su vista previa, sus errores y su resultado. */
+  async detalle(id: string) {
+    const job = await this.bd.importJob.findUnique({ where: { id }, select: CAMPOS_DETALLE });
+    if (!job) throw noEncontrado(SIN_IMPORTACION);
+    return job;
+  }
+
+  /**
+   * Aprueba la vista previa: la pasa a `APLICANDO` y encola la aplicación. `exigirReautenticacion`
+   * lanza si la sesión no tiene una vigente; solo se llama para un reemplazo (docs/03 §2).
+   */
+  async aplicar(id: string, actor: Actor, exigirReautenticacion: () => void) {
+    const job = await this.bd.importJob.findUnique({
+      where: { id },
+      select: { estado: true, modo: true, errores: true, updatedAt: true },
+    });
+    if (!job) throw noEncontrado(SIN_IMPORTACION);
+    if (job.estado !== 'VISTA_PREVIA') {
+      throw new ErrorApi(409, 'estado_invalido', 'Esta importación no está lista para aplicar.');
+    }
+    if (job.errores !== null) {
+      throw new ErrorApi(
+        409,
+        'importacion_con_errores',
+        'El archivo tiene errores: corríjalos y súbalo otra vez.',
+      );
+    }
+    if (job.updatedAt.getTime() < this.reloj() - VIGENCIA_VISTA_PREVIA_MS) {
+      throw new ErrorApi(
+        409,
+        'vista_previa_vencida',
+        'La vista previa venció: suba el archivo otra vez.',
+      );
+    }
+    if (job.modo === 'REEMPLAZO') exigirReautenticacion();
+    // Solo una solicitud gana: la condición sobre el estado anterior lo garantiza.
+    const tomado = await this.bd.importJob.updateMany({
+      where: { id, estado: 'VISTA_PREVIA', errores: { equals: Prisma.DbNull } },
+      data: { estado: 'APLICANDO' },
+    });
+    if (tomado.count === 0) {
+      throw new ErrorApi(409, 'estado_invalido', 'Esta importación no está lista para aplicar.');
+    }
+    const trabajo: TrabajoAplicacion = { importacionId: id, actorId: actor.actorId, ip: actor.ip };
+    try {
+      await this.cola.enviar(COLA_APLICAR, trabajo);
+    } catch (error) {
+      this.registro.error(`No se pudo encolar la aplicación (${nombreDe(error)}).`);
+      // Vuelve a la vista previa: el admin puede intentar de nuevo.
+      await this.bd.importJob.updateMany({
+        where: { id, estado: 'APLICANDO' },
+        data: { estado: 'VISTA_PREVIA' },
+      });
+      throw COLA_CAIDA();
+    }
+    return { id, estado: 'APLICANDO' as const };
+  }
+
+  /** Cancela una importación que no se ha aplicado y borra su archivo. */
+  async cancelar(id: string, actor: Actor) {
+    const cancelado = await this.bd.$transaction(async (tx) => {
+      const job = await tx.importJob.findUnique({
+        where: { id },
+        select: {
+          estado: true,
+          tipo: true,
+          modo: true,
+          priceListId: true,
+          archivoSha256: true,
+          archivoPath: true,
+        },
+      });
+      if (!job) throw noEncontrado(SIN_IMPORTACION);
+      const hecho = await tx.importJob.updateMany({
+        where: { id, estado: { in: CANCELABLES } },
+        data: { estado: 'CANCELADA' },
+      });
+      if (hecho.count === 0) {
+        throw new ErrorApi(409, 'estado_invalido', 'Esta importación ya no se puede cancelar.');
+      }
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'importacion.cancelada',
+          entidad: 'ImportJob',
+          entidadId: id,
+          antes: fotoDe(job),
+          despues: fotoDe({ ...job, estado: 'CANCELADA' }),
+        },
+        tx,
+      );
+      return job;
+    });
+    // Si el worker la estaba analizando, lo nota al guardar (el estado ya no es VALIDANDO).
+    await this.borrarArchivo(cancelado.archivoPath);
+  }
+
+  /** La plantilla vacía de un tipo, como .xlsx. La de clientes trae las listas que existen. */
+  async plantilla(tipo: 'clientes' | 'stock' | 'lista') {
+    let plantilla: Plantilla = PLANTILLAS[tipo];
+    if (tipo === 'clientes') {
+      const listas = await this.bd.priceList.findMany({
+        select: { numero: true },
+        orderBy: { numero: 'asc' },
+      });
+      plantilla = plantillaClientes(listas.map((lista) => lista.numero));
+    }
+    return { nombre: plantilla.archivo, datos: Buffer.from(await crearPlantilla(plantilla)) };
+  }
+
+  /** Borra un archivo subido. Solo nombres que creó esta API: nunca otra ruta. */
+  private async borrarArchivo(nombre: string) {
+    if (!NOMBRE_ARCHIVO_IMPORTACION.test(nombre)) {
+      this.registro.error('Nombre de archivo de importación inesperado: no se borra.');
+      return;
+    }
+    await rm(join(this.entorno.IMPORTACIONES_DIR, nombre), { force: true }).catch(
+      (error: unknown) => {
+        this.registro.error(`No se pudo borrar un archivo de importación (${nombreDe(error)}).`);
+      },
+    );
+  }
+}
+
+/** Solo el nombre del error: el mensaje podría traer la URL de la BD o datos. */
+function nombreDe(error: unknown): string {
+  return error instanceof Error ? error.name : 'desconocido';
+}

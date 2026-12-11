@@ -24,6 +24,11 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** La sesión del admin, si la ruta la exige (la pone `GuardiaAdmin`). */
     sesionAdmin?: SesionAdmin;
+    /**
+     * ¿La sesión tiene una reautenticación vigente? Para las rutas que la piden solo en algunos
+     * casos (p. ej. aplicar una importación en modo reemplazo). La pone `GuardiaAdmin`.
+     */
+    reautenticacionVigente?: boolean;
   }
 }
 
@@ -81,6 +86,7 @@ export class GuardiaAdmin implements CanActivate {
       throw reautenticacionRequerida();
     }
     peticion.sesionAdmin = sesion;
+    peticion.reautenticacionVigente = this.auth.reautenticacionVigente(sesion);
     return true;
   }
 }
@@ -143,5 +149,20 @@ export const SesionActual = createParamDecorator(
     const sesion = contexto.switchToHttp().getRequest<FastifyRequest>().sesionAdmin;
     if (!sesion) throw new Error('SesionActual en una ruta sin sesión de admin');
     return sesion;
+  },
+);
+
+/**
+ * Exige una reautenticación vigente dentro de la ruta, cuando depende de los datos (la ruta no
+ * puede declarar `@Reautenticacion()` para todos los casos). Falla (500) si la ruta no exige sesión.
+ */
+export const ExigirReautenticacion = createParamDecorator(
+  (_dato: unknown, contexto: ExecutionContext): (() => void) => {
+    const peticion = contexto.switchToHttp().getRequest<FastifyRequest>();
+    if (!peticion.sesionAdmin) throw new Error('ExigirReautenticacion en una ruta sin sesión');
+    const vigente = peticion.reautenticacionVigente === true;
+    return () => {
+      if (!vigente) throw reautenticacionRequerida();
+    };
   },
 );
