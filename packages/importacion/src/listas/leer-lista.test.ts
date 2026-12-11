@@ -268,6 +268,25 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(vacia.errores).toEqual([{ fila: 5, mensaje: 'El paquete PAQ-E4-5 no tiene precio.' }]);
   });
 
+  it('rechaza caracteres de control o de formato en código y referencia', async () => {
+    const lista = await leerListaPrecios(
+      await libro([
+        [SECCION],
+        [SECCION, 'C-1', 'KAN \u202E(GR)', 'D', 10],
+        [SECCION, 'C\u200B2', 'B', 'D', 10],
+        [SECCION, 'C-3', 'BIEN', 'D', 10],
+      ]),
+    );
+    const invisibles =
+      'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
+      'escríbalo de nuevo.';
+    expect(lista.errores).toEqual([
+      { fila: 4, mensaje: invisibles },
+      { fila: 5, mensaje: invisibles },
+    ]);
+    expect(lista.filas.map((f) => f.referencia)).toEqual(['BIEN']);
+  });
+
   it('rechaza referencias demasiado largas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'R'.repeat(201), 'D', 10]]),

@@ -204,6 +204,17 @@ function leerHoja(
     const referencia = texto('referencia');
     const descripcion = texto('descripcion');
     const codigo = texto('codigo') || null;
+    // Llegan a la BD, a la vista previa y al cliente: un U+202E invertiría lo que se ve y un ESC
+    // falsearía la terminal del CLI (auditoría de la 2.5).
+    if (/[\p{Cc}\p{Cf}]/u.test(`${codigo ?? ''}${referencia}`)) {
+      errores.push({
+        fila: n,
+        mensaje:
+          'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      });
+      continue;
+    }
     if (!referencia) errores.push({ fila: n, mensaje: 'Falta la referencia.' });
     if (!seccion) errores.push({ fila: n, mensaje: 'La fila no está bajo ninguna sección.' });
     if (referencia.length > LARGO_MAXIMO.referencia) {
