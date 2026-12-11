@@ -5,7 +5,7 @@ import { leerListaPrecios } from '../listas/leer-lista.js';
 import { leerStock } from '../stock/leer-stock.js';
 import { ArchivoInvalidoError } from '../xlsx/archivo.js';
 import { FormatoExcelError } from '../xlsx/libro.js';
-import type { Pedido, Respuesta } from './aislado.js';
+import { TIPOS_ERROR_NATIVO, type Pedido, type Respuesta } from './aislado.js';
 
 async function analizar(pedido: Pedido): Promise<Respuesta> {
   try {
@@ -21,7 +21,16 @@ async function analizar(pedido: Pedido): Promise<Respuesta> {
     if (error instanceof ArchivoInvalidoError || error instanceof FormatoExcelError) {
       return { ok: false, nombre: error.name, mensaje: error.message };
     }
-    return { ok: false, nombre: 'Error', mensaje: 'No se pudo analizar el archivo.' };
+    // Fallo inesperado (p. ej. un TypeError de exceljs): solo el tipo, para el log interno.
+    const tipo = TIPOS_ERROR_NATIVO.find(
+      (t) => error instanceof Error && error.constructor.name === t,
+    );
+    return {
+      ok: false,
+      nombre: 'Error',
+      mensaje: 'No se pudo analizar el archivo.',
+      ...(tipo ? { tipo } : {}),
+    };
   }
 }
 

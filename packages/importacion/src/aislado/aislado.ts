@@ -44,7 +44,21 @@ export type Pedido =
 
 /** Lo que devuelve el hilo. */
 export type Respuesta =
-  { ok: true; resultado: unknown } | { ok: false; nombre: string; mensaje: string };
+  | { ok: true; resultado: unknown }
+  | { ok: false; nombre: string; mensaje: string; tipo?: TipoErrorNativo };
+
+/**
+ * Tipos de error de JavaScript que el hilo puede informar de un fallo inesperado, para el log
+ * interno: solo el tipo, nunca el mensaje ni la pila (pueden traer texto del archivo).
+ */
+export const TIPOS_ERROR_NATIVO = [
+  'Error',
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'ReferenceError',
+] as const;
+export type TipoErrorNativo = (typeof TIPOS_ERROR_NATIVO)[number];
 
 export function leerClientesAislado(
   archivo: Uint8Array,
@@ -168,7 +182,13 @@ function analizarEnHilo(
         if (respuesta.ok) resolve(respuesta.resultado);
         else {
           const crear = ERRORES.get(respuesta.nombre);
-          reject(crear ? crear(respuesta.mensaje) : new Error('No se pudo analizar el archivo.'));
+          reject(
+            crear
+              ? crear(respuesta.mensaje)
+              : new Error('No se pudo analizar el archivo.', {
+                  cause: { tipo: respuesta.tipo ?? 'desconocido' },
+                }),
+          );
         }
       });
     });
