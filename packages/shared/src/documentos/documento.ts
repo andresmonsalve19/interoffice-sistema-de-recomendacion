@@ -8,10 +8,20 @@
 export const DIGITOS_MAXIMOS_DOCUMENTO = 15;
 
 /**
- * Quita puntos, espacios, comas y ceros a la izquierda. Devuelve null si lo que queda no es un
- * número de 1 a 15 dígitos distinto de cero (p. ej. trae letras, guion o es solo ceros).
+ * Solo dígitos, o grupos de miles separados por punto o espacio, siempre el mismo separador
+ * ("10.203.040", "10 203 040"). La coma no se acepta: en Colombia es el separador decimal, y
+ * "10.203.040,00" o "10203040,5" no deben convertirse en otro número.
+ */
+const CON_MILES = /^\d{1,3}([.\s])\d{3}(?:\1\d{3})*$/;
+
+/**
+ * Quita los separadores de miles y los ceros a la izquierda. Devuelve null si el texto no es un
+ * número entero de 1 a 15 dígitos distinto de cero (p. ej. trae letras, guion, coma o es solo
+ * ceros).
  */
 export function normalizarDocumento(texto: string): string | null {
-  const digitos = texto.replace(/[.\s,]/g, '').replace(/^0+/, '');
+  const limpio = texto.trim();
+  if (!/^\d+$/.test(limpio) && !CON_MILES.test(limpio)) return null;
+  const digitos = limpio.replace(/\D/g, '').replace(/^0+/, '');
   return /^[1-9]\d{0,14}$/.test(digitos) ? digitos : null;
 }
