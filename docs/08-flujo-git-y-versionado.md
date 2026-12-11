@@ -135,8 +135,11 @@ git switch dev && git merge --no-ff release/0.2.0 && git push origin dev
 - **Remoto:** `origin` → https://github.com/andresmonsalve19/interoffice-sistema-de-recomendacion (**privado**).
 - **Ramas publicadas:** `dev` (con seguimiento a `origin/dev`). **`main` existe solo en local** y se publica cuando el dueño lo autorice.
 - **Rama predeterminada en GitHub:** `dev` (verificado con `gh repo view`).
+- **Dependabot:** alertas de vulnerabilidades y actualizaciones automáticas de seguridad **activas** (habilitadas con `gh api`).
+  - Sus PRs se revisan y pasan CI como cualquier otro; nada se une solo.
+  - En la fase 1 se agrega `.github/dependabot.yml` con `target-branch: dev` y actualizaciones semanales agrupadas.
 - **Pendiente del dueño (en GitHub → Settings):**
-  1. *Code security*: activar Dependabot alerts y, si el plan lo permite, secret scanning y push protection.
+  1. *Code security*: secret scanning y push protection, si el plan lo permite (en repos privados suelen requerir un plan de pago).
   2. *Branches/Rulesets* para `main`: PR obligatorio, CI en verde y sin force push. En repos privados requiere GitHub Pro o Team.
 - **GitHub CLI:** instalado (`winget install --id GitHub.cli`) y autenticado por HTTPS (`gh auth login --web`). Permite abrir PRs hacia `dev` con `gh pr create --base dev`.
   - Si una terminal abierta antes de la instalación no reconoce `gh`, basta con abrir una nueva (Windows ya lo tiene en el PATH).
