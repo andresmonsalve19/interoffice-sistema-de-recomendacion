@@ -85,13 +85,15 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 - P6: CI que construya las imágenes, las escanee (Trivy), las firme (cosign) y genere SBOM.
 
 ## 9. Importación de Excel: estado tras la tarea 2.3
-Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exceljs lee el ZIP con **JSZip** (no con unzipper), descomprime todas las partes en memoria y crea un objeto por cada celda de un rango combinado o validado. Un .xlsx de 6 KB con una celda combinada de toda la hoja tumbaba el proceso, y uno de 4 MB que mentía sobre su tamaño consumía 4,3 GB de RAM.
+Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exceljs lee el ZIP con **JSZip** (no con unzipper), descomprime todas las partes en memoria y crea un objeto por cada celda de un rango combinado, validado o con nombre definido, y por cada columna hasta el `max` de `<col>`. Un .xlsx de 6 KB con una celda combinada de toda la hoja tumbaba el proceso, y uno de 4 MB que mentía sobre su tamaño consumía 4,3 GB de RAM.
 
 **Implementado** (`src/xlsx/archivo.ts`, `prepararXlsx`):
 - ZIP estricto: EOCD al final exacto, directorio central coherente con el conteo, el mismo nombre y método en el encabezado local, sin ZIP64, cifrado, campo Unicode Path ni rutas con `..`, `\\` o `/` inicial, sin partes repetidas.
 - Cada parte se descomprime de verdad con tope (`maxOutputLength`), y se comprueban su tamaño y su CRC32. Máximo 20 MB descomprimidos y 100 partes.
 - Lista blanca de partes (sin `vbaProject.bin`, ActiveX ni `xl/embeddings`) y tipos de contenido sin `macroEnabled`.
 - Antes de exceljs se cuentan filas (≤ 5000), celdas (≤ 100 000), textos, rangos combinados o validados (≤ 1000, que cubran ≤ 100 000 celdas) y elementos XML.
+- Las columnas (`<col min max>`) no pueden pasar de la 16 384 (XFD).
+- Se quitan los nombres definidos de `xl/workbook.xml`, incluidas las áreas de impresión: el parser no los usa, y uno de toda la hoja en un .xlsx de 17 KB agotaba la memoria. Las columnas sin tope lo hacían igual.
 - exceljs recibe un ZIP rearmado solo con las partes revisadas: lee exactamente lo que se validó.
 - Las fórmulas nunca se evalúan. El CSV de salida antepone `'` a los textos que empiezan con `= + - @`.
 

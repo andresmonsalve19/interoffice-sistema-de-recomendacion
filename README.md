@@ -85,6 +85,6 @@ Con PostgreSQL arriba (`pnpm docker:db` o `pnpm docker:dev`):
 | `pnpm db:semilla` | Carga los **datos ficticios** de `context/data` (idempotente; solo con `NODE_ENV=development\|test`, contra una base local y sin datos reales) |
 | `bash scripts/db/verificar-permisos.sh` | Con `DATABASE_URL` del rol de la app, verifica permisos e integridad (requiere `psql`) |
 
-Para convertir los 2 Excel de listas a CSV (lo que hará el admin al importar): `pnpm --filter @interoffice/importacion listas:csv "<lista 1>.xlsx" "<lista 2>.xlsx" > listas.csv`. Los avisos y errores salen por stderr, con el número de fila del Excel.
+Para convertir los 2 Excel de listas a CSV (lo que hará el admin al importar): `pnpm --filter @interoffice/importacion listas:csv "<lista 1>.xlsx" "<lista 2>.xlsx" > listas.csv`. Los avisos y errores salen por stderr, con el número de fila del Excel. En un clon nuevo, compile antes `@interoffice/db` (`pnpm --filter @interoffice/db build`), porque la importación usa su normalización ya compilada.
 
 Las migraciones usan `MIGRATION_DATABASE_URL`, el rol dueño de las tablas. La API y el worker usan `DATABASE_URL`, el rol que solo tiene DML. Detalle en [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md).
