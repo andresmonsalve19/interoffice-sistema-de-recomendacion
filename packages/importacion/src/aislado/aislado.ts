@@ -18,11 +18,17 @@
 import { Worker } from 'node:worker_threads';
 import {
   FormatoClientesError,
+  revisarListas,
   type ClientesLeidos,
   type OpcionesClientes,
 } from '../clientes/leer-clientes.js';
 import { FormatoListaError, type ListaLeida } from '../listas/leer-lista.js';
-import { FormatoStockError, type OpcionesStock, type StockLeido } from '../stock/leer-stock.js';
+import {
+  FormatoStockError,
+  revisarHoy,
+  type OpcionesStock,
+  type StockLeido,
+} from '../stock/leer-stock.js';
 import { ArchivoInvalidoError } from '../xlsx/archivo.js';
 import { FormatoExcelError, type OpcionesLectura } from '../xlsx/libro.js';
 
@@ -60,11 +66,14 @@ export const TIPOS_ERROR_NATIVO = [
 ] as const;
 export type TipoErrorNativo = (typeof TIPOS_ERROR_NATIVO)[number];
 
-export function leerClientesAislado(
+export async function leerClientesAislado(
   archivo: Uint8Array,
   opciones: OpcionesClientes = {},
   aislamiento: OpcionesAislamiento = {},
 ): Promise<ClientesLeidos> {
+  // Las opciones se revisan aquí: dentro del hilo, un error de programación llegaría como
+  // "No se pudo analizar el archivo".
+  revisarListas(opciones.listas ?? [1, 2]);
   return enHilo({ tipo: 'clientes', archivo, opciones }, aislamiento) as Promise<ClientesLeidos>;
 }
 
@@ -76,11 +85,12 @@ export function leerListaPreciosAislado(
   return enHilo({ tipo: 'lista', archivo, opciones }, aislamiento) as Promise<ListaLeida>;
 }
 
-export function leerStockAislado(
+export async function leerStockAislado(
   archivo: Uint8Array,
   opciones: OpcionesStock = {},
   aislamiento: OpcionesAislamiento = {},
 ): Promise<StockLeido> {
+  if (opciones.hoy !== undefined) revisarHoy(opciones.hoy);
   return enHilo({ tipo: 'stock', archivo, opciones }, aislamiento) as Promise<StockLeido>;
 }
 

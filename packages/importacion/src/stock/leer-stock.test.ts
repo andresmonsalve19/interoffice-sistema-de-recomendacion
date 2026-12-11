@@ -1,6 +1,7 @@
 import { EstadoProducto } from '@interoffice/db';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
+import { armarZip, extraerPartes } from '../xlsx/archivo.js';
 import { cruzarStock, PRODUCTOS_SIN_STOCK_NOMBRADOS } from './cruzar.js';
 import {
   COLUMNAS_STOCK,
@@ -21,6 +22,8 @@ async function libro(
 ): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('STOCK');
+  // Como la plantilla: sin esto, exceljs pone a las fechas el formato integrado 14.
+  ws.getColumn(5).numFmt = 'yyyy-mm-dd';
   ws.addRow(Object.values(COLUMNAS_STOCK));
   for (const f of filas) ws.addRow(f);
   ajustar?.(ws);
@@ -143,9 +146,9 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
         mensaje: 'Con el estado AGOTADO el stock debe ser 0; si hay unidades, use DISPONIBLE.',
       },
       { fila: 4, mensaje: 'Con el estado NO_APLICA el stock va vacío.' },
-      { fila: 5, mensaje: 'Falta el stock (con DISPONIBLE es obligatorio; puede ser 0).' },
-      { fila: 6, mensaje: 'Falta el stock (con AGOTADO es obligatorio; puede ser 0).' },
-      { fila: 7, mensaje: 'Falta el stock (con PROXIMAMENTE es obligatorio; puede ser 0).' },
+      { fila: 5, mensaje: 'Falta el stock: con DISPONIBLE debe ser mayor que 0.' },
+      { fila: 6, mensaje: 'Falta el stock: con AGOTADO debe ser 0.' },
+      { fila: 7, mensaje: 'Falta el stock: con PROXIMAMENTE debe ser 0 o mayor.' },
     ]);
     expect(filas.map((f) => f.fila)).toEqual([8]);
   });
@@ -163,29 +166,34 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
     ]);
     const stock = 'El stock debe ser un número entero, 0 o mayor.';
     expect(errores).toEqual([
-      { fila: 2, mensaje: 'El estado debe ser DISPONIBLE, AGOTADO, PROXIMAMENTE, NO_APLICA.' },
+      { fila: 2, mensaje: 'El estado debe ser DISPONIBLE, AGOTADO, PROXIMAMENTE o NO_APLICA.' },
       { fila: 3, mensaje: stock },
       { fila: 4, mensaje: stock },
       { fila: 5, mensaje: stock },
       { fila: 6, mensaje: stock },
       { fila: 7, mensaje: 'Falta la referencia.' },
       { fila: 8, mensaje: 'La referencia es muy larga (máximo 200 caracteres).' },
-      { fila: 9, mensaje: 'El estado debe ser DISPONIBLE, AGOTADO, PROXIMAMENTE, NO_APLICA.' },
+      { fila: 9, mensaje: 'El estado debe ser DISPONIBLE, AGOTADO, PROXIMAMENTE o NO_APLICA.' },
     ]);
   });
 
   it('DISPONIBLE DESDE: solo con PROXIMAMENTE, fecha real y sin hora', async () => {
     const invalida = 'DISPONIBLE DESDE debe ser una fecha (AAAA-MM-DD) entre 2000 y 2100.';
-    const { errores, avisos, filas } = await leer([
-      ['C-1', 'A', 5, 'DISPONIBLE', fecha('2027-02-01')], // 2
-      ['C-2', 'B', 0, 'PROXIMAMENTE', '2027-02-30'], // 3
-      ['C-3', 'C', 0, 'PROXIMAMENTE', '01/02/2027'], // 4
-      ['C-4', 'D', 0, 'PROXIMAMENTE', 46419], // 5: fecha de Excel sin formato
-      ['C-5', 'E', 0, 'PROXIMAMENTE', fecha('1999-12-31')], // 6
-      ['C-6', 'F', 0, 'PROXIMAMENTE', new Date('2027-02-01T10:30:00Z')], // 7: con hora
-      ['C-7', 'G', 0, 'PROXIMAMENTE', fecha('2026-08-01')], // 8: ya pasó → aviso
-      ['C-8', 'H', 0, 'PROXIMAMENTE'], // 9: sin fecha → aviso
-    ]);
+    const { errores, avisos, filas } = await leer(
+      [
+        ['C-1', 'A', 5, 'DISPONIBLE', fecha('2027-02-01')], // 2 (pendiente context/12 B18)
+        ['C-2', 'B', 0, 'PROXIMAMENTE', '2027-02-30'], // 3
+        ['C-3', 'C', 0, 'PROXIMAMENTE', '01/02/2027'], // 4
+        ['C-4', 'D', 0, 'PROXIMAMENTE', 46419], // 5: fecha de Excel sin formato
+        ['C-5', 'E', 0, 'PROXIMAMENTE', fecha('1999-12-31')], // 6
+        ['C-6', 'F', 0, 'PROXIMAMENTE', new Date('2027-02-01T10:30:00Z')], // 7: con hora
+        ['C-7', 'G', 0, 'PROXIMAMENTE', fecha('2026-08-01')], // 8: ya pasó → aviso
+        ['C-8', 'H', 0, 'PROXIMAMENTE'], // 9: sin fecha → aviso
+      ],
+      (hoja) => {
+        hoja.getCell('E5').numFmt = 'General';
+      },
+    );
     expect(errores).toEqual([
       { fila: 2, mensaje: 'DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.' },
       { fila: 3, mensaje: invalida },
@@ -202,6 +210,42 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
       },
     ]);
     expect(filas.map((f) => f.fila)).toEqual([8, 9]);
+  });
+
+  it('DISPONIBLE DESDE con AGOTADO o NO_APLICA también es error (context/12 B18)', async () => {
+    const { errores } = await leer([
+      ['C-1', 'A', 0, 'AGOTADO', fecha('2027-02-01')],
+      [null, 'PRANNA', null, 'NO_APLICA', '2027-02-01'],
+    ]);
+    expect(errores).toEqual([
+      { fila: 2, mensaje: 'DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.' },
+      { fila: 3, mensaje: 'DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.' },
+    ]);
+  });
+
+  it('acepta los formatos de fecha de "Formato de celdas" y avisa la fecha corta regional', async () => {
+    const { errores, avisos, filas } = await leer(
+      [
+        ['C-1', 'A', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 2: dd/mm/yyyy;@
+        ['C-2', 'B', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 3: [$-240A]dd/mm/yyyy
+        ['C-3', 'C', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 4: integrado 14
+      ],
+      (hoja) => {
+        hoja.getCell('E2').numFmt = 'dd/mm/yyyy;@';
+        hoja.getCell('E3').numFmt = '[$-240A]dd/mm/yyyy';
+        hoja.getCell('E4').numFmt = 'mm-dd-yy';
+      },
+    );
+    expect(errores).toEqual([]);
+    expect(filas.map((f) => f.disponibleDesde)).toEqual(['2027-02-01', '2027-02-01', '2027-02-01']);
+    expect(avisos).toEqual([
+      {
+        fila: 4,
+        mensaje:
+          'DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ' +
+          'se importa 2027-02-01. Mejor use el formato AAAA-MM-DD de la plantilla.',
+      },
+    ]);
   });
 
   it('marca el producto repetido con la clave de la BD (espacios colapsados)', async () => {
@@ -286,6 +330,113 @@ describe('leerStock: lo que Excel muestra distinto de lo que se importaría', ()
     ]);
   });
 
+  it('rechaza errores de Excel, tipos de dato que no van y una fecha con hora en un vínculo', async () => {
+    const { errores, filas } = await leer([
+      [{ error: '#N/A' }, 'PRANNA', null, 'NO_APLICA'], // 2: se leía como "sin código"
+      ['C-2', 'B', 1, 'DISPONIBLE', null, fecha('2027-01-01')], // 3: nota con fecha
+      ['C-3', 'C', 1, true], // 4: estado lógico
+      ['C-4', 'D', 1, 'DISPONIBLE', null, 1234.5], // 5: nota numérica
+      // 6: fecha con hora dentro de un hipervínculo (antes se truncaba sin error)
+      [
+        'C-5',
+        'E',
+        0,
+        'PROXIMAMENTE',
+        // Los tipos de exceljs dicen que `text` es texto, pero al leer envuelve también fechas.
+        {
+          text: new Date('2027-02-01T18:00:00Z'),
+          hyperlink: 'https://example.com',
+        } as unknown as ExcelJS.CellHyperlinkValue,
+      ],
+    ]);
+    const tipo = (columna: string) =>
+      `${columna} tiene un tipo de dato que no corresponde (una fecha, VERDADERO/FALSO o un ` +
+      'número donde va texto).';
+    expect(errores).toEqual([
+      { fila: 2, mensaje: 'Hay un error de Excel (#N/A, #REF!…) en CODIGO: corríjalo.' },
+      { fila: 3, mensaje: tipo('NOTA') },
+      { fila: 4, mensaje: tipo('ESTADO') },
+      { fila: 5, mensaje: tipo('NOTA') },
+      { fila: 6, mensaje: 'DISPONIBLE DESDE debe ser una fecha (AAAA-MM-DD) entre 2000 y 2100.' },
+    ]);
+    expect(filas).toEqual([]);
+  });
+
+  it('rechaza caracteres de control o de formato en código y referencia (auditoría 2.5)', async () => {
+    const archivo = await libro([
+      ['C-1', 'KAN', 1, 'DISPONIBLE'],
+      ['C-2', 'X\u202EY', 1, 'DISPONIBLE'],
+    ]);
+    // Un ESC como lo escribiría un archivo hostil: _x001B_ en los textos compartidos.
+    const partes = extraerPartes(archivo);
+    const nombre = 'xl/sharedStrings.xml';
+    const xml = new TextDecoder().decode(partes.get(nombre));
+    partes.set(nombre, new TextEncoder().encode(xml.replace('<t>KAN</t>', '<t>KAN_x001B_[2K</t>')));
+    const { errores } = await leerStock(new Uint8Array(armarZip(partes)), { hoy: HOY });
+    const invisibles =
+      'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
+      'escríbalo de nuevo.';
+    expect(errores).toEqual([
+      { fila: 2, mensaje: invisibles },
+      { fila: 3, mensaje: invisibles },
+    ]);
+  });
+
+  it('rechaza el sistema de fechas 1904, también escondido en un <ext> (auditoría 2.5)', async () => {
+    const partes = extraerPartes(
+      await libro([['C-1', 'A', 0, 'PROXIMAMENTE', fecha('2027-02-01')]]),
+    );
+    const nombre = 'xl/workbook.xml';
+    const xml = new TextDecoder().decode(partes.get(nombre));
+    expect(xml).toMatch(/<workbookPr[^>]*\/>/);
+    const con = (cambio: (x: string) => string) => {
+      const copia = new Map(partes);
+      copia.set(nombre, new TextEncoder().encode(cambio(xml)));
+      return leerStock(new Uint8Array(armarZip(copia)), { hoy: HOY });
+    };
+    // Excel lee "true" como 1904 y exceljs no: se veía 2031 y se importaba 2027.
+    await expect(
+      con((x) => x.replace(/<workbookPr([^>]*?)\s*\/>/, '<workbookPr$1 date1904="true"/>')),
+    ).rejects.toThrow('El libro usa el sistema de fechas de 1904');
+    // exceljs toma el último <workbookPr>, aunque esté dentro de un <ext> que Excel ignora.
+    await expect(
+      con((x) =>
+        x.replace(
+          '</workbook>',
+          '<extLst><ext uri="{00000000-0000-0000-0000-000000000000}">' +
+            '<workbookPr date1904="1"/></ext></extLst></workbook>',
+        ),
+      ),
+    ).rejects.toThrow(/dañado|no es válido/);
+    // date1904="0" es el sistema de siempre.
+    const normal = await con((x) =>
+      x.replace(/<workbookPr([^>]*?)\s*\/>/, '<workbookPr$1 date1904="0"/>'),
+    );
+    expect(normal.filas[0]?.disponibleDesde).toBe('2027-02-01');
+  });
+
+  it('rechaza un formato propio "mm-dd-yy", que exceljs confunde con el integrado 14', async () => {
+    const partes = extraerPartes(
+      await libro([['C-1', 'A', 0, 'PROXIMAMENTE', fecha('2027-02-01')]]),
+    );
+    const nombre = 'xl/styles.xml';
+    const xml = new TextDecoder().decode(partes.get(nombre));
+    expect(xml).toContain('formatCode="yyyy-mm-dd"');
+    partes.set(
+      nombre,
+      new TextEncoder().encode(xml.replace('formatCode="yyyy-mm-dd"', 'formatCode="mm-dd-yy"')),
+    );
+    await expect(leerStock(new Uint8Array(armarZip(partes)), { hoy: HOY })).rejects.toThrow(
+      /dañado|no es válido/,
+    );
+  });
+
+  it('rechaza una fecha de hoy mal escrita', async () => {
+    await expect(leerStock(await libro([]), { hoy: '2026-1-5' })).rejects.toBeInstanceOf(
+      RangeError,
+    );
+  });
+
   it('falla sin el encabezado de la plantilla', async () => {
     const wb = new ExcelJS.Workbook();
     wb.addWorksheet('STOCK').addRow(['CODIGO', 'REFERENCIA', 'STOCK']);
@@ -311,6 +462,7 @@ describe('cruzarStock', () => {
       { codigo: ' 600-0104-000020', referencia: 'NOVAISO  ' },
       { codigo: null, referencia: 'PRANNA' },
       { codigo: '008-0104-000006', referencia: 'INT-E-EVO' },
+      { codigo: '008-0104-000006', referencia: 'INT-E-EVO' }, // repetido: un solo aviso
     ];
     const resultado = cruzarStock(
       [
@@ -326,17 +478,25 @@ describe('cruzarStock', () => {
       errores: [
         {
           fila: 5,
-          mensaje: 'No hay ningún producto con el código 001-0102-000273 y la referencia "KAN GR".',
+          mensaje:
+            'No hay ningún producto con el código "001-0102-000273" y la referencia "KAN GR".',
         },
         { fila: 6, mensaje: 'No hay ningún producto sin código con la referencia "MURANO".' },
       ],
       avisos: [
         {
           fila: null,
-          mensaje: 'El producto "INT-E-EVO" (008-0104-000006) no está en el archivo de stock.',
+          mensaje: 'El producto "INT-E-EVO" ("008-0104-000006") no está en el archivo de stock.',
         },
       ],
     });
+  });
+
+  it('cita la referencia con comillas escapadas', () => {
+    const { errores } = cruzarStock([fila(2, null, 'SILLA "X"')], []);
+    expect(errores[0]?.mensaje).toBe(
+      'No hay ningún producto sin código con la referencia "SILLA \\"X\\"".',
+    );
   });
 
   it('nombra como mucho PRODUCTOS_SIN_STOCK_NOMBRADOS productos sin fila', () => {

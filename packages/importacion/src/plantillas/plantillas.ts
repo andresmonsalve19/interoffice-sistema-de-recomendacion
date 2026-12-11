@@ -146,7 +146,7 @@ export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla
     ],
     notas: [
       'Un cliente por fila, desde la fila 2. Las filas vacías se ignoran.',
-      'No repita el mismo tipo y número de documento: esa fila se rechaza.',
+      'No repita el mismo tipo y número de documento: esa fila tendría un error y no se importaría nada.',
       'Si dos clientes comparten correo, la vista previa lo avisa.',
       'Antes de importar, el admin muestra una vista previa con los errores de cada fila.',
       'Pegue solo valores: las celdas con fórmulas se rechazan.',
@@ -234,7 +234,7 @@ export const PLANTILLA_STOCK: Plantilla = {
     {
       titulo: COLUMNAS_STOCK.estado,
       ancho: 16,
-      validacion: lista(ESTADOS_STOCK, `Elija ${ESTADOS_STOCK.join(', ')}.`),
+      validacion: lista(ESTADOS_STOCK, `Elija ${unir(ESTADOS_STOCK, 'o')}.`),
       ayuda:
         'DISPONIBLE (stock mayor que 0) · AGOTADO (stock 0) · PROXIMAMENTE (llega en la fecha ' +
         'de DISPONIBLE DESDE) · NO_APLICA (no maneja stock, p. ej. adicionales de tapicería).',
@@ -256,9 +256,10 @@ export const PLANTILLA_STOCK: Plantilla = {
   ],
   notas: [
     'Un producto por fila, desde la fila 2. Las filas vacías se ignoran.',
+    'Si alguna fila tiene un error, no se importa nada: la vista previa dice qué corregir.',
     'CODIGO y REFERENCIA deben ser los de la lista de precios: una fila que no corresponde a ' +
-      'ningún producto se rechaza. Los adicionales sin código van solo con la referencia.',
-    'No repita el mismo producto: esa fila se rechaza.',
+      'ningún producto es un error. Los adicionales sin código van solo con la referencia.',
+    'No repita el mismo producto: es un error.',
     'Pegue solo valores: las celdas con fórmulas se rechazan.',
   ],
 };

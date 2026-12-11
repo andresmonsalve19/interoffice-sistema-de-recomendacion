@@ -334,6 +334,8 @@ interface Ubicaciones {
   raiz: string;
   padres: Record<string, readonly string[]>;
   unicos: ReadonlySet<string>;
+  /** Revisión de los atributos de un elemento (lanza si no se aceptan). */
+  atributos?: (nombre: string, atributos: Record<string, string>) => void;
 }
 
 const UBICACIONES_HOJA: Ubicaciones = {
@@ -365,8 +367,22 @@ const UBICACIONES_HOJA: Ubicaciones = {
 const UBICACIONES: Record<string, Ubicaciones> = {
   'xl/workbook.xml': {
     raiz: 'workbook',
-    padres: { sheets: ['workbook'], sheet: ['sheets'] },
-    unicos: new Set(['sheets']),
+    // exceljs toma el último <workbookPr> a cualquier profundidad (también dentro de un <ext>), y
+    // Excel solo el de <workbook>: con uno escondido, las fechas se desfasaban 4 años.
+    padres: { sheets: ['workbook'], sheet: ['sheets'], workbookPr: ['workbook'] },
+    unicos: new Set(['sheets', 'workbookPr']),
+    atributos: (nombre, atributos) => {
+      // Sistema de fechas 1904: exceljs solo entiende date1904="1" y Excel también "true", así
+      // que una fecha se veía en un año y se importaba en otro (auditoría de la 2.5). Ningún
+      // Excel actual lo usa por defecto.
+      const date1904 = atributos['date1904'];
+      if (nombre === 'workbookPr' && date1904 !== undefined && !/^(0|false)$/.test(date1904)) {
+        throw new ArchivoInvalidoError(
+          'El libro usa el sistema de fechas de 1904: guárdelo con el sistema de 1900 ' +
+            '(el de Excel por defecto) y revise las fechas.',
+        );
+      }
+    },
   },
 };
 
@@ -443,6 +459,9 @@ function revisarEstilos(xml: string, limites: LimitesXlsx, presupuesto: Presupue
         // decimal, y #,##0\.\0\0\0 mostraba 250.000 sobre un precio de 250. Solo se aceptan
         // escapados los que se ven igual con o sin \ (Excel escribe \  y \- en contabilidad).
         if (/\\[^ $\-/:()]/.test(atributos['formatCode'] ?? '')) throw danado('estilos');
+        // exceljs da el mismo texto para el integrado 14 (fecha corta regional) y para un formato
+        // propio "mm-dd-yy", que Excel muestra 02-01-27: el lector no los distinguiría.
+        if (/^mm-dd-yy$/i.test(atributos['formatCode'] ?? '')) throw danado('estilos');
         definidos.add(id);
       } else if (nombre === 'xf') {
         // Excel siempre escribe el formato de cada estilo.
@@ -507,9 +526,10 @@ function revisarUbicaciones(
   const pila: string[] = [];
   recorrerEtiquetas(
     xml,
-    (nombre) => {
+    (nombre, atributos) => {
       contarElemento(presupuesto, limites);
       revisar(nombre, pila.at(-1));
+      ubicaciones.atributos?.(nombre, atributos);
       pila.push(nombre);
     },
     { alCerrar: () => pila.pop(), principal: true },

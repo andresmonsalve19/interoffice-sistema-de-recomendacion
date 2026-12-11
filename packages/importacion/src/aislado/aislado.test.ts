@@ -51,6 +51,12 @@ describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
     );
   });
 
+  it('revisan las opciones antes de arrancar el hilo', async () => {
+    const archivo = new Uint8Array([1, 2, 3]);
+    await expect(leerClientesAislado(archivo, { listas: [] })).rejects.toBeInstanceOf(RangeError);
+    await expect(leerStockAislado(archivo, { hoy: 'mañana' })).rejects.toBeInstanceOf(RangeError);
+  });
+
   it('reconstruyen los errores propios, sin la causa', async () => {
     const basura = leerListaPreciosAislado(new Uint8Array([1, 2, 3]));
     await expect(basura).rejects.toBeInstanceOf(ArchivoInvalidoError);

@@ -23,6 +23,9 @@ export function cruzarStock(
   productos: readonly ProductoConClave[],
 ): { errores: Problema[]; avisos: Problema[] } {
   const clave = (p: ProductoConClave) => claveProducto(normalizarCodigo(p.codigo), p.referencia);
+  // Los textos van entre comillas con JSON.stringify: una comilla o un salto de línea en la
+  // referencia no confunden el mensaje.
+  const citar = (texto: string) => JSON.stringify(texto);
   const existentes = new Set(productos.map(clave));
   const conStock = new Set(stock.map(clave));
 
@@ -32,14 +35,21 @@ export function cruzarStock(
       fila: f.fila,
       mensaje:
         f.codigo === null
-          ? `No hay ningún producto sin código con la referencia "${f.referencia}".`
-          : `No hay ningún producto con el código ${f.codigo} y la referencia "${f.referencia}".`,
+          ? `No hay ningún producto sin código con la referencia ${citar(f.referencia)}.`
+          : `No hay ningún producto con el código ${citar(f.codigo)} y la referencia ${citar(f.referencia)}.`,
     }));
 
-  const sinStock = productos.filter((p) => !conStock.has(clave(p)));
+  // Una vez por producto, aunque venga repetido en la entrada.
+  const vistos = new Set<string>();
+  const sinStock = productos.filter((p) => {
+    const k = clave(p);
+    if (conStock.has(k) || vistos.has(k)) return false;
+    vistos.add(k);
+    return true;
+  });
   const avisos: Problema[] = sinStock.slice(0, PRODUCTOS_SIN_STOCK_NOMBRADOS).map((p) => ({
     fila: null,
-    mensaje: `El producto "${p.referencia}"${p.codigo ? ` (${p.codigo})` : ''} no está en el archivo de stock.`,
+    mensaje: `El producto ${citar(p.referencia)}${p.codigo ? ` (${citar(p.codigo)})` : ''} no está en el archivo de stock.`,
   }));
   const resto = sinStock.length - avisos.length;
   if (resto > 0) {

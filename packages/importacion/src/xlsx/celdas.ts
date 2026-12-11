@@ -112,22 +112,60 @@ export function formatoDePrecioValido(formato: string | undefined): boolean {
 }
 
 /**
- * Formatos de fecha que muestran día, mes y año completos: otro (`yyyy`, `mmm-yy`) ocultaría
- * parte de la fecha que se importa. `mm-dd-yy` es el integrado 14, que Excel muestra como la
- * fecha corta de la configuración regional.
+ * Formatos de fecha que muestran día, mes y año completos y sin ambigüedad en Colombia: otro
+ * (`yyyy`, `mmm-yy`) ocultaría parte de la fecha que se importa.
  */
 const FORMATOS_DE_FECHA = new Set([
   'yyyy-mm-dd',
   'yyyy/mm/dd',
-  'mm-dd-yy',
   'dd/mm/yyyy',
   'd/mm/yyyy',
   'd/m/yyyy',
   'dd-mm-yyyy',
 ]);
 
+/**
+ * El integrado 14, la fecha corta de la configuración regional: el que pone Excel al escribir una
+ * fecha en una celda General. En Colombia se ve 1/02/2027, pero en Excel en inglés de EE. UU. se
+ * ve 2/1/2027, así que el lector lo acepta con un aviso que dice la fecha. Un formato propio con
+ * el mismo código (que Excel muestra 02-01-27) se rechaza en `styles.xml` (auditoría de la 2.5).
+ */
+export const FECHA_CORTA_REGIONAL = 'mm-dd-yy';
+
+/**
+ * Excel agrega `;@` (sección de texto: muestra el texto tal cual) y un prefijo de configuración
+ * regional sin moneda (`[$-240A]`, solo cambia nombres de meses o días, que estos formatos no
+ * usan) a los formatos que se eligen en "Formato de celdas". exceljs ya quitó las `\`.
+ */
 export function formatoDeFechaValido(formato: string | undefined): boolean {
-  return formato !== undefined && FORMATOS_DE_FECHA.has(formato);
+  if (formato === undefined) return false;
+  const limpio = formato.replace(/^\[\$-[0-9A-F]{1,8}\]/i, '').replace(/;@$/, '');
+  return FORMATOS_DE_FECHA.has(limpio);
+}
+
+export type TipoDeValor = 'vacio' | 'texto' | 'numero' | 'fecha' | 'logico' | 'error';
+
+/**
+ * Qué guarda una celda sin fórmulas. Un hipervínculo se mira por dentro: exceljs envuelve el valor
+ * (`{ text, hyperlink }`), también una fecha o un número.
+ */
+export function tipoDeValor(valor: CellValue): TipoDeValor {
+  if (valor === null || valor === undefined) return 'vacio';
+  if (valor instanceof Date) return 'fecha';
+  if (typeof valor === 'number') return 'numero';
+  if (typeof valor === 'boolean') return 'logico';
+  if (typeof valor === 'string') return 'texto';
+  if ('error' in valor) return 'error';
+  if ('richText' in valor) return 'texto';
+  if ('hyperlink' in valor && 'text' in valor) return tipoDeValor(valor.text);
+  return 'texto';
+}
+
+/** El valor de un hipervínculo (`{ text, hyperlink }`) o el mismo valor. */
+export function sinHipervinculo(valor: CellValue): CellValue {
+  return valor !== null && typeof valor === 'object' && 'hyperlink' in valor && 'text' in valor
+    ? valor.text
+    : valor;
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */

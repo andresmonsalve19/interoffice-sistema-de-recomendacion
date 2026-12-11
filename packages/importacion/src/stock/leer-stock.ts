@@ -15,15 +15,19 @@
  * No escribe en la BD. Para saber si cada fila corresponde a un producto existente, ver
  * `cruzarStock`.
  */
-import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
+import { claveProducto, normalizarCodigo, normalizarEspacios } from '@interoffice/db/normalizacion';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
+  FECHA_CORTA_REGIONAL,
   formatoDeFechaValido,
   formatoMuestraElValor,
   largoCelda,
   numeroCelda,
   problemaDeClave,
+  sinHipervinculo,
   textoCelda,
+  tipoDeValor,
+  type TipoDeValor,
 } from '../xlsx/celdas.js';
 import {
   abrirLibro,
@@ -112,6 +116,8 @@ export async function leerStock(
   archivo: Uint8Array,
   opciones: OpcionesStock = {},
 ): Promise<StockLeido> {
+  const hoy = opciones.hoy ?? hoyEnColombia();
+  revisarHoy(hoy);
   const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
     new FormatoStockError(mensaje, opcionesError);
   const { libro, limites } = await abrirLibro(archivo, opciones, { crearError, sinFormulas: true });
@@ -125,9 +131,25 @@ export async function leerStock(
     },
     crearError,
   );
-  const leidos = leerHoja(hoja, filaEncabezado, columnas, opciones.hoy ?? hoyEnColombia());
+  const leidos = leerHoja(hoja, filaEncabezado, columnas, hoy);
   return { ...leidos, avisos: [...avisos, ...leidos.avisos] };
 }
+
+/** `OpcionesStock.hoy` (AAAA-MM-DD): una fecha mal escrita compararía mal como texto. */
+export function revisarHoy(hoy: string): void {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hoy)) throw new RangeError('hoy debe ser AAAA-MM-DD.');
+}
+
+/** Qué puede guardar cada columna; lo demás es un error de la fila. */
+const TIPOS_ACEPTADOS: Record<Columna, readonly TipoDeValor[]> = {
+  codigo: ['vacio', 'texto', 'numero'],
+  referencia: ['vacio', 'texto', 'numero'],
+  stock: ['vacio', 'texto', 'numero'],
+  estado: ['vacio', 'texto'],
+  // Un número (fecha de Excel sin formato) llega a leerFecha, que da el mensaje de la fecha.
+  disponibleDesde: ['vacio', 'texto', 'fecha', 'numero'],
+  nota: ['vacio', 'texto'],
+};
 
 /** Fecha de hoy en Bogotá (AAAA-MM-DD). */
 export function hoyEnColombia(ahora = new Date()): string {
@@ -173,6 +195,23 @@ function leerHoja(
     if (filaOculta(fila)) aviso('La fila está oculta en Excel y se importa igual.');
     const antes = errores.length;
 
+    // Un error de Excel (#N/A, #REF!) se leería como celda vacía: un CODIGO #N/A pasaba por un
+    // adicional sin código (auditoría de la 2.5). Tampoco fechas o lógicos donde no van.
+    const tipos = nombresColumnas.map((c) => [c, tipoDeValor(celda(c).value)] as const);
+    const conErrorExcel = tipos.filter(([, t]) => t === 'error').map(([c]) => c);
+    if (conErrorExcel.length > 0) {
+      error(`Hay un error de Excel (#N/A, #REF!…) en ${enumerar(conErrorExcel)}: corríjalo.`);
+      continue;
+    }
+    const conOtroTipo = tipos.filter(([c, t]) => !TIPOS_ACEPTADOS[c].includes(t)).map(([c]) => c);
+    if (conOtroTipo.length > 0) {
+      error(
+        `${enumerar(conOtroTipo)} ${conOtroTipo.length > 1 ? 'tienen' : 'tiene'} un tipo de ` +
+          'dato que no corresponde (una fecha, VERDADERO/FALSO o un número donde va texto).',
+      );
+      continue;
+    }
+
     // ── Producto ──
     const conFormato = nombresColumnas.filter((c) => !formatoAceptado(c, celda(c)));
     if (conFormato.length > 0) {
@@ -193,7 +232,16 @@ function leerHoja(
       continue;
     }
     const codigo = normalizarCodigo(texto('codigo'));
-    const referencia = texto('referencia');
+    const referencia = normalizarEspacios(texto('referencia'));
+    // Se repiten en los mensajes del cruce y en la vista previa: un ESC o un U+202E falsearía la
+    // terminal o el texto que se ve (auditoría de la 2.5).
+    if (/[\p{Cc}\p{Cf}]/u.test(`${codigo ?? ''}${referencia}`)) {
+      error(
+        'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      );
+      continue;
+    }
     if (!referencia) error('Falta la referencia.');
     else if (referencia.length > LARGO_MAXIMO_STOCK.referencia) {
       error(`La referencia es muy larga (máximo ${LARGO_MAXIMO_STOCK.referencia} caracteres).`);
@@ -201,10 +249,16 @@ function leerHoja(
 
     // ── Estado, stock y fecha ──
     const estado = leerEstado(texto('estado'));
-    if (!estado) error(`El estado debe ser ${ESTADOS_STOCK.join(', ')}.`);
+    if (!estado) error(`El estado debe ser ${unir(ESTADOS_STOCK, 'o')}.`);
     const stock = leerCantidad(celda('stock').value, error);
     const fecha = leerFecha(celda('disponibleDesde').value, error);
     if (estado && stock !== undefined) revisarEstado(estado, stock, error);
+    if (fecha && celda('disponibleDesde').numFmt === FECHA_CORTA_REGIONAL) {
+      aviso(
+        `DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ` +
+          `se importa ${fecha}. Mejor use el formato AAAA-MM-DD de la plantilla.`,
+      );
+    }
     if (estado && fecha) {
       if (estado !== 'PROXIMAMENTE') error('DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.');
       else if (fecha < hoy) aviso(`La fecha de DISPONIBLE DESDE (${fecha}) ya pasó.`);
@@ -245,7 +299,12 @@ function formatoAceptado(columna: Columna, celda: Cell): boolean {
   if (columna === 'codigo' || columna === 'referencia') return problemaDeClave(celda) !== 'formato';
   // Un formato de fecha no cambia un texto (no tiene sección de texto): "2027-02-01" escrito
   // como texto en la columna con formato de fecha de la plantilla se ve igual.
-  if (columna === 'disponibleDesde' && formatoDeFechaValido(celda.numFmt)) return true;
+  if (
+    columna === 'disponibleDesde' &&
+    (formatoDeFechaValido(celda.numFmt) || celda.numFmt === FECHA_CORTA_REGIONAL)
+  ) {
+    return true;
+  }
   if (celda.value instanceof Date) return false;
   return formatoMuestraElValor(celda.numFmt);
 }
@@ -287,8 +346,15 @@ function revisarEstado(
     if (stock !== null) error('Con el estado NO_APLICA el stock va vacío.');
     return;
   }
-  if (stock === null) error(`Falta el stock (con ${estado} es obligatorio; puede ser 0).`);
-  else if (estado === 'DISPONIBLE' && stock === 0) {
+  if (stock === null) {
+    error(
+      estado === 'DISPONIBLE'
+        ? 'Falta el stock: con DISPONIBLE debe ser mayor que 0.'
+        : estado === 'AGOTADO'
+          ? 'Falta el stock: con AGOTADO debe ser 0.'
+          : 'Falta el stock: con PROXIMAMENTE debe ser 0 o mayor.',
+    );
+  } else if (estado === 'DISPONIBLE' && stock === 0) {
     error('Con el estado DISPONIBLE el stock debe ser mayor que 0; si no hay, use AGOTADO.');
   } else if (estado === 'AGOTADO' && stock > 0) {
     error('Con el estado AGOTADO el stock debe ser 0; si hay unidades, use DISPONIBLE.');
@@ -300,7 +366,9 @@ function revisarEstado(
  * null si está vacía o undefined si tiene un error. Un número suelto se rechaza: es una fecha de
  * Excel sin formato y en pantalla se ve como 46419.
  */
-function leerFecha(valor: CellValue, error: (mensaje: string) => void): string | null | undefined {
+function leerFecha(celda: CellValue, error: (mensaje: string) => void): string | null | undefined {
+  // Con hipervínculo, exceljs envuelve la fecha: sin esto, una hora se truncaba sin error.
+  const valor = sinHipervinculo(celda);
   const invalida = () => {
     error('DISPONIBLE DESDE debe ser una fecha (AAAA-MM-DD) entre 2000 y 2100.');
     return undefined;
