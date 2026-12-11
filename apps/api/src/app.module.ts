@@ -1,13 +1,29 @@
-import { type DynamicModule, Global, Module } from '@nestjs/common';
-import { comprobarBaseDeDatos } from '@interoffice/db';
-import type { Entorno } from './entorno.js';
 import {
-  COMPROBAR_BASE_DE_DATOS,
-  type ComprobarBaseDeDatos,
-  RELOJ,
-  type Reloj,
-} from './salud/salud.service.js';
+  type DynamicModule,
+  Global,
+  Inject,
+  Injectable,
+  Module,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
+import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@interoffice/db';
+import { AuthAdminModule } from './auth-admin/auth-admin.module.js';
+import { REPOSITORIO_AUTH } from './auth-admin/repositorio.js';
+import { RepositorioAuthPrisma } from './auth-admin/repositorio-prisma.js';
+import { ENTORNO, PRISMA, RELOJ, type Reloj } from './configuracion.js';
+import type { Entorno } from './entorno.js';
+import { COMPROBAR_BASE_DE_DATOS, type ComprobarBaseDeDatos } from './salud/salud.service.js';
 import { SaludModule } from './salud/salud.module.js';
+
+/** Cierra el pool de la BD al apagar (enableShutdownHooks en app.ts). */
+@Injectable()
+class CierreDeBaseDeDatos implements OnApplicationShutdown {
+  constructor(@Inject(PRISMA) private readonly prisma: ClientePrisma) {}
+
+  async onApplicationShutdown() {
+    await this.prisma.$disconnect();
+  }
+}
 
 @Global()
 @Module({})
@@ -18,10 +34,14 @@ class ConfiguracionModule {
     return {
       module: ConfiguracionModule,
       providers: [
-        { provide: COMPROBAR_BASE_DE_DATOS, useValue: comprobar },
+        { provide: ENTORNO, useValue: entorno },
         { provide: RELOJ, useValue: reloj },
+        { provide: COMPROBAR_BASE_DE_DATOS, useValue: comprobar },
+        // El pool se conecta en la primera consulta: crear el cliente no abre conexiones.
+        { provide: PRISMA, useFactory: () => crearClientePrisma(entorno.DATABASE_URL) },
+        CierreDeBaseDeDatos,
       ],
-      exports: [COMPROBAR_BASE_DE_DATOS, RELOJ],
+      exports: [ENTORNO, RELOJ, COMPROBAR_BASE_DE_DATOS, PRISMA],
     };
   }
 }
@@ -31,7 +51,15 @@ export class AppModule {
   static con(entorno: Entorno): DynamicModule {
     return {
       module: AppModule,
-      imports: [ConfiguracionModule.con(entorno), SaludModule],
+      imports: [
+        ConfiguracionModule.con(entorno),
+        SaludModule,
+        AuthAdminModule.con({
+          provide: REPOSITORIO_AUTH,
+          useFactory: (prisma: ClientePrisma) => new RepositorioAuthPrisma(prisma),
+          inject: [PRISMA],
+        }),
+      ],
     };
   }
 }

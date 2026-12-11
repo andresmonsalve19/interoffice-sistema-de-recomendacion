@@ -1,0 +1,528 @@
+import { Controller, Get, Global, Module } from '@nestjs/common';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { LightMyRequestResponse } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { crearAppCon } from '../app.js';
+import { descifrar } from '../comun/cifrado.js';
+import { ENTORNO, RELOJ } from '../configuracion.js';
+import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
+import { AuthAdminModule } from './auth-admin.module.js';
+import {
+  INACTIVIDAD_MS,
+  type SesionAdmin,
+  VIGENCIA_MAXIMA_MS,
+  VIGENCIA_PENDIENTE_MS,
+} from './auth-admin.service.js';
+import { hashContrasena } from './contrasenas.js';
+import { NOMBRE_GALLETA } from './galleta.js';
+import { SesionActual } from './guardia.js';
+import { REPOSITORIO_AUTH } from './repositorio.js';
+import { type AdminEnMemoria, RepositorioAuthMemoria } from './repositorio-memoria.prueba.js';
+import { hotp, pasoTotp } from './totp.js';
+
+const CORREO = 'ana@ejemplo.co';
+const CONTRASENA = 'una contraseña de prueba bastante larga';
+const MENSAJE_CREDENCIALES =
+  'Correo, contraseña o código incorrectos. Tras varios intentos fallidos la cuenta se bloquea por un tiempo.';
+
+const repositorio = new RepositorioAuthMemoria();
+let ahora = Date.parse('2026-12-11T15:00:00Z');
+
+@Global()
+@Module({
+  providers: [
+    { provide: ENTORNO, useValue: ENTORNO_PRUEBA },
+    { provide: RELOJ, useValue: () => ahora },
+  ],
+  exports: [ENTORNO, RELOJ],
+})
+class ConfiguracionPrueba {}
+
+@Controller()
+class RutasPrueba {
+  /** Ruta del admin sin @AccesoAdmin: debe quedar protegida por defecto. */
+  @Get('admin-api/prueba')
+  protegida(@SesionActual() sesion: SesionAdmin) {
+    return { rol: sesion.rol };
+  }
+
+  @Get('api/prueba')
+  publica() {
+    return { ok: true };
+  }
+}
+
+@Module({
+  imports: [
+    ConfiguracionPrueba,
+    AuthAdminModule.con({ provide: REPOSITORIO_AUTH, useValue: repositorio }),
+  ],
+  controllers: [RutasPrueba],
+})
+class PruebaModule {}
+
+describe('autenticación del admin (HTTP)', () => {
+  let app: NestFastifyApplication;
+  let hash: string;
+  let admin: AdminEnMemoria;
+
+  beforeAll(async () => {
+    hash = await hashContrasena(CONTRASENA);
+    app = await crearAppCon(PruebaModule, ENTORNO_PRUEBA);
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(() => {
+    repositorio.admins.clear();
+    repositorio.sesiones.clear();
+    repositorio.auditoria.length = 0;
+    ahora = Date.parse('2026-12-11T15:00:00Z');
+    admin = repositorio.agregarAdmin({ email: CORREO, passwordHash: hash });
+  });
+
+  // ─── Auxiliares ───
+
+  function enviar(metodo: 'GET' | 'POST', url: string, token?: string, cuerpo?: object) {
+    return app.inject({
+      method: metodo,
+      url,
+      ...(cuerpo ? { payload: cuerpo } : {}),
+      headers: token ? { cookie: `${NOMBRE_GALLETA}=${token}` } : {},
+    });
+  }
+
+  function tokenDe(respuesta: LightMyRequestResponse): string {
+    const galleta = String(respuesta.headers['set-cookie'] ?? '');
+    const token = new RegExp(`^${NOMBRE_GALLETA}=([A-Za-z0-9_-]{43});`).exec(galleta)?.[1];
+    if (!token) throw new Error(`Sin cookie de sesión (estado ${respuesta.statusCode})`);
+    return token;
+  }
+
+  function codigo(desfase = 0) {
+    const secreto = descifrar(
+      ENTORNO_PRUEBA.MASTER_KEY,
+      admin.totpSecretEnc!,
+      `AdminUser:totpSecretEnc:${admin.id}`,
+    );
+    return hotp(secreto, pasoTotp(ahora) + desfase);
+  }
+
+  const login = (contrasena = CONTRASENA, correo = CORREO) =>
+    enviar('POST', '/admin-api/auth/login', undefined, { correo, contrasena });
+
+  /** Enrola el TOTP y devuelve el token de la sesión completa y los códigos. */
+  async function enrolar() {
+    const pendiente = tokenDe(await login());
+    expect((await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente)).statusCode).toBe(200);
+    const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+      codigo: codigo(),
+    });
+    expect(activada.statusCode).toBe(200);
+    const { codigosRecuperacion } = activada.json<{ codigosRecuperacion: string[] }>();
+    ahora += 30_000; // el código de la activación ya no sirve
+    return { token: tokenDe(activada), codigos: codigosRecuperacion };
+  }
+
+  /** Login completo con contraseña + TOTP (el TOTP ya enrolado). */
+  async function entrar() {
+    const pendiente = tokenDe(await login());
+    const respuesta = await enviar('POST', '/admin-api/auth/totp', pendiente, {
+      codigo: codigo(),
+    });
+    expect(respuesta.statusCode).toBe(200);
+    ahora += 30_000;
+    return tokenDe(respuesta);
+  }
+
+  // ─── Primer paso: contraseña ───
+
+  describe('login', () => {
+    it('sin TOTP enrolado: deja una sesión pendiente de 10 min en una cookie __Host-', async () => {
+      const respuesta = await login();
+      expect(respuesta.statusCode).toBe(200);
+      expect(respuesta.json()).toEqual({ siguientePaso: 'enrolar_totp' });
+      expect(respuesta.headers['set-cookie']).toMatch(
+        new RegExp(
+          `^${NOMBRE_GALLETA}=[A-Za-z0-9_-]{43}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict$`,
+        ),
+      );
+      const [sesion] = repositorio.sesiones.values();
+      expect(sesion).toMatchObject({ mfaVerificadaAt: null, ip: '127.0.0.1' });
+      // En la BD solo queda el hash del token.
+      expect(sesion!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(sesion!.tokenHash).not.toBe(tokenDe(respuesta));
+    });
+
+    it('con TOTP enrolado pide el código', async () => {
+      await enrolar();
+      expect((await login()).json()).toEqual({ siguientePaso: 'totp' });
+    });
+
+    it('normaliza el correo (mayúsculas y espacios)', async () => {
+      expect((await login(CONTRASENA, '  ANA@Ejemplo.CO ')).statusCode).toBe(200);
+    });
+
+    it.each([
+      ['contraseña errada', () => login('otra contraseña')],
+      ['correo desconocido', () => login(CONTRASENA, 'nadie@ejemplo.co')],
+      [
+        'cuenta inactiva',
+        () => {
+          admin.activo = false;
+          return login();
+        },
+      ],
+    ])('%s: 401 con el mismo mensaje y sin cookie', async (_caso, intentar) => {
+      const respuesta = await intentar();
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json()).toEqual({
+        error: 'credenciales_invalidas',
+        mensaje: MENSAJE_CREDENCIALES,
+      });
+      expect(respuesta.headers['set-cookie']).toBeUndefined();
+      expect(repositorio.sesiones.size).toBe(0);
+    });
+
+    it('la auditoría no guarda el correo ni la contraseña', async () => {
+      await login('otra contraseña');
+      await login(CONTRASENA, 'nadie@ejemplo.co');
+      await login();
+      const texto = JSON.stringify(repositorio.auditoria);
+      expect(texto).not.toContain('ejemplo.co');
+      expect(texto).not.toContain('contraseña');
+      expect(repositorio.auditoria).toEqual([
+        expect.objectContaining({
+          actorId: admin.id,
+          accion: 'admin.login_fallido',
+          despues: { motivo: 'contrasena', intento: 1, bloqueada: false },
+          ip: '127.0.0.1',
+        }),
+        expect.objectContaining({
+          actorId: null,
+          accion: 'admin.login_fallido',
+          despues: { motivo: 'correo_desconocido' },
+        }),
+      ] as unknown[]);
+    });
+
+    it.each([
+      ['correo inválido', { correo: 'no-es-correo', contrasena: 'x' }],
+      ['contraseña vacía', { correo: CORREO, contrasena: '' }],
+      ['contraseña de más de 256', { correo: CORREO, contrasena: 'a'.repeat(257) }],
+      ['campos de más', { correo: CORREO, contrasena: CONTRASENA, rol: 'SUPERADMIN' }],
+    ])('400 si llega %s (no cuenta como intento)', async (_caso, cuerpo) => {
+      const respuesta = await enviar('POST', '/admin-api/auth/login', undefined, cuerpo);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe('entrada_invalida');
+      expect(admin.failedAttempts).toBe(0);
+    });
+  });
+
+  // ─── Bloqueo progresivo ───
+
+  describe('bloqueo progresivo', () => {
+    it('5 fallos bloquean 15 min, incluso con la contraseña correcta', async () => {
+      for (let i = 1; i <= 4; i++) await login('mala');
+      expect(admin.lockedUntil).toBeNull();
+      await login('mala');
+      expect(admin.lockedUntil).toEqual(new Date(ahora + 15 * 60_000));
+
+      const bloqueado = await login();
+      expect(bloqueado.statusCode).toBe(401);
+      expect(bloqueado.json<{ mensaje: string }>().mensaje).toBe(MENSAJE_CREDENCIALES);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.acceso_bloqueado' });
+      // Mientras está bloqueada, los intentos no se cuentan (ni se verifican).
+      expect(admin.failedAttempts).toBe(5);
+
+      ahora += 15 * 60_000;
+      expect((await login()).statusCode).toBe(200);
+    });
+
+    it('después del primer bloqueo, cada fallo bloquea el doble (30 min, 60 min…)', async () => {
+      for (let i = 1; i <= 5; i++) await login('mala');
+      ahora += 15 * 60_000;
+      await login('mala');
+      expect(admin.lockedUntil).toEqual(new Date(ahora + 30 * 60_000));
+      ahora += 30 * 60_000;
+      await login('mala');
+      expect(admin.lockedUntil).toEqual(new Date(ahora + 60 * 60_000));
+    });
+
+    it('la contraseña correcta no borra los fallos: los borra el ingreso completo', async () => {
+      await enrolar();
+      for (let i = 1; i <= 3; i++) await login('mala');
+      tokenDe(await login());
+      expect(admin.failedAttempts).toBe(3);
+      await entrar();
+      expect(admin.failedAttempts).toBe(0);
+    });
+
+    it('los códigos TOTP errados también cuentan y, al bloquear, anulan la sesión pendiente', async () => {
+      await enrolar();
+      const pendiente = tokenDe(await login());
+      for (let i = 1; i <= 5; i++) {
+        const respuesta = await enviar('POST', '/admin-api/auth/totp', pendiente, {
+          codigo: i === 5 ? '000000' : codigo(5),
+        });
+        expect(respuesta.statusCode).toBe(401);
+      }
+      expect(admin.lockedUntil).not.toBeNull();
+      // La sesión pendiente ya no sirve ni con el código correcto.
+      const despues = await enviar('POST', '/admin-api/auth/totp', pendiente, { codigo: codigo() });
+      expect(despues.statusCode).toBe(401);
+      expect(despues.json<{ error: string }>().error).toBe('no_autenticado');
+    });
+  });
+
+  // ─── Enrolamiento del TOTP ───
+
+  describe('enrolamiento', () => {
+    it('entrega el secreto y la URI, activa con un código y entrega 10 códigos', async () => {
+      const pendiente = tokenDe(await login());
+      const enrolado = await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      expect(enrolado.statusCode).toBe(200);
+      const { secreto, uri } = enrolado.json<{ secreto: string; uri: string }>();
+      expect(secreto).toMatch(/^[A-Z2-7]{32}$/);
+      expect(uri).toBe(
+        `otpauth://totp/Interoffice%20Admin:ana%40ejemplo.co?secret=${secreto}&issuer=Interoffice+Admin&algorithm=SHA1&digits=6&period=30`,
+      );
+      // El secreto queda cifrado: no aparece en claro en la fila.
+      expect(Buffer.from(admin.totpSecretEnc!).toString('latin1')).not.toContain(secreto);
+
+      const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+      });
+      expect(activada.statusCode).toBe(200);
+      const cuerpo = activada.json<{
+        nombre: string;
+        rol: string;
+        codigosRecuperacion: string[];
+      }>();
+      expect(cuerpo).toMatchObject({ nombre: 'Admin de prueba', rol: 'SUPERADMIN' });
+      expect(cuerpo.codigosRecuperacion).toHaveLength(10);
+      expect(admin.recoveryCodesHash).toHaveLength(10);
+      expect(admin.totpActivadoAt).not.toBeNull();
+
+      // Rotación: la sesión completa tiene otro token y la pendiente quedó anulada.
+      const completa = tokenDe(activada);
+      expect(completa).not.toBe(pendiente);
+      expect((await enviar('GET', '/admin-api/auth/sesion', pendiente)).statusCode).toBe(401);
+      const sesion = await enviar('GET', '/admin-api/auth/sesion', completa);
+      expect(sesion.statusCode).toBe(200);
+      expect(sesion.json()).toEqual({ nombre: 'Admin de prueba', rol: 'SUPERADMIN' });
+      expect(activada.headers['set-cookie']).toContain('Max-Age=28800;');
+      expect(repositorio.auditoria.map((e) => e.accion)).toEqual([
+        'admin.totp_activado',
+        'admin.login',
+      ]);
+    });
+
+    it('un código errado no activa el TOTP', async () => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(3),
+      });
+      expect(respuesta.statusCode).toBe(401);
+      expect(admin.totpActivadoAt).toBeNull();
+      expect(admin.failedAttempts).toBe(1);
+    });
+
+    it('activar sin haber generado el QR responde 409 y no cuenta el intento', async () => {
+      const pendiente = tokenDe(await login());
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: '123456',
+      });
+      expect(respuesta.statusCode).toBe(409);
+      expect(respuesta.json<{ error: string }>().error).toBe('totp_sin_enrolar');
+      expect(admin.failedAttempts).toBe(0);
+    });
+
+    it('con el TOTP activo no se puede enrolar otro (409)', async () => {
+      await enrolar();
+      const pendiente = tokenDe(await login());
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      expect(respuesta.statusCode).toBe(409);
+      expect(respuesta.json<{ error: string }>().error).toBe('totp_ya_activo');
+    });
+
+    it('sin TOTP enrolado no se puede saltar al paso del código', async () => {
+      const pendiente = tokenDe(await login());
+      const respuesta = await enviar('POST', '/admin-api/auth/totp', pendiente, {
+        codigo: '123456',
+      });
+      expect(respuesta.statusCode).toBe(409);
+    });
+  });
+
+  // ─── Segundo paso ───
+
+  describe('segundo paso', () => {
+    it('acepta el código con ±30 s de desfase', async () => {
+      await enrolar();
+      ahora += 60_000; // el paso anterior no puede ser el que usó la activación
+      const pendiente = tokenDe(await login());
+      const respuesta = await enviar('POST', '/admin-api/auth/totp', pendiente, {
+        codigo: codigo(-1),
+      });
+      expect(respuesta.statusCode).toBe(200);
+      expect(admin.ultimoLoginAt).toEqual(new Date(ahora));
+    });
+
+    it('el mismo código no sirve dos veces (aunque siga en la ventana)', async () => {
+      await enrolar();
+      const primero = codigo();
+      const a = await enviar('POST', '/admin-api/auth/totp', tokenDe(await login()), {
+        codigo: primero,
+      });
+      expect(a.statusCode).toBe(200);
+      const b = await enviar('POST', '/admin-api/auth/totp', tokenDe(await login()), {
+        codigo: primero,
+      });
+      expect(b.statusCode).toBe(401);
+    });
+
+    it('un código de recuperación sirve una sola vez', async () => {
+      const { codigos } = await enrolar();
+      const usar = async (texto: string) =>
+        enviar('POST', '/admin-api/auth/recuperacion', tokenDe(await login()), { codigo: texto });
+
+      const primera = await usar(codigos[0]!.toLowerCase().replaceAll('-', ' '));
+      expect(primera.statusCode).toBe(200);
+      expect(primera.json()).toMatchObject({ codigosRestantes: 9 });
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.login',
+        despues: { metodo: 'codigo_recuperacion', codigosRestantes: 9 },
+      });
+      expect((await usar(codigos[0]!)).statusCode).toBe(401);
+      expect((await usar('AAAA-AAAA-AAAA-AAAA')).statusCode).toBe(401);
+      expect((await usar('no es un código')).statusCode).toBe(400);
+    });
+
+    it('una sesión pendiente se canjea una sola vez', async () => {
+      await enrolar();
+      const pendiente = tokenDe(await login());
+      expect(
+        (await enviar('POST', '/admin-api/auth/totp', pendiente, { codigo: codigo() })).statusCode,
+      ).toBe(200);
+      ahora += 30_000;
+      const otra = await enviar('POST', '/admin-api/auth/totp', pendiente, { codigo: codigo() });
+      expect(otra.statusCode).toBe(401);
+    });
+
+    it('la sesión pendiente vence a los 10 min', async () => {
+      await enrolar();
+      const pendiente = tokenDe(await login());
+      ahora += VIGENCIA_PENDIENTE_MS;
+      const respuesta = await enviar('POST', '/admin-api/auth/totp', pendiente, {
+        codigo: codigo(),
+      });
+      expect(respuesta.statusCode).toBe(401);
+    });
+
+    it('400 si el código no tiene 6 dígitos (sin contar el intento)', async () => {
+      await enrolar();
+      const pendiente = tokenDe(await login());
+      const respuesta = await enviar('POST', '/admin-api/auth/totp', pendiente, {
+        codigo: '12345',
+      });
+      expect(respuesta.statusCode).toBe(400);
+      expect(admin.failedAttempts).toBe(0);
+    });
+  });
+
+  // ─── Sesiones ───
+
+  describe('sesiones', () => {
+    it('una sesión pendiente no abre rutas del admin, ni una completa el paso del código', async () => {
+      await enrolar();
+      const pendiente = tokenDe(await login());
+      const ruta = await enviar('GET', '/admin-api/prueba', pendiente);
+      expect(ruta.statusCode).toBe(401);
+      expect(ruta.json<{ error: string }>().error).toBe('segundo_factor_pendiente');
+
+      const completa = await entrar();
+      const paso = await enviar('POST', '/admin-api/auth/totp', completa, { codigo: codigo() });
+      expect(paso.statusCode).toBe(409);
+    });
+
+    it('toda ruta bajo /admin-api exige sesión aunque no lo declare; /api no', async () => {
+      const sin = await enviar('GET', '/admin-api/prueba');
+      expect(sin.statusCode).toBe(401);
+      expect(sin.json()).toEqual({ error: 'no_autenticado', mensaje: 'Inicie sesión.' });
+      expect((await enviar('GET', '/admin-api/prueba', 'x'.repeat(43))).statusCode).toBe(401);
+      expect((await enviar('GET', '/api/prueba')).statusCode).toBe(200);
+
+      const { token } = await enrolar();
+      const con = await enviar('GET', '/admin-api/prueba', token);
+      expect(con.statusCode).toBe(200);
+      expect(con.json()).toEqual({ rol: 'SUPERADMIN' });
+    });
+
+    it('vence tras 30 min sin actividad; la actividad la mantiene viva', async () => {
+      const { token } = await enrolar();
+      ahora += INACTIVIDAD_MS - 60_000;
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
+      ahora += INACTIVIDAD_MS - 60_000;
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
+      ahora += INACTIVIDAD_MS;
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+      // Quedó revocada: volver a tiempo no la revive.
+      expect([...repositorio.sesiones.values()].at(-1)!.revokedAt).not.toBeNull();
+    });
+
+    it('vence a las 8 h aunque haya actividad', async () => {
+      const { token } = await enrolar();
+      const inicio = ahora;
+      while (ahora + 20 * 60_000 < inicio + VIGENCIA_MAXIMA_MS) {
+        ahora += 20 * 60_000;
+        expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
+      }
+      ahora = inicio + VIGENCIA_MAXIMA_MS;
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+    });
+
+    it('desactivar la cuenta anula sus sesiones', async () => {
+      const { token } = await enrolar();
+      admin.activo = false;
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+    });
+
+    it('logout anula la sesión y borra la cookie', async () => {
+      const { token } = await enrolar();
+      const respuesta = await enviar('POST', '/admin-api/auth/logout', token);
+      expect(respuesta.statusCode).toBe(204);
+      expect(respuesta.headers['set-cookie']).toMatch(
+        new RegExp(`^${NOMBRE_GALLETA}=; Path=/; Max-Age=0;`),
+      );
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.logout' });
+    });
+
+    it('logout también sirve con la sesión pendiente', async () => {
+      const pendiente = tokenDe(await login());
+      expect((await enviar('POST', '/admin-api/auth/logout', pendiente)).statusCode).toBe(204);
+      expect((await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente)).statusCode).toBe(
+        401,
+      );
+    });
+
+    it('logout-todas cierra las sesiones de la persona en todos los equipos', async () => {
+      const { token: uno } = await enrolar();
+      const dos = await entrar();
+      const respuesta = await enviar('POST', '/admin-api/auth/logout-todas', dos);
+      expect(respuesta.statusCode).toBe(204);
+      expect((await enviar('GET', '/admin-api/auth/sesion', uno)).statusCode).toBe(401);
+      expect((await enviar('GET', '/admin-api/auth/sesion', dos)).statusCode).toBe(401);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.logout_todas',
+        despues: { sesionesCerradas: 2 },
+      });
+    });
+  });
+});

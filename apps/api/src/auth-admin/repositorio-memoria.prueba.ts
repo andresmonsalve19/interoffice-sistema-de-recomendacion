@@ -1,0 +1,205 @@
+import { randomUUID } from 'node:crypto';
+import type { RolAdmin } from '@interoffice/db';
+import {
+  minutosDeBloqueo,
+  type AdminGuardado,
+  type EventoAuditoria,
+  type NuevaSesion,
+  type RepositorioAuthAdmin,
+  type SesionGuardada,
+  type TotpGuardado,
+} from './repositorio.js';
+
+/** Fila de admin en memoria, con lo mismo que la tabla. */
+export interface AdminEnMemoria extends AdminGuardado {
+  totpSecretEnc: Uint8Array | null;
+  totpKeyVersion: number | null;
+  totpUltimoPaso: number | null;
+  recoveryCodesHash: string[];
+  failedAttempts: number;
+  lockedUntil: Date | null;
+  ultimoLoginAt: Date | null;
+}
+
+interface SesionEnMemoria extends NuevaSesion {
+  id: string;
+  revokedAt: Date | null;
+}
+
+/**
+ * Doble del repositorio para las pruebas de HTTP: misma semántica que el SQL de
+ * `RepositorioAuthPrisma` (que se prueba contra PostgreSQL en la integración).
+ */
+export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
+  readonly admins = new Map<string, AdminEnMemoria>();
+  readonly sesiones = new Map<string, SesionEnMemoria>();
+  readonly auditoria: EventoAuditoria[] = [];
+
+  agregarAdmin(datos: { email: string; passwordHash: string; rol?: RolAdmin; nombre?: string }) {
+    const admin: AdminEnMemoria = {
+      id: randomUUID(),
+      email: datos.email,
+      nombre: datos.nombre ?? 'Admin de prueba',
+      rol: datos.rol ?? 'SUPERADMIN',
+      activo: true,
+      passwordHash: datos.passwordHash,
+      totpActivadoAt: null,
+      totpSecretEnc: null,
+      totpKeyVersion: null,
+      totpUltimoPaso: null,
+      recoveryCodesHash: [],
+      failedAttempts: 0,
+      lockedUntil: null,
+      ultimoLoginAt: null,
+    };
+    this.admins.set(admin.id, admin);
+    return admin;
+  }
+
+  private admin(id: string) {
+    const admin = this.admins.get(id);
+    if (!admin) throw new Error('Admin inexistente en la prueba');
+    return admin;
+  }
+
+  buscarPorCorreo(correo: string) {
+    const admin = [...this.admins.values()].find((a) => a.email === correo);
+    return Promise.resolve(admin ? { ...admin } : null);
+  }
+
+  buscarPorId(id: string) {
+    const admin = this.admins.get(id);
+    return Promise.resolve(admin ? { ...admin } : null);
+  }
+
+  reservarIntento(adminId: string, ahora: Date) {
+    const admin = this.admin(adminId);
+    if (admin.lockedUntil && admin.lockedUntil > ahora) return Promise.resolve(null);
+    admin.failedAttempts += 1;
+    const minutos = minutosDeBloqueo(admin.failedAttempts);
+    admin.lockedUntil = minutos ? new Date(ahora.getTime() + minutos * 60_000) : null;
+    return Promise.resolve(admin.failedAttempts);
+  }
+
+  devolverIntento(adminId: string) {
+    const admin = this.admin(adminId);
+    admin.failedAttempts = Math.max(admin.failedAttempts - 1, 0);
+    admin.lockedUntil = null;
+    return Promise.resolve();
+  }
+
+  registrarEntrada(adminId: string, ahora: Date) {
+    Object.assign(this.admin(adminId), {
+      failedAttempts: 0,
+      lockedUntil: null,
+      ultimoLoginAt: ahora,
+    });
+    return Promise.resolve();
+  }
+
+  crearSesion(sesion: NuevaSesion) {
+    const id = randomUUID();
+    this.sesiones.set(id, { ...sesion, id, revokedAt: null });
+    return Promise.resolve();
+  }
+
+  buscarSesion(tokenHash: string): Promise<SesionGuardada | null> {
+    const sesion = [...this.sesiones.values()].find((s) => s.tokenHash === tokenHash);
+    if (!sesion) return Promise.resolve(null);
+    const { activo, rol, nombre } = this.admin(sesion.adminId);
+    return Promise.resolve({
+      id: sesion.id,
+      adminId: sesion.adminId,
+      lastSeenAt: sesion.lastSeenAt,
+      expiresAt: sesion.expiresAt,
+      mfaVerificadaAt: sesion.mfaVerificadaAt,
+      revokedAt: sesion.revokedAt,
+      admin: { activo, rol, nombre },
+    });
+  }
+
+  tocarSesion(id: string, ahora: Date) {
+    const sesion = this.sesiones.get(id);
+    if (sesion) sesion.lastSeenAt = ahora;
+    return Promise.resolve();
+  }
+
+  revocarSesion(id: string, ahora: Date) {
+    const sesion = this.sesiones.get(id);
+    if (!sesion || sesion.revokedAt) return Promise.resolve(false);
+    sesion.revokedAt = ahora;
+    return Promise.resolve(true);
+  }
+
+  revocarSesionesDe(adminId: string, ahora: Date) {
+    let cerradas = 0;
+    for (const sesion of this.sesiones.values()) {
+      if (sesion.adminId === adminId && !sesion.revokedAt) {
+        sesion.revokedAt = ahora;
+        cerradas++;
+      }
+    }
+    return Promise.resolve(cerradas);
+  }
+
+  leerTotp(adminId: string): Promise<TotpGuardado | null> {
+    const admin = this.admins.get(adminId);
+    if (!admin) return Promise.resolve(null);
+    return Promise.resolve({
+      secretoEnc: admin.totpSecretEnc,
+      version: admin.totpKeyVersion,
+      activadoAt: admin.totpActivadoAt,
+    });
+  }
+
+  guardarTotpPendiente(adminId: string, secretoEnc: Buffer, version: number) {
+    const admin = this.admin(adminId);
+    if (admin.totpActivadoAt) return Promise.resolve(false);
+    Object.assign(admin, {
+      totpSecretEnc: new Uint8Array(secretoEnc),
+      totpKeyVersion: version,
+      totpUltimoPaso: null,
+    });
+    return Promise.resolve(true);
+  }
+
+  activarTotp(
+    adminId: string,
+    secretoEnc: Uint8Array,
+    paso: number,
+    hashesCodigos: string[],
+    ahora: Date,
+  ) {
+    const admin = this.admin(adminId);
+    const mismo =
+      admin.totpSecretEnc !== null && Buffer.from(admin.totpSecretEnc).equals(secretoEnc);
+    if (admin.totpActivadoAt || !mismo) return Promise.resolve(false);
+    Object.assign(admin, {
+      totpActivadoAt: ahora,
+      totpUltimoPaso: paso,
+      recoveryCodesHash: [...hashesCodigos],
+    });
+    return Promise.resolve(true);
+  }
+
+  usarPasoTotp(adminId: string, paso: number) {
+    const admin = this.admin(adminId);
+    if (admin.totpUltimoPaso !== null && admin.totpUltimoPaso >= paso) {
+      return Promise.resolve(false);
+    }
+    admin.totpUltimoPaso = paso;
+    return Promise.resolve(true);
+  }
+
+  consumirCodigo(adminId: string, hash: string) {
+    const admin = this.admin(adminId);
+    if (!admin.recoveryCodesHash.includes(hash)) return Promise.resolve(null);
+    admin.recoveryCodesHash = admin.recoveryCodesHash.filter((h) => h !== hash);
+    return Promise.resolve(admin.recoveryCodesHash.length);
+  }
+
+  auditar(evento: EventoAuditoria) {
+    this.auditoria.push(evento);
+    return Promise.resolve();
+  }
+}
