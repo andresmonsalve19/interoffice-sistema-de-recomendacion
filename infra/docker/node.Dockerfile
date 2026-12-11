@@ -3,7 +3,7 @@
 #   docker build -f infra/docker/node.Dockerfile --build-arg APP=api -t interoffice-api .
 
 # Imagen base fijada por versión y digest (builds reproducibles; Dependabot la actualiza).
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
@@ -32,7 +32,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter "@interoffice/${APP}" deploy --prod --legacy /salida
 
 # 3) Ejecución: sin herramientas de build, usuario sin privilegios.
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS ejecucion
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS ejecucion
 ENV NODE_ENV=production
 WORKDIR /app
 # Sin gestores de paquetes en la imagen final (menos superficie tras un RCE).
