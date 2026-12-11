@@ -13,6 +13,7 @@
 import ExcelJS, { type DataValidation, type Worksheet } from 'exceljs';
 import { COLUMNAS_CLIENTES } from '../clientes/leer-clientes.js';
 import { COLUMNAS_LISTA } from '../listas/leer-lista.js';
+import { MARCA_INSTRUCCIONES } from '../xlsx/libro.js';
 
 export interface ColumnaPlantilla {
   titulo: string;
@@ -81,8 +82,12 @@ const EXPLICACION_LISTAS: Record<number, string> = {
  * `OpcionesClientes.listas`). La lista desplegable de LISTA DE PRECIOS solo ofrece esas.
  */
 export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla {
-  if (listas.length === 0 || !listas.every((l) => Number.isInteger(l) && l > 0 && l < 1000)) {
-    throw new Error('Las listas deben ser enteros de 1 a 999.');
+  if (
+    listas.length === 0 ||
+    new Set(listas).size !== listas.length ||
+    !listas.every((l) => Number.isInteger(l) && l > 0 && l < 1000)
+  ) {
+    throw new Error('Las listas deben ser enteros distintos de 1 a 999.');
   }
   const opciones = listas.map(String);
   return {
@@ -139,7 +144,12 @@ export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla
       {
         titulo: COLUMNAS_CLIENTES.lista,
         ancho: 18,
-        validacion: lista(opciones, `Elija la lista ${opciones.join(' o la ')}.`),
+        validacion: lista(
+          opciones,
+          opciones.length === 1
+            ? `Elija la lista ${opciones[0]!}.`
+            : `Elija la lista ${opciones.slice(0, -1).join(', ')} o ${opciones.at(-1)!}.`,
+        ),
         ayuda: listas.map((l) => EXPLICACION_LISTAS[l] ?? `${l} = lista ${l}`).join(' · ') + '.',
         ejemplo: opciones.at(-1)!,
       },
@@ -305,7 +315,8 @@ export async function crearPlantilla(plantilla: Plantilla): Promise<Uint8Array> 
 
   const ayuda = libro.addWorksheet('INSTRUCCIONES');
   ayuda.columns = [{ width: 26 }, { width: 80 }, { width: 28 }];
-  ayuda.addRow([`${plantilla.titulo} · Comercializadora Interoffice`]).font = {
+  // El lector ignora esta hoja sin aviso solo si conserva la marca y su tamaño.
+  ayuda.addRow([`${plantilla.titulo}${MARCA_INSTRUCCIONES}`]).font = {
     bold: true,
     size: 14,
   };

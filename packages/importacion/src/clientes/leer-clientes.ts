@@ -7,8 +7,10 @@
  *   que tienen contenido se avisan.
  * - Reglas de context/08: NIT con DV (algoritmo DIAN), cédula sin DV, correo obligatorio porque la
  *   lista 2 envía el código de verificación a ese correo.
- * - No acepta fórmulas: lo que se importaría sería el último resultado que guardó Excel, que puede
- *   no ser lo que se ve en pantalla (p. ej. si la fórmula apunta a otro libro).
+ * - No acepta fórmulas en ninguna celda del libro (se revisa en el XML): lo que se importaría
+ *   sería el último resultado que guardó Excel, que puede no ser lo que se ve en pantalla.
+ * - Tampoco celdas combinadas ni formatos que ocultan el valor en las columnas de datos, y cada
+ *   texto tiene un tope antes de leerlo (`TOPES_CELDA`).
  *
  * No escribe en la BD. Los mensajes **nunca repiten el documento, el nombre ni el correo** (Ley
  * 1581, docs/03 §9): solo dicen la fila y qué columna revisar.
@@ -21,10 +23,12 @@ import {
   normalizarDocumento,
 } from '@interoffice/shared';
 import type { CellValue, Worksheet } from 'exceljs';
-import { esFormula, numeroCelda, textoCelda } from '../xlsx/celdas.js';
+import { formatoQueOculta, numeroCelda, textoCelda } from '../xlsx/celdas.js';
 import {
   abrirLibro,
+  columnaMuyLarga,
   comparable,
+  filaOculta,
   FormatoExcelError,
   hojaConEncabezado,
   type OpcionesLectura,
@@ -67,8 +71,8 @@ export interface FilaCliente {
   lista: number;
 }
 
+/** Sin el nombre de la hoja: lo escribe quien arma el archivo y puede traer datos personales. */
 export interface ClientesLeidos {
-  hoja: string;
   /**
    * Filas sin errores propios. Si `errores` no está vacío no se importa **nada** (tampoco estas
    * filas): un documento repetido, por ejemplo, deja sus dos filas aquí y un error en `errores`.
@@ -103,18 +107,35 @@ const TITULOS: Record<Columna, readonly string[]> = {
   lista: [comparable(COLUMNAS_CLIENTES.lista)],
 };
 
+/**
+ * Tope de caracteres de cada celda, medido antes de leerla. Va por encima de las reglas de cada
+ * campo (nombre ≤ 200, correo ≤ 254), que dan su propio mensaje.
+ */
+const TOPES_CELDA: Record<Columna, number> = {
+  tipo: 64,
+  tipoDoc: 64,
+  documento: 64,
+  dv: 64,
+  nombre: 1_000,
+  correo: 1_000,
+  lista: 64,
+};
+
 export async function leerClientes(
   archivo: Uint8Array,
   opciones: OpcionesClientes = {},
 ): Promise<ClientesLeidos> {
   const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
     new FormatoClientesError(mensaje, opcionesError);
-  const { libro, limites } = await abrirLibro(archivo, opciones, crearError);
+  const { libro, limites } = await abrirLibro(archivo, opciones, { crearError, sinFormulas: true });
   const { hoja, filaEncabezado, columnas, avisos } = hojaConEncabezado(
     libro,
     limites,
-    TITULOS,
-    `de la plantilla de clientes (${Object.values(COLUMNAS_CLIENTES).join(' | ')})`,
+    {
+      titulos: TITULOS,
+      nombres: COLUMNAS_CLIENTES,
+      descripcion: `de la plantilla de clientes (${Object.values(COLUMNAS_CLIENTES).join(' | ')})`,
+    },
     crearError,
   );
   const leidos = leerHoja(hoja, filaEncabezado, columnas, opciones.listas ?? [1, 2]);
@@ -142,21 +163,34 @@ function leerHoja(
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
-    const valor = (c: Columna): CellValue => fila.getCell(columnas[c]).value;
-    const texto = (c: Columna) => textoCelda(valor(c));
-    if ((Object.keys(COLUMNAS_CLIENTES) as Columna[]).every((c) => texto(c) === '')) continue;
     const error = (mensaje: string) => errores.push({ fila: n, mensaje });
     const aviso = (mensaje: string) => avisos.push({ fila: n, mensaje });
-    if (fila.hidden) aviso('La fila está oculta en Excel y se importa igual.');
-    const conFormula = (Object.keys(COLUMNAS_CLIENTES) as Columna[]).filter((c) =>
-      esFormula(valor(c)),
-    );
-    if (conFormula.length > 0) {
-      const nombres = conFormula.map((c) => COLUMNAS_CLIENTES[c]).join(', ');
-      error(`Hay fórmulas en ${nombres}: copie las celdas y péguelas como solo valores.`);
+    // Antes de leer los textos: uno enorme (o uno combinado sobre miles de celdas) no se recorre.
+    const muyLarga = columnaMuyLarga(fila, columnas, TOPES_CELDA);
+    if (muyLarga) {
+      error(
+        `El texto de ${COLUMNAS_CLIENTES[muyLarga]} es demasiado largo ` +
+          `(máximo ${TOPES_CELDA[muyLarga]} caracteres).`,
+      );
       continue;
     }
+    const celda = (c: Columna) => fila.getCell(columnas[c]);
+    const valor = (c: Columna): CellValue => celda(c).value;
+    const texto = (c: Columna) => textoCelda(valor(c));
+    const claves = Object.keys(COLUMNAS_CLIENTES) as Columna[];
+    if (claves.every((c) => texto(c) === '')) continue;
+    if (filaOculta(fila)) aviso('La fila está oculta en Excel y se importa igual.');
     const antes = errores.length;
+    const combinadas = claves.filter((c) => celda(c).isMerged);
+    if (combinadas.length > 0) {
+      error(`Hay celdas combinadas en ${enumerar(combinadas)}: descombínelas.`);
+    }
+    const ocultas = claves.filter((c) => formatoQueOculta(celda(c).numFmt));
+    if (ocultas.length > 0) {
+      error(
+        `El formato de ${enumerar(ocultas)} oculta el valor en Excel: use el formato General o Texto.`,
+      );
+    }
 
     const tipo = TIPOS_CLIENTE[comparable(texto('tipo')).replace(/_/g, ' ')];
     if (!tipo) error('El tipo de cliente debe ser EMPRESA o PERSONA NATURAL.');
@@ -195,7 +229,15 @@ function leerHoja(
   for (const problemas of [errores, avisos]) {
     problemas.sort((a, b) => (a.fila ?? 0) - (b.fila ?? 0));
   }
-  return { hoja: hoja.name, filas, errores, avisos };
+  return { filas, errores, avisos };
+}
+
+/** "CORREO", "DV y CORREO", "TIPO DE CLIENTE, DV y CORREO". */
+function enumerar(columnas: readonly Columna[]): string {
+  const nombres = columnas.map((c) => COLUMNAS_CLIENTES[c]);
+  return nombres.length === 1
+    ? nombres[0]!
+    : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)!}`;
 }
 
 /**

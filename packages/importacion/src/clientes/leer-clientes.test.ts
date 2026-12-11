@@ -1,6 +1,7 @@
 import { calcularDvNit } from '@interoffice/shared';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
+import { armarZip, extraerPartes } from '../xlsx/archivo.js';
 import { COLUMNAS_CLIENTES, FormatoClientesError, leerClientes } from './leer-clientes.js';
 
 type Celda = ExcelJS.CellValue;
@@ -75,12 +76,16 @@ describe('leerClientes: archivos válidos', () => {
             1,
           ],
         ],
-        { otraHoja: [['Instrucciones'], ['TIPO DE CLIENTE', 'EMPRESA o PERSONA NATURAL']] },
+        {
+          otraHoja: [
+            ['Plantilla de clientes · Comercializadora Interoffice'],
+            ['TIPO DE CLIENTE', 'EMPRESA o PERSONA NATURAL'],
+          ],
+        },
       ),
     );
     expect(leidos.errores).toEqual([]);
     expect(leidos.avisos).toEqual([]);
-    expect(leidos.hoja).toBe('CLIENTES');
     expect(leidos.filas).toEqual([
       {
         fila: 2,
@@ -196,8 +201,8 @@ describe('leerClientes: archivos inválidos', () => {
         'El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.',
       ],
       [
-        empresa({ 5: { formula: '"compras@example.com"', result: 'compras@example.com' } }),
-        'Hay fórmulas en CORREO: copie las celdas y péguelas como solo valores.',
+        empresa({ 4: 'X'.repeat(1_001) }),
+        'El texto de NOMBRE O RAZÓN SOCIAL es demasiado largo (máximo 1000 caracteres).',
       ],
       [empresa({ 5: 'compras..ventas@example.com' }), 'El correo no es válido.'],
       [empresa({ 5: null }), 'Falta el correo.'],
@@ -244,7 +249,15 @@ describe('leerClientes: archivos inválidos', () => {
       leerClientes(await libro([empresa()], { encabezado: [...ENCABEZADO, 'correo'] })),
     ).rejects.toThrow('La columna "CORREO" aparece dos veces en el encabezado; deje solo una.');
     await expect(leerClientes(await libro([empresa()], { columnasOcultas: [3] }))).rejects.toThrow(
-      'La columna "NUMERO DE DOCUMENTO" está oculta en Excel; muéstrela y revise sus datos.',
+      'La columna "NÚMERO DE DOCUMENTO" está oculta en Excel; muéstrela y revise sus datos.',
+    );
+    // Casi sin ancho también es oculta.
+    const angosta = await libro([empresa()]);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(angosta as unknown as ArrayBuffer);
+    wb.getWorksheet('CLIENTES')!.getColumn(6).width = 0.1;
+    await expect(leerClientes(new Uint8Array(await wb.xlsx.writeBuffer()))).rejects.toThrow(
+      'La columna "CORREO" está oculta en Excel',
     );
     // Una columna oculta que no es del encabezado no importa.
     const leidos = await leerClientes(await libro([empresa()], { columnasOcultas: [9] }));
@@ -368,5 +381,92 @@ describe('leerClientes: formatos de Excel', () => {
     const leidos = await leerClientes(await libro([empresa({ 4: '=MUEBLES S.A.S.' })]));
     expect(leidos.errores).toEqual([]);
     expect(leidos.filas[0]?.nombre).toBe('=MUEBLES S.A.S.');
+  });
+});
+
+describe('leerClientes: lo que Excel muestra distinto de lo que se importaría', () => {
+  it('rechaza fórmulas en cualquier celda, también con hipervínculo (auditoría M-1)', async () => {
+    // Excel recalcula al abrir y muestra H2; exceljs devolvía el resultado guardado como texto del
+    // vínculo, sin rastro de la fórmula.
+    const partes = extraerPartes(
+      await libro([
+        empresa({ 5: { text: 'compras@example.com', hyperlink: 'mailto:compras@example.com' } }),
+      ]),
+    );
+    const nombre = 'xl/worksheets/sheet1.xml';
+    const xml = new TextDecoder().decode(partes.get(nombre));
+    const conFormula = xml.replace(
+      /<c r="F2"([^>]*?)t="s"([^>]*)>/,
+      '<c r="F2"$1t="str"$2><f>H2</f>',
+    );
+    expect(conFormula).not.toBe(xml);
+    partes.set(
+      nombre,
+      new TextEncoder().encode(
+        conFormula.replace(
+          /(<c r="F2"[^>]*><f>H2<\/f>)<v>\d+<\/v>/,
+          '$1<v>atacante@example.org</v>',
+        ),
+      ),
+    );
+    await expect(leerClientes(new Uint8Array(armarZip(partes)))).rejects.toThrow(
+      'La celda F2 tiene una fórmula: copie los datos y péguelos como solo valores.',
+    );
+    await expect(
+      leerClientes(
+        await libro([
+          empresa({ 5: { formula: '"compras@example.com"', result: 'compras@example.com' } }),
+        ]),
+      ),
+    ).rejects.toThrow(/tiene una fórmula/);
+  });
+
+  it('rechaza celdas combinadas y formatos que ocultan el valor', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      (await libro([
+        empresa(),
+        empresa({ 2: '900123457', 3: calcularDvNit('900123457') }),
+      ])) as unknown as ArrayBuffer,
+    );
+    const ws = wb.getWorksheet('CLIENTES')!;
+    ws.mergeCells('E2:F2');
+    ws.getCell('F3').numFmt = ';;;';
+    const leidos = await leerClientes(new Uint8Array(await wb.xlsx.writeBuffer()));
+    expect(leidos.errores).toContainEqual({
+      fila: 2,
+      mensaje: 'Hay celdas combinadas en NOMBRE O RAZÓN SOCIAL y CORREO: descombínelas.',
+    });
+    expect(leidos.errores).toContainEqual({
+      fila: 3,
+      mensaje: 'El formato de CORREO oculta el valor en Excel: use el formato General o Texto.',
+    });
+  });
+
+  it('un texto enorme combinado sobre miles de celdas se rechaza rápido (auditoría A1-bis c)', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('CLIENTES');
+    ws.addRow(ENCABEZADO);
+    ws.getCell('A2').value = 'A '.repeat(16_000);
+    ws.mergeCells('A2:G3000');
+    const archivo = new Uint8Array(await wb.xlsx.writeBuffer());
+    const inicio = performance.now();
+    const leidos = await leerClientes(archivo);
+    expect(performance.now() - inicio).toBeLessThan(5_000);
+    expect(leidos.filas).toEqual([]);
+    expect(leidos.errores).toHaveLength(2_999);
+    expect(leidos.errores[0]).toEqual({
+      fila: 2,
+      mensaje: 'El texto de TIPO DE CLIENTE es demasiado largo (máximo 64 caracteres).',
+    });
+  });
+
+  it('avisa una hoja INSTRUCCIONES que no es la de la plantilla', async () => {
+    const leidos = await leerClientes(
+      await libro([empresa()], { otraHoja: [ENCABEZADO.slice(0, 3), empresa()] }),
+    );
+    expect(leidos.avisos.map((a) => a.mensaje)).toEqual([
+      'Se ignoró la hoja 1 (contando de izquierda a derecha) porque no tiene el encabezado.',
+    ]);
   });
 });

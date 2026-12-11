@@ -75,6 +75,11 @@ describe('crearPlantilla', () => {
     expect(columna.ejemplo).toBe('1');
     expect(() => plantillaClientes([])).toThrow();
     expect(() => plantillaClientes([1, 2.5])).toThrow();
+    expect(() => plantillaClientes([1, 1])).toThrow();
+    const tres = await abrir(await crearPlantilla(plantillaClientes([1, 2, 3])));
+    expect(tres.getWorksheet('CLIENTES')!.getCell('G2').dataValidation.error).toBe(
+      'Elija la lista 1, 2 o 3.',
+    );
   });
 
   it('las listas desplegables de clientes son las opciones que acepta el lector', async () => {
@@ -94,7 +99,7 @@ describe('crearPlantilla', () => {
 describe('plantilla de clientes con el lector', () => {
   it('vacía: no trae filas ni errores', async () => {
     const leidos = await leerClientes(await crearPlantilla(PLANTILLA_CLIENTES));
-    expect(leidos).toEqual({ hoja: 'CLIENTES', filas: [], errores: [], avisos: [] });
+    expect(leidos).toEqual({ filas: [], errores: [], avisos: [] });
   });
 
   it('el ejemplo de INSTRUCCIONES es un cliente válido', async () => {

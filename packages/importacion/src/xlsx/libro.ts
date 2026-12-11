@@ -2,9 +2,9 @@
  * Apertura de un libro ya revisado (`prepararXlsx`) y utilidades comunes a los lectores de listas,
  * clientes y las demás plantillas.
  */
-import ExcelJS, { type Workbook, type Worksheet } from 'exceljs';
-import { LIMITES_XLSX, prepararXlsx, type LimitesXlsx } from './archivo.js';
-import { textoCelda } from './celdas.js';
+import ExcelJS, { type Row, type Workbook, type Worksheet } from 'exceljs';
+import { LIMITES_XLSX, prepararXlsx, type LimitesXlsx, type RevisionXlsx } from './archivo.js';
+import { largoCelda, textoCelda } from './celdas.js';
 
 /** El libro se pudo abrir, pero su contenido no tiene el formato esperado. */
 export class FormatoExcelError extends Error {
@@ -26,18 +26,23 @@ export interface Problema {
   mensaje: string;
 }
 
+/** Cómo abre el libro cada lector. */
+export interface Apertura extends RevisionXlsx {
+  crearError?: CrearError;
+}
+
 /**
  * Revisa el archivo (ZIP, partes y topes) y lo abre con exceljs. Lanza ArchivoInvalidoError si el
- * archivo no es aceptable y FormatoExcelError si exceljs no lo puede leer.
+ * archivo no es aceptable y el error de formato del lector si exceljs no lo puede leer.
  */
 export async function abrirLibro(
   archivo: Uint8Array,
   opciones: OpcionesLectura = {},
-  crearError: CrearError = errorBase,
+  { crearError = errorBase, ...revision }: Apertura = {},
 ): Promise<{ libro: Workbook; limites: LimitesXlsx }> {
   const limites = { ...LIMITES_XLSX, ...opciones.limites };
   // Valida, descomprime con topes y rearma el ZIP: exceljs solo ve las partes revisadas.
-  const zip = prepararXlsx(archivo, limites);
+  const zip = prepararXlsx(archivo, limites, revision);
   const libro = new ExcelJS.Workbook();
   try {
     await libro.xlsx.load(zip);
@@ -45,6 +50,43 @@ export async function abrirLibro(
     throw crearError('No se pudo leer el archivo de Excel (¿está dañado?).', { cause: error });
   }
   return { libro, limites };
+}
+
+/** Oculta en Excel: marcada así o con un alto menor que 1 punto. */
+export function filaOculta(fila: Row): boolean {
+  return fila.hidden || (fila.height !== undefined && fila.height < 1);
+}
+
+/**
+ * Primera columna cuyo texto pasa su tope, medido sin armar el texto (`largoCelda`), o null. Los
+ * lectores la usan antes de leer la fila, para que un texto enorme no se normalice una y otra vez.
+ */
+export function columnaMuyLarga<C extends string>(
+  fila: Row,
+  columnas: Record<C, number>,
+  topes: Record<C, number>,
+): C | null {
+  for (const clave of Object.keys(columnas) as C[]) {
+    if (largoCelda(fila.getCell(columnas[clave]).value) > topes[clave]) return clave;
+  }
+  return null;
+}
+
+/**
+ * Así termina el título (celda A1) de la hoja INSTRUCCIONES de las plantillas. Esa hoja se ignora
+ * sin aviso solo si lo tiene y no creció más que lo que genera `crearPlantilla`.
+ */
+export const MARCA_INSTRUCCIONES = ' · Comercializadora Interoffice';
+const FILAS_MAXIMAS_INSTRUCCIONES = 30;
+
+function esInstruccionesDePlantilla(hoja: Worksheet): boolean {
+  return (
+    comparable(hoja.name) === 'INSTRUCCIONES' &&
+    hoja.actualRowCount <= FILAS_MAXIMAS_INSTRUCCIONES &&
+    hoja.actualColumnCount <= 3 &&
+    largoCelda(hoja.getCell('A1').value) <= 200 &&
+    textoCelda(hoja.getCell('A1').value).endsWith(MARCA_INSTRUCCIONES.trim())
+  );
 }
 
 export function hojasVisibles(libro: Workbook): Worksheet[] {
@@ -86,9 +128,8 @@ export function buscarEncabezado<C extends string>(
     const columnas: Partial<Record<C, number>> = {};
     let repetida: C | null = null;
     hoja.getRow(n).eachCell((celda, c) => {
-      const texto = textoCelda(celda.value);
-      if (texto.length > LARGO_MAXIMO_TITULO) return;
-      const nombre = comparable(texto);
+      if (largoCelda(celda.value) > LARGO_MAXIMO_TITULO) return;
+      const nombre = comparable(textoCelda(celda.value));
       for (const clave of claves) {
         if (!titulos[clave].includes(nombre)) continue;
         if (columnas[clave] === undefined) columnas[clave] = c;
@@ -102,20 +143,29 @@ export function buscarEncabezado<C extends string>(
   return null;
 }
 
+export interface DefinicionEncabezado<C extends string> {
+  /** Títulos que se aceptan en cada columna, ya pasados por `comparable`. */
+  titulos: Record<C, readonly string[]>;
+  /** Nombre de cada columna en los mensajes, como lo escribe la plantilla. */
+  nombres: Record<C, string>;
+  /** Cómo se nombra el encabezado en los mensajes. */
+  descripcion: string;
+}
+
 /**
  * La única hoja visible que tiene el encabezado. Las demás se ignoran, pero las que tienen
- * contenido (salvo INSTRUCCIONES, la de las plantillas) vuelven como avisos de archivo: así se
- * nota si el encabezado de la hoja buena estaba más abajo de la fila 10 y se tomó otra. Los avisos
- * dicen la posición de la hoja, no su nombre: el nombre lo escribe quien arma el archivo.
+ * contenido (salvo la hoja INSTRUCCIONES intacta de las plantillas) vuelven como avisos de
+ * archivo: así se nota si el encabezado de la hoja buena estaba más abajo de la fila 10 y se tomó
+ * otra. Los avisos dicen la posición de la hoja, no su nombre: el nombre lo escribe quien arma el
+ * archivo.
  *
- * Falla si un título está en dos columnas o si una columna del encabezado está oculta (lo que se
- * importaría no se vería al revisar el archivo). `descripcion` nombra el encabezado en los mensajes.
+ * Falla si un título está en dos columnas o si una columna del encabezado está oculta o casi sin
+ * ancho (lo que se importaría no se vería al revisar el archivo).
  */
 export function hojaConEncabezado<C extends string>(
   libro: Workbook,
   limites: LimitesXlsx,
-  titulos: Record<C, readonly string[]>,
-  descripcion: string,
+  { titulos, nombres, descripcion }: DefinicionEncabezado<C>,
   crearError: CrearError = errorBase,
 ): {
   hoja: Worksheet;
@@ -128,7 +178,7 @@ export function hojaConEncabezado<C extends string>(
   hojasVisibles(libro).forEach((hoja, i) => {
     const encabezado = buscarEncabezado(hoja, titulos);
     if (encabezado) hojas.push({ hoja, ...encabezado });
-    else if (hoja.actualRowCount > 0 && comparable(hoja.name) !== 'INSTRUCCIONES') {
+    else if (hoja.actualRowCount > 0 && !esInstruccionesDePlantilla(hoja)) {
       avisos.push({
         fila: null,
         mensaje: `Se ignoró la hoja ${i + 1} (contando de izquierda a derecha) porque no tiene el encabezado.`,
@@ -146,13 +196,14 @@ export function hojaConEncabezado<C extends string>(
   const { hoja, filaEncabezado, columnas, repetida } = hojas[0]!;
   if (repetida) {
     throw crearError(
-      `La columna "${titulos[repetida][0]}" aparece dos veces en el encabezado; deje solo una.`,
+      `La columna "${nombres[repetida]}" aparece dos veces en el encabezado; deje solo una.`,
     );
   }
   for (const clave of Object.keys(columnas) as C[]) {
-    if (hoja.getColumn(columnas[clave]).hidden) {
+    const columna = hoja.getColumn(columnas[clave]);
+    if (columna.hidden || (columna.width !== undefined && columna.width < 1)) {
       throw crearError(
-        `La columna "${titulos[clave][0]}" está oculta en Excel; muéstrela y revise sus datos.`,
+        `La columna "${nombres[clave]}" está oculta en Excel; muéstrela y revise sus datos.`,
       );
     }
   }

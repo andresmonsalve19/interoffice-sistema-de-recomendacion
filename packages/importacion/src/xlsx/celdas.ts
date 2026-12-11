@@ -24,14 +24,36 @@ function textoCrudo(valor: CellValue): string {
   return '';
 }
 
-/** La celda tiene una fórmula (propia o compartida). */
-export function esFormula(valor: CellValue): boolean {
-  return (
-    valor !== null &&
-    typeof valor === 'object' &&
-    !(valor instanceof Date) &&
-    ('formula' in valor || 'sharedFormula' in valor)
-  );
+/**
+ * Largo del texto de una celda **sin armarlo**: O(1) para texto plano y O(tramos) para texto con
+ * formato (≤ 256, `prepararXlsx`). Sirve para rechazar un texto enorme antes de normalizarlo; una
+ * celda combinada devuelve el valor de la principal, así que el mismo texto se lee en cada celda
+ * del rango.
+ */
+export function largoCelda(valor: CellValue): number {
+  if (valor === null || valor === undefined) return 0;
+  if (typeof valor === 'string') return valor.length;
+  if (typeof valor !== 'object' || valor instanceof Date) return String(valor).length;
+  if ('richText' in valor) {
+    let largo = valor.richText.length;
+    for (const tramo of valor.richText) largo += tramo.text.length;
+    return largo;
+  }
+  if ('formula' in valor || 'sharedFormula' in valor) {
+    return largoCelda((valor as { result?: CellValue }).result ?? null);
+  }
+  if ('text' in valor) return largoCelda(valor.text);
+  return 0;
+}
+
+/**
+ * El formato de número tiene una sección vacía (p. ej. `;;;`): Excel no muestra el valor, y lo
+ * que se importaría no se ve al revisar el archivo.
+ */
+export function formatoQueOculta(formato: string | undefined): boolean {
+  if (!formato) return false;
+  const secciones = formato.split(';');
+  return secciones.length > 1 && secciones.some((s) => s.trim() === '');
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */

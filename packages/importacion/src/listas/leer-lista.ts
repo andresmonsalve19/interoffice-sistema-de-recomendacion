@@ -21,8 +21,10 @@ import type { CellValue, Worksheet } from 'exceljs';
 import { numeroCelda, rangoDeCelda, rangosCombinados, textoCelda } from '../xlsx/celdas.js';
 import {
   abrirLibro,
+  columnaMuyLarga,
   comparable,
   FormatoExcelError,
+  filaOculta,
   hojaConEncabezado,
   type OpcionesLectura,
   type Problema,
@@ -64,6 +66,17 @@ export class FormatoListaError extends FormatoExcelError {
 export const PRECIO_MAXIMO = 2_147_483_647;
 /** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
 const LARGO_MAXIMO = { referencia: 200, descripcion: 1_000 } as const;
+/**
+ * Tope de caracteres de cada celda, medido antes de leerla (`columnaMuyLarga`): las celdas
+ * combinadas devuelven el texto de la principal, así que un texto enorme se leería en cada celda.
+ */
+const TOPES_CELDA = {
+  grupo: 1_000,
+  codigo: 200,
+  referencia: 1_000,
+  descripcion: 2_000,
+  precio: 64,
+} as const;
 
 export const COLUMNAS_LISTA = {
   grupo: ['GRUPO'],
@@ -73,6 +86,14 @@ export const COLUMNAS_LISTA = {
   precio: ['VALOR UNITARIO'],
 } as const;
 type Columna = keyof typeof COLUMNAS_LISTA;
+/** Como se escriben en la plantilla y en los Excel actuales. */
+const NOMBRES: Record<Columna, string> = {
+  grupo: COLUMNAS_LISTA.grupo[0],
+  codigo: COLUMNAS_LISTA.codigo[0],
+  referencia: COLUMNAS_LISTA.referencia[0],
+  descripcion: COLUMNAS_LISTA.descripcion[0],
+  precio: COLUMNAS_LISTA.precio[0],
+};
 
 export async function leerListaPrecios(
   archivo: Uint8Array,
@@ -80,12 +101,15 @@ export async function leerListaPrecios(
 ): Promise<ListaLeida> {
   const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
     new FormatoListaError(mensaje, opcionesError);
-  const { libro, limites } = await abrirLibro(archivo, opciones, crearError);
+  const { libro, limites } = await abrirLibro(archivo, opciones, { crearError });
   const { hoja, filaEncabezado, columnas, avisos } = hojaConEncabezado(
     libro,
     limites,
-    COLUMNAS_LISTA,
-    'GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO',
+    {
+      titulos: COLUMNAS_LISTA,
+      nombres: NOMBRES,
+      descripcion: Object.values(NOMBRES).join(' | '),
+    },
     crearError,
   );
   const lista = leerHoja(hoja, filaEncabezado, columnas);
@@ -121,6 +145,14 @@ function leerHoja(
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
+    const muyLarga = columnaMuyLarga(fila, columnas, TOPES_CELDA);
+    if (muyLarga) {
+      errores.push({
+        fila: n,
+        mensaje: `El texto de ${NOMBRES[muyLarga]} es demasiado largo (máximo ${TOPES_CELDA[muyLarga]} caracteres).`,
+      });
+      continue;
+    }
     const celda = (c: Columna) => fila.getCell(columnas[c]);
     const texto = (c: Columna) => textoCelda(celda(c).value);
     const valores = (Object.keys(COLUMNAS_LISTA) as Columna[]).map(texto);
@@ -138,7 +170,7 @@ function leerHoja(
       seccion = textoCelda(celda('grupo').master.value);
       continue;
     }
-    if (fila.hidden) {
+    if (filaOculta(fila)) {
       avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
     }
 
