@@ -22,6 +22,7 @@
     "listas:csv": "tsx src/cli/listas-a-csv.ts"
   },
   "dependencies": {
+    "@interoffice/db": "workspace:*",
     "exceljs": "4.4.0"
   },
   "devDependencies": {

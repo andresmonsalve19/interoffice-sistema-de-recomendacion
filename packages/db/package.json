@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./normalizacion": {
+      "types": "./dist/normalizacion.d.ts",
+      "default": "./dist/normalizacion.js"
     }
   },
   "files": [

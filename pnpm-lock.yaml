@@ -350,6 +350,9 @@ importers:
 
   packages/importacion:
     dependencies:
+      '@interoffice/db':
+        specifier: workspace:*
+        version: link:../db
       exceljs:
         specifier: 4.4.0
         version: 4.4.0

@@ -13,7 +13,7 @@ export function normalizarEspacios(texto: string): string {
 export function slug(texto: string): string {
   return normalizarEspacios(texto)
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
