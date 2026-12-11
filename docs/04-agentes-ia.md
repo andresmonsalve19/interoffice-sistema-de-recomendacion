@@ -44,7 +44,7 @@ Reglas:
 | `buscar_productos` | `{texto?, categoria?, tipo?, atributos?, soloDisponibles?}` | Lista de `{id, nombre, categoria, atributosClave, estado, imagen}` | SQL + pgvector. **Sin precio.** |
 | `obtener_producto` | `{id}` | Ficha completa + variantes + paquetes | — |
 | `precio_para_cliente` | `{ids[]}` | Precios **de la lista de la sesión** | La lista la inyecta el servidor. El texto que ve el modelo es opcional y configurable; la UI siempre usa el bloque estructurado. |
-| `disponibilidad` | `{ids[]}` | `{estado, stock?, disponibleDesde?}` | No promete fechas de entrega. |
+| `disponibilidad` | `{ids[]}` | `{estado, stock?, disponibleDesde?}` | No promete fechas de entrega. `disponibleDesde` sale solo si el estado es PROXIMAMENTE, filtrado en el servidor: la BD puede guardar una fecha con otro estado (context/12 B18). |
 | `compatibilidad_partes` | `{productoId? , parteId?}` | Compatibilidades **verificadas** | Solo las de `ProductCompatibility.verificado = true` o con fuente explícita. |
 | `politicas` | `{tema: CONDICIONES\|GARANTIA\|ADVERTENCIAS, subtema?}` | Texto literal + referencia | Fuente: `context/04–06`. |
 | `agregar_a_cotizacion` | `{productId \| bundleId, cantidad}` | Estado del carrito | Valida stock y paquete completo. |

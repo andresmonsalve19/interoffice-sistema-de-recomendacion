@@ -8,7 +8,8 @@
  *   y de la BD (ADR-003). Los adicionales sin código (context/12 A3) van solo con la referencia.
  * - Las reglas del estado son las de context/09 y los CHECK de la BD: DISPONIBLE con stock mayor
  *   que 0, AGOTADO con stock 0, NO_APLICA sin stock y PROXIMAMENTE con stock (0 o más). La fecha
- *   DISPONIBLE DESDE solo va con PROXIMAMENTE.
+ *   DISPONIBLE DESDE es para PROXIMAMENTE: con otro estado se importa con un aviso, y sin ella
+ *   PROXIMAMENTE también es un aviso; el admin la corrige después (context/12 B18 y B19).
  * - Igual que en clientes: sin fórmulas en el libro, sin celdas combinadas y sin formatos que
  *   muestren en Excel otro valor del que se importa.
  *
@@ -64,7 +65,10 @@ export interface FilaStock {
   /** null solo con NO_APLICA. */
   stock: number | null;
   estado: EstadoStock;
-  /** AAAA-MM-DD, solo con PROXIMAMENTE. */
+  /**
+   * AAAA-MM-DD o null. Puede venir con cualquier estado (context/12 B18), pero el asesor solo la
+   * usa con PROXIMAMENTE.
+   */
   disponibleDesde: string | null;
   nota: string | null;
 }
@@ -257,10 +261,9 @@ function leerHoja(
     const stock = leerCantidad(celda('stock').value, error);
     const fecha = leerFecha(celda('disponibleDesde').value, error);
     if (estado && stock !== undefined) revisarEstado(estado, stock, error);
-    // Solo si es una fecha de verdad (un texto se ve tal cual) y va con su estado.
+    // Solo si es una fecha de verdad (un texto se ve tal cual).
     if (
       fecha &&
-      estado === 'PROXIMAMENTE' &&
       sinHipervinculo(celda('disponibleDesde').value) instanceof Date &&
       celda('disponibleDesde').numFmt === FECHA_CORTA_REGIONAL
     ) {
@@ -269,12 +272,20 @@ function leerHoja(
           `se importa ${fecha}. Mejor use el formato AAAA-MM-DD de la plantilla.`,
       );
     }
+    // context/12 B18 y B19: la fila se importa igual y el admin corrige la fecha si hace falta.
     if (estado && fecha) {
-      if (estado !== 'PROXIMAMENTE') error('DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.');
-      else if (fecha < hoy) aviso(`La fecha de DISPONIBLE DESDE (${fecha}) ya pasó.`);
+      if (estado !== 'PROXIMAMENTE') {
+        aviso(
+          `DISPONIBLE DESDE es para PROXIMAMENTE: con ${estado} la fecha se importa, pero el ` +
+            'asesor no la usa. Bórrela en el admin si sobra.',
+        );
+      } else if (fecha < hoy) aviso(`La fecha de DISPONIBLE DESDE (${fecha}) ya pasó.`);
     }
     if (estado === 'PROXIMAMENTE' && fecha === null) {
-      aviso('PROXIMAMENTE sin fecha en DISPONIBLE DESDE: no se podrá decir cuándo llega.');
+      aviso(
+        'PROXIMAMENTE sin fecha en DISPONIBLE DESDE: el asesor no dirá cuándo llega. ' +
+          'Puede ponerla en el admin.',
+      );
     }
 
     const nota = texto('nota').replace(/\s+/g, ' ');

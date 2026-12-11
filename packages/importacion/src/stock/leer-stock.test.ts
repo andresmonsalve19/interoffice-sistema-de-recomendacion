@@ -177,11 +177,15 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
     ]);
   });
 
-  it('DISPONIBLE DESDE: solo con PROXIMAMENTE, fecha real y sin hora', async () => {
+  const conOtroEstado = (estado: string) =>
+    `DISPONIBLE DESDE es para PROXIMAMENTE: con ${estado} la fecha se importa, pero el ` +
+    'asesor no la usa. Bórrela en el admin si sobra.';
+
+  it('DISPONIBLE DESDE: fecha real y sin hora; con otro estado o sin ella, aviso', async () => {
     const invalida = 'DISPONIBLE DESDE debe ser una fecha (AAAA-MM-DD) entre 2000 y 2100.';
     const { errores, avisos, filas } = await leer(
       [
-        ['C-1', 'A', 5, 'DISPONIBLE', fecha('2027-02-01')], // 2 (pendiente context/12 B18)
+        ['C-1', 'A', 5, 'DISPONIBLE', fecha('2027-02-01')], // 2: aviso (context/12 B18)
         ['C-2', 'B', 0, 'PROXIMAMENTE', '2027-02-30'], // 3
         ['C-3', 'C', 0, 'PROXIMAMENTE', '01/02/2027'], // 4
         ['C-4', 'D', 0, 'PROXIMAMENTE', 46419], // 5: fecha de Excel sin formato
@@ -195,7 +199,6 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
       },
     );
     expect(errores).toEqual([
-      { fila: 2, mensaje: 'DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.' },
       { fila: 3, mensaje: invalida },
       { fila: 4, mensaje: invalida },
       { fila: 5, mensaje: invalida },
@@ -203,24 +206,30 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
       { fila: 7, mensaje: invalida },
     ]);
     expect(avisos).toEqual([
+      { fila: 2, mensaje: conOtroEstado('DISPONIBLE') },
       { fila: 8, mensaje: 'La fecha de DISPONIBLE DESDE (2026-08-01) ya pasó.' },
       {
         fila: 9,
-        mensaje: 'PROXIMAMENTE sin fecha en DISPONIBLE DESDE: no se podrá decir cuándo llega.',
+        mensaje:
+          'PROXIMAMENTE sin fecha en DISPONIBLE DESDE: el asesor no dirá cuándo llega. ' +
+          'Puede ponerla en el admin.',
       },
     ]);
-    expect(filas.map((f) => f.fila)).toEqual([8, 9]);
+    expect(filas.map((f) => f.fila)).toEqual([2, 8, 9]);
+    expect(filas[0]?.disponibleDesde).toBe('2027-02-01');
   });
 
-  it('DISPONIBLE DESDE con AGOTADO o NO_APLICA también es error (context/12 B18)', async () => {
-    const { errores } = await leer([
+  it('DISPONIBLE DESDE con AGOTADO o NO_APLICA se importa con un aviso (context/12 B18)', async () => {
+    const { errores, avisos, filas } = await leer([
       ['C-1', 'A', 0, 'AGOTADO', fecha('2027-02-01')],
       [null, 'PRANNA', null, 'NO_APLICA', '2027-02-01'],
     ]);
-    expect(errores).toEqual([
-      { fila: 2, mensaje: 'DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.' },
-      { fila: 3, mensaje: 'DISPONIBLE DESDE solo va con el estado PROXIMAMENTE.' },
+    expect(errores).toEqual([]);
+    expect(avisos).toEqual([
+      { fila: 2, mensaje: conOtroEstado('AGOTADO') },
+      { fila: 3, mensaje: conOtroEstado('NO_APLICA') },
     ]);
+    expect(filas.map((f) => f.disponibleDesde)).toEqual(['2027-02-01', '2027-02-01']);
   });
 
   it('acepta los formatos de fecha de "Formato de celdas" y avisa la fecha corta regional', async () => {
@@ -230,28 +239,31 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
         ['C-2', 'B', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 3: [$-240A]dd/mm/yyyy
         ['C-3', 'C', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 4: integrado 14
         ['C-4', 'D', 0, 'PROXIMAMENTE', '2027-03-01'], // 5: texto con el 14: se ve igual
+        ['C-5', 'E', 0, 'AGOTADO', fecha('2027-02-01')], // 6: integrado 14 con otro estado
       ],
       (hoja) => {
         hoja.getCell('E2').numFmt = 'dd/mm/yyyy;@';
         hoja.getCell('E3').numFmt = '[$-240A]dd/mm/yyyy';
         hoja.getCell('E4').numFmt = 'mm-dd-yy';
         hoja.getCell('E5').numFmt = 'mm-dd-yy';
+        hoja.getCell('E6').numFmt = 'mm-dd-yy';
       },
     );
+    const fechaCorta =
+      'DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ' +
+      'se importa 2027-02-01. Mejor use el formato AAAA-MM-DD de la plantilla.';
     expect(errores).toEqual([]);
     expect(filas.map((f) => f.disponibleDesde)).toEqual([
       '2027-02-01',
       '2027-02-01',
       '2027-02-01',
       '2027-03-01',
+      '2027-02-01',
     ]);
     expect(avisos).toEqual([
-      {
-        fila: 4,
-        mensaje:
-          'DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ' +
-          'se importa 2027-02-01. Mejor use el formato AAAA-MM-DD de la plantilla.',
-      },
+      { fila: 4, mensaje: fechaCorta },
+      { fila: 6, mensaje: fechaCorta },
+      { fila: 6, mensaje: conOtroEstado('AGOTADO') },
     ]);
   });
 

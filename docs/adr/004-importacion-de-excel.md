@@ -26,7 +26,7 @@ exceljs 4.4.0 (ADR-001) lee el formato actual de Interoffice y arma las plantill
 - Los formatos de número que pueden mostrar otro valor se rechazan.
 - El precio va por **lista cerrada** de formatos (`celdas.ts`). Con una gramática, cada ronda de la auditoría encontró una excepción.
 - El código y la referencia van solo en General o Texto.
-- **Clientes (y stock, tarea 2.5) rechazan cualquier fórmula del libro.** Las listas las aceptan e importan el último valor guardado, porque los Excel reales de Interoffice las usan; está pendiente decidir si se exigen valores pegados (context/12 A22).
+- **Clientes (y stock, tarea 2.5) rechazan cualquier fórmula del libro.** Las listas las aceptan e importan el último valor guardado, porque los Excel reales de Interoffice las usan; se siguen aceptando así (decidido, context/12 A22).
 - Las fórmulas **nunca se evalúan**.
 - La vista previa del admin (fase 4), con las diferencias frente a la BD, es la defensa contra lo que no se detecta: letra blanca, formato condicional, formas encima de una celda.
 

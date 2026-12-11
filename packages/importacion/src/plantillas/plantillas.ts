@@ -244,7 +244,7 @@ export const PLANTILLA_STOCK: Plantilla = {
       titulo: COLUMNAS_STOCK.disponibleDesde,
       ancho: 18,
       formato: 'yyyy-mm-dd',
-      ayuda: 'Fecha (AAAA-MM-DD) en que llega. Solo para PROXIMAMENTE.',
+      ayuda: 'Fecha (AAAA-MM-DD) en que llega. Es para PROXIMAMENTE y es opcional.',
       ejemplo: '2027-02-01',
     },
     {
