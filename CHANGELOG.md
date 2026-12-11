@@ -26,7 +26,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - `@interoffice/shared` normaliza el documento (`normalizarDocumento`: sin puntos, espacios ni ceros a la izquierda) y valida el correo (`esCorreoValido`); la importación de clientes usa esas reglas.
 - `plantillaClientes(listas)`: la plantilla de clientes ofrece solo las listas de precios que existen.
 - `leerClientesAislado` y `leerListaPreciosAislado`: el análisis corre en un `worker_thread` con tope de memoria y tiempo límite (60 s).
-- Lector de la plantilla de stock (`leerStock`, tarea 2.5): código y referencia con la clave de la BD, estado de context/09 coherente con el stock (las mismas reglas que los CHECK de la BD), DISPONIBLE DESDE solo con PROXIMAMENTE y aviso si la fecha ya pasó o falta. Sin fórmulas ni celdas combinadas. Versión aislada `leerStockAislado` y CLI `stock:revisar <stock> [lista]`.
+- Lector de la plantilla de stock (`leerStock`, tarea 2.5): código y referencia con la clave de la BD, estado de context/09 coherente con el stock (las mismas reglas que los CHECK de la BD), DISPONIBLE DESDE para PROXIMAMENTE (con otro estado se importa con un aviso, context/12 B18) y aviso si la fecha ya pasó o falta (B19). Sin fórmulas ni celdas combinadas. Versión aislada `leerStockAislado` y CLI `stock:revisar <stock> [lista]`.
 - `cruzarStock`: cada fila de stock debe corresponder a un producto (de la lista o de la BD); los productos sin fila se avisan.
 - ADR-004: importación de Excel con revisión estricta y análisis aislado.
 
