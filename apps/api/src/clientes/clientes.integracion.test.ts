@@ -1,0 +1,260 @@
+import type { ClientePrisma } from '@interoffice/db';
+import { afterAll, describe, expect, it } from 'vitest';
+import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
+
+/** Clientes de punta a punta (tarea 3.4). NIT ficticios del rango 999… (context/08). */
+describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }, () => {
+  const prisma = clientePruebas();
+  afterAll(() => prisma.$disconnect());
+
+  interface Fila {
+    id: string;
+    [campo: string]: unknown;
+  }
+
+  async function listas(bd: ClientePrisma) {
+    const a = await bd.priceList.create({
+      data: { numero: 9201, nombre: 'Clientes A E2E' },
+      select: { id: true },
+    });
+    const b = await bd.priceList.create({
+      data: { numero: 9202, nombre: 'Clientes B E2E' },
+      select: { id: true },
+    });
+    return { a: a.id, b: b.id };
+  }
+
+  const empresa = (listaId: string) => ({
+    tipo: 'EMPRESA',
+    tipoDoc: 'NIT',
+    documento: '999.000.901',
+    dv: 6,
+    nombre: '  Comercial   E2E S.A.S. ',
+    correo: ' Compras@Ejemplo.CO ',
+    listaId,
+  });
+
+  it('crea con las reglas de la importación (documento, DV, correo) y no repite documentos', async () => {
+    await conApp(prisma, async ({ enviar, bd }) => {
+      const { a } = await listas(bd);
+      const creado = await enviar('POST', '/admin-api/clientes', empresa(a));
+      expect(creado.statusCode).toBe(201);
+      expect(cuerpo(creado)).toMatchObject({
+        documento: '999000901',
+        dv: 6,
+        nombre: 'Comercial E2E S.A.S.',
+        correo: 'compras@ejemplo.co',
+        listaId: a,
+        origen: 'ADMIN',
+        activo: true,
+        habeasDataAt: null,
+      });
+      const repetido = await enviar('POST', '/admin-api/clientes', {
+        ...empresa(a),
+        documento: '0999000901',
+      });
+      expect(repetido.statusCode).toBe(409);
+      expect(cuerpo(repetido)).toMatchObject({ error: 'duplicado' });
+
+      const casos: [string, Record<string, unknown>, string][] = [
+        ['DV errado', { dv: 5 }, 'dv'],
+        ['NIT sin DV', { dv: null }, 'dv'],
+        ['empresa con cédula', { tipoDoc: 'CC', dv: null }, 'tipoDoc'],
+        ['DV en una cédula', { tipo: 'PERSONA_NATURAL', tipoDoc: 'CC' }, 'dv'],
+        ['documento con letras', { documento: '99900A901' }, 'documento'],
+        ['correo inválido', { correo: 'compras@' }, 'correo'],
+        ['nombre invisible', { nombre: 'Comercial​E2E' }, 'nombre'],
+        ['lista inexistente', { listaId: '0190f5b8-0000-7000-8000-000000000000' }, 'listaId'],
+        ['origen propio', { origen: 'REGISTRO' }, ''],
+      ];
+      for (const [caso, cambios, campo] of casos) {
+        const respuesta = await enviar('POST', '/admin-api/clientes', {
+          ...empresa(a),
+          documento: '999000902',
+          dv: 3,
+          ...cambios,
+        });
+        expect(respuesta.statusCode, caso).toBe(400);
+        const { detalles } = cuerpo<{ detalles: { campo: string; mensaje: string }[] }>(respuesta);
+        expect(
+          detalles.map((d) => d.campo),
+          caso,
+        ).toContain(campo);
+        // Los mensajes nunca repiten el documento, el nombre ni el correo.
+        expect(JSON.stringify(detalles)).not.toMatch(/99900|compras|Comercial/i);
+      }
+      const persona = await enviar('POST', '/admin-api/clientes', {
+        tipo: 'PERSONA_NATURAL',
+        tipoDoc: 'CC',
+        documento: '9990000901',
+        nombre: 'Persona E2E',
+        correo: 'persona@ejemplo.co',
+        listaId: a,
+      });
+      expect(cuerpo(persona)).toMatchObject({ tipoDoc: 'CC', dv: null });
+    });
+  });
+
+  it('lista con filtros y busca por nombre, correo o documento', async () => {
+    await conApp(prisma, async ({ enviar, bd }) => {
+      const { a, b } = await listas(bd);
+      await enviar('POST', '/admin-api/clientes', empresa(a));
+      await enviar('POST', '/admin-api/clientes', {
+        ...empresa(b),
+        documento: '999000902',
+        dv: 3,
+        nombre: 'Otra E2E',
+        correo: 'otra@ejemplo.co',
+      });
+      // Solo los de las listas de esta prueba (la BD puede tener el seed).
+      const dePrueba = (consulta: string) =>
+        Promise.all(
+          [a, b].map(async (lista) => {
+            const respuesta = await enviar(
+              'GET',
+              `/admin-api/clientes?listaId=${lista}&${consulta}`,
+            );
+            expect(respuesta.statusCode, consulta).toBe(200);
+            return cuerpo<{ total: number }>(respuesta).total;
+          }),
+        );
+      expect(await dePrueba('q=999000902')).toEqual([0, 1]);
+      expect(await dePrueba('q=999.000.901')).toEqual([1, 0]);
+      expect(await dePrueba('q=COMPRAS@')).toEqual([1, 0]);
+      expect(await dePrueba('q=e2e&tipo=EMPRESA&activo=true')).toEqual([1, 1]);
+      expect(await dePrueba('activo=false')).toEqual([0, 0]);
+      const fila = cuerpo<{ filas: Fila[] }>(
+        await enviar('GET', `/admin-api/clientes?listaId=${a}`),
+      ).filas[0];
+      expect(fila).toMatchObject({ lista: { numero: 9201 }, correo: 'compras@ejemplo.co' });
+    });
+  });
+
+  it('reasignar la lista, cambiar el correo o desactivar cierra sus sesiones; renombrar no', async () => {
+    await conApp(prisma, async ({ enviar, bd }) => {
+      const { a, b } = await listas(bd);
+      const cliente = cuerpo<Fila>(await enviar('POST', '/admin-api/clientes', empresa(a)));
+      const abrirSesion = (n: number) =>
+        bd.clientSession.create({
+          data: {
+            clientId: cliente.id,
+            priceListId: a,
+            tokenHash: `e2e-cliente-${n}`.padEnd(64, '0'),
+            expiresAt: new Date(Date.now() + 60_000),
+            ipHash: 'x',
+          },
+        });
+      const url = `/admin-api/clientes/${cliente.id}`;
+
+      await abrirSesion(1);
+      const renombrado = await enviar('PATCH', url, { nombre: 'Comercial E2E Renombrada' });
+      expect(cuerpo(renombrado)).toMatchObject({ sesionesCerradas: 0 });
+
+      const reasignado = await enviar('PATCH', url, { listaId: b });
+      expect(cuerpo(reasignado)).toMatchObject({ listaId: b, sesionesCerradas: 1 });
+      expect(
+        await bd.clientSession.count({ where: { clientId: cliente.id, revokedAt: null } }),
+      ).toBe(0);
+
+      await abrirSesion(2);
+      expect(cuerpo(await enviar('PATCH', url, { correo: 'nuevo@ejemplo.co' }))).toMatchObject({
+        sesionesCerradas: 1,
+      });
+      await abrirSesion(3);
+      expect(cuerpo(await enviar('PATCH', url, { activo: false }))).toMatchObject({
+        activo: false,
+        sesionesCerradas: 1,
+      });
+
+      // Pasar a persona natural con cédula quita el DV; un NIT con otro número exige su DV.
+      const cedula = await enviar('PATCH', url, {
+        tipo: 'PERSONA_NATURAL',
+        tipoDoc: 'CC',
+        documento: '9990000902',
+      });
+      expect(cuerpo(cedula)).toMatchObject({ tipoDoc: 'CC', dv: null });
+      const sinDv = await enviar('PATCH', url, { tipo: 'EMPRESA', tipoDoc: 'NIT' });
+      expect(sinDv.statusCode).toBe(400);
+      const otroNit = await enviar('PATCH', url, {
+        documento: '999000902',
+        tipoDoc: 'NIT',
+        tipo: 'EMPRESA',
+        dv: 3,
+      });
+      expect(otroNit.statusCode).toBe(200);
+
+      const auditoria = await bd.auditLog.findMany({
+        where: { entidadId: cliente.id, accion: 'cliente.editado' },
+        orderBy: { id: 'asc' },
+        select: { antes: true, despues: true },
+      });
+      // Sin datos personales: el renombre, el correo y el documento no quedan.
+      expect(auditoria).toEqual([
+        { antes: {}, despues: {} },
+        { antes: { priceListId: a }, despues: { priceListId: b } },
+        { antes: {}, despues: {} },
+        { antes: { activo: true }, despues: { activo: false } },
+        {
+          antes: { tipo: 'EMPRESA', tipoDoc: 'NIT' },
+          despues: { tipo: 'PERSONA_NATURAL', tipoDoc: 'CC' },
+        },
+        {
+          antes: { tipo: 'PERSONA_NATURAL', tipoDoc: 'CC' },
+          despues: { tipo: 'EMPRESA', tipoDoc: 'NIT' },
+        },
+      ]);
+    });
+  });
+
+  it('suprimir pide reautenticación y borra sus datos, su correo de las cotizaciones y sus sesiones', async () => {
+    await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
+      const { a } = await listas(bd);
+      const cliente = cuerpo<Fila>(await enviar('POST', '/admin-api/clientes', empresa(a)));
+      await bd.clientSession.create({
+        data: {
+          clientId: cliente.id,
+          priceListId: a,
+          tokenHash: 'e2e-suprimir'.padEnd(64, '0'),
+          expiresAt: new Date(Date.now() + 60_000),
+          ipHash: 'x',
+        },
+      });
+      const cotizacion = await bd.quote.create({
+        data: {
+          clientId: cliente.id,
+          priceListNumero: 9201,
+          ivaPorcentaje: 19,
+          subtotal: 100n,
+          iva: 19n,
+          total: 119n,
+          enviadaA: ['compras@ejemplo.co', 'comercial@interoffice.invalid'],
+        },
+        select: { id: true },
+      });
+      const url = `/admin-api/clientes/${cliente.id}`;
+      expect((await enviar('DELETE', url)).statusCode).toBe(403);
+      await reautenticar();
+      expect((await enviar('DELETE', url)).statusCode).toBe(204);
+      expect(await bd.client.findUnique({ where: { id: cliente.id } })).toBeNull();
+      expect(await bd.clientSession.count({ where: { clientId: cliente.id } })).toBe(0);
+      expect(
+        await bd.quote.findUnique({
+          where: { id: cotizacion.id },
+          select: { clientId: true, enviadaA: true },
+        }),
+      ).toEqual({
+        clientId: null,
+        enviadaA: ['comercial@interoffice.invalid'],
+      });
+      const fila = await bd.auditLog.findFirst({
+        where: { entidadId: cliente.id, accion: 'cliente.suprimido' },
+        select: { antes: true, despues: true },
+      });
+      expect(fila).toEqual({
+        antes: { tipo: 'EMPRESA', tipoDoc: 'NIT', priceListId: a, activo: true, origen: 'ADMIN' },
+        despues: null,
+      });
+      expect((await enviar('DELETE', url)).statusCode).toBe(404);
+    });
+  });
+});

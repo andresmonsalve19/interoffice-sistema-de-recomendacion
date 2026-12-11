@@ -1,0 +1,228 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { normalizarDocumento } from '@interoffice/shared';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import type { Actor } from '../auth-admin/guardia.js';
+import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
+import { ErrorApi } from '../comun/error-api.js';
+import { rango } from '../comun/paginacion.js';
+import { PRISMA } from '../configuracion.js';
+import {
+  type ClienteEdicion,
+  type ClienteNuevo,
+  type FiltroClientes,
+  problemasDeIdentidad,
+} from './clientes.esquemas.js';
+
+const NO_EXISTE = 'El cliente no existe.';
+const DUPLICADO = 'Ya existe un cliente con ese tipo y número de documento.';
+
+const CAMPOS = {
+  id: true,
+  tipo: true,
+  tipoDoc: true,
+  documento: true,
+  dv: true,
+  nombre: true,
+  email: true,
+  priceListId: true,
+  origen: true,
+  habeasDataAt: true,
+  habeasDataVersion: true,
+  activo: true,
+  esPrueba: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.ClientSelect;
+
+type FilaCliente = Prisma.ClientGetPayload<{ select: typeof CAMPOS }>;
+
+/** El cliente como lo ve el panel: `correo` y `listaId`, los nombres de la API. */
+function presentar({ email, priceListId, ...cliente }: FilaCliente) {
+  return { ...cliente, correo: email, listaId: priceListId };
+}
+
+async function exigirLista(tx: Pick<ClientePrisma, 'priceList'>, id: string | undefined) {
+  if (id === undefined) return;
+  const lista = await tx.priceList.findUnique({ where: { id }, select: { id: true } });
+  if (!lista) {
+    throw new ErrorApi(400, 'entrada_invalida', 'Revise los datos enviados.', [
+      { campo: 'listaId', mensaje: 'La lista de precios no existe.' },
+    ]);
+  }
+}
+
+/**
+ * Clientes (tarea 3.4, RF-A3). Desactivar es `activo: false`: su documento deja de dar su lista
+ * y usa la de defecto (3.6). Suprimir (`DELETE`, con reautenticación) borra sus datos de verdad
+ * (Ley 1581, context/12 B22). Cambiar la lista, el documento o el correo, o desactivarlo,
+ * cierra sus sesiones abiertas: la lista vive en la sesión (docs/02) y no debe quedar la vieja.
+ */
+@Injectable()
+export class ClientesService {
+  constructor(
+    @Inject(PRISMA) private readonly bd: ClientePrisma,
+    @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+  ) {}
+
+  async listar(filtro: FiltroClientes) {
+    const { q } = filtro;
+    const documento = q ? normalizarDocumento(q) : null;
+    const where: Prisma.ClientWhereInput = {
+      ...(filtro.listaId ? { priceListId: filtro.listaId } : {}),
+      ...(filtro.tipo ? { tipo: filtro.tipo } : {}),
+      ...(filtro.activo === undefined ? {} : { activo: filtro.activo }),
+      ...(filtro.esPrueba === undefined ? {} : { esPrueba: filtro.esPrueba }),
+      ...(q
+        ? {
+            OR: [
+              { nombre: { contains: q, mode: 'insensitive' } },
+              { email: { contains: q.toLowerCase() } },
+              ...(documento ? [{ documento }] : []),
+            ],
+          }
+        : {}),
+    };
+    const filas = await this.bd.client.findMany({
+      where,
+      orderBy: [{ nombre: 'asc' }, { id: 'asc' }],
+      ...rango(filtro),
+      select: { ...CAMPOS, priceList: { select: { numero: true, nombre: true } } },
+    });
+    const total = await this.bd.client.count({ where });
+    return {
+      filas: filas.map(({ priceList, ...fila }) => ({ ...presentar(fila), lista: priceList })),
+      total,
+      pagina: filtro.pagina,
+      porPagina: filtro.porPagina,
+    };
+  }
+
+  async detalle(id: string) {
+    const cliente = await this.bd.client.findUnique({
+      where: { id },
+      select: {
+        ...CAMPOS,
+        priceList: { select: { numero: true, nombre: true } },
+        _count: { select: { cotizaciones: true } },
+      },
+    });
+    if (!cliente) throw noEncontrado(NO_EXISTE);
+    const { priceList, _count, ...fila } = cliente;
+    return { ...presentar(fila), lista: priceList, cotizaciones: _count.cotizaciones };
+  }
+
+  async crear(datos: ClienteNuevo, actor: Actor) {
+    const { correo, listaId, ...resto } = datos;
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        await exigirLista(tx, listaId);
+        const creado = await tx.client.create({
+          data: { ...resto, email: correo, priceListId: listaId, origen: 'ADMIN' },
+          select: CAMPOS,
+        });
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'cliente.creado',
+            entidad: 'Client',
+            entidadId: creado.id,
+            antes: null,
+            despues: creado,
+          },
+          tx,
+        );
+        return presentar(creado);
+      });
+    } catch (error) {
+      traducirErrorBd(error, { duplicado: DUPLICADO });
+    }
+  }
+
+  async editar(id: string, datos: ClienteEdicion, actor: Actor) {
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        const antes = await tx.client.findUnique({ where: { id }, select: CAMPOS });
+        if (!antes) throw noEncontrado(NO_EXISTE);
+        await exigirLista(tx, datos.listaId);
+        const resultado = {
+          tipo: datos.tipo ?? antes.tipo,
+          tipoDoc: datos.tipoDoc ?? antes.tipoDoc,
+          documento: datos.documento ?? antes.documento,
+          // Pasar de NIT a cédula sin decir nada del DV lo quita.
+          dv:
+            datos.dv !== undefined
+              ? datos.dv
+              : (datos.tipoDoc ?? antes.tipoDoc) === 'NIT'
+                ? antes.dv
+                : null,
+        };
+        const problemas = problemasDeIdentidad(resultado);
+        if (problemas.length > 0) {
+          throw new ErrorApi(400, 'entrada_invalida', 'Revise los datos enviados.', problemas);
+        }
+        const despues = await tx.client.update({
+          where: { id },
+          data: {
+            ...resultado,
+            ...(datos.nombre === undefined ? {} : { nombre: datos.nombre }),
+            ...(datos.correo === undefined ? {} : { email: datos.correo }),
+            ...(datos.listaId === undefined ? {} : { priceListId: datos.listaId }),
+            ...(datos.activo === undefined ? {} : { activo: datos.activo }),
+          },
+          select: CAMPOS,
+        });
+        const cierra =
+          despues.priceListId !== antes.priceListId ||
+          despues.tipoDoc !== antes.tipoDoc ||
+          despues.documento !== antes.documento ||
+          despues.email !== antes.email ||
+          (antes.activo && !despues.activo);
+        const sesionesCerradas = cierra
+          ? (
+              await tx.clientSession.updateMany({
+                where: { clientId: id, revokedAt: null },
+                data: { revokedAt: new Date() },
+              })
+            ).count
+          : 0;
+        await this.auditoria.registrarCambio(
+          { ...actor, accion: 'cliente.editado', entidad: 'Client', entidadId: id, antes, despues },
+          tx,
+        );
+        return { ...presentar(despues), sesionesCerradas };
+      });
+    } catch (error) {
+      traducirErrorBd(error, { duplicado: DUPLICADO });
+    }
+  }
+
+  /**
+   * Supresión (Ley 1581): borra al cliente con sus códigos y sesiones. Sus cotizaciones quedan
+   * sin cliente y sin su correo en los destinatarios; sus conversaciones quedan sin sesión.
+   * La auditoría guarda solo campos sin datos personales (cambios.ts).
+   */
+  async suprimir(id: string, actor: Actor) {
+    await this.bd.$transaction(async (tx) => {
+      const bloqueado = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
+      if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
+      const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+      await tx.$executeRaw`
+        UPDATE "Quote" SET "enviadaA" = array_remove("enviadaA", ${antes.email})
+        WHERE "clientId" = ${id}::uuid`;
+      await tx.client.delete({ where: { id } });
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'cliente.suprimido',
+          entidad: 'Client',
+          entidadId: id,
+          antes,
+          despues: null,
+        },
+        tx,
+      );
+    });
+  }
+}
