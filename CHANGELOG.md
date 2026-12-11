@@ -25,6 +25,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - La lista de precios se busca en la hoja que tiene el encabezado; las demás hojas se ignoran (con un aviso si tienen contenido).
 - `@interoffice/shared` normaliza el documento (`normalizarDocumento`: sin puntos, espacios ni ceros a la izquierda) y valida el correo (`esCorreoValido`); la importación de clientes usa esas reglas.
 - `plantillaClientes(listas)`: la plantilla de clientes ofrece solo las listas de precios que existen.
+- `leerClientesAislado` y `leerListaPreciosAislado`: el análisis corre en un `worker_thread` con tope de memoria y tiempo límite (60 s).
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
@@ -33,5 +34,6 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - `effect` 3.22.1 forzado en `@prisma/config` (ReDoS, Dependabot #2).
 - Los Excel se revisan antes de abrirlos (docs/03 §9): ZIP estricto, descompresión real con topes y CRC, lista blanca de partes (sin macros, ActiveX ni objetos OLE), XML leído con saxes (el mismo parser de exceljs), topes del libro entero (hojas, filas, celdas, rangos combinados o validados, columnas y elementos) contra bombas de memoria, nombres definidos eliminados y un ZIP rearmado solo con lo revisado. Las fórmulas nunca se evalúan, y el CSV neutraliza los textos que Excel abriría como fórmula.
 - La importación de clientes no repite documentos, nombres ni correos en sus mensajes ni en la salida del CLI (Ley 1581): solo fila y columna. La CLI tampoco imprime el nombre de la hoja.
-- Revisión de seguridad de la importación (2.4): tope de texto del libro, que cuenta cada uso de un texto compartido (un archivo de 20 KB tardaba hasta 38 s en leerse); textos de más de 32 767 caracteres rechazados; encabezados con columnas repetidas u ocultas rechazados; fórmulas rechazadas en clientes.
+- Revisión de seguridad de la importación (2.4, dos rondas): tope de texto del libro medido por celda como lo arma exceljs, con cada uso de un texto compartido y cada tramo con formato (archivos de 6 a 85 KB tardaban de 15 s a más de 5 min); textos acotados antes de leerlos, también en celdas combinadas; encabezados con columnas repetidas, ocultas o sin ancho rechazados; en clientes, fórmulas (vistas en el XML, también con hipervínculo), celdas combinadas y formatos que ocultan el valor rechazados.
+- `normalizarDocumento` no acepta coma decimal ni separadores mezclados: "10.203.040,00" ya no se convierte en otro número.
 - `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).
