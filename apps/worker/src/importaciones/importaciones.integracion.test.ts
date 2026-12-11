@@ -35,7 +35,9 @@ async function excel(plantilla: Plantilla, filas: readonly ExcelJS.CellValue[][]
   return Buffer.from(await libro.xlsx.writeBuffer());
 }
 
-describe.skipIf(!conBd)('importación masiva contra la BD', () => {
+// Cada prueba lee el Excel en un hilo aislado y aplica en una transacción: con el paquete
+// entero en paralelo, los 5 s de Vitest no alcanzan.
+describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 }, () => {
   const prisma = crearClientePrisma(process.env['DATABASE_URL'] ?? '', { maxConexiones: 2 });
   let dir: string;
   let op: OpcionesProceso;
