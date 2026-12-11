@@ -46,6 +46,18 @@ class RutasPrueba {
     return { rol: sesion.rol };
   }
 
+  /** `/admin-api` sin barra final también es del admin. */
+  @Get('admin-api')
+  raiz(@SesionActual() sesion: SesionAdmin) {
+    return { rol: sesion.rol };
+  }
+
+  /** Comparte el comienzo del prefijo, pero no es del admin. */
+  @Get('admin-apix')
+  parecida() {
+    return { ok: true };
+  }
+
   @Get('api/prueba')
   publica() {
     return { ok: true };
@@ -82,7 +94,11 @@ describe('autenticación del admin (HTTP)', () => {
     repositorio.sesiones.clear();
     repositorio.auditoria.length = 0;
     ahora = Date.parse('2026-12-11T15:00:00Z');
-    admin = repositorio.agregarAdmin({ email: CORREO, passwordHash: hash });
+    admin = repositorio.agregarAdmin({
+      email: CORREO,
+      passwordHash: hash,
+      enrolarAntesDe: new Date(ahora + 24 * 3_600_000),
+    });
   });
 
   // ─── Auxiliares ───
@@ -253,6 +269,15 @@ describe('autenticación del admin (HTTP)', () => {
       expect(admin.lockedUntil).toEqual(new Date(ahora + 60 * 60_000));
     });
 
+    it('los fallos de hace más de 24 h se olvidan', async () => {
+      admin.enrolarAntesDe = new Date(ahora + 72 * 3_600_000);
+      for (let i = 1; i <= 4; i++) await login('mala');
+      ahora += 24 * 3_600_000;
+      await login('mala');
+      expect(admin.failedAttempts).toBe(1);
+      expect(admin.lockedUntil).toBeNull();
+    });
+
     it('la contraseña correcta no borra los fallos: los borra el ingreso completo', async () => {
       await enrolar();
       for (let i = 1; i <= 3; i++) await login('mala');
@@ -317,6 +342,7 @@ describe('autenticación del admin (HTTP)', () => {
       expect(sesion.json()).toEqual({ nombre: 'Admin de prueba', rol: 'SUPERADMIN' });
       expect(activada.headers['set-cookie']).toContain('Max-Age=28800;');
       expect(repositorio.auditoria.map((e) => e.accion)).toEqual([
+        'admin.totp_enrolamiento_iniciado',
         'admin.totp_activado',
         'admin.login',
       ]);
@@ -341,6 +367,37 @@ describe('autenticación del admin (HTTP)', () => {
       expect(respuesta.statusCode).toBe(409);
       expect(respuesta.json<{ error: string }>().error).toBe('totp_sin_enrolar');
       expect(admin.failedAttempts).toBe(0);
+    });
+
+    it('vencido el plazo para enrolar (24 h), la contraseña ya no sirve', async () => {
+      ahora += 24 * 3_600_000;
+      const respuesta = await login();
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json<{ mensaje: string }>().mensaje).toBe(MENSAJE_CREDENCIALES);
+      expect(admin.failedAttempts).toBe(0);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.login_fallido',
+        despues: { motivo: 'enrolamiento_vencido' },
+      });
+    });
+
+    it('una cuenta sin plazo ni TOTP no entra', async () => {
+      admin.enrolarAntesDe = null;
+      expect((await login()).statusCode).toBe(401);
+    });
+
+    it('el plazo no aplica cuando el TOTP ya está activo', async () => {
+      await enrolar();
+      ahora += 48 * 3_600_000;
+      await entrar();
+    });
+
+    it('al activar el TOTP se anulan las otras sesiones pendientes', async () => {
+      const otra = tokenDe(await login());
+      await enrolar();
+      expect(
+        (await enviar('POST', '/admin-api/auth/totp', otra, { codigo: codigo() })).statusCode,
+      ).toBe(401);
     });
 
     it('con el TOTP activo no se puede enrolar otro (409)', async () => {
@@ -456,7 +513,9 @@ describe('autenticación del admin (HTTP)', () => {
       expect(sin.statusCode).toBe(401);
       expect(sin.json()).toEqual({ error: 'no_autenticado', mensaje: 'Inicie sesión.' });
       expect((await enviar('GET', '/admin-api/prueba', 'x'.repeat(43))).statusCode).toBe(401);
+      expect((await enviar('GET', '/admin-api')).statusCode).toBe(401);
       expect((await enviar('GET', '/api/prueba')).statusCode).toBe(200);
+      expect((await enviar('GET', '/admin-apix')).statusCode).toBe(200);
 
       const { token } = await enrolar();
       const con = await enviar('GET', '/admin-api/prueba', token);
@@ -502,6 +561,19 @@ describe('autenticación del admin (HTTP)', () => {
       );
       expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
       expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.logout' });
+    });
+
+    it('logout con una sesión vencida o sin cookie igual borra la cookie', async () => {
+      const { token } = await enrolar();
+      ahora += VIGENCIA_MAXIMA_MS;
+      for (const respuesta of [
+        await enviar('POST', '/admin-api/auth/logout', token),
+        await enviar('POST', '/admin-api/auth/logout'),
+      ]) {
+        expect(respuesta.statusCode).toBe(204);
+        expect(respuesta.headers['set-cookie']).toMatch(/Max-Age=0;/);
+      }
+      expect(repositorio.auditoria.at(-1)?.accion).not.toBe('admin.logout');
     });
 
     it('logout también sirve con la sesión pendiente', async () => {

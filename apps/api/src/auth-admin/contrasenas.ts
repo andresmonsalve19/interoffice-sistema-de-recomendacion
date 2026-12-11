@@ -1,4 +1,5 @@
 import { argon2, randomBytes, timingSafeEqual } from 'node:crypto';
+import { ErrorApi } from '../comun/error-api.js';
 
 /**
  * Argon2id con los parámetros de docs/03 §2 (m = 64 MiB, t = 3), con el argon2 de Node 24
@@ -13,16 +14,28 @@ const BYTES_HASH = 32;
 export const MAX_CONTRASENA = 256;
 
 /**
- * Cada cálculo usa 64 MiB: un tope de cálculos simultáneos evita que una ráfaga de intentos
- * de inicio de sesión agote la memoria del VPS. Los demás esperan su turno.
+ * Cada cálculo usa 64 MiB y un hilo del threadpool de libuv, que comparte con `dns.lookup`
+ * (conexiones a la BD), `fs` y `sharp`. Por eso hay tope de cálculos simultáneos (2, con
+ * `UV_THREADPOOL_SIZE=8` en la imagen) y de solicitudes en espera: pasado el tope se responde
+ * 503 enseguida, en vez de dejar crecer la cola. Así una ráfaga de intentos de inicio de sesión
+ * no agota la memoria del VPS ni frena al resto de la API (revisión de la 3.2).
  */
-const MAX_SIMULTANEOS = 4;
+export const MAX_SIMULTANEOS = 2;
+export const MAX_EN_ESPERA = 20;
 let enCurso = 0;
 const enEspera: (() => void)[] = [];
 
 async function conTurno<T>(tarea: () => Promise<T>): Promise<T> {
-  if (enCurso >= MAX_SIMULTANEOS) await new Promise<void>((listo) => enEspera.push(listo));
-  else enCurso++;
+  if (enCurso >= MAX_SIMULTANEOS) {
+    if (enEspera.length >= MAX_EN_ESPERA) {
+      throw new ErrorApi(
+        503,
+        'servicio_ocupado',
+        'Hay muchas solicitudes en este momento. Intente de nuevo en unos segundos.',
+      );
+    }
+    await new Promise<void>((listo) => enEspera.push(listo));
+  } else enCurso++;
   try {
     return await tarea();
   } finally {

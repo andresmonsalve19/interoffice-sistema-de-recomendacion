@@ -7,15 +7,21 @@ const claveMaestra = z
   .transform((texto) => Buffer.from(texto, 'base64'));
 
 /** Variables de entorno de la API, validadas al arrancar (falla rápido si falta algo). */
-const esquemaEntorno = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  API_PUERTO: z.coerce.number().int().min(1).max(65535).default(4000),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-  /** Cifra los secretos TOTP del admin y, desde la fase 5, las claves de IA (docs/03 §2). */
-  MASTER_KEY: claveMaestra,
-  /** Versión de MASTER_KEY: se guarda junto a cada dato cifrado para poder rotarla. */
-  MASTER_KEY_VERSION: z.coerce.number().int().min(1).max(32767).default(1),
-});
+const esquemaEntorno = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    API_PUERTO: z.coerce.number().int().min(1).max(65535).default(4000),
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    /** Cifra los secretos TOTP del admin y, desde la fase 5, las claves de IA (docs/03 §2). */
+    MASTER_KEY: claveMaestra,
+    /** Versión de MASTER_KEY: se guarda junto a cada dato cifrado para poder rotarla. */
+    MASTER_KEY_VERSION: z.coerce.number().int().min(1).max(32767).default(1),
+  })
+  .refine(
+    // La de las pruebas es de ceros: si se copia a producción, el cifrado no protege nada.
+    (entorno) => entorno.NODE_ENV !== 'production' || new Set(entorno.MASTER_KEY).size >= 16,
+    { path: ['MASTER_KEY'], message: 'Clave maestra débil' },
+  );
 
 export type Entorno = z.infer<typeof esquemaEntorno>;
 

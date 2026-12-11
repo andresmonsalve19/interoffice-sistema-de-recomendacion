@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RolAdmin } from '@interoffice/db';
 import {
+  HORAS_OLVIDO_INTENTOS,
   minutosDeBloqueo,
   type AdminGuardado,
   type EventoAuditoria,
@@ -18,6 +19,7 @@ export interface AdminEnMemoria extends AdminGuardado {
   recoveryCodesHash: string[];
   failedAttempts: number;
   lockedUntil: Date | null;
+  ultimoIntentoAt: Date | null;
   ultimoLoginAt: Date | null;
 }
 
@@ -35,7 +37,13 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
   readonly sesiones = new Map<string, SesionEnMemoria>();
   readonly auditoria: EventoAuditoria[] = [];
 
-  agregarAdmin(datos: { email: string; passwordHash: string; rol?: RolAdmin; nombre?: string }) {
+  agregarAdmin(datos: {
+    email: string;
+    passwordHash: string;
+    enrolarAntesDe: Date | null;
+    rol?: RolAdmin;
+    nombre?: string;
+  }) {
     const admin: AdminEnMemoria = {
       id: randomUUID(),
       email: datos.email,
@@ -44,12 +52,14 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
       activo: true,
       passwordHash: datos.passwordHash,
       totpActivadoAt: null,
+      enrolarAntesDe: datos.enrolarAntesDe,
       totpSecretEnc: null,
       totpKeyVersion: null,
       totpUltimoPaso: null,
       recoveryCodesHash: [],
       failedAttempts: 0,
       lockedUntil: null,
+      ultimoIntentoAt: null,
       ultimoLoginAt: null,
     };
     this.admins.set(admin.id, admin);
@@ -75,7 +85,12 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
   reservarIntento(adminId: string, ahora: Date) {
     const admin = this.admin(adminId);
     if (admin.lockedUntil && admin.lockedUntil > ahora) return Promise.resolve(null);
+    const olvido = ahora.getTime() - HORAS_OLVIDO_INTENTOS * 3_600_000;
+    if (admin.ultimoIntentoAt && admin.ultimoIntentoAt.getTime() <= olvido) {
+      admin.failedAttempts = 0;
+    }
     admin.failedAttempts += 1;
+    admin.ultimoIntentoAt = ahora;
     const minutos = minutosDeBloqueo(admin.failedAttempts);
     admin.lockedUntil = minutos ? new Date(ahora.getTime() + minutos * 60_000) : null;
     return Promise.resolve(admin.failedAttempts);
@@ -135,6 +150,17 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     let cerradas = 0;
     for (const sesion of this.sesiones.values()) {
       if (sesion.adminId === adminId && !sesion.revokedAt) {
+        sesion.revokedAt = ahora;
+        cerradas++;
+      }
+    }
+    return Promise.resolve(cerradas);
+  }
+
+  revocarPendientesDe(adminId: string, ahora: Date) {
+    let cerradas = 0;
+    for (const sesion of this.sesiones.values()) {
+      if (sesion.adminId === adminId && !sesion.revokedAt && !sesion.mfaVerificadaAt) {
         sesion.revokedAt = ahora;
         cerradas++;
       }

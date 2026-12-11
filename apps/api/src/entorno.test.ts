@@ -33,4 +33,14 @@ describe('leerEntorno', () => {
       /^Variables de entorno inválidas o faltantes: MASTER_KEY$/,
     );
   });
+
+  it('en producción rechaza una clave maestra débil (la de ceros de las pruebas)', () => {
+    expect(() => leerEntorno({ ...BASE, NODE_ENV: 'production' })).toThrow(
+      /^Variables de entorno inválidas o faltantes: MASTER_KEY$/,
+    );
+    const fuerte = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
+    expect(leerEntorno({ ...BASE, NODE_ENV: 'production', MASTER_KEY: fuerte }).NODE_ENV).toBe(
+      'production',
+    );
+  });
 });

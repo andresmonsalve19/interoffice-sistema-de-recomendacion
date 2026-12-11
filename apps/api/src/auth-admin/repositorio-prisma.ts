@@ -1,5 +1,6 @@
-import type { ClientePrisma } from '@interoffice/db';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
 import {
+  HORAS_OLVIDO_INTENTOS,
   MAX_MINUTOS_BLOQUEO,
   MINUTOS_BLOQUEO,
   UMBRAL_BLOQUEO,
@@ -31,6 +32,7 @@ const CAMPOS_ADMIN = {
   activo: true,
   passwordHash: true,
   totpActivadoAt: true,
+  enrolarAntesDe: true,
 } as const;
 
 export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
@@ -45,20 +47,27 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
   }
 
   async reservarIntento(adminId: string, ahora: Date): Promise<number | null> {
+    const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
+    // El contador vigente: cero si el último intento fue hace más de 24 h. En el SET todas las
+    // expresiones ven la fila de antes de la actualización.
+    const previos = Prisma.sql`(CASE
+      WHEN "ultimoIntentoAt" IS NULL
+        OR "ultimoIntentoAt" > ${t} - make_interval(hours => ${HORAS_OLVIDO_INTENTOS}::int)
+      THEN "failedAttempts" ELSE 0 END)`;
     const filas = await this.bd.$queryRaw<{ intentos: number }[]>`
       UPDATE "AdminUser"
-      SET "failedAttempts" = "failedAttempts" + 1,
+      SET "failedAttempts" = ${previos} + 1,
           "lockedUntil" = CASE
-            WHEN "failedAttempts" + 1 >= ${UMBRAL_BLOQUEO}::int THEN
-              (${utc(ahora)}::timestamptz AT TIME ZONE 'UTC') + make_interval(mins => LEAST(
-                ${MINUTOS_BLOQUEO}::int * power(2, LEAST("failedAttempts" + 1 - ${UMBRAL_BLOQUEO}::int, 7)),
+            WHEN ${previos} + 1 >= ${UMBRAL_BLOQUEO}::int THEN
+              ${t} + make_interval(mins => LEAST(
+                ${MINUTOS_BLOQUEO}::int * power(2, LEAST(${previos} + 1 - ${UMBRAL_BLOQUEO}::int, 7)),
                 ${MAX_MINUTOS_BLOQUEO}::int
               )::int)
             ELSE NULL
           END,
-          "updatedAt" = (${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')
-      WHERE id = ${adminId}::uuid
-        AND ("lockedUntil" IS NULL OR "lockedUntil" <= (${utc(ahora)}::timestamptz AT TIME ZONE 'UTC'))
+          "ultimoIntentoAt" = ${t},
+          "updatedAt" = ${t}
+      WHERE id = ${adminId}::uuid AND ("lockedUntil" IS NULL OR "lockedUntil" <= ${t})
       RETURNING "failedAttempts" AS intentos`;
     return filas[0]?.intentos ?? null;
   }
@@ -111,6 +120,14 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
   async revocarSesionesDe(adminId: string, ahora: Date): Promise<number> {
     const { count } = await this.bd.adminSession.updateMany({
       where: { adminId, revokedAt: null },
+      data: { revokedAt: ahora },
+    });
+    return count;
+  }
+
+  async revocarPendientesDe(adminId: string, ahora: Date): Promise<number> {
+    const { count } = await this.bd.adminSession.updateMany({
+      where: { adminId, revokedAt: null, mfaVerificadaAt: null },
       data: { revokedAt: ahora },
     });
     return count;

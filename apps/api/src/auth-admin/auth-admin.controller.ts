@@ -5,7 +5,7 @@ import { ValidacionZod } from '../comun/validacion.js';
 import { AuthAdminService, type Contexto, type SesionAdmin } from './auth-admin.service.js';
 import { normalizarCodigoRecuperacion } from './codigos.js';
 import { MAX_CONTRASENA } from './contrasenas.js';
-import { galletaBorrada, galletaDeSesion } from './galleta.js';
+import { galletaBorrada, galletaDeSesion, leerToken } from './galleta.js';
 import { AccesoAdmin, SesionActual } from './guardia.js';
 
 const esquemaLogin = z.strictObject({
@@ -99,8 +99,8 @@ export class AuthAdminController {
   @Post('totp/enrolar')
   @HttpCode(200)
   @AccesoAdmin('pendiente')
-  enrolar(@SesionActual() sesion: SesionAdmin) {
-    return this.auth.enrolarTotp(sesion);
+  enrolar(@SesionActual() sesion: SesionAdmin, @Req() peticion: FastifyRequest) {
+    return this.auth.enrolarTotp(sesion, contextoDe(peticion));
   }
 
   @Post('totp/activar')
@@ -126,15 +126,20 @@ export class AuthAdminController {
     return { nombre: sesion.nombre, rol: sesion.rol };
   }
 
+  /**
+   * Público a propósito: con una sesión vencida o inválida también borra la cookie. Si la
+   * sesión sirve (pendiente o completa), la revoca y lo audita.
+   */
   @Post('logout')
   @HttpCode(204)
-  @AccesoAdmin('cualquiera')
+  @AccesoAdmin('publico')
   async logout(
-    @SesionActual() sesion: SesionAdmin,
     @Req() peticion: FastifyRequest,
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
-    await this.auth.cerrarSesion(sesion, contextoDe(peticion));
+    const token = leerToken(peticion.headers.cookie);
+    const sesion = token ? await this.auth.validarSesion(token) : null;
+    if (sesion) await this.auth.cerrarSesion(sesion, contextoDe(peticion));
     respuesta.header('set-cookie', galletaBorrada());
   }
 

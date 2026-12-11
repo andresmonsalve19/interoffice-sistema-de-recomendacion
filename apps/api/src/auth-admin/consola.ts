@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { ClientePrisma, RolAdmin } from '@interoffice/db';
 import { hashContrasena } from './contrasenas.js';
+import { HORAS_PARA_ENROLAR } from './repositorio.js';
 
 /**
  * Operaciones de consola sobre cuentas del admin (las usa cli.ts). Son el camino para crear el
@@ -16,9 +17,14 @@ export function nuevaContrasena(): string {
 
 export class ErrorDeConsola extends Error {}
 
+/** La persona tiene 24 h para entrar y enrolar el TOTP; después hay que restablecer. */
+const plazoParaEnrolar = (ahora: Date) =>
+  new Date(ahora.getTime() + HORAS_PARA_ENROLAR * 3_600_000);
+
 export async function crearAdmin(
   bd: ConsultasConsola,
   datos: { correo: string; nombre: string; rol: RolAdmin },
+  ahora = new Date(),
 ): Promise<{ id: string; contrasena: string }> {
   const contrasena = nuevaContrasena();
   const existente = await bd.adminUser.findUnique({
@@ -32,6 +38,7 @@ export async function crearAdmin(
       nombre: datos.nombre,
       rol: datos.rol,
       passwordHash: await hashContrasena(contrasena),
+      enrolarAntesDe: plazoParaEnrolar(ahora),
     },
     select: { id: true },
   });
@@ -48,8 +55,8 @@ export async function crearAdmin(
 }
 
 /**
- * Contraseña nueva, TOTP y códigos borrados (se vuelven a enrolar en el próximo ingreso),
- * cuenta desbloqueada y todas sus sesiones cerradas.
+ * Contraseña nueva, TOTP y códigos borrados (se vuelven a enrolar en el próximo ingreso,
+ * dentro de 24 h), cuenta desbloqueada y todas sus sesiones cerradas.
  */
 export async function restablecerAdmin(
   bd: ConsultasConsola,
@@ -70,6 +77,8 @@ export async function restablecerAdmin(
       recoveryCodesHash: [],
       failedAttempts: 0,
       lockedUntil: null,
+      ultimoIntentoAt: null,
+      enrolarAntesDe: plazoParaEnrolar(ahora),
     },
   });
   const { count } = await bd.adminSession.updateMany({

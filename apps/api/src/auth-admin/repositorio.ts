@@ -11,6 +11,10 @@ export const REPOSITORIO_AUTH = Symbol('REPOSITORIO_AUTH');
 export const UMBRAL_BLOQUEO = 5;
 export const MINUTOS_BLOQUEO = 15;
 export const MAX_MINUTOS_BLOQUEO = 24 * 60;
+/** Fallos más viejos que esto se olvidan: el contador vuelve a empezar (auditoría de la 3.2). */
+export const HORAS_OLVIDO_INTENTOS = 24;
+/** Plazo para el primer ingreso (enrolar el TOTP) tras crear o restablecer la cuenta. */
+export const HORAS_PARA_ENROLAR = 24;
 
 /** Minutos de bloqueo que deja el intento fallido número `n` (0 si aún no bloquea). */
 export function minutosDeBloqueo(n: number): number {
@@ -27,6 +31,8 @@ export interface AdminGuardado {
   activo: boolean;
   passwordHash: string;
   totpActivadoAt: Date | null;
+  /** Sin TOTP activo, el ingreso solo se permite hasta esta fecha (null: nunca). */
+  enrolarAntesDe: Date | null;
 }
 
 export interface SesionGuardada {
@@ -70,7 +76,8 @@ export interface RepositorioAuthAdmin {
   /**
    * Cuenta un intento ANTES de verificarlo y, si llega al umbral, deja la cuenta bloqueada en
    * la misma actualización. Devuelve el número del intento o `null` si la cuenta está
-   * bloqueada. Así, una ráfaga simultánea no consigue más de 5 verificaciones.
+   * bloqueada. Así, una ráfaga simultánea no consigue más de 5 verificaciones. Si el último
+   * intento fue hace más de 24 h, el contador arranca de cero.
    */
   reservarIntento(adminId: string, ahora: Date): Promise<number | null>;
   /** El intento reservado resultó correcto, pero aún falta un paso: se descuenta. */
@@ -84,6 +91,8 @@ export interface RepositorioAuthAdmin {
   /** `false` si ya estaba revocada: así una sesión pendiente solo se canjea una vez. */
   revocarSesion(id: string, ahora: Date): Promise<boolean>;
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
+  /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
+  revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
 
   leerTotp(adminId: string): Promise<TotpGuardado | null>;
   /** Guarda un secreto nuevo solo si el TOTP no está activo. */

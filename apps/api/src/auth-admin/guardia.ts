@@ -20,7 +20,12 @@ declare module 'fastify' {
 }
 
 /** Prefijo de las rutas del admin (docs/02 §5). */
-export const PREFIJO_ADMIN = '/admin-api/';
+export const PREFIJO_ADMIN = '/admin-api';
+
+/** `/admin-api` y todo lo que cuelga de él (no `/admin-apix`). */
+export function esRutaDelAdmin(ruta: string): boolean {
+  return ruta === PREFIJO_ADMIN || ruta.startsWith(`${PREFIJO_ADMIN}/`);
+}
 
 const CLAVE_ACCESO = 'interoffice:acceso-admin';
 
@@ -45,8 +50,8 @@ export class GuardiaAdmin implements CanActivate {
       contexto.getHandler(),
       contexto.getClass(),
     ]);
-    const esDelAdmin = (peticion.routeOptions.url ?? '').startsWith(PREFIJO_ADMIN);
-    const nivel = declarado ?? (esDelAdmin ? 'completa' : undefined);
+    const nivel =
+      declarado ?? (esRutaDelAdmin(peticion.routeOptions.url ?? '') ? 'completa' : undefined);
     if (nivel === undefined || nivel === 'publico') return true;
 
     const token = leerToken(peticion.headers.cookie);

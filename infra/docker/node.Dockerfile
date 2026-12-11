@@ -33,7 +33,9 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 
 # 3) Ejecución: sin herramientas de build, usuario sin privilegios.
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS ejecucion
-ENV NODE_ENV=production
+# Más hilos de libuv: argon2 (login del admin) ocupa hasta 2 y no debe frenar DNS, fs ni sharp.
+ENV NODE_ENV=production \
+    UV_THREADPOOL_SIZE=8
 WORKDIR /app
 # Sin gestores de paquetes en la imagen final (menos superficie tras un RCE).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \

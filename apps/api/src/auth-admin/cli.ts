@@ -6,22 +6,23 @@ import { crearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
 /**
  * Cuentas del admin desde la consola (solo DATABASE_URL):
  *
- *   pnpm --filter @interoffice/api admin crear --correo <correo> --nombre "<nombre>" [--rol SUPERADMIN]
+ *   pnpm --filter @interoffice/api admin crear --correo <correo> --nombre "<nombre>" --rol SUPERADMIN
  *   pnpm --filter @interoffice/api admin restablecer --correo <correo>
  *
  * En el VPS: `docker compose exec api node dist/auth-admin/cli.js crear …` (docs/05).
- * La contraseña se genera al azar y se muestra UNA vez. En el primer ingreso la persona
- * configura la app autenticadora y recibe sus 10 códigos de recuperación.
+ * La contraseña se genera al azar y se muestra UNA vez. En el primer ingreso (dentro de 24 h)
+ * la persona configura la app autenticadora y recibe sus 10 códigos de recuperación.
  */
 const USO = `Uso:
-  admin crear --correo <correo> --nombre "<nombre>" [--rol SUPERADMIN|COMERCIAL|LECTOR]
+  admin crear --correo <correo> --nombre "<nombre>" --rol SUPERADMIN|COMERCIAL|LECTOR
   admin restablecer --correo <correo>`;
 
 const correo = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const esquemaCrear = z.object({
   correo,
   nombre: z.string().trim().min(1).max(120),
-  rol: z.enum(RolAdmin).default('SUPERADMIN'),
+  // Obligatorio: un olvido no crea un superadmin.
+  rol: z.enum(RolAdmin),
 });
 
 async function main(argumentos: string[]): Promise<number> {
@@ -83,7 +84,7 @@ function mostrarContrasena(contrasena: string) {
     `\nContraseña (se muestra una sola vez; guárdela en un gestor de contraseñas):\n\n  ${contrasena}\n`,
   );
   console.info(
-    'En el primer ingreso se configura la app autenticadora y se entregan 10 códigos de recuperación.',
+    'Hay 24 h para el primer ingreso, en el que se configura la app autenticadora y se entregan 10 códigos de recuperación.',
   );
 }
 

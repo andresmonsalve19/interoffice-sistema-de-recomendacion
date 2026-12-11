@@ -1,5 +1,6 @@
 import { crearClientePrisma } from '@interoffice/db';
-import { afterAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type ConsultasAuth, RepositorioAuthPrisma } from './repositorio-prisma.js';
 
 /**
@@ -63,6 +64,16 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
 
       expect(await repositorio.reservarIntento(id, minutos(15))).toBe(6);
       expect((await estado(tx, id)).lockedUntil).toEqual(minutos(15 + 30));
+    });
+  });
+
+  it('los fallos de hace más de 24 h se olvidan (el contador vuelve a 1)', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      for (let n = 1; n <= 4; n++) await repositorio.reservarIntento(id, AHORA);
+      expect(await repositorio.reservarIntento(id, minutos(24 * 60 - 1))).toBe(5);
+      // Vencido el bloqueo y 24 h después del último intento: empieza de nuevo.
+      expect(await repositorio.reservarIntento(id, minutos(2 * 24 * 60))).toBe(1);
+      expect((await estado(tx, id)).lockedUntil).toBeNull();
     });
   });
 
@@ -150,6 +161,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
 
       expect(await repositorio.revocarSesion(sesion!.id, AHORA)).toBe(true);
       expect(await repositorio.revocarSesion(sesion!.id, AHORA)).toBe(false);
+      expect(await repositorio.revocarPendientesDe(id, AHORA)).toBe(0);
       expect(await repositorio.revocarSesionesDe(id, AHORA)).toBe(1);
     });
   });
@@ -173,3 +185,64 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
     });
   });
 });
+
+describe.skipIf(!conBd)(
+  'RepositorioAuthPrisma con solicitudes simultáneas (varias conexiones)',
+  () => {
+    // Sin transacción que envuelva: cada operación va por su propia conexión, como en producción.
+    // No audita, así que el admin de prueba se puede borrar al final (sus sesiones caen en cascada).
+    const prisma = crearClientePrisma(process.env['DATABASE_URL'] ?? '', { maxConexiones: 10 });
+    const repositorio = new RepositorioAuthPrisma(prisma);
+    let id = '';
+
+    beforeAll(async () => {
+      const admin = await prisma.adminUser.create({
+        data: {
+          email: `carreras-${randomUUID()}@ejemplo.co`,
+          nombre: 'Carreras',
+          rol: 'LECTOR',
+          passwordHash: 'x',
+          recoveryCodesHash: ['unico'],
+        },
+        select: { id: true },
+      });
+      id = admin.id;
+    });
+
+    afterAll(async () => {
+      if (id) await prisma.adminUser.delete({ where: { id } });
+      await prisma.$disconnect();
+    });
+
+    const diez = <T>(operacion: () => Promise<T>) =>
+      Promise.all(Array.from({ length: 10 }, operacion));
+
+    it('10 intentos a la vez: solo 5 se reservan (1 a 5) y el resto encuentra el bloqueo', async () => {
+      const resultados = await diez(() => repositorio.reservarIntento(id, AHORA));
+      expect(resultados.filter((r) => r !== null).sort()).toEqual([1, 2, 3, 4, 5]);
+      expect(resultados.filter((r) => r === null)).toHaveLength(5);
+    });
+
+    it('el mismo código de recuperación o paso TOTP, 10 veces a la vez: gana uno', async () => {
+      const codigos = await diez(() => repositorio.consumirCodigo(id, 'unico', AHORA));
+      expect(codigos.filter((r) => r !== null)).toEqual([0]);
+      const pasos = await diez(() => repositorio.usarPasoTotp(id, 500));
+      expect(pasos.filter(Boolean)).toHaveLength(1);
+    });
+
+    it('la misma sesión pendiente, canjeada 10 veces a la vez: gana una', async () => {
+      await repositorio.crearSesion({
+        adminId: id,
+        tokenHash: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+        lastSeenAt: AHORA,
+        expiresAt: minutos(10),
+        mfaVerificadaAt: null,
+        ip: '127.0.0.1',
+        userAgent: 'prueba',
+      });
+      const sesion = await prisma.adminSession.findFirstOrThrow({ where: { adminId: id } });
+      const canjes = await diez(() => repositorio.revocarSesion(sesion.id, AHORA));
+      expect(canjes.filter(Boolean)).toHaveLength(1);
+    });
+  },
+);

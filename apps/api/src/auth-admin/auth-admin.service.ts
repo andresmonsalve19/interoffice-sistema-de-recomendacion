@@ -31,7 +31,7 @@ const INTERVALO_TOQUE_MS = 60_000;
 export const EMISOR_TOTP = 'Interoffice Admin';
 
 /** Qué sesión exige una ruta del admin. */
-export type NivelAcceso = 'publico' | 'pendiente' | 'completa' | 'cualquiera';
+export type NivelAcceso = 'publico' | 'pendiente' | 'completa';
 
 /** La sesión validada, tal como la ven los controladores. */
 export interface SesionAdmin {
@@ -115,6 +115,20 @@ export class AuthAdminService {
     }
 
     const ahora = this.ahora();
+    if (!this.puedeEntrarSinTotp(admin, ahora)) {
+      await verificarFicticio(contrasena);
+      await this.auditar(
+        {
+          actorId: admin.id,
+          accion: 'admin.login_fallido',
+          entidadId: admin.id,
+          despues: { motivo: 'enrolamiento_vencido' },
+        },
+        contexto,
+      );
+      throw credencialesInvalidas();
+    }
+
     const intento = await this.repositorio.reservarIntento(admin.id, ahora);
     if (intento === null) {
       await verificarFicticio(contrasena);
@@ -151,8 +165,11 @@ export class AuthAdminService {
 
   /** Segundo paso con el código de la app autenticadora. */
   async verificarTotp(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
-    const { admin, intento } = await this.prepararSegundoPaso(sesion, contexto, true);
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    // Se descifra antes de contar el intento: una MASTER_KEY mal configurada da 500 sin dejar
+    // fallos fantasma que terminen bloqueando a todos (auditoría de la 3.2).
     const totp = await this.secretoTotp(admin.id);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
     const paso = totp ? verificarTotp(totp.secreto, codigo, this.reloj()) : null;
     // El paso se marca como usado de forma atómica: el mismo código no sirve dos veces.
     if (paso === null || !(await this.repositorio.usarPasoTotp(admin.id, paso))) {
@@ -164,7 +181,8 @@ export class AuthAdminService {
 
   /** Segundo paso con un código de recuperación (sirve una sola vez). */
   async usarCodigoRecuperacion(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
-    const { admin, intento } = await this.prepararSegundoPaso(sesion, contexto, true);
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
     const restantes = await this.repositorio.consumirCodigo(
       admin.id,
       hashCodigoRecuperacion(codigo),
@@ -186,9 +204,8 @@ export class AuthAdminService {
    * y devuelve lo que la app autenticadora necesita. No se puede si el TOTP ya está activo:
    * cambiarlo exige que un superadmin lo restablezca (3.3) o la consola.
    */
-  async enrolarTotp(sesion: SesionAdmin) {
-    const admin = await this.adminDeSesion(sesion);
-    if (admin.totpActivadoAt) throw totpYaActivo();
+  async enrolarTotp(sesion: SesionAdmin, contexto: Contexto) {
+    const admin = await this.adminParaSegundoPaso(sesion, false);
     const secreto = nuevoSecretoTotp();
     const cifrado = cifrar(this.entorno.MASTER_KEY, secreto, contextoTotp(admin.id));
     if (
@@ -200,6 +217,10 @@ export class AuthAdminService {
     ) {
       throw totpYaActivo();
     }
+    await this.auditar(
+      { actorId: admin.id, accion: 'admin.totp_enrolamiento_iniciado', entidadId: admin.id },
+      contexto,
+    );
     return { secreto: base32(secreto), uri: uriOtpauth(secreto, EMISOR_TOTP, admin.email) };
   }
 
@@ -208,12 +229,10 @@ export class AuthAdminService {
    * el TOTP, entrega los 10 códigos de recuperación (se muestran UNA vez) y completa el ingreso.
    */
   async activarTotp(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
-    const { admin, intento } = await this.prepararSegundoPaso(sesion, contexto, false);
+    const admin = await this.adminParaSegundoPaso(sesion, false);
     const totp = await this.secretoTotp(admin.id);
-    if (!totp) {
-      await this.repositorio.devolverIntento(admin.id);
-      throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero genere el código QR.');
-    }
+    if (!totp) throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero genere el código QR.');
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
     const paso = verificarTotp(totp.secreto, codigo, this.reloj());
     if (paso === null) {
       await this.registrarFallo(admin, intento, 'totp', contexto, sesion);
@@ -236,6 +255,8 @@ export class AuthAdminService {
       contexto,
     );
     const emitida = await this.entrar(admin, sesion, contexto, { metodo: 'totp_enrolado' });
+    // Si alguien más tenía una sesión pendiente (p. ej. con la misma contraseña), ya no sirve.
+    await this.repositorio.revocarPendientesDe(admin.id, this.ahora());
     return { ...emitida, codigosRecuperacion: codigos };
   }
 
@@ -297,17 +318,26 @@ export class AuthAdminService {
     return admin;
   }
 
-  /**
-   * Antes de verificar un código: el TOTP debe estar (o no) activo según el paso, y se reserva
-   * el intento. Si la cuenta quedó bloqueada, la sesión pendiente ya no sirve.
-   */
-  private async prepararSegundoPaso(sesion: SesionAdmin, contexto: Contexto, conTotp: boolean) {
+  /** Sin TOTP activo solo se entra dentro del plazo que fijó la consola (24 h). */
+  private puedeEntrarSinTotp(admin: AdminGuardado, ahora: Date): boolean {
+    return admin.totpActivadoAt !== null || (admin.enrolarAntesDe ?? ahora) > ahora;
+  }
+
+  /** El TOTP debe estar activo (código o recuperación) o pendiente y en plazo (enrolar). */
+  private async adminParaSegundoPaso(sesion: SesionAdmin, conTotp: boolean) {
     const admin = await this.adminDeSesion(sesion);
     if (conTotp && !admin.totpActivadoAt) {
       throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero configure la app autenticadora.');
     }
     if (!conTotp && admin.totpActivadoAt) throw totpYaActivo();
+    if (!this.puedeEntrarSinTotp(admin, this.ahora())) {
+      throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    }
+    return admin;
+  }
 
+  /** Reserva el intento; si la cuenta quedó bloqueada, la sesión pendiente ya no sirve. */
+  private async reservarSegundoPaso(admin: AdminGuardado, sesion: SesionAdmin, contexto: Contexto) {
     const ahora = this.ahora();
     const intento = await this.repositorio.reservarIntento(admin.id, ahora);
     if (intento === null) {
@@ -318,7 +348,7 @@ export class AuthAdminService {
       );
       throw credencialesInvalidas();
     }
-    return { admin, intento };
+    return intento;
   }
 
   private async registrarFallo(

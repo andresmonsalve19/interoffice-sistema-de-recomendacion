@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { hashContrasena, MAX_CONTRASENA, verificarContrasena } from './contrasenas.js';
+import { ErrorApi } from '../comun/error-api.js';
+import {
+  hashContrasena,
+  MAX_CONTRASENA,
+  MAX_EN_ESPERA,
+  MAX_SIMULTANEOS,
+  verificarContrasena,
+} from './contrasenas.js';
 
 /**
  * Vector de la implementación de referencia (phc-winner-argon2, src/test.c): Argon2id v1.3,
@@ -41,10 +48,23 @@ describe('contraseñas con Argon2id', () => {
     await expect(hashContrasena(larga)).rejects.toThrow('Contraseña demasiado larga');
   });
 
-  it('atiende muchas verificaciones simultáneas (con turnos) sin errores', async () => {
-    const resultados = await Promise.all(
-      Array.from({ length: 10 }, () => verificarContrasena(VECTOR_REFERENCIA, 'password')),
+  it('atiende por turnos hasta llenar la cola; pasado el tope responde 503 sin calcular', async () => {
+    const capacidad = MAX_SIMULTANEOS + MAX_EN_ESPERA;
+    const resultados = await Promise.allSettled(
+      Array.from({ length: capacidad + 3 }, () =>
+        verificarContrasena(VECTOR_REFERENCIA, 'password'),
+      ),
     );
-    expect(resultados.every(Boolean)).toBe(true);
+    const atendidas = resultados.filter((r) => r.status === 'fulfilled');
+    const rechazadas = resultados.filter((r) => r.status === 'rejected');
+    expect(atendidas).toHaveLength(capacidad);
+    expect(atendidas.every((r) => r.value)).toBe(true);
+    expect(rechazadas).toHaveLength(3);
+    for (const r of rechazadas) {
+      expect(r.reason).toBeInstanceOf(ErrorApi);
+      expect((r.reason as ErrorApi).getStatus()).toBe(503);
+    }
+    // Al vaciarse la cola vuelve a atender.
+    expect(await verificarContrasena(VECTOR_REFERENCIA, 'password')).toBe(true);
   });
 });
