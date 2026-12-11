@@ -244,7 +244,7 @@ export class ClientesService {
    * Supresión (Ley 1581): borra al cliente con sus códigos y sesiones. Sus cotizaciones quedan
    * sin cliente y sin destinatarios: se vacían todos, porque el correo pudo cambiar después de
    * enviarlas (auditorías de la 3.4). Sus conversaciones quedan sin sesión.
-   * La auditoría guarda solo campos sin datos personales (cambios.ts).
+   * La auditoría guarda solo campos sin datos personales (`@interoffice/db/auditoria`).
    */
   async suprimir(id: string, actor: Actor) {
     await this.bd.$transaction(async (tx) => {

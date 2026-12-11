@@ -35,7 +35,7 @@ function presentar({ items, ...paquete }: FilaPaquete) {
   return { ...paquete, productos: items.map((item) => item.producto) };
 }
 
-/** Lo que se audita: los ids de los productos, separados por comas (cambios.ts). */
+/** Lo que se audita: los ids de los productos, separados por comas (`@interoffice/db/auditoria`). */
 function foto(paquete: FilaPaquete) {
   return {
     clave: paquete.clave,
