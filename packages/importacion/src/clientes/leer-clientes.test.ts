@@ -198,7 +198,12 @@ describe('leerClientes: archivos inválidos', () => {
       [
         // U+0090 (C1): el XML lo admite, a diferencia de casi todos los C0.
         empresa({ 4: 'MUEBLES\u0090 S.A.S.' }),
-        'El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.',
+        'El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.',
+      ],
+      [
+        // U+202E invierte el texto que sigue: en el admin se vería otro nombre (revisión 2.4).
+        empresa({ 4: 'MUEBLES \u202ES.A.S.' }),
+        'El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.',
       ],
       [
         empresa({ 4: 'X'.repeat(1_001) }),

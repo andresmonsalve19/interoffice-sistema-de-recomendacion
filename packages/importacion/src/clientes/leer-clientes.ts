@@ -213,8 +213,8 @@ function leerHoja(
     if (!nombre) error('Falta el nombre o razón social.');
     else if (nombre.length > LARGO_MAXIMO_CLIENTE.nombre) {
       error(`El nombre es muy largo (máximo ${LARGO_MAXIMO_CLIENTE.nombre} caracteres).`);
-    } else if (/\p{Cc}/u.test(nombre)) {
-      error('El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.');
+    } else if (/[\p{Cc}\p{Cf}]/u.test(nombre)) {
+      error('El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.');
     }
 
     const correo = normalizarCorreo(texto('correo'));
