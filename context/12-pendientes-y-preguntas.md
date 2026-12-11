@@ -29,6 +29,7 @@
 | A19 | La lista está fechada en **abril 2026**. ¿Sigue vigente?                                                                                           | I     | ⚪    | Los datos son ficticios; el admin cargará la lista real.                                                                                                                                                                                                            |
 | A20 | **Precio con decimales** en el Excel (p. ej. una fórmula `/0.75` que da 266666,67): ¿se redondea o se rechaza? | I | 🟡 | El importador rechaza la fila con un error y pide corregirla; no redondea. En los Excel actuales todos los precios son enteros. |
 | A21 | Al importar, ¿cómo se sabe cuál archivo es la **lista 1** y cuál la **lista 2**? (p. ej. por el nombre de la hoja: "CLIENTE FINAL" y "CLIENTE FINAL REPETITIVO"). | I | 🟡 | El admin elige cuál es cuál y la vista previa muestra la hoja y el título de cada archivo; no se deduce. |
+| A22 | **Fórmulas en las listas**: los Excel actuales calculan precios con fórmulas, incluso con vínculos a otro libro (`+[1]DISTRIBUIDOR!E4/0.75`). Se importa el último resultado guardado, pero si el archivo pide recalcular al abrir o el vínculo cambió, Excel puede mostrar otro precio que el que se importa. ¿Se exige subir la lista con **valores pegados** (sin fórmulas) o se siguen aceptando? | U/I | 🟡 | Se aceptan y se importa el valor guardado ([docs/03 §9](../docs/03-seguridad.md)). La vista previa con las diferencias frente a la BD (fase 4) es la defensa. |
 
 ## B. Negocio y reglas
 
