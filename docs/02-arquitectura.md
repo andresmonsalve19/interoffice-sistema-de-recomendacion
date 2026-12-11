@@ -12,7 +12,7 @@
 | Base de datos | **PostgreSQL 16 + pgvector** | Datos relacionales y búsqueda semántica en el mismo motor. |
 | ORM (`packages/db`) | **Prisma** | Migraciones versionadas y tipos. |
 | Validación (`packages/shared`) | **Zod** | Los mismos esquemas en frontend, API e importadores. |
-| Excel | **exceljs** 4.4.0 (`packages/importacion`) | Leer el formato actual (celdas combinadas) y generar plantillas. Sin mantenimiento activo. `xlsx.load` lee el ZIP con JSZip: por eso cada archivo se revisa, se descomprime con topes y se rearma antes de abrirlo ([docs/03 §9](03-seguridad.md)). Se fuerza `unzipper` 0.12.5, que solo usa el lector por *streaming* (no se usa). Si aparece una vulnerabilidad alta sin parche, se evalúa un lector propio con saxes y dejar exceljs solo para las plantillas. |
+| Excel | **exceljs** 4.4.0 (`packages/importacion`) | Leer el formato actual (celdas combinadas) y generar plantillas. Sin mantenimiento activo. `xlsx.load` lee el ZIP con JSZip: por eso cada archivo se revisa, se descomprime con topes y se rearma antes de abrirlo ([docs/03 §9](03-seguridad.md)). Los atributos se revisan con **saxes** 5.0.1, el mismo parser que usa exceljs, fijado como dependencia directa. Se fuerza `unzipper` 0.12.5, que solo usa el lector por *streaming* (no se usa). Si aparece una vulnerabilidad alta sin parche, se evalúa un lector propio con saxes y dejar exceljs solo para las plantillas. |
 | PDF | **@react-pdf/renderer** | Cotización. |
 | Correo | **Resend o Brevo** (API) + Mailpit en desarrollo | OTP y cotizaciones; SPF, DKIM y DMARC. |
 | Imágenes | Volumen del VPS + **sharp** (recodificar a WebP) | Barato; se puede migrar a R2. |

@@ -91,11 +91,16 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - ZIP estricto: EOCD al final exacto, directorio central coherente con el conteo, el mismo nombre y método en el encabezado local, sin ZIP64, cifrado, campo Unicode Path ni rutas con `..`, `\\` o `/` inicial, sin partes repetidas.
 - Cada parte se descomprime de verdad con tope (`maxOutputLength`), y se comprueban su tamaño y su CRC32. Máximo 20 MB descomprimidos y 100 partes.
 - Lista blanca de partes (sin `vbaProject.bin`, ActiveX ni `xl/embeddings`) y tipos de contenido sin `macroEnabled`.
-- Antes de exceljs se cuentan filas (≤ 5000), celdas (≤ 100 000), textos, rangos combinados o validados (≤ 1000, que cubran ≤ 100 000 celdas) y elementos XML.
+- Antes de exceljs se recorre cada parte XML con **saxes 5.0.1, el mismo parser de exceljs**, así que se leen los mismos atributos que él verá. Con regex, un atributo escondido en el valor de otro (`x=' ref="A1"' ref="A1:XFD1048576"`), las comillas simples o los espacios alrededor del `=` engañaban la revisión. El XML mal formado y los atributos repetidos se rechazan.
+- Topes del **libro entero**, porque exceljs carga también las hojas ocultas: ≤ 5 hojas, ≤ 5000 filas por hoja, ≤ 100 000 celdas, textos, ≤ 1000 rangos combinados o validados que cubran ≤ 100 000 celdas, y ≤ 1 000 000 de elementos XML. Con topes por hoja, 90 hojas ocultas en 56 KB consumían 2,35 GB.
 - Las columnas (`<col min max>`) no pueden pasar de la 16 384 (XFD).
 - Se quitan los nombres definidos de `xl/workbook.xml`, incluidas las áreas de impresión: el parser no los usa, y uno de toda la hoja en un .xlsx de 17 KB agotaba la memoria. Las columnas sin tope lo hacían igual.
 - exceljs recibe un ZIP rearmado solo con las partes revisadas: lee exactamente lo que se validó.
 - Las fórmulas nunca se evalúan. El CSV de salida antepone `'` a los textos que empiezan con `= + - @`.
+
+**Pendiente de endurecimiento (no bloquea):**
+- Entregar a exceljs solo las partes que el parser necesita. Los comentarios, dibujos y medios se aceptan, pero exceljs crea celdas para los comentarios. No se pueden quitar sin más: la hoja los referencia por sus relaciones, y exceljs falla si falta la parte. Los dos Excel de listas tienen imágenes. Hay que quitar también esas referencias y probarlo con los archivos de `assets/`.
+- Los errores guardan el original en `cause`. La API debe registrarlo solo en logs internos y nunca devolverlo al cliente.
 
 **Pendiente para el admin y el worker (fases 3–4):**
 - La API solo valida sesión, tamaño (`bodyLimit` de 10 MB) y firma, y encola. Nunca llama al parser dentro de la petición.
