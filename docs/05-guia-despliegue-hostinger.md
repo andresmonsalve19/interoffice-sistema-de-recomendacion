@@ -108,7 +108,8 @@ GHCR_OWNER=<usuario u org GitHub>
 
 ## 7. Primer arranque
 1. `docker compose up -d` → comprobar `docker compose ps` y los logs.
-2. Migraciones: `docker compose run --rm api pnpm prisma migrate deploy`.
+2. Migraciones: `docker compose run --rm api pnpm prisma migrate deploy`. La extensión `vector` la crea el superusuario de PostgreSQL antes (`infra/postgres/init/01-extensiones.sql`, al crear el volumen): no es *trusted*, así que en una base nueva o restaurada con un dueño sin superusuario, `CREATE EXTENSION vector` se corre a mano primero ([ADR-005](adr/005-embeddings-del-catalogo.md)).
+   - **Embeddings** (hasta la fase 5): `OPENAI_API_KEY` va solo en el entorno del worker, con un `env_file` de permisos 600 o un secreto de Docker; nunca en el YAML de Compose ni en el contenedor de la API. Se calculan con `docker compose run --rm worker node dist/embeddings/cli.js productos`.
 3. **Datos del piloto**: el seed ficticio (`pnpm db:semilla`) **no corre en el VPS**: solo acepta `NODE_ENV=development|test` y una base local. Cómo se cargan los datos del piloto (tarea 8.7) está por decidir con el usuario (ver [context/12](../context/12-pendientes-y-preguntas.md)).
 4. Crear el **superadmin**: `docker compose run --rm api pnpm admin:create --email … ` (pide la contraseña por consola y muestra el QR o secreto TOTP una sola vez).
 5. Entrar al admin (pasando por Cloudflare Access), configurar el TOTP, cargar la **clave de IA**, el modelo por agente y el **tope de gasto**.

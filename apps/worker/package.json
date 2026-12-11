@@ -11,11 +11,14 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch --env-file=../../.env src/main.ts",
     "start": "node dist/main.js",
+    "embeddings": "tsx --env-file=../../.env src/embeddings/cli.ts",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "dependencies": {
+    "@interoffice/ai": "workspace:*",
+    "@interoffice/db": "workspace:*",
     "pg-boss": "^12.41.0",
     "zod": "^4.6.7"
   },

@@ -75,7 +75,7 @@
 > - las sesiones usan `tokenHash` (y `mfaVerificadaAt` / `otpVerificadoAt`);
 > - `Client.tipo` es `PERSONA_NATURAL | EMPRESA`, con el origen `SEED` y `habeasDataVersion`;
 > - cotizaciones e importaciones guardan copias para trazabilidad.
-> Los embeddings se agregan en la tarea 2.6.
+> Los embeddings van en `ProductEmbedding` (tarea 2.6, [ADR-005](adr/005-embeddings-del-catalogo.md)).
 
 ```
 // Seguridad
@@ -93,8 +93,9 @@ ClientSession(id, clientId?, priceListId, createdAt, expiresAt, ipHash)
 Category(id, slug, nombre, orden)
 Product(id, codigo?, referencia, nombre, alias[], tipo[SILLA|PARTE|KIT|TAPIZADO|ADICIONAL], categoryId,
         descripcion, atributos Json {mecanismo, brazos, base, rodachina, columna, material, espaldar, ...},
-        estado[DISPONIBLE|AGOTADO|PROXIMAMENTE|NO_APLICA|INACTIVO], disponibleDesde?, stock Int?, embedding vector, esPrueba)
+        estado[DISPONIBLE|AGOTADO|PROXIMAMENTE|NO_APLICA|INACTIVO], disponibleDesde?, stock Int?, esPrueba)
   // codigo NO es único (hay duplicados en la fuente); se indexa
+ProductEmbedding(productId, modelo, hashTexto, vector vector(1536))   // ADR-005: OpenAI text-embedding-3-small
 ProductImage(id, productId, path, alt, orden)
 ProductOption(id, productId, grupo[MECANISMO|BRAZO], valor, varianteProductId?)
 ProductCompatibility(id, parteId, productoId, fuente, verificado)
