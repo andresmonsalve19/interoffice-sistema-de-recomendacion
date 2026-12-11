@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | A1 | **Código duplicado `600-0104-000020`** (NOVAISO y NOVAISO PP IMPORTADO). | I | 🔴 | En BD el código no será clave única: se usa un id interno y el importador avisa los duplicados. |
 | A2 | **Código duplicado `600-0110-000010`** (TAP-E-AMARI y TAP-A-5). | I | 🔴 | Igual que A1. |
-| A3 | **PRANNA, MURANO y SILVERTEX sin código**; SILVERTEX dice "MURANO" en la descripción. | I | 🟡 | Se cargan como "adicional de tapicería" con código interno `ADIC-PRANNA`, etc. |
+| A3 | **PRANNA, MURANO y SILVERTEX sin código**; SILVERTEX dice "MURANO" en la descripción. | I | 🟡 | Se cargan como "adicional de tapicería" **sin código** (no se inventa uno); se identifican por la referencia, que es única entre los productos sin código ([ADR-003](../docs/adr/003-modelo-de-datos-y-migraciones.md)). |
 | A4 | EVO/TREK **EJ-261.MS BR006PP / EJ-281.MS BR006PP** dicen "BRAZO FIJO", pero BR006PP es ajustable. | I | ⚪ | La IA usa la característica del brazo (catálogo y lista de partes): ajustable. |
 | A5 | Línea **KAN**: "MEC BASCULANTE" (lista) vs "mecanismo un bloqueo" (catálogo). ¿Son lo mismo? | I | 🟡 | La IA muestra el texto del catálogo. |
 | A6 | **Peso máximo** soportado por silla: la garantía lo menciona, pero no está documentado. | I | 🟡 | La IA dice que comercial lo confirma; no inventa cifras. |

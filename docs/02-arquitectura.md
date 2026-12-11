@@ -67,6 +67,15 @@
 ```
 
 ## 4. Modelo de datos (Prisma, resumen)
+> Fuente de verdad: [`packages/db/prisma/schema.prisma`](../packages/db/prisma/schema.prisma) ([ADR-003](adr/003-modelo-de-datos-y-migraciones.md)). Diferencias con este resumen:
+> - `Product.familia` + `atributos` reemplazan a `ProductOption`;
+> - `Product.activo` reemplaza al estado `INACTIVO`;
+> - `PriceList` tiene `numero` y `requiereOtp` y no tiene `ivaIncluido`;
+> - las sesiones usan `tokenHash` (y `mfaVerificadaAt` / `otpVerificadoAt`);
+> - `Client.tipo` es `PERSONA_NATURAL | EMPRESA`, con el origen `SEED` y `habeasDataVersion`;
+> - cotizaciones e importaciones guardan copias para trazabilidad.
+> Los embeddings se agregan en la tarea 2.6.
+
 ```
 // Seguridad
 AdminUser(id, email, nombre, rol[SUPERADMIN|COMERCIAL|LECTOR], passwordHash, totpSecretEnc, recoveryCodesHash[], failedAttempts, lockedUntil, activo)
@@ -163,6 +172,7 @@ Después ─▶ Evaluador (job) → puntaje → Optimizador (semanal) → propue
 Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-001](adr/001-stack-tecnologico.md): stack y versiones. Incluye monorepo TypeScript, NestJS frente a las rutas API de Next y pg-boss en lugar de Redis/BullMQ.
 - ✅ [ADR-002](adr/002-estructura-monorepo-y-convenciones.md): estructura del monorepo, rutas `/api` y `/healthz`, calidad y contenedores.
+- ✅ [ADR-003](adr/003-modelo-de-datos-y-migraciones.md): Prisma 7, convenciones del modelo, CHECK y permisos en la migración, y quién migra.
 - Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
 - Pendiente (fase 2/3): imágenes en volumen local con backup (y no en S3/R2) para el MVP.

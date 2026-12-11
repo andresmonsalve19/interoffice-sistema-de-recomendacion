@@ -15,7 +15,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - CI en GitHub Actions: formato, lint, tipos, pruebas, build, `pnpm audit`, integración con PostgreSQL + pgvector y gitleaks; Dependabot para npm, acciones e imágenes Docker.
 - Entorno Docker de desarrollo: PostgreSQL + pgvector, Mailpit, API, worker, web y admin con healthchecks.
 - ADR-001 (stack) y ADR-002 (estructura y convenciones).
+- Esquema de datos con Prisma 7 (`packages/db`) y migración inicial: admin, clientes, catálogo, listas, cotizaciones, IA e importación (ADR-003). Scripts `pnpm db:migrate`, `db:deploy` y `db:status`.
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
+- Migraciones solo con el rol dueño; `AuditLog` de solo inserción y `_prisma_migrations` inaccesible para el rol de la app; reglas CHECK de integridad, verificadas en CI.
 - `minimatch` 11.0.10 forzado en `@nestjs/cli` (GHSA-3924-r96c-gp9w, baja).

@@ -6,6 +6,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 |---|---|---|---|
 | [001](001-stack-tecnologico.md) | Stack tecnológico y versiones base | Aceptada | 2026-12-10 |
 | [002](002-estructura-monorepo-y-convenciones.md) | Estructura del monorepo y convenciones de desarrollo | Aceptada | 2026-12-10 |
+| [003](003-modelo-de-datos-y-migraciones.md) | Modelo de datos y migraciones con Prisma 7 | Aceptada | 2026-12-10 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
 - Vercel AI SDK como capa multiproveedor (fase 5)
