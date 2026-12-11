@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@interoffice/db": "workspace:*",
+    "@interoffice/shared": "workspace:*",
     "exceljs": "4.4.0",
     "saxes": "5.0.1"
   },
