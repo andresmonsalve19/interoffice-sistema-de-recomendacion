@@ -137,7 +137,11 @@ export async function leerStock(
 
 /** `OpcionesStock.hoy` (AAAA-MM-DD): una fecha mal escrita compararía mal como texto. */
 export function revisarHoy(hoy: string): void {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(hoy)) throw new RangeError('hoy debe ser AAAA-MM-DD.');
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hoy);
+  const fecha = m && new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (!fecha || fecha.toISOString().slice(0, 10) !== hoy) {
+    throw new RangeError('hoy debe ser una fecha AAAA-MM-DD.');
+  }
 }
 
 /** Qué puede guardar cada columna; lo demás es un error de la fila. */
@@ -253,7 +257,13 @@ function leerHoja(
     const stock = leerCantidad(celda('stock').value, error);
     const fecha = leerFecha(celda('disponibleDesde').value, error);
     if (estado && stock !== undefined) revisarEstado(estado, stock, error);
-    if (fecha && celda('disponibleDesde').numFmt === FECHA_CORTA_REGIONAL) {
+    // Solo si es una fecha de verdad (un texto se ve tal cual) y va con su estado.
+    if (
+      fecha &&
+      estado === 'PROXIMAMENTE' &&
+      sinHipervinculo(celda('disponibleDesde').value) instanceof Date &&
+      celda('disponibleDesde').numFmt === FECHA_CORTA_REGIONAL
+    ) {
       aviso(
         `DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ` +
           `se importa ${fecha}. Mejor use el formato AAAA-MM-DD de la plantilla.`,

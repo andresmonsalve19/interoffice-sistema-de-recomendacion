@@ -275,6 +275,7 @@ describe('leerListaPrecios: formato de Interoffice', () => {
         [SECCION, 'C-1', 'KAN \u202E(GR)', 'D', 10],
         [SECCION, 'C\u200B2', 'B', 'D', 10],
         [SECCION, 'C-3', 'BIEN', 'D', 10],
+        [SECCION, 'C-4', 'CON\nSALTO', 'D', 10], // Alt+Enter: se ve, cuenta como espacio
       ]),
     );
     const invisibles =
@@ -284,7 +285,7 @@ describe('leerListaPrecios: formato de Interoffice', () => {
       { fila: 4, mensaje: invisibles },
       { fila: 5, mensaje: invisibles },
     ]);
-    expect(lista.filas.map((f) => f.referencia)).toEqual(['BIEN']);
+    expect(lista.filas.map((f) => f.referencia)).toEqual(['BIEN', 'CON\nSALTO']);
   });
 
   it('rechaza referencias demasiado largas', async () => {

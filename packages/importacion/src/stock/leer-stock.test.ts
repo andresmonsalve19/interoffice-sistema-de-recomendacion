@@ -229,15 +229,22 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
         ['C-1', 'A', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 2: dd/mm/yyyy;@
         ['C-2', 'B', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 3: [$-240A]dd/mm/yyyy
         ['C-3', 'C', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 4: integrado 14
+        ['C-4', 'D', 0, 'PROXIMAMENTE', '2027-03-01'], // 5: texto con el 14: se ve igual
       ],
       (hoja) => {
         hoja.getCell('E2').numFmt = 'dd/mm/yyyy;@';
         hoja.getCell('E3').numFmt = '[$-240A]dd/mm/yyyy';
         hoja.getCell('E4').numFmt = 'mm-dd-yy';
+        hoja.getCell('E5').numFmt = 'mm-dd-yy';
       },
     );
     expect(errores).toEqual([]);
-    expect(filas.map((f) => f.disponibleDesde)).toEqual(['2027-02-01', '2027-02-01', '2027-02-01']);
+    expect(filas.map((f) => f.disponibleDesde)).toEqual([
+      '2027-02-01',
+      '2027-02-01',
+      '2027-02-01',
+      '2027-03-01',
+    ]);
     expect(avisos).toEqual([
       {
         fila: 4,
@@ -432,9 +439,9 @@ describe('leerStock: lo que Excel muestra distinto de lo que se importaría', ()
   });
 
   it('rechaza una fecha de hoy mal escrita', async () => {
-    await expect(leerStock(await libro([]), { hoy: '2026-1-5' })).rejects.toBeInstanceOf(
-      RangeError,
-    );
+    for (const hoy of ['2026-1-5', '2026-13-45', '2027-02-30']) {
+      await expect(leerStock(await libro([]), { hoy })).rejects.toBeInstanceOf(RangeError);
+    }
   });
 
   it('falla sin el encabezado de la plantilla', async () => {

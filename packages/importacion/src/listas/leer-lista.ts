@@ -16,7 +16,7 @@
  * fila (impiden importar) y avisos (no lo impiden; tarea 2.5). Los duplicados se detectan con la
  * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
-import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
+import { claveProducto, normalizarCodigo, normalizarEspacios } from '@interoffice/db/normalizacion';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   formatoDePrecioValido,
@@ -46,6 +46,10 @@ export interface FilaLista {
   grupo: string;
   /** null si la celda está vacía (context/12 A3). */
   codigo: string | null;
+  /**
+   * Cruda (solo sin espacios al borde), para que el CSV de context/data salga igual: antes de la
+   * BD se normaliza con `normalizarEspacios`, o se busca por `claveProducto`.
+   */
   referencia: string;
   descripcion: string;
   /** Precio en COP sin IVA. null en las filas de un paquete que no son la primera. */
@@ -205,8 +209,9 @@ function leerHoja(
     const descripcion = texto('descripcion');
     const codigo = texto('codigo') || null;
     // Llegan a la BD, a la vista previa y al cliente: un U+202E invertiría lo que se ve y un ESC
-    // falsearía la terminal del CLI (auditoría de la 2.5).
-    if (/[\p{Cc}\p{Cf}]/u.test(`${codigo ?? ''}${referencia}`)) {
+    // falsearía la terminal del CLI (auditoría de la 2.5). Como en el stock, los saltos de línea y
+    // tabuladores cuentan como espacios (la clave de la BD los normaliza).
+    if (/[\p{Cc}\p{Cf}]/u.test(normalizarEspacios(`${codigo ?? ''} ${referencia}`))) {
       errores.push({
         fila: n,
         mensaje:
