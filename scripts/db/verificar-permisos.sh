@@ -16,7 +16,10 @@ set -euo pipefail
 # actualizar esta lista.
 CHECKS_ESPERADOS='AIProviderConfig_last4
 AdminUser_email_minusculas
+AdminUser_intentos_no_negativos
+AdminUser_totp_activo_con_secreto
 AdminUser_totp_con_version
+AdminUser_totp_paso_no_negativo
 AgentConfig_max_tokens
 AgentConfig_temperatura
 BudgetConfig_fila_unica
@@ -159,6 +162,14 @@ debe_fallar "Ruta de imagen inválida: ${ruta}" \
    INSERT INTO \"ProductImage\" (id, \"productId\", path, alt) VALUES (gen_random_uuid(), '00000000-0000-7000-8000-000000000005', '${ruta}', 'x')" \
   'ProductImage_ruta_relativa'
 done
+ADMIN="INSERT INTO \"AdminUser\" (id, email, nombre, rol, \"passwordHash\", \"updatedAt\")
+       VALUES ('00000000-0000-7000-8000-000000000006', 'prueba@ejemplo.co', 'p', 'LECTOR', 'x', now())"
+debe_fallar 'TOTP activo sin secreto' \
+  "${ADMIN}; UPDATE \"AdminUser\" SET \"totpActivadoAt\" = now() WHERE id = '00000000-0000-7000-8000-000000000006'" \
+  'AdminUser_totp_activo_con_secreto'
+debe_fallar 'Intentos fallidos negativos' \
+  "${ADMIN}; UPDATE \"AdminUser\" SET \"failedAttempts\" = -1 WHERE id = '00000000-0000-7000-8000-000000000006'" \
+  'AdminUser_intentos_no_negativos'
 
 if ((fallos > 0)); then
   echo "${fallos} verificación(es) fallaron." >&2

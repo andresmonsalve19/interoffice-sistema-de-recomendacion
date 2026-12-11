@@ -45,9 +45,14 @@ model AdminUser {
   /// Versión de la MASTER_KEY con que se cifró el TOTP (rotación).
   totpKeyVersion    Int?      @db.SmallInt
   totpActivadoAt    DateTime?
-  /// Hash de cada código de recuperación. Fase 3: consumir con una actualización condicional
-  /// atómica (o pasar a tabla propia) para que un código no sirva dos veces.
+  /// Último paso de 30 s en que se aceptó un código TOTP: un código no sirve dos veces
+  /// (RFC 6238 §5.2). Se actualiza con una condición atómica (`< paso`).
+  totpUltimoPaso    Int?
+  /// SHA-256 de cada código de recuperación (80 bits). Se consume con `array_remove` en una
+  /// sola actualización condicional, para que un código no sirva dos veces.
   recoveryCodesHash String[]
+  /// Intentos fallidos seguidos (contraseña o código). Se reserva el intento ANTES de
+  /// verificar, en la misma actualización que fija el bloqueo (docs/03 §11).
   failedAttempts    Int       @default(0)
   lockedUntil       DateTime?
   activo            Boolean   @default(true)
