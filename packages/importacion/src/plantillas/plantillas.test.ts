@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { leerClientes } from '../clientes/leer-clientes.js';
 import { leerListaPrecios } from '../listas/leer-lista.js';
 import { extraerPartes, LIMITES_XLSX, prepararXlsx } from '../xlsx/archivo.js';
+import { cruzarStock } from '../stock/cruzar.js';
+import { COLUMNAS_STOCK, leerStock } from '../stock/leer-stock.js';
 import {
-  COLUMNAS_STOCK,
   crearPlantilla,
   PLANTILLA_CLIENTES,
   PLANTILLA_LISTA,
@@ -184,3 +185,109 @@ describe('plantilla de stock', () => {
     expect(PLANTILLA_STOCK.columnas.map((c) => c.titulo)).toEqual(Object.values(COLUMNAS_STOCK));
   });
 });
+
+describe('plantilla de stock con el lector', () => {
+  const HOY = '2026-12-11';
+
+  it('vacía: no trae filas ni errores', async () => {
+    const leidos = await leerStock(await crearPlantilla(PLANTILLA_STOCK), { hoy: HOY });
+    expect(leidos).toEqual({ filas: [], errores: [], avisos: [] });
+  });
+
+  it('el ejemplo de INSTRUCCIONES es una fila válida', async () => {
+    const ejemplo = PLANTILLA_STOCK.columnas.map((c) => c.ejemplo);
+    const leidos = await leerStock(await llenar(PLANTILLA_STOCK, [ejemplo]), { hoy: HOY });
+    expect(leidos.errores).toEqual([]);
+    expect(leidos.avisos).toEqual([]);
+    expect(leidos.filas).toEqual([
+      {
+        fila: 2,
+        codigo: '000-0000-000001',
+        referencia: 'SILLA EJEMPLO',
+        stock: 0,
+        estado: 'PROXIMAMENTE',
+        disponibleDesde: '2027-02-01',
+        nota: null,
+      },
+    ]);
+  });
+
+  it('aceptación: el stock ficticio de context/data se lee igual y cruza con la lista', async () => {
+    const csv = leerCsvSimple('stock-ficticio.csv');
+    expect(csv).toHaveLength(156);
+    const leidos = await leerStock(
+      await llenar(
+        PLANTILLA_STOCK,
+        csv.map((f) => [
+          f['codigo']!,
+          f['referencia']!,
+          f['stock'] === '' ? null : Number(f['stock']),
+          f['estado']!,
+          // Como lo escribiría el usuario en la columna de fecha: Excel lo vuelve fecha.
+          f['disponible_desde'] ? new Date(`${f['disponible_desde']}T00:00:00Z`) : null,
+          f['nota']!,
+        ]),
+      ),
+      { hoy: HOY },
+    );
+    expect(leidos.errores).toEqual([]);
+    expect(leidos.avisos).toEqual([]);
+    expect(
+      leidos.filas.map((f) => [
+        f.codigo ?? '',
+        f.referencia,
+        f.stock === null ? '' : String(f.stock),
+        f.estado,
+        f.disponibleDesde ?? '',
+        f.nota ?? '',
+      ]),
+    ).toEqual(
+      csv.map((f) => [
+        f['codigo'],
+        f['referencia'],
+        f['stock'],
+        f['estado'],
+        f['disponible_desde'],
+        f['nota'],
+      ]),
+    );
+
+    const productos = leerCsvSimple('listas-precios.csv').map((f) => ({
+      codigo: f['codigo'] || null,
+      referencia: f['referencia']!,
+    }));
+    expect(cruzarStock(leidos.filas, productos)).toEqual({ errores: [], avisos: [] });
+  });
+});
+
+/** CSV de context/data con comillas dobles (RFC 4180, sin saltos de línea dentro de comillas). */
+function leerCsvSimple(archivo: string): Record<string, string>[] {
+  const texto = readFileSync(
+    new URL(`../../../../context/data/${archivo}`, import.meta.url),
+    'utf8',
+  );
+  const [encabezado, ...lineas] = texto.trim().split(/\r?\n/).map(separarCsv);
+  return lineas.map((l) => Object.fromEntries(encabezado!.map((c, i) => [c, l[i] ?? ''])));
+}
+
+function separarCsv(linea: string): string[] {
+  const campos: string[] = [];
+  let campo = '';
+  let entreComillas = false;
+  for (let i = 0; i < linea.length; i++) {
+    const c = linea[i]!;
+    if (entreComillas && c === '"' && linea[i + 1] === '"') {
+      campo += '"';
+      i++;
+    } else if (c === '"') {
+      entreComillas = !entreComillas;
+    } else if (c === ',' && !entreComillas) {
+      campos.push(campo);
+      campo = '';
+    } else {
+      campo += c;
+    }
+  }
+  campos.push(campo);
+  return campos;
+}

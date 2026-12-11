@@ -21,7 +21,8 @@
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
     "listas:csv": "tsx src/cli/listas-a-csv.ts",
     "plantillas": "tsx src/cli/plantillas.ts",
-    "clientes:revisar": "tsx src/cli/revisar-clientes.ts"
+    "clientes:revisar": "tsx src/cli/revisar-clientes.ts",
+    "stock:revisar": "tsx src/cli/revisar-stock.ts"
   },
   "dependencies": {
     "@interoffice/db": "workspace:*",

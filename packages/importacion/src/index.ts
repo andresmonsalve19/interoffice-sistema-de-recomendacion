@@ -10,6 +10,7 @@ export {
   AnalisisOcupadoError,
   leerClientesAislado,
   leerListaPreciosAislado,
+  leerStockAislado,
   type OpcionesAislamiento,
 } from './aislado/aislado.js';
 export { FormatoExcelError, type OpcionesLectura, type Problema } from './xlsx/libro.js';
@@ -37,8 +38,24 @@ export {
 } from './clientes/leer-clientes.js';
 export {
   COLUMNAS_STOCK,
-  crearPlantilla,
   ESTADOS_STOCK,
+  FormatoStockError,
+  hoyEnColombia,
+  LARGO_MAXIMO_STOCK,
+  leerStock,
+  STOCK_MAXIMO,
+  type EstadoStock,
+  type FilaStock,
+  type OpcionesStock,
+  type StockLeido,
+} from './stock/leer-stock.js';
+export {
+  cruzarStock,
+  PRODUCTOS_SIN_STOCK_NOMBRADOS,
+  type ProductoConClave,
+} from './stock/cruzar.js';
+export {
+  crearPlantilla,
   PLANTILLA_CLIENTES,
   PLANTILLA_LISTA,
   PLANTILLA_STOCK,

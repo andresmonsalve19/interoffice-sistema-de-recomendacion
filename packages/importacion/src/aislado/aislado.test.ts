@@ -6,11 +6,13 @@ import {
   leerClientes,
 } from '../clientes/leer-clientes.js';
 import { crearPlantilla, PLANTILLA_CLIENTES } from '../plantillas/plantillas.js';
+import { COLUMNAS_STOCK, FormatoStockError, leerStock } from '../stock/leer-stock.js';
 import { ArchivoInvalidoError } from '../xlsx/archivo.js';
 import {
   AnalisisOcupadoError,
   leerClientesAislado,
   leerListaPreciosAislado,
+  leerStockAislado,
   turno,
 } from './aislado.js';
 
@@ -31,6 +33,22 @@ describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
     expect(directo.filas).toHaveLength(1);
     expect(directo.errores).toHaveLength(1);
     expect(await leerClientesAislado(archivo)).toEqual(directo);
+  });
+
+  it('leen el stock igual que el lector directo, con su error propio', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('STOCK');
+    ws.addRow(Object.values(COLUMNAS_STOCK));
+    ws.addRow(['C-1', 'A', 3, 'DISPONIBLE']);
+    ws.addRow(['C-2', 'B', 3, 'AGOTADO']);
+    const archivo = new Uint8Array(await wb.xlsx.writeBuffer());
+    const directo = await leerStock(archivo, { hoy: '2026-12-11' });
+    expect(directo.filas).toHaveLength(1);
+    expect(directo.errores).toHaveLength(1);
+    expect(await leerStockAislado(archivo, { hoy: '2026-12-11' })).toEqual(directo);
+    await expect(leerStockAislado(await crearPlantilla(PLANTILLA_CLIENTES))).rejects.toBeInstanceOf(
+      FormatoStockError,
+    );
   });
 
   it('reconstruyen los errores propios, sin la causa', async () => {

@@ -66,6 +66,20 @@ export function formatoDeTexto(formato: string | undefined): boolean {
   return formato === undefined || formato === '' || formato === 'General' || formato === '@';
 }
 
+/**
+ * Por qué una celda de código o referencia no sirve para identificar el producto, o null si sirve.
+ * - `formato`: no es General ni Texto; un formato como `General;General;General;"SIL-100"`
+ *   mostraría otro código del que se importa.
+ * - `numero`: es un número con decimales (99.6 se ve "100") o de 12 cifras o más (se ve en
+ *   notación científica, 1,23457E+11).
+ */
+export function problemaDeClave(celda: Cell): 'formato' | 'numero' | null {
+  if (!formatoDeTexto(celda.numFmt)) return 'formato';
+  const numero = numeroCelda(celda.value);
+  if (numero !== null && !(Number.isInteger(numero) && Math.abs(numero) < 1e11)) return 'numero';
+  return null;
+}
+
 /** Formato de contabilidad de los Excel de Interoffice (número 42), como lo escribe Excel. */
 const CONTABILIDAD = '_-"$"\\ * #,##0_-;\\-"$"\\ * #,##0_-;_-"$"\\ * "-"_-;_-@_-';
 
@@ -95,6 +109,25 @@ const FORMATOS_DE_PRECIO = new Set([
 /** El formato del precio muestra el número tal cual (ver FORMATOS_DE_PRECIO). */
 export function formatoDePrecioValido(formato: string | undefined): boolean {
   return formato === undefined || formato === '' || FORMATOS_DE_PRECIO.has(formato);
+}
+
+/**
+ * Formatos de fecha que muestran día, mes y año completos: otro (`yyyy`, `mmm-yy`) ocultaría
+ * parte de la fecha que se importa. `mm-dd-yy` es el integrado 14, que Excel muestra como la
+ * fecha corta de la configuración regional.
+ */
+const FORMATOS_DE_FECHA = new Set([
+  'yyyy-mm-dd',
+  'yyyy/mm/dd',
+  'mm-dd-yy',
+  'dd/mm/yyyy',
+  'd/mm/yyyy',
+  'd/m/yyyy',
+  'dd-mm-yyyy',
+]);
+
+export function formatoDeFechaValido(formato: string | undefined): boolean {
+  return formato !== undefined && FORMATOS_DE_FECHA.has(formato);
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */

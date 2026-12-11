@@ -13,6 +13,7 @@
 import ExcelJS, { type DataValidation, type Worksheet } from 'exceljs';
 import { COLUMNAS_CLIENTES } from '../clientes/leer-clientes.js';
 import { COLUMNAS_LISTA } from '../listas/leer-lista.js';
+import { COLUMNAS_STOCK, ESTADOS_STOCK } from '../stock/leer-stock.js';
 import { MARCA_INSTRUCCIONES } from '../xlsx/libro.js';
 
 export interface ColumnaPlantilla {
@@ -216,18 +217,6 @@ export const PLANTILLA_LISTA: Plantilla = {
   ],
 };
 
-/** Columnas del Excel de stock (context/09). El lector se escribirá con la importación de stock. */
-export const COLUMNAS_STOCK = {
-  codigo: 'CODIGO',
-  referencia: 'REFERENCIA',
-  stock: 'STOCK',
-  estado: 'ESTADO',
-  disponibleDesde: 'DISPONIBLE DESDE',
-  nota: 'NOTA',
-} as const;
-
-export const ESTADOS_STOCK = ['DISPONIBLE', 'AGOTADO', 'PROXIMAMENTE', 'NO_APLICA'] as const;
-
 export const PLANTILLA_STOCK: Plantilla = {
   archivo: 'plantilla-stock.xlsx',
   hoja: 'STOCK',
@@ -251,7 +240,7 @@ export const PLANTILLA_STOCK: Plantilla = {
       ancho: 10,
       validacion: entero(0, 'El stock debe ser un número entero, 0 o mayor.'),
       ayuda: 'Unidades disponibles (entero, 0 o mayor). Vacío si el estado es NO_APLICA.',
-      ejemplo: '25',
+      ejemplo: '0',
     },
     {
       titulo: COLUMNAS_STOCK.estado,
@@ -260,7 +249,7 @@ export const PLANTILLA_STOCK: Plantilla = {
       ayuda:
         'DISPONIBLE (stock mayor que 0) · AGOTADO (stock 0) · PROXIMAMENTE (llega en la fecha ' +
         'de DISPONIBLE DESDE) · NO_APLICA (no maneja stock, p. ej. adicionales de tapicería).',
-      ejemplo: 'DISPONIBLE',
+      ejemplo: 'PROXIMAMENTE',
     },
     {
       titulo: COLUMNAS_STOCK.disponibleDesde,
@@ -276,7 +265,13 @@ export const PLANTILLA_STOCK: Plantilla = {
       ejemplo: '',
     },
   ],
-  notas: ['Un producto por fila, desde la fila 2. Las filas vacías se ignoran.'],
+  notas: [
+    'Un producto por fila, desde la fila 2. Las filas vacías se ignoran.',
+    'CODIGO y REFERENCIA deben ser los de la lista de precios: una fila que no corresponde a ' +
+      'ningún producto se rechaza. Los adicionales sin código van solo con la referencia.',
+    'No repita el mismo producto: esa fila se rechaza.',
+    'Pegue solo valores: las celdas con fórmulas se rechazan.',
+  ],
 };
 
 export const PLANTILLAS = {

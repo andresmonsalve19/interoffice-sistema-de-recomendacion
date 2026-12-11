@@ -20,8 +20,8 @@ import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   formatoDePrecioValido,
-  formatoDeTexto,
   numeroCelda,
+  problemaDeClave,
   rangoDeCelda,
   rangosCombinados,
   textoCelda,
@@ -183,9 +183,8 @@ function leerHoja(
     if (filaOculta(fila)) {
       avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
     }
-    // El código y la referencia atan el precio al producto: un formato como
-    // General;General;General;"SIL-100" mostraría otro código del que se importa.
-    const conFormato = CLAVES.filter((c) => !formatoDeTexto(celda(c).numFmt));
+    // El código y la referencia atan el precio al producto (`problemaDeClave`).
+    const conFormato = CLAVES.filter((c) => problemaDeClave(celda(c)) === 'formato');
     if (conFormato.length > 0) {
       errores.push({
         fila: n,
@@ -193,12 +192,7 @@ function leerHoja(
       });
       continue;
     }
-    // Un código o una referencia que es un número con decimales se ve redondeado (99.6 → "100"),
-    // y uno de 12 cifras o más en notación científica (1,23457E+11): se importaría otro.
-    const conDecimales = CLAVES.filter((c) => {
-      const numero = numeroCelda(celda(c).value);
-      return numero !== null && !(Number.isInteger(numero) && Math.abs(numero) < 1e11);
-    });
+    const conDecimales = CLAVES.filter((c) => problemaDeClave(celda(c)) === 'numero');
     if (conDecimales.length > 0) {
       errores.push({
         fila: n,
