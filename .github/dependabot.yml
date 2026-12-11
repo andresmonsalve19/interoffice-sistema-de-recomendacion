@@ -25,6 +25,9 @@ updates:
       # Quitar cuando ambos lo soporten.
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # Node 24 LTS por decisión del dueño (ADR-001); los tipos siguen la versión del runtime.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
@@ -51,6 +54,10 @@ updates:
       timezone: America/Bogota
     cooldown:
       default-days: 7
+    ignore:
+      # Node 24 LTS por decisión del dueño (ADR-001): solo parches y menores de la 24.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
     commit-message:
       prefix: build
 

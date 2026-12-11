@@ -39,6 +39,7 @@ Para las fases siguientes ya está decidido usar Prisma, el Vercel AI SDK (OpenA
 - **pg-boss en lugar de Redis/BullMQ:** reutiliza PostgreSQL, así que no hay otro servicio que operar, respaldar y asegurar en un VPS pequeño. El volumen esperado (20–30 consultas al día, según la reunión) está muy por debajo de su límite.
 - **PostgreSQL + pgvector:** datos relacionales y búsqueda semántica del catálogo en la misma base y en el mismo backup.
 - **TypeScript 6.0 y no 7.0:** TypeScript 7 (el compilador nativo) ya está publicado, pero typescript-eslint (`<6.1`) y el CLI de NestJS (`~6.0`) todavía no lo soportan. Se revisa cuando ambos lo admitan.
+- **Node 24 y no 26:** el 2026-12-10 el dueño decidió mantener Node 24 LTS (soporte hasta abril de 2028), con el que está probado todo el stack, aunque Node 26 ya es LTS. Dependabot ignora las versiones mayores de `node` y `@types/node`; el salto se decide aparte.
 - **PostgreSQL 16:** es la versión del plan aprobado. Existen imágenes de pgvector para PostgreSQL 17–19. Subir de versión es una decisión aparte (requiere migrar datos) y conviene tomarla antes de la salida a producción (fase 8).
 
 ## Alternativas consideradas
