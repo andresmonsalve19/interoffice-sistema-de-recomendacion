@@ -98,6 +98,7 @@ export function prepararXlsx(
 ): ArrayBuffer {
   const partes = extraerPartes(archivo, limites);
   revisarPartes(partes, limites);
+  quitarNombresDefinidos(partes);
   return armarZip(partes);
 }
 
@@ -246,12 +247,40 @@ export function revisarPartes(partes: Map<string, Uint8Array>, limites: LimitesX
   }
 }
 
+/**
+ * Quita los nombres definidos (incluidas las áreas de impresión) de xl/workbook.xml: el parser no
+ * los usa y exceljs crea un objeto por cada celda de su rango, así que uno de toda la hoja agota la
+ * memoria.
+ */
+function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
+  const original = texto(partes.get('xl/workbook.xml')!);
+  const limpio = original.replace(
+    /<((?:[\w.-]+:)?)definedNames\b[^>]*?(?:\/>|>[\s\S]*?<\/\1definedNames\s*>)/g,
+    '',
+  );
+  if (contar(limpio, etiqueta('definedName'))) throw danado('nombres definidos');
+  if (limpio !== original) partes.set('xl/workbook.xml', new TextEncoder().encode(limpio));
+}
+
+/** Columna más alta de Excel (XFD). */
+const COLUMNA_MAXIMA = 16_384;
+
 function revisarHoja(xml: string, limites: LimitesXlsx): void {
   if (contar(xml, etiqueta('row')) > limites.filasMaximas) throw demasiadasFilas(limites);
   for (const m of xml.matchAll(/<(?:[\w.-]+:)?row\b[^>]*?\sr="(\d+)"/g)) {
     if (Number(m[1]) > limites.filasMaximas) throw demasiadasFilas(limites);
   }
   if (contar(xml, etiqueta('c')) > limites.celdasMaximas) throw demasiado('celdas');
+
+  // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
+  let columnas = 0;
+  for (const m of xml.matchAll(/<(?:[\w.-]+:)?col\b([^>]*)>/g)) {
+    columnas++;
+    const min = Number(/\smin="(\d{1,5})"/.exec(m[1]!)?.[1]);
+    const max = Number(/\smax="(\d{1,5})"/.exec(m[1]!)?.[1]);
+    if (!(min >= 1 && min <= max && max <= COLUMNA_MAXIMA)) throw danado('ancho de columnas');
+  }
+  if (columnas !== contar(xml, etiqueta('col'))) throw danado('ancho de columnas');
 
   // Rangos que exceljs expande celda por celda: combinaciones y validaciones de datos.
   const rangos: string[] = [];

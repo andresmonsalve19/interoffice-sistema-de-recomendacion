@@ -181,7 +181,8 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
   it('acepta las combinaciones normales y una selección de toda la hoja', () => {
     const xml = hojaXml(
       '<sheetViews><sheetView><selection sqref="A1:XFD1048576"/></sheetView></sheetViews>' +
-        '<mergeCells count="2"><mergeCell ref="A3:N3"/><mergeCell ref="E110:E112"/></mergeCells>',
+        '<mergeCells count="2"><mergeCell ref="A3:N3"/><mergeCell ref="E110:E112"/></mergeCells>' +
+        '<cols><col min="1" max="2" width="9"/><col min="3" max="16384" width="5"/></cols>',
     );
     expect(() => revisar(xml)).not.toThrow();
   });
@@ -201,6 +202,9 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
       'una combinación con prefijo de espacio de nombres',
       '<x:mergeCells><x:mergeCell ref="A1:XFD1048576"/></x:mergeCells>',
     ],
+    ['un ancho de columnas hasta la 16 000 000', '<cols><col min="1" max="16000000"/></cols>'],
+    ['una columna después de XFD', '<cols><col min="20000" max="20001"/></cols>'],
+    ['una columna sin límites', '<cols><col width="9"/></cols>'],
   ])('rechaza %s', (_, cuerpo) => {
     expect(() => revisar(hojaXml(cuerpo))).toThrow(ArchivoInvalidoError);
   });
@@ -230,6 +234,36 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
         limites,
       ),
     ).toThrow(/celdas/);
+  });
+});
+
+describe('prepararXlsx: nombres definidos', () => {
+  const libroCon = (xml: string) =>
+    zip([TIPOS, { nombre: 'xl/workbook.xml', datos: xml, comprimir: true }]);
+  const libroFinal = (archivo: Uint8Array) =>
+    new TextDecoder().decode(
+      extraerPartes(new Uint8Array(prepararXlsx(archivo))).get('xl/workbook.xml'),
+    );
+
+  it('quita los nombres definidos, que exceljs expandiría celda por celda', () => {
+    const xml =
+      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><x:definedNames>' +
+      '<x:definedName name="_xlnm.Print_Area">\'L\'!$A$1:$XFD$1048576</x:definedName>' +
+      '</x:definedNames><calcPr/></workbook>';
+    expect(libroFinal(libroCon(xml))).toBe(
+      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><calcPr/></workbook>',
+    );
+    expect(libroFinal(libroCon('<workbook><definedNames/></workbook>'))).toBe(
+      '<workbook></workbook>',
+    );
+  });
+
+  it('rechaza un nombre definido suelto', () => {
+    expect(() =>
+      prepararXlsx(
+        libroCon('<workbook><definedName name="x">A1:XFD1048576</definedName></workbook>'),
+      ),
+    ).toThrow(ArchivoInvalidoError);
   });
 });
 
