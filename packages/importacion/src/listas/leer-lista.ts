@@ -75,7 +75,12 @@ type Columna = keyof typeof COLUMNAS;
 
 /** Para comparar encabezados y posibles duplicados: sin tildes, mayúsculas y espacios simples. */
 const comparable = (s: string) =>
-  s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
 
 export async function leerListaPrecios(
   archivo: Uint8Array,
@@ -127,7 +132,10 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     .replace(/\s+/g, ' ');
 
   // Paquetes por etiqueta: sus filas y el precio de la primera.
-  const paquetes = new Map<string, { filas: FilaLista[]; precio: number | null }>();
+  const paquetes = new Map<
+    string,
+    { filas: FilaLista[]; precio: number | null; precioConError: boolean }
+  >();
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
@@ -135,9 +143,6 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     const texto = (c: Columna) => textoCelda(celda(c).value);
     const valores = (Object.keys(COLUMNAS) as Columna[]).map(texto);
     if (valores.every((v) => v === '')) continue;
-    if (fila.hidden) {
-      avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
-    }
 
     // ── Fila de sección ──
     const rangoGrupo = rangoDeCelda(rangos, celda('grupo'));
@@ -150,6 +155,9 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     if (seccionCombinada || soloGrupo) {
       seccion = textoCelda(celda('grupo').master.value);
       continue;
+    }
+    if (fila.hidden) {
+      avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
     }
 
     const referencia = texto('referencia');
@@ -185,16 +193,23 @@ function leerHoja(hoja: Worksheet): ListaLeida {
     };
     if (rangoPrecio && rangoPrecio.filaHasta > rangoPrecio.filaDesde) {
       item.paquete = `PAQ-${celdaPrecio.master.address}-${rangoPrecio.filaHasta}`;
-      const abierto = paquetes.get(item.paquete) ?? { filas: [], precio: null };
+      const abierto = paquetes.get(item.paquete) ?? {
+        filas: [],
+        precio: null,
+        precioConError: false,
+      };
       abierto.filas.push(item);
       if (celdaPrecio.address === celdaPrecio.master.address) {
+        const antes = errores.length;
         item.precio = leerPrecio(celdaPrecio.value, n, errores);
         abierto.precio = item.precio;
+        abierto.precioConError = errores.length > antes;
       }
       paquetes.set(item.paquete, abierto);
     } else {
+      const antes = errores.length;
       item.precio = leerPrecio(celdaPrecio.value, n, errores);
-      if (item.precio === null && !errores.some((e) => e.fila === n)) {
+      if (item.precio === null && errores.length === antes) {
         errores.push({ fila: n, mensaje: 'Falta el precio.' });
       }
     }
@@ -203,7 +218,7 @@ function leerHoja(hoja: Worksheet): ListaLeida {
 
   for (const [etiqueta, p] of paquetes) {
     const primera = p.filas[0]!.fila;
-    if (p.precio === null && !errores.some((e) => e.fila === primera)) {
+    if (p.precio === null && !p.precioConError) {
       errores.push({ fila: primera, mensaje: `El paquete ${etiqueta} no tiene precio.` });
     }
     // La clave del paquete son los códigos de sus ítems (ADR-003).

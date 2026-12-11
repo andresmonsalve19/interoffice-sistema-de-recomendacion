@@ -203,7 +203,7 @@ describe('leerListaPrecios: formato de Interoffice', () => {
           [SECCION, 'C 1', 'REF', 'D', 10], // 4
           [SECCION, 'C  1', ' REF ', 'D', 10], // 5: misma clave en la BD (espacios)
           [SECCION, 'C-2', '', 'D', 10], // 6
-          [SECCION, 'C-3', 'A', 'D', null], // 7: paquete E7:E8 sin precio
+          [SECCION, 'C-3', '', 'D', null], // 7: paquete E7:E8 sin precio ni referencia
           [SECCION, 'C-4', 'B', 'D', null],
         ],
         { combinar: ['E7:E8'] },
@@ -213,6 +213,7 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(porFila.map((e) => [e.fila, e.mensaje])).toEqual([
       [5, 'Código y referencia repetidos (también en la fila 4).'],
       [6, 'Falta la referencia.'],
+      [7, 'Falta la referencia.'],
       [7, 'El paquete PAQ-E7-8 no tiene precio.'],
     ]);
   });
@@ -250,11 +251,11 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(lista.errores[0]?.mensaje).toContain('referencia es muy larga');
   });
 
-  it('avisa las filas ocultas y acepta hojas ocultas junto a la lista', async () => {
+  it('avisa las filas ocultas (no las secciones) y acepta hojas ocultas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]], {
         oculta: true,
-        filasOcultas: [4],
+        filasOcultas: [3, 4],
       }),
     );
     expect(lista.errores).toEqual([]);
