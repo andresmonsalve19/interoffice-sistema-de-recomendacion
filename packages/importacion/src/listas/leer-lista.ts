@@ -16,9 +16,19 @@
  * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
 import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
-import ExcelJS, { type CellValue, type Row, type Worksheet } from 'exceljs';
-import { LIMITES_XLSX, prepararXlsx, type LimitesXlsx } from '../xlsx/archivo.js';
+import type { CellValue, Worksheet } from 'exceljs';
 import { numeroCelda, rangoDeCelda, rangosCombinados, textoCelda } from '../xlsx/celdas.js';
+import {
+  abrirLibro,
+  buscarEncabezado,
+  comparable,
+  FormatoExcelError,
+  hojasVisibles,
+  type OpcionesLectura,
+  type Problema,
+} from '../xlsx/libro.js';
+
+export type { OpcionesLectura, Problema };
 
 export interface FilaLista {
   /** Número de fila en el Excel (para los mensajes y la trazabilidad). */
@@ -35,11 +45,6 @@ export interface FilaLista {
   paquete: string | null;
 }
 
-export interface Problema {
-  fila: number | null;
-  mensaje: string;
-}
-
 export interface ListaLeida {
   hoja: string;
   titulo: string;
@@ -50,13 +55,9 @@ export interface ListaLeida {
   avisos: Problema[];
 }
 
-export interface OpcionesLectura {
-  /** Cambia algunos límites técnicos del archivo (p. ej. en pruebas). */
-  limites?: Partial<LimitesXlsx>;
-}
-
-export class FormatoListaError extends Error {
-  override readonly name = 'FormatoListaError';
+/** El archivo no tiene el formato de lista de Interoffice. */
+export class FormatoListaError extends FormatoExcelError {
+  override readonly name: string = 'FormatoListaError';
 }
 
 /** La columna `precio` es INTEGER de 32 bits (ADR-003). */
@@ -73,32 +74,12 @@ const COLUMNAS = {
 } as const;
 type Columna = keyof typeof COLUMNAS;
 
-/** Para comparar encabezados y posibles duplicados: sin tildes, mayúsculas y espacios simples. */
-const comparable = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase();
-
 export async function leerListaPrecios(
   archivo: Uint8Array,
   opciones: OpcionesLectura = {},
 ): Promise<ListaLeida> {
-  const limites = { ...LIMITES_XLSX, ...opciones.limites };
-  // Valida, descomprime con topes y rearma el ZIP: exceljs solo ve las partes revisadas.
-  const zip = prepararXlsx(archivo, limites);
-
-  const libro = new ExcelJS.Workbook();
-  try {
-    await libro.xlsx.load(zip);
-  } catch (error) {
-    throw new FormatoListaError('No se pudo leer el archivo de Excel (¿está dañado?).', {
-      cause: error,
-    });
-  }
-  const hojas = libro.worksheets.filter((h) => h.state === 'visible' || h.state === undefined);
+  const { libro, limites } = await abrirLibro(archivo, opciones);
+  const hojas = hojasVisibles(libro);
   if (hojas.length !== 1) {
     throw new FormatoListaError(
       `El archivo debe tener una sola hoja con la lista; tiene ${hojas.length}.`,
@@ -114,7 +95,7 @@ export async function leerListaPrecios(
 }
 
 function leerHoja(hoja: Worksheet): ListaLeida {
-  const { filaEncabezado, columnas } = buscarEncabezado(hoja);
+  const { filaEncabezado, columnas } = encabezadoDeLista(hoja);
   const indices = Object.values(columnas);
   const primeraColumna = Math.min(...indices);
   const ultimaColumna = Math.max(...indices);
@@ -234,23 +215,9 @@ function leerHoja(hoja: Worksheet): ListaLeida {
   return { hoja: hoja.name, titulo, filas, errores, avisos };
 }
 
-function buscarEncabezado(hoja: Worksheet): {
-  filaEncabezado: number;
-  columnas: Record<Columna, number>;
-} {
-  for (let n = 1; n <= Math.min(10, hoja.rowCount); n++) {
-    const fila: Row = hoja.getRow(n);
-    const columnas: Partial<Record<Columna, number>> = {};
-    fila.eachCell((celda, c) => {
-      const nombre = comparable(textoCelda(celda.value));
-      for (const [clave, nombres] of Object.entries(COLUMNAS) as [Columna, readonly string[]][]) {
-        if (nombres.includes(nombre) && columnas[clave] === undefined) columnas[clave] = c;
-      }
-    });
-    const faltan = (Object.keys(COLUMNAS) as Columna[]).filter((k) => columnas[k] === undefined);
-    if (faltan.length === 0)
-      return { filaEncabezado: n, columnas: columnas as Record<Columna, number> };
-  }
+function encabezadoDeLista(hoja: Worksheet) {
+  const encontrado = buscarEncabezado(hoja, COLUMNAS);
+  if (encontrado) return encontrado;
   throw new FormatoListaError(
     'No se encontró el encabezado GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO ' +
       'en las primeras 10 filas.',
