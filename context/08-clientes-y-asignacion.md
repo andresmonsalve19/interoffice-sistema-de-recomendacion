@@ -29,7 +29,7 @@ Pesos aplicados desde el dígito más a la derecha: `3, 7, 13, 17, 19, 23, 29, 3
 - **Registrado en lista 1** → entra directo con precios de lista 1.
 - **Registrado en lista 2** → se envía un **OTP de 6 dígitos** al **correo registrado** (se muestra enmascarado). Vigencia de 10 minutos y máximo 5 intentos.
 - **No registrado** → formulario de registro: tipo, nombre o razón social, documento, **correo** y autorización de tratamiento de datos (Habeas Data, Ley 1581 de 2012). Queda en **lista 1** hasta que el admin lo reasigne.
-- El admin puede **cargar clientes masivamente por Excel** (vista previa, validación por fila, simulación, upsert o reemplazo) y reasignar listas.
+- El admin puede **cargar clientes masivamente por Excel** (vista previa, validación por fila, simulación, upsert o reemplazo) y reasignar listas. La carga usa la **plantilla de clientes** (tipo, tipo y número de documento, DV, nombre o razón social, correo y lista), porque el Excel actual solo trae nombre y lista ([12](12-pendientes-y-preguntas.md) B10).
 
 ## Cómo probar el OTP con datos ficticios
 Los correos `@example.com` no reciben mensajes. Para probar el flujo de lista 2:

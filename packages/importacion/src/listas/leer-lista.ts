@@ -1,7 +1,8 @@
 /**
  * Lector del Excel de listas de precios en el formato actual de Interoffice (context/07):
  *
- * - Una hoja por libro (p. ej. "CLIENTE FINAL" = lista 1, "CLIENTE FINAL REPETITIVO" = lista 2).
+ * - Una hoja con la lista por libro (p. ej. "CLIENTE FINAL" = lista 1, "CLIENTE FINAL REPETITIVO" =
+ *   lista 2). Las hojas sin el encabezado (p. ej. INSTRUCCIONES de la plantilla) se ignoran.
  * - Encabezado `GRUPO | CODIGO | RFERENCIA [sic] | DESCRIPCION | VALOR UNITARIO` (también se acepta
  *   "REFERENCIA"). Las columnas se ubican por su encabezado, no por su posición.
  * - Fila de sección: una fila combinada que cubre las 5 columnas, o una fila con solo GRUPO
@@ -16,9 +17,27 @@
  * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
 import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
-import ExcelJS, { type CellValue, type Row, type Worksheet } from 'exceljs';
-import { LIMITES_XLSX, prepararXlsx, type LimitesXlsx } from '../xlsx/archivo.js';
-import { numeroCelda, rangoDeCelda, rangosCombinados, textoCelda } from '../xlsx/celdas.js';
+import type { Cell, CellValue, Worksheet } from 'exceljs';
+import {
+  formatoDePrecioValido,
+  formatoDeTexto,
+  numeroCelda,
+  rangoDeCelda,
+  rangosCombinados,
+  textoCelda,
+} from '../xlsx/celdas.js';
+import {
+  abrirLibro,
+  columnaMuyLarga,
+  comparable,
+  FormatoExcelError,
+  filaOculta,
+  hojaConEncabezado,
+  type OpcionesLectura,
+  type Problema,
+} from '../xlsx/libro.js';
+
+export type { OpcionesLectura, Problema };
 
 export interface FilaLista {
   /** Número de fila en el Excel (para los mensajes y la trazabilidad). */
@@ -35,11 +54,6 @@ export interface FilaLista {
   paquete: string | null;
 }
 
-export interface Problema {
-  fila: number | null;
-  mensaje: string;
-}
-
 export interface ListaLeida {
   hoja: string;
   titulo: string;
@@ -50,71 +64,73 @@ export interface ListaLeida {
   avisos: Problema[];
 }
 
-export interface OpcionesLectura {
-  /** Cambia algunos límites técnicos del archivo (p. ej. en pruebas). */
-  limites?: Partial<LimitesXlsx>;
-}
-
-export class FormatoListaError extends Error {
-  override readonly name = 'FormatoListaError';
+/** El archivo no tiene el formato de lista de Interoffice. */
+export class FormatoListaError extends FormatoExcelError {
+  override readonly name: string = 'FormatoListaError';
 }
 
 /** La columna `precio` es INTEGER de 32 bits (ADR-003). */
 export const PRECIO_MAXIMO = 2_147_483_647;
+/** Columnas que identifican el producto de cada precio. */
+const CLAVES = ['codigo', 'referencia'] as const;
+
 /** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
 const LARGO_MAXIMO = { referencia: 200, descripcion: 1_000 } as const;
+/**
+ * Tope de caracteres de cada celda, medido antes de leerla (`columnaMuyLarga`): las celdas
+ * combinadas devuelven el texto de la principal, así que un texto enorme se leería en cada celda.
+ */
+const TOPES_CELDA = {
+  grupo: 1_000,
+  codigo: 200,
+  referencia: 1_000,
+  descripcion: 2_000,
+  precio: 64,
+} as const;
 
-const COLUMNAS = {
+export const COLUMNAS_LISTA = {
   grupo: ['GRUPO'],
   codigo: ['CODIGO'],
   referencia: ['REFERENCIA', 'RFERENCIA'],
   descripcion: ['DESCRIPCION'],
   precio: ['VALOR UNITARIO'],
 } as const;
-type Columna = keyof typeof COLUMNAS;
-
-/** Para comparar encabezados y posibles duplicados: sin tildes, mayúsculas y espacios simples. */
-const comparable = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toUpperCase();
+type Columna = keyof typeof COLUMNAS_LISTA;
+/** Como se escriben en la plantilla y en los Excel actuales. */
+const NOMBRES: Record<Columna, string> = {
+  grupo: COLUMNAS_LISTA.grupo[0],
+  codigo: COLUMNAS_LISTA.codigo[0],
+  referencia: COLUMNAS_LISTA.referencia[0],
+  descripcion: COLUMNAS_LISTA.descripcion[0],
+  precio: COLUMNAS_LISTA.precio[0],
+};
 
 export async function leerListaPrecios(
   archivo: Uint8Array,
   opciones: OpcionesLectura = {},
 ): Promise<ListaLeida> {
-  const limites = { ...LIMITES_XLSX, ...opciones.limites };
-  // Valida, descomprime con topes y rearma el ZIP: exceljs solo ve las partes revisadas.
-  const zip = prepararXlsx(archivo, limites);
-
-  const libro = new ExcelJS.Workbook();
-  try {
-    await libro.xlsx.load(zip);
-  } catch (error) {
-    throw new FormatoListaError('No se pudo leer el archivo de Excel (¿está dañado?).', {
-      cause: error,
-    });
-  }
-  const hojas = libro.worksheets.filter((h) => h.state === 'visible' || h.state === undefined);
-  if (hojas.length !== 1) {
-    throw new FormatoListaError(
-      `El archivo debe tener una sola hoja con la lista; tiene ${hojas.length}.`,
-    );
-  }
-  const hoja = hojas[0]!;
-  if (hoja.rowCount > limites.filasMaximas) {
-    throw new FormatoListaError(
-      `La hoja tiene ${hoja.rowCount} filas; el máximo es ${limites.filasMaximas}.`,
-    );
-  }
-  return leerHoja(hoja);
+  const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
+    new FormatoListaError(mensaje, opcionesError);
+  const { libro, limites } = await abrirLibro(archivo, opciones, { crearError });
+  const { hoja, filaEncabezado, columnas, avisos } = hojaConEncabezado(
+    libro,
+    limites,
+    {
+      titulos: COLUMNAS_LISTA,
+      nombres: NOMBRES,
+      descripcion: Object.values(NOMBRES).join(' | '),
+    },
+    crearError,
+  );
+  const lista = leerHoja(hoja, filaEncabezado, columnas);
+  return { ...lista, avisos: [...avisos, ...lista.avisos] };
 }
 
-function leerHoja(hoja: Worksheet): ListaLeida {
-  const { filaEncabezado, columnas } = buscarEncabezado(hoja);
+function leerHoja(
+  hoja: Worksheet,
+  filaEncabezado: number,
+  columnas: Record<Columna, number>,
+): ListaLeida {
   const indices = Object.values(columnas);
   const primeraColumna = Math.min(...indices);
   const ultimaColumna = Math.max(...indices);
@@ -139,9 +155,17 @@ function leerHoja(hoja: Worksheet): ListaLeida {
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
+    const muyLarga = columnaMuyLarga(fila, columnas, TOPES_CELDA);
+    if (muyLarga) {
+      errores.push({
+        fila: n,
+        mensaje: `El texto de ${NOMBRES[muyLarga]} es demasiado largo (máximo ${TOPES_CELDA[muyLarga]} caracteres).`,
+      });
+      continue;
+    }
     const celda = (c: Columna) => fila.getCell(columnas[c]);
     const texto = (c: Columna) => textoCelda(celda(c).value);
-    const valores = (Object.keys(COLUMNAS) as Columna[]).map(texto);
+    const valores = (Object.keys(COLUMNAS_LISTA) as Columna[]).map(texto);
     if (valores.every((v) => v === '')) continue;
 
     // ── Fila de sección ──
@@ -156,8 +180,31 @@ function leerHoja(hoja: Worksheet): ListaLeida {
       seccion = textoCelda(celda('grupo').master.value);
       continue;
     }
-    if (fila.hidden) {
+    if (filaOculta(fila)) {
       avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
+    }
+    // El código y la referencia atan el precio al producto: un formato como
+    // General;General;General;"SIL-100" mostraría otro código del que se importa.
+    const conFormato = CLAVES.filter((c) => !formatoDeTexto(celda(c).numFmt));
+    if (conFormato.length > 0) {
+      errores.push({
+        fila: n,
+        mensaje: `El formato de ${conFormato.map((c) => NOMBRES[c]).join(' y ')} puede mostrar en Excel otro valor: use el formato General o Texto.`,
+      });
+      continue;
+    }
+    // Un código o una referencia que es un número con decimales se ve redondeado (99.6 → "100"),
+    // y uno de 12 cifras o más en notación científica (1,23457E+11): se importaría otro.
+    const conDecimales = CLAVES.filter((c) => {
+      const numero = numeroCelda(celda(c).value);
+      return numero !== null && !(Number.isInteger(numero) && Math.abs(numero) < 1e11);
+    });
+    if (conDecimales.length > 0) {
+      errores.push({
+        fila: n,
+        mensaje: `${conDecimales.map((c) => NOMBRES[c]).join(' y ')} ${conDecimales.length > 1 ? 'deben' : 'debe'} ser un número entero de hasta 11 cifras o un texto.`,
+      });
+      continue;
     }
 
     const referencia = texto('referencia');
@@ -201,14 +248,14 @@ function leerHoja(hoja: Worksheet): ListaLeida {
       abierto.filas.push(item);
       if (celdaPrecio.address === celdaPrecio.master.address) {
         const antes = errores.length;
-        item.precio = leerPrecio(celdaPrecio.value, n, errores);
+        item.precio = leerPrecio(celdaPrecio, n, errores);
         abierto.precio = item.precio;
         abierto.precioConError = errores.length > antes;
       }
       paquetes.set(item.paquete, abierto);
     } else {
       const antes = errores.length;
-      item.precio = leerPrecio(celdaPrecio.value, n, errores);
+      item.precio = leerPrecio(celdaPrecio, n, errores);
       if (item.precio === null && errores.length === antes) {
         errores.push({ fila: n, mensaje: 'Falta el precio.' });
       }
@@ -234,34 +281,19 @@ function leerHoja(hoja: Worksheet): ListaLeida {
   return { hoja: hoja.name, titulo, filas, errores, avisos };
 }
 
-function buscarEncabezado(hoja: Worksheet): {
-  filaEncabezado: number;
-  columnas: Record<Columna, number>;
-} {
-  for (let n = 1; n <= Math.min(10, hoja.rowCount); n++) {
-    const fila: Row = hoja.getRow(n);
-    const columnas: Partial<Record<Columna, number>> = {};
-    fila.eachCell((celda, c) => {
-      const nombre = comparable(textoCelda(celda.value));
-      for (const [clave, nombres] of Object.entries(COLUMNAS) as [Columna, readonly string[]][]) {
-        if (nombres.includes(nombre) && columnas[clave] === undefined) columnas[clave] = c;
-      }
-    });
-    const faltan = (Object.keys(COLUMNAS) as Columna[]).filter((k) => columnas[k] === undefined);
-    if (faltan.length === 0)
-      return { filaEncabezado: n, columnas: columnas as Record<Columna, number> };
-  }
-  throw new FormatoListaError(
-    'No se encontró el encabezado GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO ' +
-      'en las primeras 10 filas.',
-  );
-}
-
-function leerPrecio(valor: CellValue, fila: number, errores: Problema[]): number | null {
+function leerPrecio(celda: Cell, fila: number, errores: Problema[]): number | null {
   const error = (mensaje: string) => {
     errores.push({ fila, mensaje });
     return null;
   };
+  const valor = celda.value;
+  // Un formato como "250.000" o #,##0, hace que Excel muestre otro precio del que se importa.
+  if (!formatoDePrecioValido(celda.numFmt)) {
+    return error(
+      'El formato del precio puede mostrar en Excel otro valor: use un formato de número o de ' +
+        'moneda ($) sin textos, escala, fracciones, porcentaje ni colores.',
+    );
+  }
   if (valor !== null && typeof valor === 'object' && !(valor instanceof Date)) {
     if ('error' in valor) return error(`El precio tiene un error de Excel (${valor.error}).`);
     if ('formula' in valor || 'sharedFormula' in valor) {

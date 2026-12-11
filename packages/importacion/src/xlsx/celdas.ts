@@ -19,8 +19,82 @@ function textoCrudo(valor: CellValue): string {
   if ('formula' in valor || 'sharedFormula' in valor) {
     return textoCrudo((valor as { result?: CellValue }).result ?? null);
   }
-  if ('text' in valor) return String(valor.text);
+  // Hipervínculo: `text` puede ser texto o texto enriquecido (Excel enlaza los correos que se pegan).
+  if ('text' in valor) return textoCrudo(valor.text);
   return '';
+}
+
+/**
+ * Largo del texto de una celda **sin armarlo**: O(1) para texto plano y O(tramos) para texto con
+ * formato (≤ 256, `prepararXlsx`). Sirve para rechazar un texto enorme antes de normalizarlo; una
+ * celda combinada devuelve el valor de la principal, así que el mismo texto se lee en cada celda
+ * del rango.
+ */
+export function largoCelda(valor: CellValue): number {
+  if (valor === null || valor === undefined) return 0;
+  if (typeof valor === 'string') return valor.length;
+  // Una fecha se lee como AAAA-MM-DD (textoCelda).
+  if (valor instanceof Date) return 10;
+  if (typeof valor !== 'object') return String(valor).length;
+  if ('richText' in valor) {
+    let largo = valor.richText.length;
+    // Un tramo puede venir sin <t> (solo formato).
+    for (const tramo of valor.richText) largo += (tramo.text as string | undefined)?.length ?? 0;
+    return largo;
+  }
+  if ('formula' in valor || 'sharedFormula' in valor) {
+    return largoCelda((valor as { result?: CellValue }).result ?? null);
+  }
+  if ('text' in valor) return largoCelda(valor.text);
+  return 0;
+}
+
+/**
+ * Formatos con los que Excel muestra lo mismo que se importa, para los datos de clientes.
+ * Cualquier otro puede ocultar el valor (`;;;`), cambiarlo por un texto (`0;0;0;"otro"`) o
+ * escalarlo (`#,##0,`). `0` y `#,##0` redondean los decimales, pero un documento con
+ * decimales ya es un error.
+ */
+const FORMATOS_LITERALES = new Set(['General', '@', '0', '#,##0']);
+
+export function formatoMuestraElValor(formato: string | undefined): boolean {
+  return formato === undefined || formato === '' || FORMATOS_LITERALES.has(formato);
+}
+
+/** Solo General o Texto: el formato no cambia ni redondea lo que se ve (código y referencia). */
+export function formatoDeTexto(formato: string | undefined): boolean {
+  return formato === undefined || formato === '' || formato === 'General' || formato === '@';
+}
+
+/** Formato de contabilidad de los Excel de Interoffice (número 42), como lo escribe Excel. */
+const CONTABILIDAD = '_-"$"\\ * #,##0_-;\\-"$"\\ * #,##0_-;_-"$"\\ * "-"_-;_-@_-';
+
+/**
+ * Formatos de precio aceptados, tal como los entrega exceljs (sin las \ del código: la revisión
+ * de styles.xml solo acepta escapar caracteres que se ven igual con o sin \). Es una lista
+ * cerrada y no una gramática: cada ronda de la auditoría encontró una forma de que un formato
+ * "válido" mostrara otro número (escala con comas, textos, decimales que parecen miles en
+ * Excel en inglés: #,##0.000 muestra 250.000 sobre 250). Son los de los Excel actuales de
+ * Interoffice y los de número de Excel.
+ */
+const FORMATOS_DE_PRECIO = new Set([
+  'General',
+  '0',
+  '0.00',
+  '#,##0',
+  '#,##0.00',
+  '#,##0_);(#,##0)',
+  '[$$-240A]#,##0',
+  '[$$]#,##0',
+  '[$$]#,##0.00',
+  '"$"#,##0',
+  '"$"#,##0.00',
+  CONTABILIDAD.replace(/\\(.)/g, '$1'),
+]);
+
+/** El formato del precio muestra el número tal cual (ver FORMATOS_DE_PRECIO). */
+export function formatoDePrecioValido(formato: string | undefined): boolean {
+  return formato === undefined || formato === '' || FORMATOS_DE_PRECIO.has(formato);
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */
@@ -30,6 +104,8 @@ export function numeroCelda(valor: CellValue): number | null {
     if ('formula' in valor || 'sharedFormula' in valor) {
       return numeroCelda((valor as { result?: CellValue }).result ?? null);
     }
+    // Con hipervínculo, exceljs envuelve el valor: { text, hyperlink }.
+    if ('text' in valor) return numeroCelda(valor.text);
   }
   return null;
 }

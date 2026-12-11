@@ -14,6 +14,8 @@ async function libro(
     combinar?: string[];
     encabezado?: string[];
     hojas?: number;
+    /** Las hojas extra llevan también el encabezado. */
+    encabezadoEnOtras?: boolean;
     oculta?: boolean;
     filasOcultas?: number[];
   } = {},
@@ -28,7 +30,13 @@ async function libro(
   for (const f of filas) ws.addRow(f);
   for (const r of opciones.combinar ?? []) ws.mergeCells(r);
   for (const n of opciones.filasOcultas ?? []) ws.getRow(n).hidden = true;
-  for (let i = 1; i < (opciones.hojas ?? 1); i++) wb.addWorksheet(`OTRA ${i}`).addRow(['x']);
+  for (let i = 1; i < (opciones.hojas ?? 1); i++) {
+    wb.addWorksheet(`OTRA ${i}`).addRow(
+      opciones.encabezadoEnOtras
+        ? ['GRUPO', 'CODIGO', 'REFERENCIA', 'DESCRIPCION', 'VALOR UNITARIO']
+        : ['x'],
+    );
+  }
   if (opciones.oculta) wb.addWorksheet('AUXILIAR', { state: 'hidden' }).addRow(['x']);
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
@@ -251,6 +259,82 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(lista.errores[0]?.mensaje).toContain('referencia es muy larga');
   });
 
+  it('acepta títulos de sección largos combinados sobre toda la fila', async () => {
+    const titulo =
+      'SILLAS ERGONÓMICAS DE MALLA CON CABECERO Y APOYABRAZOS AJUSTABLES 3D Y BASE DE ALUMINIO';
+    const lista = await leerListaPrecios(
+      await libro([[titulo], [titulo, 'C-1', 'REF', 'D', 10]], { combinar: ['A3:E3'] }),
+    );
+    expect(lista.errores).toEqual([]);
+    expect(lista.filas[0]?.seccion).toBe(titulo);
+  });
+
+  const conFormato = async (formatos: Record<string, string>) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      (await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 25_000]])) as unknown as ArrayBuffer,
+    );
+    for (const [celda, formato] of Object.entries(formatos)) {
+      wb.worksheets[0]!.getCell(celda).numFmt = formato;
+    }
+    return leerListaPrecios(new Uint8Array(await wb.xlsx.writeBuffer()));
+  };
+
+  it('rechaza formatos de precio con los que Excel muestra otro valor (rondas 3 y 4)', async () => {
+    expect((await conFormato({ E4: '[$$-240A]#,##0' })).errores).toEqual([]);
+    for (const formato of ['"250.000"', '#,##0,', '0%', '#,##0,.00', '0 "mil"']) {
+      expect((await conFormato({ E4: formato })).errores, formato).toEqual([
+        {
+          fila: 4,
+          mensaje:
+            'El formato del precio puede mostrar en Excel otro valor: use un formato de número ' +
+            'o de moneda ($) sin textos, escala, fracciones, porcentaje ni colores.',
+        },
+      ]);
+    }
+  });
+
+  it('rechaza formatos que cambian el código o la referencia que muestra Excel (ronda 4)', async () => {
+    expect((await conFormato({ B4: '@', C4: 'General' })).errores).toEqual([]);
+    const lista = await conFormato({ B4: 'General;General;General;"SIL-100"', C4: ';;;' });
+    expect(lista.filas).toEqual([]);
+    expect(lista.errores).toEqual([
+      {
+        fila: 4,
+        mensaje:
+          'El formato de CODIGO y REFERENCIA puede mostrar en Excel otro valor: use el formato ' +
+          'General o Texto.',
+      },
+    ]);
+  });
+
+  it('rechaza un código o referencia con formato numérico o con decimales (ronda 5)', async () => {
+    // Con formato 0, 12.5 se ve "13".
+    const conCero = await conFormato({ B4: '0' });
+    expect(conCero.errores.map((e) => e.mensaje)).toEqual([
+      'El formato de CODIGO puede mostrar en Excel otro valor: use el formato General o Texto.',
+    ]);
+    const decimales = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 99.6, 100.00000000001, 'D', 25_000]]),
+    );
+    expect(decimales.filas).toEqual([]);
+    expect(decimales.errores).toEqual([
+      {
+        fila: 4,
+        mensaje: 'CODIGO y REFERENCIA deben ser un número entero de hasta 11 cifras o un texto.',
+      },
+    ]);
+    const enteros = await leerListaPrecios(await libro([[SECCION], [SECCION, 1234, 'R', 'D', 10]]));
+    expect(enteros.errores).toEqual([]);
+    // Ronda 6: 12 cifras se ven en notación científica.
+    const largo = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 123_456_789_012, 'R', 'D', 10]]),
+    );
+    expect(largo.errores).toEqual([
+      { fila: 4, mensaje: 'CODIGO debe ser un número entero de hasta 11 cifras o un texto.' },
+    ]);
+  });
+
   it('avisa las filas ocultas (no las secciones) y acepta hojas ocultas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]], {
@@ -264,13 +348,47 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     ]);
   });
 
-  it('falla sin el encabezado, con varias hojas o con demasiadas filas', async () => {
+  it('ignora las hojas sin el encabezado (p. ej. INSTRUCCIONES)', async () => {
+    const lista = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]], { hojas: 3 }),
+    );
+    expect(lista.hoja).toBe('CLIENTE FINAL');
+    expect(lista.filas).toHaveLength(1);
+    // Las hojas con contenido se avisan por posición (no por nombre).
+    expect(lista.avisos).toEqual(
+      [2, 3].map((n) => ({
+        fila: null,
+        mensaje: `Se ignoró la hoja ${n} (contando de izquierda a derecha) porque no tiene el encabezado.`,
+      })),
+    );
+  });
+
+  it('falla si un título está en dos columnas o si una columna del encabezado está oculta', async () => {
+    await expect(
+      leerListaPrecios(
+        await libro([], {
+          encabezado: ['GRUPO', 'CODIGO', 'REFERENCIA', 'DESCRIPCION', 'VALOR UNITARIO', 'CODIGO'],
+        }),
+      ),
+    ).rejects.toThrow(/aparece dos veces en el encabezado/);
+    const archivo = await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]]);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(archivo as unknown as ArrayBuffer);
+    wb.worksheets[0]!.getColumn(5).hidden = true;
+    await expect(leerListaPrecios(new Uint8Array(await wb.xlsx.writeBuffer()))).rejects.toThrow(
+      /está oculta en Excel/,
+    );
+  });
+
+  it('falla sin el encabezado, con dos hojas con encabezado o con demasiadas filas', async () => {
     await expect(
       leerListaPrecios(
         await libro([], { encabezado: ['GRUPO', 'CODIGO', 'DESCRIPCION', 'VALOR UNITARIO'] }),
       ),
     ).rejects.toThrow(FormatoListaError);
-    await expect(leerListaPrecios(await libro([], { hojas: 2 }))).rejects.toThrow(/una sola hoja/);
+    await expect(
+      leerListaPrecios(await libro([], { encabezadoEnOtras: true, hojas: 2 })),
+    ).rejects.toThrow(/Hay 2 hojas con el encabezado/);
     const filas = Array.from({ length: 20 }, (_, i) => [SECCION, `C-${i}`, `R-${i}`, 'D', 1]);
     await expect(
       leerListaPrecios(await libro(filas), { limites: { filasMaximas: 10 } }),
