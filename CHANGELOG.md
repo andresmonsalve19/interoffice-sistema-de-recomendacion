@@ -47,5 +47,6 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
   - **Aislamiento:** como mucho dos análisis a la vez y 8 en espera.
 - El nombre del cliente y la nota del stock rechazan los caracteres de formato invisibles (`\p{Cf}`: inversión bidi, ancho cero), además de los de control.
 - Un fallo inesperado en el hilo de análisis informa solo el tipo de error nativo (`TypeError`…) en `cause`, para el log interno.
+- Auditoría de la importación de stock (2.5): se rechaza el sistema de fechas 1904 y un `<workbookPr>` fuera de su lugar (la fecha se veía 4 años corrida); un formato propio `mm-dd-yy` (exceljs lo confunde con la fecha corta regional, que se acepta con aviso); errores de Excel (`#N/A`) y tipos de dato que no corresponden; caracteres invisibles en código y referencia (stock y lista). Los CLI neutralizan los caracteres de control antes de escribir en la terminal.
 - `normalizarDocumento` no acepta coma decimal, separadores mezclados ni saltos de línea: "10.203.040,00" ya no se convierte en otro número.
 - `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).

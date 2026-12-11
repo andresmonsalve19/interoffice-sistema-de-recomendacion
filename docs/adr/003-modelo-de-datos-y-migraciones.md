@@ -76,7 +76,7 @@ Prisma no expresa CHECK, triggers ni permisos, así que van a mano al final de l
 ## Pendientes por fase (de la revisión de código y la auditoría de seguridad de la 2.1)
 | Fase | Pendiente |
 |---|---|
-| 2.2–2.4 | Importadores idempotentes por la clave natural; derivar la clave de paquete de los códigos; cerrar paquetes que desaparecen; calcular `estado` al importar stock. |
+| 2.2–2.4 | Importadores idempotentes por la clave natural; derivar la clave de paquete de los códigos; cerrar paquetes que desaparecen. El `estado` del stock no se calcula: lo trae la plantilla y se valida contra el stock (tarea 2.5), porque con el stock solo no se distingue PROXIMAMENTE de AGOTADO ni NO_APLICA. |
 | 2.3–5 | Normalizar el brazo de cada variante: la lista usa `BR006PP` y el catálogo `BR006 AJU…` (equivalencia en context/13). Hacerlo antes de los filtros y la búsqueda del asesor. |
 | 8 | Marcador de entorno en la BD (`produccion`/`piloto`/…) que el seed respete: única defensa si se corre por un túnel SSH (context/12 C7). |
 | 3 | Consumir OTP y códigos de recuperación de forma atómica; invalidar los OTP anteriores; HMAC con `OTP_PEPPER` e `IP_PEPPER`. |
