@@ -10,8 +10,10 @@
  * 2. Cada parte se descomprime DE VERDAD con un tope (`maxOutputLength`) y se comprueban su
  *    tamaño y su CRC32: no se confía en lo que declara el archivo.
  * 3. Solo se aceptan las partes de una lista blanca (sin macros, ActiveX ni objetos OLE).
- * 4. Se cuentan filas, celdas, rangos y elementos XML antes de cargar el libro. Los atributos
- *    se leen con saxes, el mismo parser de exceljs, para ver lo mismo que verá él.
+ * 4. Se cuentan filas, celdas, rangos, elementos XML y texto antes de cargar el libro. Los
+ *    atributos se leen con saxes, el mismo parser de exceljs, para ver lo mismo que verá él. El
+ *    texto se cuenta por cada celda que lo usa: un texto compartido de 14 MB (20 KB comprimido)
+ *    usado en muchas celdas obligaba a los lectores a recorrerlo una vez por celda.
  * 5. Se arma un ZIP nuevo, sin comprimir, solo con las partes revisadas: lo que lee exceljs es
  *    exactamente lo que se validó.
  *
@@ -39,6 +41,13 @@ export interface LimitesXlsx {
   celdasEnRangosMaximas: number;
   /** Máximo de elementos XML en todo el libro. */
   elementosXmlMaximos: number;
+  /**
+   * Máximo de caracteres de texto en las celdas de todo el libro, contando un texto compartido
+   * una vez por cada celda que lo usa (es lo que recorren los lectores).
+   */
+  textoMaximo: number;
+  /** Máximo de caracteres de un texto (el de una celda de Excel es 32 767). */
+  largoTextoMaximo: number;
 }
 
 /**
@@ -55,6 +64,8 @@ export const LIMITES_XLSX: LimitesXlsx = {
   rangosMaximos: 1_000,
   celdasEnRangosMaximas: 100_000,
   elementosXmlMaximos: 1_000_000,
+  textoMaximo: 8_000_000,
+  largoTextoMaximo: 32_767,
 };
 
 export class ArchivoInvalidoError extends Error {
@@ -231,7 +242,11 @@ interface Presupuesto {
   celdas: number;
   rangos: number;
   celdasEnRangos: number;
+  /** Caracteres de texto de las celdas (cada uso de un texto compartido cuenta). */
+  texto: number;
 }
+
+const TEXTOS_COMPARTIDOS = 'xl/sharedStrings.xml';
 
 const ES_HOJA = /^xl\/worksheets\/sheet\d+\.xml$/;
 
@@ -254,26 +269,62 @@ export function revisarPartes(partes: Map<string, Uint8Array>, limites: LimitesX
     throw new ArchivoInvalidoError(`El libro tiene más de ${limites.hojasMaximas} hojas.`);
   }
 
-  const presupuesto: Presupuesto = { elementos: 0, celdas: 0, rangos: 0, celdasEnRangos: 0 };
+  const presupuesto: Presupuesto = {
+    elementos: 0,
+    celdas: 0,
+    rangos: 0,
+    celdasEnRangos: 0,
+    texto: 0,
+  };
+  // Los textos compartidos primero: las hojas los usan por número.
+  const largos = partes.has(TEXTOS_COMPARTIDOS)
+    ? revisarTextosCompartidos(texto(partes.get(TEXTOS_COMPARTIDOS)!), limites, presupuesto)
+    : [];
   for (const [nombre, datos] of partes) {
-    if (!/\.(xml|rels|vml)$/.test(nombre)) continue;
+    if (!/\.(xml|rels|vml)$/.test(nombre) || nombre === TEXTOS_COMPARTIDOS) continue;
     const xml = texto(datos);
     if (ES_HOJA.test(nombre)) {
-      revisarHoja(xml, limites, presupuesto);
+      revisarHoja(xml, limites, presupuesto, largos);
       continue;
     }
-    let textos = 0;
-    recorrerEtiquetas(xml, (etiqueta) => {
-      contarElemento(presupuesto, limites);
-      if (
-        nombre === 'xl/sharedStrings.xml' &&
-        etiqueta === 'si' &&
-        ++textos > limites.celdasMaximas
-      ) {
-        throw demasiado('textos');
-      }
-    });
+    recorrerEtiquetas(xml, () => contarElemento(presupuesto, limites));
   }
+}
+
+/** Largo de cada texto compartido (`<si>`), en orden; cada uno ≤ largoTextoMaximo. */
+function revisarTextosCompartidos(
+  xml: string,
+  limites: LimitesXlsx,
+  presupuesto: Presupuesto,
+): number[] {
+  const largos: number[] = [];
+  let enTexto = 0;
+  recorrerEtiquetas(
+    xml,
+    (etiqueta) => {
+      contarElemento(presupuesto, limites);
+      if (etiqueta === 'si' && largos.push(0) > limites.celdasMaximas) throw demasiado('textos');
+      if (etiqueta === 't') enTexto++;
+    },
+    {
+      alTexto: (t) => {
+        const i = largos.length - 1;
+        if (enTexto === 0 || i < 0) return;
+        largos[i]! += t.length;
+        if (largos[i]! > limites.largoTextoMaximo) throw textoLargo(limites);
+      },
+      alCerrar: (etiqueta) => {
+        if (etiqueta === 't') enTexto--;
+      },
+    },
+  );
+  return largos;
+}
+
+function sumarTexto(caracteres: number, limites: LimitesXlsx, presupuesto: Presupuesto): void {
+  if (caracteres > limites.largoTextoMaximo) throw textoLargo(limites);
+  presupuesto.texto += caracteres;
+  if (presupuesto.texto > limites.textoMaximo) throw demasiado('texto');
 }
 
 function contarElemento(presupuesto: Presupuesto, limites: LimitesXlsx): void {
@@ -301,44 +352,79 @@ function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
 /** Columna más alta de Excel (XFD). */
 const COLUMNA_MAXIMA = 16_384;
 
-function revisarHoja(xml: string, limites: LimitesXlsx, presupuesto: Presupuesto): void {
+function revisarHoja(
+  xml: string,
+  limites: LimitesXlsx,
+  presupuesto: Presupuesto,
+  largos: readonly number[],
+): void {
   // Los atributos se leen con saxes, el mismo parser de exceljs. Con una regex, un atributo
   // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
   let filas = 0;
-  recorrerEtiquetas(xml, (nombre, atributos) => {
-    contarElemento(presupuesto, limites);
-    switch (nombre) {
-      case 'row': {
-        if (++filas > limites.filasMaximas) throw demasiadasFilas(limites);
-        // exceljs crea la fila r aunque esté vacía.
-        const r = atributos['r'];
-        if (r === undefined) break;
-        if (!/^\d{1,7}$/.test(r)) throw danado('número de fila');
-        if (Number(r) > limites.filasMaximas) throw demasiadasFilas(limites);
-        break;
+  /** Tipo de la celda abierta (`t`): "s" = el valor es el número de un texto compartido. */
+  let tipoCelda: string | undefined;
+  /** Dentro de <v> o <t> de una celda; su texto se junta hasta cerrar, como hace exceljs. */
+  let enValor = 0;
+  let valor = '';
+  recorrerEtiquetas(
+    xml,
+    (nombre, atributos) => {
+      contarElemento(presupuesto, limites);
+      switch (nombre) {
+        case 'v':
+        case 't':
+          if (enValor++ === 0) valor = '';
+          break;
+        case 'row': {
+          if (++filas > limites.filasMaximas) throw demasiadasFilas(limites);
+          // exceljs crea la fila r aunque esté vacía.
+          const r = atributos['r'];
+          if (r === undefined) break;
+          if (!/^\d{1,7}$/.test(r)) throw danado('número de fila');
+          if (Number(r) > limites.filasMaximas) throw demasiadasFilas(limites);
+          break;
+        }
+        case 'c':
+          if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
+          tipoCelda = atributos['t'];
+          break;
+        case 'col': {
+          // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
+          const min = numeroColumna(atributos['min']);
+          const max = numeroColumna(atributos['max']);
+          if (min === null || max === null || min > max) throw danado('ancho de columnas');
+          break;
+        }
+        case 'mergeCell':
+          agregarRango(atributos['ref'] ?? '', limites, presupuesto);
+          break;
+        case 'dataValidation': {
+          // (La selección y el formato condicional también tienen sqref, pero exceljs no los expande.)
+          const sqref = atributos['sqref'];
+          if (sqref === undefined) throw danado('validación de datos');
+          for (const rango of sqref.trim().split(/\s+/)) agregarRango(rango, limites, presupuesto);
+          break;
+        }
       }
-      case 'c':
-        if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
-        break;
-      case 'col': {
-        // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
-        const min = numeroColumna(atributos['min']);
-        const max = numeroColumna(atributos['max']);
-        if (min === null || max === null || min > max) throw danado('ancho de columnas');
-        break;
-      }
-      case 'mergeCell':
-        agregarRango(atributos['ref'] ?? '', limites, presupuesto);
-        break;
-      case 'dataValidation': {
-        // (La selección y el formato condicional también tienen sqref, pero exceljs no los expande.)
-        const sqref = atributos['sqref'];
-        if (sqref === undefined) throw danado('validación de datos');
-        for (const rango of sqref.trim().split(/\s+/)) agregarRango(rango, limites, presupuesto);
-        break;
-      }
-    }
-  });
+    },
+    {
+      alTexto: (t) => {
+        if (enValor === 0) return;
+        valor += t;
+        if (valor.length > limites.largoTextoMaximo) throw textoLargo(limites);
+      },
+      alCerrar: (nombre) => {
+        if ((nombre !== 'v' && nombre !== 't') || enValor === 0 || --enValor > 0) return;
+        // En una celda de texto compartido, <v> es el número del texto: cuenta su largo.
+        const indice = nombre === 'v' && tipoCelda === 's' ? Number(valor.trim()) : NaN;
+        sumarTexto(
+          Number.isInteger(indice) ? (largos[indice] ?? 0) : valor.length,
+          limites,
+          presupuesto,
+        );
+      },
+    },
+  );
 }
 
 /** Un rango que exceljs expandirá celda por celda (combinación o validación de datos). */
@@ -372,11 +458,19 @@ function numeroColumna(valor: string | undefined): number | null {
 function recorrerEtiquetas(
   xml: string,
   alAbrir: (nombre: string, atributos: Record<string, string>) => void,
+  eventos: { alTexto?: (texto: string) => void; alCerrar?: (nombre: string) => void } = {},
 ): void {
+  const sinPrefijo = (nombre: string) => nombre.slice(nombre.indexOf(':') + 1);
   const parser = new SaxesParser();
   parser.on('opentag', (nodo) => {
-    alAbrir(nodo.name.slice(nodo.name.indexOf(':') + 1), nodo.attributes);
+    alAbrir(sinPrefijo(nodo.name), nodo.attributes);
   });
+  const { alTexto, alCerrar } = eventos;
+  if (alTexto) {
+    parser.on('text', alTexto);
+    parser.on('cdata', alTexto);
+  }
+  if (alCerrar) parser.on('closetag', (nodo) => alCerrar(sinPrefijo(nodo.name)));
   try {
     parser.write(xml).close();
   } catch (error) {
@@ -518,6 +612,11 @@ const danado = (detalle: string) =>
 
 const demasiado = (que: string) =>
   new ArchivoInvalidoError(`El archivo tiene demasiado contenido (${que}) para importarlo.`);
+
+const textoLargo = (limites: LimitesXlsx) =>
+  new ArchivoInvalidoError(
+    `Hay una celda con más de ${limites.largoTextoMaximo} caracteres (el máximo de Excel).`,
+  );
 
 const demasiadasFilas = (limites: LimitesXlsx) =>
   new ArchivoInvalidoError(`La hoja tiene más de ${limites.filasMaximas} filas.`);

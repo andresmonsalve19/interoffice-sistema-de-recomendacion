@@ -267,6 +267,58 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     );
   });
 
+  it('cuenta cada uso de un texto compartido contra el tope de texto (amplificación)', () => {
+    // Un texto compartido largo usado por muchas celdas: pesa poco comprimido, pero exceljs y el
+    // lector lo recorren una vez por celda.
+    const limites = { ...LIMITES_XLSX, textoMaximo: 1_000 };
+    const compartidos = {
+      nombre: 'xl/sharedStrings.xml',
+      datos: `<sst><si><t>${'a'.repeat(100)}</t></si></sst>`,
+      comprimir: true,
+    };
+    const usos = (n: number) =>
+      revisarPartes(
+        extraerPartes(
+          zip([
+            TIPOS,
+            LIBRO,
+            compartidos,
+            hoja(
+              `<worksheet><sheetData><row>${'<c t="s"><v>0</v></c>'.repeat(n)}</row></sheetData></worksheet>`,
+            ),
+          ]),
+        ),
+        limites,
+      );
+    expect(() => usos(10)).not.toThrow();
+    expect(() => usos(11)).toThrow(/demasiado contenido \(texto\)/);
+  });
+
+  it('rechaza un texto de más de 32 767 caracteres, compartido o en la celda', () => {
+    const largo = 'a'.repeat(32_768);
+    const compartidos = {
+      nombre: 'xl/sharedStrings.xml',
+      datos: `<sst><si><r><t>${largo.slice(0, 16_384)}</t></r><r><t>${largo.slice(16_384)}</t></r></si></sst>`,
+      comprimir: true,
+    };
+    expect(() =>
+      revisarPartes(
+        extraerPartes(zip([TIPOS, LIBRO, compartidos, hoja(hojaXml(''))])),
+        LIMITES_XLSX,
+      ),
+    ).toThrow(/más de 32767 caracteres/);
+    expect(() =>
+      revisar(
+        `<worksheet><sheetData><row><c t="inlineStr"><is><t>${largo}</t></is></c></row></sheetData></worksheet>`,
+      ),
+    ).toThrow(/más de 32767 caracteres/);
+    expect(() =>
+      revisar(
+        `<worksheet><sheetData><row><c t="inlineStr"><is><t>${largo.slice(1)}</t></is></c></row></sheetData></worksheet>`,
+      ),
+    ).not.toThrow();
+  });
+
   it('rechaza filas o celdas por encima del límite', () => {
     const limites = { ...LIMITES_XLSX, filasMaximas: 3, celdasMaximas: 4 };
     const filas = (n: number) =>
