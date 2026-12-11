@@ -28,8 +28,14 @@ describe('normalización de claves naturales', () => {
     expect(claveProducto('600-0104-000020', 'NOVAISO')).not.toBe(
       claveProducto('600-0104-000020', 'NOVAISO (PP IMPORTADO)'),
     );
-    expect(claveProducto(null, 'PRANNA')).toBe('|PRANNA');
     expect(claveProducto('X', 'DC-  NOVAISO')).toBe(claveProducto('X', 'DC- NOVAISO'));
+  });
+
+  it('clave de producto sin colisiones por el texto del código o la referencia (tarea 2.7)', () => {
+    expect(claveProducto('A|B', 'C')).not.toBe(claveProducto('A', 'B|C'));
+    expect(claveProducto('A", "B', 'C')).not.toBe(claveProducto('A', 'B", "C'));
+    expect(claveProducto(null, 'PRANNA')).not.toBe(claveProducto('null', 'PRANNA'));
+    expect(claveProducto(null, 'PRANNA')).toBe(claveProducto(null, ' PRANNA '));
   });
 
   it('clave de paquete estable e independiente del orden', () => {

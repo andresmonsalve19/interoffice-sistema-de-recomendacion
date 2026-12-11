@@ -383,7 +383,7 @@ function revisarDuplicados(filas: FilaLista[], errores: Problema[], avisos: Prob
     }
     porClave.set(clave, f.fila);
 
-    const parecida = `${codigo ?? ''}|${comparable(f.referencia)}`;
+    const parecida = claveProducto(codigo, comparable(f.referencia));
     const otraParecida = parecidas.get(parecida);
     if (otraParecida !== undefined) {
       avisos.push({
