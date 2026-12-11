@@ -16,6 +16,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Entorno Docker de desarrollo: PostgreSQL + pgvector, Mailpit, API, worker, web y admin con healthchecks.
 - ADR-001 (stack) y ADR-002 (estructura y convenciones).
 - Esquema de datos con Prisma 7 (`packages/db`) y migración inicial: admin, clientes, catálogo, listas, cotizaciones, IA e importación (ADR-003). Scripts `pnpm db:migrate`, `db:deploy` y `db:status`.
+- Seed de datos ficticios (`pnpm db:semilla`): 156 productos, 87 imágenes, 7 paquetes, listas 1 y 2, compatibilidades de context/13 y 65 clientes, todo `esPrueba`. Nuevo `context/data/catalogo.csv` derivado de context/03 + 13.
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
