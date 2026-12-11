@@ -1,4 +1,4 @@
-import { Controller, Get, Global, Module } from '@nestjs/common';
+import { Controller, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -12,10 +12,12 @@ import {
   type SesionAdmin,
   VIGENCIA_MAXIMA_MS,
   VIGENCIA_PENDIENTE_MS,
+  VIGENCIA_REAUTENTICACION_MS,
 } from './auth-admin.service.js';
 import { hashContrasena } from './contrasenas.js';
+import { CABECERA_CSRF, tokenCsrf } from './csrf.js';
 import { NOMBRE_GALLETA } from './galleta.js';
-import { SesionActual } from './guardia.js';
+import { Reautenticacion, SesionActual } from './guardia.js';
 import { REPOSITORIO_AUTH } from './repositorio.js';
 import { type AdminEnMemoria, RepositorioAuthMemoria } from './repositorio-memoria.prueba.js';
 import { hotp, pasoTotp } from './totp.js';
@@ -62,6 +64,21 @@ class RutasPrueba {
   publica() {
     return { ok: true };
   }
+
+  /** Un cambio fuera del admin: no pasa por el origen ni el CSRF del admin. */
+  @Post('api/prueba')
+  @HttpCode(200)
+  cambioPublico() {
+    return { ok: true };
+  }
+
+  /** Acción sensible de prueba (como borrar una lista o importar en modo reemplazo). */
+  @Post('admin-api/prueba/sensible')
+  @HttpCode(200)
+  @Reautenticacion()
+  sensible() {
+    return { ok: true };
+  }
 }
 
 @Module({
@@ -103,12 +120,18 @@ describe('autenticación del admin (HTTP)', () => {
 
   // ─── Auxiliares ───
 
+  /** Como el panel: con el origen y, si hay sesión, la cookie y su token CSRF. */
   function enviar(metodo: 'GET' | 'POST', url: string, token?: string, cuerpo?: object) {
+    const cabeceras: Record<string, string> = { origin: ENTORNO_PRUEBA.ADMIN_ORIGEN };
+    if (token) {
+      cabeceras['cookie'] = `${NOMBRE_GALLETA}=${token}`;
+      cabeceras[CABECERA_CSRF] = tokenCsrf(token);
+    }
     return app.inject({
       method: metodo,
       url,
       ...(cuerpo ? { payload: cuerpo } : {}),
-      headers: token ? { cookie: `${NOMBRE_GALLETA}=${token}` } : {},
+      headers: cabeceras,
     });
   }
 
@@ -161,7 +184,11 @@ describe('autenticación del admin (HTTP)', () => {
     it('sin TOTP enrolado: deja una sesión pendiente de 10 min en una cookie __Host-', async () => {
       const respuesta = await login();
       expect(respuesta.statusCode).toBe(200);
-      expect(respuesta.json()).toEqual({ siguientePaso: 'enrolar_totp' });
+      // El token CSRF es el de ESTA sesión (pendiente).
+      expect(respuesta.json()).toEqual({
+        siguientePaso: 'enrolar_totp',
+        csrf: tokenCsrf(tokenDe(respuesta)),
+      });
       expect(respuesta.headers['set-cookie']).toMatch(
         new RegExp(
           `^${NOMBRE_GALLETA}=[A-Za-z0-9_-]{43}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Strict$`,
@@ -176,7 +203,7 @@ describe('autenticación del admin (HTTP)', () => {
 
     it('con TOTP enrolado pide el código', async () => {
       await enrolar();
-      expect((await login()).json()).toEqual({ siguientePaso: 'totp' });
+      expect((await login()).json()).toMatchObject({ siguientePaso: 'totp' });
     });
 
     it('normaliza el correo (mayúsculas y espacios)', async () => {
@@ -327,7 +354,10 @@ describe('autenticación del admin (HTTP)', () => {
         nombre: string;
         codigosRecuperacion: string[];
       }>();
-      expect(cuerpo).toMatchObject({ nombre: 'Admin de prueba' });
+      expect(cuerpo).toMatchObject({
+        nombre: 'Admin de prueba',
+        csrf: tokenCsrf(tokenDe(activada)),
+      });
       expect(cuerpo.codigosRecuperacion).toHaveLength(10);
       expect(admin.recoveryCodesHash).toHaveLength(10);
       expect(admin.totpActivadoAt).not.toBeNull();
@@ -338,7 +368,11 @@ describe('autenticación del admin (HTTP)', () => {
       expect((await enviar('GET', '/admin-api/auth/sesion', pendiente)).statusCode).toBe(401);
       const sesion = await enviar('GET', '/admin-api/auth/sesion', completa);
       expect(sesion.statusCode).toBe(200);
-      expect(sesion.json()).toEqual({ nombre: 'Admin de prueba' });
+      expect(sesion.json()).toEqual({
+        nombre: 'Admin de prueba',
+        csrf: tokenCsrf(completa),
+        reautenticacionHasta: null,
+      });
       expect(activada.headers['set-cookie']).toContain('Max-Age=28800;');
       expect(repositorio.auditoria.map((e) => e.accion)).toEqual([
         'admin.totp_enrolamiento_iniciado',
@@ -594,6 +628,316 @@ describe('autenticación del admin (HTTP)', () => {
         accion: 'admin.logout_todas',
         despues: { sesionesCerradas: 2 },
       });
+    });
+  });
+
+  // ─── CSRF (docs/03 §12) ───
+
+  describe('CSRF', () => {
+    /** Una solicitud armada a mano, con las cabeceras exactas que se indiquen. */
+    function crudo(url: string, cabeceras: Record<string, string>, cuerpo: object = {}) {
+      return app.inject({ method: 'POST', url, payload: cuerpo, headers: cabeceras });
+    }
+
+    it.each([
+      ['sin Origin', {}],
+      ['con otro Origin', { origin: 'https://otro.ejemplo.co' }],
+      ['con barra final', { origin: `${ENTORNO_PRUEBA.ADMIN_ORIGEN}/` }],
+      ['con Origin null', { origin: 'null' }],
+      ['desde otro sitio', { origin: ENTORNO_PRUEBA.ADMIN_ORIGEN, 'sec-fetch-site': 'cross-site' }],
+      [
+        'desde un subdominio',
+        { origin: ENTORNO_PRUEBA.ADMIN_ORIGEN, 'sec-fetch-site': 'same-site' },
+      ],
+    ])('el login %s se rechaza (403) sin tocar la cuenta', async (_caso, cabeceras) => {
+      const respuesta = await crudo('/admin-api/auth/login', cabeceras, {
+        correo: CORREO,
+        contrasena: CONTRASENA,
+      });
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json()).toEqual({
+        error: 'origen_invalido',
+        mensaje: 'Solicitud rechazada.',
+      });
+      expect(respuesta.headers['set-cookie']).toBeUndefined();
+      expect(admin.failedAttempts).toBe(0);
+      expect(repositorio.auditoria).toEqual([]);
+    });
+
+    it('acepta el origen del panel con Sec-Fetch-Site same-origin', async () => {
+      const respuesta = await crudo(
+        '/admin-api/auth/login',
+        { origin: ENTORNO_PRUEBA.ADMIN_ORIGEN, 'sec-fetch-site': 'same-origin' },
+        { correo: CORREO, contrasena: CONTRASENA },
+      );
+      expect(respuesta.statusCode).toBe(200);
+    });
+
+    it('un cambio con sesión sin el token CSRF, o con el de otra sesión, se rechaza', async () => {
+      const { token } = await enrolar();
+      const otra = await entrar();
+      const galleta = `${NOMBRE_GALLETA}=${token}`;
+      const origin = ENTORNO_PRUEBA.ADMIN_ORIGEN;
+      for (const cabeceras of [
+        { origin, cookie: galleta },
+        { origin, cookie: galleta, [CABECERA_CSRF]: tokenCsrf(otra) },
+        { origin, cookie: galleta, [CABECERA_CSRF]: token },
+        { origin, cookie: galleta, [CABECERA_CSRF]: tokenCsrf(token).slice(0, -1) },
+      ]) {
+        const respuesta = await crudo('/admin-api/auth/logout-todas', cabeceras);
+        expect(respuesta.statusCode).toBe(403);
+        expect(respuesta.json<{ error: string }>().error).toBe('csrf_invalido');
+      }
+      // Nada se cerró.
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
+      expect((await enviar('GET', '/admin-api/auth/sesion', otra)).statusCode).toBe(200);
+    });
+
+    it('un cambio con sesión y sin Origin se rechaza aunque traiga el token', async () => {
+      const { token } = await enrolar();
+      const respuesta = await crudo('/admin-api/auth/logout-todas', {
+        cookie: `${NOMBRE_GALLETA}=${token}`,
+        [CABECERA_CSRF]: tokenCsrf(token),
+      });
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json<{ error: string }>().error).toBe('origen_invalido');
+    });
+
+    it('la sesión pendiente también exige el token CSRF', async () => {
+      const pendiente = tokenDe(await login());
+      const respuesta = await crudo('/admin-api/auth/totp/enrolar', {
+        origin: ENTORNO_PRUEBA.ADMIN_ORIGEN,
+        cookie: `${NOMBRE_GALLETA}=${pendiente}`,
+      });
+      expect(respuesta.statusCode).toBe(403);
+      expect(admin.totpSecretEnc).toBeNull();
+    });
+
+    it('el logout sin Origin se rechaza y no borra la cookie', async () => {
+      const { token } = await enrolar();
+      const respuesta = await crudo('/admin-api/auth/logout', {
+        cookie: `${NOMBRE_GALLETA}=${token}`,
+      });
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.headers['set-cookie']).toBeUndefined();
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
+    });
+
+    it('las lecturas no piden Origin ni token; fuera del admin no aplica', async () => {
+      const { token } = await enrolar();
+      const lectura = await app.inject({
+        method: 'GET',
+        url: '/admin-api/auth/sesion',
+        headers: { cookie: `${NOMBRE_GALLETA}=${token}` },
+      });
+      expect(lectura.statusCode).toBe(200);
+      expect((await crudo('/api/prueba', {})).statusCode).toBe(200);
+    });
+  });
+
+  // ─── Reautenticación (docs/03 §2) ───
+
+  describe('reautenticación', () => {
+    const reautenticar = (token: string, contrasena = CONTRASENA, codigoTotp = codigo()) =>
+      enviar('POST', '/admin-api/auth/reautenticar', token, {
+        contrasena,
+        codigo: codigoTotp,
+      });
+
+    it('una acción sensible la exige; sirve 5 minutos', async () => {
+      const { token } = await enrolar();
+      const sinReautenticar = await enviar('POST', '/admin-api/prueba/sensible', token);
+      expect(sinReautenticar.statusCode).toBe(403);
+      expect(sinReautenticar.json<{ error: string }>().error).toBe('reautenticacion_requerida');
+
+      const respuesta = await reautenticar(token);
+      expect(respuesta.statusCode).toBe(200);
+      const hasta = new Date(ahora + VIGENCIA_REAUTENTICACION_MS).toISOString();
+      expect(respuesta.json()).toEqual({ reautenticacionHasta: hasta });
+      expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.reautenticacion' });
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).json()).toMatchObject({
+        reautenticacionHasta: hasta,
+      });
+      expect((await enviar('POST', '/admin-api/prueba/sensible', token)).statusCode).toBe(200);
+
+      ahora += VIGENCIA_REAUTENTICACION_MS - 1000;
+      expect((await enviar('POST', '/admin-api/prueba/sensible', token)).statusCode).toBe(200);
+      ahora += 1000;
+      expect((await enviar('POST', '/admin-api/prueba/sensible', token)).statusCode).toBe(403);
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).json()).toMatchObject({
+        reautenticacionHasta: null,
+      });
+    });
+
+    it('vale solo para la sesión en que se hizo', async () => {
+      const { token } = await enrolar();
+      const otra = await entrar();
+      expect((await reautenticar(token)).statusCode).toBe(200);
+      expect((await enviar('POST', '/admin-api/prueba/sensible', otra)).statusCode).toBe(403);
+    });
+
+    it('con la contraseña errada falla sin gastar el código TOTP', async () => {
+      const { token } = await enrolar();
+      const respuesta = await reautenticar(token, 'otra contraseña cualquiera');
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json()).toEqual({
+        error: 'credenciales_invalidas',
+        mensaje: MENSAJE_CREDENCIALES,
+      });
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.login_fallido',
+        despues: { motivo: 'reautenticacion_contrasena', intento: 1, bloqueada: false },
+      });
+      // El mismo código sigue sirviendo con la contraseña correcta, y el contador vuelve a 0.
+      expect((await reautenticar(token)).statusCode).toBe(200);
+      expect(admin.failedAttempts).toBe(0);
+    });
+
+    it('con el código errado o ya usado falla', async () => {
+      const { token } = await enrolar();
+      const malo = String((Number(codigo()) + 1) % 1_000_000).padStart(6, '0');
+      expect((await reautenticar(token, CONTRASENA, malo)).statusCode).toBe(401);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        despues: { motivo: 'reautenticacion_totp' },
+      });
+      expect((await reautenticar(token)).statusCode).toBe(200);
+      // El mismo código no sirve dos veces.
+      expect((await reautenticar(token)).statusCode).toBe(401);
+    });
+
+    it('no acepta un código de recuperación', async () => {
+      const { token, codigos } = await enrolar();
+      expect((await reautenticar(token, CONTRASENA, codigos[0])).statusCode).toBe(400);
+    });
+
+    it('5 fallos bloquean la cuenta y cierran la sesión con que se intentó', async () => {
+      const { token } = await enrolar();
+      for (let i = 1; i <= 5; i++) {
+        expect((await reautenticar(token, `contraseña errada número ${i}`)).statusCode).toBe(401);
+      }
+      expect(admin.lockedUntil).not.toBeNull();
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        despues: { motivo: 'reautenticacion_contrasena', intento: 5, bloqueada: true },
+      });
+    });
+
+    it('con la cuenta bloqueada se rechaza sin verificar y cierra la sesión', async () => {
+      const { token } = await enrolar();
+      admin.lockedUntil = new Date(ahora + 60_000);
+      expect((await reautenticar(token)).statusCode).toBe(401);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.acceso_bloqueado' });
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(401);
+    });
+
+    it('exige la sesión completa', async () => {
+      const pendiente = tokenDe(await login());
+      const respuesta = await enviar('POST', '/admin-api/auth/reautenticar', pendiente, {
+        contrasena: CONTRASENA,
+        codigo: '123456',
+      });
+      expect(respuesta.statusCode).toBe(401);
+      expect(respuesta.json<{ error: string }>().error).toBe('segundo_factor_pendiente');
+    });
+  });
+
+  // ─── La cuenta propia ───
+
+  describe('cuenta propia', () => {
+    const NUEVA = 'otra frase larga para el admin';
+
+    async function reautenticada() {
+      const { token, codigos } = await enrolar();
+      const respuesta = await enviar('POST', '/admin-api/auth/reautenticar', token, {
+        contrasena: CONTRASENA,
+        codigo: codigo(),
+      });
+      expect(respuesta.statusCode).toBe(200);
+      ahora += 30_000;
+      return { token, codigos };
+    }
+
+    it('cambiar la contraseña exige reautenticación', async () => {
+      const { token } = await enrolar();
+      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, {
+        nueva: NUEVA,
+      });
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json<{ error: string }>().error).toBe('reautenticacion_requerida');
+    });
+
+    it('cambia la contraseña y cierra las demás sesiones, no esta', async () => {
+      const { token } = await reautenticada();
+      const segunda = await entrar();
+      const pendiente = tokenDe(await login());
+
+      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, {
+        nueva: NUEVA,
+      });
+      expect(respuesta.statusCode).toBe(204);
+      expect((await enviar('GET', '/admin-api/auth/sesion', token)).statusCode).toBe(200);
+      expect((await enviar('GET', '/admin-api/auth/sesion', segunda)).statusCode).toBe(401);
+      expect(
+        (await enviar('POST', '/admin-api/auth/totp', pendiente, { codigo: codigo() })).statusCode,
+      ).toBe(401);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.contrasena_cambiada',
+        despues: { sesionesCerradas: 2 },
+      });
+
+      expect((await login()).statusCode).toBe(401);
+      expect((await login(NUEVA)).statusCode).toBe(200);
+    });
+
+    it.each([
+      ['corta', 'once letras'],
+      ['de 11 caracteres con emojis', '😀😀😀😀😀😀😀😀😀😀😀'],
+      ['muy larga', 'x'.repeat(257)],
+    ])('rechaza una contraseña %s', async (_caso, nueva) => {
+      const { token } = await reautenticada();
+      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, { nueva });
+      expect(respuesta.statusCode).toBe(400);
+    });
+
+    it('acepta 12 caracteres aunque sean emojis', async () => {
+      const { token } = await reautenticada();
+      const nueva = '😀'.repeat(12);
+      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, { nueva });
+      expect(respuesta.statusCode).toBe(204);
+    });
+
+    it('rechaza la misma contraseña', async () => {
+      const { token } = await reautenticada();
+      const respuesta = await enviar('POST', '/admin-api/cuenta/contrasena', token, {
+        nueva: CONTRASENA,
+      });
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe('contrasena_repetida');
+    });
+
+    it('regenera los códigos de recuperación: los anteriores dejan de servir', async () => {
+      const { token, codigos: anteriores } = await reautenticada();
+      const respuesta = await enviar('POST', '/admin-api/cuenta/codigos-recuperacion', token);
+      expect(respuesta.statusCode).toBe(200);
+      const { codigosRecuperacion } = respuesta.json<{ codigosRecuperacion: string[] }>();
+      expect(codigosRecuperacion).toHaveLength(10);
+      expect(codigosRecuperacion).not.toContain(anteriores[0]);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.codigos_regenerados' });
+
+      const viejo = await enviar('POST', '/admin-api/auth/recuperacion', tokenDe(await login()), {
+        codigo: anteriores[0],
+      });
+      expect(viejo.statusCode).toBe(401);
+      const nuevo = await enviar('POST', '/admin-api/auth/recuperacion', tokenDe(await login()), {
+        codigo: codigosRecuperacion[0],
+      });
+      expect(nuevo.statusCode).toBe(200);
+    });
+
+    it('regenerar los códigos exige reautenticación', async () => {
+      const { token } = await enrolar();
+      const respuesta = await enviar('POST', '/admin-api/cuenta/codigos-recuperacion', token);
+      expect(respuesta.statusCode).toBe(403);
     });
   });
 });

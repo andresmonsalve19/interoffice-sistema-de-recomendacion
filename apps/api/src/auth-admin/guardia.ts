@@ -9,7 +9,10 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
 import { ErrorApi } from '../comun/error-api.js';
+import { ENTORNO } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
 import { AuthAdminService, type NivelAcceso, type SesionAdmin } from './auth-admin.service.js';
+import { CABECERA_CSRF, csrfValido, esCambio, origenValido } from './csrf.js';
 import { leerToken } from './galleta.js';
 
 declare module 'fastify' {
@@ -28,35 +31,51 @@ export function esRutaDelAdmin(ruta: string): boolean {
 }
 
 const CLAVE_ACCESO = 'interoffice:acceso-admin';
+const CLAVE_REAUTENTICACION = 'interoffice:reautenticacion-admin';
 
 /** Declara qué sesión exige una ruta. Sin él, toda ruta del admin exige sesión completa. */
 export const AccesoAdmin = (nivel: NivelAcceso) => SetMetadata(CLAVE_ACCESO, nivel);
 
 /**
+ * Acción sensible (docs/03 §2): además de la sesión completa exige haber confirmado contraseña
+ * y TOTP en los últimos 5 minutos (`POST /admin-api/auth/reautenticar`).
+ */
+export const Reautenticacion = () => SetMetadata(CLAVE_REAUTENTICACION, true);
+
+/**
  * Guardia global. Las rutas bajo `/admin-api/` exigen por defecto una sesión con el segundo
  * factor verificado: una ruta nueva queda protegida aunque se olvide declararlo. Solo el login
- * se declara `publico`. Los roles (RBAC) se agregan en la 3.3.
+ * y el logout se declaran `publico`. Todo cambio exige además el origen del panel y, con
+ * sesión, el token CSRF (csrf.ts). Hay un solo rol: no se revisan permisos por rol (3.3).
  */
 @Injectable()
 export class GuardiaAdmin implements CanActivate {
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(AuthAdminService) private readonly auth: AuthAdminService,
+    @Inject(ENTORNO) private readonly entorno: Entorno,
   ) {}
 
   async canActivate(contexto: ExecutionContext): Promise<boolean> {
     const peticion = contexto.switchToHttp().getRequest<FastifyRequest>();
-    const declarado = this.reflector.getAllAndOverride<NivelAcceso | undefined>(CLAVE_ACCESO, [
-      contexto.getHandler(),
-      contexto.getClass(),
-    ]);
-    const nivel =
-      declarado ?? (esRutaDelAdmin(peticion.routeOptions.url ?? '') ? 'completa' : undefined);
-    if (nivel === undefined || nivel === 'publico') return true;
+    const objetivos = [contexto.getHandler(), contexto.getClass()];
+    const declarado = this.reflector.getAllAndOverride<NivelAcceso | undefined>(
+      CLAVE_ACCESO,
+      objetivos,
+    );
+    const delAdmin = esRutaDelAdmin(peticion.routeOptions.url ?? '');
+    const nivel = declarado ?? (delAdmin ? 'completa' : undefined);
+    if (nivel === undefined) return true;
+
+    const cambio = esCambio(peticion.method);
+    if (cambio && !origenValido(peticion, this.entorno.ADMIN_ORIGEN)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
+    if (nivel === 'publico') return true;
 
     const token = leerToken(peticion.headers.cookie);
     const sesion = token ? await this.auth.validarSesion(token) : null;
-    if (!sesion) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    if (!token || !sesion) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
     if (nivel === 'completa' && !sesion.mfa) {
       throw new ErrorApi(
         401,
@@ -66,6 +85,19 @@ export class GuardiaAdmin implements CanActivate {
     }
     if (nivel === 'pendiente' && sesion.mfa) {
       throw new ErrorApi(409, 'sesion_ya_verificada', 'La sesión ya está verificada.');
+    }
+    if (cambio && !csrfValido(token, peticion.headers[CABECERA_CSRF])) {
+      throw new ErrorApi(403, 'csrf_invalido', 'Recargue la página e intente de nuevo.');
+    }
+    if (
+      this.reflector.getAllAndOverride<boolean | undefined>(CLAVE_REAUTENTICACION, objetivos) &&
+      !this.auth.reautenticacionVigente(sesion)
+    ) {
+      throw new ErrorApi(
+        403,
+        'reautenticacion_requerida',
+        'Confirme su contraseña y el código de la app autenticadora.',
+      );
     }
     peticion.sesionAdmin = sesion;
     return true;

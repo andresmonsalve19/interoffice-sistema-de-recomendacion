@@ -165,6 +165,85 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
     });
   });
 
+  it('reautenticación, limpieza del contador y códigos nuevos (3.3)', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      await repositorio.crearSesion({
+        adminId: id,
+        tokenHash: 'r'.repeat(64),
+        lastSeenAt: AHORA,
+        expiresAt: minutos(480),
+        mfaVerificadaAt: AHORA,
+        ip: '127.0.0.1',
+        userAgent: 'vitest',
+      });
+      const sesion = (await repositorio.buscarSesion('r'.repeat(64)))!;
+      expect(sesion.reauthAt).toBeNull();
+      expect(await repositorio.marcarReautenticacion(sesion.id, minutos(1))).toBe(true);
+      expect((await repositorio.buscarSesion('r'.repeat(64)))!.reauthAt).toEqual(minutos(1));
+      await repositorio.revocarSesion(sesion.id, minutos(2));
+      expect(await repositorio.marcarReautenticacion(sesion.id, minutos(3))).toBe(false);
+
+      for (let n = 1; n <= 5; n++) await repositorio.reservarIntento(id, AHORA);
+      await repositorio.limpiarIntentos(id);
+      expect(await estado(tx, id)).toEqual({ failedAttempts: 0, lockedUntil: null });
+
+      // Sin TOTP activo no hay códigos que reemplazar.
+      expect(await repositorio.reemplazarCodigos(id, ['n1'], AHORA)).toBe(false);
+      await tx.adminUser.update({
+        where: { id },
+        data: {
+          totpSecretEnc: new Uint8Array([1, 2, 3]),
+          totpKeyVersion: 1,
+          totpActivadoAt: AHORA,
+          recoveryCodesHash: ['v1', 'v2'],
+        },
+      });
+      expect(await repositorio.reemplazarCodigos(id, ['n1', 'n2', 'n3'], AHORA)).toBe(true);
+      expect(await repositorio.consumirCodigo(id, 'v1', AHORA)).toBeNull();
+      expect(await repositorio.consumirCodigo(id, 'n2', AHORA)).toBe(2);
+    });
+  });
+
+  it('cambia la contraseña y revoca las demás sesiones en una sentencia', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      const base = {
+        adminId: id,
+        lastSeenAt: AHORA,
+        expiresAt: minutos(480),
+        ip: '127.0.0.1',
+        userAgent: 'vitest',
+      };
+      await repositorio.crearSesion({ ...base, tokenHash: '1'.repeat(64), mfaVerificadaAt: AHORA });
+      await repositorio.crearSesion({ ...base, tokenHash: '2'.repeat(64), mfaVerificadaAt: AHORA });
+      await repositorio.crearSesion({ ...base, tokenHash: '3'.repeat(64), mfaVerificadaAt: null });
+      await repositorio.crearSesion({ ...base, tokenHash: '4'.repeat(64), mfaVerificadaAt: AHORA });
+      const queda = (await repositorio.buscarSesion('1'.repeat(64)))!;
+      const yaCerrada = (await repositorio.buscarSesion('4'.repeat(64)))!;
+      await repositorio.revocarSesion(yaCerrada.id, AHORA);
+
+      expect(await repositorio.cambiarContrasena(id, 'hash-nuevo', queda.id, minutos(1))).toBe(2);
+      const fila = await tx.adminUser.findUniqueOrThrow({
+        where: { id },
+        select: { passwordHash: true, updatedAt: true },
+      });
+      expect(fila).toEqual({ passwordHash: 'hash-nuevo', updatedAt: minutos(1) });
+      expect((await repositorio.buscarSesion('1'.repeat(64)))!.revokedAt).toBeNull();
+      expect((await repositorio.buscarSesion('2'.repeat(64)))!.revokedAt).toEqual(minutos(1));
+      expect((await repositorio.buscarSesion('3'.repeat(64)))!.revokedAt).toEqual(minutos(1));
+      // La que ya estaba cerrada conserva su fecha.
+      expect((await repositorio.buscarSesion('4'.repeat(64)))!.revokedAt).toEqual(AHORA);
+
+      // Cuenta inactiva: no cambia nada.
+      await tx.adminUser.update({ where: { id }, data: { activo: false } });
+      expect(await repositorio.cambiarContrasena(id, 'otro', queda.id, minutos(2))).toBeNull();
+      expect(
+        (await tx.adminUser.findUniqueOrThrow({ where: { id }, select: { passwordHash: true } }))
+          .passwordHash,
+      ).toBe('hash-nuevo');
+      expect((await repositorio.buscarSesion('1'.repeat(64)))!.revokedAt).toBeNull();
+    });
+  });
+
   it('audita con el rol de la aplicación', async () => {
     await enTransaccion(async (repositorio, tx, id) => {
       await repositorio.auditar({

@@ -25,6 +25,8 @@ export const VIGENCIA_PENDIENTE_MS = 10 * 60_000;
 /** docs/03 §2: 30 min de inactividad y 8 h absolutas. */
 export const INACTIVIDAD_MS = 30 * 60_000;
 export const VIGENCIA_MAXIMA_MS = 8 * 60 * 60_000;
+/** docs/03 §2: la reautenticación (contraseña + TOTP) sirve 5 min para acciones sensibles. */
+export const VIGENCIA_REAUTENTICACION_MS = 5 * 60_000;
 /** La última actividad se guarda como mucho una vez por minuto (no una escritura por clic). */
 const INTERVALO_TOQUE_MS = 60_000;
 export const EMISOR_TOTP = 'Interoffice Admin';
@@ -39,6 +41,8 @@ export interface SesionAdmin {
   nombre: string;
   /** ¿Ya pasó el segundo factor? */
   mfa: boolean;
+  /** Última reautenticación de esta sesión (contraseña + TOTP), si hubo. */
+  reautenticadaAt: Date | null;
 }
 
 export interface Contexto {
@@ -282,7 +286,105 @@ export class AuthAdminService {
       adminId: guardada.adminId,
       nombre: guardada.admin.nombre,
       mfa,
+      reautenticadaAt: guardada.reauthAt,
     };
+  }
+
+  /** Hasta cuándo sirve la reautenticación de la sesión (null si no hay una vigente). */
+  reautenticacionHasta(sesion: SesionAdmin): Date | null {
+    if (!sesion.reautenticadaAt) return null;
+    const hasta = sesion.reautenticadaAt.getTime() + VIGENCIA_REAUTENTICACION_MS;
+    return hasta > this.reloj() ? new Date(hasta) : null;
+  }
+
+  reautenticacionVigente(sesion: SesionAdmin): boolean {
+    return this.reautenticacionHasta(sesion) !== null;
+  }
+
+  /**
+   * Confirma contraseña y TOTP para una acción sensible (docs/03 §2). Cuenta para el bloqueo
+   * como un ingreso: quien robó una sesión no puede adivinar la contraseña sin límite, y si la
+   * cuenta se bloquea, esta sesión se cierra. No acepta códigos de recuperación.
+   */
+  async reautenticar(
+    sesion: SesionAdmin,
+    contrasena: string,
+    codigo: string,
+    contexto: Contexto,
+  ): Promise<{ vigenteHasta: Date }> {
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    const totp = await this.secretoTotp(admin.id);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    // La contraseña primero: si falla, el código TOTP no se gasta.
+    if (!(await verificarContrasena(admin.passwordHash, contrasena))) {
+      await this.registrarFallo(admin, intento, 'reautenticacion_contrasena', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    const paso = totp ? verificarTotp(totp.secreto, codigo, this.reloj()) : null;
+    if (paso === null || !(await this.repositorio.usarPasoTotp(admin.id, paso))) {
+      await this.registrarFallo(admin, intento, 'reautenticacion_totp', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    const ahora = this.ahora();
+    await this.repositorio.limpiarIntentos(admin.id);
+    if (!(await this.repositorio.marcarReautenticacion(sesion.sesionId, ahora))) {
+      throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    }
+    await this.auditar(
+      { actorId: admin.id, accion: 'admin.reautenticacion', entidadId: admin.id },
+      contexto,
+    );
+    return { vigenteHasta: new Date(ahora.getTime() + VIGENCIA_REAUTENTICACION_MS) };
+  }
+
+  /**
+   * Contraseña nueva (exige reautenticación en la ruta). Cierra las demás sesiones de la
+   * persona, también las pendientes: si alguien conocía la anterior, queda fuera.
+   */
+  async cambiarContrasena(sesion: SesionAdmin, nueva: string, contexto: Contexto) {
+    const admin = await this.adminDeSesion(sesion);
+    if (await verificarContrasena(admin.passwordHash, nueva)) {
+      throw new ErrorApi(400, 'contrasena_repetida', 'La contraseña nueva es igual a la actual.');
+    }
+    const cerradas = await this.repositorio.cambiarContrasena(
+      admin.id,
+      await hashContrasena(nueva),
+      sesion.sesionId,
+      this.ahora(),
+    );
+    if (cerradas === null) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    await this.auditar(
+      {
+        actorId: admin.id,
+        accion: 'admin.contrasena_cambiada',
+        entidadId: admin.id,
+        despues: { sesionesCerradas: cerradas },
+      },
+      contexto,
+    );
+  }
+
+  /**
+   * 10 códigos de recuperación nuevos (exige reautenticación en la ruta): los anteriores dejan
+   * de servir. Se muestran una sola vez.
+   */
+  async regenerarCodigos(sesion: SesionAdmin, contexto: Contexto): Promise<string[]> {
+    const admin = await this.adminDeSesion(sesion);
+    const codigos = nuevosCodigosRecuperacion();
+    if (
+      !(await this.repositorio.reemplazarCodigos(
+        admin.id,
+        codigos.map(hashCodigoRecuperacion),
+        this.ahora(),
+      ))
+    ) {
+      throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero configure la app autenticadora.');
+    }
+    await this.auditar(
+      { actorId: admin.id, accion: 'admin.codigos_regenerados', entidadId: admin.id },
+      contexto,
+    );
+    return codigos;
   }
 
   async cerrarSesion(sesion: SesionAdmin, contexto: Contexto) {
@@ -333,7 +435,10 @@ export class AuthAdminService {
     return admin;
   }
 
-  /** Reserva el intento; si la cuenta quedó bloqueada, la sesión pendiente ya no sirve. */
+  /**
+   * Reserva el intento; si la cuenta está bloqueada, la sesión con que se intentó (pendiente,
+   * o completa en la reautenticación) ya no sirve.
+   */
   private async reservarSegundoPaso(admin: AdminGuardado, sesion: SesionAdmin, contexto: Contexto) {
     const ahora = this.ahora();
     const intento = await this.repositorio.reservarIntento(admin.id, ahora);
@@ -353,11 +458,11 @@ export class AuthAdminService {
     intento: number,
     motivo: string,
     contexto: Contexto,
-    sesionPendiente?: SesionAdmin,
+    sesionUsada?: SesionAdmin,
   ) {
     const bloqueada = intento >= UMBRAL_BLOQUEO;
-    if (bloqueada && sesionPendiente) {
-      await this.repositorio.revocarSesion(sesionPendiente.sesionId, this.ahora());
+    if (bloqueada && sesionUsada) {
+      await this.repositorio.revocarSesion(sesionUsada.sesionId, this.ahora());
     }
     await this.auditar(
       {

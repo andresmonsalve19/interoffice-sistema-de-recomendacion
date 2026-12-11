@@ -5,6 +5,7 @@ import { ValidacionZod } from '../comun/validacion.js';
 import { AuthAdminService, type Contexto, type SesionAdmin } from './auth-admin.service.js';
 import { normalizarCodigoRecuperacion } from './codigos.js';
 import { MAX_CONTRASENA } from './contrasenas.js';
+import { tokenCsrf } from './csrf.js';
 import { galletaBorrada, galletaDeSesion, leerToken } from './galleta.js';
 import { AccesoAdmin, SesionActual } from './guardia.js';
 
@@ -34,9 +35,23 @@ const esquemaRecuperacion = z.strictObject({
     }),
 });
 
+const esquemaReautenticar = z.strictObject({
+  contrasena: z.string().min(1).max(MAX_CONTRASENA),
+  codigo: esquemaTotp.shape.codigo,
+});
+
 /** Lo que se guarda de quien inicia sesión (docs/03 §2: IP y user-agent registrados). */
-function contextoDe(peticion: FastifyRequest): Contexto {
+export function contextoDe(peticion: FastifyRequest): Contexto {
   return { ip: peticion.ip, userAgent: (peticion.headers['user-agent'] ?? '').slice(0, 300) };
+}
+
+/**
+ * Pone la cookie de la sesión nueva y devuelve su token CSRF, que el panel manda en la
+ * cabecera `X-CSRF-Token` de cada cambio (csrf.ts).
+ */
+function emitir(respuesta: FastifyReply, sesion: { token: string; segundos: number }) {
+  respuesta.header('set-cookie', galletaDeSesion(sesion.token, sesion.segundos));
+  return tokenCsrf(sesion.token);
 }
 
 /**
@@ -56,8 +71,7 @@ export class AuthAdminController {
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
     const resultado = await this.auth.login(cuerpo.correo, cuerpo.contrasena, contextoDe(peticion));
-    respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
-    return { siguientePaso: resultado.siguientePaso };
+    return { siguientePaso: resultado.siguientePaso, csrf: emitir(respuesta, resultado) };
   }
 
   @Post('totp')
@@ -70,8 +84,7 @@ export class AuthAdminController {
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
     const resultado = await this.auth.verificarTotp(sesion, cuerpo.codigo, contextoDe(peticion));
-    respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
-    return { nombre: resultado.nombre };
+    return { nombre: resultado.nombre, csrf: emitir(respuesta, resultado) };
   }
 
   @Post('recuperacion')
@@ -88,9 +101,9 @@ export class AuthAdminController {
       cuerpo.codigo,
       contextoDe(peticion),
     );
-    respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
     return {
       nombre: resultado.nombre,
+      csrf: emitir(respuesta, resultado),
       codigosRestantes: resultado.codigosRestantes,
     };
   }
@@ -112,16 +125,40 @@ export class AuthAdminController {
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
     const resultado = await this.auth.activarTotp(sesion, cuerpo.codigo, contextoDe(peticion));
-    respuesta.header('set-cookie', galletaDeSesion(resultado.token, resultado.segundos));
     return {
       nombre: resultado.nombre,
+      csrf: emitir(respuesta, resultado),
       codigosRecuperacion: resultado.codigosRecuperacion,
     };
   }
 
+  /** Para el panel al cargar: quién es, el token CSRF y si hay una reautenticación vigente. */
   @Get('sesion')
-  sesion(@SesionActual() sesion: SesionAdmin) {
-    return { nombre: sesion.nombre };
+  sesion(@SesionActual() sesion: SesionAdmin, @Req() peticion: FastifyRequest) {
+    // La guardia ya validó la cookie: el token está.
+    const token = leerToken(peticion.headers.cookie) ?? '';
+    return {
+      nombre: sesion.nombre,
+      csrf: tokenCsrf(token),
+      reautenticacionHasta: this.auth.reautenticacionHasta(sesion)?.toISOString() ?? null,
+    };
+  }
+
+  /** Contraseña + TOTP: abre 5 min para acciones sensibles en esta sesión (docs/03 §2). */
+  @Post('reautenticar')
+  @HttpCode(200)
+  async reautenticar(
+    @Body(new ValidacionZod(esquemaReautenticar)) cuerpo: z.output<typeof esquemaReautenticar>,
+    @SesionActual() sesion: SesionAdmin,
+    @Req() peticion: FastifyRequest,
+  ) {
+    const { vigenteHasta } = await this.auth.reautenticar(
+      sesion,
+      cuerpo.contrasena,
+      cuerpo.codigo,
+      contextoDe(peticion),
+    );
+    return { reautenticacionHasta: vigenteHasta.toISOString() };
   }
 
   /**

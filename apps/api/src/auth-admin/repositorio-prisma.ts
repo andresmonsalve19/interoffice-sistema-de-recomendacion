@@ -85,6 +85,13 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     });
   }
 
+  async limpiarIntentos(adminId: string): Promise<void> {
+    await this.bd.adminUser.update({
+      where: { id: adminId },
+      data: { failedAttempts: 0, lockedUntil: null },
+    });
+  }
+
   async crearSesion(sesion: NuevaSesion): Promise<void> {
     await this.bd.adminSession.create({ data: { ...sesion, createdAt: sesion.lastSeenAt } });
   }
@@ -98,6 +105,7 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         lastSeenAt: true,
         expiresAt: true,
         mfaVerificadaAt: true,
+        reauthAt: true,
         revokedAt: true,
         admin: { select: { activo: true, nombre: true } },
       },
@@ -130,6 +138,40 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
       data: { revokedAt: ahora },
     });
     return count;
+  }
+
+  async marcarReautenticacion(sesionId: string, ahora: Date): Promise<boolean> {
+    const { count } = await this.bd.adminSession.updateMany({
+      where: { id: sesionId, revokedAt: null },
+      data: { reauthAt: ahora },
+    });
+    return count === 1;
+  }
+
+  async cambiarContrasena(
+    adminId: string,
+    passwordHash: string,
+    sesionQueQueda: string,
+    ahora: Date,
+  ): Promise<number | null> {
+    const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
+    // Una sola sentencia: no queda la contraseña cambiada con las otras sesiones abiertas.
+    const filas = await this.bd.$queryRaw<{ cerradas: number }[]>`
+      WITH cuenta AS (
+        UPDATE "AdminUser"
+        SET "passwordHash" = ${passwordHash}, "updatedAt" = ${t}
+        WHERE id = ${adminId}::uuid AND activo
+        RETURNING id
+      ), cerradas AS (
+        UPDATE "AdminSession"
+        SET "revokedAt" = ${t}
+        WHERE "adminId" IN (SELECT id FROM cuenta)
+          AND id <> ${sesionQueQueda}::uuid
+          AND "revokedAt" IS NULL
+        RETURNING 1
+      )
+      SELECT (SELECT count(*) FROM cerradas)::int AS cerradas FROM cuenta`;
+    return filas[0]?.cerradas ?? null;
   }
 
   async leerTotp(adminId: string): Promise<TotpGuardado | null> {
@@ -194,6 +236,14 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
       WHERE id = ${adminId}::uuid AND ${hash} = ANY("recoveryCodesHash")
       RETURNING cardinality("recoveryCodesHash")::int AS restantes`;
     return filas[0]?.restantes ?? null;
+  }
+
+  async reemplazarCodigos(adminId: string, hashes: string[], ahora: Date): Promise<boolean> {
+    const { count } = await this.bd.adminUser.updateMany({
+      where: { id: adminId, totpActivadoAt: { not: null } },
+      data: { recoveryCodesHash: hashes, updatedAt: ahora },
+    });
+    return count === 1;
   }
 
   async auditar(evento: EventoAuditoria): Promise<void> {

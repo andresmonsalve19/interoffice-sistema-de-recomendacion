@@ -38,6 +38,7 @@ export interface SesionGuardada {
   lastSeenAt: Date;
   expiresAt: Date;
   mfaVerificadaAt: Date | null;
+  reauthAt: Date | null;
   revokedAt: Date | null;
   admin: { activo: boolean; nombre: string };
 }
@@ -81,6 +82,8 @@ export interface RepositorioAuthAdmin {
   devolverIntento(adminId: string): Promise<void>;
   /** Entrada completa: contador a cero, sin bloqueo y con la fecha del último ingreso. */
   registrarEntrada(adminId: string, ahora: Date): Promise<void>;
+  /** Reautenticación correcta: contador a cero y sin bloqueo. */
+  limpiarIntentos(adminId: string): Promise<void>;
 
   crearSesion(sesion: NuevaSesion): Promise<void>;
   buscarSesion(tokenHash: string): Promise<SesionGuardada | null>;
@@ -90,6 +93,19 @@ export interface RepositorioAuthAdmin {
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
   /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
   revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
+  /** Marca la reautenticación en la sesión si sigue viva; `false` si ya estaba revocada. */
+  marcarReautenticacion(sesionId: string, ahora: Date): Promise<boolean>;
+  /**
+   * Cambia el hash de la contraseña de una cuenta activa y revoca todas sus sesiones menos
+   * `sesionQueQueda`, en una sola sentencia. Devuelve cuántas cerró o `null` si la cuenta no
+   * está activa.
+   */
+  cambiarContrasena(
+    adminId: string,
+    passwordHash: string,
+    sesionQueQueda: string,
+    ahora: Date,
+  ): Promise<number | null>;
 
   leerTotp(adminId: string): Promise<TotpGuardado | null>;
   /** Guarda un secreto nuevo solo si el TOTP no está activo. */
@@ -109,6 +125,8 @@ export interface RepositorioAuthAdmin {
   usarPasoTotp(adminId: string, paso: number): Promise<boolean>;
   /** Quita el código si existe; devuelve cuántos quedan o `null` si no existía. */
   consumirCodigo(adminId: string, hash: string, ahora: Date): Promise<number | null>;
+  /** Reemplaza todos los códigos si el TOTP está activo; `false` si no lo está. */
+  reemplazarCodigos(adminId: string, hashes: string[], ahora: Date): Promise<boolean>;
 
   auditar(evento: EventoAuditoria): Promise<void>;
 }
