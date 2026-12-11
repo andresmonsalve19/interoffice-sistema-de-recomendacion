@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leerEntorno } from './entorno.js';
+import { leerEntorno, leerEntornoEmbeddings } from './entorno.js';
 
 describe('leerEntorno (worker)', () => {
   it('acepta una URL de PostgreSQL', () => {
@@ -10,5 +10,25 @@ describe('leerEntorno (worker)', () => {
 
   it('falla sin DATABASE_URL', () => {
     expect(() => leerEntorno({})).toThrow(/DATABASE_URL/);
+  });
+
+  it('el comando de embeddings exige la clave de OpenAI y no la muestra en el error', () => {
+    const url = 'postgresql://u:p@db:5432/x';
+    expect(() => leerEntornoEmbeddings({ DATABASE_URL: url })).toThrow(/OPENAI_API_KEY/);
+    expect(() => leerEntornoEmbeddings({ DATABASE_URL: url, OPENAI_API_KEY: '  ' })).toThrow(
+      /OPENAI_API_KEY/,
+    );
+    expect(
+      leerEntornoEmbeddings({ DATABASE_URL: url, OPENAI_API_KEY: 'sk-x' }).OPENAI_API_KEY,
+    ).toBe('sk-x');
+    const error = (() => {
+      try {
+        leerEntornoEmbeddings({ DATABASE_URL: 'no-es-url', OPENAI_API_KEY: 'sk-secreta' });
+      } catch (e) {
+        return e as Error;
+      }
+    })();
+    expect(error?.message).toMatch(/DATABASE_URL/);
+    expect(error?.message).not.toContain('sk-secreta');
   });
 });
