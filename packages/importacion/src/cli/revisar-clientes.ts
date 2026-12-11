@@ -11,13 +11,15 @@ import { leerClientes } from '../clientes/leer-clientes.js';
 async function main() {
   const [ruta] = process.argv.slice(2);
   if (!ruta) throw new Error('Uso: clientes:revisar <archivo.xlsx>');
-  const { hoja, filas, errores, avisos } = await leerClientes(readFileSync(ruta));
-  for (const p of errores) console.error(`Error (fila ${p.fila}): ${p.mensaje}`);
-  for (const p of avisos) console.error(`Aviso (fila ${p.fila}): ${p.mensaje}`);
+  const { filas, errores, avisos } = await leerClientes(readFileSync(ruta));
+  const donde = (fila: number | null) => (fila === null ? 'archivo' : `fila ${fila}`);
+  for (const p of errores) console.error(`Error (${donde(p.fila)}): ${p.mensaje}`);
+  for (const p of avisos) console.error(`Aviso (${donde(p.fila)}): ${p.mensaje}`);
   const porLista = new Map<number, number>();
   for (const f of filas) porLista.set(f.lista, (porLista.get(f.lista) ?? 0) + 1);
   console.error(
-    `Hoja "${hoja}": ${filas.length} clientes válidos ` +
+    // Sin el nombre de la hoja: lo escribe quien arma el archivo y puede tener datos personales.
+    `${filas.length} clientes válidos ` +
       `(${[...porLista].map(([l, n]) => `lista ${l}: ${n}`).join(', ') || 'ninguno'}), ` +
       `${errores.length} errores, ${avisos.length} avisos.`,
   );

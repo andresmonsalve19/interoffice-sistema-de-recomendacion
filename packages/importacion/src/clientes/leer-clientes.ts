@@ -3,19 +3,29 @@
  * lista (context/08), así que los clientes reales se cargan con esta plantilla.
  *
  * - Una hoja visible con el encabezado de `COLUMNAS_CLIENTES` en alguna de las primeras 10 filas.
- *   Las columnas se ubican por su título; las demás hojas (p. ej. INSTRUCCIONES) se ignoran.
+ *   Las columnas se ubican por su título; las demás hojas (p. ej. INSTRUCCIONES) se ignoran, y las
+ *   que tienen contenido se avisan.
  * - Reglas de context/08: NIT con DV (algoritmo DIAN), cédula sin DV, correo obligatorio porque la
  *   lista 2 envía el código de verificación a ese correo.
+ * - No acepta fórmulas: lo que se importaría sería el último resultado que guardó Excel, que puede
+ *   no ser lo que se ve en pantalla (p. ej. si la fórmula apunta a otro libro).
  *
  * No escribe en la BD. Los mensajes **nunca repiten el documento, el nombre ni el correo** (Ley
  * 1581, docs/03 §9): solo dicen la fila y qué columna revisar.
  */
-import { calcularDvNit } from '@interoffice/shared';
+import {
+  calcularDvNit,
+  esCorreoValido,
+  LARGO_MAXIMO_CORREO,
+  normalizarCorreo,
+  normalizarDocumento,
+} from '@interoffice/shared';
 import type { CellValue, Worksheet } from 'exceljs';
-import { numeroCelda, textoCelda } from '../xlsx/celdas.js';
+import { esFormula, numeroCelda, textoCelda } from '../xlsx/celdas.js';
 import {
   abrirLibro,
   comparable,
+  FormatoExcelError,
   hojaConEncabezado,
   type OpcionesLectura,
   type Problema,
@@ -47,18 +57,22 @@ export interface FilaCliente {
   fila: number;
   tipo: TipoCliente;
   tipoDoc: TipoDocumento;
-  /** Solo dígitos, sin DV ni separadores (como en la BD). */
+  /** Solo dígitos, sin DV, separadores ni ceros a la izquierda (`normalizarDocumento`). */
   documento: string;
   /** Solo para NIT. */
   dv: number | null;
   nombre: string;
-  /** En minúsculas (como en la BD). */
+  /** Normalizado con `normalizarCorreo` (minúsculas, como en la BD). */
   correo: string;
   lista: number;
 }
 
 export interface ClientesLeidos {
   hoja: string;
+  /**
+   * Filas sin errores propios. Si `errores` no está vacío no se importa **nada** (tampoco estas
+   * filas): un documento repetido, por ejemplo, deja sus dos filas aquí y un error en `errores`.
+   */
   filas: FilaCliente[];
   /** Impiden importar. */
   errores: Problema[];
@@ -71,16 +85,13 @@ export interface OpcionesClientes extends OpcionesLectura {
   listas?: readonly number[];
 }
 
-/** Topes de largo (254 es el máximo de un correo según el RFC 5321). */
-export const LARGO_MAXIMO_CLIENTE = { nombre: 200, correo: 254 } as const;
+/** El archivo no tiene el formato de la plantilla de clientes. */
+export class FormatoClientesError extends FormatoExcelError {
+  override readonly name: string = 'FormatoClientesError';
+}
 
-/**
- * Correo en ASCII, sin espacios ni comillas: parte local con los caracteres usuales y dominio con
- * al menos un punto. Solo ASCII para que la minúscula de JS y la de PostgreSQL coincidan (CHECK
- * de la BD).
- */
-const CORREO =
-  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+/** Topes de largo del nombre (técnico) y del correo (RFC 5321). */
+export const LARGO_MAXIMO_CLIENTE = { nombre: 200, correo: LARGO_MAXIMO_CORREO } as const;
 
 const TITULOS: Record<Columna, readonly string[]> = {
   tipo: [comparable(COLUMNAS_CLIENTES.tipo)],
@@ -96,14 +107,25 @@ export async function leerClientes(
   archivo: Uint8Array,
   opciones: OpcionesClientes = {},
 ): Promise<ClientesLeidos> {
-  const { libro, limites } = await abrirLibro(archivo, opciones);
-  const { hoja, filaEncabezado, columnas } = hojaConEncabezado(
+  const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
+    new FormatoClientesError(mensaje, opcionesError);
+  const { libro, limites } = await abrirLibro(archivo, opciones, crearError);
+  const { hoja, filaEncabezado, columnas, avisos } = hojaConEncabezado(
     libro,
     limites,
     TITULOS,
     `de la plantilla de clientes (${Object.values(COLUMNAS_CLIENTES).join(' | ')})`,
+    crearError,
   );
-  return leerHoja(hoja, filaEncabezado, columnas, opciones.listas ?? [1, 2]);
+  const leidos = leerHoja(hoja, filaEncabezado, columnas, opciones.listas ?? [1, 2]);
+  return { ...leidos, avisos: [...avisos, ...leidos.avisos] };
+}
+
+/** Documento de una fila, aunque la fila tenga otros errores (para detectar repetidos). */
+interface Identidad {
+  fila: number;
+  tipoDoc: TipoDocumento;
+  documento: string;
 }
 
 function leerHoja(
@@ -115,16 +137,25 @@ function leerHoja(
   const filas: FilaCliente[] = [];
   const errores: Problema[] = [];
   const avisos: Problema[] = [];
+  const identidades: Identidad[] = [];
+  const correos: { fila: number; correo: string }[] = [];
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
     const valor = (c: Columna): CellValue => fila.getCell(columnas[c]).value;
     const texto = (c: Columna) => textoCelda(valor(c));
     if ((Object.keys(COLUMNAS_CLIENTES) as Columna[]).every((c) => texto(c) === '')) continue;
-    if (fila.hidden) {
-      avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
-    }
     const error = (mensaje: string) => errores.push({ fila: n, mensaje });
+    const aviso = (mensaje: string) => avisos.push({ fila: n, mensaje });
+    if (fila.hidden) aviso('La fila está oculta en Excel y se importa igual.');
+    const conFormula = (Object.keys(COLUMNAS_CLIENTES) as Columna[]).filter((c) =>
+      esFormula(valor(c)),
+    );
+    if (conFormula.length > 0) {
+      const nombres = conFormula.map((c) => COLUMNAS_CLIENTES[c]).join(', ');
+      error(`Hay fórmulas en ${nombres}: copie las celdas y péguelas como solo valores.`);
+      continue;
+    }
     const antes = errores.length;
 
     const tipo = TIPOS_CLIENTE[comparable(texto('tipo')).replace(/_/g, ' ')];
@@ -135,131 +166,137 @@ function leerHoja(
       error('Una empresa se identifica con NIT.');
     }
 
-    const { documento, dv } = leerDocumento(valor('documento'), valor('dv'), tipoDoc, error);
-    if (tipoDoc && tipoDoc !== 'NIT' && dv !== null) {
-      avisos.push({ fila: n, mensaje: `El DV solo aplica al NIT; se ignora para ${tipoDoc}.` });
-    }
+    const { documento, dv } = leerDocumento(valor('documento'), valor('dv'), tipoDoc, error, aviso);
+    if (tipoDoc && documento) identidades.push({ fila: n, tipoDoc, documento });
 
     const nombre = texto('nombre').replace(/\s+/g, ' ');
     if (!nombre) error('Falta el nombre o razón social.');
     else if (nombre.length > LARGO_MAXIMO_CLIENTE.nombre) {
       error(`El nombre es muy largo (máximo ${LARGO_MAXIMO_CLIENTE.nombre} caracteres).`);
+    } else if (/\p{Cc}/u.test(nombre)) {
+      error('El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.');
     }
 
-    const correo = texto('correo')
-      .replace(/^mailto:/i, '')
-      .toLowerCase();
+    const correo = normalizarCorreo(texto('correo'));
     if (!correo) error('Falta el correo.');
-    else if (correo.length > LARGO_MAXIMO_CLIENTE.correo || !CORREO.test(correo)) {
-      error('El correo no es válido.');
-    }
+    else if (!esCorreoValido(correo)) error('El correo no es válido.');
+    else correos.push({ fila: n, correo });
 
-    const textoLista = textoNumero(valor('lista'));
+    const textoLista = textoEntero(valor('lista'));
     const lista = /^\d{1,3}$/.test(textoLista) ? Number(textoLista) : NaN;
     if (!listas.includes(lista)) error(`La lista de precios debe ser ${listas.join(' o ')}.`);
 
     if (errores.length === antes && tipo && tipoDoc && documento) {
-      filas.push({
-        fila: n,
-        tipo,
-        tipoDoc,
-        documento,
-        dv: tipoDoc === 'NIT' ? dv : null,
-        nombre,
-        correo,
-        lista,
-      });
+      filas.push({ fila: n, tipo, tipoDoc, documento, dv, nombre, correo, lista });
     }
   }
 
-  revisarDuplicados(filas, errores, avisos);
+  revisarRepetidos(identidades, correos, errores, avisos);
+  for (const problemas of [errores, avisos]) {
+    problemas.sort((a, b) => (a.fila ?? 0) - (b.fila ?? 0));
+  }
   return { hoja: hoja.name, filas, errores, avisos };
 }
 
 /**
- * Número de documento (solo dígitos) y DV. Acepta el NIT con su DV en la misma celda
- * ("800.197.268-4") si la columna DV está vacía.
+ * Número de documento normalizado (`normalizarDocumento`) y DV. Para NIT acepta el DV en la misma
+ * celda ("800.197.268-4") si la columna DV está vacía o trae el mismo dígito. Devuelve el
+ * documento aunque el DV tenga un error, para poder detectar repetidos.
  */
 function leerDocumento(
   valorDocumento: CellValue,
   valorDv: CellValue,
   tipoDoc: TipoDocumento | undefined,
   error: (mensaje: string) => void,
+  aviso: (mensaje: string) => void,
 ): { documento: string | null; dv: number | null } {
-  let documento = textoNumero(valorDocumento).replace(/[.\s,]/g, '');
-  let textoDv = textoNumero(valorDv);
-  const conGuion = /^(\d+)-(\d)$/.exec(documento);
-  if (conGuion && tipoDoc === 'NIT') {
+  const numero = numeroCelda(valorDocumento);
+  if (numero !== null && !(Number.isSafeInteger(numero) && numero > 0)) {
+    error('El número de documento debe ser un entero positivo, sin decimales.');
+    return { documento: null, dv: null };
+  }
+  let texto = numero !== null ? String(numero) : textoCelda(valorDocumento);
+  let textoDv = textoEntero(valorDv);
+  const conGuion = tipoDoc === 'NIT' ? /^([^-]+)-\s*(\d)$/.exec(texto) : null;
+  if (conGuion) {
     if (textoDv !== '' && textoDv !== conGuion[2]) {
       error('El DV de la columna DV no coincide con el que trae el número de documento.');
       return { documento: null, dv: null };
     }
-    documento = conGuion[1]!;
+    texto = conGuion[1]!;
     textoDv = conGuion[2]!;
   }
-  if (!documento) {
+  if (!texto) {
     error('Falta el número de documento.');
     return { documento: null, dv: null };
   }
-  if (!/^\d{1,15}$/.test(documento)) {
-    error('El número de documento debe tener solo dígitos (de 1 a 15), sin letras.');
+  const documento = normalizarDocumento(texto);
+  if (!documento) {
+    error('El número de documento debe tener de 1 a 15 dígitos, sin letras ni guiones.');
     return { documento: null, dv: null };
   }
 
-  const dv = textoDv === '' ? null : /^\d$/.test(textoDv) ? Number(textoDv) : NaN;
-  if (Number.isNaN(dv)) {
+  if (tipoDoc !== 'NIT') {
+    // Cualquier cosa en el DV de una cédula ("N/A", "-", un dígito) se ignora con un aviso.
+    if (tipoDoc && textoDv !== '') aviso(`El DV solo aplica al NIT; se ignora para ${tipoDoc}.`);
+    return { documento, dv: null };
+  }
+  if (textoDv === '') {
+    error('Falta el DV del NIT.');
+    return { documento, dv: null };
+  }
+  if (!/^\d$/.test(textoDv)) {
     error('El DV debe ser un solo dígito (0 a 9).');
     return { documento, dv: null };
   }
-  if (tipoDoc === 'NIT') {
-    if (dv === null) error('Falta el DV del NIT.');
-    else if (calcularDvNit(documento) !== dv) {
-      error('El DV no corresponde al NIT: revise el número o el DV.');
-    }
+  const dv = Number(textoDv);
+  if (calcularDvNit(documento) !== dv) {
+    error('El DV no corresponde al NIT: revise el número o el DV.');
   }
   return { documento, dv };
 }
 
-/** Texto de una celda que debería ser un número entero (Excel guarda los documentos como número). */
-function textoNumero(valor: CellValue): string {
+/** Texto de una celda que debería ser un entero (Excel guarda los números sin formato de texto). */
+function textoEntero(valor: CellValue): string {
   const numero = numeroCelda(valor);
-  if (numero !== null) return Number.isSafeInteger(numero) && numero >= 0 ? String(numero) : 'x';
-  return textoCelda(valor);
+  return numero !== null ? String(numero) : textoCelda(valor);
 }
 
 /**
+ * Se revisan todas las filas con un documento legible, aunque tengan otros errores, para que un
+ * repetido no aparezca recién después de corregir lo demás.
  * - Mismo tipo y número de documento (la clave única de la BD) = error.
  * - Mismo número con otro tipo de documento = aviso (p. ej. una persona con CC y con NIT).
  * - Mismo correo en varios clientes = aviso: los códigos de la lista 2 llegan al mismo buzón.
  */
-function revisarDuplicados(filas: FilaCliente[], errores: Problema[], avisos: Problema[]): void {
+function revisarRepetidos(
+  identidades: Identidad[],
+  correos: { fila: number; correo: string }[],
+  errores: Problema[],
+  avisos: Problema[],
+): void {
   const porClave = new Map<string, number>();
   const porNumero = new Map<string, number>();
-  const porCorreo = new Map<string, number>();
-  for (const f of filas) {
-    const otra = porClave.get(`${f.tipoDoc}:${f.documento}`);
+  for (const { fila, tipoDoc, documento } of identidades) {
+    const otra = porClave.get(`${tipoDoc}:${documento}`);
     if (otra !== undefined) {
-      errores.push({
-        fila: f.fila,
-        mensaje: `El documento está repetido (también en la fila ${otra}).`,
-      });
-    } else {
-      porClave.set(`${f.tipoDoc}:${f.documento}`, f.fila);
-      const mismoNumero = porNumero.get(f.documento);
-      if (mismoNumero !== undefined) {
-        avisos.push({
-          fila: f.fila,
-          mensaje: `El número de documento también está en la fila ${mismoNumero}, con otro tipo.`,
-        });
-      } else porNumero.set(f.documento, f.fila);
+      errores.push({ fila, mensaje: `El documento está repetido (también en la fila ${otra}).` });
+      continue;
     }
-    const mismoCorreo = porCorreo.get(f.correo);
-    if (mismoCorreo !== undefined) {
+    porClave.set(`${tipoDoc}:${documento}`, fila);
+    const mismoNumero = porNumero.get(documento);
+    if (mismoNumero !== undefined) {
       avisos.push({
-        fila: f.fila,
-        mensaje: `El correo también está en la fila ${mismoCorreo}.`,
+        fila,
+        mensaje: `El número de documento también está en la fila ${mismoNumero}, con otro tipo.`,
       });
-    } else porCorreo.set(f.correo, f.fila);
+    } else porNumero.set(documento, fila);
   }
-  for (const lista of [errores, avisos]) lista.sort((a, b) => (a.fila ?? 0) - (b.fila ?? 0));
+  const porCorreo = new Map<string, number>();
+  for (const { fila, correo } of correos) {
+    const otra = porCorreo.get(correo);
+    if (otra !== undefined) {
+      avisos.push({ fila, mensaje: `El correo también está en la fila ${otra}.` });
+    } else porCorreo.set(correo, fila);
+  }
 }

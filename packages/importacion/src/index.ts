@@ -17,6 +17,7 @@ export {
 export { combinarListas, listasACsv, type FilaListas } from './listas/combinar.js';
 export {
   COLUMNAS_CLIENTES,
+  FormatoClientesError,
   LARGO_MAXIMO_CLIENTE,
   leerClientes,
   TIPOS_CLIENTE,
@@ -35,6 +36,7 @@ export {
   PLANTILLA_LISTA,
   PLANTILLA_STOCK,
   PLANTILLAS,
+  plantillaClientes,
   ULTIMA_FILA_PLANTILLA,
   type ColumnaPlantilla,
   type Plantilla,

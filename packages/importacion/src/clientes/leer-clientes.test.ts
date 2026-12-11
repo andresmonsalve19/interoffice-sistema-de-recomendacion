@@ -1,8 +1,7 @@
 import { calcularDvNit } from '@interoffice/shared';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import { FormatoExcelError } from '../xlsx/libro.js';
-import { COLUMNAS_CLIENTES, leerClientes } from './leer-clientes.js';
+import { COLUMNAS_CLIENTES, FormatoClientesError, leerClientes } from './leer-clientes.js';
 
 type Celda = ExcelJS.CellValue;
 const ENCABEZADO = Object.values(COLUMNAS_CLIENTES);
@@ -10,23 +9,37 @@ const ENCABEZADO = Object.values(COLUMNAS_CLIENTES);
 /** Libro con el encabezado de la plantilla en la fila 1; `filas` empieza en la fila 2. */
 async function libro(
   filas: Celda[][],
-  opciones: { encabezado?: string[]; otraHoja?: Celda[][]; filasOcultas?: number[] } = {},
+  opciones: {
+    encabezado?: string[];
+    otraHoja?: Celda[][];
+    /** Nombre de la otra hoja (va antes de CLIENTES); por defecto INSTRUCCIONES. */
+    nombreOtra?: string;
+    filasOcultas?: number[];
+    columnasOcultas?: number[];
+  } = {},
 ): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   if (opciones.otraHoja) {
-    const otra = wb.addWorksheet('INSTRUCCIONES');
+    const otra = wb.addWorksheet(opciones.nombreOtra ?? 'INSTRUCCIONES');
     for (const f of opciones.otraHoja) otra.addRow(f);
   }
   const ws = wb.addWorksheet('CLIENTES');
   ws.addRow(opciones.encabezado ?? ENCABEZADO);
   for (const f of filas) ws.addRow(f);
   for (const n of opciones.filasOcultas ?? []) ws.getRow(n).hidden = true;
+  for (const n of opciones.columnasOcultas ?? []) ws.getColumn(n).hidden = true;
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
 
 const NIT = '900123456';
 const DV = calcularDvNit(NIT);
 const DV_MALO = (DV + 1) % 10;
+
+/** Los mensajes no repiten documento, nombre ni correo (Ley 1581, docs/03 §9). */
+function sinDatosPersonales(leidos: { errores: unknown; avisos: unknown }, datos: string[]) {
+  const texto = JSON.stringify([leidos.errores, leidos.avisos]);
+  for (const dato of datos) expect(texto, dato).not.toContain(dato);
+}
 const empresa = (cambios: Partial<Record<number, Celda>> = {}): Celda[] =>
   Object.assign(
     ['EMPRESA', 'NIT', NIT, DV, 'MUEBLES DE PRUEBA S.A.S.', 'compras@example.com', 2],
@@ -93,7 +106,7 @@ describe('leerClientes: archivos válidos', () => {
         fila: 5,
         tipo: 'PERSONA_NATURAL',
         tipoDoc: 'CE',
-        documento: '0012345',
+        documento: '12345',
         dv: null,
         nombre: 'JOHN DOE',
         correo: 'john@example.com',
@@ -141,19 +154,32 @@ describe('leerClientes: archivos inválidos', () => {
       [empresa({ 2: null }), 'Falta el número de documento.'],
       [
         empresa({ 2: '90012345A' }),
-        'El número de documento debe tener solo dígitos (de 1 a 15), sin letras.',
+        'El número de documento debe tener de 1 a 15 dígitos, sin letras ni guiones.',
       ],
       [
         empresa({ 2: '1234567890123456' }),
-        'El número de documento debe tener solo dígitos (de 1 a 15), sin letras.',
+        'El número de documento debe tener de 1 a 15 dígitos, sin letras ni guiones.',
+      ],
+      [
+        empresa({ 2: '000' }),
+        'El número de documento debe tener de 1 a 15 dígitos, sin letras ni guiones.',
       ],
       [
         empresa({ 2: 900123456.5 }),
-        'El número de documento debe tener solo dígitos (de 1 a 15), sin letras.',
+        'El número de documento debe ser un entero positivo, sin decimales.',
       ],
       [
         empresa({ 2: -900123456 }),
-        'El número de documento debe tener solo dígitos (de 1 a 15), sin letras.',
+        'El número de documento debe ser un entero positivo, sin decimales.',
+      ],
+      // El DV pegado con guion solo se acepta para NIT.
+      [
+        ['PERSONA NATURAL', 'CC', '10203040-5', null, 'ANA', 'ana@example.com', 1],
+        'El número de documento debe tener de 1 a 15 dígitos, sin letras ni guiones.',
+      ],
+      [
+        empresa({ 1: 'RUT', 2: `${NIT}-${DV}`, 3: null }),
+        'El número de documento debe tener de 1 a 15 dígitos, sin letras ni guiones.',
       ],
       [empresa({ 3: null }), 'Falta el DV del NIT.'],
       [empresa({ 3: DV_MALO }), 'El DV no corresponde al NIT: revise el número o el DV.'],
@@ -164,6 +190,16 @@ describe('leerClientes: archivos inválidos', () => {
       ],
       [empresa({ 4: '   ' }), 'Falta el nombre o razón social.'],
       [empresa({ 4: 'X'.repeat(201) }), 'El nombre es muy largo (máximo 200 caracteres).'],
+      [
+        // U+0090 (C1): el XML lo admite, a diferencia de casi todos los C0.
+        empresa({ 4: 'MUEBLES\u0090 S.A.S.' }),
+        'El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.',
+      ],
+      [
+        empresa({ 5: { formula: '"compras@example.com"', result: 'compras@example.com' } }),
+        'Hay fórmulas en CORREO: copie las celdas y péguelas como solo valores.',
+      ],
+      [empresa({ 5: 'compras..ventas@example.com' }), 'El correo no es válido.'],
       [empresa({ 5: null }), 'Falta el correo.'],
       [empresa({ 5: 'compras@example' }), 'El correo no es válido.'],
       [empresa({ 5: 'compras @example.com' }), 'El correo no es válido.'],
@@ -177,9 +213,7 @@ describe('leerClientes: archivos inválidos', () => {
       const leidos = await leerClientes(await libro([fila]));
       expect(leidos.filas, mensaje).toEqual([]);
       expect(leidos.errores, mensaje).toContainEqual({ fila: 2, mensaje });
-      const texto = JSON.stringify([leidos.errores, leidos.avisos]);
-      for (const dato of [NIT, 'compras', 'MUEBLES', '90012345A'])
-        expect(texto).not.toContain(dato);
+      sinDatosPersonales(leidos, [NIT, 'compras', 'MUEBLES', '90012345A', '10203040', 'ANA']);
     }
   });
 
@@ -188,13 +222,58 @@ describe('leerClientes: archivos inválidos', () => {
     expect(leidos.errores).toEqual([{ fila: 2, mensaje: 'La lista de precios debe ser 1.' }]);
   });
 
-  it('falla sin el encabezado o con dos hojas con encabezado', async () => {
-    await expect(
-      leerClientes(await libro([empresa()], { encabezado: ENCABEZADO.slice(0, -1) })),
-    ).rejects.toThrow(/No se encontró el encabezado de la plantilla de clientes/);
+  it('falla sin el encabezado, con dos hojas con encabezado o con demasiadas filas', async () => {
+    const sinEncabezado = leerClientes(
+      await libro([empresa()], { encabezado: ENCABEZADO.slice(0, -1) }),
+    );
+    await expect(sinEncabezado).rejects.toThrow(FormatoClientesError);
+    await expect(sinEncabezado).rejects.toThrow(
+      /No se encontró el encabezado de la plantilla de clientes/,
+    );
     await expect(
       leerClientes(await libro([empresa()], { otraHoja: [ENCABEZADO] })),
-    ).rejects.toThrow(FormatoExcelError);
+    ).rejects.toThrow(/Hay 2 hojas con el encabezado/);
+    const filas = Array.from({ length: 6 }, (_, i) => empresa({ 2: String(900_000_001 + i) }));
+    await expect(
+      leerClientes(await libro(filas), { limites: { filasMaximas: 5 } }),
+    ).rejects.toThrow(/más de 5 filas/);
+  });
+
+  it('falla si un título está en dos columnas o si una columna del encabezado está oculta', async () => {
+    await expect(
+      leerClientes(await libro([empresa()], { encabezado: [...ENCABEZADO, 'correo'] })),
+    ).rejects.toThrow('La columna "CORREO" aparece dos veces en el encabezado; deje solo una.');
+    await expect(leerClientes(await libro([empresa()], { columnasOcultas: [3] }))).rejects.toThrow(
+      'La columna "NUMERO DE DOCUMENTO" está oculta en Excel; muéstrela y revise sus datos.',
+    );
+    // Una columna oculta que no es del encabezado no importa.
+    const leidos = await leerClientes(await libro([empresa()], { columnasOcultas: [9] }));
+    expect(leidos.errores).toEqual([]);
+  });
+
+  it('avisa las hojas con contenido que se ignoran, por posición y no por nombre', async () => {
+    const leidos = await leerClientes(
+      await libro([empresa()], { otraHoja: [['dato suelto']], nombreOtra: 'Ana Pérez 2025' }),
+    );
+    expect(leidos.avisos).toEqual([
+      {
+        fila: null,
+        mensaje:
+          'Se ignoró la hoja 1 (contando de izquierda a derecha) porque no tiene el encabezado.',
+      },
+    ]);
+    expect(leidos.filas).toHaveLength(1);
+  });
+
+  it('marca el repetido aunque la fila tenga otros errores', async () => {
+    const leidos = await leerClientes(
+      await libro([empresa(), empresa({ 5: 'no-es-correo', 6: 9 })]),
+    );
+    expect(leidos.errores).toEqual([
+      { fila: 3, mensaje: 'El correo no es válido.' },
+      { fila: 3, mensaje: 'La lista de precios debe ser 1 o 2.' },
+      { fila: 3, mensaje: 'El documento está repetido (también en la fila 2).' },
+    ]);
   });
 });
 
@@ -221,6 +300,7 @@ describe('leerClientes: duplicados y avisos', () => {
       { fila: 5, mensaje: 'El correo también está en la fila 2.' },
       { fila: 6, mensaje: 'La fila está oculta en Excel y se importa igual.' },
     ]);
+    sinDatosPersonales(leidos, [NIT, '123', '456', 'SOCIO', 'ANA', 'LUIS', 'example.com']);
     expect(leidos.filas.map((f) => [f.fila, f.dv])).toEqual([
       [2, DV],
       [3, DV],
@@ -228,5 +308,65 @@ describe('leerClientes: duplicados y avisos', () => {
       [5, null],
       [6, null],
     ]);
+  });
+});
+
+describe('leerClientes: formatos de Excel', () => {
+  it('lee correos con hipervínculo, también con texto enriquecido', async () => {
+    const leidos = await leerClientes(
+      await libro([
+        empresa({ 5: { text: 'Compras@Example.com', hyperlink: 'mailto:compras@example.com' } }),
+        [
+          'PERSONA NATURAL',
+          'CC',
+          '10203040',
+          null,
+          'ANA',
+          {
+            // Excel guarda así un correo enlazado con formato; los tipos de exceljs solo dicen string.
+            text: {
+              richText: [{ text: 'ana@' }, { font: { bold: true }, text: 'example.com' }],
+            } as unknown as string,
+            hyperlink: 'mailto:ana@example.com',
+          },
+          1,
+        ],
+      ]),
+    );
+    expect(leidos.errores).toEqual([]);
+    expect(leidos.filas.map((f) => f.correo)).toEqual(['compras@example.com', 'ana@example.com']);
+  });
+
+  it('el mismo documento con ceros a la izquierda o como número es repetido', async () => {
+    const persona = (documento: Celda): Celda[] => [
+      'PERSONA NATURAL',
+      'CC',
+      documento,
+      null,
+      'ANA',
+      'ana@example.com',
+      1,
+    ];
+    const leidos = await leerClientes(await libro([persona('00123'), persona(123)]));
+    expect(leidos.errores).toEqual([
+      { fila: 3, mensaje: 'El documento está repetido (también en la fila 2).' },
+    ]);
+  });
+
+  it('ignora con aviso cualquier DV de una cédula, p. ej. "N/A"', async () => {
+    const leidos = await leerClientes(
+      await libro([['PERSONA NATURAL', 'CC', '10203040', 'N/A', 'ANA', 'ana@example.com', 1]]),
+    );
+    expect(leidos.errores).toEqual([]);
+    expect(leidos.avisos).toEqual([
+      { fila: 2, mensaje: 'El DV solo aplica al NIT; se ignora para CC.' },
+    ]);
+    expect(leidos.filas).toMatchObject([{ documento: '10203040', dv: null }]);
+  });
+
+  it('acepta un nombre que empieza con "=" como texto (se neutraliza al exportar)', async () => {
+    const leidos = await leerClientes(await libro([empresa({ 4: '=MUEBLES S.A.S.' })]));
+    expect(leidos.errores).toEqual([]);
+    expect(leidos.filas[0]?.nombre).toBe('=MUEBLES S.A.S.');
   });
 });

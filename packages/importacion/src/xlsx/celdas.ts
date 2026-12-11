@@ -19,8 +19,19 @@ function textoCrudo(valor: CellValue): string {
   if ('formula' in valor || 'sharedFormula' in valor) {
     return textoCrudo((valor as { result?: CellValue }).result ?? null);
   }
-  if ('text' in valor) return String(valor.text);
+  // Hipervínculo: `text` puede ser texto o texto enriquecido (Excel enlaza los correos que se pegan).
+  if ('text' in valor) return textoCrudo(valor.text);
   return '';
+}
+
+/** La celda tiene una fórmula (propia o compartida). */
+export function esFormula(valor: CellValue): boolean {
+  return (
+    valor !== null &&
+    typeof valor === 'object' &&
+    !(valor instanceof Date) &&
+    ('formula' in valor || 'sharedFormula' in valor)
+  );
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */
