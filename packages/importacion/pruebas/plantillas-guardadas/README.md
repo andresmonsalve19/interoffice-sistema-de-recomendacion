@@ -15,7 +15,7 @@ Los datos son **ficticios** (`src/plantillas/llenas.prueba.ts`). La prueba `src/
    Quedan en `packages/importacion/pruebas/plantillas-para-guardar/`, que no se versiona.
 
 2. Abrir cada archivo en Excel de escritorio **sin cambiar nada**.
-3. Quitar los datos personales: **Archivo › Información › Comprobar si hay problemas › Inspeccionar documento**, y en "Propiedades del documento e información personal" pulsar **Quitar todo**. (Excel guarda el nombre de quien modifica el archivo; la prueba lo revisa.)
+3. Quitar los datos personales: **Archivo › Información › Comprobar si hay problemas › Inspeccionar documento**, y en "Propiedades del documento e información personal" pulsar **Quitar todo**. Excel guarda quién creó o modificó el archivo, la empresa y la ruta donde está (con el usuario de Windows). La prueba falla si el archivo trae alguno de estos datos: autor o "modificado por" con un nombre, empresa o administrador, la ruta del archivo (`absPath`), propiedades personalizadas (p. ej. etiquetas de confidencialidad), personas o comentarios. Si falla por eso, no se versiona: se vuelve a inspeccionar y guardar.
 4. **Archivo › Guardar como**, en esta carpeta (`pruebas/plantillas-guardadas/`), con el **mismo nombre** y el tipo **Libro de Excel (\*.xlsx)**.
 5. Correr `pnpm --filter @interoffice/importacion test` y versionar los tres archivos.
 

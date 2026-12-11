@@ -30,8 +30,8 @@
  * Aun así, la importación debe correr en el worker, aislada y con tiempo límite (docs/03).
  *
  * Dónde está cada paso: zip.ts (1, 2, 3 y 6), este archivo (el libro), hoja.ts, textos.ts,
- * estilos.ts, paquete.ts (relaciones y tipos de contenido), xml.ts (el parser y la codificación) y
- * presupuesto.ts (lo que se cuenta).
+ * estilos.ts, paquete.ts (relaciones y tipos de contenido), xml.ts (el parser y la codificación),
+ * presupuesto.ts (lo que se cuenta), limites.ts (los topes) y columnas.ts (letras ↔ número).
  */
 import { ArchivoInvalidoError, danado } from './errores.js';
 import { revisarEstilos } from './estilos.js';

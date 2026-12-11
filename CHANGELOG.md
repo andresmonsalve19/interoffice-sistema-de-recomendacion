@@ -33,7 +33,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Plantillas llenas con datos ficticios (`pnpm --filter @interoffice/importacion plantillas:llenas`) para guardarlas en Excel de escritorio, y una prueba que exige que se lean igual que las que arma el código (tarea 2.7, context/12 B17).
 
 ### Cambiado
-- La revisión del .xlsx de `packages/importacion` queda partida en módulos (zip, libro, hoja, textos, estilos, paquete, XML), con un solo parser de saxes, la decodificación UTF-8 estricta en todas las partes y una sola conversión de columnas (tarea 2.7, sin cambio de comportamiento).
+- La revisión del .xlsx de `packages/importacion` queda partida en módulos (zip, libro, hoja, textos, estilos, paquete, XML, topes y presupuesto), con un solo parser de saxes, la decodificación UTF-8 estricta en todas las partes y una sola conversión de columnas (tarea 2.7, sin cambio de comportamiento).
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
@@ -54,6 +54,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Un fallo inesperado en el hilo de análisis informa solo el tipo de error nativo (`TypeError`…) en `cause`, para el log interno.
 - Auditoría de la importación de stock (2.5): se rechaza el sistema de fechas 1904 y un `<workbookPr>` fuera de su lugar (la fecha se veía 4 años corrida); un formato propio `mm-dd-yy` (exceljs lo confunde con la fecha corta regional, que se acepta con aviso); errores de Excel (`#N/A`) y tipos de dato que no corresponden; caracteres invisibles en código y referencia (stock y lista) y en grupo, descripción y sección de la lista (la descripción llega a la IA); el prefijo de idioma de las fechas va por lista cerrada. Los CLI neutralizan los caracteres de control antes de escribir en la terminal.
 - Embeddings: a OpenAI solo va el texto de los productos; la clave llega por `OPENAI_API_KEY` al worker, y los errores del generador no llevan la clave, los textos ni la respuesta del proveedor.
-- Mantenimiento de la importación (2.7): se rechaza una hoja que oculta los ceros (`showZeros="0"`: un stock 0 se veía vacío); `claveProducto` va como JSON, porque con `|` en el código dos productos distintos daban la misma clave; el CSV de `listas:csv` sale sin caracteres de control (un ESC escondido borraba líneas de la terminal).
+- Mantenimiento de la importación (2.7): se rechaza una hoja que oculta los ceros (`showZeros="0"`: un stock 0 se veía vacío); `claveProducto` va como JSON, porque con `|` en el código dos productos distintos daban la misma clave; el CSV de `listas:csv` sale sin caracteres de control (un ESC escondido borraba líneas de la terminal) y cita el `;`, separador de Excel en Colombia.
+- Auditoría de la 2.7 (alto, ya estaba en `dev`): un comentario en `xl/workbook.xml` engañaba la limpieza de los nombres definidos y se importaba una hoja oculta en vez de la que muestra Excel. Las partes de SpreadsheetML ya no aceptan comentarios ni instrucciones de procesamiento, y la limpieza se comprueba con el parser.
 - `normalizarDocumento` no acepta coma decimal, separadores mezclados ni saltos de línea: "10.203.040,00" ya no se convierte en otro número.
 - `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).
