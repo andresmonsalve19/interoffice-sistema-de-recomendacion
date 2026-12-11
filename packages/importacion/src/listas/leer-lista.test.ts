@@ -319,10 +319,20 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     );
     expect(decimales.filas).toEqual([]);
     expect(decimales.errores).toEqual([
-      { fila: 4, mensaje: 'CODIGO y REFERENCIA deben ser un número entero o un texto.' },
+      {
+        fila: 4,
+        mensaje: 'CODIGO y REFERENCIA deben ser un número entero de hasta 11 cifras o un texto.',
+      },
     ]);
     const enteros = await leerListaPrecios(await libro([[SECCION], [SECCION, 1234, 'R', 'D', 10]]));
     expect(enteros.errores).toEqual([]);
+    // Ronda 6: 12 cifras se ven en notación científica.
+    const largo = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 123_456_789_012, 'R', 'D', 10]]),
+    );
+    expect(largo.errores).toEqual([
+      { fila: 4, mensaje: 'CODIGO debe ser un número entero de hasta 11 cifras o un texto.' },
+    ]);
   });
 
   it('avisa las filas ocultas (no las secciones) y acepta hojas ocultas', async () => {

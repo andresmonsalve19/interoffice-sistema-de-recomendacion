@@ -397,6 +397,12 @@ const FORMATOS_INTEGRADOS = new Set(
   ].map(String),
 );
 
+/**
+ * Un número sin ceros a la izquierda. exceljs y Excel leen "0164" como 164: con números escritos
+ * distinto, dos formatos repetidos parecían distintos.
+ */
+const ENTERO = /^(?:0|[1-9]\d{0,4})$/;
+
 /** Un estilo de celda (`<xf>` de `cellXfs` o `cellStyleXfs`). */
 interface Estilo {
   formato: string;
@@ -428,12 +434,22 @@ function revisarEstilos(xml: string, limites: LimitesXlsx, presupuesto: Presupue
       ubicacion(nombre, padre);
       pila.push(nombre);
       if (nombre === 'numFmt' && padre === 'numFmts') {
+        // Un número integrado no se redefine (exceljs nunca ve formato en el 0).
         const id = atributos['numFmtId'] ?? '';
-        if (!/^\d{1,5}$/.test(id) || definidos.has(id)) throw danado('estilos');
+        if (!ENTERO.test(id) || definidos.has(id) || FORMATOS_INTEGRADOS.has(id)) {
+          throw danado('estilos');
+        }
+        // exceljs quita las \ del código: \0 o \. (texto que se ve) quedarían como 0 o punto
+        // decimal, y #,##0\.\0\0\0 mostraba 250.000 sobre un precio de 250. Solo se aceptan
+        // escapados los que se ven igual con o sin \ (Excel escribe \  y \- en contabilidad).
+        if (/\\[^ $\-/:()]/.test(atributos['formatCode'] ?? '')) throw danado('estilos');
         definidos.add(id);
       } else if (nombre === 'xf') {
+        // Excel siempre escribe el formato de cada estilo.
+        const formato = atributos['numFmtId'];
+        if (formato === undefined) throw danado('estilos');
         (padre === 'cellXfs' ? celdas : base).push({
-          formato: atributos['numFmtId'] ?? '0',
+          formato,
           base: atributos['xfId'] ?? '0',
           aplicaFormato: /^(1|true)$/.test(atributos['applyNumberFormat'] ?? ''),
         });
@@ -448,11 +464,12 @@ function revisarEstilos(xml: string, limites: LimitesXlsx, presupuesto: Presupue
     );
   }
   const formatoValido = (formato: string) =>
-    /^\d{1,5}$/.test(formato) && (FORMATOS_INTEGRADOS.has(formato) || definidos.has(formato));
+    ENTERO.test(formato) && (FORMATOS_INTEGRADOS.has(formato) || definidos.has(formato));
   if (!base.every((e) => formatoValido(e.formato))) throw danado('estilos');
   for (const estilo of celdas) {
-    const deBase = /^\d{1,5}$/.test(estilo.base) ? base[Number(estilo.base)] : undefined;
-    if (!formatoValido(estilo.formato) || (base.length > 0 && !deBase)) throw danado('estilos');
+    const deBase = ENTERO.test(estilo.base) ? base[Number(estilo.base)] : undefined;
+    if (!formatoValido(estilo.formato) || !ENTERO.test(estilo.base)) throw danado('estilos');
+    if (base.length > 0 && !deBase) throw danado('estilos');
     if (deBase && deBase.formato !== estilo.formato && !estilo.aplicaFormato) {
       throw danado('estilos');
     }
@@ -608,6 +625,11 @@ function revisarTextosCompartidos(
           if (t.trim() !== '' && pila.length > 0) throw danado('textos compartidos');
           return;
         }
+        // exceljs decodifica _xHHHH_ en los textos compartidos solo con mayúsculas; Excel también
+        // con minúsculas: S_x002d_1 se veía S-1 y se importaba tal cual.
+        for (const [, hex] of t.matchAll(new RegExp(ESCAPE_XSTRING, 'g'))) {
+          if (hex !== hex!.toUpperCase()) throw danado('textos compartidos');
+        }
         caracteres += t.length;
         if (caracteres > limites.largoTextoMaximo) throw textoLargo(limites);
         costos[costos.length - 1]! += t.length;
@@ -664,6 +686,9 @@ interface CeldaAbierta {
   /** Tiene `<v>`. */
   valor: boolean;
 }
+
+/** Carácter escrito como _xHHHH_ (ECMA-376 ST_Xstring). */
+const ESCAPE_XSTRING = /_x([0-9A-Fa-f]{4})_/;
 
 /** Tipos de celda (atributo `t`) que Excel escribe; exceljs lee cualquier otro como número. */
 const TIPOS_CELDA = new Set(['n', 's', 'b', 'e', 'str', 'inlineStr']);
@@ -742,7 +767,7 @@ function revisarHoja(
           const estilo = atributos['s'];
           if (
             estilo !== undefined &&
-            (!/^\d{1,5}$/.test(estilo) || (estilos !== null && Number(estilo) >= estilos))
+            (!ENTERO.test(estilo) || (estilos !== null && Number(estilo) >= estilos))
           ) {
             throw danado('estilo de celda');
           }
@@ -840,6 +865,8 @@ function revisarHoja(
  * de tipo `str` (`&amp;amp;` se importaba `&`): se rechazan los dos casos.
  */
 function revisarValor(celda: CeldaAbierta): void {
+  // En la celda exceljs no decodifica _xHHHH_ y Excel sí: pag_x006F_s@... se veía pagos@...
+  if (ESCAPE_XSTRING.test(celda.texto)) throw danado('celda');
   if (celda.tipo === 'str' && !celda.formula) throw danado('celda');
   if (celda.formula && (celda.tipo === 's' || celda.tipo === 'inlineStr')) throw danado('celda');
   if (celda.tipo === 'str' && /&(?:lt|gt|amp|apos|quot);/.test(celda.texto)) {
@@ -897,6 +924,16 @@ const ESPACIO_PRINCIPAL = 'http://schemas.openxmlformats.org/spreadsheetml/2006/
 /** Espacio de nombres de Markup Compatibility (`mc:AlternateContent`). */
 const ESPACIO_MCE = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
+/** Atributos lógicos de las partes de SpreadsheetML que cambian lo que se ve o se lee. */
+const BOOLEANOS = [
+  'hidden',
+  'zeroHeight',
+  'customHeight',
+  'customWidth',
+  'collapsed',
+  'applyNumberFormat',
+];
+
 interface EventosXml {
   alTexto?: (texto: string) => void;
   alCerrar?: (nombre: string) => void;
@@ -939,6 +976,13 @@ function recorrerEtiquetas(
     const atributos: Record<string, string> = {};
     for (const [clave, atributo] of Object.entries(nodo.attributes))
       atributos[clave] = atributo.value;
+    if (principal) {
+      // exceljs solo entiende "1" y "true"; Excel también " 1" (xsd:boolean admite espacios).
+      for (const booleano of BOOLEANOS) {
+        const valor = atributos[booleano];
+        if (valor !== undefined && !/^(?:0|1|true|false)$/.test(valor)) throw danado('atributo');
+      }
+    }
     alAbrir(nombre(nodo), atributos);
   });
   // Excel no escribe CDATA ni DOCTYPE.
@@ -1087,8 +1131,18 @@ function iguales(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
-const decodificador = new TextDecoder();
-const texto = (datos: Uint8Array) => decodificador.decode(datos);
+const decodificador = new TextDecoder('utf-8', { fatal: true });
+/** El XML de una parte: UTF-8 válido, sin declarar otra codificación (Excel solo escribe UTF-8). */
+function texto(datos: Uint8Array): string {
+  let xml: string;
+  try {
+    xml = decodificador.decode(datos);
+  } catch {
+    throw danado('codificación');
+  }
+  if (/^<\?xml[^>]*\sencoding\s*=\s*["'](?!utf-8["'])/i.test(xml)) throw danado('codificación');
+  return xml;
+}
 
 /** El nombre de una parte lo escribe quien arma el archivo: solo se repite si es corto y normal. */
 const mostrarParte = (nombre: string) =>

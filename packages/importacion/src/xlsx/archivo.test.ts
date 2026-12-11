@@ -818,7 +818,7 @@ describe('prepararXlsx: lo que Excel abre por relaciones, tipos y estilos (ronda
       'worksheets/SHEET1.xml',
       './worksheets/sheet1.xml',
       'worksheets/sheet%31.xml',
-      '/xl/worksheets/sheet1.xml',
+      '/xl/../worksheets/sheet1.xml',
     ]) {
       expect(
         relacionesLibro((x) => x.replace(hoja, `Target="${otra}"`)),
@@ -839,6 +839,14 @@ describe('prepararXlsx: lo que Excel abre por relaciones, tipos y estilos (ronda
         x.replace('Target="styles.xml"', 'Target="styles.xml" TargetMode="External"'),
       ),
     ).toThrow(/relaciones/);
+    // La ruta absoluta, como la escribe openpyxl, es la misma parte (ronda 6).
+    expect(
+      relacionesLibro((x) => x.replace(hoja, 'Target="/xl/worksheets/sheet1.xml"')),
+    ).not.toThrow();
+    // Estilos sin relación: Excel no los lee y exceljs sí (ronda 6).
+    expect(relacionesLibro((x) => x.replace(/<Relationship [^>]*styles\.xml"\/>/, ''))).toThrow(
+      /relaciones/,
+    );
     expect(
       relacionesLibro((x) => x.replace(`${DOCUMENTO}/styles`, `${DOCUMENTO}/chartsheet`)),
     ).toThrow(/relaciones/);
@@ -959,6 +967,47 @@ describe('prepararXlsx: lo que Excel abre por relaciones, tipos y estilos (ronda
     for (const s of ['2', 'x', '-1'])
       expect(conEstilos(ESTILOS, celda(s)), s).toThrow(/estilo de celda/);
   });
+
+  it('números de estilo sin ceros a la izquierda, sin redefinir integrados ni escapar dígitos (ronda 6)', () => {
+    const conEstilos = (estilos: string, hojaXml = HOJA_VACIA) => revisar(base(hojaXml, estilos));
+    const malos = [
+      // "0164" es 164 para exceljs y Excel: un formato repetido.
+      ESTILOS.replace(
+        '</numFmts>',
+        '<numFmt numFmtId="0164" formatCode="&quot;250.000&quot;"/></numFmts>',
+      ),
+      ESTILOS.replace('</numFmts>', '<numFmt numFmtId="0" formatCode="&quot;x&quot;"/></numFmts>'),
+      ESTILOS.replace('formatCode="0"', 'formatCode="#,##0\\.\\0\\0\\0"'),
+      ESTILOS.replace('formatCode="0"', 'formatCode="\\@"'),
+      ESTILOS.replace('<xf numFmtId="164" xfId="0"', '<xf xfId="0"'),
+      ESTILOS.replace('xfId="0" applyNumberFormat', 'xfId="00" applyNumberFormat'),
+      ESTILOS.replace('applyNumberFormat="1"', 'applyNumberFormat=" 1"'),
+    ];
+    for (const estilos of malos) expect(conEstilos(estilos), estilos).toThrow(/dañado/);
+    // (Con función: "$&" en un texto de reemplazo es el texto encontrado.)
+    const contabilidad = ESTILOS.replace(
+      'formatCode="0"',
+      () => 'formatCode="_-&quot;$&quot;\\ * #,##0_-;\\-&quot;$&quot;\\ * #,##0_-"',
+    );
+    expect(conEstilos(contabilidad)).not.toThrow();
+    const celda = '<worksheet><sheetData><row><c s="01"><v>1</v></c></row></sheetData></worksheet>';
+    expect(conEstilos(ESTILOS, celda)).toThrow(/estilo de celda/);
+  });
+
+  it('UTF-8 válido y sin declarar otra codificación (ronda 6)', () => {
+    const latin = new Uint8Array([
+      ...new TextEncoder().encode('<worksheet><sheetData/>'),
+      0xe9,
+      ...new TextEncoder().encode('</worksheet>'),
+    ]);
+    expect(
+      revisar(
+        base().map((p) => (p.nombre === 'xl/worksheets/sheet1.xml' ? { ...p, datos: latin } : p)),
+      ),
+    ).toThrow(/codificación/);
+    const declarada = `<?xml version="1.0" encoding="ISO-8859-1"?><worksheet xmlns="${ESPACIO}"><sheetData/></worksheet>`;
+    expect(revisar(base(declarada))).toThrow(/codificación/);
+  });
 });
 
 describe('revisarPartes: filas, celdas y fórmulas (ronda 5)', () => {
@@ -995,6 +1044,43 @@ describe('revisarPartes: filas, celdas y fórmulas (ronda 5)', () => {
     for (const celda of malos)
       expect(revisar(datos(`<row>${celda}</row>`)), celda).toThrow(/dañado/);
     expect(revisar(datos('<row><c t="str"><f>A1</f><v>A&amp;B</v></c></row>'))).not.toThrow();
+  });
+
+  it('_xHHHH_: en la celda nunca, en los textos compartidos solo con mayúsculas (ronda 6)', () => {
+    expect(revisar(datos('<row><c t="inlineStr"><is><t>S_x002D_1</t></is></c></row>'))).toThrow(
+      /celda/,
+    );
+    expect(revisar(datos('<row><c t="str"><f>A1</f><v>pag_x006F_s</v></c></row>'))).toThrow(
+      /celda/,
+    );
+    const conTextos = (t: string) => () =>
+      revisarPartes(
+        extraerPartes(
+          zip([
+            TIPOS,
+            LIBRO,
+            { nombre: 'xl/sharedStrings.xml', datos: `<sst><si><t>${t}</t></si></sst>` },
+            hoja(datos('<row><c t="s"><v>0</v></c></row>')),
+          ]),
+        ),
+        LIMITES_XLSX,
+      );
+    expect(conTextos('S_x002d_1')).toThrow(/textos compartidos/);
+    expect(conTextos('línea_x000D_')).not.toThrow();
+  });
+
+  it('atributos lógicos solo 0, 1, true o false (ronda 6)', () => {
+    expect(
+      revisar('<worksheet><cols><col min="5" max="5" hidden=" 1"/></cols><sheetData/></worksheet>'),
+    ).toThrow(/atributo/);
+    expect(revisar('<worksheet><sheetFormatPr zeroHeight=" 1"/><sheetData/></worksheet>')).toThrow(
+      /atributo/,
+    );
+    expect(
+      revisar(
+        '<worksheet><cols><col min="5" max="5" hidden="false"/></cols><sheetData/></worksheet>',
+      ),
+    ).not.toThrow();
   });
 
   it('rechaza DOCTYPE', () => {

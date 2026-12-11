@@ -193,16 +193,16 @@ function leerHoja(
       });
       continue;
     }
-    // Un código o una referencia que es un número con decimales se ve redondeado (99.6 → "100")
-    // y se importaría con los decimales.
+    // Un código o una referencia que es un número con decimales se ve redondeado (99.6 → "100"),
+    // y uno de 12 cifras o más en notación científica (1,23457E+11): se importaría otro.
     const conDecimales = CLAVES.filter((c) => {
       const numero = numeroCelda(celda(c).value);
-      return numero !== null && !Number.isSafeInteger(numero);
+      return numero !== null && !(Number.isInteger(numero) && Math.abs(numero) < 1e11);
     });
     if (conDecimales.length > 0) {
       errores.push({
         fila: n,
-        mensaje: `${conDecimales.map((c) => NOMBRES[c]).join(' y ')} ${conDecimales.length > 1 ? 'deben' : 'debe'} ser un número entero o un texto.`,
+        mensaje: `${conDecimales.map((c) => NOMBRES[c]).join(' y ')} ${conDecimales.length > 1 ? 'deben' : 'debe'} ser un número entero de hasta 11 cifras o un texto.`,
       });
       continue;
     }

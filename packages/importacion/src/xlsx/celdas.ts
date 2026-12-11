@@ -66,59 +66,35 @@ export function formatoDeTexto(formato: string | undefined): boolean {
   return formato === undefined || formato === '' || formato === 'General' || formato === '@';
 }
 
-/** Texto visible que puede mostrar el formato de un precio (entre comillas o escapado). */
-const TEXTO_DE_PRECIO = /^[ $]*$/;
-/** Lo que ocupa `_x` es solo un espacio del ancho de x: puede ser cualquiera de estos. */
-const ESPACIO_DE_PRECIO = /^[ $()-]$/;
+/** Formato de contabilidad de los Excel de Interoffice (número 42), como lo escribe Excel. */
+const CONTABILIDAD = '_-"$"\\ * #,##0_-;\\-"$"\\ * #,##0_-;_-"$"\\ * "-"_-;_-@_-';
 
 /**
- * El formato de un precio muestra el número tal cual. Solo se mira la primera sección (la de los
- * positivos): el precio es un número mayor que 0, así que las demás nunca se usan. Debe tener 0,
- * # o ?, y solo puede mostrar además `$` y espacios (entre comillas, escapados o como relleno
- * `* `); guiones y paréntesis solo como espacio invisible (`_-`, `_)`), porque visibles
- * harían ver negativo un precio positivo. Así se rechazan los textos (`"250.000"`, `0 "mil"`),
- * la escala (una coma que no va entre dígitos: `#,##0,`, `#,##0,.00`), las fracciones, el
- * porcentaje, la notación científica, los colores y las condiciones. Se aceptan los formatos de
- * moneda de los Excel actuales: `[$$-240A]#,##0`, `[$$]#,##0.00`, `"$"#,##0.00` y el de
- * contabilidad (`_-"$"\ * #,##0_-;...`).
+ * Formatos de precio aceptados, tal como los entrega exceljs (sin las \ del código: la revisión
+ * de styles.xml solo acepta escapar caracteres que se ven igual con o sin \). Es una lista
+ * cerrada y no una gramática: cada ronda de la auditoría encontró una forma de que un formato
+ * "válido" mostrara otro número (escala con comas, textos, decimales que parecen miles en
+ * Excel en inglés: #,##0.000 muestra 250.000 sobre 250). Son los de los Excel actuales de
+ * Interoffice y los de número de Excel.
  */
+const FORMATOS_DE_PRECIO = new Set([
+  'General',
+  '0',
+  '0.00',
+  '#,##0',
+  '#,##0.00',
+  '#,##0_);(#,##0)',
+  '[$$-240A]#,##0',
+  '[$$]#,##0',
+  '[$$]#,##0.00',
+  '"$"#,##0',
+  '"$"#,##0.00',
+  CONTABILIDAD.replace(/\\(.)/g, '$1'),
+]);
+
+/** El formato del precio muestra el número tal cual (ver FORMATOS_DE_PRECIO). */
 export function formatoDePrecioValido(formato: string | undefined): boolean {
-  if (formato === undefined || formato === '' || formato === 'General') return true;
-  let codigo = '';
-  for (let i = 0; i < formato.length; i++) {
-    const c = formato[i]!;
-    if (c === ';') break;
-    if (c === '"') {
-      const fin = formato.indexOf('"', i + 1);
-      if (fin < 0 || !TEXTO_DE_PRECIO.test(formato.slice(i + 1, fin))) return false;
-      i = fin;
-    } else if (c === '_') {
-      // Espacio del ancho del carácter que sigue: no se ve.
-      if (!ESPACIO_DE_PRECIO.test(formato[i + 1] ?? 'x')) return false;
-      i++;
-    } else if (c === '\\' || c === '*') {
-      // Carácter escapado o relleno: se ve.
-      if (!TEXTO_DE_PRECIO.test(formato[i + 1] ?? 'x')) return false;
-      i++;
-    } else if (c === '[') {
-      // Solo el símbolo $ con o sin idioma de 3 o 4 cifras: [$$-240A], [$$], [$-240A]. Sin los
-      // de fecha del sistema (F800, F400) ni sistemas de numeración (más cifras).
-      const fin = formato.indexOf(']', i);
-      const moneda = /^\[\$\$?(?:-(?![Ff][48]00\])[0-9A-Fa-f]{3,4})?\]$/;
-      if (fin < 0 || !moneda.test(formato.slice(i, fin + 1))) {
-        return false;
-      }
-      i = fin;
-    } else codigo += c;
-  }
-  return (
-    /^[0#?,. $]*$/.test(codigo) &&
-    /[0#?]/.test(codigo) &&
-    // La coma de miles va entre dígitos; cualquier otra divide entre 1000 al mostrar.
-    !/(?<![0#?]),|,(?![0#?])/.test(codigo) &&
-    // Un solo punto decimal, sin comas después.
-    /^[^.]*(?:\.[^.,]*)?$/.test(codigo)
-  );
+  return formato === undefined || formato === '' || FORMATOS_DE_PRECIO.has(formato);
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */
@@ -128,6 +104,8 @@ export function numeroCelda(valor: CellValue): number | null {
     if ('formula' in valor || 'sharedFormula' in valor) {
       return numeroCelda((valor as { result?: CellValue }).result ?? null);
     }
+    // Con hipervínculo, exceljs envuelve el valor: { text, hyperlink }.
+    if ('text' in valor) return numeroCelda(valor.text);
   }
   return null;
 }

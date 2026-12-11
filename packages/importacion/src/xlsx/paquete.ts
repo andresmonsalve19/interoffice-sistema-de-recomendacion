@@ -149,7 +149,8 @@ export function revisarPaquete(partes: Map<string, Uint8Array>): void {
   const unicas = new Set<string>();
   for (const { atributos } of relaciones(partes, 'xl/_rels/workbook.xml.rels')) {
     const tipo = atributos['Type']!;
-    const destino = atributos['Target']!;
+    // La ruta absoluta (/xl/worksheets/sheet1.xml, la que escribe openpyxl) es la misma parte.
+    const destino = atributos['Target']!.replace(/^\/xl\/(?!\.)/, '');
     const patron = DESTINOS.get(tipo);
     const parte = destino.startsWith('../') ? destino.slice(3) : `xl/${destino}`;
     if (!patron?.test(destino) || !partes.has(parte) || vistas.has(parte)) {
@@ -162,9 +163,11 @@ export function revisarPaquete(partes: Map<string, Uint8Array>): void {
     }
     if (tipo === `${DOCUMENTO}/worksheet`) hojas.set(atributos['Id']!, parte);
   }
-  // Toda hoja del archivo está en el libro (exceljs las carga todas por su nombre).
+  // Toda hoja, los textos y los estilos del archivo están en el libro: exceljs los carga por su
+  // nombre, y Excel no lee una parte sin relación.
   for (const nombre of partes.keys()) {
-    if (/^xl\/worksheets\/sheet\d+\.xml$/.test(nombre) && !vistas.has(nombre)) {
+    const seLee = /^xl\/(worksheets\/sheet\d+|sharedStrings|styles)\.xml$/.test(nombre);
+    if (seLee && !vistas.has(nombre)) {
       throw danado('relaciones');
     }
   }
