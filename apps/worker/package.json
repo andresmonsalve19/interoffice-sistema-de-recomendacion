@@ -1,0 +1,25 @@
+{
+  "name": "@interoffice/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Trabajos en segundo plano (pg-boss): correos, importaciones Excel, evaluación y aprendizaje.",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch --env-file=../../.env src/main.ts",
+    "start": "node dist/main.js",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pg-boss": "^12.41.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

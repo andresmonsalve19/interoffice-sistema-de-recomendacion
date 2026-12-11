@@ -33,7 +33,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
    - si hay UI: `revisor-ui` + `agent-skills:accessibility-auditor`;
    - si toca autenticación, datos, secretos, IA o infraestructura: `auditor-seguridad` (o `agent-skills:security-auditor`);
    - si cambia un flujo de usuario: `qa-e2e`.
-4. **Integrar:** PR a `main` con CI en verde (lint, typecheck, tests y build).
+4. **Integrar:** merge `--no-ff` (o PR) a `dev` con CI en verde (lint, typecheck, tests y build). `main` solo recibe releases autorizados por el dueño ([docs/08](08-flujo-git-y-versionado.md)).
 5. **Dudas:** van a `context/12-pendientes-y-preguntas.md` y se consultan al usuario. **No se inventan datos.**
 
 ### Definición de terminado (DoD)
@@ -58,7 +58,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | Tarea | Criterios de aceptación | Agente |
 |---|---|---|
 | 1.1 Repo privado en GitHub; monorepo pnpm + Turborepo (`apps/web`, `apps/admin`, `apps/api`, `apps/worker`, `packages/db`, `packages/shared`, `packages/ai`, `infra/`) | `pnpm i && pnpm build` funciona desde cero | devops-hostinger |
-| 1.2 TypeScript estricto, ESLint, Prettier, Vitest; Husky + lint-staged | `pnpm lint typecheck test` en verde | arquitecto-planificador |
+| 1.2 TypeScript estricto, ESLint, Prettier, Vitest; lint-staged en el hook `pre-commit` de `.githooks/` (sin Husky: ver ADR-002) | `pnpm lint typecheck test` en verde | arquitecto-planificador |
 | 1.3 CI en GitHub Actions (lint, typecheck, test, build) + Dependabot + escaneo de secretos | El PR muestra los checks | devops-hostinger |
 | 1.4 Docker Compose de desarrollo: Postgres + pgvector, Mailpit, API, web, admin y worker | `docker compose up` levanta todo y hay un healthcheck en verde | devops-hostinger |
 | 1.5 Checklist de cuentas ([07](07-checklist-cuentas-y-requisitos.md)): dominio, Cloudflare, VPS, correo y clave de IA | Cuentas creadas por el usuario | usuario + devops |

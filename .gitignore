@@ -50,3 +50,6 @@ desktop.ini
 !.vscode/extensions.json
 !.vscode/settings.json
 *.swp
+
+# ── Next.js (generado) ───────────────────────────────
+next-env.d.ts

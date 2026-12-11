@@ -1,0 +1,55 @@
+# Asesor IA · Comercializadora Interoffice
+
+Sitio web con IA que asesora a los clientes de Interoffice en la elección de sillas de oficina y repuestos. Muestra el precio de la lista que le corresponde a cada cliente y envía la cotización por correo. Incluye un panel admin protegido.
+
+- **Reglas y contexto del proyecto:** [`CLAUDE.md`](CLAUDE.md) y [`context/`](context/README.md)
+- **Plan, arquitectura y seguridad:** [`docs/`](docs/01-plan-maestro.md)
+- **Flujo de Git:** [`docs/08-flujo-git-y-versionado.md`](docs/08-flujo-git-y-versionado.md)
+
+## Estructura
+
+| Ruta | Qué es |
+|---|---|
+| `apps/web` | App pública del cliente (Next.js) |
+| `apps/admin` | Panel admin (Next.js separado) |
+| `apps/api` | API (NestJS + Fastify) |
+| `apps/worker` | Trabajos en segundo plano (pg-boss) |
+| `packages/shared` | Reglas y esquemas compartidos (p. ej. DV del NIT) |
+| `packages/db` | Acceso a PostgreSQL + pgvector (Prisma en la fase 2) |
+| `packages/ai` | Gateway de IA multiproveedor (fase 5) |
+| `infra/` | Docker Compose y Caddy |
+
+## Requisitos
+
+- Node.js 24 (ver `.nvmrc`)
+- pnpm, vía Corepack: `corepack enable pnpm`. La versión exacta está fijada en `package.json`.
+- Docker Desktop, para PostgreSQL y el entorno completo
+
+## Primeros pasos
+
+```bash
+bash scripts/git/setup.sh      # hooks de Git y plantilla de commits (una vez por clon)
+cp .env.example .env           # variables de desarrollo (nunca se versiona)
+pnpm install
+pnpm verificar                 # formato, lint, tipos, pruebas y build
+```
+
+## Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `pnpm dev` | Levanta todas las apps en modo desarrollo |
+| `pnpm build` | Compila todo (Turborepo, con caché) |
+| `pnpm lint` | ESLint (con reglas que usan tipos) |
+| `pnpm typecheck` | TypeScript estricto |
+| `pnpm test` | Pruebas con Vitest |
+| `pnpm format` | Formatea con Prettier (el Markdown queda fuera, para proteger los textos literales de `context/`) |
+| `pnpm verificar` | Todo lo anterior, igual que la CI |
+
+Puertos en desarrollo:
+
+| App | URL |
+|---|---|
+| web | http://localhost:3000 |
+| admin | http://localhost:3001 |
+| api | http://localhost:4000/health |
