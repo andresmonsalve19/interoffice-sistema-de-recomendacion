@@ -1,0 +1,33 @@
+# Dependabot: PRs de actualización hacia dev (nunca a main). Nada se une solo:
+# cada PR pasa CI y revisión como cualquier otro cambio (docs/08 §7).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      menores-y-parches:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    commit-message:
+      prefix: ci
+    groups:
+      acciones:
+        patterns: ['*']
