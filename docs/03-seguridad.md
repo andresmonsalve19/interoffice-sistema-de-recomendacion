@@ -46,7 +46,7 @@
 - Retención: conversaciones anonimizadas después de N meses (por definir).
 - Se pueden exportar y borrar los datos de un cliente desde el admin.
 - Los proveedores de IA se configuran **sin retención o entrenamiento** cuando la opción exista. No se envía a la IA el documento ni el correo del cliente.
-- Embeddings ([ADR-005](adr/005-embeddings-del-catalogo.md)): a OpenAI solo va el texto de los productos y, desde la fase 5, la búsqueda del cliente. Hasta la fase 5 la clave es `OPENAI_API_KEY` en el entorno del worker; los errores del generador no llevan la clave, los textos ni la respuesta del proveedor.
+- Embeddings ([ADR-005](adr/005-embeddings-del-catalogo.md)): a OpenAI solo va el texto de los productos y, desde la fase 5, la búsqueda del cliente. Hasta la fase 5 la clave es `OPENAI_API_KEY` en el entorno del worker; los errores del generador no llevan la clave, los textos ni la respuesta del proveedor; la URL de OpenAI va fija (no se toma `OPENAI_BASE_URL`) y la telemetría del SDK va apagada. **Fase 5:** quitar correos, documentos y teléfonos de la búsqueda del cliente antes de embeberla (auditoría de la 2.6).
 
 ## 5. Auditoría
 `AuditLog` registra cada mutación del admin (actor, acción, entidad, antes y después, IP y fecha), además de inicios de sesión exitosos o fallidos, reautenticaciones, uso de claves e importaciones. Es de solo inserción (sin UPDATE ni DELETE para el rol de la app) y se puede ver en el admin.

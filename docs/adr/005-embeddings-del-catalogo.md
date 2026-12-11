@@ -17,7 +17,7 @@ El modelo de embeddings fija el tamaño de la columna `vector(n)`: cambiarlo obl
 3. **Texto del producto** (`textoParaEmbedding`): nombre, referencia, tipo, categoría, modelo y alias, descripción de la lista, sección del catálogo, características, mecanismo y brazo. **No lleva** precio, stock, estado ni código: los tres primeros cambian a diario y obligarían a recalcular, y el código no describe el producto. El precio nunca sale de la búsqueda (CLAUDE.md, regla 4).
 4. **Búsqueda exacta, sin índice.** Con cientos de productos, recorrer la tabla toma milisegundos y no pierde resultados. Un índice HNSW se agrega si el catálogo pasa de unas decenas de miles.
 5. **Solo productos activos** en la búsqueda. Los inactivos conservan su embedding para cuando se reactiven.
-6. **Clave:** hasta la fase 5, `OPENAI_API_KEY` en el entorno del worker, nunca en el repo. Desde la fase 5 vive cifrada en la BD (`AIProviderConfig`, docs/03 §2) y se gestiona desde el admin.
+6. **Clave:** hasta la fase 5, `OPENAI_API_KEY` en el entorno del worker, nunca en el repo. La URL de OpenAI va fija en el código: el SDK tomaría `OPENAI_BASE_URL` del entorno y la clave podría ir a otro host. La telemetría del SDK va apagada en los embeddings. Desde la fase 5 vive cifrada en la BD (`AIProviderConfig`, docs/03 §2) y se gestiona desde el admin.
 7. **Qué sale hacia OpenAI:** el texto de los productos y, desde la fase 5, la búsqueda del cliente. Nunca el documento ni el correo (docs/03 §4).
 
 ## Alternativas consideradas
@@ -31,5 +31,10 @@ El modelo de embeddings fija el tamaño de la columna `vector(n)`: cambiarlo obl
 - **Mientras no haya clave** no se puede medir la calidad. El criterio de aceptación de la 2.6 se corre con `pnpm --filter @interoffice/worker embeddings aceptacion`. Las pruebas de CI usan un generador falso: prueban el SQL, los permisos y el recálculo, no la calidad.
 - **Pendientes por fase:**
   - **Fase 4:** encolar `embeddings productos` después de cada importación o edición de productos.
-  - **Fase 5:** la búsqueda del asesor combina estos resultados con los filtros SQL (`tipo`, `estado`, atributos); la clave pasa a la BD; el uso se registra en `UsageEvent`.
+  - **Fase 5:**
+    - La búsqueda del asesor combina estos resultados con los filtros SQL (`tipo`, `estado`, atributos) y los cruza con la lista de la sesión antes de mostrarlos.
+    - La clave pasa a la BD y el uso se registra en `UsageEvent`.
+    - Antes de embeber la búsqueda del cliente se quitan correos, documentos y teléfonos (el cliente puede escribirlos en el chat), con su prueba. OpenAI se declara como encargado en el aviso de privacidad y se activa la retención cero si la cuenta lo permite.
+    - En la búsqueda interactiva, tiempo máximo de 5–10 s y 0–1 reintentos (el comando usa 30 s y 2).
+    - Si se separan los roles de la API y del worker, la API solo lee `ProductEmbedding`.
   - **Fase 7:** el set dorado mide la calidad de la búsqueda.
