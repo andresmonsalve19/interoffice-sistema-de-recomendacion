@@ -6,12 +6,12 @@
  * así la salida se puede pegar en un reporte o en un ticket. Sale con código 1 si hay errores.
  */
 import { readFileSync } from 'node:fs';
-import { leerClientes } from '../clientes/leer-clientes.js';
+import { leerClientesAislado } from '../aislado/aislado.js';
 
 async function main() {
   const [ruta] = process.argv.slice(2);
   if (!ruta) throw new Error('Uso: clientes:revisar <archivo.xlsx>');
-  const { filas, errores, avisos } = await leerClientes(readFileSync(ruta));
+  const { filas, errores, avisos } = await leerClientesAislado(readFileSync(ruta));
   const donde = (fila: number | null) => (fila === null ? 'archivo' : `fila ${fila}`);
   for (const p of errores) console.error(`Error (${donde(p.fila)}): ${p.mensaje}`);
   for (const p of avisos) console.error(`Aviso (${donde(p.fila)}): ${p.mensaje}`);

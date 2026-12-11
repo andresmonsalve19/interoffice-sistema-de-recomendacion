@@ -4,7 +4,13 @@ export {
   extraerPartes,
   prepararXlsx,
   type LimitesXlsx,
+  type RevisionXlsx,
 } from './xlsx/archivo.js';
+export {
+  leerClientesAislado,
+  leerListaPreciosAislado,
+  type OpcionesAislamiento,
+} from './aislado/aislado.js';
 export { FormatoExcelError, type OpcionesLectura, type Problema } from './xlsx/libro.js';
 export {
   COLUMNAS_LISTA,

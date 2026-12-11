@@ -1,0 +1,59 @@
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import {
+  COLUMNAS_CLIENTES,
+  FormatoClientesError,
+  leerClientes,
+} from '../clientes/leer-clientes.js';
+import { crearPlantilla, PLANTILLA_CLIENTES } from '../plantillas/plantillas.js';
+import { ArchivoInvalidoError } from '../xlsx/archivo.js';
+import { leerClientesAislado, leerListaPreciosAislado } from './aislado.js';
+
+async function clientes(): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('CLIENTES');
+  ws.addRow(Object.values(COLUMNAS_CLIENTES));
+  ws.addRow(PLANTILLA_CLIENTES.columnas.map((c) => c.ejemplo));
+  ws.addRow(['PERSONA NATURAL', 'CC', '10203040', 'N/A', 'ANA', 'no-es-correo', 1]);
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+// Cada prueba arranca un hilo con tsx: más lento que las demás.
+describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
+  it('devuelven lo mismo que el lector directo', async () => {
+    const archivo = await clientes();
+    const directo = await leerClientes(archivo);
+    expect(directo.filas).toHaveLength(1);
+    expect(directo.errores).toHaveLength(1);
+    expect(await leerClientesAislado(archivo)).toEqual(directo);
+  });
+
+  it('reconstruyen los errores propios, sin la causa', async () => {
+    const basura = leerListaPreciosAislado(new Uint8Array([1, 2, 3]));
+    await expect(basura).rejects.toBeInstanceOf(ArchivoInvalidoError);
+    await expect(basura).rejects.toThrow('No es un archivo .xlsx (Excel 2007 o posterior).');
+    const sinEncabezado = leerClientesAislado(
+      await crearPlantilla({
+        ...PLANTILLA_CLIENTES,
+        columnas: PLANTILLA_CLIENTES.columnas.slice(1),
+      }),
+    );
+    const error: unknown = await sinEncabezado.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(FormatoClientesError);
+    expect((error as Error).cause).toBeUndefined();
+  });
+
+  it('terminan el hilo al vencer el tiempo', async () => {
+    await expect(leerClientesAislado(await clientes(), {}, { tiempoMaximoMs: 1 })).rejects.toThrow(
+      'El archivo tardó demasiado en analizarse: revise que sea la plantilla correcta.',
+    );
+  });
+
+  it('no aceptan un tope de memoria con el que V8 terminaría el proceso entero', async () => {
+    // Con menos de 64 MB el hilo ni arranca y V8 cierra el proceso, no solo el hilo. (Un archivo en
+    // los topes de prepararXlsx cabe en 64 MB; el tope de 512 MB es un margen.)
+    await expect(leerClientesAislado(await clientes(), {}, { memoriaMaximaMb: 2 })).rejects.toThrow(
+      RangeError,
+    );
+  });
+});
