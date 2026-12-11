@@ -62,6 +62,7 @@ const BOOLEANOS = [
   'customWidth',
   'collapsed',
   'applyNumberFormat',
+  'showZeros',
 ];
 
 export interface EventosXml {

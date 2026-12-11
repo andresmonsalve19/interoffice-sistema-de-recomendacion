@@ -520,6 +520,19 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     ).toThrow(/ocultas por defecto/);
   });
 
+  it('rechaza una hoja que oculta los ceros (showZeros, tarea 2.7)', () => {
+    // Un stock 0 se vería vacío en Excel y se importaría 0.
+    const vista = (atributos: string) =>
+      `<worksheet><sheetViews><sheetView workbookViewId="0" ${atributos}/></sheetViews><sheetData/></worksheet>`;
+    expect(() => revisar(vista(''))).not.toThrow();
+    expect(() => revisar(vista('showZeros="1"'))).not.toThrow();
+    expect(() => revisar(vista('showZeros="true"'))).not.toThrow();
+    for (const oculta of ['showZeros="0"', 'showZeros="false"']) {
+      expect(() => revisar(vista(oculta)), oculta).toThrow(/oculta los ceros/);
+    }
+    expect(() => revisar(vista('showZeros=" 0"'))).toThrow(/atributo/);
+  });
+
   it('con sinFormulas rechaza cualquier <f>, sin repetir referencias raras', () => {
     const conFormula = (referencia: string) =>
       zip(
