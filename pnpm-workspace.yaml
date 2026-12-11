@@ -11,3 +11,8 @@ allowBuilds:
 # No instalar versiones publicadas hace menos de 7 días (10080 min): da tiempo a que
 # se detecten y retiren paquetes comprometidos antes de que entren al proyecto.
 minimumReleaseAge: 10080
+
+overrides:
+  # GHSA-3924-r96c-gp9w (baja): @nestjs/cli 12.0.15 fija minimatch 11.0.9. Quitar cuando
+  # una versión nueva de @nestjs/cli traiga minimatch >= 11.0.10.
+  '@nestjs/cli>minimatch': 11.0.10
