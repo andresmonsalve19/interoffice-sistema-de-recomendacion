@@ -149,13 +149,16 @@ export class PaquetesService {
   ) {
     try {
       return await this.bd.$transaction(async (tx) => {
-        // Bloqueo de la fila: dos cambios de productos a la vez no mezclan sus ítems.
+        // Siempre en este orden, como al cambiar el código de un producto (productos.service):
+        // primero los productos (FOR SHARE en claveDe), luego el paquete (FOR UPDATE). En orden
+        // inverso, los dos cambios a la vez se bloquearían entre sí (revisión de la 3.4). La
+        // clave, además, valida los productos antes de tocar los ítems.
+        const clave = datos.productos ? await this.claveDe(tx, datos.productos) : undefined;
+        // Dos cambios de productos a la vez no mezclan sus ítems.
         const bloqueado = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM "ProductBundle" WHERE id = ${id}::uuid FOR UPDATE`;
         if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
         const antes = await tx.productBundle.findUniqueOrThrow({ where: { id }, select: CAMPOS });
-        // La clave primero: valida los productos antes de tocar los ítems.
-        const clave = datos.productos ? await this.claveDe(tx, datos.productos) : undefined;
         let preciosQuitados = 0;
         if (datos.productos) {
           const previos = antes.items.map((item) => item.producto.id);

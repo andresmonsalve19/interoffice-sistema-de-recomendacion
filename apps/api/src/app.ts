@@ -9,6 +9,7 @@ import { verificarAcceso } from './auth-admin/guardia.js';
 import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
 import { MENSAJE_OCUPADO, TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
 import { ErrorApi } from './comun/error-api.js';
+import { leerCuerpo, solicitudIncompleta } from './comun/leer-cuerpo.js';
 import { FiltroErrores, responderError } from './comun/errores.js';
 import { type DestinoDeRegistro, opcionesDeRegistro, RegistroNest } from './comun/registro.js';
 import type { Entorno } from './entorno.js';
@@ -39,26 +40,6 @@ const MAX_LECTURAS_IMAGEN = 4;
 export const TOPE_RECEPCION_MS = 60_000;
 
 const demasiadoGrande = () => new ErrorApi(413, 'demasiado_grande', 'La imagen pesa más de 5 MB.');
-
-/** Lee el cuerpo hasta `tope` bytes; si pasa, corta con 413 sin seguir leyendo. */
-function leerCuerpo(flujo: NodeJS.ReadableStream, tope: number): Promise<Buffer> {
-  return new Promise((resolver, rechazar) => {
-    const partes: Buffer[] = [];
-    let total = 0;
-    flujo.on('data', (parte: Buffer) => {
-      total += parte.length;
-      if (total > tope) {
-        flujo.removeAllListeners('data');
-        flujo.pause();
-        rechazar(demasiadoGrande());
-        return;
-      }
-      partes.push(parte);
-    });
-    flujo.on('end', () => resolver(Buffer.concat(partes, total)));
-    flujo.on('error', rechazar);
-  });
-}
 
 /** La API solo responde JSON: no carga nada ni se deja enmarcar. */
 const CSP = { 'default-src': ["'none'"], 'frame-ancestors': ["'none'"] };
@@ -180,11 +161,13 @@ export async function crearAppCon(
     }
     verificarAcceso(peticion, 'completa', auth, entorno.ADMIN_ORIGEN)
       .then(() => {
+        // Si el cliente cortó mientras se revisaba la sesión, no se ocupa un cupo.
+        if (flujo.destroyed) throw solicitudIncompleta();
         if (lecturas >= MAX_LECTURAS_IMAGEN) {
           throw new ErrorApi(503, 'servicio_ocupado', MENSAJE_OCUPADO);
         }
         lecturas++;
-        return leerCuerpo(flujo, TOPE_IMAGEN).finally(() => {
+        return leerCuerpo(flujo, TOPE_IMAGEN, demasiadoGrande).finally(() => {
           lecturas--;
         });
       })

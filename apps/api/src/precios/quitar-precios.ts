@@ -22,18 +22,16 @@ export async function quitarPreciosAuditados(
   });
   if (precios.length === 0) return 0;
   await tx.priceListItem.deleteMany({ where: { id: { in: precios.map((p) => p.id) } } });
-  for (const precio of precios) {
-    await auditoria.registrarCambio(
-      {
-        ...actor,
-        accion: 'precio.quitado',
-        entidad: 'PriceListItem',
-        entidadId: precio.id,
-        antes: precio,
-        despues: null,
-      },
-      tx,
-    );
-  }
+  await auditoria.registrarCambios(
+    precios.map((precio) => ({
+      ...actor,
+      accion: 'precio.quitado',
+      entidad: 'PriceListItem' as const,
+      entidadId: precio.id,
+      antes: precio,
+      despues: null,
+    })),
+    tx,
+  );
   return precios.length;
 }

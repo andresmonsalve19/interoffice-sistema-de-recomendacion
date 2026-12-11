@@ -49,8 +49,14 @@ export function textoOpcional(maximo: number) {
     .pipe(z.string().max(maximo).nullable().refine(visible, sinInvisibles));
 }
 
+/**
+ * Un UUID, en minúsculas: PostgreSQL los devuelve así (`id::text`) y un mismo id escrito con
+ * mayúsculas no debe contar como otro (revisión de la 3.4).
+ */
+export const uuid = () => z.uuid().transform((valor) => valor.toLowerCase());
+
 /** Id de una ruta (`/productos/:id`): un UUID; si no lo es, 400 sin consultar la BD. */
-export const pipeId = new ValidacionZod(z.uuid());
+export const pipeId = new ValidacionZod(uuid());
 
 /** Un cuerpo de edición debe traer al menos un campo. */
 export function conAlgunCampo<T extends z.ZodObject>(esquema: T) {

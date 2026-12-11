@@ -12,13 +12,13 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
-import { conAlgunCampo, pipeId, texto } from '../comun/esquemas.js';
+import { conAlgunCampo, pipeId, texto, uuid } from '../comun/esquemas.js';
 import { camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { PaquetesService } from './paquetes.service.js';
 
 const productos = z
-  .array(z.uuid())
+  .array(uuid())
   .min(2, 'Un paquete tiene al menos dos productos.')
   .max(20)
   .refine((ids) => new Set(ids).size === ids.length, 'Hay productos repetidos.');

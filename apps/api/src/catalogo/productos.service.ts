@@ -68,6 +68,30 @@ function paraAuditar<T extends { alias: string[]; atributos: Prisma.JsonValue }>
 }
 
 /**
+ * B26, desde el otro lado: un producto no toma el código de otro que está en un paquete (la
+ * clave del paquete dejaría de identificarlo). Sin bloqueo: dos cambios exactamente a la vez
+ * podrían pasar los dos: con un solo admin es improbable (pendiente en docs/03 §13).
+ */
+async function exigirCodigoFueraDePaquetes(
+  tx: Pick<ClientePrisma, 'product'>,
+  codigo: string | null,
+  productoId: string,
+) {
+  if (codigo === null) return;
+  const otro = await tx.product.findFirst({
+    where: { codigo, id: { not: productoId }, paquetes: { some: {} } },
+    select: { id: true },
+  });
+  if (otro) {
+    throw new ErrorApi(
+      409,
+      'en_uso',
+      'Otro producto con ese código está en un paquete: los paquetes se identifican por los códigos.',
+    );
+  }
+}
+
+/**
  * Productos del catálogo (tarea 3.4, RF-A1 y RF-A5). "Eliminar" desactiva (`activo`); borrar de
  * verdad solo se permite si el producto nunca entró a un paquete ni a una cotización
  * (context/12 B21). El stock cambia solo por `cambiarInventario`, que deja el movimiento.
@@ -160,6 +184,7 @@ export class ProductosService {
           },
           select: CAMPOS,
         });
+        await exigirCodigoFueraDePaquetes(tx, creado.codigo, creado.id);
         if (creado.stock) {
           await tx.stockMovement.create({
             data: {
@@ -204,7 +229,7 @@ export class ProductosService {
           select: CAMPOS,
         });
         if (despues.codigo !== antes.codigo) {
-          await this.reclavarPaquetes(tx, id, despues.codigo, actor);
+          await this.alCambiarCodigo(tx, id, despues.codigo, actor);
         }
         await this.auditoria.registrarCambio(
           {
@@ -232,18 +257,30 @@ export class ProductosService {
    * La clave de un paquete sale de los códigos de sus productos (ADR-003): si cambia el código
    * de uno, cambia la de sus paquetes, para que la importación (3.5) los siga encontrando. En
    * un paquete, el producto no puede quedar sin código ni con uno repetido (context/12 B26).
+   * El producto ya está bloqueado (FOR UPDATE); aquí se bloquean después sus paquetes: el mismo
+   * orden que al editar un paquete, así los dos cambios a la vez no se bloquean entre sí.
    */
-  private async reclavarPaquetes(
-    tx: Pick<ClientePrisma, 'bundleItem' | 'product' | 'productBundle' | 'auditLog'>,
+  private async alCambiarCodigo(
+    tx: Pick<ClientePrisma, '$queryRaw' | 'bundleItem' | 'product' | 'productBundle' | 'auditLog'>,
     productoId: string,
     codigo: string | null,
     actor: Actor,
   ) {
+    // Si un paquete cambia sus productos a la vez, se espera a que termine y luego se leen sus
+    // ítems ya confirmados (otra sentencia): la clave no se arma con los productos de antes.
+    await tx.$queryRaw`
+      SELECT id FROM "ProductBundle"
+      WHERE id IN (SELECT "bundleId" FROM "BundleItem" WHERE "productId" = ${productoId}::uuid)
+      ORDER BY id FOR UPDATE`;
     const enPaquetes = await tx.bundleItem.findMany({
       where: { productId: productoId },
+      orderBy: { bundleId: 'asc' },
       select: { bundleId: true },
     });
-    if (enPaquetes.length === 0) return;
+    if (enPaquetes.length === 0) {
+      await exigirCodigoFueraDePaquetes(tx, codigo, productoId);
+      return;
+    }
     if (codigo === null) {
       throw new ErrorApi(
         409,

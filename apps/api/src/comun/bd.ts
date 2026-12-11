@@ -6,6 +6,22 @@ export function codigoPrisma(error: unknown): string | null {
   return error instanceof Prisma.PrismaClientKnownRequestError ? error.code : null;
 }
 
+/** SQLSTATE de PostgreSQL: bloqueo mutuo y falla de serialización. */
+const CONFLICTOS_PG = new Set(['40P01', '40001']);
+
+/**
+ * ¿PostgreSQL deshizo la transacción por un cruce con otra? Prisma lo da como P2034, salvo
+ * en una consulta cruda (`$queryRaw`), donde llega como P2010 con el SQLSTATE adentro.
+ */
+function esConflicto(error: unknown, codigo: string | null): boolean {
+  if (codigo === 'P2034') return true;
+  if (codigo !== 'P2010') return false;
+  const meta = (error as Prisma.PrismaClientKnownRequestError).meta as
+    { driverAdapterError?: { cause?: { originalCode?: unknown } } } | undefined;
+  const sqlstate = meta?.driverAdapterError?.cause?.originalCode;
+  return typeof sqlstate === 'string' && CONFLICTOS_PG.has(sqlstate);
+}
+
 /** Mensajes para los errores esperables de una escritura. */
 export interface MensajesBd {
   /** Clave única repetida (P2002). */
@@ -28,8 +44,8 @@ export function traducirErrorBd(error: unknown, mensajes: MensajesBd): never {
   if ((codigo === 'P2003' || codigo === 'P2014') && mensajes.enUso) {
     throw new ErrorApi(409, 'en_uso', mensajes.enUso);
   }
-  // Bloqueo mutuo o conflicto de escritura (P2034): PostgreSQL deshizo una de las dos.
-  if (codigo === 'P2034') {
+  // Bloqueo mutuo o conflicto de escritura: PostgreSQL deshizo una de las dos.
+  if (esConflicto(error, codigo)) {
     throw new ErrorApi(409, 'conflicto', 'Otro cambio se cruzó con este. Intente de nuevo.');
   }
   if (codigo === 'P2025' && mensajes.noEncontrado) {

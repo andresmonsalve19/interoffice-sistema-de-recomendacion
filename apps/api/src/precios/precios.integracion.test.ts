@@ -413,5 +413,75 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
         ).toEqual({ codigo: 'E2E-ESP2' });
       });
     });
+
+    // Revisión de la 3.4: la regla B26 también desde el otro producto, el que no está en
+    // el paquete y toma el código de uno que sí.
+    it('otro producto no puede tomar el código de uno que está en un paquete', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const espalda = await productoEnBd(bd, { codigo: 'E2E-OE', referencia: 'E-OTRO E2E' });
+        const asiento = await productoEnBd(bd, { codigo: 'E2E-OA', referencia: 'A-OTRO E2E' });
+        const suelto = await productoEnBd(bd, { codigo: 'E2E-OS', referencia: 'S-OTRO E2E' });
+        expect(
+          (
+            await enviar('POST', '/admin-api/paquetes', {
+              nombre: 'OTRO E2E',
+              productos: [espalda.id, asiento.id],
+            })
+          ).statusCode,
+        ).toBe(201);
+
+        const editado = await enviar('PATCH', `/admin-api/productos/${suelto.id}`, {
+          codigo: 'E2E-OE',
+        });
+        expect(editado.statusCode).toBe(409);
+        expect(cuerpo(editado)).toMatchObject({ error: 'en_uso' });
+
+        const { categoryId } = await bd.product.findUniqueOrThrow({
+          where: { id: suelto.id },
+          select: { categoryId: true },
+        });
+        const creado = await enviar('POST', '/admin-api/productos', {
+          codigo: 'E2E-OA',
+          referencia: 'NUEVO OTRO E2E',
+          nombre: 'Nuevo',
+          tipo: 'PARTE',
+          categoriaId: categoryId,
+          descripcion: 'Producto de prueba',
+          estado: 'NO_APLICA',
+          stock: null,
+        });
+        expect(creado.statusCode).toBe(409);
+        expect(cuerpo(creado)).toMatchObject({ error: 'en_uso' });
+        expect(await bd.product.count({ where: { codigo: { in: ['E2E-OE', 'E2E-OA'] } } })).toBe(2);
+
+        // Un código libre sí se puede.
+        expect(
+          (await enviar('PATCH', `/admin-api/productos/${suelto.id}`, { codigo: 'E2E-OS2' }))
+            .statusCode,
+        ).toBe(200);
+      });
+    });
+
+    it('un id en mayúsculas es el mismo producto', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const espalda = await productoEnBd(bd, { codigo: 'E2E-ME', referencia: 'E-MAY E2E' });
+        const asiento = await productoEnBd(bd, { codigo: 'E2E-MA', referencia: 'A-MAY E2E' });
+        const repetido = await enviar('POST', '/admin-api/paquetes', {
+          nombre: 'MAY E2E',
+          productos: [espalda.id, espalda.id.toUpperCase()],
+        });
+        expect(repetido.statusCode).toBe(400);
+        const creado = await enviar('POST', '/admin-api/paquetes', {
+          nombre: 'MAY E2E',
+          productos: [espalda.id.toUpperCase(), asiento.id],
+        });
+        expect(creado.statusCode).toBe(201);
+        expect(cuerpo(creado)).toMatchObject({ clave: 'PAQ:E2E-MA+E2E-ME' });
+        const id = cuerpo<Fila>(creado).id;
+        expect((await enviar('GET', `/admin-api/paquetes/${id.toUpperCase()}`)).statusCode).toBe(
+          200,
+        );
+      });
+    });
   });
 });
