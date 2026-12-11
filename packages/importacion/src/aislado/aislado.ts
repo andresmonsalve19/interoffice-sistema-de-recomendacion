@@ -79,7 +79,8 @@ function enHilo(
   const fuente = import.meta.url.endsWith('.ts');
   const hilo = new Worker(new URL(fuente ? './hilo.ts' : './hilo.js', import.meta.url), {
     workerData: pedido,
-    env: {},
+    // Sin las variables del proceso. Con tsx, sin su caché: sin TEMP la escribiría en "undefined/".
+    env: fuente ? { TSX_DISABLE_CACHE: '1' } : {},
     execArgv: fuente ? ['--import', 'tsx'] : [],
     resourceLimits: {
       maxOldGenerationSizeMb: memoriaMaximaMb,
