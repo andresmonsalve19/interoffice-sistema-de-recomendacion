@@ -59,8 +59,14 @@ services:
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
       ADMIN_ORIGEN: ${ADMIN_ORIGEN:-http://localhost:3002}
       IMAGENES_DIR: /data/uploads/imagenes
+    # Endurecimiento (docs/03 §2): sistema de archivos de solo lectura salvo el volumen de las
+    # imágenes y /tmp en memoria, sin capacidades de Linux ni escalada de privilegios.
+    read_only: true
+    tmpfs: ['/tmp:size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
     volumes:
-      # Imágenes de los productos (docs/02): fuera de la imagen, que es de solo lectura.
+      # Imágenes de los productos (docs/02), escritas por el usuario `node` (UID 1000).
       - uploads:/data/uploads
     ports:
       - '127.0.0.1:4000:4000'
