@@ -49,6 +49,23 @@ export interface FilaAuditoria {
   ip: string | null;
 }
 
+/** Filas por inserción en `registrarCambios`. */
+export const LOTE_AUDITORIA = 1000;
+
+/** La fila de `AuditLog` de un cambio, con solo los campos permitidos (cambios.ts). */
+function filaDe(cambio: CambioAuditado): Prisma.AuditLogCreateManyInput {
+  const { antes, despues } = cambiosAuditables(cambio.entidad, cambio.antes, cambio.despues);
+  return {
+    actorId: cambio.actorId,
+    accion: cambio.accion,
+    entidad: cambio.entidad,
+    entidadId: cambio.entidadId,
+    ip: cambio.ip,
+    ...(antes ? { antes } : {}),
+    ...(despues ? { despues } : {}),
+  };
+}
+
 /**
  * Auditoría de los cambios del admin (docs/03 §5). `AuditLog` es de solo inserción en la BD
  * (triggers y permisos, ADR-003). Los eventos de la autenticación los escribe su repositorio.
@@ -62,18 +79,23 @@ export class AuditoriaService {
    * la transacción del cambio (`tx`) para que queden los dos o ninguno.
    */
   async registrarCambio(cambio: CambioAuditado, bd: ConsultasAuditoria = this.bd): Promise<void> {
-    const { antes, despues } = cambiosAuditables(cambio.entidad, cambio.antes, cambio.despues);
-    await bd.auditLog.create({
-      data: {
-        actorId: cambio.actorId,
-        accion: cambio.accion,
-        entidad: cambio.entidad,
-        entidadId: cambio.entidadId,
-        ip: cambio.ip,
-        ...(antes ? { antes } : {}),
-        ...(despues ? { despues } : {}),
-      },
-    });
+    await bd.auditLog.create({ data: filaDe(cambio) });
+  }
+
+  /**
+   * Como `registrarCambio`, pero varios en una sola inserción: para los cambios en cascada
+   * (p. ej. los precios de una lista grande), que uno por uno alargarían la transacción.
+   */
+  async registrarCambios(
+    cambios: readonly CambioAuditado[],
+    bd: ConsultasAuditoria = this.bd,
+  ): Promise<void> {
+    // En lotes: PostgreSQL acepta hasta 65 535 parámetros por sentencia (~8 por fila).
+    for (let desde = 0; desde < cambios.length; desde += LOTE_AUDITORIA) {
+      await bd.auditLog.createMany({
+        data: cambios.slice(desde, desde + LOTE_AUDITORIA).map(filaDe),
+      });
+    }
   }
 
   /**

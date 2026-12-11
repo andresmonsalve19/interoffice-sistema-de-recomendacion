@@ -68,6 +68,8 @@ jobs:
       API_PUERTO: 4000
       NODE_ENV: production
       ADMIN_ORIGEN: https://admin.ci.invalid
+      # Obligatoria en producción; las pruebas de punta a punta usan su propia carpeta temporal.
+      IMAGENES_DIR: /tmp/interoffice-imagenes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,7 +113,7 @@ jobs:
           PRUEBAS_BD: '1'
           NODE_ENV: test
         run: pnpm --filter @interoffice/worker exec vitest run src/embeddings
-      - name: SQL de la autenticación del admin y de la consola (rol de la app)
+      - name: Autenticación, consola y CRUD del admin de punta a punta (rol de la app)
         env:
           PRUEBAS_BD: '1'
           NODE_ENV: test

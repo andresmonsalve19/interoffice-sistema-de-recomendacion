@@ -72,33 +72,8 @@ export class GuardiaAdmin implements CanActivate {
     const nivel = declarado ?? (delAdmin ? 'completa' : undefined);
     if (nivel === undefined) return true;
 
-    // Ninguna solicitud de otro sitio, ni siquiera una lectura (<img src>, XS-Leaks): con
-    // SameSite=Strict la cookie viaja entre subdominios del mismo sitio (auditoría de la 3.3).
-    if (!sitioPermitido(peticion)) {
-      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
-    }
-    const cambio = esCambio(peticion.method);
-    if (cambio && !origenValido(peticion, this.entorno.ADMIN_ORIGEN)) {
-      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
-    }
-    if (nivel === 'publico') return true;
-
-    const token = leerToken(peticion.headers.cookie);
-    const sesion = token ? await this.auth.validarSesion(token) : null;
-    if (!token || !sesion) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
-    if (nivel === 'completa' && !sesion.mfa) {
-      throw new ErrorApi(
-        401,
-        'segundo_factor_pendiente',
-        'Falta el código de la app autenticadora.',
-      );
-    }
-    if (nivel === 'pendiente' && sesion.mfa) {
-      throw new ErrorApi(409, 'sesion_ya_verificada', 'La sesión ya está verificada.');
-    }
-    if (cambio && !csrfValido(token, peticion.headers[CABECERA_CSRF])) {
-      throw new ErrorApi(403, 'csrf_invalido', 'Recargue la página e intente de nuevo.');
-    }
+    const sesion = await verificarAcceso(peticion, nivel, this.auth, this.entorno.ADMIN_ORIGEN);
+    if (!sesion) return true;
     if (
       this.reflector.getAllAndOverride<boolean | undefined>(CLAVE_REAUTENTICACION, objetivos) &&
       !this.auth.reautenticacionVigente(sesion)
@@ -109,6 +84,58 @@ export class GuardiaAdmin implements CanActivate {
     return true;
   }
 }
+
+/**
+ * Las reglas de acceso de la guardia, sin la reautenticación: origen, sesión del nivel pedido
+ * y token CSRF en los cambios. Devuelve null en una ruta `publico`; si algo falta, lanza el
+ * error. app.ts la usa también antes de leer una imagen (3.4).
+ */
+export async function verificarAcceso(
+  peticion: FastifyRequest,
+  nivel: NivelAcceso,
+  auth: Pick<AuthAdminService, 'validarSesion'>,
+  adminOrigen: string,
+): Promise<SesionAdmin | null> {
+  // Ninguna solicitud de otro sitio, ni siquiera una lectura (<img src>, XS-Leaks): con
+  // SameSite=Strict la cookie viaja entre subdominios del mismo sitio (auditoría de la 3.3).
+  if (!sitioPermitido(peticion)) {
+    throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+  }
+  const cambio = esCambio(peticion.method);
+  if (cambio && !origenValido(peticion, adminOrigen)) {
+    throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+  }
+  if (nivel === 'publico') return null;
+
+  const token = leerToken(peticion.headers.cookie);
+  const sesion = token ? await auth.validarSesion(token) : null;
+  if (!token || !sesion) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+  if (nivel === 'completa' && !sesion.mfa) {
+    throw new ErrorApi(401, 'segundo_factor_pendiente', 'Falta el código de la app autenticadora.');
+  }
+  if (nivel === 'pendiente' && sesion.mfa) {
+    throw new ErrorApi(409, 'sesion_ya_verificada', 'La sesión ya está verificada.');
+  }
+  if (cambio && !csrfValido(token, peticion.headers[CABECERA_CSRF])) {
+    throw new ErrorApi(403, 'csrf_invalido', 'Recargue la página e intente de nuevo.');
+  }
+  return sesion;
+}
+
+/** Quién hace un cambio del admin, para la auditoría. */
+export interface Actor {
+  actorId: string;
+  ip: string;
+}
+
+/** El admin de la sesión y su IP. Falla (500) si la ruta no exige sesión, como `SesionActual`. */
+export const ActorAdmin = createParamDecorator(
+  (_dato: unknown, contexto: ExecutionContext): Actor => {
+    const peticion = contexto.switchToHttp().getRequest<FastifyRequest>();
+    if (!peticion.sesionAdmin) throw new Error('ActorAdmin en una ruta sin sesión de admin');
+    return { actorId: peticion.sesionAdmin.adminId, ip: peticion.ip };
+  },
+);
 
 /** La sesión que validó la guardia. Falla (500) si la ruta no exige sesión: es un error de código. */
 export const SesionActual = createParamDecorator(

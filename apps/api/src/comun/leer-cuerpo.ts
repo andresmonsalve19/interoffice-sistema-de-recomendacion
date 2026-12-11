@@ -1,0 +1,47 @@
+import type { Readable } from 'node:stream';
+import { ErrorApi } from './error-api.js';
+
+/** El cliente cortó la conexión antes de mandar el cuerpo completo. */
+export const solicitudIncompleta = () =>
+  new ErrorApi(400, 'solicitud_invalida', 'No pudimos procesar la solicitud.');
+
+/**
+ * Lee el cuerpo hasta `tope` bytes; si pasa, corta con `alPasar()` sin seguir leyendo. La
+ * promesa termina siempre: si el flujo ya estaba destruido (el cliente cortó mientras se
+ * revisaba la sesión) o se cierra antes del final, rechaza. Sin eso, quien la espera (el
+ * cupo de lecturas de imagen) quedaría ocupado para siempre (auditoría de la 3.4).
+ */
+export function leerCuerpo(flujo: Readable, tope: number, alPasar: () => Error): Promise<Buffer> {
+  return new Promise((resolver, rechazar) => {
+    if (flujo.destroyed || flujo.readableAborted) {
+      rechazar(solicitudIncompleta());
+      return;
+    }
+    const partes: Buffer[] = [];
+    let total = 0;
+    let terminado = false;
+    flujo.on('data', (parte: Buffer) => {
+      total += parte.length;
+      if (total > tope) {
+        flujo.removeAllListeners('data');
+        flujo.pause();
+        terminado = true;
+        rechazar(alPasar());
+        return;
+      }
+      partes.push(parte);
+    });
+    flujo.on('end', () => {
+      terminado = true;
+      resolver(Buffer.concat(partes, total));
+    });
+    // En una solicitud HTTP, el único error del flujo es que el cliente la abortó.
+    flujo.on('error', () => {
+      terminado = true;
+      rechazar(solicitudIncompleta());
+    });
+    flujo.on('close', () => {
+      if (!terminado) rechazar(solicitudIncompleta());
+    });
+  });
+}

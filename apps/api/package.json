@@ -18,12 +18,14 @@
   },
   "dependencies": {
     "@interoffice/db": "workspace:*",
+    "@interoffice/shared": "workspace:*",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-fastify": "^12.6.3",
     "fastify": "5.12.8",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

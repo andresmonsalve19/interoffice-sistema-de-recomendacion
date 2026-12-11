@@ -142,8 +142,8 @@ ImportJob(id, tipo[CLIENTES|LISTA|PRODUCTOS|STOCK], archivoPath, modo[SIMULACION
 | POST | `/feedback` | 👍/👎 |
 
 **Admin (`/admin-api`)**: sesión, CSRF, reautenticación en acciones sensibles y auditoría; un solo rol con acceso completo ([ADR-007](adr/007-autorizacion-del-admin.md)).
-- `auth/login`, `auth/totp`, `auth/logout`, `auth/reauth`
-- `products`, `categories`, `images`, `price-lists`, `price-lists/:id/items`, `clients`, `stock`
+- ✅ `auth/*` (login, totp, recuperacion, sesion, reautenticar, logout), `cuenta` y `auditoria` (3.2 y 3.3)
+- ✅ `categorias`, `productos` (`:id/inventario`, `:id/movimientos`, `:id/imagenes`), `paquetes`, `listas` (`:id/precios`, `:id/productos/:productoId`, `:id/paquetes/:paqueteId`) y `clientes` (3.4, [ADR-008](adr/008-crud-del-admin-e-imagenes.md))
 - `imports` (upload, preview, apply, report) y `templates/:tipo`
 - `ai/providers`, `ai/agents`, `ai/prompts`, `ai/proposals`, `ai/evals`, `ai/usage/stream` (SSE)
 - `conversations`, `quotes`, `audit`
@@ -179,6 +179,6 @@ Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-005](adr/005-embeddings-del-catalogo.md): embeddings del catálogo con OpenAI en una tabla aparte.
 - ✅ [ADR-006](adr/006-autenticacion-del-admin.md): autenticación del admin con sesiones en la BD y TOTP propio.
 - ✅ [ADR-007](adr/007-autorizacion-del-admin.md): un solo rol en el admin, token CSRF derivado de la sesión, reautenticación de 5 min y auditoría con lista permitida.
+- ✅ [ADR-008](adr/008-crud-del-admin-e-imagenes.md): CRUD del admin (desactivar, borrar o suprimir) e imágenes en un volumen local, recodificadas con sharp.
 - Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
-- Pendiente (fase 2/3): imágenes en volumen local con backup (y no en S3/R2) para el MVP.

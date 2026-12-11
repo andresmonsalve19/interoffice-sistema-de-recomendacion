@@ -62,6 +62,8 @@ systemctl restart ssh   # PRUEBA en otra terminal: ssh -p 2222 deploy@IP antes d
 ```bash
 ssh -p 2222 deploy@IP
 sudo mkdir -p /opt/interoffice/{data/uploads,backups} && sudo chown -R deploy:deploy /opt/interoffice
+# Las imágenes las escribe el usuario `node` del contenedor (UID 1000), no `deploy`
+sudo chown -R 1000:1000 /opt/interoffice/data/uploads
 cd /opt/interoffice
 # Copiar infra/docker-compose.yml e infra/Caddyfile (los copia el workflow o un git clone de solo-infra)
 nano .env    # variables de producción (ver abajo)
@@ -77,6 +79,7 @@ DATABASE_URL=postgresql://…@postgres:5432/interoffice
 MASTER_KEY=<32 bytes base64: openssl rand -base64 32>      # cifra el TOTP del admin y las claves de IA
 MASTER_KEY_VERSION=1                                         # súbala al rotar la clave
 ADMIN_ORIGEN=https://<panel>.<dominio>                       # origen exacto del panel (CSRF, docs/03 §12)
+IMAGENES_DIR=/data/uploads/imagenes                          # imágenes de los productos (volumen, ADR-008)
 SESSION_SECRET=<openssl rand -base64 48>
 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET=…
 EMAIL_PROVIDER=resend  EMAIL_API_KEY=…  EMAIL_FROM=cotizaciones@<dominio>
@@ -133,6 +136,8 @@ GHCR_OWNER=<usuario u org GitHub>
 - [ ] SSH solo con llave, sin root, puerto alternativo; UFW y fail2ban activos.
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
+- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (UFW con sus rangos o *authenticated origin pulls*) o Caddy valida el JWT de Access; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
+- [ ] El servicio `api` del compose de producción con `read_only`, `tmpfs` en `/tmp`, `cap_drop: [ALL]` y `no-new-privileges`, como en `infra/compose.dev.yml` (docs/03 §13).
 - [ ] Headers de seguridad en A+ (securityheaders.com) y TLS en A+ (SSL Labs).
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
 - [ ] Backups ejecutándose y **una restauración probada**.

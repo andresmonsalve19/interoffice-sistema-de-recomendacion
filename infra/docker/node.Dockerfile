@@ -42,5 +42,7 @@ RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack 
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # Archivos de root y solo lectura para el usuario de la app: un RCE no puede reescribir el código.
 COPY --from=build /salida .
+# Punto de montaje del volumen de imágenes (docs/02): un volumen nuevo hereda este dueño.
+RUN mkdir -p /data/uploads && chown node:node /data/uploads
 USER node
 CMD ["node", "dist/main.js"]

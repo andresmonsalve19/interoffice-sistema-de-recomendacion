@@ -8,4 +8,6 @@ export const ENTORNO_PRUEBA: Entorno = {
   MASTER_KEY: Buffer.alloc(32),
   MASTER_KEY_VERSION: 1,
   ADMIN_ORIGEN: 'https://admin.prueba.co',
+  // Las pruebas que escriben imágenes usan una carpeta temporal propia.
+  IMAGENES_DIR: '/ruta/inexistente/imagenes',
 };
