@@ -344,16 +344,54 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
           limites,
         );
 
-    it('a) mide el número de texto compartido como exceljs (parseInt de todo el texto)', () => {
+    it('a) el número de texto compartido es un solo <v> limpio que existe', () => {
       expect(conCeldas('<c t="s"><v>10</v></c>', 10)).not.toThrow();
       expect(conCeldas('<c t="s"><v>10</v></c>', 11)).toThrow(/demasiado contenido \(texto\)/);
-      // "1" y "0" en dos <v>: exceljs lee 10.
-      expect(conCeldas('<c t="s"><v>1</v><v>0</v></c>', 11)).toThrow(/demasiado contenido/);
-      // <t> en vez de <v>: exceljs también lo toma como el número.
-      expect(conCeldas('<c t="s"><t>10</t></c>', 11)).toThrow(/demasiado contenido/);
-      for (const raro of ['0.5', '0x', '10a', ' ', '99']) {
-        expect(conCeldas(`<c t="s"><v>${raro}</v></c>`, 1), raro).toThrow(/texto compartido/);
+      // exceljs junta el texto de la celda y le aplica parseInt: "1"+"0" = 10, "0.5" = 0…
+      const raros = ['<v>1</v><v>0</v>', '<t>10</t>', '<v>0.5</v>', '<v>0x</v>', '<v>10a</v>'];
+      for (const raro of [...raros, '<v> </v>', '<v> 1</v>', '<v>99</v>', '<v>1<x/></v>', '0']) {
+        expect(conCeldas(`<c t="s">${raro}</c>`, 1), raro).toThrow(ArchivoInvalidoError);
       }
+    });
+
+    it('M-2: rechaza celdas con dos valores, que Excel y exceljs leen distinto (ronda 3)', () => {
+      const dobles = [
+        // Excel muestra el texto 1 (o el número 250000); exceljs lee 10, el correo + sufijo o 25000.
+        '<c t="s"><v>1</v><is><t>0</t></is></c>',
+        '<c t="str"><v>ana@cliente.test</v><is><t>.evil.test</t></is></c>',
+        '<c><v>250000</v><is><t>e-1</t></is></c>',
+        '<c t="inlineStr"><v>1</v><is><t>x</t></is></c>',
+        '<c><is><t>x</t></is></c>',
+        '<c><v>1</v><f>A1</f></c>',
+        '<c><extLst><t>1</t></extLst></c>',
+        '<c t="inlineStr"><is><r><rPr><t>x</t></rPr></r></is></c>',
+      ];
+      for (const celda of dobles) expect(conCeldas(celda, 1), celda).toThrow(/dañado/);
+      const bien = [
+        '<c t="inlineStr"><is><r><rPr><b/></rPr><t>ok</t></r></is></c>',
+        '<c><f>A1</f><v>3</v></c>',
+        '<c r="A1" s="1"/>',
+      ];
+      for (const celda of bien) expect(conCeldas(celda, 1), celda).not.toThrow();
+    });
+
+    it('B-3: los textos compartidos tienen la estructura de ECMA-376 (ronda 3)', () => {
+      const sst = (cuerpo: string) => ({ ...compartidos, datos: `<sst>${cuerpo}</sst>` });
+      const malos = [
+        '<si><t>a<si/>b</t></si>',
+        '<si>suelto</si>',
+        '<si><t>a</t></si><t>b</t>',
+        '<si><r><rPr><t>x</t></rPr></r></si>',
+      ];
+      for (const cuerpo of malos) {
+        expect(conCeldas('<c t="s"><v>0</v></c>', 1, sst(cuerpo)), cuerpo).toThrow(/dañado/);
+      }
+      const formato =
+        '<si><r><rPr><b/></rPr><t>a</t></r><rPh sb="0" eb="1"><t>x</t></rPh><phoneticPr fontId="1"/></si>';
+      expect(conCeldas('<c t="s"><v>0</v></c>', 1, sst(formato))).not.toThrow();
+      // Texto suelto o un elemento dentro de <v>: exceljs pegaría lo que sigue al valor.
+      expect(conCeldas('<c r="H2"><v>0<x/></v></c>', 1)).toThrow(/dañado/);
+      expect(conCeldas('<c t="s">0</c>', 1)).toThrow(/dañado/);
     });
 
     it('b) cuenta los tramos con formato aunque estén vacíos, con tope por texto', () => {
@@ -375,6 +413,15 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
         conCeldas(`<c t="inlineStr"><is><r><t>${mitad}</t></r><r><t>${mitad}</t></r></is></c>`, 1),
       ).toThrow(/más de 32767 caracteres/);
     });
+  });
+
+  it('rechaza filas o columnas ocultas por defecto (ronda 3)', () => {
+    const formato = (atributos: string) =>
+      `<worksheet><sheetFormatPr defaultRowHeight="15" ${atributos}/><sheetData/></worksheet>`;
+    expect(() => revisar(formato('defaultColWidth="8.43"'))).not.toThrow();
+    for (const oculta of ['zeroHeight="1"', 'zeroHeight="true"', 'defaultColWidth="0"']) {
+      expect(() => revisar(formato(oculta)), oculta).toThrow(/ocultas por defecto/);
+    }
   });
 
   it('con sinFormulas rechaza cualquier <f>, sin repetir referencias raras', () => {

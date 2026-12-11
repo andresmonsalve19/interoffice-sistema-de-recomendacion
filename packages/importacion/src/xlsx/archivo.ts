@@ -196,14 +196,14 @@ export function extraerPartes(
     const bytesNombre = archivo.subarray(pos + 46, finNombre);
     const nombre = nombreSeguro(bytesNombre);
     const clave = nombre.toLowerCase();
-    if (vistos.has(clave)) throw danado(`parte repetida: ${nombre}`);
+    if (vistos.has(clave)) throw danado(`parte repetida: ${mostrarParte(nombre)}`);
     vistos.add(clave);
     // Algunas herramientas (no Excel) guardan carpetas como entradas vacías: se aceptan y se omiten.
     const carpeta = nombre.endsWith('/');
     if (carpeta && (comprimido !== 0 || descomprimido !== 0)) throw danado('carpeta con datos');
     if (!carpeta && !PARTES_PERMITIDAS.some((p) => p.test(nombre))) {
       throw new ArchivoInvalidoError(
-        `El archivo tiene una parte que no se acepta (${nombre}): guárdelo como ` +
+        `El archivo tiene una parte que no se acepta (${mostrarParte(nombre)}): guárdelo como ` +
           '"Libro de Excel (.xlsx)", sin macros ni objetos incrustados.',
       );
     }
@@ -237,7 +237,7 @@ export function extraerPartes(
       descomprimido,
     );
     if (datos.byteLength !== descomprimido || crc32(datos) >>> 0 !== crc) {
-      throw danado(`contenido de ${nombre}`);
+      throw danado(`contenido de ${mostrarParte(nombre)}`);
     }
     if (!carpeta) partes.set(nombre, datos);
     pos = siguiente;
@@ -312,8 +312,23 @@ export function revisarPartes(
 const TRAMOS_MAXIMOS = 256;
 
 /**
+ * Dónde puede ir cada elemento de un texto (ECMA-376 `CT_Rst`), en `sharedStrings.xml` y dentro
+ * de `<is>`. exceljs no valida la estructura: un `<t>` o un `<si>` fuera de lugar corre los
+ * textos o junta valores, y lo que se importa deja de ser lo que muestra Excel.
+ */
+/** Hijos permitidos de cada elemento de texto (`t` no tiene hijos). */
+const HIJOS_TEXTO: Record<string, readonly string[]> = {
+  si: ['t', 'r', 'rPh', 'phoneticPr'],
+  is: ['t', 'r', 'rPh', 'phoneticPr'],
+  r: ['rPr', 't'],
+  rPh: ['t'],
+  t: [],
+};
+
+/**
  * Costo de leer cada texto compartido (`<si>`), en orden: sus caracteres más sus tramos. Cada
- * texto tiene ≤ largoTextoMaximo caracteres y ≤ TRAMOS_MAXIMOS tramos.
+ * texto tiene ≤ largoTextoMaximo caracteres y ≤ TRAMOS_MAXIMOS tramos, y la estructura de ECMA-376:
+ * `<si>` solo bajo `<sst>`, texto solo dentro de `<t>`.
  */
 function revisarTextosCompartidos(
   xml: string,
@@ -321,35 +336,75 @@ function revisarTextosCompartidos(
   presupuesto: Presupuesto,
 ): number[] {
   const costos: number[] = [];
+  const pila: string[] = [];
   let caracteres = 0;
   let tramos = 0;
-  let enTexto = 0;
   recorrerEtiquetas(
     xml,
     (etiqueta) => {
       contarElemento(presupuesto, limites);
+      const padre = pila.at(-1);
+      const valido =
+        padre === undefined
+          ? etiqueta === 'sst'
+          : padre === 'sst'
+            ? etiqueta === 'si' || etiqueta === 'extLst'
+            : hijoDeTextoValido(padre, etiqueta);
+      if (!valido) {
+        throw danado('textos compartidos');
+      }
+      pila.push(etiqueta);
       if (etiqueta === 'si') {
         if (costos.push(0) > limites.celdasMaximas) throw demasiado('textos');
         caracteres = 0;
         tramos = 0;
       } else if (etiqueta === 'r' || etiqueta === 'rPh') {
         if (++tramos > TRAMOS_MAXIMOS) throw demasiado('texto con formato');
-        if (costos.length > 0) costos[costos.length - 1]! += 1;
-      } else if (etiqueta === 't') enTexto++;
+        costos[costos.length - 1]! += 1;
+      }
     },
     {
       alTexto: (t) => {
-        if (enTexto === 0 || costos.length === 0) return;
+        if (pila.at(-1) !== 't') {
+          if (t.trim() !== '' && pila.length > 0) throw danado('textos compartidos');
+          return;
+        }
         caracteres += t.length;
         if (caracteres > limites.largoTextoMaximo) throw textoLargo(limites);
         costos[costos.length - 1]! += t.length;
       },
-      alCerrar: (etiqueta) => {
-        if (etiqueta === 't' && enTexto > 0) enTexto--;
+      alCerrar: () => {
+        pila.pop();
       },
     },
   );
   return costos;
+}
+
+/** Elementos que exceljs toma como parte de un texto o del valor de una celda, en cualquier nivel. */
+const ELEMENTOS_DE_VALOR = new Set([
+  'sst',
+  'si',
+  'is',
+  't',
+  'r',
+  'rPh',
+  'phoneticPr',
+  'rPr',
+  'c',
+  'f',
+  'v',
+  'row',
+]);
+
+/**
+ * `hijo` puede ir dentro de `padre`, que es un elemento de texto (`si`, `is`, `r`, `rPh`, `t`) o
+ * algo anidado en uno (`rPr`, `phoneticPr`, `extLst`). Dentro de estos últimos no puede
+ * aparecer ningún elemento de valor: exceljs lo leería igual.
+ */
+function hijoDeTextoValido(padre: string, hijo: string): boolean {
+  const permitidos = HIJOS_TEXTO[padre];
+  return permitidos ? permitidos.includes(hijo) : !ELEMENTOS_DE_VALOR.has(hijo);
 }
 
 /** Suma al presupuesto de texto del libro lo que costará leer una celda. */
@@ -388,11 +443,18 @@ interface CeldaAbierta {
   /** Atributo `t`: "s" = el valor es el número de un texto compartido. */
   tipo: string | undefined;
   referencia: string | undefined;
-  /** Todo el texto de sus `<v>` y `<t>`, juntos: exceljs los concatena. */
+  /** Texto de su `<v>` y de los `<t>` de su `<is>`. */
   texto: string;
   tramos: number;
   formula: boolean;
+  /** Tiene `<v>`. */
+  valor: boolean;
+  /** Posición (ORDEN_CELDA) del último hijo directo: f, v, is y extLst van en ese orden. */
+  ultimoHijo: number;
 }
+
+/** Hijos de `<c>` (ECMA-376 `CT_Cell`), en orden y como mucho uno de cada uno. */
+const ORDEN_CELDA: Record<string, number> = { f: 0, v: 1, is: 2, extLst: 3 };
 
 function revisarHoja(
   xml: string,
@@ -405,13 +467,27 @@ function revisarHoja(
   // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
   let filas = 0;
   let celda: CeldaAbierta | null = null;
-  /** Profundidad dentro de <v> o <t> de la celda abierta. */
-  let enValor = 0;
+  /** Elementos abiertos desde <sheetData> (vacía fuera de los datos). */
+  const pila: string[] = [];
+  let enDatos = false;
   recorrerEtiquetas(
     xml,
     (nombre, atributos) => {
       contarElemento(presupuesto, limites);
+      if (enDatos) {
+        revisarEstructura(nombre, pila.at(-1) ?? 'sheetData', celda);
+        pila.push(nombre);
+      }
       switch (nombre) {
+        case 'sheetData':
+          if (enDatos) throw danado('datos de la hoja');
+          enDatos = true;
+          break;
+        case 'sheetFormatPr':
+          // Filas o columnas ocultas por defecto: Excel no muestra lo que se importaría.
+          if (/^(1|true)$/.test(atributos['zeroHeight'] ?? '')) throw ocultasPorDefecto();
+          if (Number(atributos['defaultColWidth'] ?? 1) < 1) throw ocultasPorDefecto();
+          break;
         case 'c':
           if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
           celda = {
@@ -420,12 +496,12 @@ function revisarHoja(
             texto: '',
             tramos: 0,
             formula: false,
+            valor: false,
+            ultimoHijo: -1,
           };
-          enValor = 0;
           break;
         case 'v':
-        case 't':
-          if (celda) enValor++;
+          if (celda) celda.valor = true;
           break;
         case 'r':
         case 'rPh':
@@ -466,13 +542,24 @@ function revisarHoja(
     },
     {
       alTexto: (t) => {
-        if (!celda || enValor === 0) return;
-        celda.texto += t;
-        // El tope es de la celda entera, no de cada <t>: exceljs junta todos sus tramos.
-        if (celda.texto.length > limites.largoTextoMaximo) throw textoLargo(limites);
+        if (!enDatos) return;
+        const abierto = pila.at(-1);
+        if (abierto === 'v' || abierto === 't') {
+          if (!celda) return;
+          celda.texto += t;
+          // El tope es de la celda entera, no de cada <t>: exceljs junta todos sus tramos.
+          if (celda.texto.length > limites.largoTextoMaximo) throw textoLargo(limites);
+        } else if (abierto !== 'f' && t.trim() !== '') {
+          // Texto suelto en <c>, <row> o <is>: exceljs lo pegaría al valor anterior.
+          throw danado('celda');
+        }
       },
       alCerrar: (nombre) => {
-        if ((nombre === 'v' || nombre === 't') && celda && enValor > 0) enValor--;
+        if (nombre === 'sheetData') {
+          enDatos = false;
+          return;
+        }
+        if (enDatos) pila.pop();
         if (nombre !== 'c' || !celda) return;
         sumarTexto(costoDeCelda(celda, costos), limites, presupuesto);
         celda = null;
@@ -482,16 +569,37 @@ function revisarHoja(
 }
 
 /**
+ * Cada elemento dentro de `<sheetData>` en su lugar (ECMA-376): filas, celdas y, en la celda,
+ * `f?`, `v?`, `is?` en orden; `<is>` solo con `t="inlineStr"` y sin `<v>`. Si no, exceljs
+ * junta textos de distintos elementos (p. ej. `<v>12</v><is><t>0</t></is>` = texto compartido
+ * 120) y lo importado no es lo que muestra Excel.
+ */
+function revisarEstructura(nombre: string, padre: string, celda: CeldaAbierta | null): void {
+  let valido: boolean;
+  if (padre === 'sheetData') valido = nombre === 'row';
+  else if (padre === 'row') valido = nombre === 'c' || nombre === 'extLst';
+  else if (padre === 'c' && celda) {
+    const orden = ORDEN_CELDA[nombre];
+    valido =
+      orden !== undefined &&
+      orden > celda.ultimoHijo &&
+      (nombre !== 'is' || celda.tipo === 'inlineStr') &&
+      (nombre !== 'v' || celda.tipo !== 'inlineStr');
+    if (valido) celda.ultimoHijo = orden!;
+  } else if (padre === 'v' || padre === 'f') valido = false;
+  else valido = hijoDeTextoValido(padre, nombre);
+  if (!valido) throw danado('celda');
+}
+
+/**
  * Lo que costará leer la celda. Una celda de texto compartido (`t="s"`, sin fórmula) vale lo que
- * su texto; exceljs toma el número con parseInt sobre todo el texto de la celda ("0.5", "0x" o
- * "1" + "0" en dos <v>), así que aquí se exige un número limpio y que el texto exista.
+ * su texto: su único `<v>` debe ser el número limpio de un texto que exista.
  */
 function costoDeCelda(celda: CeldaAbierta, costos: readonly number[]): number {
-  if (celda.tipo !== 's' || celda.formula || celda.texto === '') {
+  if (celda.tipo !== 's' || celda.formula || !celda.valor) {
     return celda.texto.length + celda.tramos;
   }
-  const indice =
-    celda.tramos === 0 && /^\s*\d{1,7}\s*$/.test(celda.texto) ? Number(celda.texto) : NaN;
+  const indice = /^\d{1,7}$/.test(celda.texto) ? Number(celda.texto) : NaN;
   if (!(indice < costos.length)) throw danado('número de texto compartido');
   return costos[indice]!;
 }
@@ -677,6 +785,10 @@ function iguales(a: Uint8Array, b: Uint8Array): boolean {
 const decodificador = new TextDecoder();
 const texto = (datos: Uint8Array) => decodificador.decode(datos);
 
+/** El nombre de una parte lo escribe quien arma el archivo: solo se repite si es corto y normal. */
+const mostrarParte = (nombre: string) =>
+  /^[\w./[\]-]{1,64}$/.test(nombre) ? nombre : 'con un nombre no válido';
+
 const danado = (detalle: string) =>
   new ArchivoInvalidoError(`El archivo .xlsx está dañado o no es válido (${detalle}).`);
 
@@ -693,6 +805,11 @@ const conFormula = (referencia: string | undefined) =>
   new ArchivoInvalidoError(
     `${referencia && /^[A-Z]{1,3}\d{1,7}$/.test(referencia) ? `La celda ${referencia}` : 'Una celda'} ` +
       'tiene una fórmula: copie los datos y péguelos como solo valores.',
+  );
+
+const ocultasPorDefecto = () =>
+  new ArchivoInvalidoError(
+    'Una hoja tiene las filas o columnas ocultas por defecto: muéstrelas y guarde el archivo.',
   );
 
 const demasiadasFilas = (limites: LimitesXlsx) =>
