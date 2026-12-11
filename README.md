@@ -58,6 +58,19 @@ Requiere el `.env` copiado desde `.env.example`.
 | `pnpm docker:logs` | Sigue los logs |
 | `pnpm docker:down` | Detiene todo (los datos de PostgreSQL se conservan en un volumen) |
 
+### Base de datos (Prisma)
+
+Con PostgreSQL arriba (`pnpm docker:db` o `pnpm docker:dev`):
+
+| Comando | Qué hace |
+|---|---|
+| `pnpm db:migrate` | Crea y aplica migraciones en desarrollo (`prisma migrate dev`) |
+| `pnpm db:deploy` | Aplica las migraciones pendientes sin crear nuevas (CI y producción) |
+| `pnpm db:status` | Muestra qué migraciones faltan |
+| `bash scripts/db/verificar-permisos.sh` | Con `DATABASE_URL` del rol de la app, verifica permisos e integridad (requiere `psql`) |
+
+Las migraciones usan `MIGRATION_DATABASE_URL`, el rol dueño de las tablas. La API y el worker usan `DATABASE_URL`, el rol que solo tiene DML. Detalle en [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md).
+
 - Los puertos se publican **solo en `127.0.0.1`**.
 - Mailpit captura los correos de desarrollo en http://localhost:8025.
 - Imágenes: `infra/docker/node.Dockerfile` (api, worker) y `infra/docker/next.Dockerfile` (web, admin). Son multi-etapa, corren con un usuario sin privilegios y solo llevan dependencias de producción.

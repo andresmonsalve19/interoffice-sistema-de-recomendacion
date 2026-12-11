@@ -67,6 +67,13 @@
 ```
 
 ## 4. Modelo de datos (Prisma, resumen)
+> Fuente de verdad: [`packages/db/prisma/schema.prisma`](../packages/db/prisma/schema.prisma) ([ADR-003](adr/003-modelo-de-datos-y-migraciones.md)). El esquema real además agrega:
+> - `PriceList.numero` y `requiereOtp`;
+> - `tokenHash` en las sesiones;
+> - `Client.tipo` como `PERSONA_NATURAL | EMPRESA` (igual que los datos) y el origen `SEED`;
+> - estados de `ImportJob` y `ImprovementProposal`.
+> Los embeddings se agregan en la tarea 2.6.
+
 ```
 // Seguridad
 AdminUser(id, email, nombre, rol[SUPERADMIN|COMERCIAL|LECTOR], passwordHash, totpSecretEnc, recoveryCodesHash[], failedAttempts, lockedUntil, activo)
@@ -163,6 +170,7 @@ Después ─▶ Evaluador (job) → puntaje → Optimizador (semanal) → propue
 Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-001](adr/001-stack-tecnologico.md): stack y versiones. Incluye monorepo TypeScript, NestJS frente a las rutas API de Next y pg-boss en lugar de Redis/BullMQ.
 - ✅ [ADR-002](adr/002-estructura-monorepo-y-convenciones.md): estructura del monorepo, rutas `/api` y `/healthz`, calidad y contenedores.
+- ✅ [ADR-003](adr/003-modelo-de-datos-y-migraciones.md): Prisma 7, convenciones del modelo, CHECK y permisos en la migración, y quién migra.
 - Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
 - Pendiente (fase 2/3): imágenes en volumen local con backup (y no en S3/R2) para el MVP.
