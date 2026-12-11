@@ -56,4 +56,4 @@ Skills útiles:
 ## Estado
 - **Fase 0 completa** (contexto, planeación y agentes).
 - **Fase 1, Fundaciones:** 1.1–1.4 y 1.6 completas (monorepo, calidad, CI, Docker y ADR). Falta la 1.5: cuentas que crea el usuario ([docs/07](docs/07-checklist-cuentas-y-requisitos.md)).
-- **Fase 2, Datos:** 2.1 completa (esquema Prisma y migración inicial, [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md)). Sigue la 2.2 (seed ficticio).
+- **Fase 2, Datos:** 2.1 completa (esquema Prisma y migración inicial, [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md)). 2.2 completa (seed ficticio: `pnpm db:semilla`). Sigue la 2.3 (parser del Excel de listas).

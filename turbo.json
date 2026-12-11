@@ -30,6 +30,15 @@
       "dependsOn": ["^build", "generate"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/context/data/clientes-ficticios.csv"],
       "outputs": ["coverage/**"]
+    },
+    "@interoffice/db#test": {
+      "dependsOn": ["^build", "generate"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/context/data/**",
+        "$TURBO_ROOT$/context/catalogo/imagenes/**"
+      ],
+      "outputs": ["coverage/**"]
     }
   },
   "globalPassThroughEnv": ["NEXT_TELEMETRY_DISABLED"]

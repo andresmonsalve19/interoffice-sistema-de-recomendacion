@@ -23,7 +23,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
-    "db:deriva": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code"
+    "db:deriva": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
+    "db:semilla": "prisma generate && tsx semilla/ejecutar.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "prisma": "7.10.1"
+    "prisma": "7.10.1",
+    "tsx": "^4.23.15"
   }
 }

@@ -4,3 +4,10 @@ export { crearClientePrisma, type ClientePrisma, type OpcionesCliente } from './
 export * from './generated/prisma/enums.js';
 export type * from './generated/prisma/models.js';
 export { Prisma } from './generated/prisma/client.js';
+export {
+  claveProducto,
+  clavePaquete,
+  normalizarCodigo,
+  normalizarEspacios,
+  slug,
+} from './normalizacion.js';

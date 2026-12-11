@@ -109,7 +109,7 @@ GHCR_OWNER=<usuario u org GitHub>
 ## 7. Primer arranque
 1. `docker compose up -d` → comprobar `docker compose ps` y los logs.
 2. Migraciones: `docker compose run --rm api pnpm prisma migrate deploy`.
-3. **Seed ficticio**: `docker compose run --rm api pnpm db:seed` (carga `context/data` e imágenes).
+3. **Datos del piloto**: el seed ficticio (`pnpm db:semilla`) **no corre en el VPS**: solo acepta `NODE_ENV=development|test` y una base local. Cómo se cargan los datos del piloto (tarea 8.7) está por decidir con el usuario (ver [context/12](../context/12-pendientes-y-preguntas.md)).
 4. Crear el **superadmin**: `docker compose run --rm api pnpm admin:create --email … ` (pide la contraseña por consola y muestra el QR o secreto TOTP una sola vez).
 5. Entrar al admin (pasando por Cloudflare Access), configurar el TOTP, cargar la **clave de IA**, el modelo por agente y el **tope de gasto**.
 6. Probar el flujo completo con un cliente ficticio de lista 1 y con uno de lista 2 al que se le pone tu correo.

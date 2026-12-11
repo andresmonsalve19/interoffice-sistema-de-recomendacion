@@ -94,6 +94,14 @@ jobs:
           pnpm db:deriva
       - name: Permisos del rol de aplicación y reglas de integridad
         run: bash scripts/db/verificar-permisos.sh
+      - name: El seed ficticio carga y es idempotente (rol de la app)
+        env:
+          NODE_ENV: test
+        run: |
+          pnpm db:semilla
+          pnpm db:semilla
+      - name: El seed dejó los conteos esperados y las guardas rechazan producción
+        run: bash scripts/db/verificar-semilla.sh
       - run: pnpm turbo run build --filter=@interoffice/api... --filter=@interoffice/worker...
       - name: /api/health responde 200 con la base de datos real
         run: |

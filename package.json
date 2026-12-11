@@ -20,6 +20,7 @@
     "db:deploy": "pnpm --filter @interoffice/db db:deploy",
     "db:status": "pnpm --filter @interoffice/db db:status",
     "db:deriva": "pnpm --filter @interoffice/db db:deriva",
+    "db:semilla": "pnpm --filter @interoffice/db db:semilla",
     "docker:dev": "docker compose -f infra/compose.dev.yml --env-file .env up -d --build --wait",
     "docker:db": "docker compose -f infra/compose.dev.yml --env-file .env up -d --wait postgres mailpit",
     "docker:estado": "docker compose -f infra/compose.dev.yml --env-file .env ps",

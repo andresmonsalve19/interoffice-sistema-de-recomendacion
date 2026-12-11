@@ -29,6 +29,7 @@ Esta carpeta es la **memoria** del proyecto *Sistema de recomendación con IA pa
 | `data/listas-precios.csv` | 156 ítems normalizados: código, referencia, descripción, lista 1, lista 2 y paquete. |
 | `data/clientes-ficticios.csv` | 65 clientes con tipo, documento ficticio, DV, correo `@example.com` y lista. |
 | `data/stock-ficticio.csv` | Stock y estado ficticios por código. |
+| `data/catalogo.csv` | Los 87 productos del catálogo con sus filas en la lista, características, mecanismos, brazos e imagen. Se genera desde [03](03-catalogo-productos.md) + [13](13-mapeo-catalogo-lista.md) con `scripts/datos/generar-catalogo.mjs`; no se edita a mano. |
 | `catalogo/imagenes/<categoria>/<producto>.png` | 87 imágenes de producto recortadas del PDF. |
 | `catalogo/paginas/pagina-NN.png` | Render de las 25 páginas del catálogo. |
 
