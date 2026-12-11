@@ -213,26 +213,37 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 
 ## 13. CRUD del admin (tarea 3.4, [ADR-008](adr/008-crud-del-admin-e-imagenes.md))
 - **Rutas** bajo `/admin-api`: `categorias`, `productos` (con `inventario`, `movimientos` e `imagenes`), `paquetes`, `listas` (con sus `precios`) y `clientes`. Todas exigen la sesión completa (guardia global, §11) y, si cambian algo, el origen del panel y el token CSRF (§12). Las entradas se validan con esquemas estrictos (un campo de más es 400) y los ids de la ruta deben ser UUID antes de consultar la BD.
-- **Reautenticación** (§12) para borrar un producto, borrar una lista y suprimir un cliente. Desactivar un producto o un cliente no la pide: es reversible.
+- **Reautenticación** (§12) para borrar un producto, un paquete o una lista y para suprimir un cliente. Desactivar un producto o un cliente no la pide: es reversible.
 - **Borrar o desactivar** (context/12 B21–B23):
   - Un producto se borra de verdad solo si no está en un paquete ni en cotizaciones; si no, se desactiva.
   - Una lista no se borra si es la de defecto, si tiene clientes o si tiene importaciones. Una lista nueva siempre exige OTP (CHECK de la BD) y la de defecto no se cambia desde el admin: cambiaría los precios de todos los visitantes.
   - Una categoría solo se borra vacía.
-- **Precios**: enteros en COP sin IVA, de 1 a 1.000 millones, siempre de la BD. Cada cambio queda en la auditoría con el antes y el después.
+- **Precios**: enteros en COP sin IVA, de 1 a 1.000 millones, siempre de la BD. Cada cambio queda en la auditoría con el antes y el después, también los precios que se van al borrar un producto, un paquete o una lista, o al cambiar los productos de un paquete (B25: esos precios se quitan y el paquete no se ofrece hasta tener el nuevo).
+- **Paquetes**: la clave sale de los códigos de sus productos (ADR-003). En un paquete, un producto debe tener un código que no se repita en el catálogo (B26). Si cambia el código de uno, se recalcula la clave de sus paquetes; no puede quedar sin código ni con uno repetido.
+- **Cambios a la vez**: editar un producto, un paquete o un cliente bloquea su fila (`FOR UPDATE`), y armar un paquete bloquea sus productos para compartir (`FOR SHARE`). Si PostgreSQL deshace una transacción por bloqueo mutuo, la respuesta es 409 `conflicto`.
+- **Textos que llegan a la IA**: nombres, descripciones, alias, atributos y notas rechazan caracteres invisibles (de control salvo salto de línea y tabulación, y de formato: ancho cero, cambio de dirección). Esos textos van a los embeddings y al contexto del asesor: un texto escondido sería una vía de inyección indirecta (OWASP LLM01). Lo mismo vale para el nombre de un cliente.
 - **Clientes** (Ley 1581):
   - Las mismas reglas que la importación (documento normalizado, DV del NIT, EMPRESA solo con NIT, correo ASCII); los errores nunca repiten el documento, el nombre ni el correo.
   - Cambiar la lista, el documento o el correo, o desactivarlo, **revoca sus sesiones abiertas** en la misma transacción: la lista vive en la sesión (§2) y no puede quedar la vieja.
-  - **Suprimir** borra al cliente con sus códigos OTP y sus sesiones, y quita su correo de los destinatarios de sus cotizaciones (que quedan sin cliente).
+  - **Suprimir** borra al cliente con sus códigos OTP y sus sesiones, y **vacía los destinatarios** de sus cotizaciones, que quedan sin cliente: todos, porque el correo pudo cambiar después de enviarlas.
+  - Al crear o editar, la respuesta trae los mismos avisos de la importación (otro cliente con el mismo correo, o con el mismo número y otro tipo de documento), sin repetir el dato.
   - La auditoría de `Client` guarda solo tipo, tipo de documento, lista, activo y origen: ni nombre, ni documento, ni DV, ni correo.
 - **Stock**: solo por `PUT productos/:id/inventario`, con las reglas de los CHECK de la BD, la fila bloqueada (`FOR UPDATE`) y un `StockMovement` con la diferencia, el actor y un motivo opcional.
 - **Imágenes de productos**:
-  - Se suben como cuerpo crudo (`image/jpeg`, `image/png` o `image/webp`, máx. 5 MB). El lector de imágenes solo existe en esa ruta: en cualquier otra, ese tipo es 415 sin leer el cuerpo. Un cuerpo de más de 5 MB se corta con 413 sin seguir leyendo.
-  - La firma (*magic bytes*) debe ser JPG, PNG o WebP y coincidir con lo que detecta libvips: nada de SVG, TIFF, HEIF ni GIF. Tope de 40 megapíxeles al decodificar. Como mucho 2 imágenes en proceso y 4 en espera (503 después).
+  - Se suben como cuerpo crudo (`image/jpeg`, `image/png` o `image/webp`, máx. 5 MB). El lector de imágenes solo existe en esa ruta: en cualquier otra, ese tipo es 415 sin leer el cuerpo.
+  - **Antes de leer un byte** (el lector corre antes que la guardia de Nest): un `Content-Length` de más de 5 MB es 413, y se exigen la sesión completa, el origen del panel y el token CSRF (401 o 403). Como mucho 4 imágenes se leen a la vez en toda la API (503 después). Un cuerpo que pasa de 5 MB se corta con 413 sin seguir leyendo. Tras un error, la respuesta lleva `Connection: close` y lo que quede del cuerpo no se lee.
+  - Toda solicitud debe llegar completa en 60 s (`requestTimeout`): un envío lento no retiene la conexión.
+  - La firma (*magic bytes*) debe ser JPG, PNG o WebP y coincidir con lo que detecta libvips: nada de SVG, TIFF, HEIF ni GIF. Tope de 40 megapíxeles al decodificar. sharp rechaza los archivos con errores (`failOn: 'error'`), no los que solo traen advertencias (el valor por defecto, `'warning'`, rechazaría fotos reales): la recodificación descarta lo demás. Como mucho 2 imágenes en proceso y 4 en espera (503 después).
   - Se recodifica a WebP (lado mayor ≤ 1600 px, girada según la cámara) sin metadatos (EXIF, ubicación, perfiles), con nombre aleatorio en `IMAGENES_DIR/productos/` y permisos 640. Hasta 12 por producto.
   - Del disco solo se borran los archivos que creó la API y que ninguna fila usa, después de confirmar en la BD.
-  - La guardia corre después de leer el cuerpo (Fastify): sin sesión, la ruta igual lee hasta 5 MB antes del 401. Lo acota Cloudflare Access (fase 8).
 - **Pendiente:**
-  - Servir las imágenes (fases 4 y 6) con `nosniff`, `Content-Disposition` y una CSP propia, e incluir el volumen en el backup (fase 8).
+  - **Producción (fase 8), obligatorio antes de exponer el admin:** Caddy enruta `/admin-api/*` solo en el host del panel (no en el del asesor), con `request_body max_size` en la subida de imágenes; el origen solo acepta tráfico de Cloudflare (UFW con sus rangos o *authenticated origin pulls*) o Caddy valida el JWT de Access. Si no, quien encuentre la IP del VPS se salta Access (docs/05 §10).
+  - Servir las imágenes (fases 4 y 6) con `nosniff`, `Content-Disposition` y una CSP propia, e incluir el volumen en el backup (fase 8). Los archivos son del usuario `node` con permisos 640: decidir si los sirve la API o se comparte el grupo con Caddy.
+  - Archivos huérfanos: si el proceso se cae entre escribir la imagen y confirmar en la BD, o si falla el borrado, el archivo queda. Un job del worker debe borrar los `productos/*.webp` de más de 1 hora que ninguna fila use (fase 5).
+  - Listados de clientes: hoy un admin con sesión puede recorrer toda la base de a 100. Con el panel (fase 4), poner un límite por sesión y auditar las lecturas masivas o alertar sobre ellas.
+  - La supresión de un cliente debe borrar también el PDF de sus cotizaciones (`Quote.pdfPath`, fases 5 y 6).
+  - Identificación del cliente (3.6 y 3.7): al verificar el OTP y en cada uso de la sesión, comprobar `revokedAt` y que la lista de la sesión siga siendo la del cliente, con su fila bloqueada, para que una sesión creada a la vez que un cambio del admin no conserve la lista vieja.
+  - Las pruebas de punta a punta corren en una sola conexión: no prueban carreras entre transacciones (los `FOR UPDATE` nunca se disputan). Las carreras del inventario y de las imágenes necesitan pruebas con un pool real.
   - La supresión de un cliente no borra lo que escribió en sus conversaciones (quedan sin sesión): se resuelve con la purga de conversaciones (fase 6).
   - Al crear un cliente desde el admin no se registra su autorización de datos (context/12 B16).
   - CRUD de las compatibilidades entre partes y sillas (context/12 A17): no estaba en la 3.4.
