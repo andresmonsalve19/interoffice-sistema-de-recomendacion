@@ -4,7 +4,10 @@
  * archivo hostil que pase la revisión podría bloquear el proceso o agotar su memoria. Aquí:
  *
  * - El lector corre en un `worker_thread` con tope de memoria (`resourceLimits`) y sin las
- *   variables de entorno del proceso (secretos).
+ *   variables de entorno del proceso (secretos). Como mucho ANALISIS_SIMULTANEOS a la vez: los
+ *   demás esperan turno (el tiempo límite corre desde que el hilo arranca).
+ * - El tope de memoria del hilo no es absoluto (V8 a veces termina el proceso entero al llegar
+ *   al límite): el worker además debe correr con límite de memoria propio (docs/03 §9).
  * - Al vencer el tiempo el hilo se termina (`terminate()`), aunque esté en un bucle.
  * - Del hilo solo vuelve el resultado, o el nombre y el mensaje de un error propio (textos fijos,
  *   sin datos del archivo). Nunca `cause` ni la pila.
@@ -25,8 +28,8 @@ export interface OpcionesAislamiento {
   /** Tiempo máximo del análisis, arranque del hilo incluido. Por defecto 60 s (docs/03 §9). */
   tiempoMaximoMs?: number;
   /**
-   * Memoria máxima del hilo (montículo de objetos viejos). Por defecto 512 MB; mínimo 64, porque
-   * con menos V8 no alcanza ni a arrancar el hilo y termina el proceso entero.
+   * Memoria máxima del hilo (montículo de objetos viejos). Por defecto 512 MB; mínimo 128: con
+   * muy poca, V8 no alcanza ni a arrancar el hilo, o termina el proceso entero al llegar al límite.
    */
   memoriaMaximaMb?: number;
 }
@@ -57,24 +60,51 @@ export function leerListaPreciosAislado(
 }
 
 /** Los errores que el hilo puede devolver por su nombre; cualquier otro llega como genérico. */
-const ERRORES: Record<string, (mensaje: string) => Error> = {
-  ArchivoInvalidoError: (m) => new ArchivoInvalidoError(m),
-  FormatoExcelError: (m) => new FormatoExcelError(m),
-  FormatoClientesError: (m) => new FormatoClientesError(m),
-  FormatoListaError: (m) => new FormatoListaError(m),
-};
+const ERRORES = new Map<string, (mensaje: string) => Error>([
+  ['ArchivoInvalidoError', (m) => new ArchivoInvalidoError(m)],
+  ['FormatoExcelError', (m) => new FormatoExcelError(m)],
+  ['FormatoClientesError', (m) => new FormatoClientesError(m)],
+  ['FormatoListaError', (m) => new FormatoListaError(m)],
+]);
 
-const MEMORIA_MINIMA_MB = 64;
+const MEMORIA_MINIMA_MB = 128;
+/** Análisis a la vez: cada hilo puede usar hasta `memoriaMaximaMb` (el VPS tiene 8 GB). */
+const ANALISIS_SIMULTANEOS = 2;
 
-function enHilo(
-  pedido: Pedido,
-  { tiempoMaximoMs = 60_000, memoriaMaximaMb = 512 }: OpcionesAislamiento,
-): Promise<unknown> {
+let enCurso = 0;
+const enEspera: (() => void)[] = [];
+
+/** Espera un turno; devuelve la función que lo libera (y se lo pasa al siguiente en espera). */
+async function turno(): Promise<() => void> {
+  if (enCurso < ANALISIS_SIMULTANEOS) enCurso++;
+  else await new Promise<void>((resolve) => enEspera.push(resolve));
+  return () => {
+    const siguiente = enEspera.shift();
+    if (siguiente) siguiente();
+    else enCurso--;
+  };
+}
+
+async function enHilo(pedido: Pedido, aislamiento: OpcionesAislamiento): Promise<unknown> {
+  const { tiempoMaximoMs = 60_000, memoriaMaximaMb = 512 } = aislamiento;
   if (!(memoriaMaximaMb >= MEMORIA_MINIMA_MB) || !(tiempoMaximoMs > 0)) {
-    return Promise.reject(
-      new RangeError(`La memoria mínima es ${MEMORIA_MINIMA_MB} MB y el tiempo debe ser positivo.`),
+    throw new RangeError(
+      `La memoria mínima es ${MEMORIA_MINIMA_MB} MB y el tiempo debe ser positivo.`,
     );
   }
+  const liberar = await turno();
+  try {
+    return await analizarEnHilo(pedido, tiempoMaximoMs, memoriaMaximaMb);
+  } finally {
+    liberar();
+  }
+}
+
+function analizarEnHilo(
+  pedido: Pedido,
+  tiempoMaximoMs: number,
+  memoriaMaximaMb: number,
+): Promise<unknown> {
   // Desde el código fuente (pruebas, CLI con tsx) el hilo también es TypeScript.
   const fuente = import.meta.url.endsWith('.ts');
   const hilo = new Worker(new URL(fuente ? './hilo.ts' : './hilo.js', import.meta.url), {
@@ -84,7 +114,8 @@ function enHilo(
     execArgv: fuente ? ['--import', 'tsx'] : [],
     resourceLimits: {
       maxOldGenerationSizeMb: memoriaMaximaMb,
-      maxYoungGenerationSizeMb: 64,
+      // La generación joven, mucho menor que la vieja (si no, el tope real casi se duplica).
+      maxYoungGenerationSizeMb: Math.min(32, Math.floor(memoriaMaximaMb / 8)),
       stackSizeMb: 4,
     },
   });
@@ -110,7 +141,7 @@ function enHilo(
       terminar(() => {
         if (respuesta.ok) resolve(respuesta.resultado);
         else {
-          const crear = ERRORES[respuesta.nombre];
+          const crear = ERRORES.get(respuesta.nombre);
           reject(crear ? crear(respuesta.mensaje) : new Error('No se pudo analizar el archivo.'));
         }
       });
@@ -120,7 +151,8 @@ function enHilo(
         reject(
           error.code === 'ERR_WORKER_OUT_OF_MEMORY'
             ? new ArchivoInvalidoError('El archivo necesita demasiada memoria para analizarse.')
-            : new Error('No se pudo analizar el archivo.', { cause: error }),
+            : // Solo el código: el mensaje y la pila pueden traer texto del archivo.
+              new Error('No se pudo analizar el archivo.', { cause: { code: error.code } }),
         ),
       );
     });

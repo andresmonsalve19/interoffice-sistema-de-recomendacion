@@ -50,10 +50,20 @@ describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
   });
 
   it('no aceptan un tope de memoria con el que V8 terminaría el proceso entero', async () => {
-    // Con menos de 64 MB el hilo ni arranca y V8 cierra el proceso, no solo el hilo. (Un archivo en
-    // los topes de prepararXlsx cabe en 64 MB; el tope de 512 MB es un margen.)
-    await expect(leerClientesAislado(await clientes(), {}, { memoriaMaximaMb: 2 })).rejects.toThrow(
-      RangeError,
+    // Con muy poca memoria el hilo ni arranca y V8 cierra el proceso, no solo el hilo. (Un archivo
+    // en los topes de prepararXlsx cabe en 64 MB; el tope de 512 MB es un margen.)
+    for (const memoriaMaximaMb of [2, 127]) {
+      await expect(leerClientesAislado(await clientes(), {}, { memoriaMaximaMb })).rejects.toThrow(
+        RangeError,
+      );
+    }
+  });
+
+  it('analizan como mucho dos archivos a la vez y atienden a todos', async () => {
+    const archivo = await clientes();
+    const resultados = await Promise.all(
+      Array.from({ length: 5 }, () => leerClientesAislado(archivo)),
     );
+    expect(resultados.map((r) => r.filas.length)).toEqual([1, 1, 1, 1, 1]);
   });
 });
