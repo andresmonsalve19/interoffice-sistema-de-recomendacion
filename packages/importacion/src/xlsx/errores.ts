@@ -1,4 +1,7 @@
-/** El archivo no se puede importar; el mensaje es un texto fijo, sin datos del archivo. */
+/**
+ * El archivo no se puede importar. El mensaje es un texto fijo; a lo sumo nombra una parte del ZIP
+ * o una celda, y solo si es corta y normal (`mostrarParte`, `conFormula`), nunca su contenido.
+ */
 export class ArchivoInvalidoError extends Error {
   override readonly name = 'ArchivoInvalidoError';
 }
