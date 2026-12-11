@@ -106,6 +106,7 @@ jobs:
       - name: Embeddings contra pgvector con el rol de la app (generador falso, sin red)
         env:
           PRUEBAS_BD: '1'
+          NODE_ENV: test
         run: pnpm --filter @interoffice/worker exec vitest run src/embeddings
       - name: /api/health responde 200 con la base de datos real
         run: |

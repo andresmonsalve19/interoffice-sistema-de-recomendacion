@@ -8,7 +8,7 @@ import {
   textoParaEmbedding,
 } from './embeddings.js';
 
-/** Como queda DC-660.N1 SIN BRAZO después del seed (context/03 y la lista). */
+/** Basado en DC-660.N1 SIN BRAZO del seed, recortado (context/03 y la lista). */
 const DC_660 = {
   nombre: 'DC-660.N1 SIN BRAZO',
   referencia: 'DC-660.N1 SIN BRAZO',

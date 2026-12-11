@@ -126,6 +126,8 @@ export async function guardarEmbedding(
 
 export interface ProductoCercano {
   productId: string;
+  /** El código no es único solo (CLAUDE.md, regla 7): con la referencia identifica el producto. */
+  codigo: string | null;
   referencia: string;
   nombre: string;
   /** Distancia coseno: 0 es idéntico, 2 es opuesto. */
@@ -150,7 +152,7 @@ export async function buscarProductosCercanos(
   }
   const consulta = literalDeVector(vector);
   return prisma.$queryRaw<ProductoCercano[]>`
-    SELECT p."id" AS "productId", p."referencia", p."nombre",
+    SELECT p."id" AS "productId", p."codigo", p."referencia", p."nombre",
            (e."vector" <=> ${consulta}::vector)::float8 AS "distancia"
     FROM "ProductEmbedding" e
     JOIN "Product" p ON p."id" = e."productId"

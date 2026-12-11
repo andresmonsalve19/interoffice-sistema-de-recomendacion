@@ -46,7 +46,8 @@ async function main(argumentos: string[]): Promise<number> {
     }
     console.info(`Búsqueda: ${escribir(consulta)}`);
     for (const p of cercanos) {
-      console.info(`${p.distancia.toFixed(4)}  ${escribir(p.referencia)}`);
+      const codigo = p.codigo ? `${escribir(p.codigo)}  ` : '';
+      console.info(`${p.distancia.toFixed(4)}  ${codigo}${escribir(p.referencia)}`);
     }
     if (comando === 'aceptacion') {
       const primero = cercanos[0]?.referencia ?? '';
