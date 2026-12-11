@@ -615,6 +615,36 @@ describe('prepararXlsx: nombres definidos', () => {
     ).toThrow(ArchivoInvalidoError);
   });
 
+  it('rechaza un comentario que engaña la limpieza y deja otra hoja (auditoría de la 2.7)', () => {
+    // Excel mostraría la hoja rId1; la regex dejaba vivo el <sheets> del comentario.
+    const engano = (relleno: string) =>
+      `<workbook xmlns:r="${DOCUMENTO}">${hojasDelLibro(2).replace('<sheet ', '<sheet state="hidden" ')}` +
+      `<definedNames>${relleno}</definedNames></workbook>`;
+    const oculto = `<sheets><sheet name="H2" sheetId="2" r:id="rId2"/></sheets>`;
+    expect(() =>
+      prepararXlsx(libroCon(engano(`<!-- </definedNames> ${oculto} <definedNames> -->`))),
+    ).toThrow(/\(XML\)/);
+    expect(() =>
+      prepararXlsx(libroCon(engano(`<?pi </definedNames> ${oculto} <definedNames> ?>`))),
+    ).toThrow(/\(XML\)/);
+  });
+
+  it('rechaza la limpieza que se lleva algo más que los nombres definidos', () => {
+    // El ">" del atributo corta la regex, que se lleva el <calcPr> hasta el siguiente cierre.
+    const xml =
+      `<workbook xmlns:r="${DOCUMENTO}">${hojasDelLibro(1)}<definedNames x=">"/><calcPr/>` +
+      '<definedNames></definedNames></workbook>';
+    expect(() => prepararXlsx(libroCon(xml))).toThrow(/nombres definidos/);
+  });
+
+  it('rechaza comentarios en las partes de SpreadsheetML', () => {
+    expect(() =>
+      prepararXlsx(
+        libroCon(`<workbook xmlns:r="${DOCUMENTO}">${hojasDelLibro(1)}<!-- x --></workbook>`),
+      ),
+    ).toThrow(/\(XML\)/);
+  });
+
   it('rechaza un nombre definido suelto', () => {
     expect(() =>
       prepararXlsx(

@@ -163,7 +163,9 @@ function revisarUbicaciones(
 /**
  * Quita los nombres definidos (incluidas las áreas de impresión) de xl/workbook.xml: el parser no
  * los usa y exceljs crea un objeto por cada celda de su rango, así que uno de toda la hoja agota la
- * memoria.
+ * memoria. Se quitan con una regex, y luego se comprueba con el parser de exceljs que el libro
+ * limpio es el original sin esos elementos, nada más: si no, la regex se equivocó (p. ej. con un
+ * `>` dentro de un atributo) y el archivo se rechaza.
  */
 function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
   const original = texto(partes.get('xl/workbook.xml')!);
@@ -171,9 +173,46 @@ function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
     /<((?:[\w.-]+:)?)definedNames\b[^>]*?(?:\/>|>[\s\S]*?<\/\1definedNames\s*>)/g,
     '',
   );
-  // Comprueba con el parser de exceljs que no quedó ninguno (p. ej. escondido tras un comentario).
-  recorrerEtiquetas(limpio, (nombre) => {
-    if (nombre === 'definedName' || nombre === 'definedNames') throw danado('nombres definidos');
-  });
-  if (limpio !== original) partes.set('xl/workbook.xml', new TextEncoder().encode(limpio));
+  const obtenido = contenidoSinNombres(limpio);
+  if (obtenido.some((evento) => /^<definedNames? /.test(evento))) throw danado('nombres definidos');
+  if (limpio === original) return;
+  const esperado = contenidoSinNombres(original);
+  if (obtenido.length !== esperado.length || obtenido.some((evento, i) => evento !== esperado[i])) {
+    throw danado('nombres definidos');
+  }
+  partes.set('xl/workbook.xml', new TextEncoder().encode(limpio));
+}
+
+/**
+ * Lo que lee exceljs del libro (elementos con sus atributos, cierres y texto), sin lo que hay
+ * dentro de `<definedNames>`. El texto seguido se junta: al quitar un elemento, el texto de antes
+ * y el de después quedan juntos.
+ */
+function contenidoSinNombres(xml: string): string[] {
+  const eventos: string[] = [];
+  let dentro = 0;
+  const agregarTexto = (t: string) => {
+    const ultimo = eventos.length - 1;
+    if (eventos[ultimo]?.startsWith('#')) eventos[ultimo] += t;
+    else eventos.push(`#${t}`);
+  };
+  recorrerEtiquetas(
+    xml,
+    (nombre, atributos) => {
+      if (nombre === 'definedNames') dentro++;
+      // Un <definedName> suelto, fuera de <definedNames>, queda en la lista y se rechaza.
+      if (dentro === 0) eventos.push(`<${nombre} ${JSON.stringify(atributos)}`);
+    },
+    {
+      alTexto: (t) => {
+        if (dentro === 0) agregarTexto(t);
+      },
+      alCerrar: (nombre) => {
+        if (dentro === 0) eventos.push(`</${nombre}`);
+        if (nombre === 'definedNames') dentro--;
+      },
+      principal: true,
+    },
+  );
+  return eventos;
 }

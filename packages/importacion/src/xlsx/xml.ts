@@ -26,6 +26,12 @@ export function texto(datos: Uint8Array): string {
 
 export interface ManejadoresXml {
   alAbrir: (nodo: SaxesTagNS) => void;
+  /**
+   * Rechazar comentarios e instrucciones de procesamiento (Excel no los escribe en las partes de
+   * SpreadsheetML). Un `</definedNames>` escondido en un comentario engañaba la limpieza de los
+   * nombres definidos, que es texto (auditoría de la 2.7).
+   */
+  sinComentarios?: boolean;
   alTexto?: ((texto: string) => void) | undefined;
   alCerrar?: (nodo: SaxesTagNS) => void;
 }
@@ -43,6 +49,13 @@ export function recorrerXml(xml: string, manejadores: ManejadoresXml, detalle: s
     parser.on(evento, () => {
       throw danado(detalle);
     });
+  }
+  if (manejadores.sinComentarios) {
+    for (const evento of ['comment', 'processinginstruction'] as const) {
+      parser.on(evento, () => {
+        throw danado(detalle);
+      });
+    }
   }
   if (manejadores.alTexto) parser.on('text', manejadores.alTexto);
   if (manejadores.alCerrar) parser.on('closetag', manejadores.alCerrar);
@@ -69,7 +82,8 @@ export interface EventosXml {
   alTexto?: (texto: string) => void;
   alCerrar?: (nombre: string) => void;
   /**
-   * La parte es de SpreadsheetML y la lee exceljs (libro, hojas, textos, estilos). exceljs
+   * La parte es de SpreadsheetML y la lee exceljs (libro, hojas, textos, estilos): además va sin
+   * comentarios ni instrucciones de procesamiento (`ManejadoresXml.sinComentarios`). exceljs
    * compara los nombres tal cual, sin espacios de nombres, y Excel los resuelve: `<x:row>` con
    * x = SpreadsheetML es una fila para Excel y nada para exceljs, y `<row xmlns="otro">` al revés.
    * Por eso un elemento va sin prefijo si y solo si es de SpreadsheetML, y no hay elementos de
@@ -117,6 +131,7 @@ export function recorrerEtiquetas(
         }
         alAbrir(nombre(nodo), atributos);
       },
+      sinComentarios: principal,
       alTexto,
       alCerrar: (nodo) => {
         if (principal && nodo.uri === ESPACIO_MCE && nodo.local === 'AlternateContent') {
