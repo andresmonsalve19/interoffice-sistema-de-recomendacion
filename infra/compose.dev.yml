@@ -12,12 +12,15 @@ x-salud-http: &salud-http
 
 services:
   postgres:
-    image: pgvector/pgvector:1.0.0-pg16
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
       POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
+      # Rol sin privilegios para la API y el worker (lo crea init/02-roles.sh).
+      APP_DB_USER: ${APP_DB_USER:?Falta APP_DB_USER en .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD en .env}
     ports:
       - '127.0.0.1:5432:5432'
     volumes:
@@ -31,7 +34,7 @@ services:
 
   mailpit:
     # Captura los correos de desarrollo (OTP, cotizaciones): http://localhost:8025
-    image: axllent/mailpit:v1.34
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     restart: unless-stopped
     ports:
       - '127.0.0.1:8025:8025'
@@ -49,9 +52,9 @@ services:
       args: { APP: api }
     restart: unless-stopped
     environment:
-      NODE_ENV: development
+      NODE_ENV: production # igual que en el despliegue
       API_PUERTO: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
     ports:
       - '127.0.0.1:4000:4000'
     depends_on:
@@ -73,8 +76,8 @@ services:
       args: { APP: worker }
     restart: unless-stopped
     environment:
-      NODE_ENV: development
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      NODE_ENV: production # igual que en el despliegue
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
     depends_on:
       postgres: { condition: service_healthy }
 
