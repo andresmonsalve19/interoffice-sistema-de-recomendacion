@@ -76,6 +76,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - name: Clave maestra efímera (cada corrida genera la suya; nada queda en el repo)
+        run: echo "MASTER_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - name: Crea el rol de aplicación (mismo script que Docker)
         env:
           PGHOST: localhost

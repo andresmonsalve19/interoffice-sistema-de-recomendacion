@@ -4,6 +4,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { crearAppCon } from '../app.js';
+import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import { ErrorApi } from './error-api.js';
 import { RegistroNest } from './registro.js';
 import { MAX_DETALLES, ValidacionZod } from './validacion.js';
@@ -96,11 +97,7 @@ describe('base de la API', () => {
   const registros = () => lineas.map((l) => JSON.parse(l) as Record<string, unknown>);
 
   beforeAll(async () => {
-    app = await crearAppCon(
-      PruebaModule,
-      { NODE_ENV: 'test', API_PUERTO: 4000, DATABASE_URL: 'postgres://u:p@127.0.0.1:1/x' },
-      { write: (linea) => lineas.push(linea) },
-    );
+    app = await crearAppCon(PruebaModule, ENTORNO_PRUEBA, { write: (linea) => lineas.push(linea) });
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   });
