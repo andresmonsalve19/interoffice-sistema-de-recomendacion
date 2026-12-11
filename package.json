@@ -15,20 +15,25 @@
     "test": "turbo run test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verificar": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "verificar": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "docker:dev": "docker compose -f infra/compose.dev.yml --env-file .env up -d --build --wait",
+    "docker:db": "docker compose -f infra/compose.dev.yml --env-file .env up -d --wait postgres mailpit",
+    "docker:estado": "docker compose -f infra/compose.dev.yml --env-file .env ps",
+    "docker:logs": "docker compose -f infra/compose.dev.yml --env-file .env logs -f --tail=100",
+    "docker:down": "docker compose -f infra/compose.dev.yml --env-file .env down"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@next/eslint-plugin-next": "16.5.1",
+    "@next/eslint-plugin-next": "^16.5.0",
     "@types/node": "^24.19.4",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
-    "lint-staged": "^17.7.0",
+    "lint-staged": "^17.6.3",
     "prettier": "^3.10.2",
-    "turbo": "^2.11.14",
-    "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0",
+    "turbo": "^2.11.13",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
   },
   "lint-staged": {

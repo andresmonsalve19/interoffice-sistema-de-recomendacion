@@ -7,3 +7,7 @@ packages:
 allowBuilds:
   # tsx (dev del worker): usa el binario precompilado; su postinstall no es necesario.
   esbuild: false
+
+# No instalar versiones publicadas hace menos de 7 días (10080 min): da tiempo a que
+# se detecten y retiren paquetes comprometidos antes de que entren al proyecto.
+minimumReleaseAge: 10080

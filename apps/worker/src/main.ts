@@ -7,7 +7,13 @@ import { leerEntorno } from './entorno.js';
  * (correo, importación Excel, evaluación) llegan en las fases 3, 5 y 7.
  */
 const entorno = leerEntorno();
-const boss = new PgBoss(entorno.DATABASE_URL);
+const boss = new PgBoss({
+  connectionString: entorno.DATABASE_URL,
+  // El esquema lo crea infra/postgres/init/02-roles.sh, propiedad del rol de aplicación,
+  // que no tiene CREATE sobre la base (mínimo privilegio).
+  schema: 'pgboss',
+  createSchema: false,
+});
 
 boss.on('error', (error: Error) => {
   console.error('[worker] error de pg-boss:', error.message);

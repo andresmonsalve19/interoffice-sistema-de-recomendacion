@@ -11,6 +11,9 @@ updates:
       time: '07:00'
       timezone: America/Bogota
     open-pull-requests-limit: 5
+    # Espera 7 días tras cada publicación: evita versiones comprometidas recién subidas.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: build
       include: scope
@@ -31,3 +34,30 @@ updates:
     groups:
       acciones:
         patterns: ['*']
+
+  # Imágenes base fijadas por digest en Dockerfiles y Compose.
+  - package-ecosystem: docker
+    directory: /infra/docker
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: docker-compose
+    directory: /infra
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build

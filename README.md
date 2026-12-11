@@ -46,10 +46,27 @@ pnpm verificar                 # formato, lint, tipos, pruebas y build
 | `pnpm format` | Formatea con Prettier (el Markdown queda fuera, para proteger los textos literales de `context/`) |
 | `pnpm verificar` | Todo lo anterior, igual que la CI |
 
+## Docker (entorno completo)
+
+Requiere el `.env` copiado desde `.env.example`.
+
+| Comando | Qué hace |
+|---|---|
+| `pnpm docker:dev` | Construye y levanta PostgreSQL + pgvector, Mailpit, API, worker, web y admin. Espera a que todos los healthchecks estén en verde. |
+| `pnpm docker:db` | Solo PostgreSQL y Mailpit, para correr las apps con `pnpm dev` |
+| `pnpm docker:estado` | Muestra el estado y la salud de cada servicio |
+| `pnpm docker:logs` | Sigue los logs |
+| `pnpm docker:down` | Detiene todo (los datos de PostgreSQL se conservan en un volumen) |
+
+- Los puertos se publican **solo en `127.0.0.1`**.
+- Mailpit captura los correos de desarrollo en http://localhost:8025.
+- Imágenes: `infra/docker/node.Dockerfile` (api, worker) y `infra/docker/next.Dockerfile` (web, admin). Son multi-etapa, corren con un usuario sin privilegios y solo llevan dependencias de producción.
+
 Puertos en desarrollo:
 
 | App | URL |
 |---|---|
 | web | http://localhost:3000 |
 | admin | http://localhost:3001 |
-| api | http://localhost:4000/health |
+| api | http://localhost:4000/api/health |
+| Mailpit | http://localhost:8025 |
