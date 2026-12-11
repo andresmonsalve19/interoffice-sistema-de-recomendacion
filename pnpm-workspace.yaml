@@ -20,3 +20,6 @@ overrides:
   # GHSA-3924-r96c-gp9w (baja): @nestjs/cli 12.0.15 fija minimatch 11.0.9. Quitar cuando
   # una versión nueva de @nestjs/cli traiga minimatch >= 11.0.10.
   '@nestjs/cli>minimatch': 11.0.10
+  # Dependabot #2 (alta): ReDoS en Schema.TemplateLiteral de effect <= 3.22.0. Llega por
+  # @prisma/config (solo lee nuestro prisma.config.ts). Quitar cuando Prisma traiga >= 3.22.1.
+  '@prisma/config>effect': 3.22.1
