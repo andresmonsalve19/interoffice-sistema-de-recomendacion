@@ -1,7 +1,7 @@
 # 01 · Plan maestro
 
 > Proyecto: **Asesor IA de Comercializadora Interoffice**. La memoria del negocio está en [`context/`](../context/README.md) y los requerimientos en [`context/10`](../context/10-requerimientos-sistema.md).
-> Estado: **Fase 0 completada.** **Fase 1:** tareas 1.1–1.4 y 1.6 completas; la 1.5 (cuentas) depende del usuario. **Fase 2:** 2.1–2.4 completas (falta la plantilla de productos, context/12 B14).
+> Estado: **Fase 0 completada.** **Fase 1:** tareas 1.1–1.4 y 1.6 completas; la 1.5 (cuentas) depende del usuario. **Fase 2:** 2.1–2.5 completas (falta la plantilla de productos, context/12 B14).
 
 ## 1. Visión
 Un asesor comercial con IA, disponible 24/7, que reemplace el ir y venir de catálogos por WhatsApp (20–30 consultas diarias). El asesor:
@@ -71,8 +71,9 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | ✅ 2.2 Seed ficticio desde `context/data/*.csv` + imágenes + atributos del catálogo + mapeo [13](../context/13-mapeo-catalogo-lista.md) | 156 ítems, 87 productos con imagen, 65 clientes y 2 listas; todo marcado `esPrueba` | datos-importacion |
 | ✅ 2.3 Parser del **Excel actual de Interoffice** (listas 1 y 2, celdas combinadas → paquetes, encabezado "RFERENCIA") | Con los 2 Excel de `assets/` produce exactamente `listas-precios.csv` | datos-importacion |
 | ✅ 2.4 Parser del Excel de clientes y **plantillas descargables** (clientes, listas y stock; productos espera context/12 B14) | Pruebas con archivos válidos, inválidos y duplicados | datos-importacion |
-| 2.5 Validaciones que faltan: lector de la plantilla de stock (estado ↔ stock de context/09, fecha DISPONIBLE DESDE, repetidos) y cruce del stock con los productos. Ya están en 2.3–2.4: DV del NIT, precios > 0, (código, referencia) repetido = **error** (ADR-003) y código repetido con otra referencia = aviso | Pruebas unitarias; el stock ficticio de `context/data` se lee y cruza sin errores | datos-importacion |
+| ✅ 2.5 Validaciones que faltan: lector de la plantilla de stock (estado ↔ stock de context/09, fecha DISPONIBLE DESDE, repetidos) y cruce del stock con los productos. Ya están en 2.3–2.4: DV del NIT, precios > 0, (código, referencia) repetido = **error** (ADR-003) y código repetido con otra referencia = aviso | Pruebas unitarias; el stock ficticio de `context/data` se lee y cruza sin errores | datos-importacion |
 | 2.6 Embeddings de productos (pgvector) para búsqueda semántica | "silla para cajero con apoyo de pies" devuelve DC-* | ingeniero-ia |
+| 2.7 Mantenimiento de `packages/importacion` (revisión de la 2.4): partir `xlsx/archivo.ts` (zip, xml, estilos, textos, hoja), una sola conversión de columnas, `TextDecoder` estricto y una configuración de saxes compartida; `showZeros="0"` (Excel oculta los ceros que se importan); `claveProducto` sin colisiones con `|` en el código; el CSV de `listas:csv` por stdout sin caracteres de control; plantillas guardadas en Excel como prueba de regresión (context/12 B17) | Sin cambio de comportamiento: las pruebas actuales pasan; revisión de auditor-seguridad | datos-importacion + auditor-seguridad |
 
 ### Fase 3 · API y seguridad del admin
 | Tarea | Criterios de aceptación | Agente |

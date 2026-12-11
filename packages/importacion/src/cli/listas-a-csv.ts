@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { combinarListas, listasACsv } from '../listas/combinar.js';
 import { leerListaPrecios, type Problema } from '../listas/leer-lista.js';
+import { escribir } from './terminal.js';
 
 async function main() {
   const [ruta1, ruta2] = process.argv.slice(2);
@@ -16,7 +17,7 @@ async function main() {
 
   const reportar = (titulo: string, problemas: Problema[]) => {
     for (const p of problemas)
-      console.error(`${titulo}${p.fila ? ` (fila ${p.fila})` : ''}: ${p.mensaje}`);
+      escribir(`${titulo}${p.fila ? ` (fila ${p.fila})` : ''}: ${p.mensaje}`);
   };
   reportar('Aviso lista 1', l1.avisos);
   reportar('Error lista 1', l1.errores);
@@ -28,12 +29,12 @@ async function main() {
   }
   process.stdout.write(listasACsv(filas));
   // Hoja y título de cada archivo: así se nota si se pasaron en el orden equivocado.
-  console.error(`${filas.length} ítems.`);
-  console.error(`Lista 1: hoja "${l1.hoja}", ${l1.titulo || '(sin título)'}`);
-  console.error(`Lista 2: hoja "${l2.hoja}", ${l2.titulo || '(sin título)'}`);
+  escribir(`${filas.length} ítems.`);
+  escribir(`Lista 1: hoja "${l1.hoja}", ${l1.titulo || '(sin título)'}`);
+  escribir(`Lista 2: hoja "${l2.hoja}", ${l2.titulo || '(sin título)'}`);
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  escribir(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

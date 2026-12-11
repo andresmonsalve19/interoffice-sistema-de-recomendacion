@@ -6,6 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { crearPlantilla, PLANTILLAS } from '../plantillas/plantillas.js';
+import { escribir } from './terminal.js';
 
 async function main() {
   const [carpeta] = process.argv.slice(2);
@@ -15,11 +16,11 @@ async function main() {
   for (const plantilla of Object.values(PLANTILLAS)) {
     const ruta = join(destino, plantilla.archivo);
     writeFileSync(ruta, await crearPlantilla(plantilla), { flag: 'wx' });
-    console.error(`Escrita ${ruta}`);
+    escribir(`Escrita ${ruta}`);
   }
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  escribir(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

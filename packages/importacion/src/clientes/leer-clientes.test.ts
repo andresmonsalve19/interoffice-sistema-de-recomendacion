@@ -1,8 +1,15 @@
+import { TipoCliente, TipoDocumento } from '@interoffice/db';
 import { calcularDvNit } from '@interoffice/shared';
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { armarZip, extraerPartes } from '../xlsx/archivo.js';
-import { COLUMNAS_CLIENTES, FormatoClientesError, leerClientes } from './leer-clientes.js';
+import {
+  COLUMNAS_CLIENTES,
+  FormatoClientesError,
+  leerClientes,
+  TIPOS_CLIENTE,
+  TIPOS_DOCUMENTO,
+} from './leer-clientes.js';
 
 type Celda = ExcelJS.CellValue;
 const ENCABEZADO = Object.values(COLUMNAS_CLIENTES);
@@ -198,7 +205,12 @@ describe('leerClientes: archivos inválidos', () => {
       [
         // U+0090 (C1): el XML lo admite, a diferencia de casi todos los C0.
         empresa({ 4: 'MUEBLES\u0090 S.A.S.' }),
-        'El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.',
+        'El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.',
+      ],
+      [
+        // U+202E invierte el texto que sigue: en el admin se vería otro nombre (revisión 2.4).
+        empresa({ 4: 'MUEBLES \u202ES.A.S.' }),
+        'El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.',
       ],
       [
         empresa({ 4: 'X'.repeat(1_001) }),
@@ -220,6 +232,24 @@ describe('leerClientes: archivos inválidos', () => {
       expect(leidos.errores, mensaje).toContainEqual({ fila: 2, mensaje });
       sinDatosPersonales(leidos, [NIT, 'compras', 'MUEBLES', '90012345A', '10203040', 'ANA']);
     }
+  });
+
+  it('los tipos son los de los enums de la BD', () => {
+    expect([...new Set(Object.values(TIPOS_CLIENTE))].sort()).toEqual(
+      Object.values(TipoCliente).sort(),
+    );
+    expect(Object.values(TIPOS_DOCUMENTO).sort()).toEqual(Object.values(TipoDocumento).sort());
+  });
+
+  it('rechaza opciones de listas sin solución y enumera las listas con "o"', async () => {
+    const archivo = await libro([empresa({ 6: 4 })]);
+    for (const listas of [[], [1, 1], [0], [1.5]]) {
+      await expect(leerClientes(archivo, { listas })).rejects.toBeInstanceOf(RangeError);
+    }
+    const leidos = await leerClientes(archivo, { listas: [1, 2, 3] });
+    expect(leidos.errores).toEqual([
+      { fila: 2, mensaje: 'La lista de precios debe ser 1, 2 o 3.' },
+    ]);
   });
 
   it('acepta solo las listas que se le indican', async () => {

@@ -16,12 +16,12 @@
  * fila (impiden importar) y avisos (no lo impiden; tarea 2.5). Los duplicados se detectan con la
  * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
-import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
+import { claveProducto, normalizarCodigo, normalizarEspacios } from '@interoffice/db/normalizacion';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   formatoDePrecioValido,
-  formatoDeTexto,
   numeroCelda,
+  problemaDeClave,
   rangoDeCelda,
   rangosCombinados,
   textoCelda,
@@ -46,6 +46,10 @@ export interface FilaLista {
   grupo: string;
   /** null si la celda está vacía (context/12 A3). */
   codigo: string | null;
+  /**
+   * Cruda (solo sin espacios al borde), para que el CSV de context/data salga igual: antes de la
+   * BD se normaliza con `normalizarEspacios`, o se busca por `claveProducto`.
+   */
   referencia: string;
   descripcion: string;
   /** Precio en COP sin IVA. null en las filas de un paquete que no son la primera. */
@@ -150,7 +154,7 @@ function leerHoja(
   // Paquetes por etiqueta: sus filas y el precio de la primera.
   const paquetes = new Map<
     string,
-    { filas: FilaLista[]; precio: number | null; precioConError: boolean }
+    { filas: FilaLista[]; filaPrincipal: number; precio: number | null; precioConError: boolean }
   >();
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
@@ -178,14 +182,20 @@ function leerHoja(
     const soloGrupo = valores.slice(1).every((v) => v === '');
     if (seccionCombinada || soloGrupo) {
       seccion = textoCelda(celda('grupo').master.value);
+      if (tieneInvisibles(seccion)) {
+        errores.push({
+          fila: n,
+          mensaje:
+            'La sección tiene caracteres invisibles (de control o de formato); escríbala de nuevo.',
+        });
+      }
       continue;
     }
     if (filaOculta(fila)) {
       avisos.push({ fila: n, mensaje: 'La fila está oculta en Excel y se importa igual.' });
     }
-    // El código y la referencia atan el precio al producto: un formato como
-    // General;General;General;"SIL-100" mostraría otro código del que se importa.
-    const conFormato = CLAVES.filter((c) => !formatoDeTexto(celda(c).numFmt));
+    // El código y la referencia atan el precio al producto (`problemaDeClave`).
+    const conFormato = CLAVES.filter((c) => problemaDeClave(celda(c)) === 'formato');
     if (conFormato.length > 0) {
       errores.push({
         fila: n,
@@ -193,12 +203,7 @@ function leerHoja(
       });
       continue;
     }
-    // Un código o una referencia que es un número con decimales se ve redondeado (99.6 → "100"),
-    // y uno de 12 cifras o más en notación científica (1,23457E+11): se importaría otro.
-    const conDecimales = CLAVES.filter((c) => {
-      const numero = numeroCelda(celda(c).value);
-      return numero !== null && !(Number.isInteger(numero) && Math.abs(numero) < 1e11);
-    });
+    const conDecimales = CLAVES.filter((c) => problemaDeClave(celda(c)) === 'numero');
     if (conDecimales.length > 0) {
       errores.push({
         fila: n,
@@ -210,6 +215,28 @@ function leerHoja(
     const referencia = texto('referencia');
     const descripcion = texto('descripcion');
     const codigo = texto('codigo') || null;
+    // Llegan a la BD, a la vista previa y al cliente: un U+202E invertiría lo que se ve y un ESC
+    // falsearía la terminal del CLI (auditoría de la 2.5). Como en el stock, los saltos de línea y
+    // tabuladores cuentan como espacios (la clave de la BD los normaliza).
+    if (tieneInvisibles(`${codigo ?? ''} ${referencia}`)) {
+      errores.push({
+        fila: n,
+        mensaje:
+          'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      });
+      continue;
+    }
+    // El grupo y la descripción llegan al catálogo que lee la IA: los caracteres de etiqueta
+    // (U+E0000–E007F) serían instrucciones invisibles (inyección de prompt).
+    if (tieneInvisibles(`${texto('grupo')} ${descripcion}`)) {
+      errores.push({
+        fila: n,
+        mensaje:
+          'El grupo o la descripción tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      });
+    }
     if (!referencia) errores.push({ fila: n, mensaje: 'Falta la referencia.' });
     if (!seccion) errores.push({ fila: n, mensaje: 'La fila no está bajo ninguna sección.' });
     if (referencia.length > LARGO_MAXIMO.referencia) {
@@ -242,6 +269,7 @@ function leerHoja(
       item.paquete = `PAQ-${celdaPrecio.master.address}-${rangoPrecio.filaHasta}`;
       const abierto = paquetes.get(item.paquete) ?? {
         filas: [],
+        filaPrincipal: rangoPrecio.filaDesde,
         precio: null,
         precioConError: false,
       };
@@ -263,9 +291,14 @@ function leerHoja(
     filas.push(item);
   }
 
+  const filasConError = new Set(errores.map((e) => e.fila));
   for (const [etiqueta, p] of paquetes) {
     const primera = p.filas[0]!.fila;
-    if (p.precio === null && !p.precioConError) {
+    // Si la fila principal se descartó por otro error (p. ej. el formato del código), su precio no
+    // se leyó: decir además "no tiene precio" confundiría. (Una principal vacía se descarta sin
+    // error: ahí sí falta el precio.)
+    const principalDescartada = primera !== p.filaPrincipal && filasConError.has(p.filaPrincipal);
+    if (p.precio === null && !p.precioConError && !principalDescartada) {
       errores.push({ fila: primera, mensaje: `El paquete ${etiqueta} no tiene precio.` });
     }
     // La clave del paquete son los códigos de sus ítems (ADR-003).
@@ -280,6 +313,12 @@ function leerHoja(
   revisarDuplicados(filas, errores, avisos);
   return { hoja: hoja.name, titulo, filas, errores, avisos };
 }
+
+/**
+ * Caracteres de control o de formato (`\p{Cc}`, `\p{Cf}`: U+202E, ancho cero, etiquetas). Los
+ * saltos de línea y tabuladores cuentan como espacios, como en la clave de la BD.
+ */
+const tieneInvisibles = (texto: string) => /[\p{Cc}\p{Cf}]/u.test(normalizarEspacios(texto));
 
 function leerPrecio(celda: Cell, fila: number, errores: Problema[]): number | null {
   const error = (mensaje: string) => {

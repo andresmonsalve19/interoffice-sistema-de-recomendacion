@@ -26,6 +26,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - `@interoffice/shared` normaliza el documento (`normalizarDocumento`: sin puntos, espacios ni ceros a la izquierda) y valida el correo (`esCorreoValido`); la importación de clientes usa esas reglas.
 - `plantillaClientes(listas)`: la plantilla de clientes ofrece solo las listas de precios que existen.
 - `leerClientesAislado` y `leerListaPreciosAislado`: el análisis corre en un `worker_thread` con tope de memoria y tiempo límite (60 s).
+- Lector de la plantilla de stock (`leerStock`, tarea 2.5): código y referencia con la clave de la BD, estado de context/09 coherente con el stock (las mismas reglas que los CHECK de la BD), DISPONIBLE DESDE solo con PROXIMAMENTE y aviso si la fecha ya pasó o falta. Sin fórmulas ni celdas combinadas. Versión aislada `leerStockAislado` y CLI `stock:revisar <stock> [lista]`.
+- `cruzarStock`: cada fila de stock debe corresponder a un producto (de la lista o de la BD); los productos sin fila se avisan.
+- ADR-004: importación de Excel con revisión estricta y análisis aislado.
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
@@ -42,5 +45,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
   - **Topes:** texto del libro medido por celda como lo arma exceljs (cada uso de un texto compartido y cada tramo con formato), textos acotados antes de leerlos, también en celdas combinadas.
   - **Lectores:** encabezados con columnas repetidas, ocultas o sin ancho rechazados; en clientes, fórmulas (vistas en el XML, también con hipervínculo) y celdas combinadas rechazadas.
   - **Aislamiento:** como mucho dos análisis a la vez y 8 en espera.
+- El nombre del cliente y la nota del stock rechazan los caracteres de formato invisibles (`\p{Cf}`: inversión bidi, ancho cero), además de los de control.
+- Un fallo inesperado en el hilo de análisis informa solo el tipo de error nativo (`TypeError`…) en `cause`, para el log interno.
+- Auditoría de la importación de stock (2.5): se rechaza el sistema de fechas 1904 y un `<workbookPr>` fuera de su lugar (la fecha se veía 4 años corrida); un formato propio `mm-dd-yy` (exceljs lo confunde con la fecha corta regional, que se acepta con aviso); errores de Excel (`#N/A`) y tipos de dato que no corresponden; caracteres invisibles en código y referencia (stock y lista) y en grupo, descripción y sección de la lista (la descripción llega a la IA); el prefijo de idioma de las fechas va por lista cerrada. Los CLI neutralizan los caracteres de control antes de escribir en la terminal.
 - `normalizarDocumento` no acepta coma decimal, separadores mezclados ni saltos de línea: "10.203.040,00" ya no se convierte en otro número.
 - `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).

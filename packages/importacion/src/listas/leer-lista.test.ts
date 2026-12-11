@@ -252,6 +252,58 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     ]);
   });
 
+  it('no dice "sin precio" si la fila principal del paquete ya tiene otro error', async () => {
+    const lista = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 99.6, 'A', 'D', 10], [SECCION, 'C-2', 'B', 'D', null]], {
+        combinar: ['E4:E5'],
+      }),
+    );
+    expect(lista.errores).toEqual([
+      { fila: 4, mensaje: 'CODIGO debe ser un número entero de hasta 11 cifras o un texto.' },
+    ]);
+    // La principal vacía se descarta sin error: el paquete sí queda sin precio.
+    const vacia = await leerListaPrecios(
+      await libro([[SECCION], [], [SECCION, 'C-2', 'B', 'D', null]], { combinar: ['E4:E5'] }),
+    );
+    expect(vacia.errores).toEqual([{ fila: 5, mensaje: 'El paquete PAQ-E4-5 no tiene precio.' }]);
+  });
+
+  it('rechaza caracteres de control o de formato en código y referencia', async () => {
+    const lista = await leerListaPrecios(
+      await libro([
+        [SECCION],
+        [SECCION, 'C-1', 'KAN \u202E(GR)', 'D', 10],
+        [SECCION, 'C\u200B2', 'B', 'D', 10],
+        [SECCION, 'C-3', 'BIEN', 'D', 10],
+        [SECCION, 'C-4', 'CON\nSALTO', 'D', 10], // Alt+Enter: se ve, cuenta como espacio
+        // Caracteres de etiqueta: una instrucción invisible para la IA.
+        [SECCION, 'C-5', 'E', 'SILLA \u{E0049}\u{E0047}\u{E004E}', 10],
+        ['OTRA\u200B SECCION'],
+      ]),
+    );
+    const invisibles =
+      'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
+      'escríbalo de nuevo.';
+    expect(lista.errores).toEqual([
+      { fila: 4, mensaje: invisibles },
+      { fila: 5, mensaje: invisibles },
+      {
+        fila: 8,
+        mensaje:
+          'El grupo o la descripción tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      },
+      {
+        fila: 9,
+        mensaje:
+          'La sección tiene caracteres invisibles (de control o de formato); escríbala de nuevo.',
+      },
+    ]);
+    // La lista devuelve también las filas con errores del grupo o la descripción; con errores
+    // no se importa nada.
+    expect(lista.filas.map((f) => f.referencia)).toEqual(['BIEN', 'CON\nSALTO', 'E']);
+  });
+
   it('rechaza referencias demasiado largas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'R'.repeat(201), 'D', 10]]),

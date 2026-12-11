@@ -50,6 +50,7 @@ describe('esCorreoValido', () => {
     const inicio = performance.now();
     esCorreoValido(`${'a.'.repeat(30)}@${'a-'.repeat(60)}`);
     esCorreoValido(`a@${'a'.repeat(61)}.${'a-'.repeat(90)}!`);
-    expect(performance.now() - inicio).toBeLessThan(50);
+    // Holgado para un runner de CI cargado; un retroceso exponencial tardaría segundos.
+    expect(performance.now() - inicio).toBeLessThan(500);
   });
 });

@@ -33,6 +33,7 @@ import {
   hojaConEncabezado,
   type OpcionesLectura,
   type Problema,
+  unir,
 } from '../xlsx/libro.js';
 
 /** Títulos de la plantilla (se comparan sin tildes ni mayúsculas). */
@@ -89,6 +90,20 @@ export interface OpcionesClientes extends OpcionesLectura {
   listas?: readonly number[];
 }
 
+/**
+ * Las listas de `OpcionesClientes.listas` y de `plantillaClientes`: enteros distintos de 1 a 999,
+ * al menos una. Con una lista vacía, cada fila tendría un error sin solución.
+ */
+export function revisarListas(listas: readonly number[]): void {
+  if (
+    listas.length === 0 ||
+    new Set(listas).size !== listas.length ||
+    !listas.every((l) => Number.isInteger(l) && l > 0 && l < 1000)
+  ) {
+    throw new RangeError('Las listas deben ser enteros distintos de 1 a 999.');
+  }
+}
+
 /** El archivo no tiene el formato de la plantilla de clientes. */
 export class FormatoClientesError extends FormatoExcelError {
   override readonly name: string = 'FormatoClientesError';
@@ -125,6 +140,8 @@ export async function leerClientes(
   archivo: Uint8Array,
   opciones: OpcionesClientes = {},
 ): Promise<ClientesLeidos> {
+  const listas = opciones.listas ?? [1, 2];
+  revisarListas(listas);
   const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
     new FormatoClientesError(mensaje, opcionesError);
   const { libro, limites } = await abrirLibro(archivo, opciones, { crearError, sinFormulas: true });
@@ -138,7 +155,7 @@ export async function leerClientes(
     },
     crearError,
   );
-  const leidos = leerHoja(hoja, filaEncabezado, columnas, opciones.listas ?? [1, 2]);
+  const leidos = leerHoja(hoja, filaEncabezado, columnas, listas);
   return { ...leidos, avisos: [...avisos, ...leidos.avisos] };
 }
 
@@ -160,13 +177,13 @@ function leerHoja(
   const avisos: Problema[] = [];
   const identidades: Identidad[] = [];
   const correos: { fila: number; correo: string }[] = [];
+  const claves = Object.keys(COLUMNAS_CLIENTES) as Columna[];
 
   for (let n = filaEncabezado + 1; n <= hoja.rowCount; n++) {
     const fila = hoja.getRow(n);
     const error = (mensaje: string) => errores.push({ fila: n, mensaje });
     const aviso = (mensaje: string) => avisos.push({ fila: n, mensaje });
     const celda = (c: Columna) => fila.getCell(columnas[c]);
-    const claves = Object.keys(COLUMNAS_CLIENTES) as Columna[];
     // Celdas combinadas primero (no lee los textos): la plantilla no las usa, y una combinada
     // repite el texto de la principal en cada celda del rango.
     const combinadas = claves.filter((c) => celda(c).isMerged);
@@ -213,8 +230,8 @@ function leerHoja(
     if (!nombre) error('Falta el nombre o razón social.');
     else if (nombre.length > LARGO_MAXIMO_CLIENTE.nombre) {
       error(`El nombre es muy largo (máximo ${LARGO_MAXIMO_CLIENTE.nombre} caracteres).`);
-    } else if (/\p{Cc}/u.test(nombre)) {
-      error('El nombre tiene caracteres de control (invisibles); escríbalo de nuevo.');
+    } else if (/[\p{Cc}\p{Cf}]/u.test(nombre)) {
+      error('El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.');
     }
 
     const correo = normalizarCorreo(texto('correo'));
@@ -224,7 +241,8 @@ function leerHoja(
 
     const textoLista = textoEntero(valor('lista'));
     const lista = /^\d{1,3}$/.test(textoLista) ? Number(textoLista) : NaN;
-    if (!listas.includes(lista)) error(`La lista de precios debe ser ${listas.join(' o ')}.`);
+    if (!listas.includes(lista))
+      error(`La lista de precios debe ser ${unir(listas.map(String), 'o')}.`);
 
     if (errores.length === antes && tipo && tipoDoc && documento) {
       filas.push({ fila: n, tipo, tipoDoc, documento, dv, nombre, correo, lista });
@@ -240,10 +258,7 @@ function leerHoja(
 
 /** "CORREO", "DV y CORREO", "TIPO DE CLIENTE, DV y CORREO". */
 function enumerar(columnas: readonly Columna[]): string {
-  const nombres = columnas.map((c) => COLUMNAS_CLIENTES[c]);
-  return nombres.length === 1
-    ? nombres[0]!
-    : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)!}`;
+  return unir(columnas.map((c) => COLUMNAS_CLIENTES[c]));
 }
 
 /**

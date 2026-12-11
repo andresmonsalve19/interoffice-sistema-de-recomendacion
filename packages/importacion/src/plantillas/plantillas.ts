@@ -11,9 +11,10 @@
  * lector no se pueden desalinear sin que fallen las pruebas.
  */
 import ExcelJS, { type DataValidation, type Worksheet } from 'exceljs';
-import { COLUMNAS_CLIENTES } from '../clientes/leer-clientes.js';
+import { COLUMNAS_CLIENTES, revisarListas } from '../clientes/leer-clientes.js';
 import { COLUMNAS_LISTA } from '../listas/leer-lista.js';
-import { MARCA_INSTRUCCIONES } from '../xlsx/libro.js';
+import { COLUMNAS_STOCK, ESTADOS_STOCK } from '../stock/leer-stock.js';
+import { MARCA_INSTRUCCIONES, unir } from '../xlsx/libro.js';
 
 export interface ColumnaPlantilla {
   titulo: string;
@@ -82,13 +83,7 @@ const EXPLICACION_LISTAS: Record<number, string> = {
  * `OpcionesClientes.listas`). La lista desplegable de LISTA DE PRECIOS solo ofrece esas.
  */
 export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla {
-  if (
-    listas.length === 0 ||
-    new Set(listas).size !== listas.length ||
-    !listas.every((l) => Number.isInteger(l) && l > 0 && l < 1000)
-  ) {
-    throw new Error('Las listas deben ser enteros distintos de 1 a 999.');
-  }
+  revisarListas(listas);
   const opciones = listas.map(String);
   return {
     archivo: 'plantilla-clientes.xlsx',
@@ -144,19 +139,14 @@ export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla
       {
         titulo: COLUMNAS_CLIENTES.lista,
         ancho: 18,
-        validacion: lista(
-          opciones,
-          opciones.length === 1
-            ? `Elija la lista ${opciones[0]!}.`
-            : `Elija la lista ${opciones.slice(0, -1).join(', ')} o ${opciones.at(-1)!}.`,
-        ),
+        validacion: lista(opciones, `Elija la lista ${unir(opciones, 'o')}.`),
         ayuda: listas.map((l) => EXPLICACION_LISTAS[l] ?? `${l} = lista ${l}`).join(' · ') + '.',
         ejemplo: opciones.at(-1)!,
       },
     ],
     notas: [
       'Un cliente por fila, desde la fila 2. Las filas vacías se ignoran.',
-      'No repita el mismo tipo y número de documento: esa fila se rechaza.',
+      'No repita el mismo tipo y número de documento: esa fila tendría un error y no se importaría nada.',
       'Si dos clientes comparten correo, la vista previa lo avisa.',
       'Antes de importar, el admin muestra una vista previa con los errores de cada fila.',
       'Pegue solo valores: las celdas con fórmulas se rechazan.',
@@ -216,18 +206,6 @@ export const PLANTILLA_LISTA: Plantilla = {
   ],
 };
 
-/** Columnas del Excel de stock (context/09). El lector se escribirá con la importación de stock. */
-export const COLUMNAS_STOCK = {
-  codigo: 'CODIGO',
-  referencia: 'REFERENCIA',
-  stock: 'STOCK',
-  estado: 'ESTADO',
-  disponibleDesde: 'DISPONIBLE DESDE',
-  nota: 'NOTA',
-} as const;
-
-export const ESTADOS_STOCK = ['DISPONIBLE', 'AGOTADO', 'PROXIMAMENTE', 'NO_APLICA'] as const;
-
 export const PLANTILLA_STOCK: Plantilla = {
   archivo: 'plantilla-stock.xlsx',
   hoja: 'STOCK',
@@ -251,16 +229,16 @@ export const PLANTILLA_STOCK: Plantilla = {
       ancho: 10,
       validacion: entero(0, 'El stock debe ser un número entero, 0 o mayor.'),
       ayuda: 'Unidades disponibles (entero, 0 o mayor). Vacío si el estado es NO_APLICA.',
-      ejemplo: '25',
+      ejemplo: '0',
     },
     {
       titulo: COLUMNAS_STOCK.estado,
       ancho: 16,
-      validacion: lista(ESTADOS_STOCK, `Elija ${ESTADOS_STOCK.join(', ')}.`),
+      validacion: lista(ESTADOS_STOCK, `Elija ${unir(ESTADOS_STOCK, 'o')}.`),
       ayuda:
         'DISPONIBLE (stock mayor que 0) · AGOTADO (stock 0) · PROXIMAMENTE (llega en la fecha ' +
         'de DISPONIBLE DESDE) · NO_APLICA (no maneja stock, p. ej. adicionales de tapicería).',
-      ejemplo: 'DISPONIBLE',
+      ejemplo: 'PROXIMAMENTE',
     },
     {
       titulo: COLUMNAS_STOCK.disponibleDesde,
@@ -276,7 +254,14 @@ export const PLANTILLA_STOCK: Plantilla = {
       ejemplo: '',
     },
   ],
-  notas: ['Un producto por fila, desde la fila 2. Las filas vacías se ignoran.'],
+  notas: [
+    'Un producto por fila, desde la fila 2. Las filas vacías se ignoran.',
+    'Si alguna fila tiene un error, no se importa nada: la vista previa dice qué corregir.',
+    'CODIGO y REFERENCIA deben ser los de la lista de precios: una fila que no corresponde a ' +
+      'ningún producto es un error. Los adicionales sin código van solo con la referencia.',
+    'No repita el mismo producto: es un error.',
+    'Pegue solo valores: las celdas con fórmulas se rechazan.',
+  ],
 };
 
 export const PLANTILLAS = {

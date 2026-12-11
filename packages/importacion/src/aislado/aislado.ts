@@ -18,10 +18,17 @@
 import { Worker } from 'node:worker_threads';
 import {
   FormatoClientesError,
+  revisarListas,
   type ClientesLeidos,
   type OpcionesClientes,
 } from '../clientes/leer-clientes.js';
 import { FormatoListaError, type ListaLeida } from '../listas/leer-lista.js';
+import {
+  FormatoStockError,
+  revisarHoy,
+  type OpcionesStock,
+  type StockLeido,
+} from '../stock/leer-stock.js';
 import { ArchivoInvalidoError } from '../xlsx/archivo.js';
 import { FormatoExcelError, type OpcionesLectura } from '../xlsx/libro.js';
 
@@ -38,17 +45,35 @@ export interface OpcionesAislamiento {
 /** Lo que recibe el hilo (`hilo.ts`). */
 export type Pedido =
   | { tipo: 'clientes'; archivo: Uint8Array; opciones: OpcionesClientes }
-  | { tipo: 'lista'; archivo: Uint8Array; opciones: OpcionesLectura };
+  | { tipo: 'lista'; archivo: Uint8Array; opciones: OpcionesLectura }
+  | { tipo: 'stock'; archivo: Uint8Array; opciones: OpcionesStock };
 
 /** Lo que devuelve el hilo. */
 export type Respuesta =
-  { ok: true; resultado: unknown } | { ok: false; nombre: string; mensaje: string };
+  | { ok: true; resultado: unknown }
+  | { ok: false; nombre: string; mensaje: string; tipo?: TipoErrorNativo };
 
-export function leerClientesAislado(
+/**
+ * Tipos de error de JavaScript que el hilo puede informar de un fallo inesperado, para el log
+ * interno: solo el tipo, nunca el mensaje ni la pila (pueden traer texto del archivo).
+ */
+export const TIPOS_ERROR_NATIVO = [
+  'Error',
+  'TypeError',
+  'RangeError',
+  'SyntaxError',
+  'ReferenceError',
+] as const;
+export type TipoErrorNativo = (typeof TIPOS_ERROR_NATIVO)[number];
+
+export async function leerClientesAislado(
   archivo: Uint8Array,
   opciones: OpcionesClientes = {},
   aislamiento: OpcionesAislamiento = {},
 ): Promise<ClientesLeidos> {
+  // Las opciones se revisan aquí: dentro del hilo, un error de programación llegaría como
+  // "No se pudo analizar el archivo".
+  revisarListas(opciones.listas ?? [1, 2]);
   return enHilo({ tipo: 'clientes', archivo, opciones }, aislamiento) as Promise<ClientesLeidos>;
 }
 
@@ -60,12 +85,22 @@ export function leerListaPreciosAislado(
   return enHilo({ tipo: 'lista', archivo, opciones }, aislamiento) as Promise<ListaLeida>;
 }
 
+export async function leerStockAislado(
+  archivo: Uint8Array,
+  opciones: OpcionesStock = {},
+  aislamiento: OpcionesAislamiento = {},
+): Promise<StockLeido> {
+  if (opciones.hoy !== undefined) revisarHoy(opciones.hoy);
+  return enHilo({ tipo: 'stock', archivo, opciones }, aislamiento) as Promise<StockLeido>;
+}
+
 /** Los errores que el hilo puede devolver por su nombre; cualquier otro llega como genérico. */
 const ERRORES = new Map<string, (mensaje: string) => Error>([
   ['ArchivoInvalidoError', (m) => new ArchivoInvalidoError(m)],
   ['FormatoExcelError', (m) => new FormatoExcelError(m)],
   ['FormatoClientesError', (m) => new FormatoClientesError(m)],
   ['FormatoListaError', (m) => new FormatoListaError(m)],
+  ['FormatoStockError', (m) => new FormatoStockError(m)],
 ]);
 
 /** Hay demasiados archivos esperando turno: el pedido no se analizó y puede repetirse luego. */
@@ -157,7 +192,13 @@ function analizarEnHilo(
         if (respuesta.ok) resolve(respuesta.resultado);
         else {
           const crear = ERRORES.get(respuesta.nombre);
-          reject(crear ? crear(respuesta.mensaje) : new Error('No se pudo analizar el archivo.'));
+          reject(
+            crear
+              ? crear(respuesta.mensaje)
+              : new Error('No se pudo analizar el archivo.', {
+                  cause: { tipo: respuesta.tipo ?? 'desconocido' },
+                }),
+          );
         }
       });
     });

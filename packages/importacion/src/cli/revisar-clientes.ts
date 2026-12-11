@@ -7,17 +7,18 @@
  */
 import { readFileSync } from 'node:fs';
 import { leerClientesAislado } from '../aislado/aislado.js';
+import { escribir } from './terminal.js';
 
 async function main() {
   const [ruta] = process.argv.slice(2);
   if (!ruta) throw new Error('Uso: clientes:revisar <archivo.xlsx>');
   const { filas, errores, avisos } = await leerClientesAislado(readFileSync(ruta));
   const donde = (fila: number | null) => (fila === null ? 'archivo' : `fila ${fila}`);
-  for (const p of errores) console.error(`Error (${donde(p.fila)}): ${p.mensaje}`);
-  for (const p of avisos) console.error(`Aviso (${donde(p.fila)}): ${p.mensaje}`);
+  for (const p of errores) escribir(`Error (${donde(p.fila)}): ${p.mensaje}`);
+  for (const p of avisos) escribir(`Aviso (${donde(p.fila)}): ${p.mensaje}`);
   const porLista = new Map<number, number>();
   for (const f of filas) porLista.set(f.lista, (porLista.get(f.lista) ?? 0) + 1);
-  console.error(
+  escribir(
     // Sin el nombre de la hoja: lo escribe quien arma el archivo y puede tener datos personales.
     `${filas.length} clientes válidos ` +
       `(${[...porLista].map(([l, n]) => `lista ${l}: ${n}`).join(', ') || 'ninguno'}), ` +
@@ -27,6 +28,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  escribir(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });
