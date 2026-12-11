@@ -27,3 +27,6 @@ overrides:
   # exceljs solo lo usa en el lector por streaming, que no usamos (xlsx.load usa JSZip), pero se
   # fuerza la versión corregida. Quitar cuando exceljs publique una versión con unzipper >= 0.12.4.
   'exceljs>unzipper': 0.12.5
+  # El validador del xlsx (packages/importacion) lee el XML con el mismo saxes que exceljs para ver
+  # los mismos atributos. Debe coincidir con la versión fijada en packages/importacion/package.json.
+  'exceljs>saxes': 5.0.1

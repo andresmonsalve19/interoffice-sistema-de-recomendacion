@@ -185,6 +185,7 @@ overrides:
   '@nestjs/cli>minimatch': 11.0.10
   '@prisma/config>effect': 3.22.1
   exceljs>unzipper: 0.12.5
+  exceljs>saxes: 5.0.1
 
 importers:
 
