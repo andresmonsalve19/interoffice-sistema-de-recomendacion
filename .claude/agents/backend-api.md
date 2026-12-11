@@ -12,7 +12,7 @@ Reglas no negociables:
 - `Product.codigo` **no es único**: hay duplicados en la fuente.
 - Toda entrada se valida con Zod; las respuestas de error no filtran detalles internos.
 - Toda mutación del admin escribe en `AuditLog` (antes y después).
-- Auth admin: Argon2id, TOTP obligatorio, sesión en servidor con cookie `__Host-` httpOnly, Secure y SameSite=Strict, CSRF, RBAC en guards y reautenticación en acciones sensibles.
+- Auth admin: Argon2id, TOTP obligatorio, sesión en servidor con cookie `__Host-` httpOnly, Secure y SameSite=Strict, CSRF (Origin + `X-CSRF-Token`, docs/03 §12) y reautenticación (`@Reautenticacion()`) en acciones sensibles. Un solo rol: no hay RBAC (ADR-007). Toda mutación del admin se audita con `AuditoriaService.registrarCambio` dentro de su transacción.
 - OTP: 6 dígitos, hash, 10 min, 5 intentos, un solo uso; `/identify` en tiempo constante con rate limit.
 - Claves de IA cifradas con AES-256-GCM (`MASTER_KEY` del entorno); nunca en logs ni en respuestas.
 - Los trabajos pesados (import, PDF, correo, embeddings) van al worker con pg-boss.

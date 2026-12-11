@@ -8,7 +8,7 @@ Eres el revisor de código del Asesor IA de Interoffice. Sigue la skill `agent-s
 1. **Ningún precio sale del texto del LLM.** Los precios vienen de la BD con la lista de la sesión.
 2. Ninguna ruta ni herramienta acepta `priceListId` desde el cliente.
 3. No hay datos de negocio inventados (pesos, medidas, plazos, descuentos, compatibilidades). Todo dato viene de `context/` o de la BD.
-4. Las mutaciones del admin auditadas; RBAC aplicado en la API.
+4. Las mutaciones del admin auditadas con antes y después (lista permitida); acciones sensibles con `@Reautenticacion()`; un solo rol (ADR-007).
 5. Sin secretos en código, logs ni respuestas; las claves de IA están cifradas.
 6. Entradas validadas con Zod; los errores no filtran detalles internos.
 7. `Product.codigo` no se trata como único.

@@ -80,7 +80,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 |---|---|---|
 | ✅ 3.1 NestJS (Fastify): módulos, validación con Zod, manejo de errores, logs estructurados, `/health` | — Resultado (2026-12-11): `apps/api/src/comun` con `ValidacionZod`, `ErrorApi` y `FiltroErrores` (formato único en español), logs JSON de pino con id propio y lista blanca de errores, solo JSON con tope de 64 KB y cabeceras de seguridad ([docs/03 §10](03-seguridad.md)); revisión de código y de seguridad atendidas | backend-api |
 | ✅ 3.2 Autenticación del admin: Argon2id, TOTP obligatorio, códigos de recuperación, sesiones en servidor, bloqueo progresivo | — Resultado (2026-12-11): `/admin-api/auth/*` con sesión pendiente y completa, TOTP propio (RFC 6238), códigos de un solo uso, bloqueo con el intento reservado antes de verificar, guardia global y consola para crear y restablecer cuentas ([ADR-006](adr/006-autenticacion-del-admin.md), [docs/03 §11](03-seguridad.md)); pruebas de cada rama y de carreras contra PostgreSQL; revisión de código y de seguridad atendidas | backend-api + auditor-seguridad |
-| 3.3 RBAC (superadmin, comercial, lector), CSRF, reautenticación en acciones sensibles, auditoría con antes y después | Matriz de permisos probada | backend-api |
+| ✅ 3.3 Autorización del admin: ~~RBAC (superadmin, comercial, lector)~~ un solo rol (decisión del usuario), CSRF, reautenticación en acciones sensibles, auditoría con antes y después | — Resultado (2026-12-11): sin roles (se quitaron `AdminUser.rol` y `RolAdmin`; cuentas solo por consola); CSRF con `Origin` del panel y token HMAC de la sesión; `POST /admin-api/auth/reautenticar` (5 min, `@Reautenticacion()`); cambio de contraseña y códigos nuevos en `/admin-api/cuenta`; `AuditoriaService` con lista permitida y `GET /admin-api/auditoria`. Pruebas HTTP y con PostgreSQL; revisión de código y de seguridad ([ADR-007](adr/007-autorizacion-del-admin.md), [docs/03 §12](03-seguridad.md)) | backend-api |
 | 3.4 CRUD de productos, imágenes (sharp), categorías, listas, ítems, clientes y stock | Pruebas e2e de la API | backend-api |
 | 3.5 Importación masiva: subir → vista previa → simulación → aplicar (upsert o reemplazo) → reporte; como job en pg-boss | Archivo de 5.000 filas sin bloquear la API | backend-api + datos-importacion |
 | 3.6 Identificación del cliente: documento → lista; registro; OTP por correo (6 dígitos, 10 min, 5 intentos); Turnstile; límite de intentos por IP y documento | Pruebas de enumeración y fuerza bruta | backend-api + auditor-seguridad |
@@ -89,7 +89,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ### Fase 4 · Panel admin
 | Tarea | Criterios de aceptación | Agente |
 |---|---|---|
-| 4.1 App Next.js admin: login, TOTP, layout y navegación por rol | Revisión de revisor-ui y accesibilidad | frontend-admin |
+| 4.1 App Next.js admin: login, TOTP, reautenticación, cambio de contraseña, layout y navegación; `/admin-api` en el mismo origen y token CSRF ([docs/03 §12](03-seguridad.md)) | Revisión de revisor-ui y accesibilidad | frontend-admin |
 | 4.2 Tablas de productos, listas, clientes y stock (filtros, edición en línea, paginación) | — | frontend-admin |
 | 4.3 Asistente de importación Excel: plantilla, vista previa con errores por fila, confirmar y reporte | Flujo e2e con un archivo inválido y uno válido | frontend-admin + qa-e2e |
 | 4.4 IA: proveedores y claves (solo últimos 4 caracteres), modelo por agente, prompts versionados | La clave nunca llega al navegador | frontend-admin + auditor-seguridad |

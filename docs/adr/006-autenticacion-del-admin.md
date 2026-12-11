@@ -28,4 +28,4 @@ El panel admin gestiona precios, clientes y claves de IA: el usuario pidió que 
 - Cada solicitud del admin hace una consulta para validar la sesión (y una escritura por minuto como mucho para la última actividad). Con pocas personas es despreciable.
 - El TOTP propio se mantiene en el proyecto; sus pruebas con vectores oficiales son la red de seguridad.
 - El bloqueo por cuenta deja que alguien que conozca un correo bloquee esa cuenta. Lo mitigan el límite por IP y Turnstile (3.6) y Cloudflare Access (fase 8): el admin no se expone sin ellos.
-- Los pendientes (CSRF, RBAC, reautenticación, cambio de contraseña, tiempo mínimo de respuesta, tope de la auditoría y limpieza de sesiones) están en docs/03 §11.
+- Los pendientes (CSRF, RBAC, reautenticación, cambio de contraseña, tiempo mínimo de respuesta, tope de la auditoría y limpieza de sesiones) están en docs/03 §11. CSRF, reautenticación y cambio de contraseña los resolvió la 3.3; el RBAC se descartó ([ADR-007](007-autorizacion-del-admin.md)).

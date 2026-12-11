@@ -10,6 +10,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [004](004-importacion-de-excel.md)               | Importación de Excel: revisión estricta y análisis aislado | Aceptada | 2026-12-11 |
 | [005](005-embeddings-del-catalogo.md) | Embeddings del catálogo con OpenAI en una tabla aparte | Aceptada | 2026-12-11 |
 | [006](006-autenticacion-del-admin.md) | Autenticación del admin con sesiones en la BD y TOTP propio | Aceptada | 2026-12-11 |
+| [007](007-autorizacion-del-admin.md) | Autorización del admin: un solo rol, token CSRF de la sesión y reautenticación | Aceptada | 2026-12-11 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
 

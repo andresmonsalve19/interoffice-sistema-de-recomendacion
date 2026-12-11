@@ -46,7 +46,7 @@ Un sitio web con IA que atienda 24/7 a los clientes de Interoffice (distribuidor
 ## 3. Requerimientos no funcionales
 | ID | Requerimiento |
 |---|---|
-| RNF-1 | **Seguridad alta**: "es información muy confidencial". El admin está muy protegido: Cloudflare Access, 2FA, RBAC y auditoría. |
+| RNF-1 | **Seguridad alta**: "es información muy confidencial". El admin está muy protegido: Cloudflare Access, 2FA, reautenticación en acciones sensibles y auditoría. Un solo rol de admin, con acceso completo (decisión del usuario, 2026-12-11). |
 | RNF-2 | Frontend y backend **separados**; dos rutas: cliente pública y admin protegida. |
 | RNF-3 | Base de datos relacional (PostgreSQL). |
 | RNF-4 | Despliegue en **Hostinger VPS KVM 2** desde **GitHub**, con guía paso a paso. También se documentan alternativas baratas. |
