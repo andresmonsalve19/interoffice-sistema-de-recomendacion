@@ -22,7 +22,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Paquete `@interoffice/importacion` con el parser del Excel actual de listas de precios: celdas combinadas → secciones y paquetes, encabezado "RFERENCIA", duplicados y precios inválidos como errores por fila. Usa la misma clave natural que la BD (`@interoffice/db/normalizacion`) para los duplicados. Con los 2 Excel de `assets/` produce exactamente `context/data/listas-precios.csv` (`pnpm --filter @interoffice/importacion listas:csv`).
 - Lector de la plantilla de clientes (`leerClientes`): tipo, documento, DV del NIT (algoritmo DIAN), nombre, correo y lista, con errores y avisos por fila. El documento repetido es un error; el mismo número con otro tipo o un correo compartido, un aviso.
 - Plantillas descargables de clientes, lista de precios y stock (`crearPlantilla`), con lista desplegable, formato de texto para documentos y códigos, y una hoja INSTRUCCIONES con ejemplos ficticios. CLI `plantillas <carpeta>` y `clientes:revisar <archivo>`.
-- La lista de precios se busca en la hoja que tiene el encabezado; las demás hojas se ignoran.
+- La lista de precios se busca en la hoja que tiene el encabezado; las demás hojas se ignoran (con un aviso si tienen contenido).
+- `@interoffice/shared` normaliza el documento (`normalizarDocumento`: sin puntos, espacios ni ceros a la izquierda) y valida el correo (`esCorreoValido`); la importación de clientes usa esas reglas.
+- `plantillaClientes(listas)`: la plantilla de clientes ofrece solo las listas de precios que existen.
 
 ### Seguridad
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
@@ -30,5 +32,6 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - `minimatch` 11.0.10 forzado en `@nestjs/cli` (GHSA-3924-r96c-gp9w, baja).
 - `effect` 3.22.1 forzado en `@prisma/config` (ReDoS, Dependabot #2).
 - Los Excel se revisan antes de abrirlos (docs/03 §9): ZIP estricto, descompresión real con topes y CRC, lista blanca de partes (sin macros, ActiveX ni objetos OLE), XML leído con saxes (el mismo parser de exceljs), topes del libro entero (hojas, filas, celdas, rangos combinados o validados, columnas y elementos) contra bombas de memoria, nombres definidos eliminados y un ZIP rearmado solo con lo revisado. Las fórmulas nunca se evalúan, y el CSV neutraliza los textos que Excel abriría como fórmula.
-- La importación de clientes no repite documentos, nombres ni correos en sus mensajes ni en la salida del CLI (Ley 1581): solo fila y columna.
+- La importación de clientes no repite documentos, nombres ni correos en sus mensajes ni en la salida del CLI (Ley 1581): solo fila y columna. La CLI tampoco imprime el nombre de la hoja.
+- Revisión de seguridad de la importación (2.4): tope de texto del libro, que cuenta cada uso de un texto compartido (un archivo de 20 KB tardaba hasta 38 s en leerse); textos de más de 32 767 caracteres rechazados; encabezados con columnas repetidas u ocultas rechazados; fórmulas rechazadas en clientes.
 - `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).

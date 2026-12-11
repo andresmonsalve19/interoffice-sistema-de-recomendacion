@@ -93,12 +93,15 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - Lista blanca de partes (sin `vbaProject.bin`, ActiveX ni `xl/embeddings`) y tipos de contenido sin `macroEnabled`.
 - Antes de exceljs se recorre cada parte XML con **saxes 5.0.1, el mismo parser de exceljs**, así que se leen los mismos atributos que él verá. Con regex, un atributo escondido en el valor de otro (`x=' ref="A1"' ref="A1:XFD1048576"`), las comillas simples o los espacios alrededor del `=` engañaban la revisión. El XML mal formado y los atributos repetidos se rechazan.
 - Topes del **libro entero**, porque exceljs carga también las hojas ocultas: ≤ 5 hojas, ≤ 5000 filas por hoja, ≤ 100 000 celdas, textos, ≤ 1000 rangos combinados o validados que cubran ≤ 100 000 celdas, y ≤ 1 000 000 de elementos XML. Con topes por hoja, 90 hojas ocultas en 56 KB consumían 2,35 GB.
+- **Tope de texto**: ≤ 8 000 000 de caracteres en las celdas de todo el libro, y cada uso de un texto compartido suma su largo. Ningún texto puede pasar de 32 767 caracteres (el máximo de Excel). Un texto compartido de 14 MB usado por 50 celdas pesaba 20 KB comprimido y tardaba de 15 a 38 s en leerse (cada celda lo vuelve a recorrer). Ahora se rechaza en menos de 200 ms.
 - Las columnas (`<col min max>`) no pueden pasar de la 16 384 (XFD).
 - Se quitan los nombres definidos de `xl/workbook.xml`, incluidas las áreas de impresión: el parser no los usa, y uno de toda la hoja en un .xlsx de 17 KB agotaba la memoria. Las columnas sin tope lo hacían igual.
 - exceljs recibe un ZIP rearmado solo con las partes revisadas: lee exactamente lo que se validó.
 - Las fórmulas nunca se evalúan. El CSV de salida antepone `'` a los textos que empiezan con `= + - @`.
 - Clientes (2.4): los errores y avisos de `leerClientes` dan la fila y qué revisar, nunca el documento, el nombre ni el correo (hay una prueba que lo comprueba), y el CLI `clientes:revisar` solo imprime conteos y esos mensajes. El correo se acepta solo en ASCII, para que la minúscula de JS coincida con la del CHECK de PostgreSQL.
-- Las plantillas limitan sus validaciones a las filas 2–5000 (un solo rango por columna), así pasan los topes de la revisión.
+- El encabezado se busca sin comparar celdas de más de 64 caracteres. Si un título está en dos columnas o una columna del encabezado está oculta, el archivo se rechaza: lo que se importaría no se vería al revisarlo en Excel. Las hojas que se ignoran se avisan por su posición, nunca por su nombre (lo escribe quien arma el archivo).
+- Clientes: se rechazan las celdas con fórmula ("pegue solo valores"), porque se importaría el último resultado guardado, que puede no ser lo que se ve. Las listas sí las aceptan: los Excel reales de Interoffice las usan. El documento y el correo se validan con las reglas de `@interoffice/shared` (las mismas de la API), y el repetido se detecta aunque la fila tenga otros errores.
+- Las plantillas limitan sus validaciones a las filas 2–3001 (un solo rango por columna), con margen bajo el tope de 5000 filas por si el usuario inserta filas.
 
 **Pendiente de endurecimiento (no bloquea):**
 - Entregar a exceljs solo las partes que el parser necesita. Los comentarios, dibujos y medios se aceptan, pero exceljs crea celdas para los comentarios. No se pueden quitar sin más: la hoja los referencia por sus relaciones, y exceljs falla si falta la parte. Los dos Excel de listas tienen imágenes. Hay que quitar también esas referencias y probarlo con los archivos de `assets/`.
@@ -107,6 +110,9 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 **Pendiente para el admin y el worker (fases 3–4):**
 - La API solo valida sesión, tamaño (`bodyLimit` de 10 MB) y firma, y encola. Nunca llama al parser dentro de la petición.
 - La importación corre en una cola y un proceso aparte de la cola de correos (los OTP no deben depender de ella), con límite de memoria, sin red, de solo lectura y sin root, y con un tiempo límite duro (30–60 s).
+- **El parser es síncrono**: el tiempo límite de pg-boss no detiene código que no cede el control. Cada archivo se analiza en un `worker_thread` con `resourceLimits` o en un proceso hijo, que se termina (`terminate()` o `kill`) al vencer el tiempo.
 - En pg-boss, sin reintentos para errores de formato.
 - No volver a servir el archivo original: guardar su SHA-256, el resultado del análisis y, si hace falta, una copia limpia.
 - Las filas leídas de clientes (documento, nombre, correo) no van a logs ni a la auditoría (Ley 1581): solo los conteos y los mensajes por fila.
+- La vista previa de clientes (fase 4) muestra los correos enmascarados (`a***@example.com`) y qué cambia frente a la BD (nuevos, modificados y sin cambios), para no sobrescribir datos sin verlo.
+- Los clientes importados no aceptaron la autorización de datos en el sitio: falta definir la base legal ([context/12 B16](../context/12-pendientes-y-preguntas.md)).

@@ -48,6 +48,8 @@
 | B12 | ¿Una **empresa** siempre se identifica con NIT? ¿Una persona natural puede venir con NIT, CC o CE? | U/I | ⚪ | EMPRESA exige NIT (si no, la fila se rechaza); PERSONA NATURAL acepta NIT, CC o CE. |
 | B13 | ¿Dos clientes pueden compartir el **mismo correo** (p. ej. un comprador para varias empresas)? | U/I | ⚪ | Se permite con un aviso en la vista previa; los códigos de la lista 2 de ambos llegan a ese buzón. |
 | B14 | **Plantilla de productos**: ¿qué columnas se cargan por Excel (nombre comercial, familia, alias, tipo, características del catálogo) y quién mantiene el catálogo (Excel o edición en el admin)? | U/I | 🟡 | Ya hay plantillas de clientes, lista de precios y stock. La de productos se hace al definir las columnas; el catálogo actual viene del seed. |
+| B15 | **Ceros a la izquierda en el documento**: ¿algún NIT, CC o CE real empieza con 0? Excel los borra si la celda es número, y "00123" y "123" terminarían como dos clientes. | U/I | ⚪ | La importación los quita, así que "00123" y 123 son el mismo documento (y se marcan repetidos). Si un documento real empieza con 0, hay que cambiar la regla. |
+| B16 | **Autorización de datos de los clientes importados** (Ley 1581): quien se registra en el sitio acepta la autorización, pero los clientes cargados por Excel no. ¿Interoffice ya tiene su autorización (p. ej. al vincularlos como clientes)? ¿Qué fecha y versión del texto se registra? | I | 🔴 | Propuesta por validar: el cliente importado acepta la autorización en su primer ingreso, antes de ver precios. No se cargan clientes reales hasta resolverlo. |
 
 ## C. Infraestructura y cuentas
 
