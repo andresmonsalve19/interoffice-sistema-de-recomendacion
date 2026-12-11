@@ -21,13 +21,20 @@
  * 5. exceljs no valida el XML y lo lee distinto que Excel (nombres sin espacios de nombres,
  *    CDATA descartado, el último elemento repetido gana, cualquier tipo de celda es un número).
  *    Para que lo importado sea lo que Excel muestra, el libro, las hojas, los textos y los
- *    estilos deben tener la estructura de ECMA-376 que Excel escribe; si no, se rechazan.
+ *    estilos deben tener la estructura de ECMA-376 que Excel escribe; si no, se rechazan. Lo
+ *    mismo las relaciones y los tipos de contenido (paquete.ts): Excel abre las partes por ellos y
+ *    exceljs por su nombre fijo. Los estilos: el Normal es General (exceljs no lo lee) y cada
+ *    formato es uno que exceljs conoce.
  * 6. Se arma un ZIP nuevo, sin comprimir, solo con las partes revisadas.
  *
  * Aun así, la importación debe correr en el worker, aislada y con tiempo límite (docs/03).
  */
 import { crc32, inflateRawSync } from 'node:zlib';
 import { SaxesParser } from 'saxes';
+import { ArchivoInvalidoError, danado } from './errores.js';
+import { revisarPaquete } from './paquete.js';
+
+export { ArchivoInvalidoError } from './errores.js';
 
 export interface LimitesXlsx {
   /** Tamaño máximo del archivo subido (docs/03: Excel ≤ 10 MB). */
@@ -80,10 +87,6 @@ export const LIMITES_XLSX: LimitesXlsx = {
   largoTextoMaximo: 32_767,
 };
 
-export class ArchivoInvalidoError extends Error {
-  override readonly name = 'ArchivoInvalidoError';
-}
-
 /** Partes permitidas: las que produce Excel en un libro de datos. Distingue mayúsculas. */
 const PARTES_PERMITIDAS: readonly RegExp[] = [
   /^\[Content_Types\]\.xml$/,
@@ -127,6 +130,7 @@ export function prepararXlsx(
 ): ArrayBuffer {
   const partes = extraerPartes(archivo, limites);
   revisarPartes(partes, limites, revision);
+  revisarPaquete(partes);
   quitarNombresDefinidos(partes);
   return armarZip(partes);
 }
@@ -260,6 +264,7 @@ interface Presupuesto {
 }
 
 const TEXTOS_COMPARTIDOS = 'xl/sharedStrings.xml';
+const ESTILOS = 'xl/styles.xml';
 
 const ES_HOJA = /^xl\/worksheets\/sheet\d+\.xml$/;
 
@@ -297,11 +302,17 @@ export function revisarPartes(
   const costos = partes.has(TEXTOS_COMPARTIDOS)
     ? revisarTextosCompartidos(texto(partes.get(TEXTOS_COMPARTIDOS)!), limites, presupuesto)
     : [];
+  // Y los estilos: las celdas los usan por número.
+  const estilos = partes.has(ESTILOS)
+    ? revisarEstilos(texto(partes.get(ESTILOS)!), limites, presupuesto)
+    : null;
   for (const [nombre, datos] of partes) {
-    if (!/\.(xml|rels|vml)$/.test(nombre) || nombre === TEXTOS_COMPARTIDOS) continue;
+    if (!/\.(xml|rels|vml)$/.test(nombre) || nombre === TEXTOS_COMPARTIDOS || nombre === ESTILOS) {
+      continue;
+    }
     const xml = texto(datos);
     if (ES_HOJA.test(nombre)) {
-      revisarHoja(xml, limites, presupuesto, costos, revision);
+      revisarHoja(xml, limites, presupuesto, { costos, estilos }, revision);
       continue;
     }
     const ubicaciones = UBICACIONES[nombre];
@@ -357,19 +368,97 @@ const UBICACIONES: Record<string, Ubicaciones> = {
     padres: { sheets: ['workbook'], sheet: ['sheets'] },
     unicos: new Set(['sheets']),
   },
-  'xl/styles.xml': {
-    raiz: 'styleSheet',
-    padres: {
-      numFmts: ['styleSheet'],
-      numFmt: ['numFmts', 'dxf'],
-      cellXfs: ['styleSheet'],
-      cellStyleXfs: ['styleSheet'],
-      dxfs: ['styleSheet'],
-      dxf: ['dxfs'],
-    },
-    unicos: new Set(['numFmts', 'cellXfs', 'cellStyleXfs', 'dxfs']),
-  },
 };
+
+const UBICACIONES_ESTILOS: Ubicaciones = {
+  raiz: 'styleSheet',
+  padres: {
+    numFmts: ['styleSheet'],
+    numFmt: ['numFmts', 'dxf'],
+    cellXfs: ['styleSheet'],
+    cellStyleXfs: ['styleSheet'],
+    // exceljs empieza un estilo nuevo con cada <xf>, también uno escondido en el <ext> de otro.
+    xf: ['cellXfs', 'cellStyleXfs'],
+    dxfs: ['styleSheet'],
+    dxf: ['dxfs'],
+  },
+  unicos: new Set(['numFmts', 'cellXfs', 'cellStyleXfs', 'dxfs']),
+};
+
+/**
+ * Formatos integrados que exceljs conoce (defaultnumformats.js). Con otro número que no esté
+ * en `<numFmts>`, exceljs no ve formato (General) y Excel sí muestra uno.
+ */
+const FORMATOS_INTEGRADOS = new Set(
+  [
+    ...[0, 1, 2, 3, 4],
+    ...Array.from({ length: 14 }, (_, i) => 9 + i),
+    ...[37, 38, 39, 40, 45, 46, 47, 48, 49],
+  ].map(String),
+);
+
+/** Un estilo de celda (`<xf>` de `cellXfs` o `cellStyleXfs`). */
+interface Estilo {
+  formato: string;
+  base: string;
+  aplicaFormato: boolean;
+}
+
+/**
+ * Revisa `styles.xml` y devuelve cuántos estilos de celda tiene. El formato de número es lo que
+ * Excel muestra, así que debe ser el mismo que ve exceljs:
+ * - El estilo 0 (el de las celdas sin `s`, el "Normal") es General: exceljs no lo lee
+ *   (`styleId && ...`), y con "Normal" cambiado a `"250.000"` se veía $250.000 y se importaba 1.
+ * - Cada formato es uno integrado que exceljs conoce o uno de `<numFmts>`, sin números
+ *   repetidos (exceljs se queda con el último).
+ * - Si un estilo de celda cambia el formato de su estilo base, lo dice (`applyNumberFormat`):
+ *   si no, Excel podría mostrar el del estilo base.
+ */
+function revisarEstilos(xml: string, limites: LimitesXlsx, presupuesto: Presupuesto): number {
+  const ubicacion = revisorDeUbicaciones(UBICACIONES_ESTILOS);
+  const pila: string[] = [];
+  const definidos = new Set<string>();
+  const base: Estilo[] = [];
+  const celdas: Estilo[] = [];
+  recorrerEtiquetas(
+    xml,
+    (nombre, atributos) => {
+      contarElemento(presupuesto, limites);
+      const padre = pila.at(-1);
+      ubicacion(nombre, padre);
+      pila.push(nombre);
+      if (nombre === 'numFmt' && padre === 'numFmts') {
+        const id = atributos['numFmtId'] ?? '';
+        if (!/^\d{1,5}$/.test(id) || definidos.has(id)) throw danado('estilos');
+        definidos.add(id);
+      } else if (nombre === 'xf') {
+        (padre === 'cellXfs' ? celdas : base).push({
+          formato: atributos['numFmtId'] ?? '0',
+          base: atributos['xfId'] ?? '0',
+          aplicaFormato: /^(1|true)$/.test(atributos['applyNumberFormat'] ?? ''),
+        });
+      }
+    },
+    { alCerrar: () => pila.pop(), principal: true },
+  );
+  const normal = celdas[0];
+  if (normal && (normal.formato !== '0' || (base[Number(normal.base)]?.formato ?? '0') !== '0')) {
+    throw new ArchivoInvalidoError(
+      'El estilo Normal del libro tiene un formato de número: devuélvalo a General.',
+    );
+  }
+  const formatoValido = (formato: string) =>
+    /^\d{1,5}$/.test(formato) && (FORMATOS_INTEGRADOS.has(formato) || definidos.has(formato));
+  if (!base.every((e) => formatoValido(e.formato))) throw danado('estilos');
+  for (const estilo of celdas) {
+    const deBase = /^\d{1,5}$/.test(estilo.base) ? base[Number(estilo.base)] : undefined;
+    if (!formatoValido(estilo.formato) || (base.length > 0 && !deBase)) throw danado('estilos');
+    if (deBase && deBase.formato !== estilo.formato && !estilo.aplicaFormato) {
+      throw danado('estilos');
+    }
+  }
+  return celdas.length;
+}
 
 /** Lleva la cuenta de dónde va cada elemento; lanza si uno no está en su lugar. */
 function revisorDeUbicaciones(
@@ -409,6 +498,7 @@ function revisarUbicaciones(
     { alCerrar: () => pila.pop(), principal: true },
   );
 }
+
 /** Propiedades de un tramo con formato (ECMA-376 `CT_RPrElt`), en cualquier orden y sin hijos. */
 const PROPIEDADES_TRAMO = new Set([
   'rFont',
@@ -588,13 +678,19 @@ function revisarHoja(
   xml: string,
   limites: LimitesXlsx,
   presupuesto: Presupuesto,
-  costos: readonly number[],
+  /** Costo de cada texto compartido, y cuántos estilos de celda hay (null: sin styles.xml). */
+  { costos, estilos }: { costos: readonly number[]; estilos: number | null },
   revision: RevisionXlsx,
 ): void {
   // Los atributos se leen con saxes, el mismo parser de exceljs. Con una regex, un atributo
   // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
   let filas = 0;
   let celda: CeldaAbierta | null = null;
+  // Filas y celdas con su número, en orden y sin repetir: exceljs deja la última repetida (y una
+  // fila sin número la pierde), mientras Excel muestra la primera o repara el archivo.
+  let filaActual = 0;
+  let columnaActual = 0;
+  let ultimaColumnaDefinida = 0;
   const ubicacion = revisorDeUbicaciones(UBICACIONES_HOJA);
   /** Elementos abiertos de la hoja; desde <sheetData>, con la estructura de HIJOS. */
   const pila: Marco[] = [];
@@ -606,7 +702,10 @@ function revisarHoja(
       const padre = pila.at(-1);
       if (enDatos) {
         if (!hijoValido(padre!, nombre)) throw danado('celda');
-        if (nombre === 'is' && celda?.tipo !== 'inlineStr') throw danado('celda');
+        // Con fórmula, exceljs lee como número lo que guarda <is>: "1 200 000" se importaba 1.
+        if (nombre === 'is' && (celda?.tipo !== 'inlineStr' || celda.formula)) {
+          throw danado('celda');
+        }
         if (nombre === 'v' && celda?.tipo === 'inlineStr') throw danado('celda');
       } else {
         ubicacion(nombre, padre?.nombre);
@@ -628,6 +727,25 @@ function revisarHoja(
           if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
           const tipo = atributos['t'];
           if (tipo !== undefined && !TIPOS_CELDA.has(tipo)) throw danado('tipo de celda');
+          const referencia = /^([A-Z]{1,3})(\d{1,7})$/.exec(atributos['r'] ?? '');
+          const columnaCelda = referencia ? columna(referencia[1]!) : 0;
+          if (
+            !referencia ||
+            Number(referencia[2]) !== filaActual ||
+            columnaCelda <= columnaActual ||
+            columnaCelda > COLUMNA_MAXIMA
+          ) {
+            throw danado('celda');
+          }
+          columnaActual = columnaCelda;
+          // Un estilo que no existe: exceljs no ve formato y Excel repara el archivo.
+          const estilo = atributos['s'];
+          if (
+            estilo !== undefined &&
+            (!/^\d{1,5}$/.test(estilo) || (estilos !== null && Number(estilo) >= estilos))
+          ) {
+            throw danado('estilo de celda');
+          }
           celda = {
             tipo,
             referencia: atributos['r'],
@@ -652,17 +770,28 @@ function revisarHoja(
         case 'row': {
           if (++filas > limites.filasMaximas) throw demasiadasFilas(limites);
           // exceljs crea la fila r aunque esté vacía.
-          const r = atributos['r'];
-          if (r === undefined) break;
-          if (!/^\d{1,7}$/.test(r)) throw danado('número de fila');
+          const r = atributos['r'] ?? '';
+          if (!/^[1-9]\d{0,6}$/.test(r) || Number(r) <= filaActual) throw danado('número de fila');
           if (Number(r) > limites.filasMaximas) throw demasiadasFilas(limites);
+          if (atributos['ht'] !== undefined && !NUMERO_XML.test(atributos['ht'])) {
+            throw danado('alto de fila');
+          }
+          filaActual = Number(r);
+          columnaActual = 0;
           break;
         }
         case 'col': {
           // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
           const min = numeroColumna(atributos['min']);
           const max = numeroColumna(atributos['max']);
-          if (min === null || max === null || min > max) throw danado('ancho de columnas');
+          // En orden y sin superponerse: exceljs ordena y se queda con la primera.
+          if (min === null || max === null || min > max || min <= ultimaColumnaDefinida) {
+            throw danado('ancho de columnas');
+          }
+          if (atributos['width'] !== undefined && !NUMERO_XML.test(atributos['width'])) {
+            throw danado('ancho de columnas');
+          }
+          ultimaColumnaDefinida = max;
           break;
         }
         case 'mergeCell':
@@ -706,11 +835,16 @@ function revisarHoja(
 
 /**
  * El valor de la celda es el que Excel muestra: un número limpio en las celdas numéricas, 0 o 1
- * en las lógicas, y texto de fórmula (`t="str"`) solo con su fórmula (sin ella exceljs decodifica
- * el texto dos veces: `&amp;amp;` se importaba como `&`).
+ * en las lógicas, y texto de fórmula (`t="str"`) solo con su fórmula. Con fórmula, exceljs lee
+ * como número un valor de tipo `s` (el número del texto, no el texto) y decodifica dos veces el
+ * de tipo `str` (`&amp;amp;` se importaba `&`): se rechazan los dos casos.
  */
 function revisarValor(celda: CeldaAbierta): void {
   if (celda.tipo === 'str' && !celda.formula) throw danado('celda');
+  if (celda.formula && (celda.tipo === 's' || celda.tipo === 'inlineStr')) throw danado('celda');
+  if (celda.tipo === 'str' && /&(?:lt|gt|amp|apos|quot);/.test(celda.texto)) {
+    throw danado('celda');
+  }
   if (!celda.valor) return;
   const valido =
     celda.tipo === undefined || celda.tipo === 'n'
@@ -807,12 +941,17 @@ function recorrerEtiquetas(
       atributos[clave] = atributo.value;
     alAbrir(nombre(nodo), atributos);
   });
-  parser.on('cdata', () => {
-    throw danado('XML');
-  });
+  // Excel no escribe CDATA ni DOCTYPE.
+  for (const evento of ['cdata', 'doctype'] as const) {
+    parser.on(evento, () => {
+      throw danado('XML');
+    });
+  }
   if (alTexto) parser.on('text', alTexto);
   parser.on('closetag', (nodo) => {
-    if (nodo.uri === ESPACIO_MCE && nodo.local === 'AlternateContent') alternativas--;
+    if (principal && nodo.uri === ESPACIO_MCE && nodo.local === 'AlternateContent') {
+      alternativas--;
+    }
     alCerrar?.(nombre(nodo));
   });
   try {
@@ -954,9 +1093,6 @@ const texto = (datos: Uint8Array) => decodificador.decode(datos);
 /** El nombre de una parte lo escribe quien arma el archivo: solo se repite si es corto y normal. */
 const mostrarParte = (nombre: string) =>
   /^[\w./[\]-]{1,64}$/.test(nombre) ? nombre : 'con un nombre no válido';
-
-const danado = (detalle: string) =>
-  new ArchivoInvalidoError(`El archivo .xlsx está dañado o no es válido (${detalle}).`);
 
 const demasiado = (que: string) =>
   new ArchivoInvalidoError(`El archivo tiene demasiado contenido (${que}) para importarlo.`);
