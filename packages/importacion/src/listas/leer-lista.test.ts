@@ -1,0 +1,255 @@
+import { existsSync, readFileSync } from 'node:fs';
+import ExcelJS from 'exceljs';
+import { describe, expect, it } from 'vitest';
+import { ArchivoInvalidoError } from '../xlsx/archivo.js';
+import { combinarListas, listasACsv } from './combinar.js';
+import { FormatoListaError, leerListaPrecios } from './leer-lista.js';
+
+type Celda = ExcelJS.CellValue;
+
+/** Libro con el formato de Interoffice (context/07). `filas` empieza en la fila 3. */
+async function libro(
+  filas: Celda[][],
+  opciones: { combinar?: string[]; encabezado?: string[]; hojas?: number } = {},
+): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('CLIENTE FINAL');
+  ws.addRow(['LISTA DE PRECIOS COMERCIALIZADORA INTEROFFICE ABRIL 2026']);
+  ws.mergeCells('A1:E1');
+  ws.addRow(
+    opciones.encabezado ?? [' GRUPO ', 'CODIGO', 'RFERENCIA', ' DESCRIPCION ', 'VALOR UNITARIO'],
+  );
+  for (const f of filas) ws.addRow(f);
+  for (const r of opciones.combinar ?? []) ws.mergeCells(r);
+  for (let i = 1; i < (opciones.hojas ?? 1); i++) wb.addWorksheet(`OTRA ${i}`).addRow(['x']);
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+const SECCION = 'SILLAS GERENTES';
+
+describe('leerListaPrecios: formato de Interoffice', () => {
+  it('lee secciones, paquetes, fórmulas, grupos vacíos y recorta espacios', async () => {
+    const archivo = await libro(
+      [
+        [SECCION, SECCION, SECCION, SECCION, SECCION], // 3: sección combinada A:E
+        [SECCION, '001-0102-000273', 'KAN (GR) ', 'SILLA GERENTE', 300000], // 4
+        // 5: precio de lista 2 como fórmula con referencia externa: se usa el resultado guardado
+        [
+          SECCION,
+          '001-0102-000274',
+          'KAN(GR) ELITE',
+          'X',
+          { formula: '+[1]DIST!E5/0.75', result: 280000 },
+        ],
+        [], // 6: vacía, se ignora
+        ['KIT SILLAS EJECUTIVAS'], // 7: sección sin combinar (solo GRUPO)
+        ['KITS', '008-0104-000006', 'INT-E-EVO', 'INTERNO', 40000], // 8: paquete E8:E10
+        ['KITS', '008-0104-000025', 'PL-E-EVO', 'PLATINA', null],
+        ['KITS', '008-0108-000021', 'EXT-E-EVO', 'EXTERNO', null],
+        [null, null, 'PRANNA', 'ADICIONAL "PRANA", EVO', 40000], // 11: sin grupo ni código
+      ],
+      { combinar: ['A3:E3', 'E8:E10'] },
+    );
+
+    const lista = await leerListaPrecios(archivo);
+    expect(lista.errores).toEqual([]);
+    expect(lista.hoja).toBe('CLIENTE FINAL');
+    expect(lista.titulo).toContain('ABRIL 2026');
+    expect(lista.filas).toEqual([
+      {
+        fila: 4,
+        seccion: SECCION,
+        grupo: SECCION,
+        codigo: '001-0102-000273',
+        referencia: 'KAN (GR)',
+        descripcion: 'SILLA GERENTE',
+        precio: 300000,
+        paquete: null,
+      },
+      {
+        fila: 5,
+        seccion: SECCION,
+        grupo: SECCION,
+        codigo: '001-0102-000274',
+        referencia: 'KAN(GR) ELITE',
+        descripcion: 'X',
+        precio: 280000,
+        paquete: null,
+      },
+      {
+        fila: 8,
+        seccion: 'KIT SILLAS EJECUTIVAS',
+        grupo: 'KITS',
+        codigo: '008-0104-000006',
+        referencia: 'INT-E-EVO',
+        descripcion: 'INTERNO',
+        precio: 40000,
+        paquete: 'PAQ-E8-10',
+      },
+      {
+        fila: 9,
+        seccion: 'KIT SILLAS EJECUTIVAS',
+        grupo: 'KITS',
+        codigo: '008-0104-000025',
+        referencia: 'PL-E-EVO',
+        descripcion: 'PLATINA',
+        precio: null,
+        paquete: 'PAQ-E8-10',
+      },
+      {
+        fila: 10,
+        seccion: 'KIT SILLAS EJECUTIVAS',
+        grupo: 'KITS',
+        codigo: '008-0108-000021',
+        referencia: 'EXT-E-EVO',
+        descripcion: 'EXTERNO',
+        precio: null,
+        paquete: 'PAQ-E8-10',
+      },
+      {
+        fila: 11,
+        seccion: 'KIT SILLAS EJECUTIVAS',
+        grupo: 'KIT SILLAS EJECUTIVAS',
+        codigo: null,
+        referencia: 'PRANNA',
+        descripcion: 'ADICIONAL "PRANA", EVO',
+        precio: 40000,
+        paquete: null,
+      },
+    ]);
+    expect(lista.avisos).toEqual([{ fila: 11, mensaje: '"PRANNA" no tiene código.' }]);
+  });
+
+  it('acepta "REFERENCIA" bien escrita, tildes y columnas en otro orden', async () => {
+    // La sección es la fila que solo trae GRUPO (aquí la columna D).
+    const sinSeccion = await leerListaPrecios(
+      await libro(
+        [
+          [null, null, null, SECCION],
+          [150000, 'X-1', 'REF', SECCION, 'DESC'],
+        ],
+        {
+          encabezado: ['VALOR UNITARIO', 'CÓDIGO', 'REFERENCIA', 'GRUPO', 'DESCRIPCIÓN'],
+        },
+      ),
+    );
+    expect(sinSeccion.errores).toEqual([]);
+    expect(sinSeccion.filas[0]).toMatchObject({ codigo: 'X-1', referencia: 'REF', precio: 150000 });
+  });
+
+  it('avisa (sin fallar) los códigos repetidos con otra referencia (context/12 A1–A2)', async () => {
+    const lista = await leerListaPrecios(
+      await libro([
+        [SECCION],
+        [SECCION, '600-0104-000020', 'NOVAISO', 'D', 1],
+        [SECCION, '600-0104-000020', 'NOVAISO PP', 'D', 2],
+      ]),
+    );
+    expect(lista.errores).toEqual([]);
+    expect(lista.avisos).toEqual([
+      { fila: 5, mensaje: 'El código 600-0104-000020 también está en la fila 4 ("NOVAISO").' },
+    ]);
+  });
+
+  it.each([
+    ['cero', 0, 'mayor que cero'],
+    ['negativo', -5, 'mayor que cero'],
+    ['con decimales', 1500.5, 'decimales'],
+    ['texto', '$ 300.000', 'no es un número'],
+    ['vacío', null, 'Falta el precio'],
+  ])('rechaza un precio %s', async (_, precio, mensaje) => {
+    const lista = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', precio]]),
+    );
+    expect(lista.errores).toHaveLength(1);
+    expect(lista.errores[0]).toMatchObject({ fila: 4 });
+    expect(lista.errores[0]?.mensaje).toContain(mensaje);
+  });
+
+  it('rechaza (código, referencia) repetidos, filas sin referencia y paquetes sin precio', async () => {
+    const lista = await leerListaPrecios(
+      await libro(
+        [
+          [SECCION],
+          [SECCION, 'C-1', 'REF', 'D', 10],
+          [SECCION, 'C-1', ' ref ', 'D', 10],
+          [SECCION, 'C-2', '', 'D', 10],
+          [SECCION, 'C-3', 'A', 'D', null],
+          [SECCION, 'C-4', 'B', 'D', null],
+        ],
+        { combinar: ['E7:E8'] },
+      ),
+    );
+    expect(lista.errores.map((e) => [e.fila, e.mensaje])).toEqual([
+      [6, 'Falta la referencia.'],
+      [7, 'El paquete PAQ-E7-8 no tiene precio.'],
+      [5, 'Código y referencia repetidos (también en la fila 4).'],
+    ]);
+  });
+
+  it('falla sin el encabezado, con varias hojas o con demasiadas filas', async () => {
+    await expect(
+      leerListaPrecios(
+        await libro([], { encabezado: ['GRUPO', 'CODIGO', 'DESCRIPCION', 'VALOR UNITARIO'] }),
+      ),
+    ).rejects.toThrow(FormatoListaError);
+    await expect(leerListaPrecios(await libro([], { hojas: 2 }))).rejects.toThrow(/una sola hoja/);
+    const filas = Array.from({ length: 20 }, (_, i) => [SECCION, `C-${i}`, `R-${i}`, 'D', 1]);
+    await expect(leerListaPrecios(await libro(filas), { filasMaximas: 10 })).rejects.toThrow(
+      /máximo es 10/,
+    );
+  });
+
+  it('rechaza archivos que no son .xlsx antes de abrirlos', async () => {
+    await expect(leerListaPrecios(new TextEncoder().encode('a,b,c'))).rejects.toThrow(
+      ArchivoInvalidoError,
+    );
+  });
+});
+
+describe('combinarListas', () => {
+  const lista = async (precio: number, referencia = 'KAN (GR)') =>
+    leerListaPrecios(await libro([[SECCION], [SECCION, 'C-1', referencia, 'D', precio]]));
+
+  it('une los precios de las dos listas y produce el CSV de context/data', async () => {
+    const { filas, errores } = combinarListas(await lista(300000), await lista(240000));
+    expect(errores).toEqual([]);
+    expect(listasACsv(filas)).toBe(
+      'fila_excel,seccion,grupo,codigo,referencia,descripcion,precio_lista_1,precio_lista_2,paquete_precio\n' +
+        '4,SILLAS GERENTES,SILLAS GERENTES,C-1,KAN (GR),D,300000,240000,\n',
+    );
+  });
+
+  it('falla si las listas no tienen los mismos ítems', async () => {
+    const { errores } = combinarListas(await lista(300000), await lista(240000, 'OTRA'));
+    expect(errores).toEqual([
+      { fila: 4, mensaje: 'Las listas no coinciden en referencia (lista 2: fila 4).' },
+    ]);
+  });
+});
+
+// Criterio de aceptación de la tarea 2.3. Los Excel de assets/ no se versionan (solo lectura,
+// fuera de Git), así que esta prueba corre solo donde existen; en CI la cubren las de arriba.
+const ASSETS = new URL('../../../../assets/', import.meta.url);
+const EXCEL_1 = new URL('LISTA%20DE%20PRECIOS%20EN%20EXCEL%201.xlsx', ASSETS);
+const EXCEL_2 = new URL('LISTA%20DE%20PRECIOS%20EN%20EXCEL%202.xlsx', ASSETS);
+
+describe.skipIf(!existsSync(EXCEL_1) || !existsSync(EXCEL_2))('Excel reales de assets/', () => {
+  it('producen exactamente context/data/listas-precios.csv', async () => {
+    const l1 = await leerListaPrecios(readFileSync(EXCEL_1));
+    const l2 = await leerListaPrecios(readFileSync(EXCEL_2));
+    expect([l1.hoja, l2.hoja]).toEqual(['CLIENTE FINAL', 'CLIENTE FINAL REPETITIVO']);
+    expect([...l1.errores, ...l2.errores]).toEqual([]);
+    // Anomalías conocidas: avisos, no errores (context/12 A1–A3).
+    expect(l1.avisos).toHaveLength(5);
+
+    const { filas, errores } = combinarListas(l1, l2);
+    expect(errores).toEqual([]);
+    expect(filas).toHaveLength(156);
+    const esperado = readFileSync(
+      new URL('../../../../context/data/listas-precios.csv', import.meta.url),
+      'utf8',
+    );
+    expect(listasACsv(filas)).toBe(esperado.replace(/\r\n/g, '\n'));
+  });
+});
