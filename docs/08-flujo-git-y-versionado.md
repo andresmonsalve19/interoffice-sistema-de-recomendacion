@@ -134,11 +134,12 @@ git switch dev && git merge --no-ff release/0.2.0 && git push origin dev
 ## 7. Repositorio en GitHub
 - **Remoto:** `origin` → https://github.com/andresmonsalve19/interoffice-sistema-de-recomendacion (**privado**).
 - **Ramas publicadas:** `dev` (con seguimiento a `origin/dev`). **`main` existe solo en local** y se publica cuando el dueño lo autorice.
+- **Rama predeterminada en GitHub:** `dev` (verificado con `gh repo view`).
 - **Pendiente del dueño (en GitHub → Settings):**
-  1. *General → Default branch*: cambiar a `dev` (hoy GitHub la toma como predeterminada por ser la única).
-  2. *Code security*: activar secret scanning, push protection y Dependabot alerts.
-  3. *Branches/Rulesets* para `main`: PR obligatorio, CI en verde y sin force push. En repos privados requiere GitHub Pro o Team.
-- **GitHub CLI** (opcional, para PRs desde la terminal): `winget install --id GitHub.cli` y luego `gh auth login`.
+  1. *Code security*: activar Dependabot alerts y, si el plan lo permite, secret scanning y push protection.
+  2. *Branches/Rulesets* para `main`: PR obligatorio, CI en verde y sin force push. En repos privados requiere GitHub Pro o Team.
+- **GitHub CLI:** instalado (`winget install --id GitHub.cli`) y autenticado por HTTPS (`gh auth login --web`). Permite abrir PRs hacia `dev` con `gh pr create --base dev`.
+  - Si una terminal abierta antes de la instalación no reconoce `gh`, basta con abrir una nueva (Windows ya lo tiene en el PATH).
 
 ## 8. Qué no se versiona
 - `.env*` (excepto `.env.example`), llaves, `settings.local.json`, `node_modules`, builds y backups.
