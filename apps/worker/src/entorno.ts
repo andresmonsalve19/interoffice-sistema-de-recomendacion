@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 const esquemaEntorno = z.object({
@@ -17,6 +18,19 @@ const esquemaEntornoEmbeddings = esquemaEntorno.extend({
 
 export type EntornoEmbeddings = z.infer<typeof esquemaEntornoEmbeddings>;
 
+/**
+ * El proceso de importaciones (tarea 3.5) lee los Excel subidos de la carpeta que comparte con la
+ * API (ADR-009). Ruta absoluta: la API y el worker deben ver la misma.
+ */
+const esquemaEntornoImportaciones = esquemaEntorno.extend({
+  IMPORTACIONES_DIR: z
+    .string()
+    .trim()
+    .refine((ruta) => isAbsolute(ruta), 'Debe ser una ruta absoluta.'),
+});
+
+export type EntornoImportaciones = z.infer<typeof esquemaEntornoImportaciones>;
+
 export function leerEntorno(variables: NodeJS.ProcessEnv = process.env): Entorno {
   return validar(esquemaEntorno, variables);
 }
@@ -25,6 +39,12 @@ export function leerEntornoEmbeddings(
   variables: NodeJS.ProcessEnv = process.env,
 ): EntornoEmbeddings {
   return validar(esquemaEntornoEmbeddings, variables);
+}
+
+export function leerEntornoImportaciones(
+  variables: NodeJS.ProcessEnv = process.env,
+): EntornoImportaciones {
+  return validar(esquemaEntornoImportaciones, variables);
 }
 
 function validar<T extends z.ZodType>(esquema: T, variables: NodeJS.ProcessEnv): z.infer<T> {

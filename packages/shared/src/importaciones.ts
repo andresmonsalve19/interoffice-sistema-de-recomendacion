@@ -1,0 +1,79 @@
+/**
+ * Contrato entre la API, que encola, y el worker de importaciones, que analiza y aplica
+ * (ADR-009). Los datos del job van por la cola; el archivo, por el volumen compartido.
+ */
+
+/** Lee el archivo, lo cruza con la BD y guarda la vista previa. Datos: `TrabajoAnalisis`. */
+export const COLA_ANALIZAR = 'importacion.analizar';
+/** Aplica lo que mostró la vista previa. Datos: `TrabajoAplicacion`. */
+export const COLA_APLICAR = 'importacion.aplicar';
+/** Vence las vistas previas viejas y los jobs atascados (programada cada hora). */
+export const COLA_LIMPIAR = 'importacion.limpiar';
+
+export interface TrabajoAnalisis {
+  importacionId: string;
+}
+
+export interface TrabajoAplicacion {
+  importacionId: string;
+  /** Quien aplica (puede no ser quien subió): queda en la auditoría. */
+  actorId: string;
+  ip: string | null;
+}
+
+/** Nombre del archivo en el almacenamiento: un UUID y la extensión, nunca el nombre original. */
+export const NOMBRE_ARCHIVO_IMPORTACION =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.xlsx$/;
+
+/** Qué pasa con cada fila o registro en la vista previa. */
+export type AccionImportacion = 'nuevo' | 'modificado' | 'sin_cambios' | 'quitado';
+
+/** Conteos de la vista previa y del resultado. */
+export interface ResumenImportacion {
+  filas: number;
+  nuevos: number;
+  modificados: number;
+  sinCambios: number;
+  /** Clientes desactivados o precios quitados por un reemplazo. */
+  quitados: number;
+}
+
+/** Un problema del archivo: la fila (o nulo si es del archivo entero) y qué revisar. */
+export interface ProblemaImportacion {
+  fila: number | null;
+  mensaje: string;
+}
+
+/**
+ * Un cambio de la vista previa. Sin datos personales en claro: de un cliente, solo el documento
+ * y el correo enmascarados, y los nombres de los campos que cambian (no sus valores).
+ */
+export interface CambioImportacion {
+  /** Fila del Excel, o nulo si el registro no viene en el archivo (reemplazo). */
+  fila: number | null;
+  accion: Exclude<AccionImportacion, 'sin_cambios'>;
+  /** Id del registro que cambia (nulo si es nuevo). */
+  id: string | null;
+  /** Qué es, para mostrarlo: la referencia del producto, el paquete o el documento enmascarado. */
+  etiqueta: string;
+  /** Campos que cambian; con sus valores antes y después si no son datos personales. */
+  campos: Record<string, { antes: unknown; despues: unknown } | null>;
+}
+
+export interface VistaPreviaImportacion {
+  resumen: ResumenImportacion;
+  /** Hasta `MAX_CAMBIOS_VISTA_PREVIA`; `cambiosOmitidos` cuenta el resto. */
+  cambios: CambioImportacion[];
+  cambiosOmitidos: number;
+  avisos: ProblemaImportacion[];
+  /** SHA-256 del plan: al aplicar se recalcula y debe coincidir (ADR-009 §3). */
+  huella: string;
+  /** Hoja y título leídos de una lista, para confirmar que es la que se eligió (A21). */
+  hoja?: string;
+  titulo?: string;
+}
+
+export const MAX_CAMBIOS_VISTA_PREVIA = 5_000;
+
+/** Tamaño máximo del Excel subido (docs/03 §9). */
+export const TOPE_ARCHIVO_IMPORTACION = 10 * 1024 * 1024;
