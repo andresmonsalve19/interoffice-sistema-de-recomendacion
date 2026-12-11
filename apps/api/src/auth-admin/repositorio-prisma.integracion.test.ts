@@ -424,5 +424,53 @@ describe.skipIf(!conBd)(
       const canjes = await diez(() => repositorio.revocarSesion(sesion.id, AHORA));
       expect(canjes.filter(Boolean)).toHaveLength(1);
     });
+
+    /** Una sesión completa nueva de la persona de prueba, con o sin reautenticación. */
+    async function sesionCompleta(reauthAt: Date | null) {
+      const sesion = await prisma.adminSession.create({
+        data: {
+          adminId: id,
+          tokenHash: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+          lastSeenAt: AHORA,
+          expiresAt: minutos(480),
+          mfaVerificadaAt: AHORA,
+          reauthAt,
+          ip: '127.0.0.1',
+          userAgent: 'prueba',
+        },
+        select: { id: true },
+      });
+      return sesion.id;
+    }
+
+    it('la misma sesión, reautenticada 10 veces a la vez: rota una sola vez', async () => {
+      const sesion = await sesionCompleta(null);
+      const rotaciones = await diez(() =>
+        repositorio.rotarConReautenticacion(
+          sesion,
+          randomUUID().replaceAll('-', '').padEnd(64, '0'),
+          AHORA,
+          { ip: '127.0.0.1', userAgent: 'prueba' },
+        ),
+      );
+      expect(rotaciones.filter(Boolean)).toHaveLength(1);
+      const vivas = await prisma.adminSession.count({
+        where: { adminId: id, revokedAt: null, reauthAt: AHORA },
+      });
+      expect(vivas).toBe(1);
+    });
+
+    it('la misma reautenticación, gastada 10 veces a la vez: un solo cambio de contraseña', async () => {
+      const sesion = await sesionCompleta(AHORA);
+      const cambios = await diez(() =>
+        repositorio.cambiarContrasena(id, `hash-${randomUUID()}`, sesion, AHORA, minutos(-5)),
+      );
+      expect(cambios.filter((c) => c !== null)).toHaveLength(1);
+      const fila = await prisma.adminSession.findUniqueOrThrow({
+        where: { id: sesion },
+        select: { reauthAt: true, revokedAt: true },
+      });
+      expect(fila).toEqual({ reauthAt: null, revokedAt: null });
+    });
   },
 );

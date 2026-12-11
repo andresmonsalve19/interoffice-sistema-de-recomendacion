@@ -147,6 +147,8 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     contexto: { ip: string; userAgent: string },
   ): Promise<boolean> {
     const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
+    // gen_random_uuid() da un UUID v4, no el v7 del esquema: PostgreSQL 16 no tiene uuidv7().
+    // Nada ordena las sesiones por id, así que no importa.
     const filas = await this.bd.$queryRaw<{ id: string }[]>`
       WITH vieja AS (
         UPDATE "AdminSession"

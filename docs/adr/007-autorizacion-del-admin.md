@@ -11,7 +11,7 @@ La tarea 3.3 del plan pedía RBAC con tres roles (superadmin, comercial y lector
 2. **CSRF en dos capas**, encima de `SameSite=Strict` y de aceptar solo JSON:
    - `Sec-Fetch-Site` de otro sitio rechazado en todo `/admin-api` (también GET); el `Origin` exacto del panel (`ADMIN_ORIGEN`) en todo cambio, y `Sec-Fetch-Site: same-origin` si viene;
    - con sesión, un **token sincronizador sin estado**: HMAC-SHA256 del token de la cookie, que el panel recibe en el cuerpo de las respuestas y devuelve en `X-CSRF-Token`.
-3. **Reautenticación por sesión**: contraseña + TOTP **rotan la sesión** (token nuevo con `reauthAt`, la misma vigencia absoluta) y abren 5 minutos para las rutas con `@Reautenticacion()`. Cuenta para el bloqueo progresivo: cierra la sesión si son sus fallos los que bloquean la cuenta, y responde `cuenta_bloqueada` sin cerrarla si ya estaba bloqueada. Cambiar la contraseña (que pide también la actual) y regenerar los códigos **gastan** la reautenticación en la misma sentencia del cambio.
+3. **Reautenticación por sesión**: contraseña + TOTP **rotan la sesión** (token nuevo con `reauthAt`, la misma vigencia absoluta) y abren 5 minutos para las rutas con `@Reautenticacion()`. Cuenta para el bloqueo progresivo: cierra la sesión si su fallo es el que alcanza el umbral, y responde `cuenta_bloqueada` sin cerrarla si ya estaba bloqueada. Cambiar la contraseña (que pide también la actual) y regenerar los códigos **gastan** la reautenticación en la misma sentencia del cambio.
 4. **Auditoría con lista permitida**: cada entidad declara qué campos pueden ir a `antes` y `despues`; al editar se guardan solo los que cambiaron.
 
 ## Alternativas consideradas
