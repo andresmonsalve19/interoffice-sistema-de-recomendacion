@@ -2,6 +2,7 @@ import type { GeneradorDeEmbeddings } from '@interoffice/ai';
 import {
   buscarProductosCercanos,
   DIMENSIONES_EMBEDDING,
+  LIMITE_MAXIMO_BUSQUEDA,
   embeddingsPendientes,
   guardarEmbedding,
   type ConsultasEmbeddings,
@@ -67,6 +68,10 @@ export async function buscarPorTexto(
   if (!consulta) throw new RangeError('La búsqueda está vacía.');
   if (consulta.length > LARGO_MAXIMO_CONSULTA) {
     throw new RangeError(`La búsqueda es muy larga (máximo ${LARGO_MAXIMO_CONSULTA} caracteres).`);
+  }
+  // Antes de pagar la llamada al proveedor.
+  if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_MAXIMO_BUSQUEDA) {
+    throw new RangeError(`El límite debe ser un entero entre 1 y ${LIMITE_MAXIMO_BUSQUEDA}.`);
   }
   const [vector] = await generador.generar([consulta]);
   if (!vector) throw new Error('El proveedor no devolvió el embedding de la búsqueda.');

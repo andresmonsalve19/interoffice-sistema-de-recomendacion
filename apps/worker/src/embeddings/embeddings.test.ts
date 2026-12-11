@@ -8,7 +8,11 @@ const bd = vi.hoisted(() => ({
   guardarEmbedding: vi.fn(),
   buscarProductosCercanos: vi.fn(),
 }));
-vi.mock('@interoffice/db', () => ({ ...bd, DIMENSIONES_EMBEDDING: 1536 }));
+vi.mock('@interoffice/db', () => ({
+  ...bd,
+  DIMENSIONES_EMBEDDING: 1536,
+  LIMITE_MAXIMO_BUSQUEDA: 50,
+}));
 
 const prisma = {} as ConsultasEmbeddings;
 const pendiente = (n: number) => ({ productId: `id-${n}`, texto: `producto ${n}`, hash: `h${n}` });
@@ -76,6 +80,9 @@ describe('buscarPorTexto', () => {
     const generador = crearGeneradorFalso();
     await expect(buscarPorTexto(prisma, generador, ' \n ')).rejects.toThrow(/vacía/);
     await expect(buscarPorTexto(prisma, generador, 'x'.repeat(1_001))).rejects.toThrow(/larga/);
+    for (const limite of [Number.NaN, 0, 51]) {
+      await expect(buscarPorTexto(prisma, generador, 'silla', limite)).rejects.toThrow(/límite/);
+    }
     expect(generador.llamadas).toEqual([]);
   });
 });

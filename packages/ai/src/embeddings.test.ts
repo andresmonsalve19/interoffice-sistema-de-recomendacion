@@ -59,6 +59,17 @@ describe('crearGeneradorOpenAI', () => {
     expect(llamadas[0]?.headers.get('authorization')).toBe(`Bearer ${CLAVE}`);
   });
 
+  it('ignora OPENAI_BASE_URL del entorno: la clave solo va a api.openai.com', async () => {
+    vi.stubEnv('OPENAI_BASE_URL', 'https://proxy.ejemplo.com/v1');
+    try {
+      const { fetch, llamadas } = openaiFalso(exito());
+      await crearGeneradorOpenAI({ clave: CLAVE, fetch }).generar(['silla']);
+      expect(llamadas[0]?.url).toBe('https://api.openai.com/v1/embeddings');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('sin textos no llama a OpenAI', async () => {
     const { fetch, llamadas } = openaiFalso(exito());
     expect(await crearGeneradorOpenAI({ clave: CLAVE, fetch }).generar([])).toEqual([]);

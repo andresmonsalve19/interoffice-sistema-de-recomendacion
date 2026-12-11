@@ -15,6 +15,8 @@ export const MODELO_EMBEDDINGS = {
 /** Nombre que se guarda con cada embedding: "openai:text-embedding-3-small". */
 export const NOMBRE_MODELO_EMBEDDINGS = `${MODELO_EMBEDDINGS.proveedor}:${MODELO_EMBEDDINGS.id}`;
 
+export const URL_OPENAI = 'https://api.openai.com/v1';
+
 /** Tope por texto: los del catálogo tienen unos cientos de caracteres (el modelo admite ~8k tokens). */
 export const LARGO_MAXIMO_TEXTO_EMBEDDING = 8_000;
 
@@ -53,6 +55,8 @@ export function crearGeneradorOpenAI(opciones: OpcionesOpenAI): GeneradorDeEmbed
   if (!opciones.clave.trim()) throw new ErrorDeEmbeddings('Falta la clave de OpenAI.');
   const proveedor = createOpenAI({
     apiKey: opciones.clave,
+    // Fija: si no, el SDK toma OPENAI_BASE_URL del entorno y la clave podría ir a otro host.
+    baseURL: URL_OPENAI,
     ...(opciones.fetch ? { fetch: opciones.fetch } : {}),
   });
   const modelo = proveedor.embedding(MODELO_EMBEDDINGS.id);
@@ -77,6 +81,9 @@ export function crearGeneradorOpenAI(opciones: OpcionesOpenAI): GeneradorDeEmbed
           maxRetries: 2,
           maxParallelCalls: 2,
           abortSignal: AbortSignal.timeout(tiempoMaximoMs),
+          // Una integración global de telemetría (fase 5) no debe recibir el catálogo ni las
+          // búsquedas de los clientes.
+          telemetry: { isEnabled: false },
         }));
       } catch (error) {
         throw new ErrorDeEmbeddings('OpenAI no devolvió los embeddings.', estadoHttpDe(error));
