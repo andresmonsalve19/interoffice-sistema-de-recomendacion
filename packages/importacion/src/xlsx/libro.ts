@@ -60,14 +60,23 @@ export function filaOculta(fila: Row): boolean {
 /**
  * Primera columna cuyo texto pasa su tope, medido sin armar el texto (`largoCelda`), o null. Los
  * lectores la usan antes de leer la fila, para que un texto enorme no se normalice una y otra vez.
+ * Una celda combinada devuelve el texto de la principal: se mide con el tope de la columna de la
+ * principal (p. ej. el título de una sección combinada sobre toda la fila) y se nombra esa columna.
  */
 export function columnaMuyLarga<C extends string>(
   fila: Row,
   columnas: Record<C, number>,
   topes: Record<C, number>,
 ): C | null {
-  for (const clave of Object.keys(columnas) as C[]) {
-    if (largoCelda(fila.getCell(columnas[clave]).value) > topes[clave]) return clave;
+  const claves = Object.keys(columnas) as C[];
+  const mayor = Math.max(...claves.map((k) => topes[k]));
+  for (const clave of claves) {
+    const celda = fila.getCell(columnas[clave]);
+    const principal = celda.isMerged ? celda.master : celda;
+    const duena =
+      principal === celda ? clave : claves.find((k) => columnas[k] === Number(principal.col));
+    const tope = duena ? topes[duena] : mayor;
+    if (largoCelda(celda.value) > tope) return duena ?? clave;
   }
   return null;
 }

@@ -33,10 +33,13 @@ function textoCrudo(valor: CellValue): string {
 export function largoCelda(valor: CellValue): number {
   if (valor === null || valor === undefined) return 0;
   if (typeof valor === 'string') return valor.length;
-  if (typeof valor !== 'object' || valor instanceof Date) return String(valor).length;
+  // Una fecha se lee como AAAA-MM-DD (textoCelda).
+  if (valor instanceof Date) return 10;
+  if (typeof valor !== 'object') return String(valor).length;
   if ('richText' in valor) {
     let largo = valor.richText.length;
-    for (const tramo of valor.richText) largo += tramo.text.length;
+    // Un tramo puede venir sin <t> (solo formato).
+    for (const tramo of valor.richText) largo += (tramo.text as string | undefined)?.length ?? 0;
     return largo;
   }
   if ('formula' in valor || 'sharedFormula' in valor) {
@@ -47,13 +50,46 @@ export function largoCelda(valor: CellValue): number {
 }
 
 /**
- * El formato de número tiene una sección vacía (p. ej. `;;;`): Excel no muestra el valor, y lo
- * que se importaría no se ve al revisar el archivo.
+ * Formatos con los que Excel muestra lo mismo que se importa, para documentos, correos y listas.
+ * Cualquier otro puede ocultar el valor (`;;;`), cambiarlo por un texto (`0;0;0;"otro"`) o
+ * escalarlo (`#,##0,`).
  */
-export function formatoQueOculta(formato: string | undefined): boolean {
-  if (!formato) return false;
-  const secciones = formato.split(';');
-  return secciones.length > 1 && secciones.some((s) => s.trim() === '');
+const FORMATOS_LITERALES = new Set(['General', '@', '0', '#,##0']);
+
+export function formatoMuestraElValor(formato: string | undefined): boolean {
+  return formato === undefined || formato === '' || FORMATOS_LITERALES.has(formato);
+}
+
+/**
+ * El formato de un precio muestra el número tal cual: su primera sección (la de los positivos)
+ * tiene 0, # o ?, y no tiene escala (coma final), porcentaje, notación científica, colores ni
+ * condiciones, ni textos con dígitos (`"250.000"`). Se acepta el símbolo de moneda de los Excel
+ * actuales (`[$$-240A]#,##0`) y textos sin dígitos (`"$"#,##0`).
+ */
+export function formatoDePrecioValido(formato: string | undefined): boolean {
+  if (formato === undefined || formato === '' || formato === 'General') return true;
+  let codigo = '';
+  for (let i = 0; i < formato.length; i++) {
+    const c = formato[i]!;
+    if (c === ';') break;
+    if (c === '"') {
+      const fin = formato.indexOf('"', i + 1);
+      const literal = formato.slice(i + 1, fin < 0 ? undefined : fin);
+      if (/\d/.test(literal)) return false;
+      i = fin < 0 ? formato.length : fin;
+    } else if (c === '\\' || c === '_' || c === '*') {
+      // Carácter escapado, espacio del ancho de otro o relleno: es texto.
+      if (/\d/.test(formato[i + 1] ?? '')) return false;
+      i++;
+    } else codigo += c;
+  }
+  codigo = codigo.replace(/\[\$[^\]]*\]/g, '');
+  return (
+    /[0#?]/.test(codigo) &&
+    !/[[%Ee]/.test(codigo) &&
+    // Coma después del último dígito: divide entre 1000 al mostrar.
+    !/[0#?],+[^0#?]*$/.test(codigo)
+  );
 }
 
 /** Valor numérico de una celda (número, o resultado guardado de una fórmula); null si no hay. */

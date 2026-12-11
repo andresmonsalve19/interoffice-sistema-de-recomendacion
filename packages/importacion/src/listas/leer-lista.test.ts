@@ -259,6 +259,38 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(lista.errores[0]?.mensaje).toContain('referencia es muy larga');
   });
 
+  it('acepta títulos de sección largos combinados sobre toda la fila', async () => {
+    const titulo =
+      'SILLAS ERGONÓMICAS DE MALLA CON CABECERO Y APOYABRAZOS AJUSTABLES 3D Y BASE DE ALUMINIO';
+    const lista = await leerListaPrecios(
+      await libro([[titulo], [titulo, 'C-1', 'REF', 'D', 10]], { combinar: ['A3:E3'] }),
+    );
+    expect(lista.errores).toEqual([]);
+    expect(lista.filas[0]?.seccion).toBe(titulo);
+  });
+
+  it('rechaza formatos de precio con los que Excel muestra otro valor (ronda 3)', async () => {
+    const conFormato = async (formato: string) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(
+        (await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 25_000]])) as unknown as ArrayBuffer,
+      );
+      wb.worksheets[0]!.getCell('E4').numFmt = formato;
+      return leerListaPrecios(new Uint8Array(await wb.xlsx.writeBuffer()));
+    };
+    expect((await conFormato('[$$-240A]#,##0')).errores).toEqual([]);
+    for (const formato of ['"250.000"', '#,##0,', '0%']) {
+      expect((await conFormato(formato)).errores, formato).toEqual([
+        {
+          fila: 4,
+          mensaje:
+            'El formato del precio puede mostrar en Excel otro valor: use un formato de número ' +
+            'sin textos con dígitos, escala, porcentaje ni colores.',
+        },
+      ]);
+    }
+  });
+
   it('avisa las filas ocultas (no las secciones) y acepta hojas ocultas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]], {

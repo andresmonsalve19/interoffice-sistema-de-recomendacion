@@ -23,7 +23,7 @@ import {
   normalizarDocumento,
 } from '@interoffice/shared';
 import type { CellValue, Worksheet } from 'exceljs';
-import { formatoQueOculta, numeroCelda, textoCelda } from '../xlsx/celdas.js';
+import { formatoMuestraElValor, largoCelda, numeroCelda, textoCelda } from '../xlsx/celdas.js';
 import {
   abrirLibro,
   columnaMuyLarga,
@@ -165,7 +165,18 @@ function leerHoja(
     const fila = hoja.getRow(n);
     const error = (mensaje: string) => errores.push({ fila: n, mensaje });
     const aviso = (mensaje: string) => avisos.push({ fila: n, mensaje });
-    // Antes de leer los textos: uno enorme (o uno combinado sobre miles de celdas) no se recorre.
+    const celda = (c: Columna) => fila.getCell(columnas[c]);
+    const claves = Object.keys(COLUMNAS_CLIENTES) as Columna[];
+    // Celdas combinadas primero (no lee los textos): la plantilla no las usa, y una combinada
+    // repite el texto de la principal en cada celda del rango.
+    const combinadas = claves.filter((c) => celda(c).isMerged);
+    if (combinadas.length > 0) {
+      if (claves.some((c) => largoCelda(celda(c).value) > 0)) {
+        error(`Hay celdas combinadas en ${enumerar(combinadas)}: descombínelas.`);
+      }
+      continue;
+    }
+    // Antes de leer los textos: uno enorme no se recorre.
     const muyLarga = columnaMuyLarga(fila, columnas, TOPES_CELDA);
     if (muyLarga) {
       error(
@@ -174,21 +185,16 @@ function leerHoja(
       );
       continue;
     }
-    const celda = (c: Columna) => fila.getCell(columnas[c]);
     const valor = (c: Columna): CellValue => celda(c).value;
     const texto = (c: Columna) => textoCelda(valor(c));
-    const claves = Object.keys(COLUMNAS_CLIENTES) as Columna[];
     if (claves.every((c) => texto(c) === '')) continue;
     if (filaOculta(fila)) aviso('La fila está oculta en Excel y se importa igual.');
     const antes = errores.length;
-    const combinadas = claves.filter((c) => celda(c).isMerged);
-    if (combinadas.length > 0) {
-      error(`Hay celdas combinadas en ${enumerar(combinadas)}: descombínelas.`);
-    }
-    const ocultas = claves.filter((c) => formatoQueOculta(celda(c).numFmt));
-    if (ocultas.length > 0) {
+    const conFormato = claves.filter((c) => !formatoMuestraElValor(celda(c).numFmt));
+    if (conFormato.length > 0) {
       error(
-        `El formato de ${enumerar(ocultas)} oculta el valor en Excel: use el formato General o Texto.`,
+        `El formato de ${enumerar(conFormato)} puede mostrar en Excel otro valor: ` +
+          'use el formato General o Texto.',
       );
     }
 

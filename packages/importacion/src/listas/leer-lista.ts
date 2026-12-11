@@ -17,8 +17,14 @@
  * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
 import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
-import type { CellValue, Worksheet } from 'exceljs';
-import { numeroCelda, rangoDeCelda, rangosCombinados, textoCelda } from '../xlsx/celdas.js';
+import type { Cell, CellValue, Worksheet } from 'exceljs';
+import {
+  formatoDePrecioValido,
+  numeroCelda,
+  rangoDeCelda,
+  rangosCombinados,
+  textoCelda,
+} from '../xlsx/celdas.js';
 import {
   abrirLibro,
   columnaMuyLarga,
@@ -215,14 +221,14 @@ function leerHoja(
       abierto.filas.push(item);
       if (celdaPrecio.address === celdaPrecio.master.address) {
         const antes = errores.length;
-        item.precio = leerPrecio(celdaPrecio.value, n, errores);
+        item.precio = leerPrecio(celdaPrecio, n, errores);
         abierto.precio = item.precio;
         abierto.precioConError = errores.length > antes;
       }
       paquetes.set(item.paquete, abierto);
     } else {
       const antes = errores.length;
-      item.precio = leerPrecio(celdaPrecio.value, n, errores);
+      item.precio = leerPrecio(celdaPrecio, n, errores);
       if (item.precio === null && errores.length === antes) {
         errores.push({ fila: n, mensaje: 'Falta el precio.' });
       }
@@ -248,11 +254,19 @@ function leerHoja(
   return { hoja: hoja.name, titulo, filas, errores, avisos };
 }
 
-function leerPrecio(valor: CellValue, fila: number, errores: Problema[]): number | null {
+function leerPrecio(celda: Cell, fila: number, errores: Problema[]): number | null {
   const error = (mensaje: string) => {
     errores.push({ fila, mensaje });
     return null;
   };
+  const valor = celda.value;
+  // Un formato como "250.000" o #,##0, hace que Excel muestre otro precio del que se importa.
+  if (!formatoDePrecioValido(celda.numFmt)) {
+    return error(
+      'El formato del precio puede mostrar en Excel otro valor: use un formato de número sin ' +
+        'textos con dígitos, escala, porcentaje ni colores.',
+    );
+  }
   if (valor !== null && typeof valor === 'object' && !(valor instanceof Date)) {
     if ('error' in valor) return error(`El precio tiene un error de Excel (${valor.error}).`);
     if ('formula' in valor || 'sharedFormula' in valor) {

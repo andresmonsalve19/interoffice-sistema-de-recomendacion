@@ -421,26 +421,39 @@ describe('leerClientes: lo que Excel muestra distinto de lo que se importaría',
     ).rejects.toThrow(/tiene una fórmula/);
   });
 
-  it('rechaza celdas combinadas y formatos que ocultan el valor', async () => {
+  it('rechaza celdas combinadas y formatos que muestran otro valor (rondas 2 y 3)', async () => {
+    const otro = (nit: string) => empresa({ 2: nit, 3: calcularDvNit(nit) });
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(
       (await libro([
         empresa(),
-        empresa({ 2: '900123457', 3: calcularDvNit('900123457') }),
+        otro('900123457'),
+        otro('900123458'),
+        otro('900123459'),
+        otro('900123460'),
       ])) as unknown as ArrayBuffer,
     );
     const ws = wb.getWorksheet('CLIENTES')!;
     ws.mergeCells('E2:F2');
     ws.getCell('F3').numFmt = ';;;';
+    // Excel mostraría el correo y el documento del formato, no los de la celda.
+    ws.getCell('F4').numFmt = '0;0;0;"ana@cliente.test"';
+    ws.getCell('C5').numFmt = '"55667788"';
+    ws.getCell('C6').numFmt = '#,##0'; // muestra el mismo número: se acepta
+    ws.getCell('F6').numFmt = '@';
     const leidos = await leerClientes(new Uint8Array(await wb.xlsx.writeBuffer()));
-    expect(leidos.errores).toContainEqual({
-      fila: 2,
-      mensaje: 'Hay celdas combinadas en NOMBRE O RAZÓN SOCIAL y CORREO: descombínelas.',
-    });
-    expect(leidos.errores).toContainEqual({
-      fila: 3,
-      mensaje: 'El formato de CORREO oculta el valor en Excel: use el formato General o Texto.',
-    });
+    const formato = (columna: string) =>
+      `El formato de ${columna} puede mostrar en Excel otro valor: use el formato General o Texto.`;
+    expect(leidos.errores).toEqual([
+      {
+        fila: 2,
+        mensaje: 'Hay celdas combinadas en NOMBRE O RAZÓN SOCIAL y CORREO: descombínelas.',
+      },
+      { fila: 3, mensaje: formato('CORREO') },
+      { fila: 4, mensaje: formato('CORREO') },
+      { fila: 5, mensaje: formato('NÚMERO DE DOCUMENTO') },
+    ]);
+    expect(leidos.filas.map((f) => f.fila)).toEqual([6]);
   });
 
   it('un texto enorme combinado sobre miles de celdas se rechaza rápido (auditoría A1-bis c)', async () => {
@@ -449,16 +462,72 @@ describe('leerClientes: lo que Excel muestra distinto de lo que se importaría',
     ws.addRow(ENCABEZADO);
     ws.getCell('A2').value = 'A '.repeat(16_000);
     ws.mergeCells('A2:G3000');
+    // Una combinación vacía (p. ej. debajo de los datos) se ignora.
+    ws.mergeCells('A3002:G3002');
     const archivo = new Uint8Array(await wb.xlsx.writeBuffer());
     const inicio = performance.now();
     const leidos = await leerClientes(archivo);
     expect(performance.now() - inicio).toBeLessThan(5_000);
     expect(leidos.filas).toEqual([]);
     expect(leidos.errores).toHaveLength(2_999);
-    expect(leidos.errores[0]).toEqual({
-      fila: 2,
-      mensaje: 'El texto de TIPO DE CLIENTE es demasiado largo (máximo 64 caracteres).',
-    });
+    expect(new Set(leidos.errores.map((e) => e.mensaje))).toEqual(
+      new Set([
+        'Hay celdas combinadas en TIPO DE CLIENTE, TIPO DE DOCUMENTO, NÚMERO DE DOCUMENTO, DV, ' +
+          'NOMBRE O RAZÓN SOCIAL, CORREO y LISTA DE PRECIOS: descombínelas.',
+      ]),
+    );
+  });
+
+  it('el texto demasiado largo se rechaza sin leerlo, también con tramos sin texto', async () => {
+    const partes = extraerPartes(
+      await libro([
+        empresa({ 1: 'N'.repeat(65) }),
+        empresa({ 2: '900123457', 3: calcularDvNit('900123457') }),
+      ]),
+    );
+    const nombre = 'xl/worksheets/sheet1.xml';
+    const xml = new TextDecoder().decode(partes.get(nombre));
+    // Un tramo de texto enriquecido sin <t> (solo formato), como lo puede escribir otra herramienta.
+    const tramoSinTexto = xml.replace(
+      /<c r="E3"([^>]*?) t="s"([^>]*)><v>\d+<\/v><\/c>/,
+      '<c r="E3"$1 t="inlineStr"$2><is><r><rPr><b/></rPr></r><r><t>MUEBLES</t></r></is></c>',
+    );
+    expect(tramoSinTexto).not.toBe(xml);
+    partes.set(nombre, new TextEncoder().encode(tramoSinTexto));
+    const leidos = await leerClientes(new Uint8Array(armarZip(partes)));
+    expect(leidos.errores).toEqual([
+      {
+        fila: 2,
+        mensaje: 'El texto de TIPO DE DOCUMENTO es demasiado largo (máximo 64 caracteres).',
+      },
+    ]);
+    expect(leidos.filas.map((f) => f.nombre)).toEqual(['MUEBLES']);
+  });
+
+  it('avisa una fila sin alto como oculta', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await libro([empresa()])) as unknown as ArrayBuffer);
+    wb.getWorksheet('CLIENTES')!.getRow(2).height = 0.5;
+    const leidos = await leerClientes(new Uint8Array(await wb.xlsx.writeBuffer()));
+    expect(leidos.avisos).toEqual([
+      { fila: 2, mensaje: 'La fila está oculta en Excel y se importa igual.' },
+    ]);
+  });
+
+  it('avisa una hoja INSTRUCCIONES con la marca de la plantilla si creció', async () => {
+    const marca = ['Plantilla de clientes · Comercializadora Interoffice'];
+    const larga = await leerClientes(
+      await libro([empresa()], { otraHoja: [marca, ...Array.from({ length: 30 }, () => ['x'])] }),
+    );
+    const ancha = await leerClientes(
+      await libro([empresa()], { otraHoja: [marca, ['a', 'b', 'c', 'd']] }),
+    );
+    const intacta = await leerClientes(
+      await libro([empresa()], { otraHoja: [marca, ['a', 'b', 'c']] }),
+    );
+    expect(larga.avisos).toHaveLength(1);
+    expect(ancha.avisos).toHaveLength(1);
+    expect(intacta.avisos).toEqual([]);
   });
 
   it('avisa una hoja INSTRUCCIONES que no es la de la plantilla', async () => {
