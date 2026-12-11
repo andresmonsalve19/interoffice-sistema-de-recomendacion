@@ -9,6 +9,7 @@ import {
 import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@interoffice/db';
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule } from './auth-admin/auth-admin.module.js';
+import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { REPOSITORIO_AUTH } from './auth-admin/repositorio.js';
 import { RepositorioAuthPrisma } from './auth-admin/repositorio-prisma.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from './configuracion.js';
@@ -29,7 +30,7 @@ class CierreDeBaseDeDatos implements OnApplicationShutdown {
 @Global()
 @Module({})
 class ConfiguracionModule {
-  static con(entorno: Entorno): DynamicModule {
+  static con(entorno: Entorno, prisma?: ClientePrisma): DynamicModule {
     const comprobar: ComprobarBaseDeDatos = () => comprobarBaseDeDatos(entorno.DATABASE_URL);
     const reloj: Reloj = () => Date.now();
     return {
@@ -39,7 +40,10 @@ class ConfiguracionModule {
         { provide: RELOJ, useValue: reloj },
         { provide: COMPROBAR_BASE_DE_DATOS, useValue: comprobar },
         // El pool se conecta en la primera consulta: crear el cliente no abre conexiones.
-        { provide: PRISMA, useFactory: () => crearClientePrisma(entorno.DATABASE_URL) },
+        {
+          provide: PRISMA,
+          useFactory: () => prisma ?? crearClientePrisma(entorno.DATABASE_URL),
+        },
         CierreDeBaseDeDatos,
       ],
       exports: [ENTORNO, RELOJ, COMPROBAR_BASE_DE_DATOS, PRISMA],
@@ -47,13 +51,19 @@ class ConfiguracionModule {
   }
 }
 
+/** Opciones para las pruebas de punta a punta. */
+export interface OpcionesApp {
+  /** Otro cliente de la BD (p. ej. una transacción que se deshace al final de la prueba). */
+  prisma?: ClientePrisma;
+}
+
 @Module({})
 export class AppModule {
-  static con(entorno: Entorno): DynamicModule {
+  static con(entorno: Entorno, opciones: OpcionesApp = {}): DynamicModule {
     return {
       module: AppModule,
       imports: [
-        ConfiguracionModule.con(entorno),
+        ConfiguracionModule.con(entorno, opciones.prisma),
         SaludModule,
         AuthAdminModule.con({
           provide: REPOSITORIO_AUTH,
@@ -61,6 +71,7 @@ export class AppModule {
           inject: [PRISMA],
         }),
         AuditoriaModule,
+        CatalogoModule,
       ],
     };
   }

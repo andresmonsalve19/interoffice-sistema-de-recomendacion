@@ -1,0 +1,180 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type ClientePrisma, crearClientePrisma } from '@interoffice/db';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { LightMyRequestResponse } from 'fastify';
+import { crearApp } from '../app.js';
+import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
+import { CABECERA_CSRF, tokenCsrf } from '../auth-admin/csrf.js';
+import { NOMBRE_GALLETA } from '../auth-admin/galleta.js';
+import type { Entorno } from '../entorno.js';
+import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
+
+/**
+ * Pruebas de punta a punta de la API del admin contra PostgreSQL (PRUEBAS_BD=1 y
+ * DATABASE_URL, job de integración de CI). Cada prueba levanta la app completa dentro de una
+ * transacción que se deshace al final: no deja filas, ni siquiera en `AuditLog`, que es de
+ * solo inserción.
+ *
+ * Los `$transaction` de la app corren como SAVEPOINT dentro de esa transacción: si fallan, se
+ * deshace solo lo suyo, igual que en producción, y la prueba puede seguir.
+ */
+export const conBd = process.env['PRUEBAS_BD'] === '1' && !!process.env['DATABASE_URL'];
+
+/**
+ * Tope de cada prueba de punta a punta: levanta la app completa y, en la suite entera, comparte
+ * la máquina con argon2 y sharp. Los 5 s por defecto de Vitest se quedan cortos.
+ */
+export const TOPE_E2E = 30_000;
+
+class Deshacer extends Error {}
+
+/** El cliente de la transacción, con `$transaction` hecho de SAVEPOINT. */
+function conPuntosDeGuardado(tx: ClientePrisma): ClientePrisma {
+  let siguiente = 0;
+  const bd: ClientePrisma = new Proxy(tx, {
+    get(objetivo, propiedad, receptor) {
+      if (propiedad === '$transaction') {
+        return async (operacion: unknown) => {
+          if (typeof operacion !== 'function') {
+            throw new Error('Use $transaction con una función (sin lotes) en la API.');
+          }
+          const nombre = `sp_${++siguiente}`;
+          await tx.$executeRawUnsafe(`SAVEPOINT ${nombre}`);
+          try {
+            const resultado: unknown = await (operacion as (b: ClientePrisma) => unknown)(bd);
+            await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${nombre}`);
+            return resultado;
+          } catch (error) {
+            await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${nombre}`);
+            throw error;
+          }
+        };
+      }
+      // La app cierra su cliente al apagarse: aquí la conexión es de la prueba.
+      if (propiedad === '$disconnect') return () => Promise.resolve();
+      return Reflect.get(objetivo, propiedad, receptor) as unknown;
+    },
+  });
+  return bd;
+}
+
+export interface ContextoE2e {
+  app: NestFastifyApplication;
+  /** La BD dentro de la transacción de la prueba. */
+  bd: ClientePrisma;
+  adminId: string;
+  /** Carpeta temporal de las imágenes (se borra al final). */
+  imagenesDir: string;
+  /** Solicitud con la sesión del admin, el origen del panel y el token CSRF. */
+  enviar: (
+    metodo: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    url: string,
+    cuerpo?: unknown,
+    cabeceras?: Record<string, string>,
+  ) => Promise<LightMyRequestResponse>;
+  /** Marca la sesión como recién reautenticada (contraseña + TOTP). */
+  reautenticar: () => Promise<void>;
+}
+
+/** Cliente de la BD para un archivo de pruebas (cerrar en `afterAll`). */
+export function clientePruebas(): ClientePrisma {
+  return crearClientePrisma(process.env['DATABASE_URL'] ?? '', { maxConexiones: 1 });
+}
+
+/** Corre una prueba con la app completa y un admin con sesión, y lo deshace todo al final. */
+export async function conApp(
+  prisma: ClientePrisma,
+  prueba: (contexto: ContextoE2e) => Promise<void>,
+): Promise<void> {
+  const imagenesDir = await mkdtemp(join(tmpdir(), 'interoffice-imagenes-'));
+  let deshecha = false;
+  try {
+    await prisma
+      .$transaction(
+        async (tx) => {
+          const bd = conPuntosDeGuardado(tx as unknown as ClientePrisma);
+          const ahora = new Date();
+          const admin = await bd.adminUser.create({
+            data: {
+              email: 'e2e@ejemplo.co',
+              nombre: 'Admin E2E',
+              passwordHash: 'x',
+              totpSecretEnc: new Uint8Array([1]),
+              totpKeyVersion: 1,
+              totpActivadoAt: ahora,
+            },
+            select: { id: true },
+          });
+          const token = nuevoToken();
+          const sesion = await bd.adminSession.create({
+            data: {
+              adminId: admin.id,
+              tokenHash: sha256(token),
+              expiresAt: new Date(ahora.getTime() + 60 * 60_000),
+              mfaVerificadaAt: ahora,
+              ip: '127.0.0.1',
+              userAgent: 'vitest',
+            },
+            select: { id: true },
+          });
+          const entorno: Entorno = {
+            ...ENTORNO_PRUEBA,
+            DATABASE_URL: process.env['DATABASE_URL'] ?? '',
+            IMAGENES_DIR: imagenesDir,
+          };
+          const app = await crearApp(entorno, { prisma: bd });
+          await app.init();
+          await app.getHttpAdapter().getInstance().ready();
+          try {
+            await prueba({
+              app,
+              bd,
+              adminId: admin.id,
+              imagenesDir,
+              enviar: (metodo, url, cuerpo, cabeceras = {}) =>
+                app.inject({
+                  method: metodo,
+                  url,
+                  headers: {
+                    cookie: `${NOMBRE_GALLETA}=${token}`,
+                    origin: entorno.ADMIN_ORIGEN,
+                    [CABECERA_CSRF]: tokenCsrf(token),
+                    ...cabeceras,
+                  },
+                  ...(cuerpo === undefined
+                    ? {}
+                    : Buffer.isBuffer(cuerpo)
+                      ? { payload: cuerpo }
+                      : { payload: cuerpo as object }),
+                }),
+              reautenticar: async () => {
+                await bd.adminSession.update({
+                  where: { id: sesion.id },
+                  data: { reauthAt: new Date() },
+                });
+              },
+            });
+          } finally {
+            await app.close();
+          }
+          throw new Deshacer();
+        },
+        { timeout: 120_000, maxWait: 30_000 },
+      )
+      .catch((error: unknown) => {
+        // Un fallo de la prueba sale tal cual, con su mensaje; Deshacer es el final normal.
+        if (!(error instanceof Deshacer)) throw error;
+        deshecha = true;
+      });
+    if (!deshecha) throw new Error('La transacción de la prueba no se deshizo.');
+  } finally {
+    await rm(imagenesDir, { recursive: true, force: true });
+  }
+}
+
+/** El cuerpo JSON de una respuesta, tipado a mano por la prueba. */
+export function cuerpo<T = Record<string, unknown>>(respuesta: LightMyRequestResponse): T {
+  return respuesta.json<T>();
+}

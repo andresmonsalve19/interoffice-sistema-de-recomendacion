@@ -2,14 +2,40 @@ import 'reflect-metadata';
 import type { DynamicModule, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AppModule } from './app.module.js';
+import { AppModule, type OpcionesApp } from './app.module.js';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
+import { TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
+import { ErrorApi } from './comun/error-api.js';
 import { FiltroErrores, responderError } from './comun/errores.js';
 import { type DestinoDeRegistro, opcionesDeRegistro, RegistroNest } from './comun/registro.js';
 import type { Entorno } from './entorno.js';
 
 /** Tope del cuerpo JSON. Una ruta que necesite más (p. ej. una carga) lo sube solo para ella. */
 export const TOPE_CUERPO = 64 * 1024;
+
+/** Rutas que reciben una imagen como cuerpo; en las demás, ese tipo es un 415 sin leerlo. */
+const RUTAS_CON_IMAGEN = new Set([RUTA_SUBIDA_IMAGEN]);
+
+/** Lee el cuerpo hasta `tope` bytes; si pasa, corta con 413 sin seguir leyendo. */
+function leerCuerpo(flujo: NodeJS.ReadableStream, tope: number): Promise<Buffer> {
+  return new Promise((resolver, rechazar) => {
+    const partes: Buffer[] = [];
+    let total = 0;
+    flujo.on('data', (parte: Buffer) => {
+      total += parte.length;
+      if (total > tope) {
+        flujo.removeAllListeners('data');
+        flujo.pause();
+        rechazar(new ErrorApi(413, 'demasiado_grande', 'La imagen pesa más de 5 MB.'));
+        return;
+      }
+      partes.push(parte);
+    });
+    flujo.on('end', () => resolver(Buffer.concat(partes, total)));
+    flujo.on('error', rechazar);
+  });
+}
 
 /** La API solo responde JSON: no carga nada ni se deja enmarcar. */
 const CSP = { 'default-src': ["'none'"], 'frame-ancestors': ["'none'"] };
@@ -58,8 +84,11 @@ const RESPUESTA_SOLICITUD_ROTA = [
 ].join('\r\n');
 
 /** Crea la aplicación sin escuchar (la usan main.ts y las pruebas). */
-export function crearApp(entorno: Entorno): Promise<NestFastifyApplication> {
-  return crearAppCon(AppModule.con(entorno), entorno);
+export function crearApp(
+  entorno: Entorno,
+  opciones: OpcionesApp = {},
+): Promise<NestFastifyApplication> {
+  return crearAppCon(AppModule.con(entorno, opciones), entorno);
 }
 
 /**
@@ -101,6 +130,18 @@ export async function crearAppCon(
   // Solo JSON: un formulario o texto plano son envíos "simples" que cualquier página ajena
   // puede disparar sin preflight de CORS (CSRF). Nest no registra los suyos (bodyParser: false).
   fastify.removeContentTypeParser('text/plain');
+  // Imágenes de productos (3.4): solo en su ruta y con su propio tope. Pedir un tipo de imagen
+  // es una solicitud "no simple" (preflight de CORS) y la ruta exige además el token CSRF.
+  fastify.addContentTypeParser([...TIPOS_IMAGEN], (peticion, flujo, listo) => {
+    if (!RUTAS_CON_IMAGEN.has(peticion.routeOptions.url ?? '')) {
+      listo(new ErrorApi(415, 'tipo_no_admitido', 'El tipo de contenido no se admite.'), undefined);
+      return;
+    }
+    leerCuerpo(flujo, TOPE_IMAGEN).then(
+      (datos) => listo(null, datos),
+      (error: unknown) => listo(error as Error, undefined),
+    );
+  });
 
   fastify.addHook('onRequest', (peticion, respuesta, listo) => {
     ponerCabeceras(peticion, respuesta);

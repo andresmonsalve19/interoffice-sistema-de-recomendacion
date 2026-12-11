@@ -58,6 +58,10 @@ services:
       MASTER_KEY: ${MASTER_KEY:?Falta MASTER_KEY en .env (openssl rand -base64 32)}
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
       ADMIN_ORIGEN: ${ADMIN_ORIGEN:-http://localhost:3002}
+      IMAGENES_DIR: /data/uploads/imagenes
+    volumes:
+      # Imágenes de los productos (docs/02): fuera de la imagen, que es de solo lectura.
+      - uploads:/data/uploads
     ports:
       - '127.0.0.1:4000:4000'
     depends_on:
@@ -130,3 +134,4 @@ services:
 
 volumes:
   postgres-datos:
+  uploads:

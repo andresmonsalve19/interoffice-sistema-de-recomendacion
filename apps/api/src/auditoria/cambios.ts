@@ -9,6 +9,30 @@
  */
 export const CAMPOS_AUDITABLES = {
   AdminUser: ['nombre', 'activo', 'totpActivadoAt', 'enrolarAntesDe'],
+  // Catálogo (3.4): datos de la empresa, sin datos personales.
+  Category: ['slug', 'nombre', 'orden'],
+  Product: [
+    'codigo',
+    'referencia',
+    'nombre',
+    'familia',
+    'tipo',
+    'categoryId',
+    'descripcion',
+    'estado',
+    'stock',
+    'disponibleDesde',
+    'notaStock',
+    'activo',
+  ],
+  ProductImage: ['productId', 'path', 'alt', 'orden'],
+  /** `productos`: los ids que lo forman, separados por comas (lo arma el servicio). */
+  ProductBundle: ['clave', 'nombre', 'productos'],
+  PriceList: ['numero', 'nombre', 'descripcion', 'vigencia', 'esDefault', 'requiereOtp'],
+  PriceListItem: ['priceListId', 'productId', 'bundleId', 'precio'],
+  // Clientes (3.4): sin nombre, documento, DV ni correo. El nombre de una persona natural es un
+  // dato personal y la auditoría no se puede suprimir (Ley 1581); el id basta para seguirlo.
+  Client: ['tipo', 'tipoDoc', 'priceListId', 'activo', 'origen'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;

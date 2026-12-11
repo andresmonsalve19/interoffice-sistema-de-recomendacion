@@ -1,3 +1,4 @@
+import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 
 /** 32 bytes en base64 (`openssl rand -base64 32`): la clave de AES-256-GCM. */
@@ -8,6 +9,9 @@ const claveMaestra = z
 
 /** Origen del panel en desarrollo (`next dev --port 3002` de apps/admin). */
 export const ADMIN_ORIGEN_DESARROLLO = 'http://localhost:3002';
+
+/** Imágenes de los productos en desarrollo, relativas a la carpeta de la API (gitignore). */
+export const IMAGENES_DIR_DESARROLLO = 'uploads/imagenes';
 
 const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -41,6 +45,12 @@ const esquemaEntorno = z
     MASTER_KEY_VERSION: z.coerce.number().int().min(1).max(32767).default(1),
     /** Obligatorio en producción; en desarrollo y pruebas, el de `next dev`. */
     ADMIN_ORIGEN: origen.optional(),
+    /** Carpeta de las imágenes de los productos (volumen del VPS, docs/02). Ruta absoluta. */
+    IMAGENES_DIR: z
+      .string()
+      .min(1)
+      .refine(isAbsolute, { message: 'Debe ser una ruta absoluta' })
+      .optional(),
   })
   .refine(
     // La de las pruebas es de ceros: si se copia a producción, el cifrado no protege nada.
@@ -53,9 +63,15 @@ const esquemaEntorno = z
     (entorno) => entorno.NODE_ENV !== 'production' || entorno.ADMIN_ORIGEN !== undefined,
     { path: ['ADMIN_ORIGEN'], message: 'Falta el origen del panel' },
   )
+  .refine(
+    // En producción, en el volumen: dentro del contenedor el código es de solo lectura.
+    (entorno) => entorno.NODE_ENV !== 'production' || entorno.IMAGENES_DIR !== undefined,
+    { path: ['IMAGENES_DIR'], message: 'Falta la carpeta de las imágenes' },
+  )
   .transform((entorno) => ({
     ...entorno,
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
+    IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
   }));
 
 export type Entorno = z.output<typeof esquemaEntorno>;

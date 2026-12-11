@@ -110,6 +110,21 @@ export class GuardiaAdmin implements CanActivate {
   }
 }
 
+/** Quién hace un cambio del admin, para la auditoría. */
+export interface Actor {
+  actorId: string;
+  ip: string;
+}
+
+/** El admin de la sesión y su IP. Falla (500) si la ruta no exige sesión, como `SesionActual`. */
+export const ActorAdmin = createParamDecorator(
+  (_dato: unknown, contexto: ExecutionContext): Actor => {
+    const peticion = contexto.switchToHttp().getRequest<FastifyRequest>();
+    if (!peticion.sesionAdmin) throw new Error('ActorAdmin en una ruta sin sesión de admin');
+    return { actorId: peticion.sesionAdmin.adminId, ip: peticion.ip };
+  },
+);
+
 /** La sesión que validó la guardia. Falla (500) si la ruta no exige sesión: es un error de código. */
 export const SesionActual = createParamDecorator(
   (_dato: unknown, contexto: ExecutionContext): SesionAdmin => {
