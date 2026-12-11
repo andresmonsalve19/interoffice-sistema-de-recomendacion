@@ -7,7 +7,7 @@
 | App cliente (`apps/web`) | **Next.js (App Router) + Tailwind + shadcn/ui** | Chat con streaming, SSR y buen rendimiento móvil. |
 | App admin (`apps/admin`) | **Next.js separada** | El código del admin nunca se sirve al público; despliegue y acceso independientes. |
 | API (`apps/api`) | **NestJS sobre Fastify** | Módulos, guards, validación y throttling; estructura clara para trabajar con varios agentes. |
-| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. |
+| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. Las importaciones de Excel usan solo los lectores aislados de `@interoffice/importacion` (`leerClientesAislado`, `leerListaPreciosAislado`: hilo con tiempo y memoria limitados, que necesita `dist/aislado/hilo.js`), en un proceso o contenedor con límite de memoria y aparte de los correos ([docs/03 §9](03-seguridad.md)). |
 | IA (`packages/ai`) | **Vercel AI SDK** (`ai`, `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`) | Una interfaz para los 3 proveedores; herramientas y streaming. |
 | Base de datos | **PostgreSQL 16 + pgvector** | Datos relacionales y búsqueda semántica en el mismo motor. |
 | ORM (`packages/db`) | **Prisma** | Migraciones versionadas y tipos. |
