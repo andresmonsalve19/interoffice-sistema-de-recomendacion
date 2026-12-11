@@ -1,0 +1,101 @@
+import { parseArgs } from 'node:util';
+import { crearClientePrisma, RolAdmin } from '@interoffice/db';
+import { z } from 'zod';
+import { crearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
+
+/**
+ * Cuentas del admin desde la consola (solo DATABASE_URL):
+ *
+ *   pnpm --filter @interoffice/api admin crear --correo <correo> --nombre "<nombre>" [--rol SUPERADMIN]
+ *   pnpm --filter @interoffice/api admin restablecer --correo <correo>
+ *
+ * En el VPS: `docker compose exec api node dist/auth-admin/cli.js crear …` (docs/05).
+ * La contraseña se genera al azar y se muestra UNA vez. En el primer ingreso la persona
+ * configura la app autenticadora y recibe sus 10 códigos de recuperación.
+ */
+const USO = `Uso:
+  admin crear --correo <correo> --nombre "<nombre>" [--rol SUPERADMIN|COMERCIAL|LECTOR]
+  admin restablecer --correo <correo>`;
+
+const correo = z.string().trim().toLowerCase().pipe(z.email().max(254));
+const esquemaCrear = z.object({
+  correo,
+  nombre: z.string().trim().min(1).max(120),
+  rol: z.enum(RolAdmin).default('SUPERADMIN'),
+});
+
+async function main(argumentos: string[]): Promise<number> {
+  const { positionals, values } = parseArgs({
+    args: argumentos,
+    allowPositionals: true,
+    options: {
+      correo: { type: 'string' },
+      nombre: { type: 'string' },
+      rol: { type: 'string' },
+    },
+  });
+  const [comando] = positionals;
+  if (comando !== 'crear' && comando !== 'restablecer') {
+    console.error(USO);
+    return 2;
+  }
+  const url = z.url({ protocol: /^postgres(ql)?$/ }).safeParse(process.env['DATABASE_URL']);
+  if (!url.success) {
+    console.error('Falta DATABASE_URL o no es de PostgreSQL.');
+    return 2;
+  }
+
+  const prisma = crearClientePrisma(url.data, { maxConexiones: 1 });
+  try {
+    if (comando === 'crear') {
+      const datos = esquemaCrear.safeParse(values);
+      if (!datos.success) {
+        console.error(
+          `Datos inválidos (${datos.error.issues.map((i) => i.path.join('.')).join(', ')}).\n${USO}`,
+        );
+        return 2;
+      }
+      const { contrasena } = await prisma.$transaction((tx) => crearAdmin(tx, datos.data));
+      console.info(`Cuenta ${datos.data.rol} creada para ${datos.data.correo}.`);
+      mostrarContrasena(contrasena);
+      return 0;
+    }
+    const datos = correo.safeParse(values.correo);
+    if (!datos.success) {
+      console.error(`Correo inválido.\n${USO}`);
+      return 2;
+    }
+    const { contrasena, sesionesCerradas } = await prisma.$transaction((tx) =>
+      restablecerAdmin(tx, datos.data),
+    );
+    console.info(
+      `Cuenta restablecida: TOTP y códigos borrados, ${sesionesCerradas} sesión(es) cerrada(s).`,
+    );
+    mostrarContrasena(contrasena);
+    return 0;
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+function mostrarContrasena(contrasena: string) {
+  console.info(
+    `\nContraseña (se muestra una sola vez; guárdela en un gestor de contraseñas):\n\n  ${contrasena}\n`,
+  );
+  console.info(
+    'En el primer ingreso se configura la app autenticadora y se entregan 10 códigos de recuperación.',
+  );
+}
+
+main(process.argv.slice(2)).then(
+  (codigo) => process.exit(codigo),
+  (error: unknown) => {
+    // Un error propio se explica; uno de la BD puede traer la URL: solo su tipo.
+    const mensaje =
+      error instanceof ErrorDeConsola
+        ? error.message
+        : `Error inesperado (${error instanceof Error ? error.name : 'desconocido'}).`;
+    console.error(`[admin] ${mensaje}`);
+    process.exit(1);
+  },
+);

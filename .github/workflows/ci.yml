@@ -110,11 +110,11 @@ jobs:
           PRUEBAS_BD: '1'
           NODE_ENV: test
         run: pnpm --filter @interoffice/worker exec vitest run src/embeddings
-      - name: SQL de la autenticación del admin (bloqueo, TOTP, códigos y sesiones)
+      - name: SQL de la autenticación del admin y de la consola (rol de la app)
         env:
           PRUEBAS_BD: '1'
           NODE_ENV: test
-        run: pnpm --filter @interoffice/api exec vitest run src/auth-admin/repositorio-prisma.integracion.test.ts
+        run: pnpm --filter @interoffice/api exec vitest run integracion
       - name: /api/health responde 200 con la base de datos real
         run: |
           node apps/api/dist/main.js > api.log 2>&1 &
