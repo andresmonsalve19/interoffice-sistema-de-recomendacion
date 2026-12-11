@@ -1,0 +1,736 @@
+// Esquema de datos del Asesor IA de Interoffice (docs/02-arquitectura.md §4).
+//
+// Convenciones:
+// - Identificadores UUIDv7 (ordenables por tiempo, no adivinables).
+// - Dinero en COP sin decimales y SIN IVA (context/07). Precio unitario: Int. Totales: BigInt.
+// - Costos de IA en USD: Decimal(12, 6).
+// - `esPrueba` marca los datos ficticios (context/README.md): se borran antes de la carga real.
+// - Restricciones que Prisma no expresa (CHECK, permisos) van en SQL dentro de la migración.
+// - Los embeddings (pgvector) llegan en la tarea 2.6 con su propia migración.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+  previewFeatures     = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Seguridad del admin ─────────────────────────────
+
+enum RolAdmin {
+  SUPERADMIN
+  COMERCIAL
+  LECTOR
+}
+
+model AdminUser {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  email             String    @unique
+  nombre            String
+  rol               RolAdmin
+  /// Argon2id (docs/03 §2).
+  passwordHash      String
+  /// Secreto TOTP cifrado con AES-256-GCM (MASTER_KEY). Nulo hasta enrolar el TOTP.
+  totpSecretEnc     Bytes?
+  totpActivadoAt    DateTime?
+  /// Hash de cada código de recuperación; se elimina al usarlo.
+  recoveryCodesHash String[]
+  failedAttempts    Int       @default(0)
+  lockedUntil       DateTime?
+  activo            Boolean   @default(true)
+  ultimoLoginAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sesiones            AdminSession[]
+  auditorias          AuditLog[]
+  claves              AIProviderConfig[]
+  propuestasRevisadas ImprovementProposal[]
+  importaciones       ImportJob[]
+  movimientosStock    StockMovement[]
+}
+
+model AdminSession {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  adminId    String    @db.Uuid
+  /// SHA-256 del token de la cookie: un volcado de la BD no permite secuestrar sesiones.
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  /// Última reautenticación (contraseña + TOTP) para acciones sensibles.
+  reauthAt   DateTime?
+  revokedAt  DateTime?
+  ip         String
+  userAgent  String
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+/// Solo inserción: la migración revoca UPDATE, DELETE y TRUNCATE al rol de la aplicación.
+model AuditLog {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// Nulo cuando la acción la ejecuta el sistema (jobs, seeds).
+  actorId   String?  @db.Uuid
+  accion    String
+  entidad   String
+  entidadId String?
+  antes     Json?
+  despues   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  actor AdminUser? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([entidad, entidadId])
+  @@index([actorId])
+  @@index([createdAt])
+}
+
+// ─────────────────────────────────── Clientes ───────────────────────────────────
+
+enum TipoCliente {
+  PERSONA_NATURAL
+  EMPRESA
+}
+
+enum TipoDocumento {
+  CC
+  NIT
+  CE
+}
+
+enum OrigenCliente {
+  IMPORTACION
+  REGISTRO
+  ADMIN
+  SEED
+}
+
+model Client {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  tipo         TipoCliente
+  tipoDoc      TipoDocumento
+  /// Solo dígitos, sin DV ni separadores.
+  documento    String
+  /// Dígito de verificación (solo NIT).
+  dv           Int?          @db.SmallInt
+  nombre       String
+  /// En minúsculas (lo normaliza la aplicación).
+  email        String
+  priceListId  String        @db.Uuid
+  origen       OrigenCliente
+  /// Fecha de la autorización de tratamiento de datos (Ley 1581, docs/03 §4).
+  habeasDataAt DateTime?
+  activo       Boolean       @default(true)
+  esPrueba     Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  priceList    PriceList       @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  otps         OtpCode[]
+  sesiones     ClientSession[]
+  cotizaciones Quote[]
+
+  @@unique([tipoDoc, documento])
+  @@index([priceListId])
+}
+
+model OtpCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  clientId  String    @db.Uuid
+  /// Hash del código de 6 dígitos (nunca en texto plano).
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int       @default(0) @db.SmallInt
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+model ClientSession {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  /// Nulo para visitantes no registrados (lista por defecto).
+  clientId    String?   @db.Uuid
+  /// La lista vive aquí, en el servidor: ninguna ruta la acepta desde el navegador.
+  priceListId String    @db.Uuid
+  tokenHash   String    @unique
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  /// Hash de la IP (docs/03 §4).
+  ipHash      String
+
+  client         Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  priceList      PriceList      @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  conversaciones Conversation[]
+
+  @@index([clientId])
+  @@index([expiresAt])
+}
+
+// ─────────────────────────────────── Catálogo ───────────────────────────────────
+
+enum TipoProducto {
+  SILLA
+  PARTE
+  KIT
+  TAPIZADO
+  ADICIONAL
+}
+
+enum EstadoProducto {
+  DISPONIBLE
+  AGOTADO
+  PROXIMAMENTE
+  NO_APLICA
+  INACTIVO
+}
+
+enum GrupoOpcion {
+  MECANISMO
+  BRAZO
+}
+
+/// Secciones de la lista de precios (p. ej. "SILLAS GERENTES").
+model Category {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  slug      String    @unique
+  nombre    String
+  orden     Int
+  productos Product[]
+}
+
+model Product {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  /// Código de la lista. NO es único: la fuente trae duplicados (context/12 A1, A2) y
+  /// adicionales sin código (A3).
+  codigo          String?
+  referencia      String
+  nombre          String
+  /// Nombres alternativos para la búsqueda (p. ej. el nombre del catálogo PDF, context/13).
+  alias           String[]
+  tipo            TipoProducto
+  categoryId      String         @db.Uuid
+  descripcion     String
+  /// Características del catálogo: mecanismo, brazos, base, rodachina, columna, material…
+  atributos       Json           @default("{}")
+  estado          EstadoProducto
+  stock           Int?
+  disponibleDesde DateTime?      @db.Date
+  notaStock       String?
+  /// Fila del Excel de origen (trazabilidad de la importación).
+  filaOrigen      Int?
+  esPrueba        Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  categoria         Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  imagenes          ProductImage[]
+  opciones          ProductOption[]        @relation("OpcionesDelProducto")
+  variantesDe       ProductOption[]        @relation("VarianteDeOpcion")
+  compatibleCon     ProductCompatibility[] @relation("ParteCompatible")
+  partesCompatibles ProductCompatibility[] @relation("ProductoConPartes")
+  paquetes          BundleItem[]
+  precios           PriceListItem[]
+  movimientos       StockMovement[]
+  recomendaciones   Recommendation[]
+  itemsCotizados    QuoteItem[]
+
+  @@index([codigo])
+  @@index([referencia])
+  @@index([categoryId])
+  @@index([tipo, estado])
+}
+
+model ProductImage {
+  id        String @id @default(uuid(7)) @db.Uuid
+  productId String @db.Uuid
+  /// Ruta relativa al almacenamiento de imágenes (nunca una URL externa).
+  path      String
+  alt       String
+  orden     Int    @default(0)
+
+  producto Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, orden])
+}
+
+/// Opciones de configuración de una silla (mecanismo × brazo) y la variante que les corresponde.
+model ProductOption {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  productId         String      @db.Uuid
+  grupo             GrupoOpcion
+  valor             String
+  varianteProductId String?     @db.Uuid
+
+  producto Product  @relation("OpcionesDelProducto", fields: [productId], references: [id], onDelete: Cascade)
+  variante Product? @relation("VarianteDeOpcion", fields: [varianteProductId], references: [id], onDelete: SetNull)
+
+  @@unique([productId, grupo, valor])
+}
+
+/// Parte ↔ silla. Solo compatibilidades explícitas en las fuentes (context/12 A17).
+model ProductCompatibility {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  parteId    String  @db.Uuid
+  productoId String  @db.Uuid
+  /// De dónde sale: "catalogo", "lista", "context/13"…
+  fuente     String
+  verificado Boolean @default(false)
+
+  parte    Product @relation("ParteCompatible", fields: [parteId], references: [id], onDelete: Cascade)
+  producto Product @relation("ProductoConPartes", fields: [productoId], references: [id], onDelete: Cascade)
+
+  @@unique([parteId, productoId])
+  @@index([productoId])
+}
+
+/// Ítems que se venden juntos con un solo precio (celdas combinadas del Excel, context/07).
+model ProductBundle {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  /// p. ej. "PAQ-E110-112".
+  clave    String  @unique
+  nombre   String
+  esPrueba Boolean @default(false)
+
+  items          BundleItem[]
+  precios        PriceListItem[]
+  itemsCotizados QuoteItem[]
+}
+
+model BundleItem {
+  bundleId  String @db.Uuid
+  productId String @db.Uuid
+  orden     Int    @default(0)
+
+  paquete  ProductBundle @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+  producto Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@id([bundleId, productId])
+  @@index([productId])
+}
+
+// ──────────────────────────── Precios e inventario ────────────────────────────
+
+model PriceList {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// 1 = cliente final (por defecto), 2 = cliente repetitivo (exige OTP).
+  numero      Int      @unique @db.SmallInt
+  nombre      String
+  descripcion String?
+  /// Solo una lista puede ser la de defecto (índice único parcial).
+  esDefault   Boolean  @default(false)
+  /// Texto de la fuente, p. ej. "ABRIL 2026".
+  vigencia    String?
+  /// Los precios de Interoffice son "más IVA 19%" (context/07).
+  ivaIncluido Boolean  @default(false)
+  /// Exigir OTP al correo registrado para usar esta lista.
+  requiereOtp Boolean  @default(false)
+  esPrueba    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items    PriceListItem[]
+  clientes Client[]
+  sesiones ClientSession[]
+
+  @@unique([esDefault], where: raw("\"esDefault\""), map: "PriceList_unica_por_defecto")
+}
+
+/// Precio de un producto o de un paquete en una lista. Exactamente uno de los dos (CHECK).
+model PriceListItem {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  priceListId String   @db.Uuid
+  productId   String?  @db.Uuid
+  bundleId    String?  @db.Uuid
+  /// COP sin IVA, > 0 (CHECK).
+  precio      Int
+  updatedAt   DateTime @updatedAt
+
+  lista    PriceList      @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  producto Product?       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  paquete  ProductBundle? @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+
+  @@unique([priceListId, productId])
+  @@unique([priceListId, bundleId])
+  @@index([productId])
+  @@index([bundleId])
+}
+
+model StockMovement {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  productId   String   @db.Uuid
+  delta       Int
+  motivo      String
+  actorId     String?  @db.Uuid
+  importJobId String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  producto    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  actor       AdminUser? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  importacion ImportJob? @relation(fields: [importJobId], references: [id], onDelete: SetNull)
+
+  @@index([productId, createdAt])
+}
+
+// ─────────────────────────── Conversación y cotización ───────────────────────────
+
+enum EstadoConversacion {
+  ACTIVA
+  CERRADA
+  ESCALADA
+}
+
+enum RolMensaje {
+  USUARIO
+  ASISTENTE
+  HERRAMIENTA
+  SISTEMA
+}
+
+enum ValorFeedback {
+  UP
+  DOWN
+}
+
+model Conversation {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  clientSessionId String             @db.Uuid
+  estado          EstadoConversacion @default(ACTIVA)
+  resumen         String?
+  /// Puntaje del evaluador asíncrono (docs/04).
+  puntaje         Decimal?           @db.Decimal(5, 2)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  sesion          ClientSession    @relation(fields: [clientSessionId], references: [id], onDelete: Restrict)
+  mensajes        Message[]
+  recomendaciones Recommendation[]
+  cotizaciones    Quote[]
+  feedback        Feedback[]
+  usos            UsageEvent[]
+
+  @@index([clientSessionId])
+  @@index([createdAt])
+}
+
+model Message {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  conversationId String     @db.Uuid
+  rol            RolMensaje
+  contenido      String
+  toolCalls      Json?
+  tokensIn       Int        @default(0)
+  tokensOut      Int        @default(0)
+  createdAt      DateTime   @default(now())
+
+  conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  feedback     Feedback[]
+
+  @@index([conversationId, createdAt])
+}
+
+model Recommendation {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  conversationId String   @db.Uuid
+  productId      String   @db.Uuid
+  motivo         String
+  aceptada       Boolean?
+  createdAt      DateTime @default(now())
+
+  conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  producto     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([conversationId])
+  @@index([productId])
+}
+
+model Quote {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  /// Consecutivo visible para el cliente.
+  numero          Int      @unique @default(autoincrement())
+  conversationId  String?  @db.Uuid
+  clientId        String?  @db.Uuid
+  /// Lista con la que se calcularon los precios (copiada de la sesión).
+  priceListNumero Int      @db.SmallInt
+  subtotal        BigInt
+  iva             BigInt
+  total           BigInt
+  pdfPath         String?
+  enviadaA        String[]
+  createdAt       DateTime @default(now())
+
+  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  cliente      Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  items        QuoteItem[]
+
+  @@index([clientId])
+  @@index([createdAt])
+}
+
+/// Copia el precio y la descripción del momento: la cotización no cambia si cambia la lista.
+model QuoteItem {
+  id          String  @id @default(uuid(7)) @db.Uuid
+  quoteId     String  @db.Uuid
+  productId   String? @db.Uuid
+  bundleId    String? @db.Uuid
+  cantidad    Int
+  precioUnit  Int
+  descripcion String
+
+  cotizacion Quote          @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  producto   Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  paquete    ProductBundle? @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+
+  @@index([quoteId])
+}
+
+model Feedback {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  conversationId String        @db.Uuid
+  messageId      String?       @db.Uuid
+  valor          ValorFeedback
+  comentario     String?
+  createdAt      DateTime      @default(now())
+
+  conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  mensaje      Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId])
+}
+
+// ─────────────────────────────────────── IA ───────────────────────────────────────
+
+enum ProveedorIA {
+  OPENAI
+  ANTHROPIC
+  GOOGLE
+}
+
+enum AgenteIA {
+  ASESOR
+  REPUESTOS
+  COTIZADOR
+  GUARDIAN
+  EVALUADOR
+  OPTIMIZADOR
+}
+
+enum EstadoPrompt {
+  BORRADOR
+  PROPUESTA
+  ACTIVA
+  ARCHIVADA
+}
+
+enum AutorPrompt {
+  HUMANO
+  OPTIMIZADOR
+}
+
+enum TipoPropuesta {
+  PROMPT
+  REGLA
+  FAQ
+  EJEMPLO
+}
+
+enum EstadoPropuesta {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+}
+
+enum AccionTope {
+  DEGRADAR
+  BLOQUEAR
+}
+
+/// Claves de API cifradas con AES-256-GCM (MASTER_KEY fuera de la BD, docs/03 §2).
+model AIProviderConfig {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  proveedor   ProveedorIA
+  /// iv + authTag + texto cifrado.
+  apiKeyEnc   Bytes
+  /// Versión de la MASTER_KEY con que se cifró (rotación).
+  keyVersion  Int         @default(1) @db.SmallInt
+  /// Lo único que se muestra en el admin.
+  last4       String      @db.VarChar(4)
+  activo      Boolean     @default(true)
+  createdById String      @db.Uuid
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  creadaPor AdminUser @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([proveedor, activo])
+}
+
+model AgentConfig {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  agente          AgenteIA    @unique
+  proveedor       ProveedorIA
+  modelo          String
+  temperatura     Decimal     @default(0.3) @db.Decimal(3, 2)
+  maxTokens       Int
+  promptVersionId String?     @db.Uuid
+  updatedAt       DateTime    @updatedAt
+
+  promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
+}
+
+model PromptVersion {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  agente    AgenteIA
+  version   Int
+  contenido String
+  estado    EstadoPrompt @default(BORRADOR)
+  autor     AutorPrompt
+  evalRunId String?      @db.Uuid
+  createdAt DateTime     @default(now())
+
+  evalRun      EvalRun?      @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
+  agentes      AgentConfig[]
+  evaluaciones EvalRun[]     @relation("VersionEvaluada")
+
+  @@unique([agente, version])
+  /// Una sola versión ACTIVA por agente.
+  @@unique([agente], where: raw("estado = 'ACTIVA'"), map: "PromptVersion_una_activa_por_agente")
+}
+
+model ImprovementProposal {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  tipo          TipoPropuesta
+  diff          String
+  justificacion String
+  evidencia     Json
+  estado        EstadoPropuesta @default(PENDIENTE)
+  revisadoPorId String?         @db.Uuid
+  revisadoAt    DateTime?
+  createdAt     DateTime        @default(now())
+
+  revisadoPor AdminUser? @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
+
+  @@index([estado, createdAt])
+}
+
+model EvalCase {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  nombre       String   @unique
+  conversacion Json
+  esperado     Json
+  tags         String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model EvalRun {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  promptVersionId String   @db.Uuid
+  resultados      Json
+  puntaje         Decimal  @db.Decimal(5, 2)
+  createdAt       DateTime @default(now())
+
+  promptVersion PromptVersion   @relation("VersionEvaluada", fields: [promptVersionId], references: [id], onDelete: Cascade)
+  versiones     PromptVersion[] @relation("EvaluacionDeLaVersion")
+
+  @@index([promptVersionId])
+}
+
+/// Una fila por llamada al modelo: base del tablero de gasto en vivo.
+model UsageEvent {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  agente         AgenteIA
+  proveedor      ProveedorIA
+  modelo         String
+  tokensIn       Int
+  tokensOut      Int
+  costoUsd       Decimal     @db.Decimal(12, 6)
+  conversationId String?     @db.Uuid
+  createdAt      DateTime    @default(now())
+
+  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([agente, createdAt])
+  @@index([conversationId])
+}
+
+model ModelPricing {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  proveedor     ProveedorIA
+  modelo        String
+  usdPorMTokIn  Decimal     @db.Decimal(12, 6)
+  usdPorMTokOut Decimal     @db.Decimal(12, 6)
+  vigenteDesde  DateTime
+
+  @@unique([proveedor, modelo, vigenteDesde])
+}
+
+/// Fila única (id = 1, CHECK).
+model BudgetConfig {
+  id             Int        @id @default(1) @db.SmallInt
+  topeMensualUsd Decimal    @db.Decimal(12, 2)
+  /// Porcentajes del tope que disparan alertas (docs/03: 50, 80 y 100).
+  alertasPct     Int[]
+  accionAlTope   AccionTope
+  updatedAt      DateTime   @updatedAt
+}
+
+// ───────────────────────────────── Importación ─────────────────────────────────
+
+enum TipoImportacion {
+  CLIENTES
+  LISTA
+  PRODUCTOS
+  STOCK
+}
+
+enum ModoImportacion {
+  SIMULACION
+  UPSERT
+  REEMPLAZO
+}
+
+enum EstadoImportacion {
+  PENDIENTE
+  VALIDANDO
+  VISTA_PREVIA
+  APLICANDO
+  COMPLETADA
+  FALLIDA
+  CANCELADA
+}
+
+model ImportJob {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  tipo           TipoImportacion
+  /// Nombre aleatorio en el almacenamiento (nunca el nombre original como ruta).
+  archivoPath    String
+  nombreOriginal String
+  modo           ModoImportacion
+  estado         EstadoImportacion @default(PENDIENTE)
+  preview        Json?
+  errores        Json?
+  resultado      Json?
+  actorId        String            @db.Uuid
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  actor       AdminUser       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  movimientos StockMovement[]
+
+  @@index([estado, createdAt])
+}
