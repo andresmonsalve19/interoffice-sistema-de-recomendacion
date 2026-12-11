@@ -67,11 +67,13 @@
 ```
 
 ## 4. Modelo de datos (Prisma, resumen)
-> Fuente de verdad: [`packages/db/prisma/schema.prisma`](../packages/db/prisma/schema.prisma) ([ADR-003](adr/003-modelo-de-datos-y-migraciones.md)). El esquema real además agrega:
-> - `PriceList.numero` y `requiereOtp`;
-> - `tokenHash` en las sesiones;
-> - `Client.tipo` como `PERSONA_NATURAL | EMPRESA` (igual que los datos) y el origen `SEED`;
-> - estados de `ImportJob` y `ImprovementProposal`.
+> Fuente de verdad: [`packages/db/prisma/schema.prisma`](../packages/db/prisma/schema.prisma) ([ADR-003](adr/003-modelo-de-datos-y-migraciones.md)). Diferencias con este resumen:
+> - `Product.familia` + `atributos` reemplazan a `ProductOption`;
+> - `Product.activo` reemplaza al estado `INACTIVO`;
+> - `PriceList` tiene `numero` y `requiereOtp` y no tiene `ivaIncluido`;
+> - las sesiones usan `tokenHash` (y `mfaVerificadaAt` / `otpVerificadoAt`);
+> - `Client.tipo` es `PERSONA_NATURAL | EMPRESA`, con el origen `SEED` y `habeasDataVersion`;
+> - cotizaciones e importaciones guardan copias para trazabilidad.
 > Los embeddings se agregan en la tarea 2.6.
 
 ```
