@@ -84,7 +84,7 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 - P5: `trustProxy` de la API limitado a la IP fija de Caddy en una red interna, en lugar de `loopback` y `uniquelocal`.
 - P6: CI que construya las imágenes, las escanee (Trivy), las firme (cosign) y genere SBOM.
 
-## 9. Importación de Excel: estado tras la tarea 2.3
+## 9. Importación de Excel: estado tras las tareas 2.3 y 2.4
 Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exceljs lee el ZIP con **JSZip** (no con unzipper), descomprime todas las partes en memoria y crea un objeto por cada celda de un rango combinado, validado o con nombre definido, y por cada columna hasta el `max` de `<col>`. Un .xlsx de 6 KB con una celda combinada de toda la hoja tumbaba el proceso, y uno de 4 MB que mentía sobre su tamaño consumía 4,3 GB de RAM.
 
 **Implementado** (`src/xlsx/archivo.ts`, `prepararXlsx`):
@@ -97,6 +97,8 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - Se quitan los nombres definidos de `xl/workbook.xml`, incluidas las áreas de impresión: el parser no los usa, y uno de toda la hoja en un .xlsx de 17 KB agotaba la memoria. Las columnas sin tope lo hacían igual.
 - exceljs recibe un ZIP rearmado solo con las partes revisadas: lee exactamente lo que se validó.
 - Las fórmulas nunca se evalúan. El CSV de salida antepone `'` a los textos que empiezan con `= + - @`.
+- Clientes (2.4): los errores y avisos de `leerClientes` dan la fila y qué revisar, nunca el documento, el nombre ni el correo (hay una prueba que lo comprueba), y el CLI `clientes:revisar` solo imprime conteos y esos mensajes. El correo se acepta solo en ASCII, para que la minúscula de JS coincida con la del CHECK de PostgreSQL.
+- Las plantillas limitan sus validaciones a las filas 2–5000 (un solo rango por columna), así pasan los topes de la revisión.
 
 **Pendiente de endurecimiento (no bloquea):**
 - Entregar a exceljs solo las partes que el parser necesita. Los comentarios, dibujos y medios se aceptan, pero exceljs crea celdas para los comentarios. No se pueden quitar sin más: la hoja los referencia por sus relaciones, y exceljs falla si falta la parte. Los dos Excel de listas tienen imágenes. Hay que quitar también esas referencias y probarlo con los archivos de `assets/`.
@@ -107,4 +109,4 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - La importación corre en una cola y un proceso aparte de la cola de correos (los OTP no deben depender de ella), con límite de memoria, sin red, de solo lectura y sin root, y con un tiempo límite duro (30–60 s).
 - En pg-boss, sin reintentos para errores de formato.
 - No volver a servir el archivo original: guardar su SHA-256, el resultado del análisis y, si hace falta, una copia limpia.
-- En la importación de clientes (2.4), los mensajes de error no repiten NIT, cédula ni correo, y el resultado no va a logs ni a la auditoría (Ley 1581): se reporta fila y columna.
+- Las filas leídas de clientes (documento, nombre, correo) no van a logs ni a la auditoría (Ley 1581): solo los conteos y los mensajes por fila.

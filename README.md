@@ -16,7 +16,7 @@ Sitio web con IA que asesora a los clientes de Interoffice en la elección de si
 | `apps/worker` | Trabajos en segundo plano (pg-boss) |
 | `packages/shared` | Reglas y esquemas compartidos (p. ej. DV del NIT) |
 | `packages/db` | Acceso a PostgreSQL + pgvector (Prisma en la fase 2) |
-| `packages/importacion` | Lectura y validación de los Excel que se cargan desde el admin (listas de precios; clientes en la 2.4) |
+| `packages/importacion` | Lectura y validación de los Excel que se cargan desde el admin (listas de precios y clientes) y plantillas descargables |
 | `packages/ai` | Gateway de IA multiproveedor (fase 5) |
 | `infra/` | Docker Compose y Caddy |
 
@@ -86,5 +86,7 @@ Con PostgreSQL arriba (`pnpm docker:db` o `pnpm docker:dev`):
 | `bash scripts/db/verificar-permisos.sh` | Con `DATABASE_URL` del rol de la app, verifica permisos e integridad (requiere `psql`) |
 
 Para convertir los 2 Excel de listas a CSV (lo que hará el admin al importar): `pnpm --filter @interoffice/importacion listas:csv "<lista 1>.xlsx" "<lista 2>.xlsx" > listas.csv`. Los avisos y errores salen por stderr, con el número de fila del Excel. En un clon nuevo, compile antes `@interoffice/db` (`pnpm --filter @interoffice/db build`), porque la importación usa su normalización ya compilada.
+
+Plantillas descargables (clientes, lista de precios y stock): `pnpm --filter @interoffice/importacion plantillas <carpeta>`. Para revisar un Excel de clientes sin cargarlo: `pnpm --filter @interoffice/importacion clientes:revisar <archivo>.xlsx`; solo muestra conteos y la fila de cada problema, nunca documentos, nombres ni correos.
 
 Las migraciones usan `MIGRATION_DATABASE_URL`, el rol dueño de las tablas. La API y el worker usan `DATABASE_URL`, el rol que solo tiene DML. Detalle en [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md).

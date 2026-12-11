@@ -43,6 +43,11 @@
 | B7  | El **SLA de 20 días** de la reunión frente al alcance pedido (admin completo, IA multiagente, aprendizaje).             | U     | 🔴    | Propuesta: MVP = fases 1–6; fases 7–9 después (ver `docs/01-plan-maestro.md`).                                             |
 | B8  | **Tiempos de entrega y fletes**: "sujeto a programación de despacho".                                                   | I     | ⚪    | La IA cita la condición; no promete fechas.                                                                                |
 | B9  | ¿El asesor debe ofrecer **contacto humano** (teléfono o WhatsApp) en algún punto?                                       | U/I   | ⚪    | Se muestran los teléfonos y correos de [01](01-empresa-interoffice.md) como salida.                                        |
+| B10 | El Excel actual de clientes (`CLIENTES LISTA DE PRECIO.xlsx`) solo trae **nombre y lista**: no tiene NIT, cédula ni correo, y sin ellos el cliente no se puede identificar ni recibir el código de la lista 2. ¿Interoffice puede llenar la plantilla `plantilla-clientes.xlsx` con esos datos? | I | 🔴 | Los clientes reales se cargan solo con la plantilla (tipo, tipo y número de documento, DV, nombre, correo y lista). |
+| B11 | **DV del NIT**: ¿se exige en la plantilla o el sistema lo calcula si viene vacío? | U/I | 🟡 | Es obligatorio y se comprueba con el algoritmo de la DIAN (un DV errado suele delatar un NIT mal digitado). Se acepta "número-DV" en la misma celda. |
+| B12 | ¿Una **empresa** siempre se identifica con NIT? ¿Una persona natural puede venir con NIT, CC o CE? | U/I | ⚪ | EMPRESA exige NIT (si no, la fila se rechaza); PERSONA NATURAL acepta NIT, CC o CE. |
+| B13 | ¿Dos clientes pueden compartir el **mismo correo** (p. ej. un comprador para varias empresas)? | U/I | ⚪ | Se permite con un aviso en la vista previa; los códigos de la lista 2 de ambos llegan a ese buzón. |
+| B14 | **Plantilla de productos**: ¿qué columnas se cargan por Excel (nombre comercial, familia, alias, tipo, características del catálogo) y quién mantiene el catálogo (Excel o edición en el admin)? | U/I | 🟡 | Ya hay plantillas de clientes, lista de precios y stock. La de productos se hace al definir las columnas; el catálogo actual viene del seed. |
 
 ## C. Infraestructura y cuentas
 
