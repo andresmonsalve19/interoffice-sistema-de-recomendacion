@@ -10,13 +10,15 @@
  * 2. Cada parte se descomprime DE VERDAD con un tope (`maxOutputLength`) y se comprueban su
  *    tamaño y su CRC32: no se confía en lo que declara el archivo.
  * 3. Solo se aceptan las partes de una lista blanca (sin macros, ActiveX ni objetos OLE).
- * 4. Se cuentan filas, celdas, rangos y elementos XML antes de cargar el libro.
+ * 4. Se cuentan filas, celdas, rangos y elementos XML antes de cargar el libro. Los atributos
+ *    se leen con saxes, el mismo parser de exceljs, para ver lo mismo que verá él.
  * 5. Se arma un ZIP nuevo, sin comprimir, solo con las partes revisadas: lo que lee exceljs es
  *    exactamente lo que se validó.
  *
  * Aun así, la importación debe correr en el worker, aislada y con tiempo límite (docs/03).
  */
 import { crc32, inflateRawSync } from 'node:zlib';
+import { SaxesParser } from 'saxes';
 
 export interface LimitesXlsx {
   /** Tamaño máximo del archivo subido (docs/03: Excel ≤ 10 MB). */
@@ -258,7 +260,10 @@ function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
     /<((?:[\w.-]+:)?)definedNames\b[^>]*?(?:\/>|>[\s\S]*?<\/\1definedNames\s*>)/g,
     '',
   );
-  if (contar(limpio, etiqueta('definedName'))) throw danado('nombres definidos');
+  // Comprueba con el parser de exceljs que no quedó ninguno (p. ej. escondido tras un comentario).
+  recorrerEtiquetas(limpio, (nombre) => {
+    if (nombre === 'definedName' || nombre === 'definedNames') throw danado('nombres definidos');
+  });
   if (limpio !== original) partes.set('xl/workbook.xml', new TextEncoder().encode(limpio));
 }
 
@@ -266,34 +271,45 @@ function quitarNombresDefinidos(partes: Map<string, Uint8Array>): void {
 const COLUMNA_MAXIMA = 16_384;
 
 function revisarHoja(xml: string, limites: LimitesXlsx): void {
+  // Conteos por texto: una etiqueta real siempre aparece como "<row", "<c"; a lo sumo sobran.
   if (contar(xml, etiqueta('row')) > limites.filasMaximas) throw demasiadasFilas(limites);
-  for (const m of xml.matchAll(/<(?:[\w.-]+:)?row\b[^>]*?\sr="(\d+)"/g)) {
-    if (Number(m[1]) > limites.filasMaximas) throw demasiadasFilas(limites);
-  }
   if (contar(xml, etiqueta('c')) > limites.celdasMaximas) throw demasiado('celdas');
 
-  // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
-  let columnas = 0;
-  for (const m of xml.matchAll(/<(?:[\w.-]+:)?col\b([^>]*)>/g)) {
-    columnas++;
-    const min = Number(/\smin="(\d{1,5})"/.exec(m[1]!)?.[1]);
-    const max = Number(/\smax="(\d{1,5})"/.exec(m[1]!)?.[1]);
-    if (!(min >= 1 && min <= max && max <= COLUMNA_MAXIMA)) throw danado('ancho de columnas');
-  }
-  if (columnas !== contar(xml, etiqueta('col'))) throw danado('ancho de columnas');
+  // Los atributos se leen con saxes, el mismo parser de exceljs. Con una regex, un atributo
+  // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
+  const rangos: string[] = [];
+  recorrerEtiquetas(xml, (nombre, atributos) => {
+    switch (nombre) {
+      case 'row': {
+        // exceljs crea la fila r aunque esté vacía.
+        const r = atributos['r'];
+        if (r === undefined) break;
+        if (!/^\d{1,7}$/.test(r)) throw danado('número de fila');
+        if (Number(r) > limites.filasMaximas) throw demasiadasFilas(limites);
+        break;
+      }
+      case 'col': {
+        // exceljs crea un objeto por cada número de columna hasta `max`, sin tope.
+        const min = numeroColumna(atributos['min']);
+        const max = numeroColumna(atributos['max']);
+        if (min === null || max === null || min > max) throw danado('ancho de columnas');
+        break;
+      }
+      case 'mergeCell':
+        rangos.push(atributos['ref'] ?? '');
+        break;
+      case 'dataValidation': {
+        // (La selección y el formato condicional también tienen sqref, pero exceljs no los expande.)
+        const sqref = atributos['sqref'];
+        if (sqref === undefined) throw danado('validación de datos');
+        rangos.push(...sqref.trim().split(/\s+/));
+        break;
+      }
+    }
+    if (rangos.length > limites.rangosMaximos) throw demasiado('celdas combinadas');
+  });
 
   // Rangos que exceljs expande celda por celda: combinaciones y validaciones de datos.
-  const rangos: string[] = [];
-  for (const m of xml.matchAll(/<(?:[\w.-]+:)?mergeCell\b[^>]*?\sref="([^"]*)"/g)) {
-    rangos.push(m[1]!);
-  }
-  if (rangos.length !== contar(xml, etiqueta('mergeCell'))) throw danado('celdas combinadas');
-  // (La selección y el formato condicional también tienen sqref, pero exceljs no los expande.)
-  for (const m of xml.matchAll(/<(?:[\w.-]+:)?dataValidation\b[^>]*?\ssqref="([^"]*)"/g)) {
-    rangos.push(...m[1]!.trim().split(/\s+/));
-  }
-  if (rangos.length > limites.rangosMaximos) throw demasiado('celdas combinadas');
-
   let celdas = 0;
   for (const rango of rangos) {
     const r = areaDeRango(rango);
@@ -305,6 +321,36 @@ function revisarHoja(xml: string, limites: LimitesXlsx): void {
     }
     celdas += r.area;
     if (celdas > limites.celdasEnRangosMaximas) throw demasiado('celdas combinadas');
+  }
+}
+
+/** "1".."16384" → número; cualquier otra cosa (vacío, signos, ceros a la izquierda raros) → null. */
+function numeroColumna(valor: string | undefined): number | null {
+  if (valor === undefined || !/^\d{1,5}$/.test(valor)) return null;
+  const n = Number(valor);
+  return n >= 1 && n <= COLUMNA_MAXIMA ? n : null;
+}
+
+/**
+ * Recorre las etiquetas de apertura con saxes, como lo hará exceljs (sin espacios de nombres: el
+ * nombre llega con prefijo, y aquí se compara sin él para no dejar pasar `x:mergeCell`).
+ * Si el XML está mal formado, exceljs también fallaría: se rechaza.
+ */
+function recorrerEtiquetas(
+  xml: string,
+  alAbrir: (nombre: string, atributos: Record<string, string>) => void,
+): void {
+  const parser = new SaxesParser();
+  parser.on('opentag', (nodo) => {
+    alAbrir(nodo.name.slice(nodo.name.indexOf(':') + 1), nodo.attributes);
+  });
+  try {
+    parser.write(xml).close();
+  } catch (error) {
+    if (error instanceof ArchivoInvalidoError) throw error;
+    throw new ArchivoInvalidoError('El archivo .xlsx está dañado o no es válido (XML).', {
+      cause: error,
+    });
   }
 }
 

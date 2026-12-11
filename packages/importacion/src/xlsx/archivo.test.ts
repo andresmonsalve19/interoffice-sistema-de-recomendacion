@@ -205,6 +205,20 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     ['un ancho de columnas hasta la 16 000 000', '<cols><col min="1" max="16000000"/></cols>'],
     ['una columna después de XFD', '<cols><col min="20000" max="20001"/></cols>'],
     ['una columna sin límites', '<cols><col width="9"/></cols>'],
+    [
+      'un ancho de columnas con un max señuelo dentro de otro atributo',
+      `<cols><col xx=' min="1" max="2"' min="1" max="16000000" width="9"/></cols>`,
+    ],
+    [
+      'una combinación con un ref señuelo dentro de otro atributo',
+      `<mergeCells><mergeCell xx=' ref="F1"' ref="F1:XFD1048576"/></mergeCells>`,
+    ],
+    [
+      'una validación con un sqref señuelo dentro de otro atributo',
+      `<dataValidations><dataValidation xx=' sqref="A1"' sqref="A1:XFD1048576"/></dataValidations>`,
+    ],
+    ['un atributo repetido', '<mergeCells><mergeCell ref="A1" ref="A1:XFD1048576"/></mergeCells>'],
+    ['XML mal formado', '<mergeCells><mergeCell ref="A1:B1"></mergeCells>'],
   ])('rechaza %s', (_, cuerpo) => {
     expect(() => revisar(hojaXml(cuerpo))).toThrow(ArchivoInvalidoError);
   });
@@ -256,6 +270,17 @@ describe('prepararXlsx: nombres definidos', () => {
     expect(libroFinal(libroCon('<workbook><definedNames/></workbook>'))).toBe(
       '<workbook></workbook>',
     );
+  });
+
+  it('rechaza un nombre definido que la limpieza no alcanza', () => {
+    expect(() =>
+      prepararXlsx(
+        libroCon(
+          '<workbook><definedNames><!-- </definedNames> -->' +
+            '<definedName name="x">A1:XFD1048576</definedName></definedNames></workbook>',
+        ),
+      ),
+    ).toThrow(ArchivoInvalidoError);
   });
 
   it('rechaza un nombre definido suelto', () => {
