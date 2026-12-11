@@ -308,6 +308,23 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     ]);
   });
 
+  it('rechaza un código o referencia con formato numérico o con decimales (ronda 5)', async () => {
+    // Con formato 0, 12.5 se ve "13".
+    const conCero = await conFormato({ B4: '0' });
+    expect(conCero.errores.map((e) => e.mensaje)).toEqual([
+      'El formato de CODIGO puede mostrar en Excel otro valor: use el formato General o Texto.',
+    ]);
+    const decimales = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 99.6, 100.00000000001, 'D', 25_000]]),
+    );
+    expect(decimales.filas).toEqual([]);
+    expect(decimales.errores).toEqual([
+      { fila: 4, mensaje: 'CODIGO y REFERENCIA deben ser un número entero o un texto.' },
+    ]);
+    const enteros = await leerListaPrecios(await libro([[SECCION], [SECCION, 1234, 'R', 'D', 10]]));
+    expect(enteros.errores).toEqual([]);
+  });
+
   it('avisa las filas ocultas (no las secciones) y acepta hojas ocultas', async () => {
     const lista = await leerListaPrecios(
       await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]], {

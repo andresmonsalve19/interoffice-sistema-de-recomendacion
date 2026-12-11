@@ -50,9 +50,10 @@ export function largoCelda(valor: CellValue): number {
 }
 
 /**
- * Formatos con los que Excel muestra lo mismo que se importa, para documentos, correos y listas.
+ * Formatos con los que Excel muestra lo mismo que se importa, para los datos de clientes.
  * Cualquier otro puede ocultar el valor (`;;;`), cambiarlo por un texto (`0;0;0;"otro"`) o
- * escalarlo (`#,##0,`).
+ * escalarlo (`#,##0,`). `0` y `#,##0` redondean los decimales, pero un documento con
+ * decimales ya es un error.
  */
 const FORMATOS_LITERALES = new Set(['General', '@', '0', '#,##0']);
 
@@ -60,17 +61,26 @@ export function formatoMuestraElValor(formato: string | undefined): boolean {
   return formato === undefined || formato === '' || FORMATOS_LITERALES.has(formato);
 }
 
-/** Únicos caracteres de texto que puede mostrar el formato de un precio: el símbolo y separadores. */
-const TEXTO_DE_PRECIO = /^[ $()-]*$/;
+/** Solo General o Texto: el formato no cambia ni redondea lo que se ve (código y referencia). */
+export function formatoDeTexto(formato: string | undefined): boolean {
+  return formato === undefined || formato === '' || formato === 'General' || formato === '@';
+}
+
+/** Texto visible que puede mostrar el formato de un precio (entre comillas o escapado). */
+const TEXTO_DE_PRECIO = /^[ $]*$/;
+/** Lo que ocupa `_x` es solo un espacio del ancho de x: puede ser cualquiera de estos. */
+const ESPACIO_DE_PRECIO = /^[ $()-]$/;
 
 /**
  * El formato de un precio muestra el número tal cual. Solo se mira la primera sección (la de los
- * positivos): debe tener 0, # o ?, y solo puede mostrar además `$`, espacios, guiones y
- * paréntesis, entre comillas, escapados o como relleno (`_-`, `* `). Así se rechazan los textos
- * (`"250.000"`, `0 "mil"`), la escala (una coma que no va entre dígitos: `#,##0,`,
- * `#,##0,.00`), las fracciones, el porcentaje, la notación científica, los colores y las
- * condiciones. Se aceptan los formatos de moneda de los Excel actuales: `[$$-240A]#,##0`,
- * `[$$]#,##0.00`, `"$"#,##0.00` y el de contabilidad (`_-"$"\ * #,##0_-;...`).
+ * positivos): el precio es un número mayor que 0, así que las demás nunca se usan. Debe tener 0,
+ * # o ?, y solo puede mostrar además `$` y espacios (entre comillas, escapados o como relleno
+ * `* `); guiones y paréntesis solo como espacio invisible (`_-`, `_)`), porque visibles
+ * harían ver negativo un precio positivo. Así se rechazan los textos (`"250.000"`, `0 "mil"`),
+ * la escala (una coma que no va entre dígitos: `#,##0,`, `#,##0,.00`), las fracciones, el
+ * porcentaje, la notación científica, los colores y las condiciones. Se aceptan los formatos de
+ * moneda de los Excel actuales: `[$$-240A]#,##0`, `[$$]#,##0.00`, `"$"#,##0.00` y el de
+ * contabilidad (`_-"$"\ * #,##0_-;...`).
  */
 export function formatoDePrecioValido(formato: string | undefined): boolean {
   if (formato === undefined || formato === '' || formato === 'General') return true;
@@ -82,21 +92,27 @@ export function formatoDePrecioValido(formato: string | undefined): boolean {
       const fin = formato.indexOf('"', i + 1);
       if (fin < 0 || !TEXTO_DE_PRECIO.test(formato.slice(i + 1, fin))) return false;
       i = fin;
-    } else if (c === '\\' || c === '_' || c === '*') {
-      // Carácter escapado, espacio del ancho de otro o relleno: es texto.
+    } else if (c === '_') {
+      // Espacio del ancho del carácter que sigue: no se ve.
+      if (!ESPACIO_DE_PRECIO.test(formato[i + 1] ?? 'x')) return false;
+      i++;
+    } else if (c === '\\' || c === '*') {
+      // Carácter escapado o relleno: se ve.
       if (!TEXTO_DE_PRECIO.test(formato[i + 1] ?? 'x')) return false;
       i++;
     } else if (c === '[') {
-      // Solo el símbolo $ con o sin idioma: [$$-240A], [$$], [$-240A].
+      // Solo el símbolo $ con o sin idioma de 3 o 4 cifras: [$$-240A], [$$], [$-240A]. Sin los
+      // de fecha del sistema (F800, F400) ni sistemas de numeración (más cifras).
       const fin = formato.indexOf(']', i);
-      if (fin < 0 || !/^\[\$\$?(?:-[0-9A-Fa-f]{1,8})?\]$/.test(formato.slice(i, fin + 1))) {
+      const moneda = /^\[\$\$?(?:-(?![Ff][48]00\])[0-9A-Fa-f]{3,4})?\]$/;
+      if (fin < 0 || !moneda.test(formato.slice(i, fin + 1))) {
         return false;
       }
       i = fin;
     } else codigo += c;
   }
   return (
-    /^[0#?,. $()-]*$/.test(codigo) &&
+    /^[0#?,. $]*$/.test(codigo) &&
     /[0#?]/.test(codigo) &&
     // La coma de miles va entre dígitos; cualquier otra divide entre 1000 al mostrar.
     !/(?<![0#?]),|,(?![0#?])/.test(codigo) &&

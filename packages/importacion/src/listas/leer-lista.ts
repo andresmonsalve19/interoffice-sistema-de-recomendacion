@@ -20,7 +20,7 @@ import { claveProducto, normalizarCodigo } from '@interoffice/db/normalizacion';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   formatoDePrecioValido,
-  formatoMuestraElValor,
+  formatoDeTexto,
   numeroCelda,
   rangoDeCelda,
   rangosCombinados,
@@ -71,10 +71,10 @@ export class FormatoListaError extends FormatoExcelError {
 
 /** La columna `precio` es INTEGER de 32 bits (ADR-003). */
 export const PRECIO_MAXIMO = 2_147_483_647;
-/** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
 /** Columnas que identifican el producto de cada precio. */
 const CLAVES = ['codigo', 'referencia'] as const;
 
+/** Topes técnicos de texto (los datos actuales llegan a 35 y 156 caracteres). */
 const LARGO_MAXIMO = { referencia: 200, descripcion: 1_000 } as const;
 /**
  * Tope de caracteres de cada celda, medido antes de leerla (`columnaMuyLarga`): las celdas
@@ -185,11 +185,24 @@ function leerHoja(
     }
     // El código y la referencia atan el precio al producto: un formato como
     // General;General;General;"SIL-100" mostraría otro código del que se importa.
-    const conFormato = CLAVES.filter((c) => !formatoMuestraElValor(celda(c).numFmt));
+    const conFormato = CLAVES.filter((c) => !formatoDeTexto(celda(c).numFmt));
     if (conFormato.length > 0) {
       errores.push({
         fila: n,
         mensaje: `El formato de ${conFormato.map((c) => NOMBRES[c]).join(' y ')} puede mostrar en Excel otro valor: use el formato General o Texto.`,
+      });
+      continue;
+    }
+    // Un código o una referencia que es un número con decimales se ve redondeado (99.6 → "100")
+    // y se importaría con los decimales.
+    const conDecimales = CLAVES.filter((c) => {
+      const numero = numeroCelda(celda(c).value);
+      return numero !== null && !Number.isSafeInteger(numero);
+    });
+    if (conDecimales.length > 0) {
+      errores.push({
+        fila: n,
+        mensaje: `${conDecimales.map((c) => NOMBRES[c]).join(' y ')} ${conDecimales.length > 1 ? 'deben' : 'debe'} ser un número entero o un texto.`,
       });
       continue;
     }

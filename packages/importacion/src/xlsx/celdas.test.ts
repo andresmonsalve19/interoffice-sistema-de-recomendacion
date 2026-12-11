@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { formatoDePrecioValido, formatoMuestraElValor, largoCelda } from './celdas.js';
+import {
+  formatoDePrecioValido,
+  formatoDeTexto,
+  formatoMuestraElValor,
+  largoCelda,
+} from './celdas.js';
 
 describe('formatos que muestran otro valor (auditoría, ronda 3)', () => {
-  it('documentos, correos y listas: solo General, Texto, 0 y #,##0', () => {
+  it('código y referencia de las listas: solo General y Texto (ronda 5)', () => {
+    for (const bien of [undefined, '', 'General', '@']) {
+      expect(formatoDeTexto(bien), String(bien)).toBe(true);
+    }
+    for (const malo of ['0', '#,##0', ';;;']) expect(formatoDeTexto(malo), malo).toBe(false);
+  });
+
+  it('documentos y correos: solo General, Texto, 0 y #,##0', () => {
     for (const bien of [undefined, '', 'General', '@', '0', '#,##0']) {
       expect(formatoMuestraElValor(bien), String(bien)).toBe(true);
     }
@@ -32,6 +44,9 @@ describe('formatos que muestran otro valor (auditoría, ronda 3)', () => {
     // Escala con la coma antes del punto (cuarta ronda), fracciones y textos sin dígitos.
     const escala = ['#,##0,.00', '0,.0', '0.,', '#,##0.,', '0 ?/1000', '# ??/100', '0 "mil"'];
     const otros = ['[$mil-240A]0', '0*0', '0.0.0', '"$', '0 COP'];
+    // Quinta ronda: signos visibles (un precio que se ve negativo) e idiomas raros.
+    const signos = ['-0', '(0)', '0-0', '"-"0', '\\-0', '*-0', '[$-F800]0', '[$$-1240A0A]0'];
+    for (const malo of signos) expect(formatoDePrecioValido(malo), malo).toBe(false);
     for (const malo of [...malos, ...escala, ...otros, '\\2#', ';;;', '"$"', '@']) {
       expect(formatoDePrecioValido(malo), malo).toBe(false);
     }
