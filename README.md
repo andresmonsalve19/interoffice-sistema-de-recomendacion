@@ -89,4 +89,6 @@ Para convertir los 2 Excel de listas a CSV (lo que hará el admin al importar): 
 
 Plantillas descargables (clientes, lista de precios y stock): `pnpm --filter @interoffice/importacion plantillas <carpeta>`. Para revisar un Excel de clientes sin cargarlo: `pnpm --filter @interoffice/importacion clientes:revisar <archivo>.xlsx`; solo muestra conteos y la fila de cada problema, nunca documentos, nombres ni correos. Para el stock: `pnpm --filter @interoffice/importacion stock:revisar <stock>.xlsx [<lista>.xlsx]`; con la lista, además dice qué filas no corresponden a ningún producto.
 
+Embeddings del catálogo ([ADR-005](docs/adr/005-embeddings-del-catalogo.md)), con `OPENAI_API_KEY` en el `.env`: `pnpm --filter @interoffice/worker embeddings productos` calcula los que faltan o cambiaron, `embeddings buscar "<texto>"` muestra los 10 productos más cercanos y `embeddings aceptacion` corre el criterio de la tarea 2.6.
+
 Las migraciones usan `MIGRATION_DATABASE_URL`, el rol dueño de las tablas. La API y el worker usan `DATABASE_URL`, el rol que solo tiene DML. Detalle en [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md).

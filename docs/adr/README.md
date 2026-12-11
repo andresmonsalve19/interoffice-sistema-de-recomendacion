@@ -8,6 +8,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [002](002-estructura-monorepo-y-convenciones.md) | Estructura del monorepo y convenciones de desarrollo       | Aceptada | 2026-12-10 |
 | [003](003-modelo-de-datos-y-migraciones.md)      | Modelo de datos y migraciones con Prisma 7                 | Aceptada | 2026-12-10 |
 | [004](004-importacion-de-excel.md)               | Importación de Excel: revisión estricta y análisis aislado | Aceptada | 2026-12-11 |
+| [005](005-embeddings-del-catalogo.md) | Embeddings del catálogo con OpenAI en una tabla aparte | Aceptada | 2026-12-11 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
 

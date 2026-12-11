@@ -28,6 +28,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - `leerClientesAislado` y `leerListaPreciosAislado`: el análisis corre en un `worker_thread` con tope de memoria y tiempo límite (60 s).
 - Lector de la plantilla de stock (`leerStock`, tarea 2.5): código y referencia con la clave de la BD, estado de context/09 coherente con el stock (las mismas reglas que los CHECK de la BD), DISPONIBLE DESDE para PROXIMAMENTE (con otro estado se importa con un aviso, context/12 B18) y aviso si la fecha ya pasó o falta (B19). Sin fórmulas ni celdas combinadas. Versión aislada `leerStockAislado` y CLI `stock:revisar <stock> [lista]`.
 - `cruzarStock`: cada fila de stock debe corresponder a un producto (de la lista o de la BD); los productos sin fila se avisan.
+- Embeddings del catálogo (tarea 2.6, ADR-005): tabla `ProductEmbedding` con `vector(1536)` de OpenAI `text-embedding-3-small`, recálculo solo de lo que cambió (hash del texto y del modelo), búsqueda exacta por distancia coseno de los productos activos y comando `pnpm --filter @interoffice/worker embeddings productos | buscar | aceptacion`.
 - ADR-004: importación de Excel con revisión estricta y análisis aislado.
 
 ### Seguridad
@@ -48,5 +49,6 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - El nombre del cliente y la nota del stock rechazan los caracteres de formato invisibles (`\p{Cf}`: inversión bidi, ancho cero), además de los de control.
 - Un fallo inesperado en el hilo de análisis informa solo el tipo de error nativo (`TypeError`…) en `cause`, para el log interno.
 - Auditoría de la importación de stock (2.5): se rechaza el sistema de fechas 1904 y un `<workbookPr>` fuera de su lugar (la fecha se veía 4 años corrida); un formato propio `mm-dd-yy` (exceljs lo confunde con la fecha corta regional, que se acepta con aviso); errores de Excel (`#N/A`) y tipos de dato que no corresponden; caracteres invisibles en código y referencia (stock y lista) y en grupo, descripción y sección de la lista (la descripción llega a la IA); el prefijo de idioma de las fechas va por lista cerrada. Los CLI neutralizan los caracteres de control antes de escribir en la terminal.
+- Embeddings: a OpenAI solo va el texto de los productos; la clave llega por `OPENAI_API_KEY` al worker, y los errores del generador no llevan la clave, los textos ni la respuesta del proveedor.
 - `normalizarDocumento` no acepta coma decimal, separadores mezclados ni saltos de línea: "10.203.040,00" ya no se convierte en otro número.
 - `unzipper` 0.12.5 forzado en `exceljs` (Zip Slip, alta). Quedan 2 avisos moderados (`uuid` y `glob`, dependencias de `exceljs`) cuyo parche es de versión mayor; no aplican al uso actual (uuid v4 sin búfer y glob sin rutas con llaves).
