@@ -33,7 +33,11 @@
     },
     "@interoffice/importacion#test": {
       "dependsOn": ["^build", "generate"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/context/data/listas-precios.csv"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/context/data/listas-precios.csv",
+        "$TURBO_ROOT$/assets/*.xlsx"
+      ],
       "outputs": ["coverage/**"]
     },
     "@interoffice/db#test": {
