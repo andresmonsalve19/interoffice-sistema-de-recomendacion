@@ -1,0 +1,25 @@
+# Decisiones de arquitectura (ADR)
+
+Cada decisión de arquitectura relevante queda registrada con su contexto, las alternativas y sus consecuencias. Un ADR aceptado no se edita: si la decisión cambia, se escribe uno nuevo que lo **reemplaza** y se marca el anterior.
+
+| ADR | Título | Estado | Fecha |
+|---|---|---|---|
+| [001](001-stack-tecnologico.md) | Stack tecnológico y versiones base | Aceptada | 2026-12-10 |
+| [002](002-estructura-monorepo-y-convenciones.md) | Estructura del monorepo y convenciones de desarrollo | Aceptada | 2026-12-10 |
+
+**Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
+- Vercel AI SDK como capa multiproveedor (fase 5)
+- Precios fuera del LLM, con bloques estructurados (fase 5)
+- Imágenes en volumen local con backup para el MVP (fase 2/3)
+
+## Plantilla
+```markdown
+# ADR-NNN: Título
+- **Estado:** Propuesta | Aceptada | Reemplazada por ADR-XXX
+- **Fecha:** AAAA-MM-DD
+
+## Contexto
+## Decisión
+## Alternativas consideradas
+## Consecuencias
+```
