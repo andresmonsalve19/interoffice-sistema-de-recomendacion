@@ -11,6 +11,7 @@ export interface OpcionesCliente {
  * `select` que termine en una respuesta HTTP o en un log no filtra hashes ni claves cifradas.
  * Solo los servicios de autenticación y el gateway de IA las piden, de forma explícita:
  * `prisma.adminUser.findUnique({ where, omit: { passwordHash: false } })`.
+ * Ojo: `omit` NO aplica a `$queryRaw`; en SQL crudo, listar las columnas explícitamente.
  */
 export const COLUMNAS_SECRETAS = {
   adminUser: { passwordHash: true, totpSecretEnc: true, recoveryCodesHash: true },

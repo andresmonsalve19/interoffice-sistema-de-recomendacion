@@ -16,6 +16,7 @@ set -euo pipefail
 # actualizar esta lista.
 CHECKS_ESPERADOS='AIProviderConfig_last4
 AdminUser_email_minusculas
+AdminUser_totp_con_version
 AgentConfig_max_tokens
 AgentConfig_temperatura
 BudgetConfig_fila_unica
@@ -148,12 +149,14 @@ debe_fallar 'DISPONIBLE sin stock' \
    INSERT INTO \"Product\" (id, referencia, nombre, tipo, \"categoryId\", descripcion, estado, stock, \"updatedAt\")
    VALUES (gen_random_uuid(), 'X', 'x', 'SILLA', '00000000-0000-7000-8000-000000000004', 'x', 'DISPONIBLE', 0, now())" \
   'Product_disponible_con_stock'
-debe_fallar 'Ruta de imagen con ..' \
+for ruta in '../x.png' 'https://ejemplo.com/x.png' '/abs/x.png'; do
+debe_fallar "Ruta de imagen inválida: ${ruta}" \
   "${CATEGORIA};
    INSERT INTO \"Product\" (id, referencia, nombre, tipo, \"categoryId\", descripcion, estado, stock, \"updatedAt\")
    VALUES ('00000000-0000-7000-8000-000000000005', 'X', 'x', 'SILLA', '00000000-0000-7000-8000-000000000004', 'x', 'DISPONIBLE', 1, now());
-   INSERT INTO \"ProductImage\" (id, \"productId\", path, alt) VALUES (gen_random_uuid(), '00000000-0000-7000-8000-000000000005', '../x.png', 'x')" \
+   INSERT INTO \"ProductImage\" (id, \"productId\", path, alt) VALUES (gen_random_uuid(), '00000000-0000-7000-8000-000000000005', '${ruta}', 'x')" \
   'ProductImage_ruta_relativa'
+done
 
 if ((fallos > 0)); then
   echo "${fallos} verificación(es) fallaron." >&2

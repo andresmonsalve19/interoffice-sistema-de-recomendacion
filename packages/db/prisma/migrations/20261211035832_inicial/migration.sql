@@ -826,7 +826,9 @@ ALTER TABLE "ImportJob" ADD CONSTRAINT "ImportJob_priceListId_fkey" FOREIGN KEY 
 
 -- ── Integridad (CHECK) ──────────────────────────────────────────────────────
 ALTER TABLE "AdminUser"
-  ADD CONSTRAINT "AdminUser_email_minusculas" CHECK ("email" = lower("email"));
+  ADD CONSTRAINT "AdminUser_email_minusculas" CHECK ("email" = lower("email")),
+  -- Todo secreto TOTP cifrado lleva la versión de la MASTER_KEY (rotación).
+  ADD CONSTRAINT "AdminUser_totp_con_version" CHECK (("totpSecretEnc" IS NULL) = ("totpKeyVersion" IS NULL));
 
 ALTER TABLE "Client"
   -- 1 a 15 dígitos, igual que packages/shared/src/documentos/nit.ts.
@@ -834,8 +836,10 @@ ALTER TABLE "Client"
   ADD CONSTRAINT "Client_dv_solo_nit" CHECK (("tipoDoc" = 'NIT') = ("dv" IS NOT NULL)),
   ADD CONSTRAINT "Client_dv_rango" CHECK ("dv" IS NULL OR "dv" BETWEEN 0 AND 9),
   ADD CONSTRAINT "Client_email_minusculas" CHECK ("email" = lower("email")),
-  -- Ley 1581: quien se registra solo debe haber autorizado el tratamiento de datos.
-  ADD CONSTRAINT "Client_habeas_data_registro" CHECK ("origen" <> 'REGISTRO' OR "habeasDataAt" IS NOT NULL);
+  -- Ley 1581: quien se registra solo debe haber autorizado el tratamiento de datos, y se
+  -- guarda qué versión del texto aceptó (prueba del consentimiento).
+  ADD CONSTRAINT "Client_habeas_data_registro"
+    CHECK ("origen" <> 'REGISTRO' OR ("habeasDataAt" IS NOT NULL AND "habeasDataVersion" IS NOT NULL));
 
 -- docs/03 §2: máximo 5 intentos (defensa extra ante condiciones de carrera).
 ALTER TABLE "OtpCode"
@@ -848,9 +852,10 @@ ALTER TABLE "Product"
   ADD CONSTRAINT "Product_agotado_stock_cero" CHECK ("estado" <> 'AGOTADO' OR "stock" = 0),
   ADD CONSTRAINT "Product_disponible_con_stock" CHECK ("estado" <> 'DISPONIBLE' OR "stock" > 0);
 
--- Ruta relativa al almacenamiento: sin "/" inicial, sin "..", sin "\".
+-- Ruta relativa al almacenamiento (lista blanca): nunca una URL, ruta absoluta ni "..".
 ALTER TABLE "ProductImage"
-  ADD CONSTRAINT "ProductImage_ruta_relativa" CHECK ("path" <> '' AND "path" !~ '(^/|\.\.|\\)');
+  ADD CONSTRAINT "ProductImage_ruta_relativa"
+    CHECK ("path" ~ '^[A-Za-z0-9_-][A-Za-z0-9/_.-]*$' AND "path" !~ '\.\.');
 
 -- La lista por defecto no exige OTP; cualquier otra SÍ (docs/03 §2: lista 2 con OTP).
 ALTER TABLE "PriceList"
