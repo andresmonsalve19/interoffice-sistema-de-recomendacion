@@ -70,6 +70,7 @@ jobs:
       ADMIN_ORIGEN: https://admin.ci.invalid
       # Obligatoria en producción; las pruebas de punta a punta usan su propia carpeta temporal.
       IMAGENES_DIR: /tmp/interoffice-imagenes
+      IMPORTACIONES_DIR: /tmp/interoffice-importaciones
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
