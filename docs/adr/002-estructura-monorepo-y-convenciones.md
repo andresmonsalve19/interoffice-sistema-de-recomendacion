@@ -11,7 +11,7 @@ La fase 1 crea la base sobre la que trabajarán varios agentes de desarrollo. La
 ### Estructura
 ```
 apps/web      Next.js: sitio público del cliente      → puerto 3000
-apps/admin    Next.js separado: panel admin            → puerto 3001
+apps/admin    Next.js separado: panel admin            → puerto 3002
 apps/api      NestJS + Fastify                         → puerto 4000
 apps/worker   pg-boss (sin HTTP)
 packages/shared  reglas y esquemas de dominio (p. ej. DV del NIT)

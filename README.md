@@ -67,6 +67,6 @@ Puertos en desarrollo:
 | App | URL |
 |---|---|
 | web | http://localhost:3000 |
-| admin | http://localhost:3001 |
+| admin | http://localhost:3002 |
 | api | http://localhost:4000/api/health |
 | Mailpit | http://localhost:8025 |
