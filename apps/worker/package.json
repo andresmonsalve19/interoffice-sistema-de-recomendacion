@@ -4,13 +4,16 @@
   "private": true,
   "description": "Trabajos en segundo plano (pg-boss): correos, importaciones Excel, evaluación y aprendizaje.",
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx watch --env-file=../../.env src/main.ts",
     "start": "node dist/main.js",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
     "pg-boss": "^12.41.0",
