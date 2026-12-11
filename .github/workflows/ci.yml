@@ -67,6 +67,7 @@ jobs:
       DATABASE_URL: postgresql://ci_app:ci_app@localhost:5432/interoffice
       API_PUERTO: 4000
       NODE_ENV: production
+      ADMIN_ORIGEN: https://admin.ci.invalid
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import type { RolAdmin } from '@interoffice/db';
 import {
   HORAS_OLVIDO_INTENTOS,
   minutosDeBloqueo,
@@ -25,6 +24,7 @@ export interface AdminEnMemoria extends AdminGuardado {
 
 interface SesionEnMemoria extends NuevaSesion {
   id: string;
+  reauthAt: Date | null;
   revokedAt: Date | null;
 }
 
@@ -41,14 +41,12 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     email: string;
     passwordHash: string;
     enrolarAntesDe: Date | null;
-    rol?: RolAdmin;
     nombre?: string;
   }) {
     const admin: AdminEnMemoria = {
       id: randomUUID(),
       email: datos.email,
       nombre: datos.nombre ?? 'Admin de prueba',
-      rol: datos.rol ?? 'SUPERADMIN',
       activo: true,
       passwordHash: datos.passwordHash,
       totpActivadoAt: null,
@@ -112,24 +110,30 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     return Promise.resolve();
   }
 
+  limpiarIntentos(adminId: string) {
+    Object.assign(this.admin(adminId), { failedAttempts: 0, lockedUntil: null });
+    return Promise.resolve();
+  }
+
   crearSesion(sesion: NuevaSesion) {
     const id = randomUUID();
-    this.sesiones.set(id, { ...sesion, id, revokedAt: null });
+    this.sesiones.set(id, { ...sesion, id, reauthAt: null, revokedAt: null });
     return Promise.resolve();
   }
 
   buscarSesion(tokenHash: string): Promise<SesionGuardada | null> {
     const sesion = [...this.sesiones.values()].find((s) => s.tokenHash === tokenHash);
     if (!sesion) return Promise.resolve(null);
-    const { activo, rol, nombre } = this.admin(sesion.adminId);
+    const { activo, nombre } = this.admin(sesion.adminId);
     return Promise.resolve({
       id: sesion.id,
       adminId: sesion.adminId,
       lastSeenAt: sesion.lastSeenAt,
       expiresAt: sesion.expiresAt,
       mfaVerificadaAt: sesion.mfaVerificadaAt,
+      reauthAt: sesion.reauthAt,
       revokedAt: sesion.revokedAt,
-      admin: { activo, rol, nombre },
+      admin: { activo, nombre },
     });
   }
 
@@ -161,6 +165,79 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     let cerradas = 0;
     for (const sesion of this.sesiones.values()) {
       if (sesion.adminId === adminId && !sesion.revokedAt && !sesion.mfaVerificadaAt) {
+        sesion.revokedAt = ahora;
+        cerradas++;
+      }
+    }
+    return Promise.resolve(cerradas);
+  }
+
+  rotarConReautenticacion(
+    sesionId: string,
+    nuevoTokenHash: string,
+    ahora: Date,
+    contexto: { ip: string; userAgent: string },
+  ) {
+    const vieja = this.sesiones.get(sesionId);
+    if (!vieja || vieja.revokedAt || vieja.expiresAt <= ahora || !vieja.mfaVerificadaAt) {
+      return Promise.resolve(false);
+    }
+    vieja.revokedAt = ahora;
+    const id = randomUUID();
+    this.sesiones.set(id, {
+      id,
+      adminId: vieja.adminId,
+      tokenHash: nuevoTokenHash,
+      lastSeenAt: ahora,
+      expiresAt: vieja.expiresAt,
+      mfaVerificadaAt: vieja.mfaVerificadaAt,
+      reauthAt: ahora,
+      revokedAt: null,
+      ...contexto,
+    });
+    return Promise.resolve(true);
+  }
+
+  /** Igual que el CTE `sesionReautenticada` de Prisma: comprueba y gasta la reautenticación. */
+  private gastarReautenticacion(
+    adminId: string,
+    sesionId: string,
+    ahora: Date,
+    desde: Date,
+  ): boolean {
+    const sesion = this.sesiones.get(sesionId);
+    if (
+      !sesion ||
+      sesion.adminId !== adminId ||
+      sesion.revokedAt ||
+      sesion.expiresAt <= ahora ||
+      !sesion.reauthAt ||
+      sesion.reauthAt <= desde
+    ) {
+      return false;
+    }
+    sesion.reauthAt = null;
+    return true;
+  }
+
+  cambiarContrasena(
+    adminId: string,
+    passwordHash: string,
+    sesionId: string,
+    ahora: Date,
+    reautenticadaDesde: Date,
+  ) {
+    const admin = this.admins.get(adminId);
+    if (
+      !admin?.activo ||
+      !this.gastarReautenticacion(adminId, sesionId, ahora, reautenticadaDesde)
+    ) {
+      return Promise.resolve(null);
+    }
+    admin.passwordHash = passwordHash;
+    let cerradas = 0;
+    for (const sesion of this.sesiones.values()) {
+      if (sesion.adminId === adminId && sesion.id !== sesionId && !sesion.revokedAt) {
         sesion.revokedAt = ahora;
         cerradas++;
       }
@@ -222,6 +299,24 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     if (!admin.recoveryCodesHash.includes(hash)) return Promise.resolve(null);
     admin.recoveryCodesHash = admin.recoveryCodesHash.filter((h) => h !== hash);
     return Promise.resolve(admin.recoveryCodesHash.length);
+  }
+
+  reemplazarCodigos(
+    adminId: string,
+    hashes: string[],
+    sesionId: string,
+    ahora: Date,
+    reautenticadaDesde: Date,
+  ) {
+    const admin = this.admin(adminId);
+    if (
+      !admin.totpActivadoAt ||
+      !this.gastarReautenticacion(adminId, sesionId, ahora, reautenticadaDesde)
+    ) {
+      return Promise.resolve(false);
+    }
+    admin.recoveryCodesHash = [...hashes];
+    return Promise.resolve(true);
   }
 
   auditar(evento: EventoAuditoria) {

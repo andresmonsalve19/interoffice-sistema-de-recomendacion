@@ -1,5 +1,3 @@
-import type { RolAdmin } from '@interoffice/db';
-
 /**
  * Acceso a datos de la autenticación del admin. Las operaciones que deciden la seguridad
  * (reservar un intento, usar un paso TOTP, consumir un código) son atómicas en la BD: dos
@@ -27,7 +25,6 @@ export interface AdminGuardado {
   id: string;
   email: string;
   nombre: string;
-  rol: RolAdmin;
   activo: boolean;
   passwordHash: string;
   totpActivadoAt: Date | null;
@@ -41,8 +38,9 @@ export interface SesionGuardada {
   lastSeenAt: Date;
   expiresAt: Date;
   mfaVerificadaAt: Date | null;
+  reauthAt: Date | null;
   revokedAt: Date | null;
-  admin: { activo: boolean; rol: RolAdmin; nombre: string };
+  admin: { activo: boolean; nombre: string };
 }
 
 export interface TotpGuardado {
@@ -84,6 +82,8 @@ export interface RepositorioAuthAdmin {
   devolverIntento(adminId: string): Promise<void>;
   /** Entrada completa: contador a cero, sin bloqueo y con la fecha del último ingreso. */
   registrarEntrada(adminId: string, ahora: Date): Promise<void>;
+  /** Reautenticación correcta: contador a cero y sin bloqueo. */
+  limpiarIntentos(adminId: string): Promise<void>;
 
   crearSesion(sesion: NuevaSesion): Promise<void>;
   buscarSesion(tokenHash: string): Promise<SesionGuardada | null>;
@@ -93,6 +93,31 @@ export interface RepositorioAuthAdmin {
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
   /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
   revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
+  /**
+   * Reautenticación correcta: revoca la sesión (si sigue viva y sin vencer) y crea otra con un
+   * token nuevo, el mismo vencimiento absoluto y `reauthAt = ahora`, en una sola sentencia. La
+   * copia robada de la cookie anterior deja de servir (auditoría de la 3.3). `false` si la
+   * sesión ya no estaba viva.
+   */
+  rotarConReautenticacion(
+    sesionId: string,
+    nuevoTokenHash: string,
+    ahora: Date,
+    contexto: { ip: string; userAgent: string },
+  ): Promise<boolean>;
+  /**
+   * Cambia el hash de la contraseña y revoca todas las demás sesiones, en una sola sentencia y
+   * solo si la cuenta está activa y `sesion` sigue viva con una reautenticación posterior a
+   * `reautenticadaDesde`, que se gasta (`reauthAt = null`). Devuelve cuántas sesiones cerró o
+   * `null` si no se cumplió alguna condición (y entonces no cambia nada).
+   */
+  cambiarContrasena(
+    adminId: string,
+    passwordHash: string,
+    sesion: string,
+    ahora: Date,
+    reautenticadaDesde: Date,
+  ): Promise<number | null>;
 
   leerTotp(adminId: string): Promise<TotpGuardado | null>;
   /** Guarda un secreto nuevo solo si el TOTP no está activo. */
@@ -112,6 +137,18 @@ export interface RepositorioAuthAdmin {
   usarPasoTotp(adminId: string, paso: number): Promise<boolean>;
   /** Quita el código si existe; devuelve cuántos quedan o `null` si no existía. */
   consumirCodigo(adminId: string, hash: string, ahora: Date): Promise<number | null>;
+  /**
+   * Reemplaza todos los códigos si el TOTP está activo y `sesion` sigue viva con una
+   * reautenticación posterior a `reautenticadaDesde`, que se gasta; todo en una sentencia.
+   * `false` si no se cumplió alguna condición.
+   */
+  reemplazarCodigos(
+    adminId: string,
+    hashes: string[],
+    sesion: string,
+    ahora: Date,
+    reautenticadaDesde: Date,
+  ): Promise<boolean>;
 
   auditar(evento: EventoAuditoria): Promise<void>;
 }

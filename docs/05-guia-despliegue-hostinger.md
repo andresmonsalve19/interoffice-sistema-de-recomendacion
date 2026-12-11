@@ -76,6 +76,7 @@ POSTGRES_USER=… POSTGRES_PASSWORD=<aleatoria 32+> POSTGRES_DB=interoffice
 DATABASE_URL=postgresql://…@postgres:5432/interoffice
 MASTER_KEY=<32 bytes base64: openssl rand -base64 32>      # cifra el TOTP del admin y las claves de IA
 MASTER_KEY_VERSION=1                                         # súbala al rotar la clave
+ADMIN_ORIGEN=https://<panel>.<dominio>                       # origen exacto del panel (CSRF, docs/03 §12)
 SESSION_SECRET=<openssl rand -base64 48>
 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET=…
 EMAIL_PROVIDER=resend  EMAIL_API_KEY=…  EMAIL_FROM=cotizaciones@<dominio>
@@ -112,7 +113,7 @@ GHCR_OWNER=<usuario u org GitHub>
 2. Migraciones: `docker compose run --rm api pnpm prisma migrate deploy`. La extensión `vector` la crea el superusuario de PostgreSQL antes (`infra/postgres/init/01-extensiones.sql`, al crear el volumen): no es *trusted*, así que en una base nueva o restaurada con un dueño sin superusuario, `CREATE EXTENSION vector` se corre a mano primero ([ADR-005](adr/005-embeddings-del-catalogo.md)).
    - **Embeddings** (hasta la fase 5): `OPENAI_API_KEY` va solo en el entorno del worker, con un `env_file` de permisos 600 o un secreto de Docker; nunca en el YAML de Compose ni en el contenedor de la API. Se calculan con `docker compose run --rm worker node dist/embeddings/cli.js productos`.
 3. **Datos del piloto**: el seed ficticio (`pnpm db:semilla`) **no corre en el VPS**: solo acepta `NODE_ENV=development|test` y una base local. Cómo se cargan los datos del piloto (tarea 8.7) está por decidir con el usuario (ver [context/12](../context/12-pendientes-y-preguntas.md)).
-4. Crear el **superadmin**: `docker compose exec api node dist/auth-admin/cli.js crear --correo … --nombre "…"`. Muestra una contraseña al azar **una sola vez**; en el primer ingreso se configura la app autenticadora y se reciben 10 códigos de recuperación. Si alguien pierde el celular y los códigos: `… cli.js restablecer --correo …` ([docs/03 §11](03-seguridad.md)).
+4. Crear la **cuenta del admin** (un solo rol; es la única forma de crear cuentas): `docker compose exec api node dist/auth-admin/cli.js crear --correo … --nombre "…"`. Muestra una contraseña al azar **una sola vez**; en el primer ingreso se configura la app autenticadora y se reciben 10 códigos de recuperación. Si alguien pierde el celular y los códigos: `… cli.js restablecer --correo …` ([docs/03 §11](03-seguridad.md)).
 5. Entrar al admin (pasando por Cloudflare Access), configurar el TOTP, cargar la **clave de IA**, el modelo por agente y el **tope de gasto**.
 6. Probar el flujo completo con un cliente ficticio de lista 1 y con uno de lista 2 al que se le pone tu correo.
 

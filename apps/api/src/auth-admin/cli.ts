@@ -1,12 +1,12 @@
 import { parseArgs } from 'node:util';
-import { crearClientePrisma, RolAdmin } from '@interoffice/db';
+import { crearClientePrisma } from '@interoffice/db';
 import { z } from 'zod';
 import { crearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
 
 /**
  * Cuentas del admin desde la consola (solo DATABASE_URL):
  *
- *   pnpm --filter @interoffice/api admin crear --correo <correo> --nombre "<nombre>" --rol SUPERADMIN
+ *   pnpm --filter @interoffice/api admin crear --correo <correo> --nombre "<nombre>"
  *   pnpm --filter @interoffice/api admin restablecer --correo <correo>
  *
  * En el VPS: `docker compose exec api node dist/auth-admin/cli.js crear …` (docs/05).
@@ -14,27 +14,29 @@ import { crearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
  * la persona configura la app autenticadora y recibe sus 10 códigos de recuperación.
  */
 const USO = `Uso:
-  admin crear --correo <correo> --nombre "<nombre>" --rol SUPERADMIN|COMERCIAL|LECTOR
+  admin crear --correo <correo> --nombre "<nombre>"
   admin restablecer --correo <correo>`;
 
 const correo = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const esquemaCrear = z.object({
   correo,
   nombre: z.string().trim().min(1).max(120),
-  // Obligatorio: un olvido no crea un superadmin.
-  rol: z.enum(RolAdmin),
 });
 
 async function main(argumentos: string[]): Promise<number> {
-  const { positionals, values } = parseArgs({
-    args: argumentos,
-    allowPositionals: true,
-    options: {
-      correo: { type: 'string' },
-      nombre: { type: 'string' },
-      rol: { type: 'string' },
-    },
-  });
+  let leidos;
+  try {
+    leidos = parseArgs({
+      args: argumentos,
+      allowPositionals: true,
+      options: { correo: { type: 'string' }, nombre: { type: 'string' } },
+    });
+  } catch {
+    // Opción desconocida (p. ej. el `--rol` que ya no existe) o sin valor.
+    console.error(USO);
+    return 2;
+  }
+  const { positionals, values } = leidos;
   const [comando] = positionals;
   if (comando !== 'crear' && comando !== 'restablecer') {
     console.error(USO);
@@ -57,7 +59,7 @@ async function main(argumentos: string[]): Promise<number> {
         return 2;
       }
       const { contrasena } = await prisma.$transaction((tx) => crearAdmin(tx, datos.data));
-      console.info(`Cuenta ${datos.data.rol} creada para ${datos.data.correo}.`);
+      console.info(`Cuenta del admin creada para ${datos.data.correo}.`);
       mostrarContrasena(contrasena);
       return 0;
     }

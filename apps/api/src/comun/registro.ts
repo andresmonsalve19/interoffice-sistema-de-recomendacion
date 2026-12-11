@@ -30,6 +30,11 @@ const NOMBRES_OCULTOS = [
   'tokenHash',
   'secretoEnc',
   'totpSecretEnc',
+  // Autorización del admin (revisión de la 3.3).
+  'nueva',
+  'actual',
+  'csrf',
+  'x-csrf-token',
   'documento',
   'nit',
   'cedula',

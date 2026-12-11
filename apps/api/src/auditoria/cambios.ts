@@ -1,0 +1,100 @@
+/**
+ * Qué se guarda de un cambio en `AuditLog.antes` y `AuditLog.despues` (docs/03 §5).
+ *
+ * La tabla es inmutable y la Ley 1581 exige poder suprimir datos personales: por eso se usa
+ * una **lista permitida** por entidad. Un campo que no esté aquí no llega a la auditoría,
+ * aunque el código le pase la fila entera. Nunca se agregan secretos, hashes, documentos,
+ * correos ni teléfonos. Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
+ * lista aquí, con revisión de auditor-seguridad.
+ */
+export const CAMPOS_AUDITABLES = {
+  AdminUser: ['nombre', 'activo', 'totpActivadoAt', 'enrolarAntesDe'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;
+
+export type ValorAuditable = string | number | boolean | null;
+export type FotoAuditable = Record<string, ValorAuditable>;
+
+/** Un texto más largo se recorta: la auditoría dice qué cambió, no guarda documentos. */
+export const MAX_TEXTO_AUDITADO = 500;
+
+/**
+ * Convierte un valor de Prisma en uno que se puede guardar y comparar: las fechas en ISO y
+ * los `Decimal` (precios) y `bigint` en texto, sin perder precisión. Un objeto o una lista
+ * es un error de programación: se falla en vez de guardar algo que nadie revisó.
+ */
+export function valorAuditable(valor: unknown): ValorAuditable {
+  if (valor === null || valor === undefined) return null;
+  if (typeof valor === 'boolean') return valor;
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : String(valor);
+  if (typeof valor === 'bigint') return valor.toString();
+  if (typeof valor === 'string') {
+    return valor.length > MAX_TEXTO_AUDITADO ? `${valor.slice(0, MAX_TEXTO_AUDITADO)}…` : valor;
+  }
+  if (valor instanceof Date) return valor.toISOString();
+  if (esDecimal(valor)) return valor.toFixed();
+  throw new TypeError('Valor no auditable: solo textos, números, booleanos, fechas o decimales');
+}
+
+/** Duck typing de `Prisma.Decimal` (decimal.js), sin depender del cliente generado. */
+function esDecimal(valor: unknown): valor is { toFixed(): string } {
+  return (
+    typeof valor === 'object' &&
+    valor !== null &&
+    typeof (valor as { toFixed?: unknown }).toFixed === 'function' &&
+    typeof (valor as { isFinite?: unknown }).isFinite === 'function'
+  );
+}
+
+/** El valor completo, para comparar: el recorte de los textos se hace solo al guardar. */
+function valorComparable(valor: unknown): ValorAuditable {
+  return typeof valor === 'string' ? valor : valorAuditable(valor);
+}
+
+function recortado(valor: ValorAuditable): ValorAuditable {
+  return typeof valor === 'string' ? valorAuditable(valor) : valor;
+}
+
+function foto(entidad: EntidadAuditable, fila: Readonly<Record<string, unknown>>): FotoAuditable {
+  const resultado: FotoAuditable = {};
+  for (const campo of CAMPOS_AUDITABLES[entidad]) {
+    if (Object.hasOwn(fila, campo)) resultado[campo] = valorComparable(fila[campo]);
+  }
+  return resultado;
+}
+
+function recortarFoto(foto: FotoAuditable | null): FotoAuditable | null {
+  if (!foto) return null;
+  return Object.fromEntries(Object.entries(foto).map(([campo, v]) => [campo, recortado(v)]));
+}
+
+/**
+ * El antes y el después de un cambio, con solo los campos permitidos:
+ * - al crear (`antes` nulo) y al borrar (`despues` nulo) va la foto completa permitida;
+ * - al editar van solo los campos permitidos de `despues` cuyo valor cambió (vacío si no
+ *   cambió ninguno). `despues` puede traer solo lo que se editó; un campo que solo está en
+ *   `antes` no se tocó.
+ */
+export function cambiosAuditables(
+  entidad: EntidadAuditable,
+  antes: Readonly<Record<string, unknown>> | null,
+  despues: Readonly<Record<string, unknown>> | null,
+): { antes: FotoAuditable | null; despues: FotoAuditable | null } {
+  const fotoAntes = antes ? foto(entidad, antes) : null;
+  const fotoDespues = despues ? foto(entidad, despues) : null;
+  if (!fotoAntes || !fotoDespues) {
+    return { antes: recortarFoto(fotoAntes), despues: recortarFoto(fotoDespues) };
+  }
+
+  const soloAntes: FotoAuditable = {};
+  const soloDespues: FotoAuditable = {};
+  for (const [campo, nuevo] of Object.entries(fotoDespues)) {
+    const previo = Object.hasOwn(fotoAntes, campo) ? (fotoAntes[campo] ?? null) : null;
+    if (previo !== nuevo) {
+      soloAntes[campo] = recortado(previo);
+      soloDespues[campo] = recortado(nuevo);
+    }
+  }
+  return { antes: soloAntes, despues: soloDespues };
+}

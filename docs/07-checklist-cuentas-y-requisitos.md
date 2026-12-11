@@ -28,7 +28,7 @@
 | [ ] | **Cloudflare Access** (Zero Trust Free) para el admin | U | Lista de correos autorizados |
 | [ ] | Almacenamiento de backups: **Backblaze B2** o **Cloudflare R2** | U | Bucket privado + llave de aplicación |
 | [ ] | **Sentry** (opcional) | U | Plan gratis |
-| [ ] | **Usuarios del admin** (nombre, correo, rol) | U/I | Superadmin, comercial, lector |
+| [ ] | **Cuenta del admin** (nombre y correo) | U | Un solo rol con acceso completo (decidido); se crea por consola ([05 §7](05-guia-despliegue-hostinger.md)) |
 | [ ] | Correos que reciben la **copia de las cotizaciones** | I | ¿comercial@ y natali_abello@? |
 | [ ] | **Validez y texto legal** de la cotización | I | [context/12 B3](../context/12-pendientes-y-preguntas.md) |
 | [ ] | **Tope mensual** de gasto en IA | U/I | [context/12 B1](../context/12-pendientes-y-preguntas.md) |

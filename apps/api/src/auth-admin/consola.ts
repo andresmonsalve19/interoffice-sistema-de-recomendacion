@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import type { ClientePrisma, RolAdmin } from '@interoffice/db';
+import type { ClientePrisma } from '@interoffice/db';
 import { hashContrasena } from './contrasenas.js';
 import { HORAS_PARA_ENROLAR } from './repositorio.js';
 
 /**
- * Operaciones de consola sobre cuentas del admin (las usa cli.ts). Son el camino para crear el
- * primer superadmin (context/12 C6) y para recuperar una cuenta si la persona perdió el
+ * Operaciones de consola sobre cuentas del admin (las usa cli.ts). Son la única forma de crear
+ * una cuenta (context/12 C6: el panel no crea cuentas) y de recuperarla si la persona perdió el
  * celular y los códigos de recuperación. Quien corre la consola ya tiene acceso al servidor.
  */
 export type ConsultasConsola = Pick<ClientePrisma, 'adminUser' | 'adminSession' | 'auditLog'>;
@@ -23,7 +23,7 @@ const plazoParaEnrolar = (ahora: Date) =>
 
 export async function crearAdmin(
   bd: ConsultasConsola,
-  datos: { correo: string; nombre: string; rol: RolAdmin },
+  datos: { correo: string; nombre: string },
   ahora = new Date(),
 ): Promise<{ id: string; contrasena: string }> {
   const contrasena = nuevaContrasena();
@@ -36,7 +36,6 @@ export async function crearAdmin(
     data: {
       email: datos.correo,
       nombre: datos.nombre,
-      rol: datos.rol,
       passwordHash: await hashContrasena(contrasena),
       enrolarAntesDe: plazoParaEnrolar(ahora),
     },
@@ -48,7 +47,7 @@ export async function crearAdmin(
       accion: 'admin.creado',
       entidad: 'AdminUser',
       entidadId: admin.id,
-      despues: { rol: datos.rol, origen: 'consola' },
+      despues: { origen: 'consola' },
     },
   });
   return { id: admin.id, contrasena };

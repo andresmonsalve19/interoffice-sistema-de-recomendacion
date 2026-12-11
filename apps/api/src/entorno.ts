@@ -6,6 +6,29 @@ const claveMaestra = z
   .regex(/^[A-Za-z0-9+/]{43}=$/)
   .transform((texto) => Buffer.from(texto, 'base64'));
 
+/** Origen del panel en desarrollo (`next dev --port 3002` de apps/admin). */
+export const ADMIN_ORIGEN_DESARROLLO = 'http://localhost:3002';
+
+const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Origen del panel admin (`https://admin.ejemplo.com`), sin ruta ni barra final: los cambios
+ * del admin solo se aceptan con esa cabecera `Origin` (CSRF, docs/03 §12). HTTPS salvo en
+ * una máquina local.
+ */
+const origen = z.url().refine(
+  (texto) => {
+    // Zod corre el refine aunque z.url() haya fallado: no se puede asumir una URL válida.
+    if (!URL.canParse(texto)) return false;
+    const url = new URL(texto);
+    return (
+      url.origin === texto &&
+      (url.protocol === 'https:' || (url.protocol === 'http:' && LOCALES.has(url.hostname)))
+    );
+  },
+  { message: 'Debe ser un origen (esquema, host y puerto), con HTTPS fuera de localhost' },
+);
+
 /** Variables de entorno de la API, validadas al arrancar (falla rápido si falta algo). */
 const esquemaEntorno = z
   .object({
@@ -16,20 +39,32 @@ const esquemaEntorno = z
     MASTER_KEY: claveMaestra,
     /** Versión de MASTER_KEY: se guarda junto a cada dato cifrado para poder rotarla. */
     MASTER_KEY_VERSION: z.coerce.number().int().min(1).max(32767).default(1),
+    /** Obligatorio en producción; en desarrollo y pruebas, el de `next dev`. */
+    ADMIN_ORIGEN: origen.optional(),
   })
   .refine(
     // La de las pruebas es de ceros: si se copia a producción, el cifrado no protege nada.
     (entorno) => entorno.NODE_ENV !== 'production' || new Set(entorno.MASTER_KEY).size >= 16,
     { path: ['MASTER_KEY'], message: 'Clave maestra débil' },
-  );
+  )
+  .refine(
+    // Sin valor por defecto en producción: falla al arrancar y no con un 403 en cada cambio.
+    // Se acepta http://localhost porque el Docker de desarrollo corre en modo producción.
+    (entorno) => entorno.NODE_ENV !== 'production' || entorno.ADMIN_ORIGEN !== undefined,
+    { path: ['ADMIN_ORIGEN'], message: 'Falta el origen del panel' },
+  )
+  .transform((entorno) => ({
+    ...entorno,
+    ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
+  }));
 
-export type Entorno = z.infer<typeof esquemaEntorno>;
+export type Entorno = z.output<typeof esquemaEntorno>;
 
 export function leerEntorno(variables: NodeJS.ProcessEnv = process.env): Entorno {
   const resultado = esquemaEntorno.safeParse(variables);
   if (!resultado.success) {
     // Solo nombres de variables: nunca se imprimen valores (pueden ser secretos).
-    const campos = resultado.error.issues.map((i) => i.path.join('.')).join(', ');
+    const campos = [...new Set(resultado.error.issues.map((i) => i.path.join('.')))].join(', ');
     throw new Error(`Variables de entorno inválidas o faltantes: ${campos}`);
   }
   return resultado.data;

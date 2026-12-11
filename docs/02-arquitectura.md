@@ -79,7 +79,7 @@
 
 ```
 // Seguridad
-AdminUser(id, email, nombre, rol[SUPERADMIN|COMERCIAL|LECTOR], passwordHash, totpSecretEnc, recoveryCodesHash[], failedAttempts, lockedUntil, activo)
+AdminUser(id, email, nombre, passwordHash, totpSecretEnc, recoveryCodesHash[], failedAttempts, lockedUntil, activo)
 AdminSession(id, adminId, createdAt, lastSeenAt, expiresAt, ip, userAgent, reauthAt)
 AuditLog(id, actorId, accion, entidad, entidadId, antes Json, despues Json, ip, createdAt)
 
@@ -141,7 +141,7 @@ ImportJob(id, tipo[CLIENTES|LISTA|PRODUCTOS|STOCK], archivoPath, modo[SIMULACION
 | POST | `/quotes` | Genera el PDF y lo envía por correo |
 | POST | `/feedback` | 👍/👎 |
 
-**Admin (`/admin-api`)**: sesión, CSRF y RBAC.
+**Admin (`/admin-api`)**: sesión, CSRF, reautenticación en acciones sensibles y auditoría; un solo rol con acceso completo ([ADR-007](adr/007-autorizacion-del-admin.md)).
 - `auth/login`, `auth/totp`, `auth/logout`, `auth/reauth`
 - `products`, `categories`, `images`, `price-lists`, `price-lists/:id/items`, `clients`, `stock`
 - `imports` (upload, preview, apply, report) y `templates/:tipo`
@@ -176,6 +176,9 @@ Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-002](adr/002-estructura-monorepo-y-convenciones.md): estructura del monorepo, rutas `/api` y `/healthz`, calidad y contenedores.
 - ✅ [ADR-003](adr/003-modelo-de-datos-y-migraciones.md): Prisma 7, convenciones del modelo, CHECK y permisos en la migración, y quién migra.
 - ✅ [ADR-004](adr/004-importacion-de-excel.md): importación de Excel con revisión estricta antes de exceljs, lo que se ve es lo que se importa, análisis aislado y proceso propio para las importaciones.
+- ✅ [ADR-005](adr/005-embeddings-del-catalogo.md): embeddings del catálogo con OpenAI en una tabla aparte.
+- ✅ [ADR-006](adr/006-autenticacion-del-admin.md): autenticación del admin con sesiones en la BD y TOTP propio.
+- ✅ [ADR-007](adr/007-autorizacion-del-admin.md): un solo rol en el admin, token CSRF derivado de la sesión, reautenticación de 5 min y auditoría con lista permitida.
 - Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
 - Pendiente (fase 2/3): imágenes en volumen local con backup (y no en S3/R2) para el MVP.

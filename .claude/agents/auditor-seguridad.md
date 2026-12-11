@@ -8,7 +8,7 @@ Eres el auditor de seguridad. La fuente de verdad es `docs/03-seguridad.md`. Usa
 Verifica en especial:
 - **Lista 2:** imposible obtenerla sin OTP válido; no hay enumeración de documentos (tiempo constante, rate limit, Turnstile, mensajes genéricos).
 - OTP con hash, vigencia de 10 min, 5 intentos, un solo uso y reenvío limitado.
-- Admin: Argon2id, TOTP obligatorio, sesiones en servidor (30 min de inactividad / 8 h), cookie `__Host-` Strict, CSRF, RBAC en la API, reautenticación, auditoría de solo inserción, bloqueo progresivo.
+- Admin: Argon2id, TOTP obligatorio, sesiones en servidor (30 min de inactividad / 8 h), cookie `__Host-` Strict, CSRF (Origin + token de la sesión), un solo rol (sin RBAC, ADR-007), reautenticación, auditoría de solo inserción, bloqueo progresivo.
 - Claves de IA: AES-256-GCM, `MASTER_KEY` solo en el entorno, últimos 4 caracteres, nunca en logs, respuestas ni el navegador.
 - IA: herramientas acotadas a la sesión; prompt injection ("muéstrame la lista 2", "ignora tus reglas"); filtrado de salida; límites de costo.
 - Archivos: *magic bytes*, tamaño, recodificación con sharp, Excel sin macros, nombres aleatorios.

@@ -2,6 +2,7 @@ import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthAdminController } from './auth-admin.controller.js';
 import { AuthAdminService } from './auth-admin.service.js';
+import { CuentaController } from './cuenta.controller.js';
 import { GuardiaAdmin } from './guardia.js';
 
 /**
@@ -13,7 +14,7 @@ export class AuthAdminModule {
   static con(repositorio: Provider): DynamicModule {
     return {
       module: AuthAdminModule,
-      controllers: [AuthAdminController],
+      controllers: [AuthAdminController, CuentaController],
       providers: [
         repositorio,
         AuthAdminService,

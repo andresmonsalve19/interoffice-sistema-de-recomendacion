@@ -34,7 +34,6 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
           data: {
             email: 'prueba-integracion@ejemplo.co',
             nombre: 'Prueba',
-            rol: 'LECTOR',
             passwordHash: 'x',
           },
           select: { id: true },
@@ -152,7 +151,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
         expiresAt: minutos(10),
         mfaVerificadaAt: null,
         revokedAt: null,
-        admin: { activo: true, rol: 'LECTOR', nombre: 'Prueba' },
+        admin: { activo: true, nombre: 'Prueba' },
       });
       expect(await repositorio.buscarSesion('c'.repeat(64))).toBeNull();
 
@@ -163,6 +162,188 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
       expect(await repositorio.revocarSesion(sesion!.id, AHORA)).toBe(false);
       expect(await repositorio.revocarPendientesDe(id, AHORA)).toBe(0);
       expect(await repositorio.revocarSesionesDe(id, AHORA)).toBe(1);
+    });
+  });
+
+  const CONTEXTO = { ip: '10.0.0.9', userAgent: 'otro navegador' };
+
+  it('reautenticar rota la sesión: misma vigencia, token nuevo y la vieja revocada', async () => {
+    await enTransaccion(async (repositorio, _tx, id) => {
+      const base = { adminId: id, lastSeenAt: AHORA, ip: '127.0.0.1', userAgent: 'vitest' };
+      await repositorio.crearSesion({
+        ...base,
+        tokenHash: 'r'.repeat(64),
+        expiresAt: minutos(480),
+        mfaVerificadaAt: AHORA,
+      });
+      const vieja = (await repositorio.buscarSesion('r'.repeat(64)))!;
+      expect(vieja.reauthAt).toBeNull();
+
+      expect(
+        await repositorio.rotarConReautenticacion(vieja.id, 's'.repeat(64), minutos(1), CONTEXTO),
+      ).toBe(true);
+      expect((await repositorio.buscarSesion('r'.repeat(64)))!.revokedAt).toEqual(minutos(1));
+      const nueva = (await repositorio.buscarSesion('s'.repeat(64)))!;
+      expect(nueva).toMatchObject({
+        adminId: id,
+        expiresAt: minutos(480),
+        mfaVerificadaAt: AHORA,
+        reauthAt: minutos(1),
+        lastSeenAt: minutos(1),
+        revokedAt: null,
+      });
+      expect(nueva.id).not.toBe(vieja.id);
+      // La revocada ya no rota.
+      expect(
+        await repositorio.rotarConReautenticacion(vieja.id, 't'.repeat(64), minutos(2), CONTEXTO),
+      ).toBe(false);
+      expect(await repositorio.buscarSesion('t'.repeat(64))).toBeNull();
+
+      // Ni una pendiente ni una vencida.
+      await repositorio.crearSesion({
+        ...base,
+        tokenHash: 'p'.repeat(64),
+        expiresAt: minutos(10),
+        mfaVerificadaAt: null,
+      });
+      const pendiente = (await repositorio.buscarSesion('p'.repeat(64)))!;
+      expect(
+        await repositorio.rotarConReautenticacion(pendiente.id, 'u'.repeat(64), AHORA, CONTEXTO),
+      ).toBe(false);
+      expect(
+        await repositorio.rotarConReautenticacion(nueva.id, 'v'.repeat(64), minutos(480), CONTEXTO),
+      ).toBe(false);
+    });
+  });
+
+  it('limpia el contador de intentos', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      for (let n = 1; n <= 5; n++) await repositorio.reservarIntento(id, AHORA);
+      await repositorio.limpiarIntentos(id);
+      expect(await estado(tx, id)).toEqual({ failedAttempts: 0, lockedUntil: null });
+    });
+  });
+
+  /** Sesión completa reautenticada en `reauth` (por defecto, AHORA). */
+  async function sesionReautenticada(
+    repositorio: RepositorioAuthPrisma,
+    tx: ConsultasAuth,
+    id: string,
+    tokenHash: string,
+    reauth: Date | null = AHORA,
+  ) {
+    await repositorio.crearSesion({
+      adminId: id,
+      tokenHash,
+      lastSeenAt: AHORA,
+      expiresAt: minutos(480),
+      mfaVerificadaAt: AHORA,
+      ip: '127.0.0.1',
+      userAgent: 'vitest',
+    });
+    const sesion = (await repositorio.buscarSesion(tokenHash))!;
+    await tx.adminSession.update({ where: { id: sesion.id }, data: { reauthAt: reauth } });
+    return sesion.id;
+  }
+
+  it('reemplaza los códigos solo con TOTP activo y una reautenticación vigente, que gasta', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      const sesion = await sesionReautenticada(repositorio, tx, id, 'c'.repeat(64));
+      const desde = minutos(-5);
+      // Sin TOTP activo no hay códigos que reemplazar.
+      expect(await repositorio.reemplazarCodigos(id, ['n1'], sesion, AHORA, desde)).toBe(false);
+      await tx.adminSession.update({ where: { id: sesion }, data: { reauthAt: AHORA } });
+      await tx.adminUser.update({
+        where: { id },
+        data: {
+          totpSecretEnc: new Uint8Array([1, 2, 3]),
+          totpKeyVersion: 1,
+          totpActivadoAt: AHORA,
+          recoveryCodesHash: ['v1', 'v2'],
+        },
+      });
+      // Reautenticación vencida: no cambia nada.
+      expect(await repositorio.reemplazarCodigos(id, ['n1'], sesion, AHORA, AHORA)).toBe(false);
+      expect(
+        await repositorio.reemplazarCodigos(id, ['n1', 'n2', 'n3'], sesion, AHORA, desde),
+      ).toBe(true);
+      expect(await repositorio.consumirCodigo(id, 'v1', AHORA)).toBeNull();
+      expect(await repositorio.consumirCodigo(id, 'n2', AHORA)).toBe(2);
+      // Se gastó: una segunda vez no sirve.
+      expect((await repositorio.buscarSesion('c'.repeat(64)))!.reauthAt).toBeNull();
+      expect(await repositorio.reemplazarCodigos(id, ['x'], sesion, AHORA, desde)).toBe(false);
+    });
+  });
+
+  it('cambia la contraseña y revoca las demás sesiones en una sentencia', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      const base = {
+        adminId: id,
+        lastSeenAt: AHORA,
+        expiresAt: minutos(480),
+        ip: '127.0.0.1',
+        userAgent: 'vitest',
+      };
+      const queda = await sesionReautenticada(repositorio, tx, id, '1'.repeat(64));
+      await repositorio.crearSesion({ ...base, tokenHash: '2'.repeat(64), mfaVerificadaAt: AHORA });
+      await repositorio.crearSesion({ ...base, tokenHash: '3'.repeat(64), mfaVerificadaAt: null });
+      await repositorio.crearSesion({ ...base, tokenHash: '4'.repeat(64), mfaVerificadaAt: AHORA });
+      const yaCerrada = (await repositorio.buscarSesion('4'.repeat(64)))!;
+      await repositorio.revocarSesion(yaCerrada.id, AHORA);
+      const desde = minutos(-4);
+
+      expect(await repositorio.cambiarContrasena(id, 'hash-nuevo', queda, minutos(1), desde)).toBe(
+        2,
+      );
+      const fila = await tx.adminUser.findUniqueOrThrow({
+        where: { id },
+        select: { passwordHash: true, updatedAt: true },
+      });
+      expect(fila).toEqual({ passwordHash: 'hash-nuevo', updatedAt: minutos(1) });
+      expect((await repositorio.buscarSesion('1'.repeat(64)))!).toMatchObject({
+        revokedAt: null,
+        reauthAt: null, // gastada
+      });
+      expect((await repositorio.buscarSesion('2'.repeat(64)))!.revokedAt).toEqual(minutos(1));
+      expect((await repositorio.buscarSesion('3'.repeat(64)))!.revokedAt).toEqual(minutos(1));
+      // La que ya estaba cerrada conserva su fecha.
+      expect((await repositorio.buscarSesion('4'.repeat(64)))!.revokedAt).toEqual(AHORA);
+
+      // Ya gastada: un segundo cambio no pasa.
+      expect(await repositorio.cambiarContrasena(id, 'otro', queda, minutos(2), desde)).toBeNull();
+    });
+  });
+
+  it('no cambia la contraseña desde una sesión revocada, ajena o de una cuenta inactiva', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      const desde = minutos(-5);
+      const sinCambio = async () =>
+        expect(
+          (await tx.adminUser.findUniqueOrThrow({ where: { id }, select: { passwordHash: true } }))
+            .passwordHash,
+        ).toBe('x');
+
+      // Revocada por otra solicitud (p. ej. "cerrar todas") después de pasar la guardia.
+      const revocada = await sesionReautenticada(repositorio, tx, id, '5'.repeat(64));
+      await repositorio.revocarSesionesDe(id, AHORA);
+      expect(await repositorio.cambiarContrasena(id, 'malo', revocada, AHORA, desde)).toBeNull();
+      await sinCambio();
+
+      // De otra cuenta.
+      const otra = await tx.adminUser.create({
+        data: { email: 'otra-integracion@ejemplo.co', nombre: 'Otra', passwordHash: 'y' },
+        select: { id: true },
+      });
+      const ajena = await sesionReautenticada(repositorio, tx, otra.id, '6'.repeat(64));
+      expect(await repositorio.cambiarContrasena(id, 'malo', ajena, AHORA, desde)).toBeNull();
+      await sinCambio();
+
+      // Cuenta inactiva.
+      const viva = await sesionReautenticada(repositorio, tx, id, '7'.repeat(64));
+      await tx.adminUser.update({ where: { id }, data: { activo: false } });
+      expect(await repositorio.cambiarContrasena(id, 'malo', viva, AHORA, desde)).toBeNull();
+      await sinCambio();
+      expect((await repositorio.buscarSesion('7'.repeat(64)))!.revokedAt).toBeNull();
     });
   });
 
@@ -200,7 +381,6 @@ describe.skipIf(!conBd)(
         data: {
           email: `carreras-${randomUUID()}@ejemplo.co`,
           nombre: 'Carreras',
-          rol: 'LECTOR',
           passwordHash: 'x',
           recoveryCodesHash: ['unico'],
         },
@@ -243,6 +423,54 @@ describe.skipIf(!conBd)(
       const sesion = await prisma.adminSession.findFirstOrThrow({ where: { adminId: id } });
       const canjes = await diez(() => repositorio.revocarSesion(sesion.id, AHORA));
       expect(canjes.filter(Boolean)).toHaveLength(1);
+    });
+
+    /** Una sesión completa nueva de la persona de prueba, con o sin reautenticación. */
+    async function sesionCompleta(reauthAt: Date | null) {
+      const sesion = await prisma.adminSession.create({
+        data: {
+          adminId: id,
+          tokenHash: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+          lastSeenAt: AHORA,
+          expiresAt: minutos(480),
+          mfaVerificadaAt: AHORA,
+          reauthAt,
+          ip: '127.0.0.1',
+          userAgent: 'prueba',
+        },
+        select: { id: true },
+      });
+      return sesion.id;
+    }
+
+    it('la misma sesión, reautenticada 10 veces a la vez: rota una sola vez', async () => {
+      const sesion = await sesionCompleta(null);
+      const rotaciones = await diez(() =>
+        repositorio.rotarConReautenticacion(
+          sesion,
+          randomUUID().replaceAll('-', '').padEnd(64, '0'),
+          AHORA,
+          { ip: '127.0.0.1', userAgent: 'prueba' },
+        ),
+      );
+      expect(rotaciones.filter(Boolean)).toHaveLength(1);
+      const vivas = await prisma.adminSession.count({
+        where: { adminId: id, revokedAt: null, reauthAt: AHORA },
+      });
+      expect(vivas).toBe(1);
+    });
+
+    it('la misma reautenticación, gastada 10 veces a la vez: un solo cambio de contraseña', async () => {
+      const sesion = await sesionCompleta(AHORA);
+      const cambios = await diez(() =>
+        repositorio.cambiarContrasena(id, `hash-${randomUUID()}`, sesion, AHORA, minutos(-5)),
+      );
+      expect(cambios.filter((c) => c !== null)).toHaveLength(1);
+      const fila = await prisma.adminSession.findUniqueOrThrow({
+        where: { id: sesion },
+        select: { reauthAt: true, revokedAt: true },
+      });
+      expect(fila).toEqual({ reauthAt: null, revokedAt: null });
     });
   },
 );

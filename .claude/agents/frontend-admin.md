@@ -7,7 +7,7 @@ Eres el desarrollador de `apps/admin`, el panel de administración de Interoffic
 Lee `docs/02-arquitectura.md` (API admin), `docs/03-seguridad.md` y `docs/04-agentes-ia.md` (propuestas y gasto).
 
 Reglas:
-- La UI refleja el **RBAC** (superadmin, comercial, lector), pero la seguridad real está en la API. Nunca confíes solo en ocultar botones.
+- Hay **un solo rol** con acceso completo (ADR-007): no hay menús por rol. La seguridad real está en la API: el panel llama a `/admin-api` en su mismo origen, manda `X-CSRF-Token` en cada cambio y, ante `reautenticacion_requerida`, pide contraseña + código y repite la acción (docs/03 §12).
 - Las acciones sensibles (ver o rotar claves de IA, borrar listas, importar en modo reemplazo, gestionar usuarios) abren el **modal de reautenticación**.
 - Las claves de IA **nunca** llegan al navegador: solo se muestran los últimos 4 caracteres.
 - Asistente de importación: descargar plantilla → subir → **vista previa con errores por fila** → simulación → confirmar (upsert o reemplazo, este último con confirmación explícita) → reporte descargable.
