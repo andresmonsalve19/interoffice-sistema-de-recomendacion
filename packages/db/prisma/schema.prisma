@@ -1,11 +1,15 @@
-// Esquema de datos del Asesor IA de Interoffice (docs/02-arquitectura.md §4).
+// Esquema de datos del Asesor IA de Interoffice (docs/02-arquitectura.md §4, ADR-003).
 //
 // Convenciones:
-// - Identificadores UUIDv7 (ordenables por tiempo, no adivinables).
+// - Identificadores UUIDv7 (ordenables por tiempo). No reemplazan la verificación de permisos:
+//   toda lectura de un recurso comprueba que pertenece a la sesión.
 // - Dinero en COP sin decimales y SIN IVA (context/07). Precio unitario: Int. Totales: BigInt.
 // - Costos de IA en USD: Decimal(12, 6).
 // - `esPrueba` marca los datos ficticios (context/README.md): se borran antes de la carga real.
-// - Restricciones que Prisma no expresa (CHECK, permisos) van en SQL dentro de la migración.
+// - Restricciones que Prisma no expresa (CHECK, triggers, permisos) van en SQL dentro de la
+//   migración y las verifica scripts/db/verificar-permisos.sh.
+// - Hashes de secretos de baja entropía (OTP, IP): HMAC-SHA256 con un secreto del entorno
+//   (pepper), nunca SHA-256 a secas: 10^6 códigos o 2^32 IPs se revierten en segundos.
 // - Los embeddings (pgvector) llegan en la tarea 2.6 con su propia migración.
 
 generator client {
@@ -30,6 +34,7 @@ enum RolAdmin {
 
 model AdminUser {
   id                String    @id @default(uuid(7)) @db.Uuid
+  /// En minúsculas (CHECK).
   email             String    @unique
   nombre            String
   rol               RolAdmin
@@ -37,8 +42,11 @@ model AdminUser {
   passwordHash      String
   /// Secreto TOTP cifrado con AES-256-GCM (MASTER_KEY). Nulo hasta enrolar el TOTP.
   totpSecretEnc     Bytes?
+  /// Versión de la MASTER_KEY con que se cifró el TOTP (rotación).
+  totpKeyVersion    Int?      @db.SmallInt
   totpActivadoAt    DateTime?
-  /// Hash de cada código de recuperación; se elimina al usarlo.
+  /// Hash de cada código de recuperación. Fase 3: consumir con una actualización condicional
+  /// atómica (o pasar a tabla propia) para que un código no sirva dos veces.
   recoveryCodesHash String[]
   failedAttempts    Int       @default(0)
   lockedUntil       DateTime?
@@ -56,18 +64,21 @@ model AdminUser {
 }
 
 model AdminSession {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  adminId    String    @db.Uuid
-  /// SHA-256 del token de la cookie: un volcado de la BD no permite secuestrar sesiones.
-  tokenHash  String    @unique
-  createdAt  DateTime  @default(now())
-  lastSeenAt DateTime  @default(now())
-  expiresAt  DateTime
+  id              String    @id @default(uuid(7)) @db.Uuid
+  adminId         String    @db.Uuid
+  /// SHA-256 del token de la cookie (token de alta entropía): un volcado de la BD no permite
+  /// secuestrar sesiones.
+  tokenHash       String    @unique
+  createdAt       DateTime  @default(now())
+  lastSeenAt      DateTime  @default(now())
+  expiresAt       DateTime
+  /// Momento en que se verificó el TOTP. Sin él, la sesión solo sirve para enrolar/verificar.
+  mfaVerificadaAt DateTime?
   /// Última reautenticación (contraseña + TOTP) para acciones sensibles.
-  reauthAt   DateTime?
-  revokedAt  DateTime?
-  ip         String
-  userAgent  String
+  reauthAt        DateTime?
+  revokedAt       DateTime?
+  ip              String
+  userAgent       String
 
   admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
 
@@ -75,7 +86,8 @@ model AdminSession {
   @@index([expiresAt])
 }
 
-/// Solo inserción: la migración revoca UPDATE, DELETE y TRUNCATE al rol de la aplicación.
+/// Solo inserción: triggers que rechazan UPDATE, DELETE y TRUNCATE para cualquier rol, más
+/// REVOKE al rol de la aplicación.
 model AuditLog {
   id        String   @id @default(uuid(7)) @db.Uuid
   /// Nulo cuando la acción la ejecuta el sistema (jobs, seeds).
@@ -83,6 +95,9 @@ model AuditLog {
   accion    String
   entidad   String
   entidadId String?
+  /// `antes` y `despues` guardan SOLO campos no sensibles (lista permitida, fase 3): nunca
+  /// secretos, hashes ni datos personales en claro (documento, correo). La tabla es
+  /// inmutable y la Ley 1581 exige poder suprimir datos personales.
   antes     Json?
   despues   Json?
   ip        String?
@@ -116,24 +131,27 @@ enum OrigenCliente {
 }
 
 model Client {
-  id           String        @id @default(uuid(7)) @db.Uuid
-  tipo         TipoCliente
-  tipoDoc      TipoDocumento
-  /// Solo dígitos, sin DV ni separadores.
-  documento    String
+  id                String        @id @default(uuid(7)) @db.Uuid
+  tipo              TipoCliente
+  tipoDoc           TipoDocumento
+  /// Solo dígitos (1 a 15, igual que packages/shared), sin DV ni separadores.
+  documento         String
   /// Dígito de verificación (solo NIT).
-  dv           Int?          @db.SmallInt
-  nombre       String
-  /// En minúsculas (lo normaliza la aplicación).
-  email        String
-  priceListId  String        @db.Uuid
-  origen       OrigenCliente
-  /// Fecha de la autorización de tratamiento de datos (Ley 1581, docs/03 §4).
-  habeasDataAt DateTime?
-  activo       Boolean       @default(true)
-  esPrueba     Boolean       @default(false)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  dv                Int?          @db.SmallInt
+  nombre            String
+  /// En minúsculas (CHECK).
+  email             String
+  priceListId       String        @db.Uuid
+  origen            OrigenCliente
+  /// Fecha de la autorización de tratamiento de datos (Ley 1581, docs/03 §4). Obligatoria
+  /// para los clientes que se registran solos (CHECK).
+  habeasDataAt      DateTime?
+  /// Versión del texto de autorización que aceptó (prueba del consentimiento).
+  habeasDataVersion String?
+  activo            Boolean       @default(true)
+  esPrueba          Boolean       @default(false)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   priceList    PriceList       @relation(fields: [priceListId], references: [id], onDelete: Restrict)
   otps         OtpCode[]
@@ -145,38 +163,48 @@ model Client {
 }
 
 model OtpCode {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  clientId  String    @db.Uuid
-  /// Hash del código de 6 dígitos (nunca en texto plano).
-  codeHash  String
-  expiresAt DateTime
-  attempts  Int       @default(0) @db.SmallInt
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  id              String    @id @default(uuid(7)) @db.Uuid
+  clientId        String    @db.Uuid
+  /// Sesión que lo pidió: el código solo sirve en esa sesión.
+  clientSessionId String    @db.Uuid
+  /// HMAC-SHA256 del código de 6 dígitos con OTP_PEPPER (nunca en texto plano).
+  codeHash        String
+  expiresAt       DateTime
+  /// Máximo 5 (CHECK; docs/03 §2).
+  attempts        Int       @default(0) @db.SmallInt
+  usedAt          DateTime?
+  createdAt       DateTime  @default(now())
 
-  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sesion ClientSession @relation(fields: [clientSessionId], references: [id], onDelete: Cascade)
 
   @@index([clientId, createdAt])
+  @@index([clientSessionId])
 }
 
 model ClientSession {
-  id          String    @id @default(uuid(7)) @db.Uuid
+  id              String    @id @default(uuid(7)) @db.Uuid
   /// Nulo para visitantes no registrados (lista por defecto).
-  clientId    String?   @db.Uuid
+  clientId        String?   @db.Uuid
   /// La lista vive aquí, en el servidor: ninguna ruta la acepta desde el navegador.
-  priceListId String    @db.Uuid
-  tokenHash   String    @unique
-  createdAt   DateTime  @default(now())
-  expiresAt   DateTime
-  revokedAt   DateTime?
-  /// Hash de la IP (docs/03 §4).
-  ipHash      String
+  /// Fase 3: revocar las sesiones del cliente cuando el admin le cambie la lista.
+  priceListId     String    @db.Uuid
+  /// Momento en que se verificó el OTP. Obligatorio para usar una lista que lo exige.
+  otpVerificadoAt DateTime?
+  tokenHash       String    @unique
+  createdAt       DateTime  @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  /// HMAC-SHA256 de la IP con IP_PEPPER (docs/03 §4).
+  ipHash          String
 
   client         Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
   priceList      PriceList      @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  otps           OtpCode[]
   conversaciones Conversation[]
 
   @@index([clientId])
+  @@index([priceListId])
   @@index([expiresAt])
 }
 
@@ -190,17 +218,12 @@ enum TipoProducto {
   ADICIONAL
 }
 
+/// Definiciones de context/09 (CHECK contra `stock`).
 enum EstadoProducto {
   DISPONIBLE
   AGOTADO
   PROXIMAMENTE
   NO_APLICA
-  INACTIVO
-}
-
-enum GrupoOpcion {
-  MECANISMO
-  BRAZO
 }
 
 /// Secciones de la lista de precios (p. ej. "SILLAS GERENTES").
@@ -212,13 +235,18 @@ model Category {
   productos Product[]
 }
 
+/// Un producto = una fila vendible de la lista de precios.
+/// Clave natural: (codigo, referencia). Sin código (adicionales, context/12 A3): referencia.
 model Product {
   id              String         @id @default(uuid(7)) @db.Uuid
-  /// Código de la lista. NO es único: la fuente trae duplicados (context/12 A1, A2) y
+  /// Código de la lista. NO es único solo: la fuente trae duplicados (context/12 A1, A2) y
   /// adicionales sin código (A3).
   codigo          String?
   referencia      String
   nombre          String
+  /// Modelo del catálogo que agrupa las variantes (p. ej. "EVO EJ-260" agrupa sus 15
+  /// combinaciones de mecanismo × brazo). Cada variante se distingue por `atributos`.
+  familia         String?
   /// Nombres alternativos para la búsqueda (p. ej. el nombre del catálogo PDF, context/13).
   alias           String[]
   tipo            TipoProducto
@@ -226,10 +254,13 @@ model Product {
   descripcion     String
   /// Características del catálogo: mecanismo, brazos, base, rodachina, columna, material…
   atributos       Json           @default("{}")
+  /// DISPONIBLE ⇒ stock > 0 · AGOTADO ⇒ stock = 0 · NO_APLICA ⇔ stock nulo (CHECK).
   estado          EstadoProducto
   stock           Int?
   disponibleDesde DateTime?      @db.Date
   notaStock       String?
+  /// Visible para clientes e IA. Desactivar no altera el estado de inventario.
+  activo          Boolean        @default(true)
   /// Fila del Excel de origen (trazabilidad de la importación).
   filaOrigen      Int?
   esPrueba        Boolean        @default(false)
@@ -238,8 +269,6 @@ model Product {
 
   categoria         Category               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   imagenes          ProductImage[]
-  opciones          ProductOption[]        @relation("OpcionesDelProducto")
-  variantesDe       ProductOption[]        @relation("VarianteDeOpcion")
   compatibleCon     ProductCompatibility[] @relation("ParteCompatible")
   partesCompatibles ProductCompatibility[] @relation("ProductoConPartes")
   paquetes          BundleItem[]
@@ -248,8 +277,10 @@ model Product {
   recomendaciones   Recommendation[]
   itemsCotizados    QuoteItem[]
 
-  @@index([codigo])
+  @@unique([codigo, referencia])
+  @@unique([referencia], where: raw("codigo IS NULL"), map: "Product_referencia_sin_codigo_key")
   @@index([referencia])
+  @@index([familia])
   @@index([categoryId])
   @@index([tipo, estado])
 }
@@ -257,7 +288,7 @@ model Product {
 model ProductImage {
   id        String @id @default(uuid(7)) @db.Uuid
   productId String @db.Uuid
-  /// Ruta relativa al almacenamiento de imágenes (nunca una URL externa).
+  /// Ruta relativa al almacenamiento de imágenes, sin ".." ni "/" inicial (CHECK).
   path      String
   alt       String
   orden     Int    @default(0)
@@ -267,20 +298,6 @@ model ProductImage {
   @@index([productId, orden])
 }
 
-/// Opciones de configuración de una silla (mecanismo × brazo) y la variante que les corresponde.
-model ProductOption {
-  id                String      @id @default(uuid(7)) @db.Uuid
-  productId         String      @db.Uuid
-  grupo             GrupoOpcion
-  valor             String
-  varianteProductId String?     @db.Uuid
-
-  producto Product  @relation("OpcionesDelProducto", fields: [productId], references: [id], onDelete: Cascade)
-  variante Product? @relation("VarianteDeOpcion", fields: [varianteProductId], references: [id], onDelete: SetNull)
-
-  @@unique([productId, grupo, valor])
-}
-
 /// Parte ↔ silla. Solo compatibilidades explícitas en las fuentes (context/12 A17).
 model ProductCompatibility {
   id         String  @id @default(uuid(7)) @db.Uuid
@@ -288,6 +305,7 @@ model ProductCompatibility {
   productoId String  @db.Uuid
   /// De dónde sale: "catalogo", "lista", "context/13"…
   fuente     String
+  /// false = probable o inferida (⚠️ en context/13), pendiente de confirmar con Interoffice.
   verificado Boolean @default(false)
 
   parte    Product @relation("ParteCompatible", fields: [parteId], references: [id], onDelete: Cascade)
@@ -298,9 +316,10 @@ model ProductCompatibility {
 }
 
 /// Ítems que se venden juntos con un solo precio (celdas combinadas del Excel, context/07).
+/// La clave se deriva de los CÓDIGOS que lo forman, no de las filas del Excel, para que
+/// reimportar con filas movidas no cree un paquete paralelo con precio viejo.
 model ProductBundle {
   id       String  @id @default(uuid(7)) @db.Uuid
-  /// p. ej. "PAQ-E110-112".
   clave    String  @unique
   nombre   String
   esPrueba Boolean @default(false)
@@ -324,6 +343,7 @@ model BundleItem {
 
 // ──────────────────────────── Precios e inventario ────────────────────────────
 
+/// Precios siempre SIN IVA ("Precios mas IVA 19%", context/07): el IVA se suma en la cotización.
 model PriceList {
   id          String   @id @default(uuid(7)) @db.Uuid
   /// 1 = cliente final (por defecto), 2 = cliente repetitivo (exige OTP).
@@ -334,17 +354,17 @@ model PriceList {
   esDefault   Boolean  @default(false)
   /// Texto de la fuente, p. ej. "ABRIL 2026".
   vigencia    String?
-  /// Los precios de Interoffice son "más IVA 19%" (context/07).
-  ivaIncluido Boolean  @default(false)
-  /// Exigir OTP al correo registrado para usar esta lista.
-  requiereOtp Boolean  @default(false)
+  /// Exigir OTP al correo registrado. Seguro por defecto: toda lista que no sea la de defecto
+  /// lo exige y la de defecto no (CHECK), así una lista nueva nunca queda abierta.
+  requiereOtp Boolean  @default(true)
   esPrueba    Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  items    PriceListItem[]
-  clientes Client[]
-  sesiones ClientSession[]
+  items         PriceListItem[]
+  clientes      Client[]
+  sesiones      ClientSession[]
+  importaciones ImportJob[]
 
   @@unique([esDefault], where: raw("\"esDefault\""), map: "PriceList_unica_por_defecto")
 }
@@ -383,6 +403,8 @@ model StockMovement {
   importacion ImportJob? @relation(fields: [importJobId], references: [id], onDelete: SetNull)
 
   @@index([productId, createdAt])
+  @@index([actorId])
+  @@index([importJobId])
 }
 
 // ─────────────────────────── Conversación y cotización ───────────────────────────
@@ -407,7 +429,10 @@ enum ValorFeedback {
 
 model Conversation {
   id              String             @id @default(uuid(7)) @db.Uuid
-  clientSessionId String             @db.Uuid
+  /// Nulo cuando la sesión se purga o el cliente ejerce su derecho de supresión.
+  clientSessionId String?            @db.Uuid
+  /// Lista con la que se conversó (copiada de la sesión, para el evaluador).
+  priceListNumero Int                @db.SmallInt
   estado          EstadoConversacion @default(ACTIVA)
   resumen         String?
   /// Puntaje del evaluador asíncrono (docs/04).
@@ -415,7 +440,7 @@ model Conversation {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
-  sesion          ClientSession    @relation(fields: [clientSessionId], references: [id], onDelete: Restrict)
+  sesion          ClientSession?   @relation(fields: [clientSessionId], references: [id], onDelete: SetNull)
   mensajes        Message[]
   recomendaciones Recommendation[]
   cotizaciones    Quote[]
@@ -445,18 +470,20 @@ model Message {
 model Recommendation {
   id             String   @id @default(uuid(7)) @db.Uuid
   conversationId String   @db.Uuid
-  productId      String   @db.Uuid
+  /// Nulo si el producto se borra (p. ej. al limpiar los datos de prueba).
+  productId      String?  @db.Uuid
   motivo         String
   aceptada       Boolean?
   createdAt      DateTime @default(now())
 
   conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  producto     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  producto     Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
 
   @@index([conversationId])
   @@index([productId])
 }
 
+/// Se consulta SIEMPRE por `id` y comprobando que pertenece a la sesión; `numero` solo se muestra.
 model Quote {
   id              String   @id @default(uuid(7)) @db.Uuid
   /// Consecutivo visible para el cliente.
@@ -465,6 +492,8 @@ model Quote {
   clientId        String?  @db.Uuid
   /// Lista con la que se calcularon los precios (copiada de la sesión).
   priceListNumero Int      @db.SmallInt
+  /// Tasa de IVA aplicada, en porcentaje (copiada al cotizar).
+  ivaPorcentaje   Int      @db.SmallInt
   subtotal        BigInt
   iva             BigInt
   total           BigInt
@@ -476,25 +505,31 @@ model Quote {
   cliente      Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
   items        QuoteItem[]
 
+  @@index([conversationId])
   @@index([clientId])
   @@index([createdAt])
 }
 
-/// Copia el precio y la descripción del momento: la cotización no cambia si cambia la lista.
+/// Copia código, referencia, descripción y precio del momento: la cotización no cambia si
+/// cambia o se borra el producto.
 model QuoteItem {
   id          String  @id @default(uuid(7)) @db.Uuid
   quoteId     String  @db.Uuid
   productId   String? @db.Uuid
   bundleId    String? @db.Uuid
+  codigo      String?
+  referencia  String
+  descripcion String
   cantidad    Int
   precioUnit  Int
-  descripcion String
 
   cotizacion Quote          @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   producto   Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
   paquete    ProductBundle? @relation(fields: [bundleId], references: [id], onDelete: SetNull)
 
   @@index([quoteId])
+  @@index([productId])
+  @@index([bundleId])
 }
 
 model Feedback {
@@ -509,6 +544,7 @@ model Feedback {
   mensaje      Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@index([conversationId])
+  @@index([messageId])
 }
 
 // ─────────────────────────────────────── IA ───────────────────────────────────────
@@ -559,6 +595,7 @@ enum AccionTope {
 }
 
 /// Claves de API cifradas con AES-256-GCM (MASTER_KEY fuera de la BD, docs/03 §2).
+/// Una sola clave activa por proveedor (índice único parcial).
 model AIProviderConfig {
   id          String      @id @default(uuid(7)) @db.Uuid
   proveedor   ProveedorIA
@@ -575,7 +612,8 @@ model AIProviderConfig {
 
   creadaPor AdminUser @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
-  @@index([proveedor, activo])
+  @@unique([proveedor], where: raw("activo"), map: "AIProviderConfig_una_activa_por_proveedor")
+  @@index([createdById])
 }
 
 model AgentConfig {
@@ -585,10 +623,13 @@ model AgentConfig {
   modelo          String
   temperatura     Decimal     @default(0.3) @db.Decimal(3, 2)
   maxTokens       Int
+  /// Restrict: no se puede borrar el prompt que usa un agente (el guardián vive en el prompt).
   promptVersionId String?     @db.Uuid
   updatedAt       DateTime    @updatedAt
 
-  promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
+  promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: Restrict)
+
+  @@index([promptVersionId])
 }
 
 model PromptVersion {
@@ -608,6 +649,7 @@ model PromptVersion {
   @@unique([agente, version])
   /// Una sola versión ACTIVA por agente.
   @@unique([agente], where: raw("estado = 'ACTIVA'"), map: "PromptVersion_una_activa_por_agente")
+  @@index([evalRunId])
 }
 
 model ImprovementProposal {
@@ -624,6 +666,7 @@ model ImprovementProposal {
   revisadoPor AdminUser? @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
 
   @@index([estado, createdAt])
+  @@index([revisadoPorId])
 }
 
 model EvalCase {
@@ -717,9 +760,13 @@ enum EstadoImportacion {
 model ImportJob {
   id             String            @id @default(uuid(7)) @db.Uuid
   tipo           TipoImportacion
+  /// Lista destino, la elige el admin (obligatoria si tipo = LISTA, CHECK).
+  priceListId    String?           @db.Uuid
   /// Nombre aleatorio en el almacenamiento (nunca el nombre original como ruta).
   archivoPath    String
   nombreOriginal String
+  /// SHA-256 del archivo subido (trazabilidad y detección de reimportaciones).
+  archivoSha256  String            @db.Char(64)
   modo           ModoImportacion
   estado         EstadoImportacion @default(PENDIENTE)
   preview        Json?
@@ -730,7 +777,10 @@ model ImportJob {
   updatedAt      DateTime          @updatedAt
 
   actor       AdminUser       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  lista       PriceList?      @relation(fields: [priceListId], references: [id], onDelete: Restrict)
   movimientos StockMovement[]
 
   @@index([estado, createdAt])
+  @@index([actorId])
+  @@index([priceListId])
 }
