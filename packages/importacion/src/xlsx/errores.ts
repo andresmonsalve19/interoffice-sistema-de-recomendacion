@@ -6,5 +6,5 @@ export class ArchivoInvalidoError extends Error {
   override readonly name = 'ArchivoInvalidoError';
 }
 
-export const danado = (detalle: string) =>
-  new ArchivoInvalidoError(`El archivo .xlsx está dañado o no es válido (${detalle}).`);
+export const danado = (detalle: string, opciones?: ErrorOptions) =>
+  new ArchivoInvalidoError(`El archivo .xlsx está dañado o no es válido (${detalle}).`, opciones);

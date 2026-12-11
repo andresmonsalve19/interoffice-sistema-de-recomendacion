@@ -8,6 +8,7 @@ import {
   prepararXlsx,
   revisarPartes,
 } from './archivo.js';
+import { letrasDeColumna } from './columnas.js';
 
 interface Entrada {
   nombre: string;
@@ -35,14 +36,6 @@ function conEspacio(xml: string): string {
   );
 }
 
-/** "A".."XFD" de un número de columna. */
-function letras(n: number): string {
-  let texto = '';
-  for (; n > 0; n = Math.floor((n - 1) / 26))
-    texto = String.fromCharCode(65 + ((n - 1) % 26)) + texto;
-  return texto;
-}
-
 /**
  * Las filas y celdas sin número lo reciben en orden, como en Excel (la revisión lo exige); las
  * pruebas lo escriben solo cuando importa.
@@ -60,7 +53,7 @@ function numerar(xml: string): string {
         return r === undefined ? `<row r="${fila}"${atributos}${fin}>` : todo;
       }
       if (r !== undefined) return todo;
-      return `<c r="${letras(++columna)}${fila}"${atributos}${fin}>`;
+      return `<c r="${letrasDeColumna(++columna)}${fila}"${atributos}${fin}>`;
     },
   );
 }

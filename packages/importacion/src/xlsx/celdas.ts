@@ -4,6 +4,7 @@
  * libros externos, p. ej. `+[1]DISTRIBUIDOR!E4/0.75`).
  */
 import type { Cell, CellValue, Worksheet } from 'exceljs';
+import { numeroDeColumna } from './columnas.js';
 
 /** Texto de una celda sin espacios al inicio ni al final ('' si está vacía). */
 export function textoCelda(valor: CellValue): string {
@@ -214,9 +215,7 @@ export function rangosCombinados(hoja: Worksheet): Map<string, Rango> {
 export function direccion(texto: string): { columna: number; fila: number } {
   const m = /^\$?([A-Z]{1,3})\$?(\d+)$/i.exec(texto);
   if (!m) throw new Error(`Dirección de celda inválida: ${texto}`);
-  let columna = 0;
-  for (const letra of m[1]!.toUpperCase()) columna = columna * 26 + (letra.charCodeAt(0) - 64);
-  return { columna, fila: Number(m[2]) };
+  return { columna: numeroDeColumna(m[1]!), fila: Number(m[2]) };
 }
 
 /** Rango combinado que contiene la celda, o null. */

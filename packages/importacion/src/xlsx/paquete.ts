@@ -10,13 +10,12 @@
  * `SHEET1.xml`) hacían que Excel mostrara unos datos y se importaran otros. Por eso se exige la
  * forma canónica que escribe Excel: cada relación con su tipo apunta a la parte de nombre fijo.
  */
-import { SaxesParser } from 'saxes';
-import { ArchivoInvalidoError, danado } from './errores.js';
+import { danado } from './errores.js';
+import { ESPACIO_PRINCIPAL, recorrerXml, texto } from './xml.js';
 
 const RELACIONES = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const TIPOS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const DOCUMENTO = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const PRINCIPAL = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const SPREADSHEETML = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
 
 /** A dónde puede apuntar cada tipo de relación del libro (ruta relativa a `xl/`). */
@@ -66,38 +65,32 @@ function leerLista(
   hijos: readonly string[],
   parte: string,
 ): Elemento[] {
-  const parser = new SaxesParser({ xmlns: true });
   const elementos: Elemento[] = [];
   let profundidad = 0;
-  parser.on('opentag', (nodo) => {
-    const nombreValido = profundidad === 0 ? nodo.local === raiz : hijos.includes(nodo.local);
-    if (nodo.uri !== espacio || nodo.prefix !== '' || profundidad > 1 || !nombreValido) {
-      throw danado(parte);
-    }
-    if (profundidad === 1) {
-      const atributos: Record<string, string> = {};
-      for (const atributo of Object.values(nodo.attributes)) {
-        if (atributo.uri === '') atributos[atributo.local] = atributo.value;
-      }
-      elementos.push({ nombre: nodo.local, atributos });
-    }
-    profundidad++;
-  });
-  parser.on('closetag', () => profundidad--);
-  parser.on('text', (texto) => {
-    if (texto.trim() !== '') throw danado(parte);
-  });
-  for (const evento of ['cdata', 'doctype'] as const) {
-    parser.on(evento, () => {
-      throw danado(parte);
-    });
-  }
-  try {
-    parser.write(xml).close();
-  } catch (error) {
-    if (error instanceof ArchivoInvalidoError) throw error;
-    throw danado(parte);
-  }
+  recorrerXml(
+    xml,
+    {
+      alAbrir: (nodo) => {
+        const nombreValido = profundidad === 0 ? nodo.local === raiz : hijos.includes(nodo.local);
+        if (nodo.uri !== espacio || nodo.prefix !== '' || profundidad > 1 || !nombreValido) {
+          throw danado(parte);
+        }
+        if (profundidad === 1) {
+          const atributos: Record<string, string> = {};
+          for (const atributo of Object.values(nodo.attributes)) {
+            if (atributo.uri === '') atributos[atributo.local] = atributo.value;
+          }
+          elementos.push({ nombre: nodo.local, atributos });
+        }
+        profundidad++;
+      },
+      alTexto: (contenido) => {
+        if (contenido.trim() !== '') throw danado(parte);
+      },
+      alCerrar: () => profundidad--,
+    },
+    parte,
+  );
   return elementos;
 }
 
@@ -179,29 +172,28 @@ export function revisarPaquete(partes: Map<string, Uint8Array>): void {
  * (el nombre que busca exceljs), y cada hoja está una sola vez.
  */
 function revisarHojasDelLibro(xml: string, hojas: Map<string, string>): void {
-  const parser = new SaxesParser({ xmlns: true });
   const usadas = new Set<string>();
-  parser.on('opentag', (nodo) => {
-    if (nodo.uri !== PRINCIPAL || nodo.local !== 'sheet') return;
-    const deRelacion = Object.values(nodo.attributes).filter((a) => a.uri === DOCUMENTO);
-    const id = deRelacion[0]?.value;
-    if (
-      deRelacion.length !== 1 ||
-      deRelacion[0]!.name !== 'r:id' ||
-      id === undefined ||
-      !hojas.has(id) ||
-      usadas.has(id)
-    ) {
-      throw danado('hojas del libro');
-    }
-    usadas.add(id);
-  });
-  try {
-    parser.write(xml).close();
-  } catch (error) {
-    if (error instanceof ArchivoInvalidoError) throw error;
-    throw danado('XML');
-  }
+  recorrerXml(
+    xml,
+    {
+      alAbrir: (nodo) => {
+        if (nodo.uri !== ESPACIO_PRINCIPAL || nodo.local !== 'sheet') return;
+        const deRelacion = Object.values(nodo.attributes).filter((a) => a.uri === DOCUMENTO);
+        const id = deRelacion[0]?.value;
+        if (
+          deRelacion.length !== 1 ||
+          deRelacion[0]!.name !== 'r:id' ||
+          id === undefined ||
+          !hojas.has(id) ||
+          usadas.has(id)
+        ) {
+          throw danado('hojas del libro');
+        }
+        usadas.add(id);
+      },
+    },
+    'XML',
+  );
   if (usadas.size !== hojas.size) throw danado('hojas del libro');
 }
 
@@ -242,6 +234,3 @@ function revisarTipos(partes: Map<string, Uint8Array>): void {
     }
   }
 }
-
-const decodificador = new TextDecoder();
-const texto = (datos: Uint8Array) => decodificador.decode(datos);
