@@ -5,7 +5,8 @@
  *
  * - El lector corre en un `worker_thread` con tope de memoria (`resourceLimits`) y sin las
  *   variables de entorno del proceso (secretos). Como mucho ANALISIS_SIMULTANEOS a la vez: los
- *   demás esperan turno (el tiempo límite corre desde que el hilo arranca).
+ *   demás esperan turno (el tiempo límite corre desde que el hilo arranca), y si ya esperan
+ *   ESPERAS_MAXIMAS se rechaza (AnalisisOcupadoError): cada espera retiene su archivo en memoria.
  * - El tope de memoria del hilo no es absoluto (V8 a veces termina el proceso entero al llegar
  *   al límite): el worker además debe correr con límite de memoria propio (docs/03 §9).
  * - Al vencer el tiempo el hilo se termina (`terminate()`), aunque esté en un bucle.
@@ -67,17 +68,31 @@ const ERRORES = new Map<string, (mensaje: string) => Error>([
   ['FormatoListaError', (m) => new FormatoListaError(m)],
 ]);
 
+/** Hay demasiados archivos esperando turno: el pedido no se analizó y puede repetirse luego. */
+export class AnalisisOcupadoError extends Error {
+  override readonly name = 'AnalisisOcupadoError';
+}
+
 const MEMORIA_MINIMA_MB = 128;
 /** Análisis a la vez: cada hilo puede usar hasta `memoriaMaximaMb` (el VPS tiene 8 GB). */
 const ANALISIS_SIMULTANEOS = 2;
+/** Pedidos que pueden esperar turno a la vez. */
+const ESPERAS_MAXIMAS = 8;
 
 let enCurso = 0;
 const enEspera: (() => void)[] = [];
 
-/** Espera un turno; devuelve la función que lo libera (y se lo pasa al siguiente en espera). */
-async function turno(): Promise<() => void> {
+/**
+ * Espera un turno; devuelve la función que lo libera (y se lo pasa al siguiente en espera).
+ * Exportada solo para las pruebas.
+ */
+export async function turno(): Promise<() => void> {
   if (enCurso < ANALISIS_SIMULTANEOS) enCurso++;
-  else await new Promise<void>((resolve) => enEspera.push(resolve));
+  else if (enEspera.length >= ESPERAS_MAXIMAS) {
+    throw new AnalisisOcupadoError(
+      'Hay muchos archivos analizándose: intente de nuevo en unos minutos.',
+    );
+  } else await new Promise<void>((resolve) => enEspera.push(resolve));
   return () => {
     const siguiente = enEspera.shift();
     if (siguiente) siguiente();

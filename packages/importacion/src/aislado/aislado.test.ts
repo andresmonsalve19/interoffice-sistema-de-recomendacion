@@ -7,7 +7,12 @@ import {
 } from '../clientes/leer-clientes.js';
 import { crearPlantilla, PLANTILLA_CLIENTES } from '../plantillas/plantillas.js';
 import { ArchivoInvalidoError } from '../xlsx/archivo.js';
-import { leerClientesAislado, leerListaPreciosAislado } from './aislado.js';
+import {
+  AnalisisOcupadoError,
+  leerClientesAislado,
+  leerListaPreciosAislado,
+  turno,
+} from './aislado.js';
 
 async function clientes(): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
@@ -65,5 +70,26 @@ describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
       Array.from({ length: 5 }, () => leerClientesAislado(archivo)),
     );
     expect(resultados.map((r) => r.filas.length)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('da dos turnos a la vez, pasa el turno al siguiente y deja esperar como mucho a 8', async () => {
+    const primero = await turno();
+    const segundo = await turno();
+    let tercero: (() => void) | null = null;
+    const esperaTercero = turno().then((liberar) => (tercero = liberar));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(tercero).toBeNull();
+    primero();
+    await esperaTercero;
+    expect(tercero).not.toBeNull();
+
+    const esperas = Array.from({ length: 8 }, () => turno());
+    await expect(turno()).rejects.toThrow(AnalisisOcupadoError);
+    segundo();
+    tercero!();
+    // Cada uno, al liberar, le pasa el turno al siguiente: todos terminan.
+    for (const espera of esperas) (await espera)();
+    const otro = await turno();
+    otro();
   });
 });

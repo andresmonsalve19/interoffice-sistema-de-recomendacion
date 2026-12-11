@@ -7,6 +7,7 @@ export {
   type RevisionXlsx,
 } from './xlsx/archivo.js';
 export {
+  AnalisisOcupadoError,
   leerClientesAislado,
   leerListaPreciosAislado,
   type OpcionesAislamiento,
