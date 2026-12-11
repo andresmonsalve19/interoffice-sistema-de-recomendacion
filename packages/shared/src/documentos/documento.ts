@@ -8,11 +8,12 @@
 export const DIGITOS_MAXIMOS_DOCUMENTO = 15;
 
 /**
- * Solo dígitos, o grupos de miles separados por punto o espacio, siempre el mismo separador
+ * Solo dígitos, o grupos de miles separados por punto, espacio o espacio duro (no saltos de línea
+ * ni tabulaciones), siempre el mismo separador
  * ("10.203.040", "10 203 040"). La coma no se acepta: en Colombia es el separador decimal, y
  * "10.203.040,00" o "10203040,5" no deben convertirse en otro número.
  */
-const CON_MILES = /^\d{1,3}([.\s])\d{3}(?:\1\d{3})*$/;
+const CON_MILES = /^\d{1,3}([. \u00a0])\d{3}(?:\1\d{3})*$/;
 
 /**
  * Quita los separadores de miles y los ceros a la izquierda. Devuelve null si el texto no es un

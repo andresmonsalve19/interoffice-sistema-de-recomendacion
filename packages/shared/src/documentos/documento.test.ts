@@ -6,7 +6,8 @@ describe('normalizarDocumento', () => {
     expect(normalizarDocumento('10.203.040')).toBe('10203040');
     expect(normalizarDocumento(' 0010203040 ')).toBe('10203040');
     expect(normalizarDocumento('1 234 567')).toBe('1234567');
-    expect(normalizarDocumento('1 234 567')).toBe('1234567');
+    // Espacio duro (U+00A0), el que pone Excel en algunos formatos de miles.
+    expect(normalizarDocumento('1\u00a0234\u00a0567')).toBe('1234567');
     expect(normalizarDocumento('9'.repeat(15))).toBe('9'.repeat(15));
   });
 
@@ -17,7 +18,16 @@ describe('normalizarDocumento', () => {
   });
 
   it('no convierte decimales ni separadores mezclados en otro número', () => {
-    const malos = ['10203040,5', '1.020.304,00', '10,203,040', '1.234 567', '1.2345', '12.34'];
+    const malos = [
+      '10\n203\n040',
+      '10\t203\t040',
+      '10203040,5',
+      '1.020.304,00',
+      '10,203,040',
+      '1.234 567',
+      '1.2345',
+      '12.34',
+    ];
     for (const malo of malos) expect(normalizarDocumento(malo), malo).toBeNull();
   });
 });
