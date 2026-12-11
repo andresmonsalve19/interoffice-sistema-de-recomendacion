@@ -13,7 +13,6 @@
 import ExcelJS, { type DataValidation, type Worksheet } from 'exceljs';
 import { COLUMNAS_CLIENTES } from '../clientes/leer-clientes.js';
 import { COLUMNAS_LISTA } from '../listas/leer-lista.js';
-import { LIMITES_XLSX } from '../xlsx/archivo.js';
 
 export interface ColumnaPlantilla {
   titulo: string;
@@ -41,8 +40,15 @@ export interface Plantilla {
   notas: readonly string[];
 }
 
-/** Filas de datos que admite el importador (la fila 1 es el encabezado). */
-export const ULTIMA_FILA_PLANTILLA = LIMITES_XLSX.filasMaximas;
+/**
+ * Última fila con listas desplegables (3000 filas de datos). Queda por debajo del tope del lector
+ * (`LIMITES_XLSX.filasMaximas`) para que insertar filas en Excel, que corre las validaciones hacia
+ * abajo, no deje datos válidos en la plantilla y rechazados al importar.
+ */
+export const ULTIMA_FILA_PLANTILLA = 3001;
+const NOTA_FILAS =
+  `Llene hasta la fila ${ULTIMA_FILA_PLANTILLA} (${ULTIMA_FILA_PLANTILLA - 1} filas de datos); ` +
+  'si tiene más, divídalas en varios archivos.';
 
 const lista = (opciones: readonly string[], error: string): DataValidation => ({
   type: 'list',
@@ -65,71 +71,90 @@ const entero = (minimo: number, error: string): DataValidation => ({
   error,
 });
 
-export const PLANTILLA_CLIENTES: Plantilla = {
-  archivo: 'plantilla-clientes.xlsx',
-  hoja: 'CLIENTES',
-  titulo: 'Plantilla de clientes',
-  columnas: [
-    {
-      titulo: COLUMNAS_CLIENTES.tipo,
-      ancho: 18,
-      validacion: lista(['EMPRESA', 'PERSONA NATURAL'], 'Elija EMPRESA o PERSONA NATURAL.'),
-      ayuda: 'EMPRESA o PERSONA NATURAL.',
-      ejemplo: 'EMPRESA',
-    },
-    {
-      titulo: COLUMNAS_CLIENTES.tipoDoc,
-      ancho: 20,
-      validacion: lista(['NIT', 'CC', 'CE'], 'Elija NIT, CC o CE.'),
-      ayuda: 'NIT, CC (cédula de ciudadanía) o CE (cédula de extranjería). Una empresa va con NIT.',
-      ejemplo: 'NIT',
-    },
-    {
-      titulo: COLUMNAS_CLIENTES.documento,
-      ancho: 22,
-      texto: true,
-      ayuda:
-        'Solo el número, sin DV (los puntos y espacios se quitan). Para NIT también se acepta ' +
-        '"número-DV" si la columna DV está vacía.',
-      ejemplo: '999000001',
-    },
-    {
-      titulo: COLUMNAS_CLIENTES.dv,
-      ancho: 6,
-      texto: true,
-      ayuda:
-        'Dígito de verificación del NIT (obligatorio para NIT; se comprueba). Vacío para CC y CE.',
-      ejemplo: '2',
-    },
-    {
-      titulo: COLUMNAS_CLIENTES.nombre,
-      ancho: 40,
-      ayuda: 'Nombre de la persona o razón social de la empresa (máximo 200 caracteres).',
-      ejemplo: 'EMPRESA DE EJEMPLO S.A.S.',
-    },
-    {
-      titulo: COLUMNAS_CLIENTES.correo,
-      ancho: 34,
-      ayuda:
-        'Correo del cliente. Obligatorio: a este correo llega el código de verificación de la ' +
-        'lista 2.',
-      ejemplo: 'compras@example.com',
-    },
-    {
-      titulo: COLUMNAS_CLIENTES.lista,
-      ancho: 18,
-      validacion: lista(['1', '2'], 'Elija la lista 1 o la 2.'),
-      ayuda: '1 = cliente final (la de defecto) · 2 = cliente repetitivo (pide código por correo).',
-      ejemplo: '2',
-    },
-  ],
-  notas: [
-    'Un cliente por fila, desde la fila 2. Las filas vacías se ignoran.',
-    'No repita el mismo tipo y número de documento: esa fila se rechaza.',
-    'Si dos clientes comparten correo, la vista previa lo avisa.',
-    'Antes de importar, el admin muestra una vista previa con los errores de cada fila.',
-  ],
+const EXPLICACION_LISTAS: Record<number, string> = {
+  1: '1 = cliente final (la de defecto)',
+  2: '2 = cliente repetitivo (pide código por correo)',
 };
+
+/**
+ * Plantilla de clientes con las listas de precios que existen (por defecto 1 y 2, como el lector:
+ * `OpcionesClientes.listas`). La lista desplegable de LISTA DE PRECIOS solo ofrece esas.
+ */
+export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla {
+  if (listas.length === 0 || !listas.every((l) => Number.isInteger(l) && l > 0 && l < 1000)) {
+    throw new Error('Las listas deben ser enteros de 1 a 999.');
+  }
+  const opciones = listas.map(String);
+  return {
+    archivo: 'plantilla-clientes.xlsx',
+    hoja: 'CLIENTES',
+    titulo: 'Plantilla de clientes',
+    columnas: [
+      {
+        titulo: COLUMNAS_CLIENTES.tipo,
+        ancho: 18,
+        validacion: lista(['EMPRESA', 'PERSONA NATURAL'], 'Elija EMPRESA o PERSONA NATURAL.'),
+        ayuda: 'EMPRESA o PERSONA NATURAL.',
+        ejemplo: 'EMPRESA',
+      },
+      {
+        titulo: COLUMNAS_CLIENTES.tipoDoc,
+        ancho: 20,
+        validacion: lista(['NIT', 'CC', 'CE'], 'Elija NIT, CC o CE.'),
+        ayuda:
+          'NIT, CC (cédula de ciudadanía) o CE (cédula de extranjería). Una empresa va con NIT.',
+        ejemplo: 'NIT',
+      },
+      {
+        titulo: COLUMNAS_CLIENTES.documento,
+        ancho: 22,
+        texto: true,
+        ayuda:
+          'Solo el número, sin DV (los puntos y espacios se quitan). Para NIT también se acepta ' +
+          '"número-DV" si la columna DV está vacía.',
+        ejemplo: '999000001',
+      },
+      {
+        titulo: COLUMNAS_CLIENTES.dv,
+        ancho: 6,
+        texto: true,
+        ayuda:
+          'Dígito de verificación del NIT (obligatorio para NIT; se comprueba). Vacío para CC y CE.',
+        ejemplo: '2',
+      },
+      {
+        titulo: COLUMNAS_CLIENTES.nombre,
+        ancho: 40,
+        ayuda: 'Nombre de la persona o razón social de la empresa (máximo 200 caracteres).',
+        ejemplo: 'EMPRESA DE EJEMPLO S.A.S.',
+      },
+      {
+        titulo: COLUMNAS_CLIENTES.correo,
+        ancho: 34,
+        ayuda:
+          'Correo del cliente. Obligatorio: a este correo llega el código de verificación de la ' +
+          'lista 2.',
+        ejemplo: 'compras@example.com',
+      },
+      {
+        titulo: COLUMNAS_CLIENTES.lista,
+        ancho: 18,
+        validacion: lista(opciones, `Elija la lista ${opciones.join(' o la ')}.`),
+        ayuda: listas.map((l) => EXPLICACION_LISTAS[l] ?? `${l} = lista ${l}`).join(' · ') + '.',
+        ejemplo: opciones.at(-1)!,
+      },
+    ],
+    notas: [
+      'Un cliente por fila, desde la fila 2. Las filas vacías se ignoran.',
+      'No repita el mismo tipo y número de documento: esa fila se rechaza.',
+      'Si dos clientes comparten correo, la vista previa lo avisa.',
+      'Antes de importar, el admin muestra una vista previa con los errores de cada fila.',
+      'Pegue solo valores: las celdas con fórmulas se rechazan.',
+    ],
+  };
+}
+
+export const PLANTILLA_CLIENTES: Plantilla = plantillaClientes();
 
 export const PLANTILLA_LISTA: Plantilla = {
   archivo: 'plantilla-lista-precios.xlsx',
@@ -271,7 +296,7 @@ export async function crearPlantilla(plantilla: Plantilla): Promise<Uint8Array> 
   plantilla.columnas.forEach((c, i) => {
     if (!c.validacion) return;
     const letra = hoja.getColumn(i + 1).letter;
-    // Una sola regla por rango (sqref "A2:A5000"): no se repite celda por celda.
+    // Una sola regla por rango (sqref "A2:A3001"): no se repite celda por celda.
     (hoja as unknown as ConValidaciones).dataValidations.add(
       `${letra}2:${letra}${ULTIMA_FILA_PLANTILLA}`,
       c.validacion,
@@ -285,7 +310,7 @@ export async function crearPlantilla(plantilla: Plantilla): Promise<Uint8Array> 
     size: 14,
   };
   ayuda.addRow([]);
-  for (const nota of plantilla.notas) ayuda.addRow([`• ${nota}`]);
+  for (const nota of [...plantilla.notas, NOTA_FILAS]) ayuda.addRow([`• ${nota}`]);
   ayuda.addRow([]);
   ayuda.addRow(['Columna', 'Qué escribir', 'Ejemplo (ficticio)']).font = { bold: true };
   for (const c of plantilla.columnas) {

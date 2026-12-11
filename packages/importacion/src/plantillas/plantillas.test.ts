@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import { leerClientes } from '../clientes/leer-clientes.js';
 import { leerListaPrecios } from '../listas/leer-lista.js';
-import { extraerPartes, prepararXlsx } from '../xlsx/archivo.js';
+import { extraerPartes, LIMITES_XLSX, prepararXlsx } from '../xlsx/archivo.js';
 import {
   COLUMNAS_STOCK,
   crearPlantilla,
@@ -11,6 +11,7 @@ import {
   PLANTILLA_LISTA,
   PLANTILLA_STOCK,
   PLANTILLAS,
+  plantillaClientes,
   ULTIMA_FILA_PLANTILLA,
   type Plantilla,
 } from './plantillas.js';
@@ -51,14 +52,30 @@ describe('crearPlantilla', () => {
       plantilla.columnas.forEach((c, i) => {
         if (c.texto) expect(hoja.getColumn(i + 1).numFmt, c.titulo).toBe('@');
       });
-      // Las validaciones van por rango, hasta la última fila que acepta el importador.
+      // Las validaciones van por rango, con margen bajo el tope de filas del lector.
+      expect(ULTIMA_FILA_PLANTILLA).toBeLessThan(LIMITES_XLSX.filasMaximas);
       const xml = new TextDecoder().decode(extraerPartes(archivo).get('xl/worksheets/sheet1.xml'));
       const rangos = [...xml.matchAll(/sqref="([^"]+)"/g)].map((m) => m[1]);
       expect(rangos).toHaveLength(plantilla.columnas.filter((c) => c.validacion).length);
       for (const r of rangos)
         expect(r).toMatch(new RegExp(`^[A-Z]2:[A-Z]${ULTIMA_FILA_PLANTILLA}$`));
+      const notas = libro.getWorksheet('INSTRUCCIONES')!.getColumn(1).values.map(String);
+      expect(notas).toContain(
+        `• Llene hasta la fila ${ULTIMA_FILA_PLANTILLA} (3000 filas de datos); si tiene más, divídalas en varios archivos.`,
+      );
     },
   );
+
+  it('la plantilla de clientes ofrece solo las listas que existen', async () => {
+    const plantilla = plantillaClientes([1]);
+    const libro = await abrir(await crearPlantilla(plantilla));
+    expect(libro.getWorksheet('CLIENTES')!.getCell('G2').dataValidation.formulae).toEqual(['"1"']);
+    const columna = plantilla.columnas.find((c) => c.titulo === 'LISTA DE PRECIOS')!;
+    expect(columna.ayuda).toBe('1 = cliente final (la de defecto).');
+    expect(columna.ejemplo).toBe('1');
+    expect(() => plantillaClientes([])).toThrow();
+    expect(() => plantillaClientes([1, 2.5])).toThrow();
+  });
 
   it('las listas desplegables de clientes son las opciones que acepta el lector', async () => {
     const libro = await abrir(await crearPlantilla(PLANTILLA_CLIENTES));
