@@ -86,6 +86,12 @@ jobs:
           APP_DB_PASSWORD: ci_app
         run: bash infra/postgres/init/02-roles.sh
       - run: pnpm install --frozen-lockfile
+      - name: Aplica las migraciones con el rol dueño
+        env:
+          MIGRATION_DATABASE_URL: postgresql://ci:ci@localhost:5432/interoffice
+        run: pnpm db:deploy
+      - name: Permisos del rol de aplicación y reglas de integridad
+        run: bash scripts/db/verificar-permisos.sh
       - run: pnpm turbo run build --filter=@interoffice/api... --filter=@interoffice/worker...
       - name: /api/health responde 200 con la base de datos real
         run: |
