@@ -4,18 +4,41 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AppModule, type OpcionesApp } from './app.module.js';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import { AuthAdminService } from './auth-admin/auth-admin.service.js';
+import { verificarAcceso } from './auth-admin/guardia.js';
 import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
-import { TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
+import { MENSAJE_OCUPADO, TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
 import { ErrorApi } from './comun/error-api.js';
 import { FiltroErrores, responderError } from './comun/errores.js';
 import { type DestinoDeRegistro, opcionesDeRegistro, RegistroNest } from './comun/registro.js';
 import type { Entorno } from './entorno.js';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** El cuerpo quedó sin leer (error al recibir una imagen): no se reutiliza la conexión. */
+    cerrarConexion?: boolean;
+  }
+}
 
 /** Tope del cuerpo JSON. Una ruta que necesite más (p. ej. una carga) lo sube solo para ella. */
 export const TOPE_CUERPO = 64 * 1024;
 
 /** Rutas que reciben una imagen como cuerpo; en las demás, ese tipo es un 415 sin leerlo. */
 const RUTAS_CON_IMAGEN = new Set([RUTA_SUBIDA_IMAGEN]);
+
+/**
+ * Imágenes que se leen a la vez en toda la API. Cada una retiene hasta 5 MB en memoria; la
+ * cola de sharp (imagen.ts) solo cuenta las que ya se leyeron (auditoría de la 3.4).
+ */
+const MAX_LECTURAS_IMAGEN = 4;
+
+/**
+ * Tiempo máximo para recibir una solicitud completa. Sin él (el valor de Fastify), un envío a
+ * un byte por segundo retiene la conexión y su memoria sin límite.
+ */
+export const TOPE_RECEPCION_MS = 60_000;
+
+const demasiadoGrande = () => new ErrorApi(413, 'demasiado_grande', 'La imagen pesa más de 5 MB.');
 
 /** Lee el cuerpo hasta `tope` bytes; si pasa, corta con 413 sin seguir leyendo. */
 function leerCuerpo(flujo: NodeJS.ReadableStream, tope: number): Promise<Buffer> {
@@ -27,7 +50,7 @@ function leerCuerpo(flujo: NodeJS.ReadableStream, tope: number): Promise<Buffer>
       if (total > tope) {
         flujo.removeAllListeners('data');
         flujo.pause();
-        rechazar(new ErrorApi(413, 'demasiado_grande', 'La imagen pesa más de 5 MB.'));
+        rechazar(demasiadoGrande());
         return;
       }
       partes.push(parte);
@@ -106,6 +129,7 @@ export async function crearAppCon(
     // Caddy, a su vez, solo acepta X-Forwarded-For de los rangos de Cloudflare.
     trustProxy: ['loopback', 'uniquelocal'],
     bodyLimit: TOPE_CUERPO,
+    requestTimeout: TOPE_RECEPCION_MS,
     // Como el de Fastify, pero con el formato propio y sin mensajes en inglés.
     clientErrorHandler: (error: NodeJS.ErrnoException, socket) => {
       if (error.code === 'ECONNRESET' || socket.destroyed || !socket.writable) {
@@ -131,16 +155,44 @@ export async function crearAppCon(
   // puede disparar sin preflight de CORS (CSRF). Nest no registra los suyos (bodyParser: false).
   fastify.removeContentTypeParser('text/plain');
   // Imágenes de productos (3.4): solo en su ruta y con su propio tope. Pedir un tipo de imagen
-  // es una solicitud "no simple" (preflight de CORS) y la ruta exige además el token CSRF.
+  // es una solicitud "no simple" (preflight de CORS). El parser corre antes que la guardia de
+  // Nest, así que aquí se exigen ya la sesión, el origen y el token CSRF: sin ellos no se lee
+  // ni un byte (auditoría de la 3.4). La guardia vuelve a revisarlos después.
+  let auth: AuthAdminService | undefined;
+  let lecturas = 0;
   fastify.addContentTypeParser([...TIPOS_IMAGEN], (peticion, flujo, listo) => {
+    const fallar = (error: unknown) => {
+      // Lo que quede del cuerpo no se lee: la conexión se cierra tras la respuesta.
+      peticion.cerrarConexion = true;
+      listo(error as Error, undefined);
+    };
     if (!RUTAS_CON_IMAGEN.has(peticion.routeOptions.url ?? '')) {
-      listo(new ErrorApi(415, 'tipo_no_admitido', 'El tipo de contenido no se admite.'), undefined);
+      fallar(new ErrorApi(415, 'tipo_no_admitido', 'El tipo de contenido no se admite.'));
       return;
     }
-    leerCuerpo(flujo, TOPE_IMAGEN).then(
-      (datos) => listo(null, datos),
-      (error: unknown) => listo(error as Error, undefined),
-    );
+    if (Number(peticion.headers['content-length'] ?? 0) > TOPE_IMAGEN) {
+      fallar(demasiadoGrande());
+      return;
+    }
+    if (!auth) {
+      fallar(new Error('Ruta de imágenes sin el módulo de autenticación del admin'));
+      return;
+    }
+    verificarAcceso(peticion, 'completa', auth, entorno.ADMIN_ORIGEN)
+      .then(() => {
+        if (lecturas >= MAX_LECTURAS_IMAGEN) {
+          throw new ErrorApi(503, 'servicio_ocupado', MENSAJE_OCUPADO);
+        }
+        lecturas++;
+        return leerCuerpo(flujo, TOPE_IMAGEN).finally(() => {
+          lecturas--;
+        });
+      })
+      .then((datos) => listo(null, datos), fallar);
+  });
+  fastify.addHook('onSend', (peticion, respuesta, cuerpo, listo) => {
+    if (peticion.cerrarConexion) respuesta.header('connection', 'close');
+    listo(null, cuerpo);
   });
 
   fastify.addHook('onRequest', (peticion, respuesta, listo) => {
@@ -157,6 +209,12 @@ export async function crearAppCon(
     bodyParser: false,
   });
   app.useLogger(new RegistroNest(fastify.log));
+  // Los módulos de prueba sin autenticación del admin no tienen la ruta de imágenes.
+  try {
+    auth = app.get(AuthAdminService, { strict: false });
+  } catch {
+    auth = undefined;
+  }
   // Nest pasa por este filtro también los errores de Fastify (JSON mal formado, cuerpo muy
   // grande, tipo no admitido) y las rutas que no existen.
   app.useGlobalFilters(new FiltroErrores());

@@ -42,17 +42,16 @@ const imagenInvalida = () =>
 /** Como mucho 2 imágenes a la vez y 4 en espera (sharp usa los hilos de libuv). */
 const SIMULTANEAS = 2;
 const EN_ESPERA = 4;
+/** Respuesta cuando hay demasiadas imágenes en proceso (aquí o leyéndose en app.ts). */
+export const MENSAJE_OCUPADO = 'Hay muchas imágenes en proceso. Intente de nuevo.';
+
 let ocupadas = 0;
 const cola: (() => void)[] = [];
 
 async function turno<T>(trabajo: () => Promise<T>): Promise<T> {
   if (ocupadas >= SIMULTANEAS) {
     if (cola.length >= EN_ESPERA) {
-      throw new ErrorApi(
-        503,
-        'servicio_ocupado',
-        'Hay muchas imágenes en proceso. Intente de nuevo.',
-      );
+      throw new ErrorApi(503, 'servicio_ocupado', MENSAJE_OCUPADO);
     }
     await new Promise<void>((listo) => cola.push(listo));
   } else {
@@ -77,6 +76,8 @@ export async function recodificarImagen(datos: Buffer): Promise<Buffer> {
   if (!formato || datos.length > TOPE_IMAGEN) throw imagenInvalida();
   return turno(async () => {
     try {
+      // 'error' y no 'warning' (el valor por defecto): una foto real con una advertencia menor
+      // pasa; lo que no sean píxeles se descarta al recodificar.
       const imagen = sharp(datos, { limitInputPixels: PIXELES_MAXIMOS, failOn: 'error' });
       const meta = await imagen.metadata();
       // libvips detecta el formato por su cuenta: debe coincidir con la firma.
