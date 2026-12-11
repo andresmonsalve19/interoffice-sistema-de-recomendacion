@@ -20,6 +20,11 @@ updates:
     groups:
       menores-y-parches:
         update-types: [minor, patch]
+    ignore:
+      # TS 7 aún no es compatible con typescript-eslint ni con @nestjs/cli (ADR-001).
+      # Quitar cuando ambos lo soporten.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
