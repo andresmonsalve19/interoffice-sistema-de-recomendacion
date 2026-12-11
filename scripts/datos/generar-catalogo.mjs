@@ -47,11 +47,24 @@ for (const l of leer('03-catalogo-productos.md').split('\n')) {
     seccion,
     pagina,
     catalogo: nombre,
-    caracteristicas: c[1],
+    ...separarNotas(c[1]),
     mecanismos: val('Mecanismos').replace(/^—$/, ''),
     brazos: val('Brazos').replace(/^—$/, ''),
     imagen: img[1],
   });
+}
+
+/**
+ * Separa las características textuales del catálogo de las notas editoriales de context/03:
+ * - quita las marcas `*[sic]*` (el texto original se conserva tal cual);
+ * - si la celda empieza con comillas, no es una lista de características sino una cita con
+ *   comentario (VANA, A-NOVA): va completa a `nota_fuente`, que el seed NO carga.
+ */
+function separarNotas(celda) {
+  const limpio = celda.replace(/\s*\*\[sic\]\*/g, '').trim();
+  if (limpio.startsWith('"')) return { caracteristicas: '', nota_fuente: limpio };
+  if (/\*[^*]+\*/.test(limpio)) throw new Error(`Nota editorial sin tratar: ${limpio}`);
+  return { caracteristicas: limpio, nota_fuente: '' };
 }
 
 // 13: nombre catálogo → filas
@@ -99,6 +112,7 @@ const cols = [
   'mecanismos',
   'brazos',
   'imagen',
+  'nota_fuente',
 ];
 process.stdout.write(
   [cols.join(','), ...salida.map((r) => cols.map((k) => esc(r[k])).join(','))].join('\n') + '\n',
