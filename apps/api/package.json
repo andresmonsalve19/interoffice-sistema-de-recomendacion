@@ -4,11 +4,14 @@
   "private": true,
   "description": "API (NestJS + Fastify): catálogo, precios, clientes, OTP, admin e IA.",
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "nest start --watch --env-file ../../.env",
     "start": "node dist/main.js",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

@@ -54,7 +54,11 @@ export default tseslint.config(
     files: appsNext,
     ...nextPlugin.configs['core-web-vitals'],
     languageOptions: { globals: { ...globals.browser } },
-    settings: { next: { rootDir: ['apps/web/', 'apps/admin/'] } },
+  },
+  {
+    files: appsNext,
+    // Solo aplica al router pages/ (no se usa: ambas apps usan App Router).
+    rules: { '@next/next/no-html-link-for-pages': 'off' },
   },
   { files: appsNext, ...reactHooks.configs.flat['recommended-latest'] },
   {

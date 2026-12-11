@@ -1,3 +1,9 @@
 packages:
   - apps/*
   - packages/*
+
+# Scripts de instalación de dependencias: denegados salvo aprobación explícita
+# (protección de cadena de suministro). Agregar aquí solo tras revisarlos.
+allowBuilds:
+  # tsx (dev del worker): usa el binario precompilado; su postinstall no es necesario.
+  esbuild: false

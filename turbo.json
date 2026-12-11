@@ -21,6 +21,12 @@
     "test": {
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
+    },
+    "@interoffice/shared#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/context/data/clientes-ficticios.csv"],
+      "outputs": ["coverage/**"]
     }
-  }
+  },
+  "globalPassThroughEnv": ["NEXT_TELEMETRY_DISABLED"]
 }

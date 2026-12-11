@@ -51,11 +51,16 @@ if (( FALLO )); then
   exit 1
 fi
 
-# lint-staged: corrige formato y lint solo en lo preparado (si hay dependencias instaladas).
-if [[ -f package.json && -d node_modules/lint-staged ]] && command -v pnpm >/dev/null 2>&1; then
-  pnpm exec lint-staged || {
-    echo "✖ lint-staged encontró problemas. Corrígelos y vuelve a intentar el commit." >&2
-    exit 1
-  }
+# lint-staged: corrige formato y lint solo en lo preparado. Se llama al binario local
+# (no a pnpm) para que funcione igual desde la terminal, VS Code o clientes gráficos.
+if [[ -f package.json ]]; then
+  if [[ -x node_modules/.bin/lint-staged ]]; then
+    node_modules/.bin/lint-staged || {
+      echo "✖ lint-staged encontró problemas. Corrígelos y vuelve a intentar el commit." >&2
+      exit 1
+    }
+  else
+    echo "⚠ lint-staged omitido: no hay dependencias instaladas (ejecuta 'pnpm install')." >&2
+  fi
 fi
 exit 0
