@@ -159,10 +159,10 @@ Después ─▶ Evaluador (job) → puntaje → Optimizador (semanal) → propue
 | Staging (opcional) | Mismo VPS, otro compose project y subdominio | Ficticio |
 | Producción | VPS KVM 2 | Ficticio hasta la fase 9; luego real |
 
-## 8. Decisiones a registrar como ADR
-- ADR-001: Monorepo TypeScript (pnpm + Turborepo).
-- ADR-002: NestJS para la API frente a rutas API de Next.
-- ADR-003: pg-boss en lugar de Redis/BullMQ.
-- ADR-004: Vercel AI SDK como capa multi-proveedor.
-- ADR-005: Precios fuera del LLM (bloques estructurados).
-- ADR-006: Imágenes en volumen local + backup (y no en S3/R2) para el MVP.
+## 8. Decisiones de arquitectura (ADR)
+Registradas en [`docs/adr/`](adr/README.md):
+- ✅ [ADR-001](adr/001-stack-tecnologico.md): stack y versiones. Incluye monorepo TypeScript, NestJS frente a las rutas API de Next y pg-boss en lugar de Redis/BullMQ.
+- ✅ [ADR-002](adr/002-estructura-monorepo-y-convenciones.md): estructura del monorepo, rutas `/api` y `/healthz`, calidad y contenedores.
+- Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
+- Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
+- Pendiente (fase 2/3): imágenes en volumen local con backup (y no en S3/R2) para el MVP.
