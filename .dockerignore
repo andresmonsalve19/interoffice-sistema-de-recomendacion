@@ -1,0 +1,20 @@
+# Nada de secretos, dependencias locales ni fuentes privadas en el contexto de build.
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+**/next-env.d.ts
+.git
+.env
+.env.*
+!.env.example
+assets
+context
+docs
+.claude
+.agents
+backups
+uploads
+*.log
