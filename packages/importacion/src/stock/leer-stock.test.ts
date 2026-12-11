@@ -239,28 +239,31 @@ describe('leerStock: reglas del estado (context/09 y CHECK de la BD)', () => {
         ['C-2', 'B', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 3: [$-240A]dd/mm/yyyy
         ['C-3', 'C', 0, 'PROXIMAMENTE', fecha('2027-02-01')], // 4: integrado 14
         ['C-4', 'D', 0, 'PROXIMAMENTE', '2027-03-01'], // 5: texto con el 14: se ve igual
+        ['C-5', 'E', 0, 'AGOTADO', fecha('2027-02-01')], // 6: integrado 14 con otro estado
       ],
       (hoja) => {
         hoja.getCell('E2').numFmt = 'dd/mm/yyyy;@';
         hoja.getCell('E3').numFmt = '[$-240A]dd/mm/yyyy';
         hoja.getCell('E4').numFmt = 'mm-dd-yy';
         hoja.getCell('E5').numFmt = 'mm-dd-yy';
+        hoja.getCell('E6').numFmt = 'mm-dd-yy';
       },
     );
+    const fechaCorta =
+      'DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ' +
+      'se importa 2027-02-01. Mejor use el formato AAAA-MM-DD de la plantilla.';
     expect(errores).toEqual([]);
     expect(filas.map((f) => f.disponibleDesde)).toEqual([
       '2027-02-01',
       '2027-02-01',
       '2027-02-01',
       '2027-03-01',
+      '2027-02-01',
     ]);
     expect(avisos).toEqual([
-      {
-        fila: 4,
-        mensaje:
-          'DISPONIBLE DESDE usa la fecha corta del equipo (en Excel en inglés se ve mes/día): ' +
-          'se importa 2027-02-01. Mejor use el formato AAAA-MM-DD de la plantilla.',
-      },
+      { fila: 4, mensaje: fechaCorta },
+      { fila: 6, mensaje: fechaCorta },
+      { fila: 6, mensaje: conOtroEstado('AGOTADO') },
     ]);
   });
 

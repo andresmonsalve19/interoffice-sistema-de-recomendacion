@@ -65,7 +65,10 @@ export interface FilaStock {
   /** null solo con NO_APLICA. */
   stock: number | null;
   estado: EstadoStock;
-  /** AAAA-MM-DD, solo con PROXIMAMENTE. */
+  /**
+   * AAAA-MM-DD o null. Puede venir con cualquier estado (context/12 B18), pero el asesor solo la
+   * usa con PROXIMAMENTE.
+   */
   disponibleDesde: string | null;
   nota: string | null;
 }
