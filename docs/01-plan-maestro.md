@@ -71,7 +71,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | ✅ 2.2 Seed ficticio desde `context/data/*.csv` + imágenes + atributos del catálogo + mapeo [13](../context/13-mapeo-catalogo-lista.md) | 156 ítems, 87 productos con imagen, 65 clientes y 2 listas; todo marcado `esPrueba` | datos-importacion |
 | ✅ 2.3 Parser del **Excel actual de Interoffice** (listas 1 y 2, celdas combinadas → paquetes, encabezado "RFERENCIA") | Con los 2 Excel de `assets/` produce exactamente `listas-precios.csv` | datos-importacion |
 | ✅ 2.4 Parser del Excel de clientes y **plantillas descargables** (clientes, listas y stock; productos espera context/12 B14) | Pruebas con archivos válidos, inválidos y duplicados | datos-importacion |
-| 2.5 Validaciones: DV del NIT, códigos duplicados (avisar, no fallar), precios > 0 | Pruebas unitarias | datos-importacion |
+| 2.5 Validaciones que faltan: lector de la plantilla de stock (estado ↔ stock de context/09, fecha DISPONIBLE DESDE, repetidos) y cruce del stock con los productos. Ya están en 2.3–2.4: DV del NIT, precios > 0, (código, referencia) repetido = **error** (ADR-003) y código repetido con otra referencia = aviso | Pruebas unitarias; el stock ficticio de `context/data` se lee y cruza sin errores | datos-importacion |
 | 2.6 Embeddings de productos (pgvector) para búsqueda semántica | "silla para cajero con apoyo de pies" devuelve DC-* | ingeniero-ia |
 
 ### Fase 3 · API y seguridad del admin

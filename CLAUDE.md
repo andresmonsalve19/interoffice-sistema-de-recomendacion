@@ -56,4 +56,4 @@ Skills útiles:
 ## Estado
 - **Fase 0 completa** (contexto, planeación y agentes).
 - **Fase 1, Fundaciones:** 1.1–1.4 y 1.6 completas (monorepo, calidad, CI, Docker y ADR). Falta la 1.5: cuentas que crea el usuario ([docs/07](docs/07-checklist-cuentas-y-requisitos.md)).
-- **Fase 2, Datos:** 2.1 completa (esquema Prisma y migración inicial, [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md)). 2.2 completa (seed ficticio: `pnpm db:semilla`). 2.3 completa (parser del Excel de listas en `packages/importacion`). 2.4 completa (lector de clientes y plantillas de clientes, lista y stock); la plantilla de productos espera context/12 B14. Sigue la 2.5 (validaciones).
+- **Fase 2, Datos:** 2.1 completa (esquema Prisma y migración inicial, [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md)). 2.2 completa (seed ficticio: `pnpm db:semilla`). 2.3 completa (parser del Excel de listas en `packages/importacion`). 2.4 completa (lector de clientes y plantillas de clientes, lista y stock); la plantilla de productos espera context/12 B14. Importación de Excel: [ADR-004](docs/adr/004-importacion-de-excel.md). Sigue la 2.5 (validaciones).

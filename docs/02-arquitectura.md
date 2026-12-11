@@ -7,7 +7,7 @@
 | App cliente (`apps/web`) | **Next.js (App Router) + Tailwind + shadcn/ui** | Chat con streaming, SSR y buen rendimiento móvil. |
 | App admin (`apps/admin`) | **Next.js separada** | El código del admin nunca se sirve al público; despliegue y acceso independientes. |
 | API (`apps/api`) | **NestJS sobre Fastify** | Módulos, guards, validación y throttling; estructura clara para trabajar con varios agentes. |
-| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. Las importaciones de Excel usan solo los lectores aislados de `@interoffice/importacion` (`leerClientesAislado`, `leerListaPreciosAislado`: hilo con tiempo y memoria limitados, que necesita `dist/aislado/hilo.js`), en un proceso o contenedor con límite de memoria y aparte de los correos ([docs/03 §9](03-seguridad.md)). |
+| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. Las importaciones de Excel usan solo los lectores aislados de `@interoffice/importacion` (`leerClientesAislado`, `leerListaPreciosAislado`: hilo con tiempo y memoria limitados, que necesita `dist/aislado/hilo.js`), en un proceso o contenedor con límite de memoria y aparte de los correos ([ADR-004](adr/004-importacion-de-excel.md), [docs/03 §9](03-seguridad.md)). |
 | IA (`packages/ai`) | **Vercel AI SDK** (`ai`, `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`) | Una interfaz para los 3 proveedores; herramientas y streaming. |
 | Base de datos | **PostgreSQL 16 + pgvector** | Datos relacionales y búsqueda semántica en el mismo motor. |
 | ORM (`packages/db`) | **Prisma** | Migraciones versionadas y tipos. |
@@ -174,6 +174,7 @@ Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-001](adr/001-stack-tecnologico.md): stack y versiones. Incluye monorepo TypeScript, NestJS frente a las rutas API de Next y pg-boss en lugar de Redis/BullMQ.
 - ✅ [ADR-002](adr/002-estructura-monorepo-y-convenciones.md): estructura del monorepo, rutas `/api` y `/healthz`, calidad y contenedores.
 - ✅ [ADR-003](adr/003-modelo-de-datos-y-migraciones.md): Prisma 7, convenciones del modelo, CHECK y permisos en la migración, y quién migra.
+- ✅ [ADR-004](adr/004-importacion-de-excel.md): importación de Excel con revisión estricta antes de exceljs, lo que se ve es lo que se importa, análisis aislado y proceso propio para las importaciones.
 - Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
 - Pendiente (fase 2/3): imágenes en volumen local con backup (y no en S3/R2) para el MVP.

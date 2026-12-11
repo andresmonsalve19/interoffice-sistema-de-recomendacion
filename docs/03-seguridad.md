@@ -85,6 +85,8 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 - P6: CI que construya las imágenes, las escanee (Trivy), las firme (cosign) y genere SBOM.
 
 ## 9. Importación de Excel: estado tras las tareas 2.3 y 2.4
+> Decisión y alternativas: [ADR-004](adr/004-importacion-de-excel.md).
+
 Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exceljs lee el ZIP con **JSZip** (no con unzipper), descomprime todas las partes en memoria y crea un objeto por cada celda de un rango combinado, validado o con nombre definido, y por cada columna hasta el `max` de `<col>`. Un .xlsx de 6 KB con una celda combinada de toda la hoja tumbaba el proceso, y uno de 4 MB que mentía sobre su tamaño consumía 4,3 GB de RAM.
 
 **Implementado** (`src/xlsx/archivo.ts`, `prepararXlsx`):
