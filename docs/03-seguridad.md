@@ -90,7 +90,7 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 
 Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exceljs lee el ZIP con **JSZip** (no con unzipper), descomprime todas las partes en memoria y crea un objeto por cada celda de un rango combinado, validado o con nombre definido, y por cada columna hasta el `max` de `<col>`. Un .xlsx de 6 KB con una celda combinada de toda la hoja tumbaba el proceso, y uno de 4 MB que mentía sobre su tamaño consumía 4,3 GB de RAM.
 
-**Implementado** (`src/xlsx/archivo.ts`, `prepararXlsx`):
+**Implementado** (`src/xlsx/archivo.ts`, `prepararXlsx`, con el ZIP en `zip.ts`, las hojas en `hoja.ts`, los textos en `textos.ts`, los estilos en `estilos.ts`, el paquete en `paquete.ts` y el parser en `xml.ts`):
 - ZIP estricto: EOCD al final exacto, directorio central coherente con el conteo, el mismo nombre y método en el encabezado local, sin ZIP64, cifrado, campo Unicode Path ni rutas con `..`, `\\` o `/` inicial, sin partes repetidas.
 - Cada parte se descomprime de verdad con tope (`maxOutputLength`), y se comprueban su tamaño y su CRC32. Máximo 20 MB descomprimidos y 100 partes.
 - Lista blanca de partes (sin `vbaProject.bin`, ActiveX ni `xl/embeddings`) y tipos de contenido sin `macroEnabled`.
@@ -117,7 +117,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - **Sistema de fechas 1904**: se rechaza `date1904` (salvo `0` o `false`), y `<workbookPr>` va solo bajo `<workbook>` y una vez. exceljs solo entiende `"1"` y toma el último `<workbookPr>` a cualquier profundidad: con `"true"` o uno escondido en un `<ext>`, Excel mostraba una fecha y se importaba otra 4 años corrida.
   - **Tipos de dato**: un error de Excel (`#N/A`) en cualquier columna es error (se leía como vacío: un código `#N/A` pasaba por adicional sin código); ESTADO y NOTA solo texto; una fecha con hipervínculo se revisa por dentro (con hora, se truncaba).
   - **Caracteres invisibles**: código, referencia y nota del stock, y código, referencia, grupo, descripción y sección de la lista, sin `\p{Cc}` ni `\p{Cf}` (los saltos de línea cuentan como espacios). La descripción llega al catálogo que lee la IA: los caracteres de etiqueta (U+E0000–E007F) serían instrucciones invisibles; `cruzarStock` cita los textos con `JSON.stringify`, y los CLI cambian esos caracteres por `�` antes de escribir (un ESC escondido borraba líneas o escribía en el portapapeles con OSC 52).
-  - Pendiente (2.7): `showZeros="0"` oculta en Excel un stock 0 que se importa; `claveProducto` puede colisionar si el código trae `|`.
+  - **Ceros ocultos y claves (2.7)**: se rechaza una hoja con `showZeros` apagado ("Mostrar un cero en las celdas que tienen un valor cero"), porque un stock 0 se veía vacío y se importaba 0. `claveProducto` va como JSON: con `|` como separador, el código `A|B` con la referencia `C` daba la misma clave que `A` con `B|C`. El CSV de `listas:csv` (stdout) cambia los caracteres de control por un espacio o por `�`.
 - Las filas o columnas ocultas por defecto (`zeroHeight`, o `defaultRowHeight`, `defaultColWidth` o `baseColWidth` menores de 1 o que no son números) se rechazan, y el nombre de una parte del ZIP solo se repite en un mensaje si es corto y normal.
 - Las plantillas limitan sus validaciones a las filas 2–3001 (un solo rango por columna), con margen bajo el tope de 5000 filas por si el usuario inserta filas.
 
