@@ -23,7 +23,8 @@
   },
   "dependencies": {
     "@interoffice/db": "workspace:*",
-    "exceljs": "4.4.0"
+    "exceljs": "4.4.0",
+    "saxes": "5.0.1"
   },
   "devDependencies": {
     "tsx": "^4.23.15"
