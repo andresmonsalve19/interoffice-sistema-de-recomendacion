@@ -63,13 +63,22 @@ const ENCABEZADO = [
 ];
 
 /**
- * Un texto que empieza con = + - @ (o tabulador / retorno) se abriría como fórmula en Excel u
- * hojas de cálculo (inyección de fórmulas): se antepone un apóstrofo para que quede como texto.
+ * Un campo del CSV:
+ * - Sin caracteres de control ni de formato, porque el CSV sale por la terminal (un ESC borraría
+ *   líneas y un retorno escribiría encima). Los lectores solo dejan pasar los que son espacios
+ *   (salto de línea, tabulador, retorno): cada uno queda como un espacio. Cualquier otro queda
+ *   como "�".
+ * - Un texto que empieza con = + - @ se abriría como fórmula en Excel u hojas de cálculo
+ *   (inyección de fórmulas): se antepone un apóstrofo para que quede como texto.
+ * - Se cita si tiene coma, comillas o punto y coma: en Colombia Excel separa el CSV por `;`, y
+ *   `SILLA;=HIPERVINCULO(...)` abriría una celda que empieza con `=`.
  */
 const campoCsv = (v: string | number | null) => {
-  let s = v === null ? '' : String(v);
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = (v === null ? '' : String(v)).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) =>
+    /\s/.test(c) ? ' ' : '\uFFFD',
+  );
+  if (typeof v === 'string' && /^\s*[=+\-@]/.test(s)) s = `'${s}`;
+  return /[",;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 /** CSV UTF-8 con el formato de `context/data/listas-precios.csv`. */

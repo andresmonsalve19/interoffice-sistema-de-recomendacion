@@ -14,28 +14,13 @@ import {
   PLANTILLAS,
   plantillaClientes,
   ULTIMA_FILA_PLANTILLA,
-  type Plantilla,
 } from './plantillas.js';
+import { llenarPlantilla } from './llenas.prueba.js';
 
 async function abrir(archivo: Uint8Array): Promise<ExcelJS.Workbook> {
   const libro = new ExcelJS.Workbook();
   await libro.xlsx.load(archivo as unknown as ArrayBuffer);
   return libro;
-}
-
-/** Llena la hoja de datos de la plantilla con `filas` desde la fila 2, como haría el usuario. */
-async function llenar(
-  plantilla: Plantilla,
-  filas: ExcelJS.CellValue[][],
-  combinar: string[] = [],
-): Promise<Uint8Array> {
-  const libro = await abrir(await crearPlantilla(plantilla));
-  const hoja = libro.getWorksheet(plantilla.hoja)!;
-  filas.forEach((f, i) => {
-    hoja.getRow(i + 2).values = f;
-  });
-  for (const r of combinar) hoja.mergeCells(r);
-  return new Uint8Array(await libro.xlsx.writeBuffer());
 }
 
 describe('crearPlantilla', () => {
@@ -105,7 +90,7 @@ describe('plantilla de clientes con el lector', () => {
 
   it('el ejemplo de INSTRUCCIONES es un cliente válido', async () => {
     const ejemplo = PLANTILLA_CLIENTES.columnas.map((c) => c.ejemplo);
-    const leidos = await leerClientes(await llenar(PLANTILLA_CLIENTES, [ejemplo]));
+    const leidos = await leerClientes(await llenarPlantilla(PLANTILLA_CLIENTES, [ejemplo]));
     expect(leidos.errores).toEqual([]);
     expect(leidos.filas).toHaveLength(1);
   });
@@ -120,7 +105,7 @@ describe('plantilla de clientes con el lector', () => {
     const csv = lineas.map((l) => l.split(','));
     expect(csv).toHaveLength(65);
     const leidos = await leerClientes(
-      await llenar(
+      await llenarPlantilla(
         PLANTILLA_CLIENTES,
         csv.map(([tipo, tipoDoc, documento, dv, nombre, correo, lista]) => [
           tipo!.replace('_', ' '),
@@ -160,7 +145,7 @@ describe('plantilla de lista con el lector', () => {
   it('lee secciones, ítems y paquetes escritos en la plantilla', async () => {
     const ejemplo = PLANTILLA_LISTA.columnas.map((c) => c.ejemplo);
     const lista = await leerListaPrecios(
-      await llenar(
+      await llenarPlantilla(
         PLANTILLA_LISTA,
         [
           ['SILLAS DE EJEMPLO'], // 2: sección
@@ -196,7 +181,7 @@ describe('plantilla de stock con el lector', () => {
 
   it('el ejemplo de INSTRUCCIONES es una fila válida', async () => {
     const ejemplo = PLANTILLA_STOCK.columnas.map((c) => c.ejemplo);
-    const leidos = await leerStock(await llenar(PLANTILLA_STOCK, [ejemplo]), { hoy: HOY });
+    const leidos = await leerStock(await llenarPlantilla(PLANTILLA_STOCK, [ejemplo]), { hoy: HOY });
     expect(leidos.errores).toEqual([]);
     expect(leidos.avisos).toEqual([]);
     expect(leidos.filas).toEqual([
@@ -216,7 +201,7 @@ describe('plantilla de stock con el lector', () => {
     const csv = leerCsvSimple('stock-ficticio.csv');
     expect(csv).toHaveLength(156);
     const leidos = await leerStock(
-      await llenar(
+      await llenarPlantilla(
         PLANTILLA_STOCK,
         csv.map((f) => [
           f['codigo']!,

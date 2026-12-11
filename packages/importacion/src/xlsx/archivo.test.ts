@@ -8,6 +8,7 @@ import {
   prepararXlsx,
   revisarPartes,
 } from './archivo.js';
+import { letrasDeColumna } from './columnas.js';
 
 interface Entrada {
   nombre: string;
@@ -35,14 +36,6 @@ function conEspacio(xml: string): string {
   );
 }
 
-/** "A".."XFD" de un número de columna. */
-function letras(n: number): string {
-  let texto = '';
-  for (; n > 0; n = Math.floor((n - 1) / 26))
-    texto = String.fromCharCode(65 + ((n - 1) % 26)) + texto;
-  return texto;
-}
-
 /**
  * Las filas y celdas sin número lo reciben en orden, como en Excel (la revisión lo exige); las
  * pruebas lo escriben solo cuando importa.
@@ -60,7 +53,7 @@ function numerar(xml: string): string {
         return r === undefined ? `<row r="${fila}"${atributos}${fin}>` : todo;
       }
       if (r !== undefined) return todo;
-      return `<c r="${letras(++columna)}${fila}"${atributos}${fin}>`;
+      return `<c r="${letrasDeColumna(++columna)}${fila}"${atributos}${fin}>`;
     },
   );
 }
@@ -527,6 +520,19 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     ).toThrow(/ocultas por defecto/);
   });
 
+  it('rechaza una hoja que oculta los ceros (showZeros, tarea 2.7)', () => {
+    // Un stock 0 se vería vacío en Excel y se importaría 0.
+    const vista = (atributos: string) =>
+      `<worksheet><sheetViews><sheetView workbookViewId="0" ${atributos}/></sheetViews><sheetData/></worksheet>`;
+    expect(() => revisar(vista(''))).not.toThrow();
+    expect(() => revisar(vista('showZeros="1"'))).not.toThrow();
+    expect(() => revisar(vista('showZeros="true"'))).not.toThrow();
+    for (const oculta of ['showZeros="0"', 'showZeros="false"']) {
+      expect(() => revisar(vista(oculta)), oculta).toThrow(/oculta los ceros/);
+    }
+    expect(() => revisar(vista('showZeros=" 0"'))).toThrow(/atributo/);
+  });
+
   it('con sinFormulas rechaza cualquier <f>, sin repetir referencias raras', () => {
     const conFormula = (referencia: string) =>
       zip(
@@ -607,6 +613,36 @@ describe('prepararXlsx: nombres definidos', () => {
         ),
       ),
     ).toThrow(ArchivoInvalidoError);
+  });
+
+  it('rechaza un comentario que engaña la limpieza y deja otra hoja (auditoría de la 2.7)', () => {
+    // Excel mostraría la hoja rId1; la regex dejaba vivo el <sheets> del comentario.
+    const engano = (relleno: string) =>
+      `<workbook xmlns:r="${DOCUMENTO}">${hojasDelLibro(2).replace('<sheet ', '<sheet state="hidden" ')}` +
+      `<definedNames>${relleno}</definedNames></workbook>`;
+    const oculto = `<sheets><sheet name="H2" sheetId="2" r:id="rId2"/></sheets>`;
+    expect(() =>
+      prepararXlsx(libroCon(engano(`<!-- </definedNames> ${oculto} <definedNames> -->`))),
+    ).toThrow(/\(XML\)/);
+    expect(() =>
+      prepararXlsx(libroCon(engano(`<?pi </definedNames> ${oculto} <definedNames> ?>`))),
+    ).toThrow(/\(XML\)/);
+  });
+
+  it('rechaza la limpieza que se lleva algo más que los nombres definidos', () => {
+    // El ">" del atributo corta la regex, que se lleva el <calcPr> hasta el siguiente cierre.
+    const xml =
+      `<workbook xmlns:r="${DOCUMENTO}">${hojasDelLibro(1)}<definedNames x=">"/><calcPr/>` +
+      '<definedNames></definedNames></workbook>';
+    expect(() => prepararXlsx(libroCon(xml))).toThrow(/nombres definidos/);
+  });
+
+  it('rechaza comentarios en las partes de SpreadsheetML', () => {
+    expect(() =>
+      prepararXlsx(
+        libroCon(`<workbook xmlns:r="${DOCUMENTO}">${hojasDelLibro(1)}<!-- x --></workbook>`),
+      ),
+    ).toThrow(/\(XML\)/);
   });
 
   it('rechaza un nombre definido suelto', () => {

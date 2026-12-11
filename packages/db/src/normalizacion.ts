@@ -25,9 +25,13 @@ export function normalizarCodigo(codigo: string | null | undefined): string | nu
   return limpio === '' ? null : limpio;
 }
 
-/** Clave natural de un producto: (código, referencia). */
+/**
+ * Clave natural de un producto: (código, referencia). Va como JSON para que ningún texto del
+ * archivo la confunda: con un separador, el código "A|B" y la referencia "C" daban la misma clave
+ * que el código "A" y la referencia "B|C".
+ */
 export function claveProducto(codigo: string | null, referencia: string): string {
-  return `${codigo ?? ''}|${normalizarEspacios(referencia)}`;
+  return JSON.stringify([codigo, normalizarEspacios(referencia)]);
 }
 
 /** Clave estable de un paquete: los códigos que lo forman, ordenados (independiente de filas). */

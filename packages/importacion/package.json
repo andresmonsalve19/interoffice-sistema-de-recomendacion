@@ -21,6 +21,7 @@
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
     "listas:csv": "tsx src/cli/listas-a-csv.ts",
     "plantillas": "tsx src/cli/plantillas.ts",
+    "plantillas:llenas": "tsx src/cli/plantillas-llenas.prueba.ts",
     "clientes:revisar": "tsx src/cli/revisar-clientes.ts",
     "stock:revisar": "tsx src/cli/revisar-stock.ts"
   },

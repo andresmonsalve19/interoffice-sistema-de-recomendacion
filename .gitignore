@@ -56,3 +56,6 @@ next-env.d.ts
 
 # ── Prisma (cliente generado) ────────────────────────
 packages/db/src/generated/
+
+# ── Plantillas llenas para guardar en Excel (context/12 B17) ──
+packages/importacion/pruebas/plantillas-para-guardar/
