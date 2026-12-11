@@ -7,7 +7,7 @@ import {
   normalizarDocumento,
 } from '@interoffice/shared';
 import { z } from 'zod';
-import { conAlgunCampo, texto } from '../comun/esquemas.js';
+import { conAlgunCampo, texto, uuid } from '../comun/esquemas.js';
 import { booleanoQuery, camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 
 /**
@@ -84,7 +84,7 @@ const campos = {
   dv,
   nombre,
   correo,
-  listaId: z.uuid(),
+  listaId: uuid(),
   activo: z.boolean(),
 };
 
@@ -113,7 +113,7 @@ export const esquemaFiltroClientes = z.strictObject({
   ...camposPaginacion,
   /** Busca en el nombre y el correo; un número busca también el documento exacto. */
   q: textoBusqueda,
-  listaId: z.uuid().optional(),
+  listaId: uuid().optional(),
   tipo: z.enum(TipoCliente).optional(),
   activo: booleanoQuery.optional(),
   esPrueba: booleanoQuery.optional(),

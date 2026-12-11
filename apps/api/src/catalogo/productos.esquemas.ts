@@ -6,6 +6,7 @@ import {
   textoLargo,
   textoOpcional,
   textoPosiblementeVacio,
+  uuid,
 } from '../comun/esquemas.js';
 import { booleanoQuery, camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 
@@ -60,7 +61,7 @@ const camposCatalogo = {
   familia: textoOpcional(100),
   alias: z.array(texto(100)).max(20),
   tipo: z.enum(TipoProducto),
-  categoriaId: z.uuid(),
+  categoriaId: uuid(),
   descripcion: textoLargo(2000),
   atributos: esquemaAtributos,
   /** Visible para clientes e IA. */
@@ -100,7 +101,7 @@ export const esquemaFiltroProductos = z.strictObject({
   ...camposPaginacion,
   /** Busca en código, referencia, nombre y modelo. */
   q: textoBusqueda,
-  categoriaId: z.uuid().optional(),
+  categoriaId: uuid().optional(),
   tipo: z.enum(TipoProducto).optional(),
   estado: z.enum(EstadoProducto).optional(),
   activo: booleanoQuery.optional(),

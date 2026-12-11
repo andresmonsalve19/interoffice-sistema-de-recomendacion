@@ -331,47 +331,50 @@ export class ProductosService {
    * (sin inventario cuenta como 0). La fila se bloquea: dos cambios a la vez no pierden uno.
    */
   async cambiarInventario(id: string, datos: Inventario, actor: Actor) {
-    return this.bd.$transaction(async (tx) => {
-      const bloqueada = await tx.$queryRaw<{ id: string }[]>`
+    // Un cruce con otra transacción (bloqueo mutuo) es 409, como en las demás (.catch).
+    return this.bd
+      .$transaction(async (tx) => {
+        const bloqueada = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Product" WHERE id = ${id}::uuid FOR UPDATE`;
-      if (bloqueada.length === 0) throw noEncontrado(NO_EXISTE);
-      const antes = await tx.product.findUniqueOrThrow({ where: { id }, select: CAMPOS });
-      const despues = await tx.product.update({
-        where: { id },
-        data: {
-          estado: datos.estado,
-          stock: datos.stock,
-          ...(datos.disponibleDesde === undefined
-            ? {}
-            : { disponibleDesde: aFecha(datos.disponibleDesde) ?? null }),
-          ...(datos.notaStock === undefined ? {} : { notaStock: datos.notaStock }),
-        },
-        select: CAMPOS,
-      });
-      const delta = (despues.stock ?? 0) - (antes.stock ?? 0);
-      if (delta !== 0) {
-        await tx.stockMovement.create({
+        if (bloqueada.length === 0) throw noEncontrado(NO_EXISTE);
+        const antes = await tx.product.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+        const despues = await tx.product.update({
+          where: { id },
           data: {
-            productId: id,
-            delta,
-            motivo: datos.motivo ?? MOTIVO_POR_DEFECTO,
-            actorId: actor.actorId,
+            estado: datos.estado,
+            stock: datos.stock,
+            ...(datos.disponibleDesde === undefined
+              ? {}
+              : { disponibleDesde: aFecha(datos.disponibleDesde) ?? null }),
+            ...(datos.notaStock === undefined ? {} : { notaStock: datos.notaStock }),
           },
+          select: CAMPOS,
         });
-      }
-      await this.auditoria.registrarCambio(
-        {
-          ...actor,
-          accion: 'producto.inventario',
-          entidad: 'Product',
-          entidadId: id,
-          antes: paraAuditar(antes),
-          despues: paraAuditar(despues),
-        },
-        tx,
-      );
-      return despues;
-    });
+        const delta = (despues.stock ?? 0) - (antes.stock ?? 0);
+        if (delta !== 0) {
+          await tx.stockMovement.create({
+            data: {
+              productId: id,
+              delta,
+              motivo: datos.motivo ?? MOTIVO_POR_DEFECTO,
+              actorId: actor.actorId,
+            },
+          });
+        }
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'producto.inventario',
+            entidad: 'Product',
+            entidadId: id,
+            antes: paraAuditar(antes),
+            despues: paraAuditar(despues),
+          },
+          tx,
+        );
+        return despues;
+      })
+      .catch((error: unknown) => traducirErrorBd(error, {}));
   }
 
   async movimientos(id: string, pagina: Paginacion): Promise<Pagina<unknown>> {
@@ -401,44 +404,47 @@ export class ProductosService {
    * movimientos y compatibilidades.
    */
   async borrar(id: string, actor: Actor) {
-    const rutas = await this.bd.$transaction(async (tx) => {
-      const bloqueada = await tx.$queryRaw<{ id: string }[]>`
+    const rutas = await this.bd
+      .$transaction(async (tx) => {
+        const bloqueada = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Product" WHERE id = ${id}::uuid FOR UPDATE`;
-      if (bloqueada.length === 0) throw noEncontrado(NO_EXISTE);
-      const antes = await tx.product.findUniqueOrThrow({ where: { id }, select: CAMPOS });
-      const usos = await tx.product.findUniqueOrThrow({
-        where: { id },
-        select: {
-          imagenes: { select: { path: true } },
-          _count: { select: { paquetes: true, itemsCotizados: true } },
-        },
-      });
-      if (usos._count.paquetes > 0 || usos._count.itemsCotizados > 0) {
-        throw new ErrorApi(
-          409,
-          'en_uso',
-          'El producto está en un paquete o en cotizaciones: desactívelo en vez de borrarlo.',
+        if (bloqueada.length === 0) throw noEncontrado(NO_EXISTE);
+        const antes = await tx.product.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+        const usos = await tx.product.findUniqueOrThrow({
+          where: { id },
+          select: {
+            imagenes: { select: { path: true } },
+            _count: { select: { paquetes: true, itemsCotizados: true } },
+          },
+        });
+        if (usos._count.paquetes > 0 || usos._count.itemsCotizados > 0) {
+          throw new ErrorApi(
+            409,
+            'en_uso',
+            'El producto está en un paquete o en cotizaciones: desactívelo en vez de borrarlo.',
+          );
+        }
+        await quitarPreciosAuditados(tx, this.auditoria, actor, { productId: id });
+        try {
+          await tx.product.delete({ where: { id } });
+        } catch (error) {
+          traducirErrorBd(error, { enUso: 'El producto está en un paquete.' });
+        }
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'producto.borrado',
+            entidad: 'Product',
+            entidadId: id,
+            antes: paraAuditar(antes),
+            despues: null,
+          },
+          tx,
         );
-      }
-      await quitarPreciosAuditados(tx, this.auditoria, actor, { productId: id });
-      try {
-        await tx.product.delete({ where: { id } });
-      } catch (error) {
-        traducirErrorBd(error, { enUso: 'El producto está en un paquete.' });
-      }
-      await this.auditoria.registrarCambio(
-        {
-          ...actor,
-          accion: 'producto.borrado',
-          entidad: 'Product',
-          entidadId: id,
-          antes: paraAuditar(antes),
-          despues: null,
-        },
-        tx,
-      );
-      return usos.imagenes.map((imagen) => imagen.path);
-    });
+        return usos.imagenes.map((imagen) => imagen.path);
+      })
+      // Un cruce con otra transacción (bloqueo mutuo) es 409, como en las demás.
+      .catch((error: unknown) => traducirErrorBd(error, {}));
     // Después de confirmar: si fallara el borrado en la BD, los archivos seguirían sirviendo.
     await this.imagenes.borrarArchivos(rutas);
   }

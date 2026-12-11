@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { uuid } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { AuditoriaService, type CursorAuditoria } from './auditoria.service.js';
 
@@ -10,7 +11,7 @@ export function codificarCursor(cursor: CursorAuditoria): string {
   return Buffer.from(`${cursor.fecha.toISOString()}|${cursor.id}`).toString('base64url');
 }
 
-const esquemaCursorDecodificado = z.tuple([z.iso.datetime(), z.uuid()]);
+const esquemaCursorDecodificado = z.tuple([z.iso.datetime(), uuid()]);
 
 const fecha = z.iso.datetime({ offset: true }).transform((texto) => new Date(texto));
 
@@ -27,7 +28,7 @@ export const esquemaFiltroAuditoria = z.strictObject({
     .regex(/^[A-Za-z]+$/)
     .optional(),
   entidadId: z.string().min(1).max(100).optional(),
-  actorId: z.uuid().optional(),
+  actorId: uuid().optional(),
   desde: fecha.optional(),
   hasta: fecha.optional(),
   cursor: z

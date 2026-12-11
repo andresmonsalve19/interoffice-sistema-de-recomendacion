@@ -49,6 +49,9 @@ export interface FilaAuditoria {
   ip: string | null;
 }
 
+/** Filas por inserción en `registrarCambios`. */
+export const LOTE_AUDITORIA = 1000;
+
 /** La fila de `AuditLog` de un cambio, con solo los campos permitidos (cambios.ts). */
 function filaDe(cambio: CambioAuditado): Prisma.AuditLogCreateManyInput {
   const { antes, despues } = cambiosAuditables(cambio.entidad, cambio.antes, cambio.despues);
@@ -87,8 +90,12 @@ export class AuditoriaService {
     cambios: readonly CambioAuditado[],
     bd: ConsultasAuditoria = this.bd,
   ): Promise<void> {
-    if (cambios.length === 0) return;
-    await bd.auditLog.createMany({ data: cambios.map(filaDe) });
+    // En lotes: PostgreSQL acepta hasta 65 535 parámetros por sentencia (~8 por fila).
+    for (let desde = 0; desde < cambios.length; desde += LOTE_AUDITORIA) {
+      await bd.auditLog.createMany({
+        data: cambios.slice(desde, desde + LOTE_AUDITORIA).map(filaDe),
+      });
+    }
   }
 
   /**

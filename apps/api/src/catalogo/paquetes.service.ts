@@ -203,25 +203,28 @@ export class PaquetesService {
    * auditoría). Las cotizaciones guardan su propia copia (QuoteItem).
    */
   async borrar(id: string, actor: Actor) {
-    await this.bd.$transaction(async (tx) => {
-      const bloqueado = await tx.$queryRaw<{ id: string }[]>`
+    await this.bd
+      .$transaction(async (tx) => {
+        const bloqueado = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "ProductBundle" WHERE id = ${id}::uuid FOR UPDATE`;
-      if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
-      const antes = await tx.productBundle.findUniqueOrThrow({ where: { id }, select: CAMPOS });
-      await quitarPreciosAuditados(tx, this.auditoria, actor, { bundleId: id });
-      await tx.productBundle.delete({ where: { id } });
-      await this.auditoria.registrarCambio(
-        {
-          ...actor,
-          accion: 'paquete.borrado',
-          entidad: 'ProductBundle',
-          entidadId: id,
-          antes: foto(antes),
-          despues: null,
-        },
-        tx,
-      );
-    });
+        if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
+        const antes = await tx.productBundle.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+        await quitarPreciosAuditados(tx, this.auditoria, actor, { bundleId: id });
+        await tx.productBundle.delete({ where: { id } });
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'paquete.borrado',
+            entidad: 'ProductBundle',
+            entidadId: id,
+            antes: foto(antes),
+            despues: null,
+          },
+          tx,
+        );
+      })
+      // Un cruce con otra transacción (bloqueo mutuo) es 409, como en las demás.
+      .catch((error: unknown) => traducirErrorBd(error, {}));
   }
 
   /**
