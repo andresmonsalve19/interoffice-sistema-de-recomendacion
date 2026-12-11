@@ -137,6 +137,7 @@ GHCR_OWNER=<usuario u org GitHub>
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
 - [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (UFW con sus rangos o *authenticated origin pulls*) o Caddy valida el JWT de Access; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
+- [ ] El servicio `api` del compose de producción con `read_only`, `tmpfs` en `/tmp`, `cap_drop: [ALL]` y `no-new-privileges`, como en `infra/compose.dev.yml` (docs/03 §13).
 - [ ] Headers de seguridad en A+ (securityheaders.com) y TLS en A+ (SSL Labs).
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
 - [ ] Backups ejecutándose y **una restauración probada**.
