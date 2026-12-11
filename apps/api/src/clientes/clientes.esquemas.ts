@@ -43,10 +43,8 @@ const correo = z
     return limpio;
   });
 
-/** Sin caracteres invisibles (de control o de formato), como en la importación. */
-const nombre = texto(200).refine((valor) => !/[\p{Cc}\p{Cf}]/u.test(valor), {
-  message: 'Tiene caracteres invisibles; escríbalo de nuevo.',
-});
+/** Sin caracteres invisibles (los rechaza `texto`), como en la importación. */
+const nombre = texto(200);
 
 const dv = z.number().int().min(0).max(9).nullable();
 

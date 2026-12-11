@@ -52,6 +52,40 @@ async function exigirLista(tx: Pick<ClientePrisma, 'priceList'>, id: string | un
   }
 }
 
+interface Aviso {
+  campo: string;
+  mensaje: string;
+}
+
+/**
+ * Los mismos avisos de la importación (leer-clientes.ts), sin repetir el dato: el correo de
+ * otro cliente (los códigos de la lista 2 llegarían al mismo buzón) y el mismo número con otro
+ * tipo de documento (p. ej. una persona con CC y con NIT). No impiden guardar.
+ */
+async function avisosDe(
+  tx: Pick<ClientePrisma, 'client'>,
+  cliente: { id: string; tipoDoc: FilaCliente['tipoDoc']; documento: string; email: string },
+): Promise<Aviso[]> {
+  const avisos: Aviso[] = [];
+  const otro = { id: { not: cliente.id } };
+  if (
+    await tx.client.findFirst({ where: { ...otro, email: cliente.email }, select: { id: true } })
+  ) {
+    avisos.push({ campo: 'correo', mensaje: 'Otro cliente tiene el mismo correo.' });
+  }
+  const mismoNumero = await tx.client.findFirst({
+    where: { ...otro, documento: cliente.documento, tipoDoc: { not: cliente.tipoDoc } },
+    select: { id: true },
+  });
+  if (mismoNumero) {
+    avisos.push({
+      campo: 'documento',
+      mensaje: 'Otro cliente tiene el mismo número con otro tipo de documento.',
+    });
+  }
+  return avisos;
+}
+
 /**
  * Clientes (tarea 3.4, RF-A3). Desactivar es `activo: false`: su documento deja de dar su lista
  * y usa la de defecto (3.6). Suprimir (`DELETE`, con reautenticación) borra sus datos de verdad
@@ -132,7 +166,7 @@ export class ClientesService {
           },
           tx,
         );
-        return presentar(creado);
+        return { ...presentar(creado), avisos: await avisosDe(tx, creado) };
       });
     } catch (error) {
       traducirErrorBd(error, { duplicado: DUPLICADO });
@@ -142,9 +176,17 @@ export class ClientesService {
   async editar(id: string, datos: ClienteEdicion, actor: Actor) {
     try {
       return await this.bd.$transaction(async (tx) => {
-        const antes = await tx.client.findUnique({ where: { id }, select: CAMPOS });
-        if (!antes) throw noEncontrado(NO_EXISTE);
+        // Bloqueo de la fila: dos ediciones a la vez no se pisan ni calculan sobre un `antes` viejo.
+        const bloqueado = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
+        if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
+        const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
         await exigirLista(tx, datos.listaId);
+        const cambiaIdentidad =
+          datos.tipo !== undefined ||
+          datos.tipoDoc !== undefined ||
+          datos.documento !== undefined ||
+          datos.dv !== undefined;
         const resultado = {
           tipo: datos.tipo ?? antes.tipo,
           tipoDoc: datos.tipoDoc ?? antes.tipoDoc,
@@ -164,7 +206,8 @@ export class ClientesService {
         const despues = await tx.client.update({
           where: { id },
           data: {
-            ...resultado,
+            // La identidad se escribe solo si llegó alguno de sus campos.
+            ...(cambiaIdentidad ? resultado : {}),
             ...(datos.nombre === undefined ? {} : { nombre: datos.nombre }),
             ...(datos.correo === undefined ? {} : { email: datos.correo }),
             ...(datos.listaId === undefined ? {} : { priceListId: datos.listaId }),
@@ -190,7 +233,7 @@ export class ClientesService {
           { ...actor, accion: 'cliente.editado', entidad: 'Client', entidadId: id, antes, despues },
           tx,
         );
-        return { ...presentar(despues), sesionesCerradas };
+        return { ...presentar(despues), sesionesCerradas, avisos: await avisosDe(tx, despues) };
       });
     } catch (error) {
       traducirErrorBd(error, { duplicado: DUPLICADO });
@@ -199,7 +242,8 @@ export class ClientesService {
 
   /**
    * Supresión (Ley 1581): borra al cliente con sus códigos y sesiones. Sus cotizaciones quedan
-   * sin cliente y sin su correo en los destinatarios; sus conversaciones quedan sin sesión.
+   * sin cliente y sin destinatarios: se vacían todos, porque el correo pudo cambiar después de
+   * enviarlas (auditorías de la 3.4). Sus conversaciones quedan sin sesión.
    * La auditoría guarda solo campos sin datos personales (cambios.ts).
    */
   async suprimir(id: string, actor: Actor) {
@@ -209,8 +253,7 @@ export class ClientesService {
       if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
       const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
       await tx.$executeRaw`
-        UPDATE "Quote" SET "enviadaA" = array_remove("enviadaA", ${antes.email})
-        WHERE "clientId" = ${id}::uuid`;
+        UPDATE "Quote" SET "enviadaA" = '{}' WHERE "clientId" = ${id}::uuid`;
       await tx.client.delete({ where: { id } });
       await this.auditoria.registrarCambio(
         {

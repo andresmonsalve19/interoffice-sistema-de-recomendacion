@@ -10,7 +10,7 @@ const claveMaestra = z
 /** Origen del panel en desarrollo (`next dev --port 3002` de apps/admin). */
 export const ADMIN_ORIGEN_DESARROLLO = 'http://localhost:3002';
 
-/** Imágenes de los productos en desarrollo, relativas a la carpeta de la API (gitignore). */
+/** Imágenes de los productos en desarrollo, relativas al directorio de trabajo (gitignore). */
 export const IMAGENES_DIR_DESARROLLO = 'uploads/imagenes';
 
 const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);

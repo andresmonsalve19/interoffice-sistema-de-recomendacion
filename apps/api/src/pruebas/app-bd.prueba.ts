@@ -19,6 +19,10 @@ import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
  *
  * Los `$transaction` de la app corren como SAVEPOINT dentro de esa transacción: si fallan, se
  * deshace solo lo suyo, igual que en producción, y la prueba puede seguir.
+ *
+ * Límite: todo corre en una sola conexión. Estas pruebas no ven carreras entre transacciones
+ * (un `FOR UPDATE` nunca se disputa), y las solicitudes de una prueba deben ir una tras otra:
+ * dos en paralelo intercalarían sus SAVEPOINT y un `ROLLBACK TO` desharía trabajo ajeno.
  */
 export const conBd = process.env['PRUEBAS_BD'] === '1' && !!process.env['DATABASE_URL'];
 

@@ -11,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { z } from 'zod';
-import { type Actor, ActorAdmin } from '../auth-admin/guardia.js';
+import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { conAlgunCampo, pipeId, texto } from '../comun/esquemas.js';
 import { camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 import { ValidacionZod } from '../comun/validacion.js';
@@ -61,7 +61,9 @@ export class PaquetesController {
     return this.paquetes.editar(id, cuerpo, actor);
   }
 
+  /** Se lleva los precios del paquete en todas las listas: pide reautenticación. */
   @Delete(':id')
+  @Reautenticacion()
   @HttpCode(204)
   async borrar(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor) {
     await this.paquetes.borrar(id, actor);

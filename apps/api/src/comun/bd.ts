@@ -28,6 +28,10 @@ export function traducirErrorBd(error: unknown, mensajes: MensajesBd): never {
   if ((codigo === 'P2003' || codigo === 'P2014') && mensajes.enUso) {
     throw new ErrorApi(409, 'en_uso', mensajes.enUso);
   }
+  // Bloqueo mutuo o conflicto de escritura (P2034): PostgreSQL deshizo una de las dos.
+  if (codigo === 'P2034') {
+    throw new ErrorApi(409, 'conflicto', 'Otro cambio se cruzó con este. Intente de nuevo.');
+  }
   if (codigo === 'P2025' && mensajes.noEncontrado) {
     throw new ErrorApi(404, 'no_encontrado', mensajes.noEncontrado);
   }

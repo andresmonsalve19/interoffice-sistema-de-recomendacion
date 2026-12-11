@@ -76,8 +76,8 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
       });
     });
 
-    it('no borra la de defecto ni una con clientes; borra sus precios y sesiones viejas', async () => {
-      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+    it('no borra la de defecto ni una con clientes o importaciones; borra sus precios y sesiones viejas', async () => {
+      await conApp(prisma, async ({ enviar, reautenticar, bd, adminId }) => {
         await reautenticar();
         const porDefecto =
           (await bd.priceList.findFirst({ where: { esDefault: true }, select: { id: true } })) ??
@@ -127,9 +127,42 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
           precio: 1000,
         });
 
+        const item = await bd.priceListItem.findFirstOrThrow({
+          where: { priceListId: lista.id },
+          select: { id: true },
+        });
+
         expect((await enviar('DELETE', `/admin-api/listas/${lista.id}`)).statusCode).toBe(204);
         expect(await bd.clientSession.count({ where: { priceListId: lista.id } })).toBe(0);
         expect(await bd.priceListItem.count({ where: { priceListId: lista.id } })).toBe(0);
+        // El precio que se llevó queda en la auditoría, como si se hubiera quitado a mano.
+        expect(
+          await bd.auditLog.findFirst({
+            where: { entidadId: item.id, accion: 'precio.quitado' },
+            select: { antes: true },
+          }),
+        ).toEqual({
+          antes: { priceListId: lista.id, productId: producto.id, bundleId: null, precio: 1000 },
+        });
+
+        const importada = await bd.priceList.create({
+          data: { numero: 9006, nombre: 'Importada E2E' },
+          select: { id: true },
+        });
+        await bd.importJob.create({
+          data: {
+            tipo: 'LISTA',
+            priceListId: importada.id,
+            archivoPath: 'importaciones/e2e.xlsx',
+            nombreOriginal: 'lista.xlsx',
+            archivoSha256: '0'.repeat(64),
+            modo: 'SIMULACION',
+            actorId: adminId,
+          },
+        });
+        const conImportaciones = await enviar('DELETE', `/admin-api/listas/${importada.id}`);
+        expect(conImportaciones.statusCode).toBe(409);
+        expect(cuerpo(conImportaciones)).toMatchObject({ error: 'en_uso' });
       });
     });
   });
@@ -214,8 +247,8 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
   });
 
   describe('paquetes', () => {
-    it('crea con la clave de los códigos, cambia sus productos, fija su precio y lo borra', async () => {
-      await conApp(prisma, async ({ enviar, bd }) => {
+    it('crea con la clave de los códigos, fija su precio, cambia sus productos y lo borra', async () => {
+      await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
         const espalda = await productoEnBd(bd, { codigo: 'E2E-ESP', referencia: 'E-NOVA E2E' });
         const asiento = await productoEnBd(bd, { codigo: 'E2E-ASI', referencia: 'A-NOVA E2E' });
         const brazo = await productoEnBd(bd, { codigo: 'E2E-BRA', referencia: 'BRAZO E2E' });
@@ -248,14 +281,31 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
           precio: 350000,
         });
 
+        // Solo otro orden: los mismos productos, el precio sigue.
+        const reordenado = await enviar('PATCH', `/admin-api/paquetes/${paquete.id}`, {
+          productos: [asiento.id, espalda.id],
+        });
+        expect(cuerpo(reordenado)).toMatchObject({
+          clave: 'PAQ:E2E-ASI+E2E-ESP',
+          preciosQuitados: 0,
+          precios: [{ priceListId: lista.id, precio: 350000 }],
+        });
+
+        // Otros productos: el precio era de otra composición y se quita (context/12 B25).
         const editado = await enviar('PATCH', `/admin-api/paquetes/${paquete.id}`, {
           productos: [espalda.id, asiento.id, brazo.id],
         });
         expect(editado.statusCode).toBe(200);
         expect(cuerpo(editado)).toMatchObject({
           clave: 'PAQ:E2E-ASI+E2E-BRA+E2E-ESP',
-          precios: [{ priceListId: lista.id, precio: 350000 }],
+          preciosQuitados: 1,
+          precios: [],
         });
+        expect(
+          await bd.auditLog.count({
+            where: { accion: 'precio.quitado', antes: { path: ['bundleId'], equals: paquete.id } },
+          }),
+        ).toBe(1);
         const ultima = await bd.auditLog.findFirst({
           where: { entidadId: paquete.id },
           orderBy: { id: 'desc' },
@@ -263,7 +313,7 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
         });
         expect(ultima).toEqual({
           accion: 'paquete.editado',
-          antes: { clave: 'PAQ:E2E-ASI+E2E-ESP', productos: `${espalda.id},${asiento.id}` },
+          antes: { clave: 'PAQ:E2E-ASI+E2E-ESP', productos: `${asiento.id},${espalda.id}` },
           despues: {
             clave: 'PAQ:E2E-ASI+E2E-BRA+E2E-ESP',
             productos: `${espalda.id},${asiento.id},${brazo.id}`,
@@ -275,8 +325,19 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
         );
         expect(lista2.total).toBe(1);
 
+        await enviar('PUT', `/admin-api/listas/${lista.id}/paquetes/${paquete.id}`, {
+          precio: 420000,
+        });
+        // Borrarlo se lleva sus precios en todas las listas: pide reautenticación.
+        expect((await enviar('DELETE', `/admin-api/paquetes/${paquete.id}`)).statusCode).toBe(403);
+        await reautenticar();
         expect((await enviar('DELETE', `/admin-api/paquetes/${paquete.id}`)).statusCode).toBe(204);
         expect(await bd.priceListItem.count({ where: { bundleId: paquete.id } })).toBe(0);
+        expect(
+          await bd.auditLog.count({
+            where: { accion: 'precio.quitado', antes: { path: ['bundleId'], equals: paquete.id } },
+          }),
+        ).toBe(2);
         expect(await bd.product.count({ where: { id: { in: [espalda.id, asiento.id] } } })).toBe(2);
       });
     });
@@ -288,8 +349,12 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
           referencia: 'CON CODIGO E2E',
         });
         const sinCodigo = await productoEnBd(bd, { codigo: null, referencia: 'SIN CODIGO E2E' });
+        // Mismo código, otra referencia (como 600-0110-000010, context/12 A2 y B26).
+        const repetido = await productoEnBd(bd, { codigo: 'E2E-DUP', referencia: 'DUP A E2E' });
+        await productoEnBd(bd, { codigo: 'E2E-DUP', referencia: 'DUP B E2E' });
         const casos: [string, string[]][] = [
           ['sin código', [conCodigo.id, sinCodigo.id]],
+          ['código repetido en el catálogo', [conCodigo.id, repetido.id]],
           ['inexistente', [conCodigo.id, NO_EXISTE]],
           ['repetidos', [conCodigo.id, conCodigo.id]],
           ['uno solo', [conCodigo.id]],
@@ -307,6 +372,45 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
             { campo: 'productos.1', mensaje: 'Un producto sin código no puede ir en un paquete.' },
           ],
         });
+      });
+    });
+
+    it('si cambia el código de uno de sus productos, cambia su clave; sin código o repetido, no', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const espalda = await productoEnBd(bd, { codigo: 'E2E-ESP', referencia: 'E-NOVA E2E' });
+        const asiento = await productoEnBd(bd, { codigo: 'E2E-ASI', referencia: 'A-NOVA E2E' });
+        const paquete = cuerpo<Fila>(
+          await enviar('POST', '/admin-api/paquetes', {
+            nombre: 'NOVA E2E',
+            productos: [espalda.id, asiento.id],
+          }),
+        );
+        const url = `/admin-api/productos/${espalda.id}`;
+
+        expect((await enviar('PATCH', url, { codigo: 'E2E-ESP2' })).statusCode).toBe(200);
+        expect(
+          await bd.productBundle.findUnique({ where: { id: paquete.id }, select: { clave: true } }),
+        ).toEqual({ clave: 'PAQ:E2E-ASI+E2E-ESP2' });
+        expect(
+          await bd.auditLog.findFirst({
+            where: { entidadId: paquete.id },
+            orderBy: { id: 'desc' },
+            select: { accion: true, antes: true, despues: true },
+          }),
+        ).toEqual({
+          accion: 'paquete.editado',
+          antes: { clave: 'PAQ:E2E-ASI+E2E-ESP' },
+          despues: { clave: 'PAQ:E2E-ASI+E2E-ESP2' },
+        });
+
+        for (const codigo of [null, 'E2E-ASI']) {
+          const respuesta = await enviar('PATCH', url, { codigo });
+          expect(respuesta.statusCode, String(codigo)).toBe(409);
+          expect(cuerpo(respuesta)).toMatchObject({ error: 'en_uso' });
+        }
+        expect(
+          await bd.product.findUnique({ where: { id: espalda.id }, select: { codigo: true } }),
+        ).toEqual({ codigo: 'E2E-ESP2' });
       });
     });
   });

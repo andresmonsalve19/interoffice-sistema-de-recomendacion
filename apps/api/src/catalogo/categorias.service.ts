@@ -65,27 +65,34 @@ export class CategoriasService {
   }
 
   async editar(id: string, datos: Edicion<DatosCategoria>, actor: Actor) {
-    return this.bd.$transaction(async (tx) => {
-      const antes = await tx.category.findUnique({ where: { id }, select: CAMPOS });
-      if (!antes) throw noEncontrado(NO_EXISTE);
-      const despues = await tx.category.update({
-        where: { id },
-        data: definidos(datos),
-        select: CAMPOS,
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        const antes = await tx.category.findUnique({ where: { id }, select: CAMPOS });
+        if (!antes) throw noEncontrado(NO_EXISTE);
+        const despues = await tx.category.update({
+          where: { id },
+          data: definidos(datos),
+          select: CAMPOS,
+        });
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'categoria.editada',
+            entidad: 'Category',
+            entidadId: id,
+            antes,
+            despues,
+          },
+          tx,
+        );
+        return despues;
       });
-      await this.auditoria.registrarCambio(
-        {
-          ...actor,
-          accion: 'categoria.editada',
-          entidad: 'Category',
-          entidadId: id,
-          antes,
-          despues,
-        },
-        tx,
-      );
-      return despues;
-    });
+    } catch (error) {
+      traducirErrorBd(error, {
+        duplicado: 'Ya existe una categoría con ese nombre.',
+        noEncontrado: NO_EXISTE,
+      });
+    }
   }
 
   /** Solo una categoría vacía: los productos se mueven antes a otra. */

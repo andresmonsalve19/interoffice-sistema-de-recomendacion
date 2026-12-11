@@ -48,6 +48,26 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         origen: 'ADMIN',
         activo: true,
         habeasDataAt: null,
+        avisos: [],
+      });
+      // Mismo número como cédula y mismo correo: se guarda, con los avisos de la importación.
+      const mismoNumero = await enviar('POST', '/admin-api/clientes', {
+        tipo: 'PERSONA_NATURAL',
+        tipoDoc: 'CC',
+        documento: '999000901',
+        nombre: 'Persona E2E',
+        correo: 'compras@ejemplo.co',
+        listaId: a,
+      });
+      expect(mismoNumero.statusCode).toBe(201);
+      expect(cuerpo(mismoNumero)).toMatchObject({
+        avisos: [
+          { campo: 'correo', mensaje: 'Otro cliente tiene el mismo correo.' },
+          {
+            campo: 'documento',
+            mensaje: 'Otro cliente tiene el mismo número con otro tipo de documento.',
+          },
+        ],
       });
       const repetido = await enviar('POST', '/admin-api/clientes', {
         ...empresa(a),
@@ -63,7 +83,7 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         ['DV en una cédula', { tipo: 'PERSONA_NATURAL', tipoDoc: 'CC' }, 'dv'],
         ['documento con letras', { documento: '99900A901' }, 'documento'],
         ['correo inválido', { correo: 'compras@' }, 'correo'],
-        ['nombre invisible', { nombre: 'Comercial​E2E' }, 'nombre'],
+        ['nombre invisible', { nombre: 'Comercial\u200BE2E' }, 'nombre'],
         ['lista inexistente', { listaId: '0190f5b8-0000-7000-8000-000000000000' }, 'listaId'],
         ['origen propio', { origen: 'REGISTRO' }, ''],
       ];
@@ -106,18 +126,17 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         nombre: 'Otra E2E',
         correo: 'otra@ejemplo.co',
       });
-      // Solo los de las listas de esta prueba (la BD puede tener el seed).
-      const dePrueba = (consulta: string) =>
-        Promise.all(
-          [a, b].map(async (lista) => {
-            const respuesta = await enviar(
-              'GET',
-              `/admin-api/clientes?listaId=${lista}&${consulta}`,
-            );
-            expect(respuesta.statusCode, consulta).toBe(200);
-            return cuerpo<{ total: number }>(respuesta).total;
-          }),
-        );
+      // Solo los de las listas de esta prueba (la BD puede tener el seed). Una tras otra: en
+      // estas pruebas todas las solicitudes comparten una conexión (pruebas/app-bd.prueba.ts).
+      const dePrueba = async (consulta: string) => {
+        const totales: number[] = [];
+        for (const lista of [a, b]) {
+          const respuesta = await enviar('GET', `/admin-api/clientes?listaId=${lista}&${consulta}`);
+          expect(respuesta.statusCode, consulta).toBe(200);
+          totales.push(cuerpo<{ total: number }>(respuesta).total);
+        }
+        return totales;
+      };
       expect(await dePrueba('q=999000902')).toEqual([0, 1]);
       expect(await dePrueba('q=999.000.901')).toEqual([1, 0]);
       expect(await dePrueba('q=COMPRAS@')).toEqual([1, 0]);
@@ -206,7 +225,7 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
     });
   });
 
-  it('suprimir pide reautenticación y borra sus datos, su correo de las cotizaciones y sus sesiones', async () => {
+  it('suprimir pide reautenticación y borra sus datos, los destinatarios de sus cotizaciones y sus sesiones', async () => {
     await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
       const { a } = await listas(bd);
       const cliente = cuerpo<Fila>(await enviar('POST', '/admin-api/clientes', empresa(a)));
@@ -242,10 +261,7 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
           where: { id: cotizacion.id },
           select: { clientId: true, enviadaA: true },
         }),
-      ).toEqual({
-        clientId: null,
-        enviadaA: ['comercial@interoffice.invalid'],
-      });
+      ).toEqual({ clientId: null, enviadaA: [] });
       const fila = await bd.auditLog.findFirst({
         where: { entidadId: cliente.id, accion: 'cliente.suprimido' },
         select: { antes: true, despues: true },

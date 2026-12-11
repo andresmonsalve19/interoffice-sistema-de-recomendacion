@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { type ClientePrisma, clavePaquete, type Prisma } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
@@ -7,6 +7,7 @@ import { ErrorApi } from '../comun/error-api.js';
 import { definidos } from '../comun/esquemas.js';
 import { type Pagina, type Paginacion, rango } from '../comun/paginacion.js';
 import { PRISMA } from '../configuracion.js';
+import { quitarPreciosAuditados } from '../precios/quitar-precios.js';
 import { ImagenesService } from './imagenes.service.js';
 import type {
   FiltroProductos,
@@ -31,7 +32,7 @@ async function exigirCategoria(tx: Pick<ClientePrisma, 'category'>, id: string |
 /** Motivo del movimiento de stock si el admin no escribe uno (context/12 B24). */
 export const MOTIVO_POR_DEFECTO = 'ajuste manual';
 
-/** Lo que se audita y se devuelve de un producto (sin `alias` ni `atributos`, que son listas). */
+/** Lo que se audita y se devuelve de un producto. */
 const CAMPOS = {
   id: true,
   codigo: true,
@@ -58,13 +59,12 @@ function aFecha(texto: string | null | undefined): Date | null | undefined {
   return texto === undefined ? undefined : texto === null ? null : new Date(`${texto}T00:00:00Z`);
 }
 
-/** Para la auditoría: las listas no se auditan (cambios.ts), el resto de la fila sí. */
-function sinListas<T extends { alias: unknown; atributos: unknown }>(
-  fila: T,
-): Omit<T, 'alias' | 'atributos'> {
-  return Object.fromEntries(
-    Object.entries(fila).filter(([campo]) => campo !== 'alias' && campo !== 'atributos'),
-  ) as Omit<T, 'alias' | 'atributos'>;
+/**
+ * Para la auditoría, que guarda solo valores simples (cambios.ts): los alias y los atributos van
+ * como texto. Los atributos llegan a la IA (mecanismo, brazo…), así que su cambio debe quedar.
+ */
+function paraAuditar<T extends { alias: string[]; atributos: Prisma.JsonValue }>(fila: T) {
+  return { ...fila, alias: fila.alias.join(' | '), atributos: JSON.stringify(fila.atributos) };
 }
 
 /**
@@ -177,14 +177,14 @@ export class ProductosService {
             entidad: 'Product',
             entidadId: creado.id,
             antes: null,
-            despues: sinListas(creado),
+            despues: paraAuditar(creado),
           },
           tx,
         );
         return creado;
       });
     } catch (error) {
-      traducirErrorBd(error, { duplicado: DUPLICADO });
+      traducirErrorBd(error, { duplicado: DUPLICADO, enUso: 'La categoría ya no existe.' });
     }
   }
 
@@ -192,29 +192,100 @@ export class ProductosService {
     const { categoriaId, ...resto } = datos;
     try {
       return await this.bd.$transaction(async (tx) => {
-        const antes = await tx.product.findUnique({ where: { id }, select: CAMPOS });
-        if (!antes) throw noEncontrado(NO_EXISTE);
+        // Bloqueo de la fila: un paquete que se arme a la vez espera el código nuevo.
+        const bloqueada = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Product" WHERE id = ${id}::uuid FOR UPDATE`;
+        if (bloqueada.length === 0) throw noEncontrado(NO_EXISTE);
+        const antes = await tx.product.findUniqueOrThrow({ where: { id }, select: CAMPOS });
         await exigirCategoria(tx, categoriaId);
         const despues = await tx.product.update({
           where: { id },
           data: { ...definidos(resto), ...(categoriaId ? { categoryId: categoriaId } : {}) },
           select: CAMPOS,
         });
+        if (despues.codigo !== antes.codigo) {
+          await this.reclavarPaquetes(tx, id, despues.codigo, actor);
+        }
         await this.auditoria.registrarCambio(
           {
             ...actor,
             accion: 'producto.editado',
             entidad: 'Product',
             entidadId: id,
-            antes: sinListas(antes),
-            despues: sinListas(despues),
+            antes: paraAuditar(antes),
+            despues: paraAuditar(despues),
           },
           tx,
         );
         return despues;
       });
     } catch (error) {
-      traducirErrorBd(error, { duplicado: DUPLICADO });
+      traducirErrorBd(error, {
+        duplicado: DUPLICADO,
+        enUso: 'La categoría ya no existe.',
+        noEncontrado: NO_EXISTE,
+      });
+    }
+  }
+
+  /**
+   * La clave de un paquete sale de los códigos de sus productos (ADR-003): si cambia el código
+   * de uno, cambia la de sus paquetes, para que la importación (3.5) los siga encontrando. En
+   * un paquete, el producto no puede quedar sin código ni con uno repetido (context/12 B26).
+   */
+  private async reclavarPaquetes(
+    tx: Pick<ClientePrisma, 'bundleItem' | 'product' | 'productBundle' | 'auditLog'>,
+    productoId: string,
+    codigo: string | null,
+    actor: Actor,
+  ) {
+    const enPaquetes = await tx.bundleItem.findMany({
+      where: { productId: productoId },
+      select: { bundleId: true },
+    });
+    if (enPaquetes.length === 0) return;
+    if (codigo === null) {
+      throw new ErrorApi(
+        409,
+        'en_uso',
+        'El producto está en un paquete: no puede quedar sin código.',
+      );
+    }
+    const repetido = await tx.product.findFirst({
+      where: { codigo, id: { not: productoId } },
+      select: { id: true },
+    });
+    if (repetido) {
+      throw new ErrorApi(
+        409,
+        'en_uso',
+        'Otro producto tiene ese código y este está en un paquete: los paquetes se identifican por los códigos.',
+      );
+    }
+    for (const { bundleId } of enPaquetes) {
+      const paquete = await tx.productBundle.findUniqueOrThrow({
+        where: { id: bundleId },
+        select: { clave: true, items: { select: { producto: { select: { codigo: true } } } } },
+      });
+      const clave = clavePaquete(paquete.items.map((item) => item.producto.codigo));
+      try {
+        await tx.productBundle.update({ where: { id: bundleId }, data: { clave } });
+      } catch (error) {
+        traducirErrorBd(error, {
+          duplicado: 'Con ese código, uno de sus paquetes quedaría igual a otro paquete.',
+        });
+      }
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'paquete.editado',
+          entidad: 'ProductBundle',
+          entidadId: bundleId,
+          antes: { clave: paquete.clave },
+          despues: { clave },
+        },
+        tx,
+      );
     }
   }
 
@@ -257,8 +328,8 @@ export class ProductosService {
           accion: 'producto.inventario',
           entidad: 'Product',
           entidadId: id,
-          antes: sinListas(antes),
-          despues: sinListas(despues),
+          antes: paraAuditar(antes),
+          despues: paraAuditar(despues),
         },
         tx,
       );
@@ -289,7 +360,8 @@ export class ProductosService {
 
   /**
    * Borrado de verdad (con reautenticación): solo si nunca entró a un paquete ni a una
-   * cotización. Se van con él sus precios, imágenes, movimientos y compatibilidades.
+   * cotización. Se van con él sus precios (cada uno queda en la auditoría), imágenes,
+   * movimientos y compatibilidades.
    */
   async borrar(id: string, actor: Actor) {
     const rutas = await this.bd.$transaction(async (tx) => {
@@ -311,6 +383,7 @@ export class ProductosService {
           'El producto está en un paquete o en cotizaciones: desactívelo en vez de borrarlo.',
         );
       }
+      await quitarPreciosAuditados(tx, this.auditoria, actor, { productId: id });
       try {
         await tx.product.delete({ where: { id } });
       } catch (error) {
@@ -322,7 +395,7 @@ export class ProductosService {
           accion: 'producto.borrado',
           entidad: 'Product',
           entidadId: id,
-          antes: sinListas(antes),
+          antes: paraAuditar(antes),
           despues: null,
         },
         tx,

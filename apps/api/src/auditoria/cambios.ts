@@ -16,9 +16,13 @@ export const CAMPOS_AUDITABLES = {
     'referencia',
     'nombre',
     'familia',
+    /** Los alias, separados por ` | ` (lo arma el servicio). */
+    'alias',
     'tipo',
     'categoryId',
     'descripcion',
+    /** Los atributos en JSON (lo arma el servicio): llegan a la IA. */
+    'atributos',
     'estado',
     'stock',
     'disponibleDesde',

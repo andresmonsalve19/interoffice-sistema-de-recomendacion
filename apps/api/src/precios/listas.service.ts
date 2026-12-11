@@ -6,6 +6,7 @@ import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { definidos, type Edicion } from '../comun/esquemas.js';
 import { PRISMA } from '../configuracion.js';
+import { quitarPreciosAuditados } from './quitar-precios.js';
 
 const CAMPOS = {
   id: true,
@@ -90,20 +91,31 @@ export class ListasService {
   }
 
   async editar(id: string, datos: Edicion<Omit<DatosLista, 'numero'>>, actor: Actor) {
-    return this.bd.$transaction(async (tx) => {
-      const antes = await tx.priceList.findUnique({ where: { id }, select: CAMPOS });
-      if (!antes) throw noEncontrado(NO_EXISTE);
-      const despues = await tx.priceList.update({
-        where: { id },
-        data: definidos(datos),
-        select: CAMPOS,
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        const antes = await tx.priceList.findUnique({ where: { id }, select: CAMPOS });
+        if (!antes) throw noEncontrado(NO_EXISTE);
+        const despues = await tx.priceList.update({
+          where: { id },
+          data: definidos(datos),
+          select: CAMPOS,
+        });
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'lista.editada',
+            entidad: 'PriceList',
+            entidadId: id,
+            antes,
+            despues,
+          },
+          tx,
+        );
+        return despues;
       });
-      await this.auditoria.registrarCambio(
-        { ...actor, accion: 'lista.editada', entidad: 'PriceList', entidadId: id, antes, despues },
-        tx,
-      );
-      return despues;
-    });
+    } catch (error) {
+      traducirErrorBd(error, { noEncontrado: NO_EXISTE });
+    }
   }
 
   /**
@@ -141,6 +153,7 @@ export class ListasService {
       // Sesiones que quedaron atadas a la lista (Restrict en la BD). Ninguna está activa: no
       // hay clientes en la lista y la de defecto no se borra.
       await tx.clientSession.deleteMany({ where: { priceListId: id } });
+      await quitarPreciosAuditados(tx, this.auditoria, actor, { priceListId: id });
       try {
         await tx.priceList.delete({ where: { id } });
       } catch (error) {

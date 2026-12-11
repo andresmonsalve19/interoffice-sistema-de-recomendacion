@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
-import { noEncontrado } from '../comun/bd.js';
+import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { rango } from '../comun/paginacion.js';
 import { PRISMA } from '../configuracion.js';
 
@@ -81,41 +81,46 @@ export class PreciosService {
 
   /** Crea o cambia el precio del producto o del paquete en la lista. */
   async fijar(listaId: string, articulo: Articulo, precio: number, actor: Actor) {
-    return this.bd.$transaction(async (tx) => {
-      await this.exigirLista(tx, listaId);
-      await this.exigirArticulo(tx, articulo);
-      const antes = await tx.priceListItem.findFirst({
-        where: dondeArticulo(listaId, articulo),
-        select: CAMPOS,
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        await this.exigirLista(tx, listaId);
+        await this.exigirArticulo(tx, articulo);
+        const antes = await tx.priceListItem.findFirst({
+          where: dondeArticulo(listaId, articulo),
+          select: CAMPOS,
+        });
+        const despues = await tx.priceListItem.upsert({
+          where:
+            articulo.tipo === 'producto'
+              ? { priceListId_productId: { priceListId: listaId, productId: articulo.id } }
+              : { priceListId_bundleId: { priceListId: listaId, bundleId: articulo.id } },
+          create: {
+            priceListId: listaId,
+            precio,
+            ...(articulo.tipo === 'producto'
+              ? { productId: articulo.id }
+              : { bundleId: articulo.id }),
+          },
+          update: { precio },
+          select: CAMPOS,
+        });
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: antes ? 'precio.cambiado' : 'precio.creado',
+            entidad: 'PriceListItem',
+            entidadId: despues.id,
+            antes,
+            despues,
+          },
+          tx,
+        );
+        return despues;
       });
-      const despues = await tx.priceListItem.upsert({
-        where:
-          articulo.tipo === 'producto'
-            ? { priceListId_productId: { priceListId: listaId, productId: articulo.id } }
-            : { priceListId_bundleId: { priceListId: listaId, bundleId: articulo.id } },
-        create: {
-          priceListId: listaId,
-          precio,
-          ...(articulo.tipo === 'producto'
-            ? { productId: articulo.id }
-            : { bundleId: articulo.id }),
-        },
-        update: { precio },
-        select: CAMPOS,
-      });
-      await this.auditoria.registrarCambio(
-        {
-          ...actor,
-          accion: antes ? 'precio.cambiado' : 'precio.creado',
-          entidad: 'PriceListItem',
-          entidadId: despues.id,
-          antes,
-          despues,
-        },
-        tx,
-      );
-      return despues;
-    });
+    } catch (error) {
+      // El producto o el paquete se borró mientras tanto (llave foránea).
+      traducirErrorBd(error, { enUso: 'El artículo ya no existe.' });
+    }
   }
 
   /** Quita el precio: el artículo deja de venderse con esa lista. */

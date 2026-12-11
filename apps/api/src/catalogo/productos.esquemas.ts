@@ -1,6 +1,12 @@
 import { EstadoProducto, TipoProducto } from '@interoffice/db';
 import { z } from 'zod';
-import { conAlgunCampo, textoLargo, texto, textoOpcional } from '../comun/esquemas.js';
+import {
+  conAlgunCampo,
+  texto,
+  textoLargo,
+  textoOpcional,
+  textoPosiblementeVacio,
+} from '../comun/esquemas.js';
 import { booleanoQuery, camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 
 /**
@@ -13,7 +19,9 @@ export const esquemaAtributos = z.strictObject({
   brazo: texto(100).optional(),
   mecanismosDelModelo: z.array(texto(40)).max(20).optional(),
   brazosDelModelo: z.array(texto(100)).max(20).optional(),
-  catalogo: z.strictObject({ seccion: z.string().max(100), pagina: z.string().max(20) }).optional(),
+  catalogo: z
+    .strictObject({ seccion: textoPosiblementeVacio(100), pagina: textoPosiblementeVacio(20) })
+    .optional(),
 });
 
 const fecha = z.iso.date();

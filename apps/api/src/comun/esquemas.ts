@@ -2,13 +2,34 @@ import { normalizarEspacios } from '@interoffice/db';
 import { z } from 'zod';
 import { ValidacionZod } from './validacion.js';
 
+/**
+ * Caracteres invisibles: de control (salvo salto de línea y tabulación) y de formato (ancho
+ * cero, cambio de dirección). Estos textos llegan a los embeddings y al contexto de la IA: un
+ * texto escondido sería una vía de inyección de instrucciones (auditoría de la 3.4, OWASP
+ * LLM01). Los espacios ya se normalizaron antes de revisar.
+ */
+const INVISIBLES = /(?![\n\t])[\p{Cc}\p{Cf}]/u;
+const sinInvisibles = {
+  message: 'Tiene caracteres invisibles; escríbalo de nuevo.',
+} as const;
+const visible = (valor: string | null) => valor === null || !INVISIBLES.test(valor);
+
 /** Texto de una línea: espacios colapsados y recortado, de 1 a `maximo` caracteres. */
 export function texto(maximo: number) {
   return z
     .string()
     .max(maximo * 4)
     .transform(normalizarEspacios)
-    .pipe(z.string().min(1).max(maximo));
+    .pipe(z.string().min(1).max(maximo).refine(visible, sinInvisibles));
+}
+
+/** Como `texto`, pero puede quedar vacío (p. ej. la página del catálogo de la semilla). */
+export function textoPosiblementeVacio(maximo: number) {
+  return z
+    .string()
+    .max(maximo * 4)
+    .transform(normalizarEspacios)
+    .pipe(z.string().max(maximo).refine(visible, sinInvisibles));
 }
 
 /** Texto largo (descripciones): se recorta, pero conserva los saltos de línea. */
@@ -16,8 +37,8 @@ export function textoLargo(maximo: number) {
   return z
     .string()
     .max(maximo * 4)
-    .transform((valor) => valor.trim())
-    .pipe(z.string().min(1).max(maximo));
+    .transform((valor) => valor.trim().replaceAll('\r\n', '\n'))
+    .pipe(z.string().min(1).max(maximo).refine(visible, sinInvisibles));
 }
 
 /** Texto opcional que se puede borrar: `null` o vacío lo quitan. */
@@ -25,7 +46,7 @@ export function textoOpcional(maximo: number) {
   return z
     .union([z.null(), z.string().max(maximo * 4)])
     .transform((valor) => (valor === null ? null : normalizarEspacios(valor) || null))
-    .pipe(z.string().max(maximo).nullable());
+    .pipe(z.string().max(maximo).nullable().refine(visible, sinInvisibles));
 }
 
 /** Id de una ruta (`/productos/:id`): un UUID; si no lo es, 400 sin consultar la BD. */
