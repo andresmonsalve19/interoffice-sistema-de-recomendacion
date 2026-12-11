@@ -20,9 +20,14 @@ describe('calcularDvNit', () => {
     expect(calcularDvNit('1')).toBe(8);
   });
 
-  it('ignora puntos, espacios y guiones de formato', () => {
+  it('ignora puntos, espacios y comas de formato', () => {
     expect(calcularDvNit('800.197.268')).toBe(4);
     expect(calcularDvNit(' 890 903 938 ')).toBe(8);
+    expect(calcularDvNit('890,903,938')).toBe(8);
+  });
+
+  it('no acepta el guion: el DV va aparte o se valida con esNitValido', () => {
+    expect(() => calcularDvNit('800197268-4')).toThrow(RangeError);
   });
 
   it.each(['', 'abc', '12a45', '1234567890123456'])('rechaza %j', (entrada) => {
@@ -54,10 +59,12 @@ describe('esNitValido', () => {
       .trim()
       .split(/\r?\n/)
       .slice(1)
-      .map((linea) => linea.split(','))
-      .filter((col) => col[1] === 'NIT');
-    expect(filas.length).toBeGreaterThan(0);
-    for (const [, , numero, dv] of filas) {
+      .map((linea) => linea.split(','));
+    // El CSV no usa comillas: si alguna fila trae comas extra, se detecta aquí y no se lee mal.
+    for (const columnas of filas) expect(columnas).toHaveLength(8);
+    const nits = filas.filter((col) => col[1] === 'NIT');
+    expect(nits.length).toBeGreaterThan(0);
+    for (const [, , numero, dv] of nits) {
       expect(esNitValido(numero ?? '', Number(dv))).toBe(true);
     }
   });

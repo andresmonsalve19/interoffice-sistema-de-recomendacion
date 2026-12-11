@@ -12,7 +12,7 @@ function limpiar(nit: string): string {
 }
 
 /**
- * Calcula el DV de un NIT (sin DV). Acepta puntos y espacios de formato.
+ * Calcula el DV de un NIT (sin DV). Acepta puntos, espacios y comas de formato.
  * @throws RangeError si el NIT no tiene entre 1 y 15 dígitos.
  */
 export function calcularDvNit(nit: string): number {
