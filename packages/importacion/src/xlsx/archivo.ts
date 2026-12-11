@@ -461,7 +461,9 @@ function revisarEstilos(xml: string, limites: LimitesXlsx, presupuesto: Presupue
         if (/\\[^ $\-/:()]/.test(atributos['formatCode'] ?? '')) throw danado('estilos');
         // exceljs da el mismo texto para el integrado 14 (fecha corta regional) y para un formato
         // propio "mm-dd-yy", que Excel muestra 02-01-27: el lector no los distinguiría.
-        if (/^mm-dd-yy$/i.test(atributos['formatCode'] ?? '')) throw danado('estilos');
+        // Sin las \ (exceljs las quita): "mm\-dd\-yy" también llegaba como el integrado.
+        const codigo = (atributos['formatCode'] ?? '').replace(/\\(.)/g, '$1');
+        if (/^mm-dd-yy$/i.test(codigo)) throw danado('estilos');
         definidos.add(id);
       } else if (nombre === 'xf') {
         // Excel siempre escribe el formato de cada estilo.

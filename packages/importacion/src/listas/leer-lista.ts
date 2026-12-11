@@ -182,6 +182,13 @@ function leerHoja(
     const soloGrupo = valores.slice(1).every((v) => v === '');
     if (seccionCombinada || soloGrupo) {
       seccion = textoCelda(celda('grupo').master.value);
+      if (tieneInvisibles(seccion)) {
+        errores.push({
+          fila: n,
+          mensaje:
+            'La sección tiene caracteres invisibles (de control o de formato); escríbala de nuevo.',
+        });
+      }
       continue;
     }
     if (filaOculta(fila)) {
@@ -211,7 +218,7 @@ function leerHoja(
     // Llegan a la BD, a la vista previa y al cliente: un U+202E invertiría lo que se ve y un ESC
     // falsearía la terminal del CLI (auditoría de la 2.5). Como en el stock, los saltos de línea y
     // tabuladores cuentan como espacios (la clave de la BD los normaliza).
-    if (/[\p{Cc}\p{Cf}]/u.test(normalizarEspacios(`${codigo ?? ''} ${referencia}`))) {
+    if (tieneInvisibles(`${codigo ?? ''} ${referencia}`)) {
       errores.push({
         fila: n,
         mensaje:
@@ -219,6 +226,16 @@ function leerHoja(
           'escríbalo de nuevo.',
       });
       continue;
+    }
+    // El grupo y la descripción llegan al catálogo que lee la IA: los caracteres de etiqueta
+    // (U+E0000–E007F) serían instrucciones invisibles (inyección de prompt).
+    if (tieneInvisibles(`${texto('grupo')} ${descripcion}`)) {
+      errores.push({
+        fila: n,
+        mensaje:
+          'El grupo o la descripción tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      });
     }
     if (!referencia) errores.push({ fila: n, mensaje: 'Falta la referencia.' });
     if (!seccion) errores.push({ fila: n, mensaje: 'La fila no está bajo ninguna sección.' });
@@ -296,6 +313,12 @@ function leerHoja(
   revisarDuplicados(filas, errores, avisos);
   return { hoja: hoja.name, titulo, filas, errores, avisos };
 }
+
+/**
+ * Caracteres de control o de formato (`\p{Cc}`, `\p{Cf}`: U+202E, ancho cero, etiquetas). Los
+ * saltos de línea y tabuladores cuentan como espacios, como en la clave de la BD.
+ */
+const tieneInvisibles = (texto: string) => /[\p{Cc}\p{Cf}]/u.test(normalizarEspacios(texto));
 
 function leerPrecio(celda: Cell, fila: number, errores: Problema[]): number | null {
   const error = (mensaje: string) => {

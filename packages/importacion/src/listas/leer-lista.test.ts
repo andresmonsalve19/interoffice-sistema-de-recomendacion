@@ -276,6 +276,9 @@ describe('leerListaPrecios: formato de Interoffice', () => {
         [SECCION, 'C\u200B2', 'B', 'D', 10],
         [SECCION, 'C-3', 'BIEN', 'D', 10],
         [SECCION, 'C-4', 'CON\nSALTO', 'D', 10], // Alt+Enter: se ve, cuenta como espacio
+        // Caracteres de etiqueta: una instrucción invisible para la IA.
+        [SECCION, 'C-5', 'E', 'SILLA \u{E0049}\u{E0047}\u{E004E}', 10],
+        ['OTRA\u200B SECCION'],
       ]),
     );
     const invisibles =
@@ -284,8 +287,21 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     expect(lista.errores).toEqual([
       { fila: 4, mensaje: invisibles },
       { fila: 5, mensaje: invisibles },
+      {
+        fila: 8,
+        mensaje:
+          'El grupo o la descripción tiene caracteres invisibles (de control o de formato); ' +
+          'escríbalo de nuevo.',
+      },
+      {
+        fila: 9,
+        mensaje:
+          'La sección tiene caracteres invisibles (de control o de formato); escríbala de nuevo.',
+      },
     ]);
-    expect(lista.filas.map((f) => f.referencia)).toEqual(['BIEN', 'CON\nSALTO']);
+    // La lista devuelve también las filas con errores del grupo o la descripción; con errores
+    // no se importa nada.
+    expect(lista.filas.map((f) => f.referencia)).toEqual(['BIEN', 'CON\nSALTO', 'E']);
   });
 
   it('rechaza referencias demasiado largas', async () => {

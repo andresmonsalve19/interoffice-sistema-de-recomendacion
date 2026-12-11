@@ -133,13 +133,17 @@ const FORMATOS_DE_FECHA = new Set([
 export const FECHA_CORTA_REGIONAL = 'mm-dd-yy';
 
 /**
- * Excel agrega `;@` (sección de texto: muestra el texto tal cual) y un prefijo de configuración
- * regional sin moneda (`[$-240A]`, solo cambia nombres de meses o días, que estos formatos no
- * usan) a los formatos que se eligen en "Formato de celdas". exceljs ya quitó las `\`.
+ * Excel agrega `;@` (sección de texto: muestra el texto tal cual) y un prefijo de idioma
+ * (`[$-240A]`) a los formatos que se eligen en "Formato de celdas". exceljs ya quitó las `\`.
+ * El prefijo va por lista cerrada de idiomas con calendario gregoriano: sus bytes altos cambian
+ * el calendario (`[$-1070000]` muestra el año budista) y `F400`/`F800` son la hora y la fecha
+ * larga del sistema (verificación de la auditoría de la 2.5).
  */
+const PREFIJO_DE_IDIOMA = /^\[\$-(?:240A|C0A|80A|409)\]/i;
+
 export function formatoDeFechaValido(formato: string | undefined): boolean {
   if (formato === undefined) return false;
-  const limpio = formato.replace(/^\[\$-[0-9A-F]{1,8}\]/i, '').replace(/;@$/, '');
+  const limpio = formato.replace(PREFIJO_DE_IDIOMA, '').replace(/;@$/, '');
   return FORMATOS_DE_FECHA.has(limpio);
 }
 

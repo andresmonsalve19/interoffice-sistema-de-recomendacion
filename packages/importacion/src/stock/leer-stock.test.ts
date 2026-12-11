@@ -429,13 +429,35 @@ describe('leerStock: lo que Excel muestra distinto de lo que se importaría', ()
     const nombre = 'xl/styles.xml';
     const xml = new TextDecoder().decode(partes.get(nombre));
     expect(xml).toContain('formatCode="yyyy-mm-dd"');
-    partes.set(
-      nombre,
-      new TextEncoder().encode(xml.replace('formatCode="yyyy-mm-dd"', 'formatCode="mm-dd-yy"')),
+    // También con barras, que exceljs quita (verificación de la auditoría).
+    for (const codigo of ['mm-dd-yy', 'mm\\-dd\\-yy', 'MM\\-dd-yy']) {
+      const copia = new Map(partes);
+      copia.set(
+        nombre,
+        new TextEncoder().encode(xml.replace('formatCode="yyyy-mm-dd"', `formatCode="${codigo}"`)),
+      );
+      await expect(
+        leerStock(new Uint8Array(armarZip(copia)), { hoy: HOY }),
+        codigo,
+      ).rejects.toThrow(/dañado|no es válido/);
+    }
+  });
+
+  it('el prefijo de idioma de la fecha va por lista cerrada (sin cambio de calendario)', async () => {
+    const formatos = [
+      '[$-240A]dd/mm/yyyy;@', // 2: aceptado
+      '[$-409]yyyy-mm-dd', // 3: aceptado
+      '[$-1070000]yyyy-mm-dd', // 4: año budista
+      '[$-1060401]yyyy/mm/dd', // 5: hijri
+      '[$-F400]yyyy-mm-dd', // 6: hora del sistema
+      '[$-F800]dd/mm/yyyy', // 7: fecha larga del sistema
+    ];
+    const { errores, filas } = await leer(
+      formatos.map((_, i) => [`C-${i}`, `R-${i}`, 0, 'PROXIMAMENTE', fecha('2027-02-01')]),
+      (hoja) => formatos.forEach((f, i) => (hoja.getCell(`E${i + 2}`).numFmt = f)),
     );
-    await expect(leerStock(new Uint8Array(armarZip(partes)), { hoy: HOY })).rejects.toThrow(
-      /dañado|no es válido/,
-    );
+    expect(filas.map((f) => f.fila)).toEqual([2, 3]);
+    expect(errores.map((e) => e.fila)).toEqual([4, 5, 6, 7]);
   });
 
   it('rechaza una fecha de hoy mal escrita', async () => {
