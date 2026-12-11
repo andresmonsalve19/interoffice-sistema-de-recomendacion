@@ -1,8 +1,11 @@
 import { Controller, Get, HttpException, HttpStatus, Inject } from '@nestjs/common';
 import { type ReporteSalud, SaludService } from './salud.service.js';
 
-/** Healthcheck para Docker, Caddy y Uptime Kuma. No expone versiones ni detalles internos. */
-@Controller('health')
+/**
+ * Healthcheck para Docker, Caddy, el deploy y Uptime Kuma.
+ * Rutas públicas bajo /api/* (docs/02-arquitectura.md); no expone versiones ni detalles internos.
+ */
+@Controller('api/health')
 export class SaludController {
   constructor(@Inject(SaludService) private readonly salud: SaludService) {}
 

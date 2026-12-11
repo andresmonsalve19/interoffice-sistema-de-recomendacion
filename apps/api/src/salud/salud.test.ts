@@ -2,7 +2,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { crearApp } from '../app.js';
 
-describe('GET /health', () => {
+describe('GET /api/health', () => {
   let app: NestFastifyApplication;
 
   beforeAll(async () => {
@@ -21,13 +21,13 @@ describe('GET /health', () => {
   });
 
   it('responde 503 y estado degradado si la base de datos no está disponible', async () => {
-    const respuesta = await app.inject({ method: 'GET', url: '/health' });
+    const respuesta = await app.inject({ method: 'GET', url: '/api/health' });
     expect(respuesta.statusCode).toBe(503);
     expect(respuesta.json()).toEqual({ estado: 'degradado', baseDeDatos: 'error' });
   });
 
-  it('responde 404 en rutas desconocidas', async () => {
-    const respuesta = await app.inject({ method: 'GET', url: '/no-existe' });
+  it.each(['/health', '/no-existe'])('responde 404 en %s (solo existe bajo /api)', async (url) => {
+    const respuesta = await app.inject({ method: 'GET', url });
     expect(respuesta.statusCode).toBe(404);
   });
 });

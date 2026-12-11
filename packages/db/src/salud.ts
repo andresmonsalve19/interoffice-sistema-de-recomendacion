@@ -5,6 +5,7 @@ export type EstadoBaseDeDatos = 'ok' | 'error';
 /**
  * Comprueba que PostgreSQL responde y que la extensión pgvector está disponible.
  * Se usa en el healthcheck de la API. Nunca lanza: devuelve 'error'.
+ * Fase 2: con la migración inicial, cambiar a `pg_extension` (instalada, no solo disponible).
  */
 export async function comprobarBaseDeDatos(
   urlConexion: string,
