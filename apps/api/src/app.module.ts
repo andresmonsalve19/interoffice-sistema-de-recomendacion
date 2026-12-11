@@ -7,6 +7,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@interoffice/db';
+import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule } from './auth-admin/auth-admin.module.js';
 import { REPOSITORIO_AUTH } from './auth-admin/repositorio.js';
 import { RepositorioAuthPrisma } from './auth-admin/repositorio-prisma.js';
@@ -59,6 +60,7 @@ export class AppModule {
           useFactory: (prisma: ClientePrisma) => new RepositorioAuthPrisma(prisma),
           inject: [PRISMA],
         }),
+        AuditoriaModule,
       ],
     };
   }
