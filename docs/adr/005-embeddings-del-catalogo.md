@@ -6,7 +6,7 @@
 ## Contexto
 La herramienta `buscar_productos` del asesor (docs/04) combina filtros en SQL con búsqueda semántica en pgvector (ADR-001). El cliente describe una necesidad ("silla para cajero con apoyo de pies") que no coincide palabra por palabra con la lista ni con el catálogo ("Columna cajero", "Aro descansapies"). Hacen falta embeddings de los productos y de la búsqueda.
 
-El modelo de embeddings fija el tamaño de la columna `vector(n)`: cambiarlo obliga a migrar y a recalcular todos los vectores. El proveedor de IA del chat sigue pendiente (context/12 C4), así que el usuario eligió el de embeddings aparte.
+El modelo de embeddings fija el tamaño de la columna `vector(n)`: cambiarlo obliga a migrar y a recalcular todos los vectores. El usuario eligió OpenAI para los embeddings y después, para todo: una sola cuenta de OpenAI para el chat y la búsqueda (context/12 C4).
 
 ## Decisión
 1. **Modelo:** OpenAI `text-embedding-3-small`, de 1536 dimensiones, elegido por el usuario el 2026-12-11. Se llama con el AI SDK (`@interoffice/ai`, `crearGeneradorOpenAI`).
@@ -27,7 +27,7 @@ El modelo de embeddings fija el tamaño de la columna `vector(n)`: cambiarlo obl
 
 ## Consecuencias
 - **Costo:** los 156 productos del seed suman unos 20.000 tokens: menos de USD 0,001 con el precio de referencia de USD 0,02 por millón (verificarlo en OpenAI al activar la clave). Cada búsqueda son unos 20 tokens. Desde la fase 5, cada llamada se registra en `UsageEvent` como las del chat.
-- **No es agnóstico como el chat** (RF-A6 y RF-IA3, context/10): la clave de los embeddings es aparte de la del proveedor del chat. Si el admin pasa el chat a Gemini o Anthropic, la búsqueda sigue necesitando la clave de OpenAI; quitarla rompe la búsqueda semántica. Por confirmar con el usuario (context/12 C4).
+- **No es agnóstico como el chat** (RF-A6 y RF-IA3, context/10): cambiar el modelo de embeddings exige migrar y recalcular. El usuario decidió usar una sola cuenta de OpenAI para el chat y los embeddings (context/12 C4, 2026-12-11), así que hoy no hay dos claves. Si algún día el chat pasa a otro proveedor, la búsqueda seguirá necesitando la clave de OpenAI.
 - **Cambiar de modelo** exige una migración (otro `vector(n)`) y correr `embeddings productos`. Si las dimensiones no coinciden, el worker se niega a guardar.
 - **Mientras no haya clave** no se puede medir la calidad. El criterio de aceptación de la 2.6 se corre con `pnpm --filter @interoffice/worker embeddings aceptacion`. Las pruebas de CI usan un generador falso: prueban el SQL, los permisos y el recálculo, no la calidad. Las de integración corren solo con `PRUEBAS_BD=1` (turbo no pasa esa variable, así que `pnpm test` las salta): `PRUEBAS_BD=1 pnpm --filter @interoffice/worker exec vitest run src/embeddings`, con el seed cargado. En producción el comando es `node dist/embeddings/cli.js` dentro del contenedor del worker (docs/05 §7).
 - **Pendientes por fase:**
