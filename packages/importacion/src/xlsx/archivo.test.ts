@@ -25,6 +25,16 @@ interface Entrada {
   banderas?: number;
 }
 
+const ESPACIO = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+
+/** La raíz de una parte de SpreadsheetML con su espacio de nombres, como en Excel (si no trae uno). */
+function conEspacio(xml: string): string {
+  return xml.replace(
+    /^<(worksheet|sst|workbook|styleSheet)(?![^>]*\sxmlns=)(?=[\s/>])/,
+    `<$1 xmlns="${ESPACIO}"`,
+  );
+}
+
 /** ZIP armado a mano para probar los casos que un ZIP "bien hecho" nunca tiene. */
 function zip(
   entradas: Entrada[],
@@ -36,7 +46,7 @@ function zip(
   const u32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
   const cod = new TextEncoder();
   for (const e of entradas) {
-    const plano = typeof e.datos === 'string' ? cod.encode(e.datos) : e.datos;
+    const plano = typeof e.datos === 'string' ? cod.encode(conEspacio(e.datos)) : e.datos;
     const datos = e.comprimir ? deflateRawSync(plano) : plano;
     const metodo = e.comprimir ? 8 : 0;
     const crc = e.crc ?? crc32(plano) >>> 0;
@@ -71,7 +81,7 @@ describe('extraerPartes y prepararXlsx', () => {
   it('acepta un libro mínimo y lo rearma con las mismas partes', () => {
     const partes = extraerPartes(zip([TIPOS, LIBRO]));
     expect([...partes.keys()]).toEqual(['[Content_Types].xml', 'xl/workbook.xml']);
-    expect(new TextDecoder().decode(partes.get('xl/workbook.xml'))).toBe('<workbook/>');
+    expect(new TextDecoder().decode(partes.get('xl/workbook.xml'))).toBe(conEspacio('<workbook/>'));
     const rearmado = extraerPartes(new Uint8Array(prepararXlsx(zip([TIPOS, LIBRO]))));
     expect(rearmado).toEqual(partes);
   });
@@ -419,9 +429,14 @@ describe('revisarPartes: lo que exceljs expandiría en memoria', () => {
     const formato = (atributos: string) =>
       `<worksheet><sheetFormatPr defaultRowHeight="15" ${atributos}/><sheetData/></worksheet>`;
     expect(() => revisar(formato('defaultColWidth="8.43"'))).not.toThrow();
-    for (const oculta of ['zeroHeight="1"', 'zeroHeight="true"', 'defaultColWidth="0"']) {
+    const ocultas = ['zeroHeight="1"', 'zeroHeight="true"', 'defaultColWidth="0"'];
+    // Cuarta ronda: medidas que no son números y la columna base.
+    for (const oculta of [...ocultas, 'defaultColWidth="abc"', 'baseColWidth="0"']) {
       expect(() => revisar(formato(oculta)), oculta).toThrow(/ocultas por defecto/);
     }
+    expect(() =>
+      revisar('<worksheet><sheetFormatPr defaultRowHeight="0.5"/><sheetData/></worksheet>'),
+    ).toThrow(/ocultas por defecto/);
   });
 
   it('con sinFormulas rechaza cualquier <f>, sin repetir referencias raras', () => {
@@ -470,15 +485,24 @@ describe('prepararXlsx: nombres definidos', () => {
 
   it('quita los nombres definidos, que exceljs expandiría celda por celda', () => {
     const xml =
-      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><x:definedNames>' +
-      '<x:definedName name="_xlnm.Print_Area">\'L\'!$A$1:$XFD$1048576</x:definedName>' +
-      '</x:definedNames><calcPr/></workbook>';
+      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><definedNames>' +
+      '<definedName name="_xlnm.Print_Area">\'L\'!$A$1:$XFD$1048576</definedName>' +
+      '</definedNames><calcPr/></workbook>';
     expect(libroFinal(libroCon(xml))).toBe(
-      '<workbook><sheets><sheet name="L" sheetId="1"/></sheets><calcPr/></workbook>',
+      conEspacio('<workbook><sheets><sheet name="L" sheetId="1"/></sheets><calcPr/></workbook>'),
     );
     expect(libroFinal(libroCon('<workbook><definedNames/></workbook>'))).toBe(
-      '<workbook></workbook>',
+      conEspacio('<workbook></workbook>'),
     );
+    // Con prefijo, exceljs no los reconoce y Excel sí: se rechaza antes de limpiar.
+    expect(() =>
+      prepararXlsx(
+        libroCon(
+          `<workbook xmlns="${ESPACIO}" xmlns:x="${ESPACIO}"><x:definedNames>` +
+            '<x:definedName name="x">A1:XFD1048576</x:definedName></x:definedNames></workbook>',
+        ),
+      ),
+    ).toThrow(/espacio de nombres/);
   });
 
   it('rechaza un nombre definido que la limpieza no alcanza', () => {
@@ -508,5 +532,144 @@ describe('armarZip', () => {
       ['xl/workbook.xml', new TextEncoder().encode('<workbook/>')],
     ]);
     expect(extraerPartes(new Uint8Array(armarZip(partes)))).toEqual(partes);
+  });
+});
+
+describe('revisarPartes: lo que Excel y exceljs leen distinto (ronda 4)', () => {
+  const MCE = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+  const AJENO = 'urn:ajeno';
+  const revisar =
+    (xmlHoja: string, partes: { sst?: string; libro?: string; estilos?: string } = {}) =>
+    () =>
+      revisarPartes(
+        extraerPartes(
+          zip([
+            TIPOS,
+            { nombre: 'xl/workbook.xml', datos: partes.libro ?? '<workbook/>', comprimir: true },
+            {
+              nombre: 'xl/sharedStrings.xml',
+              datos: `<sst>${partes.sst ?? '<si><t>a</t></si>'}</sst>`,
+              comprimir: true,
+            },
+            ...(partes.estilos
+              ? [{ nombre: 'xl/styles.xml', datos: partes.estilos, comprimir: true }]
+              : []),
+            hoja(xmlHoja),
+          ]),
+        ),
+        LIMITES_XLSX,
+      );
+  const datos = (filas: string) => `<worksheet><sheetData>${filas}</sheetData></worksheet>`;
+  const compartido = datos('<row><c t="s"><v>0</v></c></row>');
+
+  it('rechaza el CDATA, que exceljs descarta y Excel lee', () => {
+    expect(revisar(datos('<row><c><v>25<![CDATA[0000]]></v></c></row>'))).toThrow(/dañado/);
+    expect(revisar(compartido, { sst: '<si><t>a@b.co<![CDATA[.x.co]]></t></si>' })).toThrow(
+      /dañado/,
+    );
+    expect(revisar(compartido)).not.toThrow();
+  });
+
+  it('los elementos van sin prefijo si y solo si son de SpreadsheetML', () => {
+    const malos = [
+      `<worksheet xmlns="${ESPACIO}" xmlns:x="${ESPACIO}"><sheetData><row><c><x:v>1</x:v></c></row></sheetData></worksheet>`,
+      datos(`<row xmlns="${AJENO}"><c><v>1</v></c></row>`),
+      `<worksheet><sheetData/><sheetData xmlns="${AJENO}"><row><c><v>9</v></c></row></sheetData></worksheet>`,
+      `<worksheet xmlns="${AJENO}"><sheetData/></worksheet>`,
+      // Prefijo sin declarar: Excel no lo abre.
+      datos('<row><c><y:v>1</y:v></c></row>'),
+    ];
+    for (const xml of malos) expect(revisar(xml), xml).toThrow(/dañado/);
+    const fantasma = `<si xmlns="${AJENO}"><t>x</t></si><si><t>a</t></si>`;
+    expect(revisar(compartido, { sst: fantasma })).toThrow(/dañado/);
+  });
+
+  it('rechaza elementos de SpreadsheetML dentro de mc:AlternateContent', () => {
+    const alternativa =
+      `<worksheet xmlns:mc="${MCE}"><mc:AlternateContent><mc:Choice Requires="x14"><sheetData/>` +
+      '</mc:Choice><mc:Fallback><sheetData><row><c><v>9</v></c></row></sheetData></mc:Fallback>' +
+      '</mc:AlternateContent></worksheet>';
+    expect(revisar(alternativa)).toThrow(/contenido alternativo/);
+    // Como el workbook.xml de Excel: la ruta del archivo, en otro espacio de nombres.
+    const libro =
+      `<workbook xmlns:mc="${MCE}"><mc:AlternateContent><mc:Choice Requires="x15">` +
+      '<x15ac:absPath xmlns:x15ac="urn:x15ac" url="C:\\"/></mc:Choice></mc:AlternateContent>' +
+      '<sheets><sheet name="H" sheetId="1"/></sheets></workbook>';
+    expect(revisar(datos(''), { libro })).not.toThrow();
+  });
+
+  it('cada elemento que lee exceljs va en su lugar y, si corresponde, una sola vez', () => {
+    const malos = [
+      '<worksheet><sheetData/><sheetData><row><c><v>9</v></c></row></sheetData></worksheet>',
+      '<worksheet><extLst><ext uri="x"><sheetData/></ext></extLst></worksheet>',
+      '<worksheet><sheetData/><mergeCells/><mergeCells/></worksheet>',
+      '<worksheet><sheetData/><foo><mergeCell ref="A1:B1"/></foo></worksheet>',
+    ];
+    for (const xml of malos) expect(revisar(xml), xml).toThrow(/dañado/);
+    const libros = [
+      '<workbook><sheets/><sheets/></workbook>',
+      '<workbook><extLst><ext><sheet name="x"/></ext></extLst></workbook>',
+    ];
+    for (const libro of libros) expect(revisar(datos(''), { libro }), libro).toThrow(/dañado/);
+    const formato = '<numFmt numFmtId="164" formatCode="0"/>';
+    expect(
+      revisar(datos(''), {
+        estilos: `<styleSheet><numFmts/><extLst><ext><numFmts>${formato}</numFmts></ext></extLst></styleSheet>`,
+      }),
+    ).toThrow(/dañado/);
+    expect(
+      revisar(datos(''), {
+        estilos: `<styleSheet><numFmts>${formato}</numFmts><dxfs><dxf>${formato}</dxf></dxfs></styleSheet>`,
+      }),
+    ).not.toThrow();
+  });
+
+  it('sin extLst ni tramos fonéticos en filas, celdas o textos en línea (cierres que exceljs no conoce)', () => {
+    const malos = [
+      '<row><extLst><ext uri="x"><y/></ext></extLst><c><v>1</v></c></row>',
+      '<row><c><v>1</v><extLst/></c></row>',
+      '<row><c t="inlineStr"><is><t>1</t><rPh><t>9</t></rPh></is></c></row>',
+      '<row><c t="inlineStr"><is><t>1</t><phoneticPr fontId="1"/></is></c></row>',
+      '<row><c t="inlineStr"><is><r><rPr><b><x/></b></rPr><t>1</t></r></is></c></row>',
+    ];
+    for (const filas of malos) expect(revisar(datos(filas)), filas).toThrow(/dañado/);
+  });
+
+  it('los textos son un <t> o varios <r>, no los dos (exceljs se queda con el último)', () => {
+    const malos = [
+      '<si><t>a</t><t>b</t></si>',
+      '<si><r><t>a</t></r><t>b</t></si>',
+      '<si><t>a</t><r><t>b</t></r></si>',
+      '<si><r><t>a</t><t>b</t></r></si>',
+    ];
+    for (const sst of malos) expect(revisar(compartido, { sst }), sst).toThrow(/dañado/);
+    const tramos = '<si><r><t>a</t></r><r><rPr><i/><b/></rPr><t>b</t></r></si>';
+    expect(revisar(compartido, { sst: tramos })).not.toThrow();
+  });
+
+  it('el tipo de la celda es uno de Excel y su valor es el que Excel muestra', () => {
+    const malos = [
+      '<c t="d"><v>2584-06-21</v></c>',
+      '<c t="x"><v>1</v></c>',
+      '<c><v>2584-06-21</v></c>',
+      '<c t="n"><v>0x10</v></c>',
+      '<c><v> 1</v></c>',
+      '<c t="b"><v>2</v></c>',
+      '<c t="str"><v>a&amp;amp;b</v></c>',
+    ];
+    for (const celda of malos) {
+      expect(revisar(datos(`<row>${celda}</row>`)), celda).toThrow(/dañado/);
+    }
+    const bien = [
+      '<c><v>-1.5E-3</v></c>',
+      '<c t="n"><v>250000</v></c>',
+      '<c t="b"><v>1</v></c>',
+      '<c t="e"><v>#N/A</v></c>',
+      '<c t="str"><f>A1</f><v>x</v></c>',
+      '<c s="1"/>',
+    ];
+    for (const celda of bien) {
+      expect(revisar(datos(`<row>${celda}</row>`)), celda).not.toThrow();
+    }
   });
 });

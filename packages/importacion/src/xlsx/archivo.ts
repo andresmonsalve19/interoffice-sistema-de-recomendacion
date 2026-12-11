@@ -18,8 +18,11 @@
  *    compartido con parseInt), y los tramos con formato cuentan aunque estén vacíos.
  *    Opcionalmente se rechaza cualquier fórmula, mirando el XML (exceljs la esconde si la celda
  *    además tiene un hipervínculo).
- * 5. Se arma un ZIP nuevo, sin comprimir, solo con las partes revisadas: lo que lee exceljs es
- *    exactamente lo que se validó.
+ * 5. exceljs no valida el XML y lo lee distinto que Excel (nombres sin espacios de nombres,
+ *    CDATA descartado, el último elemento repetido gana, cualquier tipo de celda es un número).
+ *    Para que lo importado sea lo que Excel muestra, el libro, las hojas, los textos y los
+ *    estilos deben tener la estructura de ECMA-376 que Excel escribe; si no, se rechazan.
+ * 6. Se arma un ZIP nuevo, sin comprimir, solo con las partes revisadas.
  *
  * Aun así, la importación debe correr en el worker, aislada y con tiempo límite (docs/03).
  */
@@ -301,8 +304,174 @@ export function revisarPartes(
       revisarHoja(xml, limites, presupuesto, costos, revision);
       continue;
     }
+    const ubicaciones = UBICACIONES[nombre];
+    if (ubicaciones) {
+      revisarUbicaciones(xml, ubicaciones, limites, presupuesto);
+      continue;
+    }
     recorrerEtiquetas(xml, () => contarElemento(presupuesto, limites));
   }
+}
+
+/**
+ * Dónde va cada elemento que exceljs lee de una parte. exceljs busca esos nombres a cualquier
+ * profundidad (dentro de un elemento que no conoce, p. ej. un `<ext>`, también) y se queda con el
+ * último; Excel solo los lee en su lugar. Por eso cada uno debe estar bajo su padre y, si se marca,
+ * una sola vez.
+ */
+interface Ubicaciones {
+  raiz: string;
+  padres: Record<string, readonly string[]>;
+  unicos: ReadonlySet<string>;
+}
+
+const UBICACIONES_HOJA: Ubicaciones = {
+  raiz: 'worksheet',
+  padres: {
+    sheetData: ['worksheet'],
+    sheetFormatPr: ['worksheet'],
+    cols: ['worksheet'],
+    col: ['cols'],
+    mergeCells: ['worksheet'],
+    mergeCell: ['mergeCells'],
+    dataValidations: ['worksheet'],
+    dataValidation: ['dataValidations'],
+    hyperlinks: ['worksheet'],
+    hyperlink: ['hyperlinks'],
+    row: ['sheetData'],
+    c: ['row'],
+  },
+  unicos: new Set([
+    'sheetData',
+    'sheetFormatPr',
+    'cols',
+    'mergeCells',
+    'dataValidations',
+    'hyperlinks',
+  ]),
+};
+
+const UBICACIONES: Record<string, Ubicaciones> = {
+  'xl/workbook.xml': {
+    raiz: 'workbook',
+    padres: { sheets: ['workbook'], sheet: ['sheets'] },
+    unicos: new Set(['sheets']),
+  },
+  'xl/styles.xml': {
+    raiz: 'styleSheet',
+    padres: {
+      numFmts: ['styleSheet'],
+      numFmt: ['numFmts', 'dxf'],
+      cellXfs: ['styleSheet'],
+      cellStyleXfs: ['styleSheet'],
+      dxfs: ['styleSheet'],
+      dxf: ['dxfs'],
+    },
+    unicos: new Set(['numFmts', 'cellXfs', 'cellStyleXfs', 'dxfs']),
+  },
+};
+
+/** Lleva la cuenta de dónde va cada elemento; lanza si uno no está en su lugar. */
+function revisorDeUbicaciones(
+  ubicaciones: Ubicaciones,
+): (nombre: string, padre: string | undefined) => void {
+  const vistos = new Set<string>();
+  return (nombre, padre) => {
+    const padres = ubicaciones.padres[nombre];
+    const valido =
+      padre === undefined
+        ? nombre === ubicaciones.raiz
+        : nombre !== ubicaciones.raiz && (!padres || padres.includes(padre));
+    // Sin repetir el nombre: es texto del archivo.
+    if (!valido) throw danado('estructura');
+    if (ubicaciones.unicos.has(nombre)) {
+      if (vistos.has(nombre)) throw danado('estructura');
+      vistos.add(nombre);
+    }
+  };
+}
+
+function revisarUbicaciones(
+  xml: string,
+  ubicaciones: Ubicaciones,
+  limites: LimitesXlsx,
+  presupuesto: Presupuesto,
+): void {
+  const revisar = revisorDeUbicaciones(ubicaciones);
+  const pila: string[] = [];
+  recorrerEtiquetas(
+    xml,
+    (nombre) => {
+      contarElemento(presupuesto, limites);
+      revisar(nombre, pila.at(-1));
+      pila.push(nombre);
+    },
+    { alCerrar: () => pila.pop(), principal: true },
+  );
+}
+/** Propiedades de un tramo con formato (ECMA-376 `CT_RPrElt`), en cualquier orden y sin hijos. */
+const PROPIEDADES_TRAMO = new Set([
+  'rFont',
+  'charset',
+  'family',
+  'b',
+  'i',
+  'strike',
+  'outline',
+  'shadow',
+  'condense',
+  'extend',
+  'color',
+  'sz',
+  'u',
+  'vertAlign',
+  'scheme',
+]);
+
+/**
+ * Hijos de cada elemento de los datos de la hoja y de los textos (ECMA-376 `CT_SheetData`,
+ * `CT_Row`, `CT_Cell`, `CT_Rst`, `CT_RElt`), con su rango: van en orden de rango, y con el
+ * mismo rango solo se repite el mismo elemento si está en REPETIBLES (así `<t>` y `<r>` se
+ * excluyen). Un elemento que no está aquí como padre (`t`, `v`, `f`...) no tiene hijos.
+ *
+ * exceljs no valida la estructura: junta textos de distintos elementos, se queda con el último
+ * `<t>` de un texto y da por cerrada la celda ante cualquier cierre que no conoce (las filas que
+ * siguen se pierden o se leen como otra cosa). Lo que se importa dejaría de ser lo que muestra
+ * Excel. Por eso no se acepta nada más, ni siquiera `<extLst>` en filas o celdas.
+ */
+const HIJOS: Record<string, Record<string, number>> = {
+  sst: { si: 0 },
+  si: { t: 0, r: 0, rPh: 1, phoneticPr: 2 },
+  sheetData: { row: 0 },
+  row: { c: 0 },
+  c: { f: 0, v: 1, is: 2 },
+  is: { t: 0, r: 0 },
+  r: { rPr: 0, t: 1 },
+  rPh: { t: 0 },
+};
+
+const REPETIBLES = new Set(['si', 'r', 'rPh', 'row', 'c']);
+
+/** Un elemento abierto de los datos o de los textos, con el último hijo que se le vio. */
+interface Marco {
+  nombre: string;
+  rango: number;
+  ultimo: string;
+}
+
+function marco(nombre: string): Marco {
+  return { nombre, rango: -1, ultimo: '' };
+}
+
+/** `hijo` puede ir ahora dentro de `padre` (ver HIJOS); si puede, queda como su último hijo. */
+function hijoValido(padre: Marco, hijo: string): boolean {
+  if (padre.nombre === 'rPr') return PROPIEDADES_TRAMO.has(hijo);
+  const rango = HIJOS[padre.nombre]?.[hijo];
+  if (rango === undefined || rango < padre.rango) return false;
+  if (rango === padre.rango && (hijo !== padre.ultimo || !REPETIBLES.has(hijo))) return false;
+  padre.rango = rango;
+  padre.ultimo = hijo;
+  return true;
 }
 
 /**
@@ -312,23 +481,9 @@ export function revisarPartes(
 const TRAMOS_MAXIMOS = 256;
 
 /**
- * Dónde puede ir cada elemento de un texto (ECMA-376 `CT_Rst`), en `sharedStrings.xml` y dentro
- * de `<is>`. exceljs no valida la estructura: un `<t>` o un `<si>` fuera de lugar corre los
- * textos o junta valores, y lo que se importa deja de ser lo que muestra Excel.
- */
-/** Hijos permitidos de cada elemento de texto (`t` no tiene hijos). */
-const HIJOS_TEXTO: Record<string, readonly string[]> = {
-  si: ['t', 'r', 'rPh', 'phoneticPr'],
-  is: ['t', 'r', 'rPh', 'phoneticPr'],
-  r: ['rPr', 't'],
-  rPh: ['t'],
-  t: [],
-};
-
-/**
  * Costo de leer cada texto compartido (`<si>`), en orden: sus caracteres más sus tramos. Cada
- * texto tiene ≤ largoTextoMaximo caracteres y ≤ TRAMOS_MAXIMOS tramos, y la estructura de ECMA-376:
- * `<si>` solo bajo `<sst>`, texto solo dentro de `<t>`.
+ * texto tiene ≤ largoTextoMaximo caracteres y ≤ TRAMOS_MAXIMOS tramos, y la estructura de HIJOS,
+ * con el texto solo dentro de `<t>`.
  */
 function revisarTextosCompartidos(
   xml: string,
@@ -336,7 +491,7 @@ function revisarTextosCompartidos(
   presupuesto: Presupuesto,
 ): number[] {
   const costos: number[] = [];
-  const pila: string[] = [];
+  const pila: Marco[] = [];
   let caracteres = 0;
   let tramos = 0;
   recorrerEtiquetas(
@@ -344,16 +499,10 @@ function revisarTextosCompartidos(
     (etiqueta) => {
       contarElemento(presupuesto, limites);
       const padre = pila.at(-1);
-      const valido =
-        padre === undefined
-          ? etiqueta === 'sst'
-          : padre === 'sst'
-            ? etiqueta === 'si' || etiqueta === 'extLst'
-            : hijoDeTextoValido(padre, etiqueta);
-      if (!valido) {
+      if (padre === undefined ? etiqueta !== 'sst' : !hijoValido(padre, etiqueta)) {
         throw danado('textos compartidos');
       }
-      pila.push(etiqueta);
+      pila.push(marco(etiqueta));
       if (etiqueta === 'si') {
         if (costos.push(0) > limites.celdasMaximas) throw demasiado('textos');
         caracteres = 0;
@@ -365,7 +514,7 @@ function revisarTextosCompartidos(
     },
     {
       alTexto: (t) => {
-        if (pila.at(-1) !== 't') {
+        if (pila.at(-1)?.nombre !== 't') {
           if (t.trim() !== '' && pila.length > 0) throw danado('textos compartidos');
           return;
         }
@@ -376,35 +525,10 @@ function revisarTextosCompartidos(
       alCerrar: () => {
         pila.pop();
       },
+      principal: true,
     },
   );
   return costos;
-}
-
-/** Elementos que exceljs toma como parte de un texto o del valor de una celda, en cualquier nivel. */
-const ELEMENTOS_DE_VALOR = new Set([
-  'sst',
-  'si',
-  'is',
-  't',
-  'r',
-  'rPh',
-  'phoneticPr',
-  'rPr',
-  'c',
-  'f',
-  'v',
-  'row',
-]);
-
-/**
- * `hijo` puede ir dentro de `padre`, que es un elemento de texto (`si`, `is`, `r`, `rPh`, `t`) o
- * algo anidado en uno (`rPr`, `phoneticPr`, `extLst`). Dentro de estos últimos no puede
- * aparecer ningún elemento de valor: exceljs lo leería igual.
- */
-function hijoDeTextoValido(padre: string, hijo: string): boolean {
-  const permitidos = HIJOS_TEXTO[padre];
-  return permitidos ? permitidos.includes(hijo) : !ELEMENTOS_DE_VALOR.has(hijo);
 }
 
 /** Suma al presupuesto de texto del libro lo que costará leer una celda. */
@@ -449,12 +573,16 @@ interface CeldaAbierta {
   formula: boolean;
   /** Tiene `<v>`. */
   valor: boolean;
-  /** Posición (ORDEN_CELDA) del último hijo directo: f, v, is y extLst van en ese orden. */
-  ultimoHijo: number;
 }
 
-/** Hijos de `<c>` (ECMA-376 `CT_Cell`), en orden y como mucho uno de cada uno. */
-const ORDEN_CELDA: Record<string, number> = { f: 0, v: 1, is: 2, extLst: 3 };
+/** Tipos de celda (atributo `t`) que Excel escribe; exceljs lee cualquier otro como número. */
+const TIPOS_CELDA = new Set(['n', 's', 'b', 'e', 'str', 'inlineStr']);
+
+/** Un número como lo escribe Excel. exceljs usa parseFloat, que ignora lo que sobra ("2584-06-21"). */
+const NUMERO_XML = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/** Medidas por defecto de `<sheetFormatPr>`: con menos de 1, filas o columnas se ven ocultas. */
+const MEDIDAS_POR_DEFECTO = ['defaultRowHeight', 'defaultColWidth', 'baseColWidth'];
 
 function revisarHoja(
   xml: string,
@@ -467,44 +595,53 @@ function revisarHoja(
   // escondido en el valor de otro (x=' ref="A1"' ref="A1:XFD1048576") engañaba la revisión.
   let filas = 0;
   let celda: CeldaAbierta | null = null;
-  /** Elementos abiertos desde <sheetData> (vacía fuera de los datos). */
-  const pila: string[] = [];
+  const ubicacion = revisorDeUbicaciones(UBICACIONES_HOJA);
+  /** Elementos abiertos de la hoja; desde <sheetData>, con la estructura de HIJOS. */
+  const pila: Marco[] = [];
   let enDatos = false;
   recorrerEtiquetas(
     xml,
     (nombre, atributos) => {
       contarElemento(presupuesto, limites);
+      const padre = pila.at(-1);
       if (enDatos) {
-        revisarEstructura(nombre, pila.at(-1) ?? 'sheetData', celda);
-        pila.push(nombre);
+        if (!hijoValido(padre!, nombre)) throw danado('celda');
+        if (nombre === 'is' && celda?.tipo !== 'inlineStr') throw danado('celda');
+        if (nombre === 'v' && celda?.tipo === 'inlineStr') throw danado('celda');
+      } else {
+        ubicacion(nombre, padre?.nombre);
       }
+      pila.push(marco(nombre));
       switch (nombre) {
         case 'sheetData':
-          if (enDatos) throw danado('datos de la hoja');
           enDatos = true;
           break;
         case 'sheetFormatPr':
           // Filas o columnas ocultas por defecto: Excel no muestra lo que se importaría.
           if (/^(1|true)$/.test(atributos['zeroHeight'] ?? '')) throw ocultasPorDefecto();
-          if (Number(atributos['defaultColWidth'] ?? 1) < 1) throw ocultasPorDefecto();
+          for (const medida of MEDIDAS_POR_DEFECTO) {
+            const valor = atributos[medida];
+            if (valor !== undefined && !(Number(valor) >= 1)) throw ocultasPorDefecto();
+          }
           break;
-        case 'c':
+        case 'c': {
           if (++presupuesto.celdas > limites.celdasMaximas) throw demasiado('celdas');
+          const tipo = atributos['t'];
+          if (tipo !== undefined && !TIPOS_CELDA.has(tipo)) throw danado('tipo de celda');
           celda = {
-            tipo: atributos['t'],
+            tipo,
             referencia: atributos['r'],
             texto: '',
             tramos: 0,
             formula: false,
             valor: false,
-            ultimoHijo: -1,
           };
           break;
+        }
         case 'v':
           if (celda) celda.valor = true;
           break;
         case 'r':
-        case 'rPh':
           if (celda && ++celda.tramos > TRAMOS_MAXIMOS) throw demasiado('texto con formato');
           break;
         case 'f':
@@ -543,7 +680,7 @@ function revisarHoja(
     {
       alTexto: (t) => {
         if (!enDatos) return;
-        const abierto = pila.at(-1);
+        const abierto = pila.at(-1)!.nombre;
         if (abierto === 'v' || abierto === 't') {
           if (!celda) return;
           celda.texto += t;
@@ -555,39 +692,32 @@ function revisarHoja(
         }
       },
       alCerrar: (nombre) => {
-        if (nombre === 'sheetData') {
-          enDatos = false;
-          return;
-        }
-        if (enDatos) pila.pop();
+        pila.pop();
+        if (nombre === 'sheetData') enDatos = false;
         if (nombre !== 'c' || !celda) return;
+        revisarValor(celda);
         sumarTexto(costoDeCelda(celda, costos), limites, presupuesto);
         celda = null;
       },
+      principal: true,
     },
   );
 }
 
 /**
- * Cada elemento dentro de `<sheetData>` en su lugar (ECMA-376): filas, celdas y, en la celda,
- * `f?`, `v?`, `is?` en orden; `<is>` solo con `t="inlineStr"` y sin `<v>`. Si no, exceljs
- * junta textos de distintos elementos (p. ej. `<v>12</v><is><t>0</t></is>` = texto compartido
- * 120) y lo importado no es lo que muestra Excel.
+ * El valor de la celda es el que Excel muestra: un número limpio en las celdas numéricas, 0 o 1
+ * en las lógicas, y texto de fórmula (`t="str"`) solo con su fórmula (sin ella exceljs decodifica
+ * el texto dos veces: `&amp;amp;` se importaba como `&`).
  */
-function revisarEstructura(nombre: string, padre: string, celda: CeldaAbierta | null): void {
-  let valido: boolean;
-  if (padre === 'sheetData') valido = nombre === 'row';
-  else if (padre === 'row') valido = nombre === 'c' || nombre === 'extLst';
-  else if (padre === 'c' && celda) {
-    const orden = ORDEN_CELDA[nombre];
-    valido =
-      orden !== undefined &&
-      orden > celda.ultimoHijo &&
-      (nombre !== 'is' || celda.tipo === 'inlineStr') &&
-      (nombre !== 'v' || celda.tipo !== 'inlineStr');
-    if (valido) celda.ultimoHijo = orden!;
-  } else if (padre === 'v' || padre === 'f') valido = false;
-  else valido = hijoDeTextoValido(padre, nombre);
+function revisarValor(celda: CeldaAbierta): void {
+  if (celda.tipo === 'str' && !celda.formula) throw danado('celda');
+  if (!celda.valor) return;
+  const valido =
+    celda.tipo === undefined || celda.tipo === 'n'
+      ? NUMERO_XML.test(celda.texto)
+      : celda.tipo === 'b'
+        ? /^[01]$/.test(celda.texto)
+        : true;
   if (!valido) throw danado('celda');
 }
 
@@ -628,27 +758,63 @@ function numeroColumna(valor: string | undefined): number | null {
   return n >= 1 && n <= COLUMNA_MAXIMA ? n : null;
 }
 
+/** Espacio de nombres de SpreadsheetML (el de los elementos de exceljs). */
+const ESPACIO_PRINCIPAL = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+/** Espacio de nombres de Markup Compatibility (`mc:AlternateContent`). */
+const ESPACIO_MCE = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
+interface EventosXml {
+  alTexto?: (texto: string) => void;
+  alCerrar?: (nombre: string) => void;
+  /**
+   * La parte es de SpreadsheetML y la lee exceljs (libro, hojas, textos, estilos). exceljs
+   * compara los nombres tal cual, sin espacios de nombres, y Excel los resuelve: `<x:row>` con
+   * x = SpreadsheetML es una fila para Excel y nada para exceljs, y `<row xmlns="otro">` al revés.
+   * Por eso un elemento va sin prefijo si y solo si es de SpreadsheetML, y no hay elementos de
+   * SpreadsheetML dentro de `mc:AlternateContent` (Excel elige una opción; exceljs las lee todas).
+   */
+  principal?: boolean;
+}
+
 /**
- * Recorre las etiquetas de apertura con saxes, como lo hará exceljs (sin espacios de nombres: el
- * nombre llega con prefijo, y aquí se compara sin él para no dejar pasar `x:mergeCell`).
- * Si el XML está mal formado, exceljs también fallaría: se rechaza.
+ * Recorre las etiquetas con saxes, el parser de exceljs, resolviendo los espacios de nombres. Los
+ * elementos de SpreadsheetML llegan por su nombre local; los demás, con su prefijo (`x14:ext`).
+ * Si el XML está mal formado, exceljs también fallaría: se rechaza. También se rechaza el CDATA:
+ * exceljs lo descarta y Excel lo lee, así que `<v>25<![CDATA[0000]]></v>` se ve 250000 y se
+ * importaba 25 (Excel nunca lo escribe).
  */
 function recorrerEtiquetas(
   xml: string,
   alAbrir: (nombre: string, atributos: Record<string, string>) => void,
-  eventos: { alTexto?: (texto: string) => void; alCerrar?: (nombre: string) => void } = {},
+  { alTexto, alCerrar, principal = false }: EventosXml = {},
 ): void {
-  const sinPrefijo = (nombre: string) => nombre.slice(nombre.indexOf(':') + 1);
-  const parser = new SaxesParser();
+  const parser = new SaxesParser({ xmlns: true });
+  const nombre = (nodo: { uri: string; local: string; name: string }) =>
+    nodo.uri === ESPACIO_PRINCIPAL ? nodo.local : nodo.name;
+  let alternativas = 0;
   parser.on('opentag', (nodo) => {
-    alAbrir(sinPrefijo(nodo.name), nodo.attributes);
+    if (principal) {
+      if ((nodo.uri === ESPACIO_PRINCIPAL) !== (nodo.prefix === '')) {
+        throw danado('espacio de nombres');
+      }
+      if (nodo.uri === ESPACIO_MCE && nodo.local === 'AlternateContent') alternativas++;
+      else if (alternativas > 0 && nodo.uri === ESPACIO_PRINCIPAL) {
+        throw danado('contenido alternativo');
+      }
+    }
+    const atributos: Record<string, string> = {};
+    for (const [clave, atributo] of Object.entries(nodo.attributes))
+      atributos[clave] = atributo.value;
+    alAbrir(nombre(nodo), atributos);
   });
-  const { alTexto, alCerrar } = eventos;
-  if (alTexto) {
-    parser.on('text', alTexto);
-    parser.on('cdata', alTexto);
-  }
-  if (alCerrar) parser.on('closetag', (nodo) => alCerrar(sinPrefijo(nodo.name)));
+  parser.on('cdata', () => {
+    throw danado('XML');
+  });
+  if (alTexto) parser.on('text', alTexto);
+  parser.on('closetag', (nodo) => {
+    if (nodo.uri === ESPACIO_MCE && nodo.local === 'AlternateContent') alternativas--;
+    alCerrar?.(nombre(nodo));
+  });
   try {
     parser.write(xml).close();
   } catch (error) {
