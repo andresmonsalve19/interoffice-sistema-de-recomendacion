@@ -278,6 +278,30 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     );
     expect(lista.hoja).toBe('CLIENTE FINAL');
     expect(lista.filas).toHaveLength(1);
+    // Las hojas con contenido se avisan por posición (no por nombre).
+    expect(lista.avisos).toEqual(
+      [2, 3].map((n) => ({
+        fila: null,
+        mensaje: `Se ignoró la hoja ${n} (contando de izquierda a derecha) porque no tiene el encabezado.`,
+      })),
+    );
+  });
+
+  it('falla si un título está en dos columnas o si una columna del encabezado está oculta', async () => {
+    await expect(
+      leerListaPrecios(
+        await libro([], {
+          encabezado: ['GRUPO', 'CODIGO', 'REFERENCIA', 'DESCRIPCION', 'VALOR UNITARIO', 'CODIGO'],
+        }),
+      ),
+    ).rejects.toThrow(/aparece dos veces en el encabezado/);
+    const archivo = await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]]);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(archivo as unknown as ArrayBuffer);
+    wb.worksheets[0]!.getColumn(5).hidden = true;
+    await expect(leerListaPrecios(new Uint8Array(await wb.xlsx.writeBuffer()))).rejects.toThrow(
+      /está oculta en Excel/,
+    );
   });
 
   it('falla sin el encabezado, con dos hojas con encabezado o con demasiadas filas', async () => {

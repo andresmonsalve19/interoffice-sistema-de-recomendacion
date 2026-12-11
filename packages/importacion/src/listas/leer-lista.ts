@@ -78,15 +78,18 @@ export async function leerListaPrecios(
   archivo: Uint8Array,
   opciones: OpcionesLectura = {},
 ): Promise<ListaLeida> {
-  const { libro, limites } = await abrirLibro(archivo, opciones);
-  const { hoja, filaEncabezado, columnas } = hojaConEncabezado(
+  const crearError = (mensaje: string, opcionesError?: ErrorOptions) =>
+    new FormatoListaError(mensaje, opcionesError);
+  const { libro, limites } = await abrirLibro(archivo, opciones, crearError);
+  const { hoja, filaEncabezado, columnas, avisos } = hojaConEncabezado(
     libro,
     limites,
     COLUMNAS_LISTA,
     'GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO',
-    (mensaje) => new FormatoListaError(mensaje),
+    crearError,
   );
-  return leerHoja(hoja, filaEncabezado, columnas);
+  const lista = leerHoja(hoja, filaEncabezado, columnas);
+  return { ...lista, avisos: [...avisos, ...lista.avisos] };
 }
 
 function leerHoja(
