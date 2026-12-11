@@ -4,6 +4,7 @@
 #  2. No se versionan secretos, .env, llaves ni las fuentes de assets/.
 #  3. No se suben archivos > 5 MB.
 #  4. Escaneo básico de secretos en las líneas agregadas.
+#  5. lint-staged (ESLint + Prettier sobre los archivos preparados), si el monorepo está instalado.
 set -euo pipefail
 
 RAMA="$(git symbolic-ref --short HEAD 2>/dev/null || echo '')"
@@ -48,5 +49,13 @@ if (( FALLO )); then
   echo "" >&2
   echo "Commit cancelado. Quita los archivos con: git restore --staged <archivo>" >&2
   exit 1
+fi
+
+# lint-staged: corrige formato y lint solo en lo preparado (si hay dependencias instaladas).
+if [[ -f package.json && -d node_modules/lint-staged ]] && command -v pnpm >/dev/null 2>&1; then
+  pnpm exec lint-staged || {
+    echo "✖ lint-staged encontró problemas. Corrígelos y vuelve a intentar el commit." >&2
+    exit 1
+  }
 fi
 exit 0
