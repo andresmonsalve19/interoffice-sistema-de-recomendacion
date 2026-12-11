@@ -1,0 +1,88 @@
+seccion,pagina,catalogo,filas,caracteristicas,mecanismos,brazos,imagen
+Sillas presidente,5,BANU,11,Cabecero ajustable · Apoyo lumbar · Brazos ajustables · Mecanismo syncro-Slider · Base en aluminio · Rodachinas en goma,,,catalogo/imagenes/sillas-presidente/banu.png
+Sillas presidente,5,MILO PR,13,Cabecero ajustable · Apoyo lumbar · Brazos ajustables 3D · Mecanismo syncro · Base en nylon · Rodachinas en nylon,,,catalogo/imagenes/sillas-presidente/milo-pr.png
+Sillas presidente,5,KAN PR ELITE,12,Cabecero ajustable · Apoyo lumbar · Brazos ajustables · Mecanismo un bloqueo · Base en nylon · Rodachinas en nylon,,,catalogo/imagenes/sillas-presidente/kan-pr-elite.png
+Sillas gerente,6,KAN GR,4,Brazos fijos · Mecanismo un bloqueo · Base en nylon · Rodachinas en nylon,,,catalogo/imagenes/sillas-gerente/kan-gr.png
+Sillas gerente,6,KAN GR ELITE,5,Apoyo lumbar · Brazos ajustables · Mecanismo un bloqueo · Base en nylon · Rodachinas en nylon,,,catalogo/imagenes/sillas-gerente/kan-gr-elite.png
+Sillas gerente,6,MILO GR,6,Apoyo lumbar · Brazos ajustables 3D · Mecanismo syncro · Base en nylon · Rodachinas en nylon,,,catalogo/imagenes/sillas-gerente/milo-gr.png
+Sillas gerente,6,BRUNA BR006PP,7,Apoyo lumbar · Brazos ajustables · Mecanismo dos palancas · Base en nylon · Rodachinas en goma,,,catalogo/imagenes/sillas-gerente/bruna-br006pp.png
+Sillas gerente,6,BRUNA BR-T,8,Apoyo lumbar · Brazos fijos · Mecanismo dos palancas · Base en nylon · Rodachinas en goma,,,catalogo/imagenes/sillas-gerente/bruna-br-t.png
+Sillas gerente,6,BRUNA S/B,9,Apoyo lumbar · Mecanismo dos palancas · Base en nylon · Rodachinas en goma,,,catalogo/imagenes/sillas-gerente/bruna-sb.png
+Interlocutoras,7–8,VANA,17,"""Disponible a partir del mes de Agosto"" (el catálogo no lista características)",,,catalogo/imagenes/interlocutoras/vana.png
+Interlocutoras,7–8,CERIA,15,Estructura en hierro · Tapones de goma en sus patas · Espaldar en malla · Brazos fijos,,,catalogo/imagenes/interlocutoras/ceria.png
+Interlocutoras,7–8,KAN FIJA,16,Espaldar en malla · Brazos fijos · Estructura en hierro tipo trineo,,,catalogo/imagenes/interlocutoras/kan-fija.png
+Interlocutoras,7–8,ISOSCELES CONFORT,18,Tapizado en paño escocia o sintético · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/isosceles-confort.png
+Interlocutoras,7–8,ISOMALLA,23,Espaldar tapizada en malla · Asiento tapizado en paño escocia o sintético · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/isomalla.png
+Interlocutoras,7–8,ZIBRA ISO,19,Espalda zibra · Asiento tapizado en paño escocia o sintético pranna · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/zibra-iso.png
+Interlocutoras,7–8,NOVAISO,20,Espalda y asiento en plástico (color a escoger) · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/novaiso.png
+Interlocutoras,7–8,NOVAISO PP IMPORTADO,21,Espalda y asiento en plástico (aziul *[sic]* o negro) · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/novaiso-pp-importado.png
+Interlocutoras,7–8,ZIBRA NOVAISO,22,Espalda zibra · Asiento plástico · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/zibra-novaiso.png
+Interlocutoras,7–8,ISOSCELES UNIVERSITARIA,24,Asiento y espalda tapizado en paño escocia · Brazo en hierro raqueta enchapada en formica negro · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/isosceles-universitaria.png
+Interlocutoras,7–8,NOVAISO UNIVERSITARIA,25,Asiento y espalda plástio *[sic]* (color a escoger) · Brazo en hierro raqueta enchapada en formica negro · Estructura en hierro cal 18,,,catalogo/imagenes/interlocutoras/novaiso-universitaria.png
+Sillas piel integral,9,DC-SKIN.B2,27,Espaldar y asiento en piel integral · Mecanismo MB2 · Columna cajero · Aro descansapies · Deslizadores · Base nylon,,,catalogo/imagenes/sillas-piel-integral/dc-skin-b2.png
+Sillas piel integral,9,EJ-SKIN.B2,28,Espaldar y asiento en piel integral · Mecanismo MB2 · Columna secretarial · Rodachinas · Base nylon,,,catalogo/imagenes/sillas-piel-integral/ej-skin-b2.png
+Sillas piel integral,9,DC-SEAT SKIN,29,Asiento sentado/parado en piel integral · Mecanismo fijo · Columna cajero · Base nylon · Aro descansapies · Deslizadores,,,catalogo/imagenes/sillas-piel-integral/dc-seat-skin.png
+Sillas ejecutivas,10,EVO EJ-260,31;32;33;34;35;36;37;38;39;40;41;42;43;44;45,Silla ejecutiva espaldar medio · Tapizada en paño escocia o sintético · Columna secretarial · Base Nylon · Rodachinas,MS · MB2 · MB3,BR-T · BR001 · BR002 · BR006 AJUSTABLES,catalogo/imagenes/sillas-ejecutivas/evo-ej-260.png
+Sillas ejecutivas,10,TREK EJ-280,46;47;48;49;50;51;52;53;54;55;56;57;58;59;60,Silla ejecutiva espaldar alto · Tapizada en paño escocia o sintético · Columna secretarial · Base Nylon · Rodachinas,MS · MB2 · MB3,BR-T · BR001 · BR002 · BR006 AJUSTABLES,catalogo/imagenes/sillas-ejecutivas/trek-ej-280.png
+Sillas ejecutivas,10,AMARI,61;62;63;64;65;66,Silla ejecutiva espaldar alto · Tapizada en paño escocia o sintético · Columna secretarial · Base Nylon · Rodachinas,MB2 · MB3,BR002 · BR006 AJUSTABLES,catalogo/imagenes/sillas-ejecutivas/amari.png
+Sillas cajero,11–12,DC-660,68;69,Silla cajero espaldar medio · Tapizada en paño escocia o sintético · Columna cajero · Base Nylon · Deslizadores,MS · MB2,,catalogo/imagenes/sillas-cajero/dc-660.png
+Sillas cajero,11–12,DC-680,70;71,Silla cajero espaldar alto · Tapizada en paño escocia o sintético · Columna cajero · Base Nylon · Deslizadores,MS · MB2,,catalogo/imagenes/sillas-cajero/dc-680.png
+Sillas cajero,11–12,DC-AMARI,72,Silla cajero espaldar alto · Tapizada en paño escocia o sintético · Columna cajero · Base Nylon · Deslizadores,MB2,,catalogo/imagenes/sillas-cajero/dc-amari.png
+Sillas cajero,11–12,DC-ISOSCELES GIRATORIA,76,Espalda y asiento tapizado en paño escocia o sintético · Estructura Giratoria · Columna cajero · Aro descansapies · Deslizadores,,,catalogo/imagenes/sillas-cajero/dc-isosceles-giratoria.png
+Sillas cajero,11–12,DC-NOVAISO GIRATORIA,73,Espalda y asiento en plástico (color a escoger) · Estructura Giratoria · Columna cajero · Aro descansapies · Deslizadores,,,catalogo/imagenes/sillas-cajero/dc-novaiso-giratoria.png
+Sillas cajero,11–12,DC-ZIBRA NOVAISO GIRATORIA,74,Espalda zibra negro y asiento en plástico (color a escoger) · Estructura Giratoria · Columna cajero · Aro descansapies · Deslizadores,,,catalogo/imagenes/sillas-cajero/dc-zibra-novaiso-giratoria.png
+Sillas cajero,11–12,DC-ZIBRA ISO GIRATORIA,75,Espalda zibra y asiento tapizado en paño escocia o sintético · Estructura Giratoria · Columna cajero · Aro descansapies · Deslizadores,,,catalogo/imagenes/sillas-cajero/dc-zibra-iso-giratoria.png
+Sillas ISO giratoria secretarial,13,NOVAISO GIRATORIA SECRETARIAL,78,Espalda y asiento plástico (color a escoger) · Estructura Giratoria · Columna secretarial · Base nylon · Rodachinas,,,catalogo/imagenes/sillas-iso-giratoria/novaiso-giratoria-secretarial.png
+Sillas ISO giratoria secretarial,13,ISOSCELES GIRATORIA SECRETARIAL,79,Espalda y asiento tapizado paño escocia o sintético · Estructura Giratoria · Columna secretarial · Base nylon · Rodachinas,,,catalogo/imagenes/sillas-iso-giratoria/isosceles-giratoria-secretarial.png
+Sillas ISO giratoria secretarial,13,ZIBRA NOVAISO GIRATORIA SECRETARIAL,80,Espalda zibra negro y asiento plástico (color a escoger) · Estructura Giratoria · Columna secretarial · Base nylon · Rodachinas,,,catalogo/imagenes/sillas-iso-giratoria/zibra-novaiso-giratoria-secretarial.png
+Sillas ISO giratoria secretarial,13,ISOMALLA GIRATORIA SECRETARIAL,81,Espalda en malla y asiento tapizado en paño escocia o sintético · Estructura Giratoria · Columna secretarial · Rodachinas · Base nylon,,,catalogo/imagenes/sillas-iso-giratoria/isomalla-giratoria-secretarial.png
+Sillas ISO giratoria secretarial,13,ZIBRA ISO GIRATORIA SECRETARIAL,82,Espalda zibra y asiento tapizado en paño escocia o sintético · Estructura Giratoria · Columna secretarial · Rodachinas · Base nylon,,,catalogo/imagenes/sillas-iso-giratoria/zibra-iso-giratoria-secretarial.png
+"Rodachinas, deslizadores, bases y aro",14,R-50 NYLON,94,Juego de rodachinas nylon x 5 unidades,,,catalogo/imagenes/partes/r-50-nylon.png
+"Rodachinas, deslizadores, bases y aro",14,R-50 GOMA,96,Juego de rodachinas goma x 5 unidades,,,catalogo/imagenes/partes/r-50-goma.png
+"Rodachinas, deslizadores, bases y aro",14,DES-100,95,Juego x 5 unidades (deslizadores),,,catalogo/imagenes/partes/des-100.png
+"Rodachinas, deslizadores, bases y aro",14,BAD-300,98,Base nylon R300MM,,,catalogo/imagenes/partes/bad-300.png
+"Rodachinas, deslizadores, bases y aro",14,BAD-320,99,Base Nylon R320MM,,,catalogo/imagenes/partes/bad-320.png
+"Rodachinas, deslizadores, bases y aro",14,DP-460,135,Aro descansapies nylon,,,catalogo/imagenes/partes/dp-460.png
+Columnas y mecanismos,15,CN-50(120),101,Columna neumática secretarial,,,catalogo/imagenes/partes/cn-50-120.png
+Columnas y mecanismos,15,CN-50(260),102,Columna neumática cajero,,,catalogo/imagenes/partes/cn-50-260.png
+Columnas y mecanismos,15,MS,104,Mecansimo *[sic]* sencillo,,,catalogo/imagenes/partes/ms.png
+Columnas y mecanismos,15,MB2,105,Mecanismo dos palancas,,,catalogo/imagenes/partes/mb2.png
+Columnas y mecanismos,15,MB3,106,Mecanismo tres palancas,,,catalogo/imagenes/partes/mb3.png
+Columnas y mecanismos,15,PL-MS,107,Plato mecanismo sencillo,,,catalogo/imagenes/partes/pl-ms.png
+Kits de espaldar y piezas de piel integral,16–17,KIT INT-E-EVO + EXT-E-EVO + PLATINA,110;111;112,Interno y externo de espalda EVO,,,catalogo/imagenes/partes/kit-espaldar-evo.png
+Kits de espaldar y piezas de piel integral,16–17,KIT INT-E-TREK + EXT-E-TREK + PLATINA,113;114;115,Interno y externo espalda TREK,,,catalogo/imagenes/partes/kit-espaldar-trek.png
+Kits de espaldar y piezas de piel integral,16–17,KIT INT-E-AMARI + EXT-E-AMARI + PLATINA,116;117;118,Interno y externo espaldar AMARI,,,catalogo/imagenes/partes/kit-espaldar-amari.png
+Kits de espaldar y piezas de piel integral,16–17,ESP. PIEL INTEGRAL,119,Espalda piel integral,,,catalogo/imagenes/partes/esp-piel-integral.png
+Kits de espaldar y piezas de piel integral,16–17,ASI. PIEL INTEGRAL,120,Asiento piel integral,,,catalogo/imagenes/partes/asi-piel-integral.png
+Kits de espaldar y piezas de piel integral,16–17,ASI. SEAT SKIN,121,Asiento piel integral sentado / parado,,,catalogo/imagenes/partes/asi-seat-skin.png
+"Piezas de asiento, telescopio y espalda isomalla",18,EXT-A-5,122,Externo de asiento EVO,,,catalogo/imagenes/partes/ext-a-5.png
+"Piezas de asiento, telescopio y espalda isomalla",18,EXT-A-6,123,Externo de asiento TREK,,,catalogo/imagenes/partes/ext-a-6.png
+"Piezas de asiento, telescopio y espalda isomalla",18,MO-A-5,125,Modulo de asiento Evo,,,catalogo/imagenes/partes/mo-a-5.png
+"Piezas de asiento, telescopio y espalda isomalla",18,MO-A-6,126,Modulo de asiento Trek y Amari,,,catalogo/imagenes/partes/mo-a-6.png
+"Piezas de asiento, telescopio y espalda isomalla",18,TELESCOPIO,142,Cobertor de columna,,,catalogo/imagenes/partes/telescopio.png
+"Piezas de asiento, telescopio y espalda isomalla",18,ESP-ISO MALLA,148,Espalda isomalla,,,catalogo/imagenes/partes/esp-iso-malla.png
+Brazos,19,BR001PP,128,Brazo fijo Br001pp,,,catalogo/imagenes/partes/br001pp.png
+Brazos,19,BR002PP,129;130,Brazo fijo Br002pp,,,catalogo/imagenes/partes/br002pp.png
+Brazos,19,BR-T,131,Brazo fijo Br-T,,,catalogo/imagenes/partes/br-t.png
+Brazos,19,BR006PP,132,Brazos ajustables · Pad fijos,,,catalogo/imagenes/partes/br006pp.png
+Brazos,19,BR007PP,133,Brazos ajustables · Pad ajustables,,,catalogo/imagenes/partes/br007pp.png
+Tornillos,20,TR-100,137,Tornillo,,,catalogo/imagenes/partes/tr-100.png
+Tornillos,20,TR-200,138,Tornillo,,,catalogo/imagenes/partes/tr-200.png
+Tornillos,20,TR-210,139,Tornillo,,,catalogo/imagenes/partes/tr-210.png
+Tornillos,20,TR-GOLOSO,140,Tornillo,,,catalogo/imagenes/partes/tr-goloso.png
+Piezas ISOSCELES,21,EXT-E-ISO,144,Externo de espalda isosceles,,,catalogo/imagenes/partes/ext-e-iso.png
+Piezas ISOSCELES,21,EXT-A-ISO,145,Externo de asiento isosceles,,,catalogo/imagenes/partes/ext-a-iso.png
+Piezas ISOSCELES,21,MO-E-ISO,146,Modulo madera espalda isosceles,,,catalogo/imagenes/partes/mo-e-iso.png
+Piezas ISOSCELES,21,MO-A-ISO,147,Modulo madera asiento isosceles,,,catalogo/imagenes/partes/mo-a-iso.png
+Estructuras,22,EST-ISO (N) CAL 16,150,Estructura en hierro color negro cal 16,,,catalogo/imagenes/partes/est-iso-n-cal-16.png
+Estructuras,22,EST-ISO (N) CAL 18,149,Estructura en hierro color negro cal 18,,,catalogo/imagenes/partes/est-iso-n-cal-18.png
+Estructuras,22,EST-GIRATORIA,151,Estructura giratoria en hierro cal 18,,,catalogo/imagenes/partes/est-giratoria.png
+Carcasas plásticas NOVA,23,PL-A-ISO NG / PL-E-ISO NG,153;154,Asiento y espalda plástica Nova negro (N) carcasa importada,,,catalogo/imagenes/partes/pl-iso-ng.png
+Carcasas plásticas NOVA,23,PL-A-ISO AZ / PL-E-ISO AZ,155;156,Asiento y espalda plástica Nova azul rey (N) carcasa importada,,,catalogo/imagenes/partes/pl-iso-az.png
+Carcasas plásticas NOVA,23,E-NOVA,157,Espalda novaiso nacional (color a escoger),,,catalogo/imagenes/partes/e-nova.png
+Carcasas plásticas NOVA,23,A-NOVA,158,"""Espalda novaiso nacional (color a escoger)"" — *el catálogo repite el texto de E-NOVA; por el nombre sería el asiento*",,,catalogo/imagenes/partes/a-nova.png
+Carcasas plásticas NOVA,23,E-NOVA ZIBRA (N),159,Carcasa espalda nova/ zibra negro,,,catalogo/imagenes/partes/e-nova-zibra-n.png
+Kits para tapizar,24–25,KIT EVO EJ-260,161;162;163,Kit de partes Silla evo,MS · MB2 · MB3,BR-T · BR001 · BR002 · BR006 AJUSTABLES,catalogo/imagenes/kits-para-tapizar/kit-evo-ej-260.png
+Kits para tapizar,24–25,KIT TREK EJ-280,164;165;166,Kit de partes silla trek,MS · MB2 · MB3,BR-T · BR001 · BR002 · BR006 AJUSTABLES,catalogo/imagenes/kits-para-tapizar/kit-trek-ej-280.png
+Kits para tapizar,24–25,KIT AMARI,167;168,Kit de partes silla amari,MB2 · MB3,BR002 · BR006 AJUSTABLES,catalogo/imagenes/kits-para-tapizar/kit-amari.png
+Kits para tapizar,24–25,KIT ISOSCELES,169,Kit de partes Silla isosceles cal 18 · Incluye tornillería,,,catalogo/imagenes/kits-para-tapizar/kit-isosceles.png
