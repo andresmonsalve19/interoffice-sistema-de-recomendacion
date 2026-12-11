@@ -14,6 +14,8 @@ async function libro(
     combinar?: string[];
     encabezado?: string[];
     hojas?: number;
+    /** Las hojas extra llevan también el encabezado. */
+    encabezadoEnOtras?: boolean;
     oculta?: boolean;
     filasOcultas?: number[];
   } = {},
@@ -28,7 +30,13 @@ async function libro(
   for (const f of filas) ws.addRow(f);
   for (const r of opciones.combinar ?? []) ws.mergeCells(r);
   for (const n of opciones.filasOcultas ?? []) ws.getRow(n).hidden = true;
-  for (let i = 1; i < (opciones.hojas ?? 1); i++) wb.addWorksheet(`OTRA ${i}`).addRow(['x']);
+  for (let i = 1; i < (opciones.hojas ?? 1); i++) {
+    wb.addWorksheet(`OTRA ${i}`).addRow(
+      opciones.encabezadoEnOtras
+        ? ['GRUPO', 'CODIGO', 'REFERENCIA', 'DESCRIPCION', 'VALOR UNITARIO']
+        : ['x'],
+    );
+  }
   if (opciones.oculta) wb.addWorksheet('AUXILIAR', { state: 'hidden' }).addRow(['x']);
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
@@ -264,13 +272,23 @@ describe('leerListaPrecios: formato de Interoffice', () => {
     ]);
   });
 
-  it('falla sin el encabezado, con varias hojas o con demasiadas filas', async () => {
+  it('ignora las hojas sin el encabezado (p. ej. INSTRUCCIONES)', async () => {
+    const lista = await leerListaPrecios(
+      await libro([[SECCION], [SECCION, 'C-1', 'REF', 'D', 10]], { hojas: 3 }),
+    );
+    expect(lista.hoja).toBe('CLIENTE FINAL');
+    expect(lista.filas).toHaveLength(1);
+  });
+
+  it('falla sin el encabezado, con dos hojas con encabezado o con demasiadas filas', async () => {
     await expect(
       leerListaPrecios(
         await libro([], { encabezado: ['GRUPO', 'CODIGO', 'DESCRIPCION', 'VALOR UNITARIO'] }),
       ),
     ).rejects.toThrow(FormatoListaError);
-    await expect(leerListaPrecios(await libro([], { hojas: 2 }))).rejects.toThrow(/una sola hoja/);
+    await expect(
+      leerListaPrecios(await libro([], { encabezadoEnOtras: true, hojas: 2 })),
+    ).rejects.toThrow(/Hay 2 hojas con el encabezado/);
     const filas = Array.from({ length: 20 }, (_, i) => [SECCION, `C-${i}`, `R-${i}`, 'D', 1]);
     await expect(
       leerListaPrecios(await libro(filas), { limites: { filasMaximas: 10 } }),

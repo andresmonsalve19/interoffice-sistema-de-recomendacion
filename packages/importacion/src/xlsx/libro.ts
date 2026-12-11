@@ -75,3 +75,36 @@ export function buscarEncabezado<C extends string>(
   }
   return null;
 }
+
+/**
+ * La única hoja visible que tiene el encabezado (las demás, p. ej. INSTRUCCIONES de una plantilla,
+ * se ignoran). `descripcion` nombra el encabezado en los mensajes; `crearError` da la clase del
+ * error de cada lector.
+ */
+export function hojaConEncabezado<C extends string>(
+  libro: Workbook,
+  limites: LimitesXlsx,
+  titulos: Record<C, readonly string[]>,
+  descripcion: string,
+  crearError: (mensaje: string) => FormatoExcelError = (m) => new FormatoExcelError(m),
+): { hoja: Worksheet; filaEncabezado: number; columnas: Record<C, number> } {
+  const hojas = hojasVisibles(libro).flatMap((hoja) => {
+    const encabezado = buscarEncabezado(hoja, titulos);
+    return encabezado ? [{ hoja, ...encabezado }] : [];
+  });
+  if (hojas.length === 0) {
+    throw crearError(
+      `No se encontró el encabezado ${descripcion} en las primeras 10 filas de ninguna hoja.`,
+    );
+  }
+  if (hojas.length > 1) {
+    throw crearError(`Hay ${hojas.length} hojas con el encabezado ${descripcion}; deje solo una.`);
+  }
+  const encontrada = hojas[0]!;
+  if (encontrada.hoja.rowCount > limites.filasMaximas) {
+    throw crearError(
+      `La hoja tiene ${encontrada.hoja.rowCount} filas; el máximo es ${limites.filasMaximas}.`,
+    );
+  }
+  return encontrada;
+}

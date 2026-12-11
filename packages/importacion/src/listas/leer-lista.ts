@@ -1,7 +1,8 @@
 /**
  * Lector del Excel de listas de precios en el formato actual de Interoffice (context/07):
  *
- * - Una hoja por libro (p. ej. "CLIENTE FINAL" = lista 1, "CLIENTE FINAL REPETITIVO" = lista 2).
+ * - Una hoja con la lista por libro (p. ej. "CLIENTE FINAL" = lista 1, "CLIENTE FINAL REPETITIVO" =
+ *   lista 2). Las hojas sin el encabezado (p. ej. INSTRUCCIONES de la plantilla) se ignoran.
  * - Encabezado `GRUPO | CODIGO | RFERENCIA [sic] | DESCRIPCION | VALOR UNITARIO` (también se acepta
  *   "REFERENCIA"). Las columnas se ubican por su encabezado, no por su posición.
  * - Fila de sección: una fila combinada que cubre las 5 columnas, o una fila con solo GRUPO
@@ -20,10 +21,9 @@ import type { CellValue, Worksheet } from 'exceljs';
 import { numeroCelda, rangoDeCelda, rangosCombinados, textoCelda } from '../xlsx/celdas.js';
 import {
   abrirLibro,
-  buscarEncabezado,
   comparable,
   FormatoExcelError,
-  hojasVisibles,
+  hojaConEncabezado,
   type OpcionesLectura,
   type Problema,
 } from '../xlsx/libro.js';
@@ -79,23 +79,21 @@ export async function leerListaPrecios(
   opciones: OpcionesLectura = {},
 ): Promise<ListaLeida> {
   const { libro, limites } = await abrirLibro(archivo, opciones);
-  const hojas = hojasVisibles(libro);
-  if (hojas.length !== 1) {
-    throw new FormatoListaError(
-      `El archivo debe tener una sola hoja con la lista; tiene ${hojas.length}.`,
-    );
-  }
-  const hoja = hojas[0]!;
-  if (hoja.rowCount > limites.filasMaximas) {
-    throw new FormatoListaError(
-      `La hoja tiene ${hoja.rowCount} filas; el máximo es ${limites.filasMaximas}.`,
-    );
-  }
-  return leerHoja(hoja);
+  const { hoja, filaEncabezado, columnas } = hojaConEncabezado(
+    libro,
+    limites,
+    COLUMNAS,
+    'GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO',
+    (mensaje) => new FormatoListaError(mensaje),
+  );
+  return leerHoja(hoja, filaEncabezado, columnas);
 }
 
-function leerHoja(hoja: Worksheet): ListaLeida {
-  const { filaEncabezado, columnas } = encabezadoDeLista(hoja);
+function leerHoja(
+  hoja: Worksheet,
+  filaEncabezado: number,
+  columnas: Record<Columna, number>,
+): ListaLeida {
   const indices = Object.values(columnas);
   const primeraColumna = Math.min(...indices);
   const ultimaColumna = Math.max(...indices);
@@ -213,15 +211,6 @@ function leerHoja(hoja: Worksheet): ListaLeida {
 
   revisarDuplicados(filas, errores, avisos);
   return { hoja: hoja.name, titulo, filas, errores, avisos };
-}
-
-function encabezadoDeLista(hoja: Worksheet) {
-  const encontrado = buscarEncabezado(hoja, COLUMNAS);
-  if (encontrado) return encontrado;
-  throw new FormatoListaError(
-    'No se encontró el encabezado GRUPO | CODIGO | REFERENCIA | DESCRIPCION | VALOR UNITARIO ' +
-      'en las primeras 10 filas.',
-  );
 }
 
 function leerPrecio(valor: CellValue, fila: number, errores: Problema[]): number | null {
