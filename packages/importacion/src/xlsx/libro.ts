@@ -102,6 +102,13 @@ export function hojasVisibles(libro: Workbook): Worksheet[] {
   return libro.worksheets.filter((h) => h.state === 'visible' || h.state === undefined);
 }
 
+/** "A", "A y B", "A, B y C" (o con "o"). */
+export function unir(elementos: readonly string[], conjuncion: 'y' | 'o' = 'y'): string {
+  return elementos.length <= 1
+    ? (elementos[0] ?? '')
+    : `${elementos.slice(0, -1).join(', ')} ${conjuncion} ${elementos.at(-1)!}`;
+}
+
 /** Para comparar encabezados y textos: sin tildes, en mayúsculas y con espacios simples. */
 export const comparable = (s: string) =>
   s

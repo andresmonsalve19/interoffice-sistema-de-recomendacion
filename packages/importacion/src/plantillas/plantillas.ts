@@ -11,10 +11,10 @@
  * lector no se pueden desalinear sin que fallen las pruebas.
  */
 import ExcelJS, { type DataValidation, type Worksheet } from 'exceljs';
-import { COLUMNAS_CLIENTES } from '../clientes/leer-clientes.js';
+import { COLUMNAS_CLIENTES, revisarListas } from '../clientes/leer-clientes.js';
 import { COLUMNAS_LISTA } from '../listas/leer-lista.js';
 import { COLUMNAS_STOCK, ESTADOS_STOCK } from '../stock/leer-stock.js';
-import { MARCA_INSTRUCCIONES } from '../xlsx/libro.js';
+import { MARCA_INSTRUCCIONES, unir } from '../xlsx/libro.js';
 
 export interface ColumnaPlantilla {
   titulo: string;
@@ -83,13 +83,7 @@ const EXPLICACION_LISTAS: Record<number, string> = {
  * `OpcionesClientes.listas`). La lista desplegable de LISTA DE PRECIOS solo ofrece esas.
  */
 export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla {
-  if (
-    listas.length === 0 ||
-    new Set(listas).size !== listas.length ||
-    !listas.every((l) => Number.isInteger(l) && l > 0 && l < 1000)
-  ) {
-    throw new Error('Las listas deben ser enteros distintos de 1 a 999.');
-  }
+  revisarListas(listas);
   const opciones = listas.map(String);
   return {
     archivo: 'plantilla-clientes.xlsx',
@@ -145,12 +139,7 @@ export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla
       {
         titulo: COLUMNAS_CLIENTES.lista,
         ancho: 18,
-        validacion: lista(
-          opciones,
-          opciones.length === 1
-            ? `Elija la lista ${opciones[0]!}.`
-            : `Elija la lista ${opciones.slice(0, -1).join(', ')} o ${opciones.at(-1)!}.`,
-        ),
+        validacion: lista(opciones, `Elija la lista ${unir(opciones, 'o')}.`),
         ayuda: listas.map((l) => EXPLICACION_LISTAS[l] ?? `${l} = lista ${l}`).join(' · ') + '.',
         ejemplo: opciones.at(-1)!,
       },

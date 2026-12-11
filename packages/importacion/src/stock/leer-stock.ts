@@ -34,6 +34,7 @@ import {
   hojaConEncabezado,
   type OpcionesLectura,
   type Problema,
+  unir,
 } from '../xlsx/libro.js';
 
 /** Títulos de la plantilla (se comparan sin tildes ni mayúsculas). */
@@ -251,10 +252,7 @@ function formatoAceptado(columna: Columna, celda: Cell): boolean {
 
 /** "STOCK", "STOCK y ESTADO", "CODIGO, STOCK y ESTADO". */
 function enumerar(columnas: readonly Columna[]): string {
-  const nombres = columnas.map((c) => COLUMNAS_STOCK[c]);
-  return nombres.length === 1
-    ? nombres[0]!
-    : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)!}`;
+  return unir(columnas.map((c) => COLUMNAS_STOCK[c]));
 }
 
 /** Acepta tildes, minúsculas y espacios en vez de "_" ("Próximamente", "no aplica"). */
