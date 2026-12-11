@@ -33,6 +33,7 @@ export default tseslint.config(
           allowDefaultProject: [
             '*.js',
             '*.mjs',
+            'scripts/*/*.mjs',
             'apps/*/*.{js,mjs,ts}',
             'packages/*/*.{js,mjs,ts}',
           ],
