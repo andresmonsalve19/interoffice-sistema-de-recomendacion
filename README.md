@@ -81,7 +81,7 @@ Con PostgreSQL arriba (`pnpm docker:db` o `pnpm docker:dev`):
 | `pnpm db:deploy` | Aplica las migraciones pendientes sin crear nuevas (CI y producción) |
 | `pnpm db:status` | Muestra qué migraciones faltan |
 | `pnpm db:deriva` | Falla si `schema.prisma` tiene cambios sin migración (corre en CI) |
-| `pnpm db:semilla` | Carga los **datos ficticios** de `context/data` (idempotente; se niega en producción o si hay datos reales) |
+| `pnpm db:semilla` | Carga los **datos ficticios** de `context/data` (idempotente; solo con `NODE_ENV=development\|test`, contra una base local y sin datos reales) |
 | `bash scripts/db/verificar-permisos.sh` | Con `DATABASE_URL` del rol de la app, verifica permisos e integridad (requiere `psql`) |
 
 Las migraciones usan `MIGRATION_DATABASE_URL`, el rol dueño de las tablas. La API y el worker usan `DATABASE_URL`, el rol que solo tiene DML. Detalle en [ADR-003](docs/adr/003-modelo-de-datos-y-migraciones.md).
