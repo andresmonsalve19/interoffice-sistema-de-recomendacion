@@ -11,3 +11,17 @@ export {
   normalizarEspacios,
   slug,
 } from './normalizacion.js';
+export {
+  buscarProductosCercanos,
+  DIMENSIONES_EMBEDDING,
+  embeddingsPendientes,
+  guardarEmbedding,
+  hashDeEmbedding,
+  LIMITE_MAXIMO_BUSQUEDA,
+  literalDeVector,
+  textoParaEmbedding,
+  type ConsultasEmbeddings,
+  type EmbeddingPendiente,
+  type ProductoCercano,
+  type ProductoParaEmbedding,
+} from './embeddings.js';

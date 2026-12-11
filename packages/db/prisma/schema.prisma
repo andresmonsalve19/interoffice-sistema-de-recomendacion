@@ -10,7 +10,7 @@
 //   migración y las verifica scripts/db/verificar-permisos.sh.
 // - Hashes de secretos de baja entropía (OTP, IP): HMAC-SHA256 con un secreto del entorno
 //   (pepper), nunca SHA-256 a secas: 10^6 códigos o 2^32 IPs se revierten en segundos.
-// - Los embeddings (pgvector) llegan en la tarea 2.6 con su propia migración.
+// - Los embeddings (pgvector) van en su propia tabla, `ProductEmbedding` (tarea 2.6, ADR-005).
 
 generator client {
   provider            = "prisma-client"
@@ -276,6 +276,7 @@ model Product {
   movimientos       StockMovement[]
   recomendaciones   Recommendation[]
   itemsCotizados    QuoteItem[]
+  embedding         ProductEmbedding?
 
   @@unique([codigo, referencia])
   @@unique([referencia], where: raw("codigo IS NULL"), map: "Product_referencia_sin_codigo_key")
@@ -283,6 +284,21 @@ model Product {
   @@index([familia])
   @@index([categoryId])
   @@index([tipo, estado])
+}
+
+/// Embedding del texto del producto para la búsqueda semántica (tarea 2.6, ADR-005). Se lee y
+/// se escribe con SQL (`@interoffice/db`, `embeddings.ts`): Prisma no maneja el tipo `vector`.
+/// Búsqueda exacta, sin índice: el catálogo tiene cientos de productos (ADR-005).
+model ProductEmbedding {
+  productId String                      @id @db.Uuid
+  /// Proveedor y modelo que lo generaron, p. ej. "openai:text-embedding-3-small".
+  modelo    String
+  /// SHA-256 del modelo y del texto embebido: si no cambia, no se vuelve a pedir.
+  hashTexto String
+  vector    Unsupported("vector(1536)")
+  updatedAt DateTime                    @default(now())
+
+  producto Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 }
 
 model ProductImage {
