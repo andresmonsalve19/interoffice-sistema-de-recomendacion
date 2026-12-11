@@ -7,13 +7,16 @@
  * - Usa DATABASE_URL, el rol de la aplicación: el seed solo necesita DML.
  * - Es idempotente: actualiza por clave natural; correrlo dos veces no duplica nada.
  * - Todo va en una transacción: si algo falla, no queda nada a medias.
- * - Se niega a correr en producción o si ya hay datos reales (esPrueba = false), para no
- *   mezclar datos ficticios con los reales (context/README.md, regla de oro).
+ * - Solo corre con NODE_ENV=development|test y contra una base local (guardas.ts).
+ * - Se niega si ya hay datos reales (esPrueba = false), para no mezclar datos ficticios con
+ *   los reales (context/README.md, regla de oro). Lo comprueba dentro de la transacción, con
+ *   un candado, para no competir con un importador.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { crearClientePrisma } from '../src/cliente.js';
 import { REGLAS_COMPATIBILIDAD } from './compatibilidades.js';
 import { leerCsv } from './csv.js';
+import { validarEntornoSemilla } from './guardas.js';
 import { construirSemilla } from './transformar.js';
 
 const RAIZ = new URL('../../../', import.meta.url);
@@ -40,11 +43,7 @@ const LISTAS = [
 const VIGENCIA = 'ABRIL 2026';
 
 async function main() {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('El seed ficticio no corre en producción.');
-  }
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error('Falta DATABASE_URL (rol de la aplicación).');
+  const url = validarEntornoSemilla(process.env);
 
   const csv = (archivo: string) =>
     leerCsv(readFileSync(new URL(`context/data/${archivo}`, RAIZ), 'utf8'));
@@ -58,19 +57,22 @@ async function main() {
 
   const prisma = crearClientePrisma(url, { maxConexiones: 2 });
   try {
-    const reales = {
-      clientes: await prisma.client.count({ where: { esPrueba: false } }),
-      productos: await prisma.product.count({ where: { esPrueba: false } }),
-      listas: await prisma.priceList.count({ where: { esPrueba: false } }),
-    };
-    if (reales.clientes + reales.productos + reales.listas > 0) {
-      throw new Error(
-        `Hay datos reales (${JSON.stringify(reales)}): el seed ficticio no se mezcla con ellos.`,
-      );
-    }
-
     await prisma.$transaction(
       async (tx) => {
+        // Un solo seed a la vez, y nada de datos reales (comprobado dentro de la transacción).
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('interoffice_semilla'))`;
+        const reales = {
+          clientes: await tx.client.count({ where: { esPrueba: false } }),
+          productos: await tx.product.count({ where: { esPrueba: false } }),
+          paquetes: await tx.productBundle.count({ where: { esPrueba: false } }),
+          listas: await tx.priceList.count({ where: { esPrueba: false } }),
+        };
+        if (Object.values(reales).some((n) => n > 0)) {
+          throw new Error(
+            `Hay datos reales (${JSON.stringify(reales)}): el seed ficticio no se mezcla con ellos.`,
+          );
+        }
+
         // ── Categorías y listas ──
         const categoriaId = new Map<string, string>();
         for (const c of s.categorias) {
@@ -130,6 +132,12 @@ async function main() {
           }
         }
 
+        // Lo que ya no está en las fuentes se desactiva (no se borra: puede estar en historial).
+        await tx.product.updateMany({
+          where: { esPrueba: true, id: { notIn: [...productoId.values()] } },
+          data: { activo: false },
+        });
+
         // ── Paquetes ──
         const paqueteId = new Map<string, string>();
         for (const q of s.paquetes) {
@@ -149,41 +157,31 @@ async function main() {
           });
         }
 
-        // ── Precios (COP sin IVA) ──
-        for (const x of s.precios) {
-          const priceListId = listaId.get(x.lista)!;
-          if (x.fila !== null) {
-            const productId = productoId.get(x.fila)!;
-            await tx.priceListItem.upsert({
-              where: { priceListId_productId: { priceListId, productId } },
-              create: { priceListId, productId, precio: x.precio },
-              update: { precio: x.precio },
-            });
-          } else {
-            const bundleId = paqueteId.get(x.paquete!)!;
-            await tx.priceListItem.upsert({
-              where: { priceListId_bundleId: { priceListId, bundleId } },
-              create: { priceListId, bundleId, precio: x.precio },
-              update: { precio: x.precio },
-            });
-          }
-        }
+        await tx.productBundle.deleteMany({
+          where: { esPrueba: true, clave: { notIn: [...paqueteId.keys()] } },
+        });
 
-        // ── Compatibilidades ──
-        for (const c of s.compatibilidades) {
-          const parteId = productoId.get(c.parteFila)!;
-          const productoIdDestino = productoId.get(c.productoFila)!;
-          await tx.productCompatibility.upsert({
-            where: { parteId_productoId: { parteId, productoId: productoIdDestino } },
-            create: {
-              parteId,
-              productoId: productoIdDestino,
-              fuente: c.fuente,
-              verificado: c.verificado,
-            },
-            update: { fuente: c.fuente, verificado: c.verificado },
-          });
-        }
+        // ── Precios (COP sin IVA) y compatibilidades: se reemplazan completos, así un precio o
+        // una compatibilidad que sale de las fuentes no queda huérfano en la BD. ──
+        await tx.priceListItem.deleteMany({ where: { lista: { esPrueba: true } } });
+        await tx.priceListItem.createMany({
+          data: s.precios.map((x) => ({
+            priceListId: listaId.get(x.lista)!,
+            productId: x.fila === null ? null : productoId.get(x.fila)!,
+            bundleId: x.paquete === null ? null : paqueteId.get(x.paquete)!,
+            precio: x.precio,
+          })),
+        });
+
+        await tx.productCompatibility.deleteMany({ where: { parte: { esPrueba: true } } });
+        await tx.productCompatibility.createMany({
+          data: s.compatibilidades.map((c) => ({
+            parteId: productoId.get(c.parteFila)!,
+            productoId: productoId.get(c.productoFila)!,
+            fuente: c.fuente,
+            verificado: c.verificado,
+          })),
+        });
 
         // ── Clientes ficticios ──
         for (const c of s.clientes) {
