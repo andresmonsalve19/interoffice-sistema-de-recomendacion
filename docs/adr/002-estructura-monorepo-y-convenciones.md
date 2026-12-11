@@ -52,7 +52,10 @@ infra/           Docker Compose, Dockerfiles, init de PostgreSQL
 - Dockerfiles multi-etapa:
   - `turbo prune` deja solo la app y sus paquetes.
   - Las dependencias de producción se empaquetan con `pnpm deploy`; las apps Next usan la salida `standalone`.
-  - La imagen final corre con el usuario `node` (sin privilegios).
+  - La imagen final corre con el usuario `node` (sin privilegios), el código es de root y no hay gestores de paquetes.
+  - Las imágenes base se fijan por digest.
+- **Dos roles de PostgreSQL:** el superusuario solo inicializa y migra; la API y el worker se conectan con un rol de aplicación que solo tiene DML (`infra/postgres/init/02-roles.sh`, detalle en [docs/03 §8](../03-seguridad.md)). pg-boss usa el esquema `pgboss` ya creado (`createSchema: false`).
+- Las dependencias nuevas deben tener al menos 7 días publicadas (`minimumReleaseAge` de pnpm y `cooldown` de Dependabot).
 - El Compose de desarrollo publica los puertos **solo en 127.0.0.1**.
 - Todos los servicios con HTTP tienen healthcheck.
 

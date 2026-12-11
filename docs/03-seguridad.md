@@ -64,3 +64,22 @@ Ver [05 §3](05-guia-despliegue-hostinger.md):
 - [ ] Pruebas automatizadas: enumeración, OTP, CSRF, RBAC, inyección de prompts y archivos maliciosos.
 - [ ] Checklist ASVS L2 antes de producción (fase 8.6).
 - [ ] Escaneo externo (headers, TLS, puertos) con SSL Labs, securityheaders.com y nmap.
+
+## 8. Infraestructura: estado tras la fase 1
+Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
+
+**Implementado:**
+- **Rol de base de datos de la app sin privilegios** (`infra/postgres/init/02-roles.sh`): `NOSUPERUSER`, sin `CREATEDB`, `CREATEROLE` ni `BYPASSRLS`; solo `SELECT/INSERT/UPDATE/DELETE` sobre las tablas que cree el dueño (privilegios por defecto) y sin `CREATE` en la base ni en `public`. El esquema `pgboss` se crea de antemano, propiedad del rol de la app. El superusuario solo se usa para migraciones e inicialización.
+- Imágenes base (Node, pgvector, Mailpit) **fijadas por digest**; Dependabot las actualiza.
+- Imagen final: código propiedad de root y no escribible, ejecución como `node`, sin npm, npx, corepack ni yarn.
+- `.dockerignore` excluye `.env*`, claves, `.git`, `docs/`, `context/` y `assets/`.
+- Dependencias: `minimumReleaseAge` de 7 días en pnpm, `cooldown` de 7 días en Dependabot y `pnpm audit --prod` en CI.
+- Puertos del Compose de desarrollo solo en `127.0.0.1`.
+
+**Riesgo aceptado:** el `Dockerfile` usa `pnpm dlx turbo@2.11.13` (versión fija) para `turbo prune`; solo corre en la etapa de construcción.
+
+**Pendiente para la fase 8** (Compose de producción y CD):
+- P2: `security_opt: no-new-privileges`, `cap_drop: [ALL]`, `read_only` con `tmpfs` y límites de memoria y CPU.
+- P4: contraseñas fuera de variables de entorno visibles en `docker inspect` (secretos de Docker o archivos con permisos 600).
+- P5: `trustProxy` de la API limitado a la IP fija de Caddy en una red interna, en lugar de `loopback` y `uniquelocal`.
+- P6: CI que construya las imágenes, las escanee (Trivy), las firme (cosign) y genere SBOM.
