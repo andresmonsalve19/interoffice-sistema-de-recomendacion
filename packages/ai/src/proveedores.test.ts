@@ -6,7 +6,7 @@ describe('esProveedorIA', () => {
     expect(esProveedorIA(proveedor)).toBe(true);
   });
 
-  it.each(['OpenAI', 'mistral', '', 1, null, undefined])('rechaza %j', (valor) => {
+  it.each(['openai', 'OpenAI', 'mistral', '', 1, null, undefined])('rechaza %j', (valor) => {
     expect(esProveedorIA(valor)).toBe(false);
   });
 });
