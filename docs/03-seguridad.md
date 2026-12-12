@@ -334,7 +334,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - **Producción (fase 8):** Caddy con `request_body max_size 10MB` en la subida, el volumen `importaciones` en el compose de producción con el mismo endurecimiento, y el volumen **fuera** del backup (son archivos de paso con datos personales).
   - La subida tarda lo que tarda el cliente en mandar 10 MB: a través de Cloudflare se necesita ~1,4 Mbps de subida para no pasar los 60 s de `requestTimeout` (§13).
   - La plantilla de productos y su importación esperan B14.
-  - Pantalla del asistente (4.3): mostrar los cambios, los avisos y los errores por fila, y el aviso de la reautenticación antes de aplicar un reemplazo.
+  - **Logs de Caddy (fase 8):** el nombre del archivo viaja en la query de la subida (`?nombre=`), y puede traer datos personales («clientes de Juan Pérez.xlsx»). El formato de log de Caddy debe quitar la query de `/admin-api/importaciones` (o de todo `/admin-api`) antes de guardarla. La API registra solo el patrón de la ruta, sin la query (§10).
   - Los clientes importados no aceptaron la autorización de datos en el sitio ([context/12 B16](../context/12-pendientes-y-preguntas.md)).
   - **Rol de BD con menos permisos para el worker** (auditoría 3.5, M3): hoy usa el mismo usuario de la API. Debería poder leer y escribir solo las tablas que importa, el `ImportJob`, el `AuditLog` (solo insertar) y las de pg-boss. Va con el compose de producción (fase 8).
   - **Retención de datos personales** (auditoría 3.5, B6): la vista previa enmascarada y las filas de auditoría de una importación no tienen plazo de borrado. Se define con la política de datos ([context/12 B31](../context/12-pendientes-y-preguntas.md)).
@@ -467,3 +467,15 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Supresión** (B22): pide confirmar en la página y reautenticación; al terminar, vuelve al listado con una confirmación.
 - **Pantallas:** listados con filtros que se aplican al enviar, paginación de 50 que corrige una página fuera de rango, ficha de producto con datos del catálogo, inventario y movimientos, lista de precios con edición en línea de cada precio, y ficha del cliente. Un formulario no pierde lo que se escribe cuando otro de la misma pantalla guarda. Si una recarga falla con datos a la vista, se avisa que pueden no estar al día.
 - **Pendiente:** imágenes, paquetes, categorías, alias y atributos en el panel (la API existe, §13); pruebas e2e de estas pantallas (agente `qa-e2e`).
+
+## 19. Panel admin: asistente de importación (tarea 4.3)
+
+- **Subida:**
+  - El panel revisa antes de enviar que el archivo termine en `.xlsx` y pese hasta 10 MB; la API lo vuelve a revisar todo (§14), así que esto solo ahorra una subida inútil.
+  - El nombre que se manda queda sin caracteres de control ni invisibles (incluidos los que invierten el texto, como U+202E) y con 200 caracteres como máximo; si queda vacío, va `archivo.xlsx`.
+  - La subida espera hasta 65 s: la API corta a los 60 s con 408, y el panel lo muestra como «El envío tardó demasiado…» en el campo del archivo.
+- **Descarga de plantillas:** llega por `fetch` con la sesión y se guarda desde un `blob:` del mismo origen; nunca se abre una URL con la sesión en ella. El nombre sugerido de la API solo se usa si es una palabra simple que termina en `.xlsx` (`/^\w[\w.-]{0,114}\.xlsx$/`); si no, el panel pone el suyo.
+- **Sondeo del estado:** mientras el worker revisa o aplica, la ficha pregunta cada 2 s el primer medio minuto, cada 5 s hasta los 2 min y cada 10 s después. Para cuando la pestaña está oculta y, a los 10 min, hasta que el admin pulse «Seguir revisando»: cada respuesta renueva la inactividad de la sesión (§11), y una pestaña olvidada no debe mantenerla abierta. Si una consulta falla, no se repite sola hasta «Reintentar».
+- **Aplicar y descartar:** una sola confirmación a la vez. Aplicar pide reautenticación salvo en el stock, que solo se actualiza (§14). La confirmación dice cuántos registros se agregan, cambian y quitan (o desactivan, en clientes) y cuántos correos cambian. «Descartar» usa `POST cancelar`.
+- **Datos personales en pantalla:** la vista previa muestra lo que la API ya enmascaró (§14); un campo personal que cambia se lee «cambia (dato personal: no se muestra)».
+- **Pendiente:** la prueba e2e (un archivo inválido y uno válido) y la prueba en el navegador esperan que se reconstruya la imagen Docker de la API, que está atrasada (su ingreso no conoce `turnstile`).
