@@ -1,22 +1,27 @@
 # ADR-010: Identificación del cliente: sesión en el servidor, código con HMAC y límites en PostgreSQL
+
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-11
 - **Relacionado:** [ADR-003](003-modelo-de-datos-y-migraciones.md), [ADR-006](006-autenticacion-del-admin.md), [docs/03 §2 y §15](../03-seguridad.md), [context/08](../../context/08-clientes-y-asignacion.md), [context/12 B5, B13, B16, B32, B33 y C3](../../context/12-pendientes-y-preguntas.md)
 
 ## Contexto
+
 La tarea 3.6 resuelve cómo llega el cliente a su lista de precios. Da su documento (NIT, CC o CE). Si su lista es la de defecto, entra sin más. Si su lista exige código (la lista 2), recibe un código de 6 dígitos en el correo registrado, con 10 minutos de vigencia y 5 intentos. Quien no está registrado puede registrarse, y entonces queda en la lista por defecto.
 
 Las reglas que vienen de antes son estas:
+
 - La lista vive en la sesión, en el servidor, y nunca sale del navegador (CLAUDE.md, regla 4).
 - Hay que resistir la enumeración de documentos y la fuerza bruta del código (docs/03 §2).
 
 Faltaba decidir cuatro cosas:
+
 - cómo se guarda y se ata el código;
 - dónde se cuentan los intentos;
 - qué ve el navegador en cada caso;
 - qué pasa con la sesión mientras el código está pendiente.
 
 ## Decisión
+
 1. **Una sesión por identificación, en `ClientSession`.**
    - La cookie es `__Host-interoffice-cliente` (`HttpOnly; Secure; SameSite=Strict; Path=/`), con un token de 256 bits. En la BD solo queda su SHA-256.
    - La sesión dura 12 horas absolutas (provisional, B32).
@@ -38,21 +43,21 @@ Faltaba decidir cuatro cosas:
    - Diez solicitudes a la vez no consiguen más de 5 comparaciones.
    - Al acertar, marcar el código usado también es condicional: dos aciertos a la vez abren una sola sesión.
    - Un código nuevo, o un cambio de correo, lista o documento, o desactivar al cliente, anulan los códigos pendientes (`usedAt`). En los tres últimos casos también se cierran las sesiones que esperan código: en el CRUD (3.4) y en la importación (3.5).
-   - **La fila del cliente se bloquea** (`SELECT … FOR SHARE`) al crear un código y al verificarlo, y allí se releen el correo, el estado y la lista. El admin y el worker la bloquean `FOR UPDATE` al cambiarla. Así un cambio a la vez espera o ya se ve: el código no sale al correo anterior ni queda una sesión con la lista anterior. El bloqueo va primero, en el mismo orden que el admin, para que no haya bloqueos mutuos. La espera tiene un tope (`lock_timeout` de 5 s): si una importación tiene a los clientes bloqueados, la respuesta es 503 `ocupado` en lugar de retener las conexiones. Si el cliente pasó a una lista con código justo en ese momento, entra como visitante: sus límites de códigos no se contaron.
+   - **La fila del cliente se bloquea** (`SELECT … FOR SHARE`) al crear un código y al verificarlo, y allí se releen el correo, el estado y la lista. El admin y el worker la bloquean `FOR UPDATE` al cambiarla. Así un cambio a la vez espera o ya se ve: el código no sale al correo anterior ni queda una sesión con la lista anterior. El bloqueo va primero, en el mismo orden que el admin, para que no haya bloqueos mutuos. La espera tiene un tope (`lock_timeout` de 3 s, dentro de una transacción de 10 s): si una importación tiene a los clientes bloqueados, la respuesta es 503 (servicio no disponible) en lugar de retener las conexiones. Si el cliente pasó a una lista con código justo en ese momento, entra como visitante: sus límites de códigos no se contaron.
    - Quien vuelve a identificarse con la cookie de una sesión que espera un código vigente lo sigue usando: no se gasta otro código ni le llega otro correo.
 5. **Los límites se cuentan en PostgreSQL, en `RateLimitHit`.**
    - Cada intento es una fila con su clave y su hora. La clave es `<regla>:<HMAC del valor>`, así que ni la IP ni el documento quedan en claro.
    - Las reglas son:
 
-     | Regla | Límite |
-     |---|---|
-     | Identificar, por IP | 10 cada 10 minutos |
-     | Identificar, por documento y conexión | 5 por hora |
-     | Identificar, por documento desde cualquier conexión | 20 por hora (provisional) |
-     | Registro, por IP | 5 por hora (provisional) |
-     | Verificar, por IP | 30 cada 10 minutos (provisional) |
-     | Código, por cliente | 1 por minuto y 5 por hora |
-     | Códigos equivocados, por cliente | 15 al día (provisional) |
+     | Regla                                               | Límite                           |
+     | --------------------------------------------------- | -------------------------------- |
+     | Identificar, por IP                                 | 10 cada 10 minutos               |
+     | Identificar, por documento y conexión               | 5 por hora                       |
+     | Identificar, por documento desde cualquier conexión | 20 por hora (provisional)        |
+     | Registro, por IP                                    | 5 por hora (provisional)         |
+     | Verificar, por IP                                   | 30 cada 10 minutos (provisional) |
+     | Código, por cliente                                 | 1 por minuto y 5 por hora        |
+     | Códigos equivocados, por cliente                    | 15 al día (provisional)          |
 
    - **La IP se agrupa:** una IPv4 cuenta tal cual (también mapeada en IPv6) y una IPv6 por su red /64. Cambiar de dirección dentro de su /64 no da intentos nuevos.
    - **El límite por documento cuenta por conexión**, para que quien insiste con el documento de otro no deje al dueño sin entrar desde la suya. El total por documento es el techo para quien cambia de IP.
@@ -91,6 +96,7 @@ Faltaba decidir cuatro cosas:
     - No hay token CSRF: antes de identificarse no hay sesión a la cual atarlo.
 
 ## Alternativas consideradas
+
 - **Guardar el código con SHA-256 o argon2.** SHA-256 sin clave se revierte probando el millón de códigos. Argon2 cuesta CPU en cada intento, en una ruta pública. Un HMAC con una clave derivada es barato y no se revierte sin la clave.
 - **Dar la lista 2 a la sesión existente al verificar**, sin rotar el token. Es más simple, pero un token filtrado antes de verificar quedaría con la lista 2.
 - **Límites en memoria o en Redis.** En memoria se pierden al reiniciar y no se comparten entre réplicas. Redis es otro servicio. Se puede migrar si el volumen lo pide.
@@ -98,6 +104,7 @@ Faltaba decidir cuatro cosas:
 - **Enviar el código por el worker (pg-boss).** Pone la cola entre el cliente y su código, y un fallo de SMTP no llega a la persona. Se revisa si el SMTP de producción es lento.
 
 ## Consecuencias
+
 - La web (fase 5) debe mostrar el widget de Turnstile con la acción correcta, enviar `credentials: 'include'` desde el mismo origen, y explicar el 429 y el 503.
 - Las rutas del asesor (3.7) toman la lista **solo** de `IdentificacionService.sesionVigente`.
 - `RateLimitHit` crece con el tráfico. La limpieza al azar la mantiene acotada. Si hace falta, se pasa a un job del worker. La primera barrera contra las ráfagas desde muchas direcciones es una regla de límite del WAF de Cloudflare en `/api/cliente/*` (fase 8).

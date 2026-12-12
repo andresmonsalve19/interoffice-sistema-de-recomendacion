@@ -475,6 +475,39 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(fallos).toBe(0);
       }));
 
+    it('si la importación tiene tomada la fila del cliente: 503 y los límites se devuelven', () =>
+      conApp(prisma, async ({ web, bd, correos }) => {
+        // Uno de la semilla: la otra conexión no ve lo creado dentro de la prueba.
+        const cliente = await bd.client.findFirstOrThrow({
+          where: { activo: true, priceList: { numero: 2 } },
+          select: { id: true, tipoDoc: true, documento: true, dv: true },
+        });
+        const identificarlo = () =>
+          web('POST', '/api/cliente/identificar', {
+            tipoDoc: cliente.tipoDoc,
+            documento: cliente.documento,
+            dv: cliente.dv,
+            turnstile: TURNSTILE,
+          });
+        // Otra conexión, como el worker al aplicar clientes (FOR UPDATE).
+        const worker = clientePruebas();
+        await worker
+          .$transaction(
+            async (otra) => {
+              await otra.$queryRaw`SELECT id FROM "Client" WHERE id = ${cliente.id}::uuid FOR UPDATE`;
+              const ocupado = await identificarlo();
+              expect(ocupado.statusCode).toBe(503);
+            },
+            { timeout: 20_000 },
+          )
+          .finally(() => worker.$disconnect());
+        expect(correos).toHaveLength(0);
+        // Liberada la fila, el código sale sin esperar el minuto entre códigos.
+        const despues = await identificarlo();
+        expect(despues.statusCode).toBe(200);
+        expect(correos).toHaveLength(1);
+      }));
+
     it('si el correo falla: 503 y no queda código ni sesión pendiente', () =>
       conApp(prisma, async ({ web, bd, correoCaido }) => {
         correoCaido.valor = true;

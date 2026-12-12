@@ -68,9 +68,11 @@ type Transaccion = Pick<
 
 /**
  * Espera máxima por la fila del cliente. Una importación que tiene a los clientes bloqueados no
- * retiene las conexiones del pool: quien no obtiene la fila a tiempo recibe 503.
+ * retiene las conexiones del pool: quien no obtiene la fila a tiempo recibe 503. Va por debajo
+ * del tope de la transacción (`TOPE_TRANSACCION_MS`), para que venza primero.
  */
-const ESPERA_CLIENTE = '5s';
+const ESPERA_CLIENTE = '3s';
+const TOPE_TRANSACCION_MS = 10_000;
 
 /** SQLSTATE de PostgreSQL cuando vence `lock_timeout`. */
 const BLOQUEO_VENCIDO = '55P03';
@@ -389,17 +391,25 @@ export class IdentificacionService {
     await this.enviar(creado.email, codigo, { otpId: creado.otpId, sesionId: null, limites });
     // Enviado el nuevo, se activa y se anulan los anteriores de la sesión (si el correo falla,
     // el cliente conserva el que ya tenía).
+    // Si esto falla, el correo ya salió con un código que no se activa; el anterior sigue
+    // sirviendo, así que se responde igual y se deja el aviso.
     const enviado = this.reloj();
-    await this.bd.$transaction(async (tx) => {
-      await tx.otpCode.updateMany({
-        where: { clientSessionId: sesion.id, usedAt: null, id: { not: creado.otpId } },
-        data: { usedAt: new Date(enviado) },
+    await this.bd
+      .$transaction(async (tx) => {
+        await tx.otpCode.updateMany({
+          where: { clientSessionId: sesion.id, usedAt: null, id: { not: creado.otpId } },
+          data: { usedAt: new Date(enviado) },
+        });
+        await tx.otpCode.updateMany({
+          where: { id: creado.otpId, usedAt: null },
+          data: { expiresAt: new Date(enviado + VIGENCIA_CODIGO_MS) },
+        });
+      })
+      .catch((error: unknown) => {
+        this.registro.warn(
+          `No se activó el código reenviado ${creado.otpId}: ${(error as Error).name}`,
+        );
       });
-      await tx.otpCode.updateMany({
-        where: { id: creado.otpId, usedAt: null },
-        data: { expiresAt: new Date(enviado + VIGENCIA_CODIGO_MS) },
-      });
-    });
     return {
       respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(creado.email) },
       galleta: null,
@@ -481,15 +491,23 @@ export class IdentificacionService {
     trabajo: (tx: Transaccion) => Promise<T>,
   ): Promise<T> {
     try {
-      return await this.bd.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${ESPERA_CLIENTE}'`);
-        return trabajo(tx);
-      });
+      return await this.bd.$transaction(
+        async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${ESPERA_CLIENTE}'`);
+          return trabajo(tx);
+        },
+        { timeout: TOPE_TRANSACCION_MS },
+      );
     } catch (error) {
       await this.limitador.liberar(limites).catch(() => undefined);
-      if (sqlstateCrudo(error) !== BLOQUEO_VENCIDO) throw error;
+      // 55P03: venció la espera de la fila. P2028: venció la transacción o no hubo conexión.
+      if (sqlstateCrudo(error) !== BLOQUEO_VENCIDO && codigoPrisma(error) !== 'P2028') throw error;
       this.registro.warn('Identificación: espera de la fila del cliente vencida');
-      throw new ErrorApi(503, 'ocupado', 'Estamos actualizando datos. Intente en unos segundos.');
+      throw new ErrorApi(
+        503,
+        'servicio_ocupado',
+        'Estamos actualizando datos. Intente en unos segundos.',
+      );
     }
   }
 
