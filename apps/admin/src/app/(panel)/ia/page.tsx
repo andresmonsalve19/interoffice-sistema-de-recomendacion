@@ -54,6 +54,11 @@ export default function PaginaIa() {
           Las claves de los proveedores, el modelo de cada agente y sus prompts. Las claves se
           guardan cifradas: después de guardarlas solo se ven sus últimos 4 caracteres.
         </p>
+        <p className="mt-2">
+          <Link href="/ia/gasto" className={ENLACE}>
+            Ver el gasto de la IA y su presupuesto
+          </Link>
+        </p>
       </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <Claves
