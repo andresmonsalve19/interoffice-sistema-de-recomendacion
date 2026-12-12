@@ -130,12 +130,14 @@ ImportJob(id, tipo[CLIENTES|LISTA|PRODUCTOS|STOCK], archivoPath, modo[SIMULACION
 ```
 
 ## 5. API (resumen)
-**Cliente (`/api`)**: rate limit + Turnstile en identificación.
+**Cliente (`/api`)**: límites de intentos, Turnstile y origen de la web en la identificación ([ADR-010](adr/010-identificacion-del-cliente.md), [docs/03 §15](03-seguridad.md)).
 | Método | Ruta | Descripción |
 |---|---|---|
-| POST | `/identify` | `{tipo, documento}` → `{estado: LISTA1_OK | OTP_ENVIADO(emailMasked) | NO_REGISTRADO}`, con respuesta en tiempo constante |
-| POST | `/register` | Alta con correo y Habeas Data → sesión con lista 1 |
-| POST | `/otp/verify` | Código → sesión con lista 2 |
+| ✅ POST | `/cliente/identificar` | `{tipoDoc, documento, dv?, turnstile}` → `{estado: ACCESO \| CODIGO_ENVIADO(correo enmascarado) \| NO_REGISTRADO}`, con un tiempo mínimo de respuesta |
+| ✅ POST | `/cliente/registro` | Alta con correo y autorización de datos → sesión con la lista por defecto |
+| ✅ POST | `/cliente/codigo/verificar` | Código → sesión nueva con la lista del cliente |
+| ✅ POST | `/cliente/codigo/reenviar` | Otro código (1 por minuto y 5 por hora) |
+| ✅ POST/GET | `/cliente/salir`, `/cliente/sesion` | Cierra la sesión / dice su estado |
 | POST | `/chat` | Mensaje → streaming (SSE) con texto y bloques estructurados (tarjetas) |
 | GET/POST/DELETE | `/cart/items` | Carrito de cotización |
 | POST | `/quotes` | Genera el PDF y lo envía por correo |
@@ -144,7 +146,7 @@ ImportJob(id, tipo[CLIENTES|LISTA|PRODUCTOS|STOCK], archivoPath, modo[SIMULACION
 **Admin (`/admin-api`)**: sesión, CSRF, reautenticación en acciones sensibles y auditoría; un solo rol con acceso completo ([ADR-007](adr/007-autorizacion-del-admin.md)).
 - ✅ `auth/*` (login, totp, recuperacion, sesion, reautenticar, logout), `cuenta` y `auditoria` (3.2 y 3.3)
 - ✅ `categorias`, `productos` (`:id/inventario`, `:id/movimientos`, `:id/imagenes`), `paquetes`, `listas` (`:id/precios`, `:id/productos/:productoId`, `:id/paquetes/:paqueteId`) y `clientes` (3.4, [ADR-008](adr/008-crud-del-admin-e-imagenes.md))
-- `imports` (upload, preview, apply, report) y `templates/:tipo`
+- ✅ `importaciones` (subir, listar, detalle, aplicar, cancelar) y `importaciones/plantillas/:tipo` (3.5, [ADR-009](adr/009-importacion-masiva.md))
 - `ai/providers`, `ai/agents`, `ai/prompts`, `ai/proposals`, `ai/evals`, `ai/usage/stream` (SSE)
 - `conversations`, `quotes`, `audit`
 
