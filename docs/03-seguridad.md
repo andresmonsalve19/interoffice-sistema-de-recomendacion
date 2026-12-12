@@ -529,3 +529,28 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Qué lleva:** totales, agentes, modelos y las 10 conversaciones más costosas del mes por su id, fechas, estado y costo. No lleva mensajes, documentos, correos ni datos del cliente.
 - **Presupuesto:** `PUT admin-api/ia/gasto/presupuesto` pide CSRF y reautenticación (§12). El esquema es estricto (campos de más → 400): tope de 1 a 100 000 USD con hasta 2 decimales, de 1 a 5 alertas enteras distintas entre 1 y 100, acción `DEGRADAR` o `BLOQUEAR`. La auditoría registra `presupuesto_ia.creado` y `presupuesto_ia.cambiado` con antes y después de lo que cambió; un bloqueo de Postgres (`pg_advisory_xact_lock`) ordena dos cambios simultáneos para que cada «antes» sea el que de verdad se sobrescribió.
 - **Pendiente:** aplicar el tope (degradar o bloquear) es del gateway (tarea 5.5); las alertas por correo, de la tarea 8.5.
+
+## 22. Panel admin: conversaciones, cotizaciones, retroalimentación y auditoría (tarea 4.6, [ADR-015](adr/015-conversaciones-y-auditoria-en-el-panel.md))
+
+- **Solo lectura, con la guardia de siempre:** `GET admin-api/conversaciones`, `/conversaciones/:id`, `/cotizaciones`, `/cotizaciones/:id` y `/retroalimentacion` pasan por la guardia del admin (cookie `httpOnly` y `SameSite=Strict`; `Sec-Fetch-Site` de otro sitio → 403). Sin sesión responden 401. Los esquemas son estrictos (parámetros de más → 400), con ids UUID, fechas de calendario reales, página hasta 10 000 y hasta 100 por página. No hay rutas que escriban.
+- **Lecturas auditadas:** se registran, sin antes ni después y después de comprobar que existe:
+  - `conversacion.consultada` al abrir una conversación (trae la transcripción);
+  - `cotizacion.consultada` al abrir una cotización (trae los correos a los que se envió);
+  - `retroalimentacion.consultada` por cada página de calificaciones (trae los comentarios).
+
+  Los listados de conversaciones y cotizaciones no se auditan: llevan conteos, nombre del cliente y costo, no texto. Una petición rechazada por sesión, CSRF u origen no escribe nada. En desarrollo, el modo estricto de React duplica la fila; una petición `HEAD` también se audita.
+- **Qué no sale:**
+  - las llamadas a herramientas (`toolCalls`) de los mensajes;
+  - la ruta del PDF (solo `tienePdf`); el panel aún no lo descarga;
+  - los correos de envío en el listado de cotizaciones (solo cuántos); el detalle sí los muestra y por eso se audita;
+  - el texto del mensaje del cliente en la retroalimentación: el extracto (300 caracteres) llega solo si el mensaje es del asesor;
+  - búsqueda en el texto de los mensajes: no existe, para no permitir barrer datos personales.
+- **Topes:** el detalle de una conversación trae los 500 mensajes más recientes y hasta 200 recomendaciones, cotizaciones y calificaciones, con cuántos se omitieron de cada uno.
+- **Texto plano:** los mensajes, motivos y comentarios se muestran como texto (React escapa todo). Si algún día se muestra Markdown, hay que sanear el HTML.
+- **Supresión (habeas data):** suprimir un cliente anonimiza en la misma transacción el texto de sus mensajes, el motivo de las recomendaciones, los comentarios de sus calificaciones y el resumen del evaluador («[Suprimido a solicitud del titular]») y borra las llamadas a herramientas. Se conservan conteos, costos y calificaciones. Cada conversación deja `conversacion.anonimizada` en la auditoría. Las conversaciones del cliente se encuentran por su sesión: si una sesión se borrara, su conversación quedaría fuera de la supresión.
+- **Visor de la auditoría:** muestra solo los campos que ya guarda `CAMPOS_AUDITABLES` (nunca contraseñas, claves ni códigos), con los valores recortados a 200 caracteres y escapados. El filtro de acción acepta `[A-Za-z_]+(\.[A-Za-z_]+)*`; el de identificador, hasta 100 caracteres sin espacios.
+- **Pendiente:**
+  - borrar los PDF al suprimir un cliente y auditar su descarga (fase 6);
+  - retención de conversaciones y de la auditoría (context/12);
+  - tope por sesión de lecturas masivas y alerta cuando alguien abre muchas conversaciones seguidas;
+  - guardar el cliente en la conversación si las sesiones llegan a borrarse.

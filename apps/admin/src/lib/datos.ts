@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mensajeDe } from './api';
+import { ErrorPanel, mensajeDe } from './api';
 import { useSesion } from './sesion';
 
 interface Resultado<T> {
@@ -9,6 +9,7 @@ interface Resultado<T> {
   ruta: string;
   datos: T | null;
   error: string | null;
+  estado: number | null;
 }
 
 export interface Consulta<T> {
@@ -18,6 +19,8 @@ export interface Consulta<T> {
    */
   datos: T | null;
   error: string | null;
+  /** Estado HTTP del error (404 = no existe); `null` sin error o si no hubo respuesta. */
+  estadoError: number | null;
   cargando: boolean;
   recargar: () => void;
   /** Cambia los datos en pantalla tras una edición, sin volver a pedirlos. */
@@ -40,7 +43,8 @@ export function useConsulta<T>(ruta: string | null): Consulta<T> {
     const estaClave = `${version}|${ruta}`;
     pedir<T>(ruta, { senal: control.signal }).then(
       (datos) => {
-        if (!control.signal.aborted) setResultado({ clave: estaClave, ruta, datos, error: null });
+        if (!control.signal.aborted)
+          setResultado({ clave: estaClave, ruta, datos, error: null, estado: null });
       },
       (error: unknown) => {
         if (control.signal.aborted) return;
@@ -50,6 +54,7 @@ export function useConsulta<T>(ruta: string | null): Consulta<T> {
           ruta,
           datos: anterior?.ruta === ruta ? anterior.datos : null,
           error: mensajeDe(error),
+          estado: error instanceof ErrorPanel && error.estado > 0 ? error.estado : null,
         }));
       },
     );
@@ -69,6 +74,7 @@ export function useConsulta<T>(ruta: string | null): Consulta<T> {
   return {
     datos: resultado?.datos ?? null,
     error: vigente ? resultado.error : null,
+    estadoError: vigente ? resultado.estado : null,
     cargando: clave !== null && !vigente,
     recargar,
     actualizar,

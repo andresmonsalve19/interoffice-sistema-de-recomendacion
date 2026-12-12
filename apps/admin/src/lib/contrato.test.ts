@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { textoCodigos } from '../componentes/codigos-recuperacion';
-import { esSeccionActual } from '../componentes/marco-panel';
+import { ariaActual, esSeccionActual } from '../componentes/marco-panel';
 import {
   esCodigoRecuperacionValido,
   esTotpValido,
@@ -46,5 +46,11 @@ describe('esSeccionActual', () => {
     expect(esSeccionActual('/cuenta', '/cuenta')).toBe(true);
     expect(esSeccionActual('/cuenta/x', '/cuenta')).toBe(true);
     expect(esSeccionActual('/cuentas', '/cuenta')).toBe(false);
+  });
+
+  it('marca la página exacta con «page» y sus subpáginas con «true»', () => {
+    expect(ariaActual('/conversaciones', '/conversaciones')).toBe('page');
+    expect(ariaActual('/conversaciones/x', '/conversaciones')).toBe('true');
+    expect(ariaActual('/cotizaciones', '/conversaciones')).toBeUndefined();
   });
 });

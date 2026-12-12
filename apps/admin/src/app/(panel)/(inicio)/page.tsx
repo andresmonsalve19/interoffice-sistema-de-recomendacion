@@ -4,19 +4,22 @@ import Link from 'next/link';
 import { FOCO, Tarjeta } from '../../../componentes/ui';
 import { useSesion } from '../../../lib/sesion';
 
-/** Lo que llega al panel en las siguientes tareas de la fase 4 (docs/01). */
-const PROXIMAS = [
-  'Categorías, imágenes y paquetes',
-  'Proveedores y claves de IA',
-  'Gasto de IA en vivo',
-  'Conversaciones, cotizaciones y auditoría',
-] as const;
+/** Lo que aún no tiene pantalla en el panel (la API ya lo ofrece). */
+const PROXIMAS = ['Categorías, imágenes y paquetes'] as const;
 
 const ATAJOS = [
   ['/productos', 'Productos', 'stock, estado y precios de cada lista'],
   ['/listas', 'Listas de precios', 'nombre, vigencia y precios'],
   ['/clientes', 'Clientes', 'documento, correo, lista y supresión de datos'],
   ['/importaciones', 'Importaciones', 'clientes, stock y precios desde Excel, con vista previa'],
+] as const;
+
+const ATAJOS_SEGUIMIENTO = [
+  ['/ia', 'Inteligencia artificial', 'claves, modelos, prompts y gasto en vivo'],
+  ['/conversaciones', 'Conversaciones', 'lo que hablaron los clientes con el asesor'],
+  ['/cotizaciones', 'Cotizaciones', 'las generadas, con sus ítems y a quién se enviaron'],
+  ['/retroalimentacion', 'Retroalimentación', 'las calificaciones «Útil» y «No útil»'],
+  ['/auditoria', 'Auditoría', 'quién cambió qué y cuándo'],
 ] as const;
 
 export default function Inicio() {
@@ -26,19 +29,11 @@ export default function Inicio() {
       <h1 className="text-2xl font-semibold text-neutral-900">Hola, {nombre}</h1>
       <Tarjeta>
         <h2 className="text-lg font-semibold text-neutral-900">Catálogo y clientes</h2>
-        <ul className="mt-3 flex flex-col gap-2">
-          {ATAJOS.map(([ruta, nombre, texto]) => (
-            <li key={ruta}>
-              <Link
-                href={ruta}
-                className={`inline-flex min-h-11 items-center font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
-              >
-                {nombre}
-              </Link>
-              <span className="text-neutral-700">: {texto}</span>
-            </li>
-          ))}
-        </ul>
+        <Atajos atajos={ATAJOS} />
+      </Tarjeta>
+      <Tarjeta>
+        <h2 className="text-lg font-semibold text-neutral-900">IA y seguimiento</h2>
+        <Atajos atajos={ATAJOS_SEGUIMIENTO} />
       </Tarjeta>
       <Tarjeta>
         <h2 className="text-lg font-semibold text-neutral-900">En preparación</h2>
@@ -63,5 +58,23 @@ export default function Inicio() {
         </p>
       </Tarjeta>
     </div>
+  );
+}
+
+function Atajos({ atajos }: { atajos: readonly (readonly [string, string, string])[] }) {
+  return (
+    <ul className="mt-3 flex flex-col gap-2">
+      {atajos.map(([ruta, nombre, texto]) => (
+        <li key={ruta}>
+          <Link
+            href={ruta}
+            className={`inline-flex min-h-11 items-center font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
+          >
+            {nombre}
+          </Link>
+          <span className="text-neutral-700">: {texto}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

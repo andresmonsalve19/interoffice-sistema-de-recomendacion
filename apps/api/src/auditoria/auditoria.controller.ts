@@ -20,7 +20,8 @@ export const esquemaFiltroAuditoria = z.strictObject({
   accion: z
     .string()
     .max(80)
-    .regex(/^[a-z_]+(\.[a-z_]+)*$/)
+    // Mayúsculas por la acción de la semilla (`SEED_FICTICIO`).
+    .regex(/^[A-Za-z_]+(\.[A-Za-z_]+)*$/)
     .optional(),
   entidad: z
     .string()

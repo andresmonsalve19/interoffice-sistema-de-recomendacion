@@ -11,6 +11,7 @@ import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
+import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
 import type { Encolador } from './importaciones/cola.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
@@ -99,6 +100,7 @@ export class AppModule {
         ImportacionesModule.con(opciones.encolador),
         IaModule,
         GastoModule.con(opciones.gasto),
+        ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),
       ],
     };

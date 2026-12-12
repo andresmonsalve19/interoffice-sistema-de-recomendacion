@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { ENLACE, ErrorCarga, Etiqueta } from '../../../../componentes/tabla';
+import { ENLACE, ENLACE_SUELTO, ErrorCarga, Etiqueta } from '../../../../componentes/tabla';
 import {
   Aviso,
   Boton,
@@ -96,6 +96,20 @@ export default function PaginaCliente() {
                 <Etiqueta tono="apagado">Inactivo</Etiqueta>
               )}
               {datos.esPrueba ? <Etiqueta tono="apagado">Dato de prueba</Etiqueta> : null}
+            </p>
+            <p className="mt-2 flex flex-wrap gap-x-4 text-sm">
+              <Link href={`/conversaciones?clienteId=${datos.id}`} className={ENLACE_SUELTO}>
+                Sus conversaciones
+              </Link>
+              <Link href={`/cotizaciones?clienteId=${datos.id}`} className={ENLACE_SUELTO}>
+                Sus cotizaciones
+              </Link>
+              <Link
+                href={`/auditoria?entidad=Client&entidadId=${datos.id}`}
+                className={ENLACE_SUELTO}
+              >
+                Historial de cambios
+              </Link>
             </p>
           </div>
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />

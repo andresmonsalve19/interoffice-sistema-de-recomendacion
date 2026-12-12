@@ -609,7 +609,15 @@ function TablaConversaciones({ resumen }: { resumen: ResumenGasto }) {
             {conversaciones.mayores.map((fila) => (
               <tr key={fila.id} className={FILA}>
                 <th scope="row" className={`${TD} text-left font-normal`}>
-                  <code className="text-xs break-all">{fila.id}</code>
+                  {fila.estado ? (
+                    // La conversación sigue: se puede abrir (queda en la auditoría).
+                    <Link href={`/conversaciones/${fila.id}`} className={ENLACE}>
+                      <span className="sr-only">Abrir la conversación </span>
+                      <code className="text-xs wrap-anywhere">{fila.id}</code>
+                    </Link>
+                  ) : (
+                    <code className="text-xs break-all">{fila.id}</code>
+                  )}
                 </th>
                 <td className={`${TD} whitespace-nowrap`}>
                   {fila.inicio ? fechaHora(fila.inicio) : <SinDato texto="Sin dato" />}
