@@ -418,3 +418,12 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - **Worker:** borrar las sesiones del cliente vencidas o revocadas, los códigos viejos y las filas de `RateLimitHit` de más de 24 h (hoy, al azar dentro de las solicitudes).
   - **Admin (fase 4):** advertir al pasar a una lista con código a un cliente con origen `REGISTRO` (B33), y poder liberar a un cliente bloqueado por el tope de códigos equivocados.
   - **Endurecimiento del login del admin** que §11 dejó para la 3.6 (Turnstile, límite por IP, tiempo mínimo del 401 y auditoría del bloqueo una vez por ventana): va en una rama propia.
+
+## 16. Sesión del cliente y su lista (tarea 3.7, [ADR-011](adr/011-sesion-del-cliente-y-su-lista.md))
+
+- **Guardia** `GuardiaCliente` en las rutas que usan la lista (hoy `POST /api/cliente/precios`; después el asesor y la cotización): rechaza las solicitudes de otro sitio (`Sec-Fetch-Site`) y, en los cambios, un `Origin` distinto de `WEB_ORIGEN`. Sin sesión, 401 `sin_sesion`.
+- **Revisión en cada uso** (`sesionValidada`): la sesión viva se lee con su lista y su cliente. Un visitante solo puede tener la lista por defecto; un cliente tiene que seguir activo, en la lista de la sesión y, si la lista exige código, con el código verificado. Si no cuadra, la sesión se cierra y en el log queda solo su id. `GET /api/cliente/sesion` usa la misma revisión.
+- **La lista no viaja:** los servicios reciben la sesión validada, no una lista. Los esquemas de la web son estrictos: un `priceListId` en el cuerpo es 400, y en la URL se ignora. La cookie no se firma: es un token al azar de 256 bits que se busca por su hash (alterarlo es 401).
+- **Precios:** hasta 50 ids por consulta, uuid válidos. Solo productos activos y paquetes con todos sus productos activos; sin precio, `null`. La respuesta no dice qué lista es.
+- **Probado** contra PostgreSQL (`precios-cliente.integracion.test.ts`): sin cookie y con cookie alterada; lista 1, lista 2 verificada y sesión que espera el código (lista por defecto); campos de más; el cliente cambiado de lista o desactivado en la BD sin pasar por el CRUD; un visitante con otra lista; origen y sitio ajenos; topes.
+- **Pendiente:** un límite por sesión a la consulta de precios si se ve raspado (hoy las listas son de quien tiene la sesión); el asesor (fase 5) usará la misma guardia en sus herramientas.
