@@ -144,6 +144,8 @@ function FormularioModelo({
       modelo: config?.modelo ?? '',
       temperatura: config ? textoTemperatura(config.temperatura) : '',
       maxTokens: config ? textoEntero(config.maxTokens) : '',
+      proveedorRespaldo: config?.proveedorRespaldo ?? '',
+      modeloRespaldo: config?.modeloRespaldo ?? '',
     },
     config?.updatedAt ?? 'nuevo',
   );
@@ -173,7 +175,9 @@ function FormularioModelo({
         config.proveedor === datos.proveedor &&
         config.modelo === datos.modelo &&
         config.temperatura === datos.temperatura &&
-        config.maxTokens === datos.maxTokens
+        config.maxTokens === datos.maxTokens &&
+        config.proveedorRespaldo === (datos.respaldo?.proveedor ?? null) &&
+        config.modeloRespaldo === (datos.respaldo?.modelo ?? null)
       ) {
         setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
         return;
@@ -188,7 +192,9 @@ function FormularioModelo({
         setMensaje({ texto: 'Modelo del agente guardado.', tono: 'exito' });
         alGuardar();
       } catch (error) {
-        const porCampo = erroresPorCampo(error);
+        // La API marca el respaldo como `respaldo.modelo`; aquí el campo es `modeloRespaldo`.
+        const { respaldo, ...porCampo } = erroresPorCampo(error);
+        if (respaldo) porCampo['modeloRespaldo'] = respaldo;
         setErrores(porCampo);
         setMensaje(
           Object.keys(porCampo).length > 0
@@ -221,7 +227,8 @@ function FormularioModelo({
         </Aviso>
       ) : null}
       <p className="text-sm text-neutral-700">
-        Elegir otro proveedor o modelo, o subir el tope de tokens, pide confirmar su identidad.
+        Elegir otro proveedor o modelo, principal o de respaldo, o subir el tope de tokens, pide
+        confirmar su identidad.
       </p>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
       <Selector
@@ -264,6 +271,33 @@ function FormularioModelo({
         error={errores['maxTokens'] ?? null}
         ayuda={`Un número entero de 1 a ${textoEntero(MAX_TOKENS)}.`}
       />
+      <fieldset className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
+        <legend className="text-base font-semibold text-neutral-900">Modelo de respaldo</legend>
+        <p className="text-sm text-neutral-700">
+          Si el modelo principal falla o no responde, el agente pasa a este. Use otro proveedor para
+          que una caída no los afecte a los dos.
+        </p>
+        <Selector
+          etiqueta="Proveedor del respaldo"
+          name="proveedorRespaldo"
+          vacia="Sin respaldo"
+          opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
+          value={valores.proveedorRespaldo}
+          onChange={(e) => cambiar('proveedorRespaldo', e.target.value)}
+          error={errores['proveedorRespaldo'] ?? null}
+        />
+        <Campo
+          etiqueta="Modelo del respaldo"
+          name="modeloRespaldo"
+          maxLength={100}
+          autoComplete="off"
+          spellCheck={false}
+          value={valores.modeloRespaldo}
+          onChange={(e) => cambiar('modeloRespaldo', e.target.value)}
+          error={errores['modeloRespaldo'] ?? null}
+          ayuda="Déjelo vacío si no elige proveedor de respaldo."
+        />
+      </fieldset>
       <div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
           Guardar modelo

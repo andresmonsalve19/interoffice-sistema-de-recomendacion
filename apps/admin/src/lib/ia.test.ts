@@ -13,7 +13,14 @@ import {
   validarAgente,
 } from './ia';
 
-const VALIDO = { proveedor: 'OPENAI', modelo: 'gpt-5-mini', temperatura: '0,3', maxTokens: '800' };
+const VALIDO = {
+  proveedor: 'OPENAI',
+  modelo: 'gpt-5-mini',
+  temperatura: '0,3',
+  maxTokens: '800',
+  proveedorRespaldo: '',
+  modeloRespaldo: '',
+};
 
 describe('configuración de IA en el panel', () => {
   it('tiene nombre y tarea para cada agente de docs/04', () => {
@@ -39,6 +46,7 @@ describe('configuración de IA en el panel', () => {
       modelo: 'gpt-5-mini',
       temperatura: 0.3,
       maxTokens: 800,
+      respaldo: null,
     });
     expect(
       validarAgente({ ...VALIDO, temperatura: '0.45', maxTokens: '4.096' }).datos,
@@ -85,14 +93,37 @@ describe('configuración de IA en el panel', () => {
       modelo: 'gpt 5',
       temperatura: '3',
       maxTokens: '1,5',
+      proveedorRespaldo: 'MISTRAL',
+      modeloRespaldo: 'x',
     });
     expect(Object.keys(errores ?? {}).sort()).toEqual(
-      ['maxTokens', 'modelo', 'proveedor', 'temperatura'].sort(),
+      ['maxTokens', 'modelo', 'proveedor', 'proveedorRespaldo', 'temperatura'].sort(),
     );
     expect(validarAgente({ ...VALIDO, temperatura: '' }).errores).toHaveProperty('temperatura');
     expect(validarAgente({ ...VALIDO, maxTokens: '0' }).errores).toHaveProperty('maxTokens');
     expect(validarAgente({ ...VALIDO, maxTokens: '128001' }).errores).toHaveProperty('maxTokens');
     expect(validarAgente({ ...VALIDO, modelo: ' ' }).errores).toHaveProperty('modelo');
+  });
+
+  it('valida el respaldo: los dos o ninguno, y otro modelo distinto del principal', () => {
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'ANTHROPIC', modeloRespaldo: ' claude-x ' })
+        .datos,
+    ).toMatchObject({ respaldo: { proveedor: 'ANTHROPIC', modelo: 'claude-x' } });
+    expect(validarAgente({ ...VALIDO, modeloRespaldo: 'claude-x' }).errores).toHaveProperty(
+      'proveedorRespaldo',
+    );
+    expect(validarAgente({ ...VALIDO, proveedorRespaldo: 'GOOGLE' }).errores).toHaveProperty(
+      'modeloRespaldo',
+    );
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'GOOGLE', modeloRespaldo: 'models/x/../y' })
+        .errores,
+    ).toHaveProperty('modeloRespaldo');
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'OPENAI', modeloRespaldo: 'gpt-5-mini' })
+        .errores?.['modeloRespaldo'],
+    ).toMatch(/otro modelo/);
   });
 
   it('valida el texto del prompt y muestra la temperatura con coma', () => {

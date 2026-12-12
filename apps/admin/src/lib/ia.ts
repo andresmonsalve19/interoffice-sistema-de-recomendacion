@@ -87,6 +87,9 @@ export interface ConfigAgente {
   modelo: string;
   temperatura: number;
   maxTokens: number;
+  /** Modelo que se usa si el principal falla (tarea 5.1): los dos o ninguno. */
+  proveedorRespaldo: Proveedor | null;
+  modeloRespaldo: string | null;
   promptVersionId: string | null;
   updatedAt: string;
 }
@@ -176,6 +179,9 @@ export interface ValoresAgente {
   modelo: string;
   temperatura: string;
   maxTokens: string;
+  /** Vacío: sin respaldo. */
+  proveedorRespaldo: string;
+  modeloRespaldo: string;
 }
 
 export interface DatosAgente {
@@ -183,6 +189,16 @@ export interface DatosAgente {
   modelo: string;
   temperatura: number;
   maxTokens: number;
+  respaldo: { proveedor: Proveedor; modelo: string } | null;
+}
+
+function errorDeModelo(proveedor: string, modelo: string): string | null {
+  if (!modelo) return 'Escriba el nombre del modelo.';
+  // Sin proveedor elegido, la regla más estricta (sin barras).
+  if (esModeloValido(esProveedor(proveedor) ? proveedor : 'OPENAI', modelo)) return null;
+  return proveedor === 'GOOGLE'
+    ? 'Escriba el nombre como lo da Google, sin espacios; puede empezar con models/.'
+    : 'Escriba el nombre como lo da el proveedor, sin espacios ni barras.';
 }
 
 /** Valida el formulario de un agente: los datos para la API o los errores por campo. */
@@ -193,18 +209,13 @@ export function validarAgente(
   const modelo = valores.modelo.trim();
   const textoTemp = valores.temperatura.trim();
   const textoTokens = valores.maxTokens.trim();
+  const modeloRespaldo = valores.modeloRespaldo.trim();
   const temperatura = Number(textoTemp.replace(',', '.'));
   const maxTokens = Number(textoTokens.replaceAll('.', ''));
 
   if (!esProveedor(valores.proveedor)) errores['proveedor'] = 'Elija el proveedor.';
-  if (!modelo) errores['modelo'] = 'Escriba el nombre del modelo.';
-  // Sin proveedor elegido, la regla más estricta (sin barras).
-  else if (!esModeloValido(esProveedor(valores.proveedor) ? valores.proveedor : 'OPENAI', modelo)) {
-    errores['modelo'] =
-      valores.proveedor === 'GOOGLE'
-        ? 'Escriba el nombre como lo da Google, sin espacios; puede empezar con models/.'
-        : 'Escriba el nombre como lo da el proveedor, sin espacios ni barras.';
-  }
+  const errorModelo = errorDeModelo(valores.proveedor, modelo);
+  if (errorModelo) errores['modelo'] = errorModelo;
   if (!TEMPERATURA.test(textoTemp)) {
     errores['temperatura'] = 'Escriba un número de 0 a 2 con hasta 2 decimales, por ejemplo 0,3.';
   } else if (temperatura > 2) {
@@ -215,6 +226,19 @@ export function validarAgente(
   } else if (maxTokens < 1 || maxTokens > MAX_TOKENS) {
     errores['maxTokens'] = `El tope va de 1 a ${MAX_TOKENS.toLocaleString('es-CO')} tokens.`;
   }
+  if (valores.proveedorRespaldo === '') {
+    if (modeloRespaldo) {
+      errores['proveedorRespaldo'] = 'Elija el proveedor del respaldo, o borre su modelo.';
+    }
+  } else if (!esProveedor(valores.proveedorRespaldo)) {
+    errores['proveedorRespaldo'] = 'Elija el proveedor del respaldo.';
+  } else {
+    const errorRespaldo = errorDeModelo(valores.proveedorRespaldo, modeloRespaldo);
+    if (errorRespaldo) errores['modeloRespaldo'] = errorRespaldo;
+    else if (valores.proveedorRespaldo === valores.proveedor && modeloRespaldo === modelo) {
+      errores['modeloRespaldo'] = 'El respaldo debe ser otro modelo.';
+    }
+  }
 
   if (Object.keys(errores).length > 0) return { datos: null, errores };
   return {
@@ -223,6 +247,10 @@ export function validarAgente(
       modelo,
       temperatura,
       maxTokens,
+      respaldo:
+        valores.proveedorRespaldo === ''
+          ? null
+          : { proveedor: valores.proveedorRespaldo as Proveedor, modelo: modeloRespaldo },
     },
     errores: null,
   };

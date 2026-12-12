@@ -71,17 +71,33 @@ const esquemaClave = z.strictObject({
     message: 'La clave debe tener de 20 a 300 caracteres, sin espacios. Cópiela de nuevo.',
   }),
 });
+const MENSAJE_MODELO = 'Escriba el nombre del modelo como lo da el proveedor, sin espacios.';
+const esquemaRespaldo = z
+  .strictObject({ proveedor, modelo: z.string().max(100) })
+  .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
+    path: ['modelo'],
+    message: MENSAJE_MODELO,
+  });
 const esquemaAgente = z
   .strictObject({
     proveedor,
     modelo: z.string().max(100),
     temperatura: z.number().min(0).max(2),
     maxTokens: z.number().int().min(1).max(MAX_TOKENS),
+    /** Modelo que el gateway usa si el principal falla (tarea 5.1), o `null`. */
+    respaldo: esquemaRespaldo.nullable(),
   })
   .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
     path: ['modelo'],
-    message: 'Escriba el nombre del modelo como lo da el proveedor, sin espacios.',
-  });
+    message: MENSAJE_MODELO,
+  })
+  .refine(
+    (datos) =>
+      !datos.respaldo ||
+      datos.respaldo.proveedor !== datos.proveedor ||
+      datos.respaldo.modelo !== datos.modelo,
+    { path: ['respaldo', 'modelo'], message: 'El respaldo debe ser otro modelo.' },
+  );
 const esquemaPromptNuevo = z.strictObject({ agente, contenido: contenidoPrompt });
 const esquemaPromptEdicion = z.strictObject({ contenido: contenidoPrompt });
 /** La huella del texto que vio quien activa: si el borrador cambió después, no se activa. */
@@ -127,8 +143,9 @@ export class AgentesController {
   }
 
   /**
-   * Elegir o cambiar el proveedor o el modelo, o subir el tope de tokens, exige
-   * reautenticación (cambia quién recibe las conversaciones o cuánto cuesta cada respuesta).
+   * Elegir o cambiar el proveedor o el modelo (principal o de respaldo), o subir el tope de
+   * tokens, exige reautenticación (cambia quién recibe las conversaciones o cuánto cuesta cada
+   * respuesta). Quitar el respaldo, no.
    * Bajar el tope o mover la temperatura, no (context/12 B40).
    */
   @Put(':agente')
