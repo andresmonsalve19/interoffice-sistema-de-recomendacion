@@ -97,6 +97,17 @@ export default function PaginaCliente() {
               )}
               {datos.esPrueba ? <Etiqueta tono="apagado">Dato de prueba</Etiqueta> : null}
             </p>
+            <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <Link href={`/conversaciones?clienteId=${datos.id}`} className={ENLACE}>
+                Sus conversaciones
+              </Link>
+              <Link href={`/cotizaciones?clienteId=${datos.id}`} className={ENLACE}>
+                Sus cotizaciones
+              </Link>
+              <Link href={`/auditoria?entidad=Client&entidadId=${datos.id}`} className={ENLACE}>
+                Historial de cambios
+              </Link>
+            </p>
           </div>
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
           {/* Siempre montada: los avisos del guardado se anuncian al llegar. */}

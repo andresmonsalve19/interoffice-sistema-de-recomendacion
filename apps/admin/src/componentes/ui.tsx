@@ -298,6 +298,16 @@ export function Tarjeta({ children, className = '' }: { children: ReactNode; cla
   );
 }
 
+/** Un par término–valor de una ficha, dentro de un `<dl>`. */
+export function Dato({ termino, children }: { termino: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm font-medium text-neutral-700">{termino}</dt>
+      <dd className="mt-0.5 text-neutral-900">{children}</dd>
+    </div>
+  );
+}
+
 /**
  * Confirmación en línea de una acción que no se deshace: un grupo con la pregunta como nombre y
  * el detalle como descripción, para que el lector de pantalla los lea al llegar a «Cancelar».

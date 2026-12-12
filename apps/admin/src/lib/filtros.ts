@@ -5,8 +5,11 @@
  * mandarlo a la API para que responda 400.
  */
 
-/** Texto libre (hasta 100 caracteres, como `textoBusqueda` de la API), un UUID o un valor fijo. */
-export type TipoFiltro = 'texto' | 'uuid' | readonly string[];
+/**
+ * Texto libre (hasta 100 caracteres, como `textoBusqueda` de la API), un UUID, un día
+ * (`AAAA-MM-DD` que exista), un entero positivo, un valor que cumple un patrón o uno fijo.
+ */
+export type TipoFiltro = 'texto' | 'uuid' | 'fecha' | 'entero' | RegExp | readonly string[];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LARGO_TEXTO = 100;
@@ -29,15 +32,32 @@ export function leerFiltros<K extends string>(
   for (const clave of Object.keys(definicion) as K[]) {
     const tipo = definicion[clave];
     const valor = (parametros.get(clave) ?? '').trim();
-    const valido =
-      tipo === 'texto'
-        ? valor.length <= LARGO_TEXTO
-        : tipo === 'uuid'
-          ? UUID.test(valor)
-          : tipo.includes(valor);
-    filtros[clave] = valido ? valor : '';
+    filtros[clave] = valido(tipo, valor) ? valor : '';
   }
   return filtros;
+}
+
+function valido(tipo: TipoFiltro, valor: string): boolean {
+  if (tipo instanceof RegExp) return tipo.test(valor);
+  if (tipo === 'texto') return valor.length <= LARGO_TEXTO;
+  if (tipo === 'uuid') return UUID.test(valor);
+  if (tipo === 'fecha') return esDia(valor);
+  if (tipo === 'entero') return /^[1-9]\d{0,8}$/.test(valor);
+  return tipo.includes(valor);
+}
+
+/** ¿Es un día que existe, escrito `AAAA-MM-DD`? (el 30 de febrero no). */
+export function esDia(texto: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return false;
+  const fecha = new Date(`${texto}T00:00:00Z`);
+  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().startsWith(texto);
+}
+
+/** El día siguiente a `AAAA-MM-DD`. */
+export function diaSiguiente(texto: string): string {
+  const fecha = new Date(`${texto}T00:00:00Z`);
+  fecha.setUTCDate(fecha.getUTCDate() + 1);
+  return fecha.toISOString().slice(0, 10);
 }
 
 /** Página de la dirección: un entero de 1 a 10 000; si no, la primera. */

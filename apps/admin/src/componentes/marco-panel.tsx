@@ -7,7 +7,7 @@ import { mensajeDe } from '../lib/api';
 import { useSesion } from '../lib/sesion';
 import { Boton, FOCO, RegionMensaje } from './ui';
 
-/** Secciones del panel. Las de las tareas 4.2–4.6 se agregan aquí cuando existan. */
+/** Secciones del panel, en el orden de la navegación. */
 export const SECCIONES = [
   { ruta: '/', nombre: 'Inicio' },
   { ruta: '/productos', nombre: 'Productos' },
@@ -15,6 +15,10 @@ export const SECCIONES = [
   { ruta: '/clientes', nombre: 'Clientes' },
   { ruta: '/importaciones', nombre: 'Importaciones' },
   { ruta: '/ia', nombre: 'Inteligencia artificial' },
+  { ruta: '/conversaciones', nombre: 'Conversaciones' },
+  { ruta: '/cotizaciones', nombre: 'Cotizaciones' },
+  { ruta: '/retroalimentacion', nombre: 'Retroalimentación' },
+  { ruta: '/auditoria', nombre: 'Auditoría' },
   { ruta: '/cuenta', nombre: 'Mi cuenta' },
 ] as const;
 
