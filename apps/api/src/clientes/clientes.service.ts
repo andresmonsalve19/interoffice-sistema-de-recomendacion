@@ -87,6 +87,17 @@ async function avisosDe(
 }
 
 /**
+ * Quien se registró dio un correo que nadie verificó (context/12 B33): pasarlo a una lista con
+ * código manda los códigos a ese correo, que puede no ser del dueño del documento.
+ */
+const AVISO_CORREO_SIN_VERIFICAR: Aviso = {
+  campo: 'listaId',
+  mensaje:
+    'Este cliente se registró en el sitio y su correo no se verificó: los códigos de la lista ' +
+    'llegarán a ese correo. Confírmelo con el cliente por otro medio.',
+};
+
+/**
  * Clientes (tarea 3.4, RF-A3). Desactivar es `activo: false`: su documento deja de dar su lista
  * y usa la de defecto (3.6). Suprimir (`DELETE`, con reautenticación) borra sus datos de verdad
  * (Ley 1581, context/12 B22). Cambiar la lista, el documento o el correo, o desactivarlo,
@@ -234,7 +245,15 @@ export class ClientesService {
           },
           tx,
         );
-        return { ...presentar(despues), sesionesCerradas, avisos: await avisosDe(tx, despues) };
+        const avisos = await avisosDe(tx, despues);
+        if (despues.priceListId !== antes.priceListId && despues.origen === 'REGISTRO') {
+          const lista = await tx.priceList.findUniqueOrThrow({
+            where: { id: despues.priceListId },
+            select: { requiereOtp: true },
+          });
+          if (lista.requiereOtp) avisos.push(AVISO_CORREO_SIN_VERIFICAR);
+        }
+        return { ...presentar(despues), sesionesCerradas, avisos };
       });
     } catch (error) {
       traducirErrorBd(error, { duplicado: DUPLICADO });

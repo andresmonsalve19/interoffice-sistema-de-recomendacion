@@ -485,11 +485,23 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         const auditado = await bd.auditLog.findFirstOrThrow({
           where: { accion: 'cliente.codigos_liberados', entidadId: cliente.id },
         });
+        // Solo lo que cambió: aquí los pedidos en la hora ya habían vencido.
         expect(auditado.antes).toEqual({ codigosFallidos: REGLAS.codigoFallido.max });
-        await atrasar(2 * 60 * 60_000);
+        expect(auditado.despues).toEqual({ codigosFallidos: 0 });
         const otraVez = await identificar(web, cliente.documento, { ip: '203.0.113.98' });
         expect(otraVez.statusCode).toBe(200);
         expect(correos).toHaveLength(enviados + 1);
+        // Liberar también borra los códigos pedidos: sin esperar el minuto, puede pedir otro.
+        const segunda = await enviar('POST', `${ruta}/liberar`);
+        expect(segunda.statusCode).toBe(200);
+        const ultima = await bd.auditLog.findFirstOrThrow({
+          where: { accion: 'cliente.codigos_liberados', entidadId: cliente.id },
+          orderBy: { createdAt: 'desc' },
+        });
+        expect(ultima.antes).toEqual({ codigosPedidos: 1 });
+        const sinEsperar = await identificar(web, cliente.documento, { ip: '203.0.113.97' });
+        expect(sinEsperar.statusCode).toBe(200);
+        expect(correos).toHaveLength(enviados + 2);
       }));
 
     it('liberar los códigos de un cliente que no existe: 404', () =>

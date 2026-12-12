@@ -204,9 +204,13 @@ export class Limitador {
    * Intentos que cuentan hoy en la regla para el valor y, si está llena, cuándo deja de estarlo
    * (cuando vence el intento que la mantiene en su máximo). No anota nada.
    */
-  async estado(regla: Regla, valor: string): Promise<EstadoRegla> {
+  async estado(
+    regla: Regla,
+    valor: string,
+    bd: Pick<ClientePrisma, 'rateLimitHit'> = this.bd,
+  ): Promise<EstadoRegla> {
     const ahora = this.reloj();
-    const filas = await this.bd.rateLimitHit.findMany({
+    const filas = await bd.rateLimitHit.findMany({
       where: {
         clave: this.huellas.limite(regla.nombre, valor),
         createdAt: { gt: new Date(ahora - regla.ventanaMs) },
@@ -225,8 +229,9 @@ export class Limitador {
   }
 
   /**
-   * Borra todos los intentos de la regla para el valor (el admin libera a un cliente). Devuelve
-   * cuántos había. Recibe la transacción de quien lo audita.
+   * Borra todos los intentos de la regla para el valor (el admin libera a un cliente), también
+   * los vencidos que la limpieza no ha borrado. Devuelve cuántas filas borró. Recibe la
+   * transacción de quien lo audita.
    */
   async reiniciar(
     regla: Regla,

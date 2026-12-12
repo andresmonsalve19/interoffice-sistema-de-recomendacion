@@ -44,19 +44,35 @@ export class CodigosClienteService {
     return presentar(await this.limitador.estado(REGLAS.codigoFallido, clienteId));
   }
 
-  /** Borra los códigos equivocados del día: el cliente puede volver a pedir y usar códigos. */
+  /**
+   * Libera al cliente para que pida y use un código ya: borra sus códigos equivocados del día,
+   * los códigos pedidos en la última hora y minuto, y los intentos de identificarse con su
+   * documento desde cualquier conexión. Los de cada conexión (documento e IP) no se pueden
+   * ubicar sin la IP y vencen solos en una hora. Lo audita con lo que contaba en ese momento.
+   */
   async liberar(clienteId: string, actor: Actor): Promise<EstadoCodigos> {
     await this.bd.$transaction(async (tx) => {
-      await this.exigirCliente(tx, clienteId);
-      const fallidos = await this.limitador.reiniciar(REGLAS.codigoFallido, clienteId, tx);
+      const cliente = await this.exigirCliente(tx, clienteId);
+      const [fallidos, pedidos] = await Promise.all([
+        this.limitador.estado(REGLAS.codigoFallido, clienteId, tx),
+        this.limitador.estado(REGLAS.codigoHora, clienteId, tx),
+      ]);
+      await this.limitador.reiniciar(REGLAS.codigoFallido, clienteId, tx);
+      await this.limitador.reiniciar(REGLAS.codigoHora, clienteId, tx);
+      await this.limitador.reiniciar(REGLAS.codigoMinuto, clienteId, tx);
+      await this.limitador.reiniciar(
+        REGLAS.identificarDocumentoTotal,
+        `${cliente.tipoDoc}:${cliente.documento}`,
+        tx,
+      );
       await this.auditoria.registrarCambio(
         {
           ...actor,
           accion: 'cliente.codigos_liberados',
           entidad: 'Client',
           entidadId: clienteId,
-          antes: { codigosFallidos: fallidos },
-          despues: { codigosFallidos: 0 },
+          antes: { codigosFallidos: fallidos.usados, codigosPedidos: pedidos.usados },
+          despues: { codigosFallidos: 0, codigosPedidos: 0 },
         },
         tx,
       );
@@ -65,8 +81,12 @@ export class CodigosClienteService {
   }
 
   private async exigirCliente(bd: Pick<ClientePrisma, 'client'>, id: string) {
-    const cliente = await bd.client.findUnique({ where: { id }, select: { id: true } });
+    const cliente = await bd.client.findUnique({
+      where: { id },
+      select: { tipoDoc: true, documento: true },
+    });
     if (!cliente) throw noEncontrado(NO_EXISTE);
+    return cliente;
   }
 }
 
