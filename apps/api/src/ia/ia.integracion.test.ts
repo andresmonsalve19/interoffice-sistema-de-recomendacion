@@ -262,6 +262,8 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           agente: 'REPUESTOS',
           modelo: 'gpt-prueba-mini',
           temperatura: '0.46',
+          proveedorRespaldo: 'ANTHROPIC',
+          modeloRespaldo: 'claude-prueba',
         });
       });
     });
