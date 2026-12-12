@@ -125,6 +125,7 @@ GHCR_OWNER=<usuario u org GitHub>
 ## 8. Backups
 - **Base de datos**: cron diario a las 2:00 → `pg_dump -Fc` → **restic** (cifrado) → B2 o R2. Retención: 7 diarios, 4 semanales y 6 mensuales.
 - **Imágenes** (`/opt/interoffice/data/uploads`): el mismo restic.
+- **El `.env` no va al backup.** Tiene la `MASTER_KEY` que descifra las claves de IA y los secretos TOTP (docs/03 §20): se guarda aparte, en el gestor de contraseñas de la empresa. Un backup robado sin el `.env` no deja leer las claves.
 - **Excel por importar** (`/opt/interoffice/data/importaciones`): **no** va al backup. Son archivos de paso con datos personales que se borran al terminar cada importación (docs/03 §14).
 - **.env**: copia cifrada fuera del servidor, en un gestor de contraseñas.
 - **Prueba de restauración mensual** en un contenedor aparte (script `infra/scripts/restore-test.sh`).
