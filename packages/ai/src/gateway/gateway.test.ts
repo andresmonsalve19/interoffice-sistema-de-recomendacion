@@ -8,8 +8,13 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProveedorIA } from '../proveedores.js';
 import { ErrorDeIA } from './errores.js';
-import { crearGateway, type ConfiguracionAgente, type PuertosGateway } from './gateway.js';
-import type { AvisoDeFallo, UsoDeLlamada } from './modelo-con-respaldo.js';
+import {
+  crearGateway,
+  MENSAJE_PRUEBA,
+  type ConfiguracionAgente,
+  type PuertosGateway,
+} from './gateway.js';
+import type { AvisoDeFallo, UsoDeLlamada, UsoSinMedir } from './modelo-con-respaldo.js';
 
 const USO = {
   inputTokens: { total: 12, noCache: 12, cacheRead: undefined, cacheWrite: undefined },
@@ -27,16 +32,23 @@ function respuesta(texto: string) {
   };
 }
 
-function errorHttp(estado: number, cabeceras: Record<string, string> = {}) {
+function errorHttp(
+  estado: number,
+  cabeceras: Record<string, string> = {},
+  cuerpo = '{"error":"x"}',
+) {
   return new APICallError({
     message: `HTTP ${estado}`,
     url: 'https://proveedor.invalid/v1',
     requestBodyValues: { messages: [CONVERSACION_SECRETA] },
     statusCode: estado,
     responseHeaders: cabeceras,
-    responseBody: '{"error":"x"}',
+    responseBody: cuerpo,
   });
 }
+
+/** Un proveedor que nunca contesta (ni atiende la señal de cancelación). */
+const nunca = () => new Promise<never>(() => undefined);
 
 type Comportamiento = (
   llamada: LanguageModelV4CallOptions,
@@ -57,6 +69,7 @@ function armar(opciones: {
   configuracion?: ConfiguracionAgente | null;
   claves?: Partial<Record<ProveedorIA, string | null>>;
   modelos: Record<string, Comportamiento>;
+  puertos?: Partial<PuertosGateway>;
 }) {
   const usos: UsoDeLlamada[] = [];
   const avisos: AvisoDeFallo[] = [];
@@ -93,6 +106,7 @@ function armar(opciones: {
         },
       });
     },
+    ...opciones.puertos,
   };
   return {
     gateway: crearGateway(puertos),
@@ -122,28 +136,42 @@ describe('crearGateway.preparar', () => {
     await expect(gateway.preparar('ASESOR')).rejects.toMatchObject({ codigo: 'SIN_PROMPT' });
   });
 
-  it('sin prompt (prueba del panel) responde sin el prompt aunque el agente no tenga uno', async () => {
-    const { gateway, llamadas } = armar({
-      configuracion: config({ prompt: null }),
-      modelos: { 'principal-1': () => Promise.resolve(respuesta('listo')) },
-    });
-    const resultado = await gateway.generarTexto('ASESOR', {
-      mensajes: [{ role: 'user', content: 'Responda: listo' }],
-      sinPrompt: true,
-      maxTokens: 32,
-    });
-    expect(resultado.texto).toBe('listo');
-    const enviado = llamadas['principal-1']?.[0];
-    expect(enviado?.maxOutputTokens).toBe(32);
-    expect(enviado?.prompt.some((m) => m.role === 'system')).toBe(false);
-  });
-
-  it('entrega el prompt activo y los ajustes del agente, con los reintentos del SDK en 0', async () => {
+  it('entrega el prompt activo y los ajustes, con reintentos del SDK en 0 y sin telemetría', async () => {
     const { gateway } = armar({ modelos: {} });
     const preparado = await gateway.preparar('ASESOR', { conversacionId: 'c-1' });
     expect(preparado.system).toBe('Usted es el asesor.');
     expect(preparado.promptVersionId).toBe('prompt-1');
-    expect(preparado.ajustes).toEqual({ temperature: 1.5, maxOutputTokens: 500, maxRetries: 0 });
+    expect(preparado.ajustes).toEqual({
+      temperature: 1.5,
+      maxOutputTokens: 500,
+      maxRetries: 0,
+      telemetry: { isEnabled: false },
+      experimental_download: expect.any(Function) as unknown,
+    });
+  });
+
+  it('no descarga archivos por URL desde el servidor (SSRF)', async () => {
+    const { gateway, llamadas } = armar({
+      modelos: { 'principal-1': () => Promise.resolve(respuesta('no debería')) },
+    });
+    const { ajustes } = await gateway.preparar('ASESOR');
+    await expect(ajustes.experimental_download([])).resolves.toEqual([]);
+    await expect(
+      ajustes.experimental_download([
+        { url: new URL('http://postgres:5432/'), isUrlSupportedByModel: false },
+      ]),
+    ).rejects.toBeInstanceOf(ErrorDeIA);
+    await expect(
+      gateway.generarTexto('ASESOR', {
+        mensajes: [
+          {
+            role: 'user',
+            content: [{ type: 'image', image: new URL('http://postgres:5432/x.png') }],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ codigo: 'PROVEEDOR' });
+    expect(llamadas['principal-1']).toBeUndefined();
   });
 
   it('lee la configuración en cada llamada: un cambio en el panel vale sin desplegar', async () => {
@@ -161,6 +189,38 @@ describe('crearGateway.preparar', () => {
     expect(segundo).toMatchObject({
       texto: 'de Google',
       respondio: { proveedor: 'GOOGLE', modelo: 'gemini-x', respaldo: false },
+    });
+  });
+});
+
+describe('crearGateway.probar', () => {
+  it('manda solo el mensaje fijo, sin el prompt del agente y con un tope de 32 tokens', async () => {
+    const { gateway, llamadas } = armar({
+      configuracion: config({ prompt: null }),
+      modelos: { 'principal-1': () => Promise.resolve(respuesta('listo')) },
+    });
+    const resultado = await gateway.probar('ASESOR');
+    expect(resultado.texto).toBe('listo');
+    const enviado = llamadas['principal-1']?.[0];
+    expect(enviado?.maxOutputTokens).toBe(32);
+    expect(enviado?.prompt).toEqual([
+      { role: 'user', content: [{ type: 'text', text: MENSAJE_PRUEBA }] },
+    ]);
+  });
+
+  it('no sube el tope del agente si es menor que el de la prueba', async () => {
+    const { gateway, llamadas } = armar({
+      configuracion: config({ maxTokens: 16 }),
+      modelos: { 'principal-1': () => Promise.resolve(respuesta('ok')) },
+    });
+    await gateway.probar('ASESOR');
+    expect(llamadas['principal-1']![0]!.maxOutputTokens).toBe(16);
+  });
+
+  it('generarTexto siempre exige el prompt activo', async () => {
+    const { gateway } = armar({ configuracion: config({ prompt: null }), modelos: {} });
+    await expect(gateway.generarTexto('ASESOR', { mensajes: MENSAJES })).rejects.toMatchObject({
+      codigo: 'SIN_PROMPT',
     });
   });
 });
@@ -203,17 +263,6 @@ describe('crearGateway.generarTexto', () => {
     });
     await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
     expect(llamadas['claude-x']![0]!.temperature).toBe(1);
-  });
-
-  it('un tope de tokens menor no sube el del agente', async () => {
-    const { gateway, llamadas } = armar({
-      modelos: { 'principal-1': () => Promise.resolve(respuesta('ok')) },
-    });
-    // Cada llamada crea su cliente: se mira la última.
-    await gateway.generarTexto('ASESOR', { mensajes: MENSAJES, maxTokens: 16 });
-    expect(llamadas['principal-1']![0]!.maxOutputTokens).toBe(16);
-    await gateway.generarTexto('ASESOR', { mensajes: MENSAJES, maxTokens: 9000 });
-    expect(llamadas['principal-1']![0]!.maxOutputTokens).toBe(500);
   });
 
   it('reintenta un 503 dos veces y luego pasa al respaldo', async () => {
@@ -277,13 +326,122 @@ describe('crearGateway.generarTexto', () => {
     ).rejects.toMatchObject({ codigo: 'SIN_CLAVE' });
   });
 
-  it('una clave que no se puede descifrar cuenta como sin clave', async () => {
-    const { gateway, clave } = armar({
+  it('una clave que no se puede leer pasa al respaldo y dice por qué, sin el mensaje', async () => {
+    const { gateway, clave, avisos } = armar({
       modelos: { 'respaldo-1': () => Promise.resolve(respuesta('ok')) },
     });
-    clave.mockRejectedValueOnce(new Error('otra versión de la llave maestra'));
+    class OperationError extends Error {
+      override name = 'OperationError';
+    }
+    clave.mockRejectedValueOnce(new OperationError('otra versión de la llave maestra'));
     const resultado = await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
     expect(resultado.respondio.respaldo).toBe(true);
+    expect(avisos[0]).toMatchObject({
+      motivo: 'clave_ilegible',
+      causa: 'OperationError',
+      siguiente: 'respaldo',
+    });
+    expect(JSON.stringify(avisos)).not.toContain('llave maestra');
+  });
+
+  it('si la fábrica falla, pasa al respaldo dentro del manejo de errores', async () => {
+    const { gateway, avisos } = armar({
+      // Sin `principal-1` simulado: la fábrica de la prueba lanza un error.
+      modelos: { 'respaldo-1': () => Promise.resolve(respuesta('ok')) },
+    });
+    const resultado = await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(resultado.respondio.respaldo).toBe(true);
+    expect(avisos[0]).toMatchObject({ motivo: 'otro', causa: 'Error', llamadas: 0 });
+  });
+
+  it('un nombre de modelo inválido en la BD no llega al proveedor ni descifra su clave', async () => {
+    const { gateway, avisos, clavesUsadas } = armar({
+      configuracion: config({ principal: { proveedor: 'GOOGLE', modelo: 'models/../x' } }),
+      modelos: { 'respaldo-1': () => Promise.resolve(respuesta('ok')) },
+    });
+    await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(avisos[0]).toMatchObject({ motivo: 'modelo_invalido', proveedor: 'GOOGLE' });
+    expect(clavesUsadas).toEqual(['ANTHROPIC:sk-a']);
+  });
+
+  it('un 429 por saldo agotado no se reintenta', async () => {
+    const { gateway, llamadas } = armar({
+      modelos: {
+        'principal-1': () =>
+          Promise.reject(errorHttp(429, {}, '{"error":{"code":"insufficient_quota"}}')),
+        'respaldo-1': () => Promise.resolve(respuesta('ok')),
+      },
+    });
+    await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(llamadas['principal-1']).toHaveLength(1);
+  });
+
+  it('respeta retry-after-ms y una fecha lejana en retry-after', async () => {
+    let veces = 0;
+    const corto = armar({
+      modelos: {
+        'principal-1': () =>
+          ++veces === 1
+            ? Promise.reject(errorHttp(429, { 'retry-after-ms': '5' }))
+            : Promise.resolve(respuesta('ok')),
+      },
+    });
+    const resultado = await corto.gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(resultado.respondio.respaldo).toBe(false);
+    expect(corto.llamadas['principal-1']).toHaveLength(2);
+
+    const fecha = new Date(Date.now() + 120_000).toUTCString();
+    const lejano = armar({
+      modelos: {
+        'principal-1': () => Promise.reject(errorHttp(503, { 'retry-after': fecha })),
+        'respaldo-1': () => Promise.resolve(respuesta('ok')),
+      },
+    });
+    await lejano.gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(lejano.llamadas['principal-1']).toHaveLength(1);
+  });
+
+  it('un principal que no contesta a tiempo pasa al respaldo sin reintentar', async () => {
+    const { gateway, avisos, llamadas } = armar({
+      modelos: { 'principal-1': nunca, 'respaldo-1': () => Promise.resolve(respuesta('ok')) },
+      puertos: { tiempoPorIntentoMs: 30 },
+    });
+    const resultado = await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(resultado.respondio.respaldo).toBe(true);
+    expect(llamadas['principal-1']).toHaveLength(1);
+    expect(avisos[0]).toMatchObject({ motivo: 'tiempo', llamadas: 1, siguiente: 'respaldo' });
+  });
+
+  it('si ninguno contesta a tiempo, TIEMPO; si se acaba el tiempo total, también', async () => {
+    const porIntento = armar({
+      modelos: { 'principal-1': nunca, 'respaldo-1': nunca },
+      puertos: { tiempoPorIntentoMs: 20 },
+    });
+    await expect(
+      porIntento.gateway.generarTexto('ASESOR', { mensajes: MENSAJES }),
+    ).rejects.toMatchObject({ codigo: 'TIEMPO' });
+
+    const total = armar({ modelos: { 'principal-1': nunca, 'respaldo-1': nunca } });
+    await expect(
+      total.gateway.generarTexto('ASESOR', { mensajes: MENSAJES, tiempoMaximoMs: 30 }),
+    ).rejects.toMatchObject({ codigo: 'TIEMPO' });
+  });
+
+  it('cancelar durante la espera entre reintentos corta enseguida', async () => {
+    const controlador = new AbortController();
+    const { gateway, llamadas } = armar({
+      modelos: {
+        'principal-1': () => Promise.reject(errorHttp(503, { 'retry-after-ms': '5000' })),
+        'respaldo-1': () => Promise.resolve(respuesta('no debería')),
+      },
+    });
+    setTimeout(() => controlador.abort(), 20);
+    const inicio = Date.now();
+    await expect(
+      gateway.generarTexto('ASESOR', { mensajes: MENSAJES, senal: controlador.signal }),
+    ).rejects.toMatchObject({ codigo: 'CANCELADA' });
+    expect(Date.now() - inicio).toBeLessThan(2000);
+    expect(llamadas['respaldo-1']).toBeUndefined();
   });
 
   it('si fallan los dos, ErrorDeIA PROVEEDOR sin la conversación ni la causa', async () => {
@@ -371,8 +529,14 @@ describe('streaming', () => {
     { type: 'finish', finishReason: { unified: 'stop', raw: undefined }, usage: USO },
   ];
 
-  function armarFlujo(principal: () => Promise<ReturnType<typeof flujo>>) {
+  function armarFlujo(
+    principal: () => Promise<{ stream: ReadableStream<LanguageModelV4StreamPart> }>,
+    extra: Partial<PuertosGateway> = {},
+  ) {
     const usos: UsoDeLlamada[] = [];
+    const avisos: AvisoDeFallo[] = [];
+    const sinMedir: UsoSinMedir[] = [];
+    let abiertos = 0;
     const gateway = crearGateway({
       configuracion: () => Promise.resolve(config()),
       clave: () => Promise.resolve('sk'),
@@ -380,14 +544,42 @@ describe('streaming', () => {
         usos.push(uso);
         return Promise.resolve();
       },
+      alFallar: (aviso) => avisos.push(aviso),
+      alUsoSinMedir: (aviso) => sinMedir.push(aviso),
       esperaBaseMs: 1,
       fabrica: (_proveedor, modelo) =>
         new MockLanguageModelV4({
-          doStream: modelo === 'principal-1' ? principal : () => Promise.resolve(flujo(TEXTO)),
+          doStream:
+            modelo === 'principal-1'
+              ? () => {
+                  abiertos++;
+                  return principal();
+                }
+              : () => Promise.resolve(flujo(TEXTO)),
         }),
+      ...extra,
     });
-    return { gateway, usos };
+    return { gateway, usos, avisos, sinMedir, abiertos: () => abiertos };
   }
+
+  /** Un flujo que entrega las partes y luego se rompe con una excepción (p. ej., socket). */
+  function flujoRoto(partes: LanguageModelV4StreamPart[], error: Error) {
+    const pendientes = [...partes];
+    return {
+      // Por demanda: `error()` descarta lo que esté en cola, así que se rompe después de leerlo.
+      stream: new ReadableStream<LanguageModelV4StreamPart>({
+        pull(controlador) {
+          const parte = pendientes.shift();
+          if (parte) controlador.enqueue(parte);
+          else controlador.error(error);
+        },
+      }),
+    };
+  }
+
+  const LLAMADA: LanguageModelV4CallOptions = {
+    prompt: [{ role: 'user', content: [{ type: 'text', text: 'hola' }] }],
+  };
 
   it('pasa al respaldo si el principal falla al abrir el flujo, y mide al terminar', async () => {
     const { gateway, usos } = armarFlujo(() => Promise.reject(errorHttp(500)));
@@ -429,5 +621,163 @@ describe('streaming', () => {
     expect(errores).toHaveLength(1);
     expect(errores[0]).toBeInstanceOf(ErrorDeIA);
     expect(JSON.stringify(errores[0])).not.toContain('123456');
+  });
+
+  it('un error al comienzo del flujo (overloaded con 200) reintenta y pasa al respaldo', async () => {
+    const { gateway, usos, avisos, abiertos } = armarFlujo(() =>
+      Promise.resolve(
+        flujo([
+          { type: 'stream-start', warnings: [] },
+          { type: 'error', error: { type: 'overloaded_error', message: CONVERSACION_SECRETA } },
+        ]),
+      ),
+    );
+    const preparado = await gateway.preparar('ASESOR');
+    const resultado = streamText({
+      model: preparado.modelo,
+      messages: MENSAJES,
+      ...preparado.ajustes,
+    });
+    expect(await resultado.text).toBe('Hola');
+    expect(preparado.modelo.respondio).toMatchObject({ respaldo: true });
+    expect(abiertos()).toBe(3);
+    expect(avisos.map((aviso) => aviso.siguiente)).toEqual([
+      'reintentar',
+      'reintentar',
+      'respaldo',
+    ]);
+    expect(usos).toEqual([expect.objectContaining({ modelo: 'respaldo-1' })]);
+    expect(JSON.stringify(avisos)).not.toContain('123456');
+  });
+
+  it('un flujo que no manda contenido a tiempo pasa al respaldo', async () => {
+    const { gateway, avisos } = armarFlujo(
+      () =>
+        Promise.resolve({
+          stream: new ReadableStream<LanguageModelV4StreamPart>({
+            start(controlador) {
+              controlador.enqueue({ type: 'stream-start', warnings: [] });
+            },
+          }),
+        }),
+      { tiempoPorIntentoMs: 30 },
+    );
+    const preparado = await gateway.preparar('ASESOR');
+    const resultado = streamText({
+      model: preparado.modelo,
+      messages: MENSAJES,
+      ...preparado.ajustes,
+    });
+    expect(await resultado.text).toBe('Hola');
+    expect(avisos[0]).toMatchObject({ motivo: 'tiempo', siguiente: 'respaldo' });
+  });
+
+  it('el plazo del intento no corta un flujo que ya empezó', async () => {
+    const { gateway } = armarFlujo(
+      () =>
+        Promise.resolve({
+          stream: simulateReadableStream({ chunks: TEXTO, chunkDelayInMs: 25 }),
+        }),
+      { tiempoPorIntentoMs: 40 },
+    );
+    const preparado = await gateway.preparar('ASESOR');
+    const resultado = streamText({
+      model: preparado.modelo,
+      messages: MENSAJES,
+      ...preparado.ajustes,
+    });
+    expect(await resultado.text).toBe('Hola');
+    expect(preparado.modelo.respondio).toMatchObject({ respaldo: false });
+  });
+
+  it('una excepción a mitad del flujo llega saneada, se avisa y el uso queda sin medir', async () => {
+    let veces = 0;
+    const { gateway, avisos, sinMedir } = armarFlujo(() =>
+      ++veces < 3
+        ? Promise.reject(errorHttp(503))
+        : Promise.resolve(
+            flujoRoto(
+              [
+                { type: 'text-start', id: 't' },
+                { type: 'text-delta', id: 't', delta: 'Ho' },
+              ],
+              new TypeError(`terminated ${CONVERSACION_SECRETA}`),
+            ),
+          ),
+    );
+    const preparado = await gateway.preparar('ASESOR');
+    const errores: unknown[] = [];
+    const resultado = streamText({
+      model: preparado.modelo,
+      messages: MENSAJES,
+      ...preparado.ajustes,
+      onError: ({ error }) => {
+        errores.push(error);
+      },
+    });
+    await resultado.consumeStream();
+    expect(errores).toHaveLength(1);
+    expect(errores[0]).toBeInstanceOf(ErrorDeIA);
+    expect((errores[0] as ErrorDeIA).message).not.toContain('123456');
+    // El aviso lleva las llamadas reales a ese modelo.
+    expect(avisos.at(-1)).toMatchObject({ siguiente: 'rendirse', llamadas: 3, respaldo: false });
+    expect(sinMedir).toEqual([expect.objectContaining({ motivo: 'interrumpida' })]);
+  });
+
+  it('avisa si quien lee corta el flujo antes de la parte finish', async () => {
+    const { gateway, sinMedir, usos } = armarFlujo(() =>
+      Promise.resolve({ stream: simulateReadableStream({ chunks: TEXTO, chunkDelayInMs: 20 }) }),
+    );
+    const preparado = await gateway.preparar('ASESOR');
+    const { stream } = await preparado.modelo.doStream(LLAMADA);
+    const lector = stream.getReader();
+    await lector.read();
+    await lector.cancel();
+    expect(sinMedir).toEqual([expect.objectContaining({ motivo: 'cancelada' })]);
+    expect(usos).toEqual([]);
+  });
+
+  it('avisa si el proveedor no manda los tokens o el flujo termina sin finish', async () => {
+    const sinTokens = armarFlujo(() =>
+      Promise.resolve(
+        flujo([
+          { type: 'text-delta', id: 't', delta: 'Hola' },
+          {
+            type: 'finish',
+            finishReason: { unified: 'stop', raw: undefined },
+            usage: {
+              inputTokens: {
+                total: undefined,
+                noCache: undefined,
+                cacheRead: undefined,
+                cacheWrite: undefined,
+              },
+              outputTokens: { total: undefined, text: undefined, reasoning: undefined },
+            },
+          },
+        ]),
+      ),
+    );
+    const preparado = await sinTokens.gateway.preparar('ASESOR');
+    await streamText({
+      model: preparado.modelo,
+      messages: MENSAJES,
+      ...preparado.ajustes,
+    }).consumeStream();
+    expect(sinTokens.sinMedir).toEqual([expect.objectContaining({ motivo: 'sin_conteo' })]);
+    expect(sinTokens.usos).toEqual([
+      expect.objectContaining({ tokensEntrada: 0, tokensSalida: 0 }),
+    ]);
+
+    const sinFinal = armarFlujo(() =>
+      Promise.resolve(flujo([{ type: 'text-delta', id: 't', delta: 'Hola' }])),
+    );
+    const otro = await sinFinal.gateway.preparar('ASESOR');
+    const { stream } = await otro.modelo.doStream(LLAMADA);
+    const lector = stream.getReader();
+    while (!(await lector.read()).done) {
+      // Se lee hasta el final.
+    }
+    expect(sinFinal.sinMedir).toEqual([expect.objectContaining({ motivo: 'sin_cierre' })]);
   });
 });

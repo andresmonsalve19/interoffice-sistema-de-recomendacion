@@ -48,6 +48,20 @@ export const TEMPERATURA_MAXIMA: Readonly<Record<ProveedorIA, number>> = {
   GOOGLE: 2,
 };
 
+/**
+ * El nombre del modelo como lo da el proveedor. OpenAI y Anthropic, sin barras (p. ej.
+ * `gpt-5-mini`, `ft:gpt-4o-mini:org:x:1`). Google pone el modelo en la ruta de la URL: solo
+ * admite el prefijo `models/` o `tunedModels/` y ninguna otra barra, para que el nombre no
+ * pueda llevar la clave a otra ruta del proveedor. En ninguno se acepta `..`.
+ */
+export const MODELO_SIN_RUTA = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
+export const MODELO_GOOGLE = /^(?:models\/|tunedModels\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/;
+
+export function esModeloValido(proveedor: ProveedorIA, modelo: string): boolean {
+  if (modelo.includes('..')) return false;
+  return (proveedor === 'GOOGLE' ? MODELO_GOOGLE : MODELO_SIN_RUTA).test(modelo);
+}
+
 /** Crea el modelo de lenguaje de un proveedor con la clave dada. */
 export type FabricaDeModelos = (
   proveedor: ProveedorIA,
@@ -57,9 +71,13 @@ export type FabricaDeModelos = (
 
 /**
  * La fábrica real: un cliente por llamada, con la clave en memoria y la URL fija. Nunca toma la
- * clave ni la URL del entorno.
+ * clave ni la URL del entorno. Vuelve a validar el nombre del modelo aunque la API ya lo haga al
+ * guardarlo: una semilla, una migración o una escritura directa en la BD no pasan por la API.
  */
 export const crearModeloDeProveedor: FabricaDeModelos = (proveedor, modelo, clave) => {
+  if (!esModeloValido(proveedor, modelo)) {
+    throw new TypeError('El nombre del modelo no es válido.');
+  }
   const opciones = { apiKey: clave, baseURL: URL_PROVEEDOR[proveedor] };
   switch (proveedor) {
     case 'OPENAI':
@@ -68,5 +86,7 @@ export const crearModeloDeProveedor: FabricaDeModelos = (proveedor, modelo, clav
       return createAnthropic(opciones)(modelo);
     case 'GOOGLE':
       return createGoogle(opciones)(modelo);
+    default:
+      throw new TypeError('Proveedor de IA desconocido.');
   }
 };

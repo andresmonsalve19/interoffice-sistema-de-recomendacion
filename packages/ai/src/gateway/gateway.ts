@@ -1,4 +1,8 @@
-import { generateText, type ModelMessage } from 'ai';
+import {
+  generateText,
+  type Experimental_DownloadFunction as DownloadFunction,
+  type ModelMessage,
+} from 'ai';
 import {
   crearModeloDeProveedor,
   type AgenteIA,
@@ -13,6 +17,7 @@ import {
   type ModeloElegido,
   type Respondio,
   type UsoDeLlamada,
+  type UsoSinMedir,
 } from './modelo-con-respaldo.js';
 
 /** La configuración de un agente como la guarda el panel (`AgentConfig` y su prompt activo). */
@@ -38,10 +43,36 @@ export interface PuertosGateway {
   /** Un intento fallido, sin la conversación ni la clave: para el log del servidor. */
   alFallar?(aviso: AvisoDeFallo): void;
   alFallarRegistro?(error: unknown, uso: UsoDeLlamada): void;
+  /** Una respuesta que no se pudo medir (flujo cortado, sin `finish` o sin tokens). */
+  alUsoSinMedir?(aviso: UsoSinMedir): void;
   /** Solo para pruebas: reemplaza a los proveedores reales. */
   fabrica?: FabricaDeModelos;
   reintentos?: number;
   esperaBaseMs?: number;
+  tiempoPorIntentoMs?: number;
+}
+
+/**
+ * Ningún archivo se descarga por URL desde el servidor: el SDK descargaría cualquier URL que
+ * llegue en un mensaje, también nombres internos de la red de Docker (SSRF, docs/03 §23).
+ */
+const sinDescargas: DownloadFunction = (archivos) =>
+  archivos.length === 0
+    ? Promise.resolve([])
+    : Promise.reject(new ErrorDeIA('PROVEEDOR', 'No se aceptan archivos por URL.'));
+
+/**
+ * Ajustes del SDK que van en toda llamada de un agente. La telemetría va apagada: una
+ * integración global (un APM, por ejemplo) recibiría el prompt y la conversación del cliente
+ * (docs/03 §4).
+ */
+export interface AjustesAgente {
+  temperature: number;
+  maxOutputTokens: number;
+  /** En 0: los reintentos los hace el gateway, por modelo, antes de pasar al respaldo. */
+  maxRetries: 0;
+  telemetry: { isEnabled: false };
+  experimental_download: DownloadFunction;
 }
 
 /** Lo que se pasa al SDK (`generateText`, `streamText`) para que hable un agente. */
@@ -53,8 +84,8 @@ export interface AgentePreparado {
   promptVersionId: string;
   principal: ModeloElegido;
   respaldo: ModeloElegido | null;
-  /** Reintentos del SDK en 0: los hace el gateway, por modelo, antes de pasar al respaldo. */
-  ajustes: { temperature: number; maxOutputTokens: number; maxRetries: 0 };
+  /** Se pasan tal cual al SDK (`...ajustes`). */
+  ajustes: AjustesAgente;
 }
 
 export interface ContextoLlamada {
@@ -62,18 +93,14 @@ export interface ContextoLlamada {
   conversacionId?: string | null;
 }
 
-export interface OpcionesGenerarTexto extends ContextoLlamada {
-  mensajes: ModelMessage[];
+export interface OpcionesProbar {
   senal?: AbortSignal;
   /** Tiempo máximo de toda la llamada, con reintentos y respaldo. Por defecto, 60 s. */
   tiempoMaximoMs?: number;
-  /** Tope de tokens de salida menor que el del agente (p. ej., una prueba corta). */
-  maxTokens?: number;
-  /**
-   * Sin el prompt del agente: solo para probar desde el panel que el proveedor, el modelo y la
-   * clave responden, con un mensaje fijo y sin pagar los tokens del prompt.
-   */
-  sinPrompt?: boolean;
+}
+
+export interface OpcionesGenerarTexto extends ContextoLlamada, OpcionesProbar {
+  mensajes: ModelMessage[];
 }
 
 export interface TextoGenerado {
@@ -86,7 +113,17 @@ export interface TextoGenerado {
 export interface GatewayIA {
   preparar(agente: AgenteIA, contexto?: ContextoLlamada): Promise<AgentePreparado>;
   generarTexto(agente: AgenteIA, opciones: OpcionesGenerarTexto): Promise<TextoGenerado>;
+  /**
+   * Prueba que el proveedor, el modelo y la clave del agente responden: un mensaje fijo, sin
+   * el prompt del agente ni datos de nadie, y una respuesta de a lo sumo `TOKENS_PRUEBA`.
+   */
+  probar(agente: AgenteIA, opciones?: OpcionesProbar): Promise<TextoGenerado>;
 }
+
+/** El único mensaje que se manda sin el prompt del agente. */
+export const MENSAJE_PRUEBA = 'Responda solo con la palabra: listo';
+/** Tope de la prueba: basta con saber que el proveedor contesta. */
+export const TOKENS_PRUEBA = 32;
 
 const NADA = () => undefined;
 
@@ -119,9 +156,23 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
       registrarUso: (uso) => puertos.registrarUso(uso),
       alFallar: puertos.alFallar?.bind(puertos) ?? NADA,
       alFallarRegistro: puertos.alFallarRegistro?.bind(puertos) ?? NADA,
+      alUsoSinMedir: puertos.alUsoSinMedir?.bind(puertos) ?? NADA,
       ...(puertos.reintentos === undefined ? {} : { reintentos: puertos.reintentos }),
       ...(puertos.esperaBaseMs === undefined ? {} : { esperaBaseMs: puertos.esperaBaseMs }),
+      ...(puertos.tiempoPorIntentoMs === undefined
+        ? {}
+        : { tiempoPorIntentoMs: puertos.tiempoPorIntentoMs }),
     });
+  }
+
+  function ajustesDe(config: ConfiguracionAgente, maxTokens = config.maxTokens): AjustesAgente {
+    return {
+      temperature: config.temperatura,
+      maxOutputTokens: Math.min(maxTokens, config.maxTokens),
+      maxRetries: 0,
+      telemetry: { isEnabled: false },
+      experimental_download: sinDescargas,
+    };
   }
 
   async function preparar(
@@ -139,48 +190,31 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
       promptVersionId: config.prompt.id,
       principal: config.principal,
       respaldo: config.respaldo,
-      ajustes: {
-        temperature: config.temperatura,
-        maxOutputTokens: config.maxTokens,
-        maxRetries: 0,
-      },
+      ajustes: ajustesDe(config),
     };
   }
 
-  async function generarTexto(
-    agente: AgenteIA,
-    opciones: OpcionesGenerarTexto,
+  /** Llama al modelo con un tiempo máximo para todo (reintentos y respaldo incluidos). */
+  async function ejecutar(
+    modelo: ModeloConRespaldo,
+    system: string | undefined,
+    mensajes: ModelMessage[],
+    ajustes: AjustesAgente,
+    opciones: OpcionesProbar,
   ): Promise<TextoGenerado> {
-    let preparado: Pick<AgentePreparado, 'modelo' | 'ajustes'> & { system?: string };
-    if (opciones.sinPrompt) {
-      const config = await leerConfiguracion(agente);
-      preparado = {
-        modelo: armarModelo(agente, config, opciones),
-        ajustes: {
-          temperature: config.temperatura,
-          maxOutputTokens: config.maxTokens,
-          maxRetries: 0,
-        },
-      };
-    } else {
-      preparado = await preparar(agente, opciones);
-    }
     const tiempo = AbortSignal.timeout(opciones.tiempoMaximoMs ?? 60_000);
     const senal = opciones.senal ? AbortSignal.any([opciones.senal, tiempo]) : tiempo;
+    // Se acabó el tiempo de toda la llamada y no la canceló quien llamó.
+    const sinTiempo = () => tiempo.aborted && !opciones.senal?.aborted;
     try {
       const resultado = await generateText({
-        model: preparado.modelo,
-        ...(preparado.system === undefined ? {} : { system: preparado.system }),
-        messages: opciones.mensajes,
-        ...preparado.ajustes,
-        ...(opciones.maxTokens === undefined
-          ? {}
-          : {
-              maxOutputTokens: Math.min(opciones.maxTokens, preparado.ajustes.maxOutputTokens),
-            }),
+        model: modelo,
+        ...(system === undefined ? {} : { system }),
+        messages: mensajes,
+        ...ajustes,
         abortSignal: senal,
       });
-      const respondio = preparado.modelo.respondio;
+      const respondio = modelo.respondio;
       if (!respondio) throw new ErrorDeIA('PROVEEDOR', 'La IA no respondió. Intente de nuevo.');
       return {
         texto: resultado.text,
@@ -189,6 +223,10 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
         tokensSalida: resultado.usage.outputTokens ?? 0,
       };
     } catch (error) {
+      if (sinTiempo()) {
+        const intentos = ErrorDeIA.esInstancia(error) ? error.intentos : [];
+        throw new ErrorDeIA('TIEMPO', 'La IA tardó demasiado en responder.', intentos);
+      }
       if (ErrorDeIA.esInstancia(error)) throw error;
       if (senal.aborted) throw new ErrorDeIA('CANCELADA', 'Se canceló la llamada a la IA.');
       // Un error del SDK fuera del modelo (p. ej., mensajes mal formados): sin su contenido.
@@ -196,5 +234,30 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
     }
   }
 
-  return { preparar, generarTexto };
+  async function generarTexto(
+    agente: AgenteIA,
+    opciones: OpcionesGenerarTexto,
+  ): Promise<TextoGenerado> {
+    const preparado = await preparar(agente, opciones);
+    return ejecutar(
+      preparado.modelo,
+      preparado.system,
+      opciones.mensajes,
+      preparado.ajustes,
+      opciones,
+    );
+  }
+
+  async function probar(agente: AgenteIA, opciones: OpcionesProbar = {}): Promise<TextoGenerado> {
+    const config = await leerConfiguracion(agente);
+    return ejecutar(
+      armarModelo(agente, config, {}),
+      undefined,
+      [{ role: 'user', content: MENSAJE_PRUEBA }],
+      ajustesDe(config, TOKENS_PRUEBA),
+      opciones,
+    );
+  }
+
+  return { preparar, generarTexto, probar };
 }

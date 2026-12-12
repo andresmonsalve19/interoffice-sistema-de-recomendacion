@@ -10,16 +10,31 @@ export type CodigoErrorIA =
   | 'SIN_CLAVE'
   /** Fallaron el modelo principal y el de respaldo (después de reintentar). */
   | 'PROVEEDOR'
-  /** Quien llamó canceló la llamada (o se acabó su tiempo). */
+  /** Ningún modelo empezó a responder a tiempo, o se acabó el tiempo de toda la llamada. */
+  | 'TIEMPO'
+  /** Quien llamó canceló la llamada. */
   | 'CANCELADA';
+
+/**
+ * Por qué falló un intento:
+ * - `sin_clave`: el proveedor no tiene clave activa.
+ * - `clave_ilegible`: la clave no se pudo leer o descifrar (BD caída, texto cifrado alterado).
+ * - `modelo_invalido`: el nombre guardado no pasa `esModeloValido` (no se llama al proveedor).
+ * - `http`, `red`: el proveedor contestó con un error o no se pudo hablar con él.
+ * - `tiempo`: el modelo no empezó a responder dentro del plazo del intento.
+ * - `otro`: cualquier otra cosa (p. ej., un error del flujo de respuesta).
+ */
+export type MotivoDeFallo =
+  'sin_clave' | 'clave_ilegible' | 'modelo_invalido' | 'http' | 'red' | 'tiempo' | 'otro';
 
 /** Por qué falló un intento, sin datos de la conversación. */
 export interface IntentoFallido {
   proveedor: ProveedorIA;
   modelo: string;
-  /** `sin_clave`: no hay clave activa o no se puede descifrar. */
-  motivo: 'sin_clave' | 'http' | 'red' | 'otro';
+  motivo: MotivoDeFallo;
   estadoHttp?: number;
+  /** El nombre de la clase del error (p. ej., `OperationError`), nunca su mensaje. */
+  causa?: string;
   /** Cuántas veces se llamó a ese modelo. */
   llamadas: number;
 }
@@ -45,7 +60,7 @@ export class ErrorDeIA extends Error {
 }
 
 export interface DescripcionDeFallo {
-  motivo: 'http' | 'red' | 'otro';
+  motivo: 'http' | 'red' | 'tiempo' | 'otro';
   estadoHttp?: number;
   /** Si vale la pena repetir la llamada al mismo modelo (429, 5xx, red). */
   reintentable: boolean;
@@ -77,6 +92,24 @@ function leerReintentarTras(cabeceras: Record<string, string> | undefined): numb
   return Number.isNaN(fecha) ? undefined : Math.max(0, fecha - Date.now());
 }
 
+/**
+ * Un 429 de OpenAI por saldo agotado (`insufficient_quota`): repetirlo no sirve, así que se
+ * pasa de una vez al respaldo. Solo se busca el código; el cuerpo no se guarda.
+ */
+function esSinSaldo(error: APICallError): boolean {
+  return error.statusCode === 429 && /insufficient_quota/.test(error.responseBody ?? '');
+}
+
+/**
+ * Una parte `error` del flujo con un error pasajero del proveedor, p. ej. el
+ * `overloaded_error` de Anthropic, que llega con estado 200 después de abrir el flujo.
+ */
+function esSobrecargaEnFlujo(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const tipo = (error as { type?: unknown }).type;
+  return typeof tipo === 'string' && /^(overloaded_error|rate_limit_error|api_error)$/.test(tipo);
+}
+
 /** Clasifica un error del SDK o de la red sin quedarse con su contenido. */
 export function describirFallo(error: unknown): DescripcionDeFallo {
   if (APICallError.isInstance(error)) {
@@ -84,10 +117,11 @@ export function describirFallo(error: unknown): DescripcionDeFallo {
     return {
       motivo: error.statusCode === undefined ? 'red' : 'http',
       ...(error.statusCode === undefined ? {} : { estadoHttp: error.statusCode }),
-      reintentable: error.isRetryable,
+      reintentable: error.isRetryable && !esSinSaldo(error),
       ...(espera === undefined ? {} : { esperaPedidaMs: espera }),
     };
   }
   if (esErrorDeRed(error)) return { motivo: 'red', reintentable: true };
+  if (esSobrecargaEnFlujo(error)) return { motivo: 'otro', reintentable: true };
   return { motivo: 'otro', reintentable: false };
 }

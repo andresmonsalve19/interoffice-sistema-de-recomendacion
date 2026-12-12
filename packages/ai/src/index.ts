@@ -1,7 +1,10 @@
 export {
   AGENTES_IA,
   crearModeloDeProveedor,
+  esModeloValido,
   esProveedorIA,
+  MODELO_GOOGLE,
+  MODELO_SIN_RUTA,
   PROVEEDORES_IA,
   TEMPERATURA_MAXIMA,
   URL_PROVEEDOR,
@@ -25,6 +28,7 @@ export {
   type CodigoErrorIA,
   type DescripcionDeFallo,
   type IntentoFallido,
+  type MotivoDeFallo,
 } from './gateway/errores.js';
 export {
   crearModeloConRespaldo,
@@ -33,14 +37,19 @@ export {
   type ModeloElegido,
   type Respondio,
   type UsoDeLlamada,
+  type UsoSinMedir,
 } from './gateway/modelo-con-respaldo.js';
 export {
   crearGateway,
+  MENSAJE_PRUEBA,
+  TOKENS_PRUEBA,
   type AgentePreparado,
+  type AjustesAgente,
   type ConfiguracionAgente,
   type ContextoLlamada,
   type GatewayIA,
   type OpcionesGenerarTexto,
+  type OpcionesProbar,
   type PuertosGateway,
   type TextoGenerado,
 } from './gateway/gateway.js';
