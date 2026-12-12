@@ -4,6 +4,7 @@ import { SesionClienteModule } from '../sesion-cliente/sesion-cliente.module.js'
 import { TIEMPO_MINIMO_RESPUESTA_MS } from '../comun/tiempo-minimo.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
+import { CodigosClienteController, CodigosClienteService } from './codigos-cliente.controller.js';
 import { CorreoSmtp, type EnviadorCorreo } from './correo.js';
 import { Huellas } from './huellas.js';
 import { IdentificacionController } from './identificacion.controller.js';
@@ -26,9 +27,10 @@ export class IdentificacionModule {
     return {
       module: IdentificacionModule,
       imports: [AuditoriaModule, SesionClienteModule],
-      controllers: [IdentificacionController],
+      controllers: [IdentificacionController, CodigosClienteController],
       providers: [
         IdentificacionService,
+        CodigosClienteService,
         Limitador,
         {
           provide: HUELLAS,

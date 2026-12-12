@@ -429,7 +429,7 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
       }));
 
     it(`tope de ${REGLAS.codigoFallido.max} códigos equivocados al día por cliente`, () =>
-      conApp(prisma, async ({ web, bd, correos }) => {
+      conApp(prisma, async ({ web, bd, correos, enviar }) => {
         const cliente = await clienteEn(bd, 2);
         /** Corre las ventanas de los demás límites `ms` hacia atrás (no las de los fallos). */
         const atrasar = (ms: number) =>
@@ -463,6 +463,40 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(bloqueado.statusCode).toBe(429);
         expect(cuerpo(bloqueado)).toMatchObject({ mensaje: REGLAS.codigoFallido.mensaje });
         expect(correos).toHaveLength(enviados);
+
+        // El admin lo ve y lo libera (tarea 4.2): vuelve a recibir códigos y queda auditado.
+        const ruta = `/admin-api/clientes/${cliente.id}/codigos`;
+        const estado = await enviar('GET', ruta);
+        expect(estado.statusCode).toBe(200);
+        expect(cuerpo(estado)).toMatchObject({
+          fallidos: REGLAS.codigoFallido.max,
+          maximo: REGLAS.codigoFallido.max,
+          bloqueado: true,
+        });
+        expect(Date.parse(String(cuerpo(estado)['hasta']))).toBeGreaterThan(Date.now());
+        const liberado = await enviar('POST', `${ruta}/liberar`);
+        expect(liberado.statusCode).toBe(200);
+        expect(cuerpo(liberado)).toEqual({
+          fallidos: 0,
+          maximo: REGLAS.codigoFallido.max,
+          bloqueado: false,
+          hasta: null,
+        });
+        const auditado = await bd.auditLog.findFirstOrThrow({
+          where: { accion: 'cliente.codigos_liberados', entidadId: cliente.id },
+        });
+        expect(auditado.antes).toEqual({ codigosFallidos: REGLAS.codigoFallido.max });
+        await atrasar(2 * 60 * 60_000);
+        const otraVez = await identificar(web, cliente.documento, { ip: '203.0.113.98' });
+        expect(otraVez.statusCode).toBe(200);
+        expect(correos).toHaveLength(enviados + 1);
+      }));
+
+    it('liberar los códigos de un cliente que no existe: 404', () =>
+      conApp(prisma, async ({ enviar }) => {
+        const ruta = '/admin-api/clientes/00000000-0000-4000-8000-000000000000/codigos';
+        expect((await enviar('GET', ruta)).statusCode).toBe(404);
+        expect((await enviar('POST', `${ruta}/liberar`)).statusCode).toBe(404);
       }));
 
     it('un acierto no cuenta como código equivocado', () =>

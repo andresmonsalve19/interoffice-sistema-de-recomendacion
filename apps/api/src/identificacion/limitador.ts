@@ -118,6 +118,14 @@ const ESPERA_BLOQUEO = '2s';
 /** SQLSTATE de PostgreSQL cuando vence `lock_timeout`. */
 const BLOQUEO_VENCIDO = '55P03';
 
+export interface EstadoRegla {
+  usados: number;
+  maximo: number;
+  llena: boolean;
+  /** Cuándo deja de estar llena; nulo si no lo está. */
+  hasta: Date | null;
+}
+
 export interface Entrada {
   regla: Regla;
   valor: string;
@@ -190,6 +198,45 @@ export class Limitador {
   /** Devuelve los intentos de algo que no llegó a hacerse (p. ej. un correo que falló). */
   async liberar(ids: readonly string[]): Promise<void> {
     if (ids.length > 0) await this.bd.rateLimitHit.deleteMany({ where: { id: { in: [...ids] } } });
+  }
+
+  /**
+   * Intentos que cuentan hoy en la regla para el valor y, si está llena, cuándo deja de estarlo
+   * (cuando vence el intento que la mantiene en su máximo). No anota nada.
+   */
+  async estado(regla: Regla, valor: string): Promise<EstadoRegla> {
+    const ahora = this.reloj();
+    const filas = await this.bd.rateLimitHit.findMany({
+      where: {
+        clave: this.huellas.limite(regla.nombre, valor),
+        createdAt: { gt: new Date(ahora - regla.ventanaMs) },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+    const usados = filas.length;
+    const llave = usados >= regla.max ? filas[usados - regla.max] : undefined;
+    return {
+      usados,
+      maximo: regla.max,
+      llena: llave !== undefined,
+      hasta: llave ? new Date(llave.createdAt.getTime() + regla.ventanaMs) : null,
+    };
+  }
+
+  /**
+   * Borra todos los intentos de la regla para el valor (el admin libera a un cliente). Devuelve
+   * cuántos había. Recibe la transacción de quien lo audita.
+   */
+  async reiniciar(
+    regla: Regla,
+    valor: string,
+    bd: Pick<ClientePrisma, 'rateLimitHit'> = this.bd,
+  ): Promise<number> {
+    const { count } = await bd.rateLimitHit.deleteMany({
+      where: { clave: this.huellas.limite(regla.nombre, valor) },
+    });
+    return count;
   }
 
   /** Borra las filas que ya no cuentan en ninguna ventana. */
