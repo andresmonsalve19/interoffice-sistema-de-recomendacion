@@ -14,6 +14,9 @@ import { useSesion } from '../../../lib/sesion';
 
 type Resultado = { texto: string; tono: 'error' | 'info' | 'exito' };
 
+const MENSAJE_ACTUAL_ERRADA =
+  'La contraseña actual no es correcta. Si se equivoca varias veces, la sesión se cierra por seguridad.';
+
 /** Mensaje de un error de la cuenta; la reautenticación cancelada no es una falla. */
 function mensajeCuenta(error: unknown): Resultado {
   if (esError(error, REAUTENTICACION_CANCELADA)) return { texto: error.message, tono: 'info' };
@@ -77,9 +80,10 @@ function CambioContrasena() {
       });
     } catch (error) {
       if (esError(error, 'credenciales_invalidas')) {
-        // La API explica que los intentos fallidos cuentan para el bloqueo.
+        // Tras la reautenticación, la única causa es la contraseña actual errada. El mensaje
+        // genérico de la API habla de correo y código, que aquí no se piden.
         setActual('');
-        setErrores({ actual: mensajeDe(error) });
+        setErrores({ actual: MENSAJE_ACTUAL_ERRADA });
         campoActual.current?.focus();
       } else {
         setResultado(mensajeCuenta(error));
