@@ -35,6 +35,7 @@ import {
   type ConfigAgente,
   type DetallePrompt,
   errorDePrompt,
+  describirPrueba,
   esAgente,
   type EstadoPrompt,
   type FilaAgente,
@@ -46,6 +47,7 @@ import {
   NOMBRE_ESTADO,
   NOMBRE_PROVEEDOR,
   PROVEEDORES,
+  type ResultadoPrueba,
   textoEntero,
   textoTemperatura,
   validarAgente,
@@ -121,9 +123,70 @@ function Detalle({ agente }: { agente: Agente }) {
           )}
         </div>
       </Tarjeta>
+      {fila?.config ? <Prueba agente={agente} /> : null}
       {/* Activar cambia el prompt activo del agente: solo se vuelve a leer, sin otro aviso. */}
       <Prompts agente={agente} alActivar={agentes.recargar} />
     </>
+  );
+}
+
+/**
+ * Prueba el modelo guardado con un mensaje fijo, sin el prompt ni datos del negocio (tarea 5.1):
+ * así se ve si la clave y el nombre del modelo sirven, y si respondió el respaldo.
+ */
+function Prueba({ agente }: { agente: Agente }) {
+  const { pedir } = useSesion();
+  const { ocupado, ejecutar } = useEnvio();
+  const [resultado, setResultado] = useState<ResultadoPrueba | null>(null);
+  const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const descripcion = resultado ? describirPrueba(resultado) : null;
+
+  function probar() {
+    void ejecutar(async () => {
+      setMensaje(null);
+      setResultado(null);
+      try {
+        setResultado(
+          await pedir<ResultadoPrueba>(`ia/agentes/${segmento(agente)}/probar`, { metodo: 'POST' }),
+        );
+      } catch (falla) {
+        setMensaje(resultadoDeError(falla));
+      }
+    });
+  }
+
+  return (
+    <Tarjeta>
+      <h2 className="text-lg font-semibold text-neutral-900">Probar el modelo</h2>
+      <p className="mt-2 text-sm text-neutral-700">
+        Envía un mensaje corto, sin el prompt ni datos de clientes, al modelo guardado (y a su
+        respaldo si el principal falla). Cuesta unos pocos tokens y queda en el gasto y en la
+        auditoría.
+      </p>
+      <div className="mt-4">
+        <Boton variante="secundario" ocupado={ocupado} textoOcupado="Probando…" onClick={probar}>
+          Probar
+        </Boton>
+      </div>
+      <div className="mt-4">
+        <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+        <div role="status" aria-atomic="true">
+          {descripcion ? (
+            <Aviso tono={descripcion.tono} titulo={descripcion.titulo}>
+              {descripcion.lineas.length === 1 ? (
+                <p>{descripcion.lineas[0]}</p>
+              ) : descripcion.lineas.length > 1 ? (
+                <ul className="list-disc space-y-1 pl-5">
+                  {descripcion.lineas.map((linea) => (
+                    <li key={linea}>{linea}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </Aviso>
+          ) : null}
+        </div>
+      </div>
+    </Tarjeta>
   );
 }
 

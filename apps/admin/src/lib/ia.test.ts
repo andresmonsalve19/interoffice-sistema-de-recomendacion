@@ -10,6 +10,7 @@ import {
   limpiarClave,
   MAX_PROMPT,
   textoTemperatura,
+  describirPrueba,
   validarAgente,
 } from './ia';
 
@@ -124,6 +125,54 @@ describe('configuración de IA en el panel', () => {
       validarAgente({ ...VALIDO, proveedorRespaldo: 'OPENAI', modeloRespaldo: 'gpt-5-mini' })
         .errores?.['modeloRespaldo'],
     ).toMatch(/otro modelo/);
+  });
+
+  it('describe el resultado de probar un agente sin mostrar el error del proveedor', () => {
+    expect(
+      describirPrueba({
+        ok: true,
+        respondio: { proveedor: 'OPENAI', modelo: 'gpt-x', respaldo: false },
+        tokensEntrada: 10,
+        tokensSalida: 2,
+        duracionMs: 1234,
+      }),
+    ).toEqual({
+      tono: 'exito',
+      titulo: 'El agente responde',
+      lineas: ['Respondió OpenAI · gpt-x en 1,2 s.'],
+    });
+    expect(
+      describirPrueba({
+        ok: true,
+        respondio: { proveedor: 'GOOGLE', modelo: 'gemini-x', respaldo: true },
+        tokensEntrada: 10,
+        tokensSalida: 2,
+        duracionMs: 800,
+      }).tono,
+    ).toBe('advertencia');
+    const fallo = describirPrueba({
+      ok: false,
+      codigo: 'PROVEEDOR',
+      mensaje: 'x',
+      duracionMs: 10,
+      intentos: [
+        { proveedor: 'OPENAI', modelo: 'gpt-x', motivo: 'http', estadoHttp: 503, llamadas: 3 },
+        {
+          proveedor: 'ANTHROPIC',
+          modelo: 'claude-x',
+          motivo: 'http',
+          estadoHttp: 401,
+          llamadas: 1,
+        },
+        { proveedor: 'GOOGLE', modelo: 'gemini-x', motivo: 'sin_clave', llamadas: 0 },
+      ],
+    });
+    expect(fallo.titulo).toBe('Ningún modelo respondió');
+    expect(fallo.lineas).toEqual([
+      'OpenAI · gpt-x: el proveedor tuvo una falla (HTTP 503), tras 3 intentos.',
+      'Anthropic · claude-x: el proveedor rechazó la clave (HTTP 401).',
+      expect.stringMatching(/^Google · gemini-x: no hay una clave guardada/),
+    ]);
   });
 
   it('valida el texto del prompt y muestra la temperatura con coma', () => {

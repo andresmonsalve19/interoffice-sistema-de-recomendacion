@@ -295,3 +295,92 @@ export function textoEntero(valor: number): string {
 export function textoTemperatura(valor: number): string {
   return valor.toLocaleString('es-CO', { maximumFractionDigits: 2 });
 }
+
+/** Un modelo que no respondió en la prueba (sin el mensaje del proveedor). */
+export interface IntentoFallido {
+  proveedor: Proveedor;
+  modelo: string;
+  motivo: 'sin_clave' | 'http' | 'red' | 'otro';
+  estadoHttp?: number;
+  llamadas: number;
+}
+
+/** Lo que responde `POST ia/agentes/:agente/probar` (tarea 5.1). */
+export type ResultadoPrueba =
+  | {
+      ok: true;
+      respondio: { proveedor: Proveedor; modelo: string; respaldo: boolean };
+      tokensEntrada: number;
+      tokensSalida: number;
+      duracionMs: number;
+    }
+  | {
+      ok: false;
+      codigo: 'SIN_CONFIGURACION' | 'SIN_PROMPT' | 'SIN_CLAVE' | 'PROVEEDOR' | 'CANCELADA';
+      mensaje: string;
+      intentos: IntentoFallido[];
+      duracionMs: number;
+    };
+
+function porQueFallo(intento: IntentoFallido): string {
+  const http = intento.estadoHttp ? ` (HTTP ${intento.estadoHttp})` : '';
+  switch (intento.motivo) {
+    case 'sin_clave':
+      return 'no hay una clave guardada para este proveedor, o hay que registrarla de nuevo';
+    case 'red':
+      return 'no hubo conexión con el proveedor';
+    case 'otro':
+      return 'falló por una causa desconocida';
+    case 'http': {
+      const estado = intento.estadoHttp ?? 0;
+      if (estado === 401 || estado === 403) return `el proveedor rechazó la clave${http}`;
+      if (estado === 404) return `el proveedor no reconoce el nombre del modelo${http}`;
+      if (estado === 429) return `el proveedor pidió esperar: límite de uso o sin saldo${http}`;
+      if (estado >= 500) return `el proveedor tuvo una falla${http}`;
+      return `el proveedor rechazó la solicitud${http}`;
+    }
+  }
+}
+
+function segundos(ms: number): string {
+  return `${(ms / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} s`;
+}
+
+/** Texto del resultado de la prueba de un agente, para el panel. */
+export function describirPrueba(resultado: ResultadoPrueba): {
+  tono: 'exito' | 'advertencia' | 'error';
+  titulo: string;
+  lineas: string[];
+} {
+  if (resultado.ok) {
+    const { proveedor, modelo, respaldo } = resultado.respondio;
+    const quien = `${NOMBRE_PROVEEDOR[proveedor]} · ${modelo}`;
+    return respaldo
+      ? {
+          tono: 'advertencia',
+          titulo: 'El modelo principal falló y respondió el respaldo',
+          lineas: [`Respondió ${quien} en ${segundos(resultado.duracionMs)}.`],
+        }
+      : {
+          tono: 'exito',
+          titulo: 'El agente responde',
+          lineas: [`Respondió ${quien} en ${segundos(resultado.duracionMs)}.`],
+        };
+  }
+  const lineas = resultado.intentos.map((intento) => {
+    const veces = intento.llamadas > 1 ? `, tras ${intento.llamadas} intentos` : '';
+    return `${NOMBRE_PROVEEDOR[intento.proveedor]} · ${intento.modelo}: ${porQueFallo(intento)}${veces}.`;
+  });
+  switch (resultado.codigo) {
+    case 'SIN_CONFIGURACION':
+      return { tono: 'error', titulo: 'Guarde primero el modelo del agente', lineas };
+    case 'SIN_PROMPT':
+      return { tono: 'error', titulo: 'El agente no tiene un prompt activo', lineas };
+    case 'SIN_CLAVE':
+      return { tono: 'error', titulo: 'Falta la clave del proveedor', lineas };
+    case 'CANCELADA':
+      return { tono: 'error', titulo: 'La prueba tardó demasiado y se canceló', lineas };
+    case 'PROVEEDOR':
+      return { tono: 'error', titulo: 'Ningún modelo respondió', lineas };
+  }
+}
