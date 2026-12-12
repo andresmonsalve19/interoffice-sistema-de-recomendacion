@@ -38,7 +38,7 @@ Faltaba decidir cuatro cosas:
    - Diez solicitudes a la vez no consiguen más de 5 comparaciones.
    - Al acertar, marcar el código usado también es condicional: dos aciertos a la vez abren una sola sesión.
    - Un código nuevo, o un cambio de correo, lista o documento, o desactivar al cliente, anulan los códigos pendientes (`usedAt`). En los tres últimos casos también se cierran las sesiones que esperan código: en el CRUD (3.4) y en la importación (3.5).
-   - **La fila del cliente se bloquea** (`SELECT … FOR SHARE`) al crear un código y al verificarlo, y allí se releen el correo, el estado y la lista. El admin y el worker la bloquean `FOR UPDATE` al cambiarla. Así un cambio a la vez espera o ya se ve: el código no sale al correo anterior ni queda una sesión con la lista anterior. El bloqueo va primero, en el mismo orden que el admin, para que no haya bloqueos mutuos.
+   - **La fila del cliente se bloquea** (`SELECT … FOR SHARE`) al crear un código y al verificarlo, y allí se releen el correo, el estado y la lista. El admin y el worker la bloquean `FOR UPDATE` al cambiarla. Así un cambio a la vez espera o ya se ve: el código no sale al correo anterior ni queda una sesión con la lista anterior. El bloqueo va primero, en el mismo orden que el admin, para que no haya bloqueos mutuos. La espera tiene un tope (`lock_timeout` de 5 s): si una importación tiene a los clientes bloqueados, la respuesta es 503 `ocupado` en lugar de retener las conexiones. Si el cliente pasó a una lista con código justo en ese momento, entra como visitante: sus límites de códigos no se contaron.
    - Quien vuelve a identificarse con la cookie de una sesión que espera un código vigente lo sigue usando: no se gasta otro código ni le llega otro correo.
 5. **Los límites se cuentan en PostgreSQL, en `RateLimitHit`.**
    - Cada intento es una fila con su clave y su hora. La clave es `<regla>:<HMAC del valor>`, así que ni la IP ni el documento quedan en claro.
@@ -56,7 +56,7 @@ Faltaba decidir cuatro cosas:
 
    - **La IP se agrupa:** una IPv4 cuenta tal cual (también mapeada en IPv6) y una IPv6 por su red /64. Cambiar de dirección dentro de su /64 no da intentos nuevos.
    - **El límite por documento cuenta por conexión**, para que quien insiste con el documento de otro no deje al dueño sin entrar desde la suya. El total por documento es el techo para quien cambia de IP.
-   - **Códigos equivocados:** sin un tope por día, 5 códigos por hora con 5 intentos cada uno darían unos 600 intentos al día contra un cliente. Al llegar a 15, no se emiten ni se verifican más códigos de ese cliente hasta que pasen 24 horas. Cada código equivocado deja un aviso en el log con el id interno del cliente (sin datos personales), para las alertas de la fase 8.
+   - **Códigos equivocados:** sin un tope por día, 5 códigos por hora con 5 intentos cada uno darían unos 600 intentos al día contra un cliente. Cada intento cuenta como fallido **antes** de comparar, bajo el bloqueo del limitador, y se devuelve si acierta: ni en paralelo se pasa el tope. Al llegar a 15, no se emiten ni se verifican más códigos de ese cliente hasta que pasen 24 horas. Cada código equivocado deja un aviso en el log con el id interno del cliente (sin datos personales), para las alertas de la fase 8.
    - Verificar sin una sesión que espere un código no anota nada: una ráfaga sin cookie no llena la tabla.
    - Se cuenta y se anota dentro de una transacción con un bloqueo consultivo por clave (`pg_advisory_xact_lock`), en un orden fijo. Una ráfaga no pasa el límite, y dos claves no se bloquean en cruz.
    - Un intento rechazado no se anota: la ventana no se alarga sola. Un intento que no llegó a hacerse (el correo falló) se devuelve.
@@ -73,7 +73,7 @@ Faltaba decidir cuatro cosas:
    - Se usa SMTP, no la API HTTP del proveedor. En desarrollo va a Mailpit, y Brevo (C3) da SMTP. Así no hay un cliente por proveedor.
    - Se exige TLS (STARTTLS en el 587 o TLS en el 465), con TLS 1.2 como mínimo y topes de 5 a 10 s. Solo Mailpit o un servidor en `localhost` quedan sin esa exigencia: se decide por el servidor de correo, no por la web.
    - El correo es solo texto, sin el nombre del cliente.
-   - Se envía en la misma solicitud, que espera el envío. Si falla, el código nuevo y la sesión pendiente se anulan, se devuelven los intentos que gastó y la respuesta es 503: no queda un código que nadie recibió, y el reintento no espera el minuto. Al reenviar, los códigos anteriores se anulan solo después de enviar el nuevo.
+   - Se envía en la misma solicitud, que espera el envío. Si falla, el código nuevo y la sesión pendiente se anulan, se devuelven los intentos que gastó y la respuesta es 503: no queda un código que nadie recibió, y el reintento no espera el minuto. Al reenviar, el código nuevo queda inactivo hasta que sale el correo; entonces se activa y se anulan los anteriores. Mientras tanto, el cliente sigue usando el que tenía.
    - El correo de las cotizaciones (fase 6) irá por el worker.
 9. **Lo que ve el navegador.**
    - `identificar` responde `ACCESO`, `CODIGO_ENVIADO` (con el correo enmascarado, `a***@dominio`) o `NO_REGISTRADO`.

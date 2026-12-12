@@ -323,9 +323,9 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - 6 dígitos de `randomInt` y 10 minutos de vigencia.
   - Se guarda `HMAC(sesionId:codigo)` con una clave derivada de `MASTER_KEY` (HKDF, un propósito por uso) y se compara en tiempo constante.
   - Hay 5 intentos, reservados con una actualización condicional antes de comparar. Marcar el código usado también es condicional.
-  - Un código reenviado anula los anteriores de la sesión, pero solo después de enviarse.
+  - Un código reenviado queda inactivo hasta que sale el correo; entonces se activa y anula los anteriores de la sesión.
   - Identificarse de nuevo con la sesión que espera un código vigente no emite otro.
-  - Crear y verificar un código bloquea la fila del cliente (`FOR SHARE`) y relee allí el correo, el estado y la lista: un cambio del admin o de la importación a la vez (que bloquean `FOR UPDATE`) espera o ya se ve.
+  - Crear y verificar un código bloquea la fila del cliente (`FOR SHARE`) y relee allí el correo, el estado y la lista: un cambio del admin o de la importación a la vez (que bloquean `FOR UPDATE`) espera o ya se ve. La espera tiene un tope de 5 s (503 `ocupado`).
   - Cambiar el correo, la lista o el documento de un cliente, o desactivarlo o suprimirlo, desde el CRUD o la importación, anula sus códigos y cierra también las sesiones que esperan uno.
   - Si el cliente se desactiva entre el envío y la verificación, el código ya no sirve.
 - **Límites** (`RateLimitHit`):
@@ -344,7 +344,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
     | Registro, por IP | 5 por hora |
     | Verificar, por IP | 30 cada 10 min |
     | Código, por cliente | 1 por minuto y 5 por hora, aunque cambie la IP |
-    | Códigos equivocados, por cliente | 15 al día (B32): después, ni se emiten ni se verifican códigos |
+    | Códigos equivocados, por cliente | 15 al día (B32), contados antes de comparar: después, ni se emiten ni se verifican códigos |
 
   - Al pasar un límite la respuesta es 429 `demasiados_intentos`, con un mensaje en español.
   - **Eventos para las alertas:** cada 429 deja en el log la regla (sin el valor), y cada código equivocado, el id interno del cliente (sin datos personales). También quedan las fallas de Turnstile y del correo.

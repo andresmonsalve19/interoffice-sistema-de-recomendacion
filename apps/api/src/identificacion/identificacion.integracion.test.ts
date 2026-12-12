@@ -431,26 +431,48 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
     it(`tope de ${REGLAS.codigoFallido.max} códigos equivocados al día por cliente`, () =>
       conApp(prisma, async ({ web, bd, correos }) => {
         const cliente = await clienteEn(bd, 2);
-        const rondas = REGLAS.codigoFallido.max / MAX_INTENTOS_CODIGO;
-        for (let ronda = 0; ronda < rondas; ronda++) {
-          // Cada ronda desde otra conexión y pasado el minuto entre códigos.
-          await bd.rateLimitHit.updateMany({
-            data: { createdAt: new Date(Date.now() - 2 * 60_000) },
+        /** Corre las ventanas de los demás límites `ms` hacia atrás (no las de los fallos). */
+        const atrasar = (ms: number) =>
+          bd.rateLimitHit.updateMany({
+            where: { clave: { not: { startsWith: 'codigo-fallido:' } } },
+            data: { createdAt: new Date(Date.now() - ms) },
           });
-          const ip = `203.0.113.${ronda + 1}`;
+        const rondas = REGLAS.codigoFallido.max / MAX_INTENTOS_CODIGO;
+        const sesiones: { galleta: string; codigo: string }[] = [];
+        // Una sesión más de las que hacen falta: su código queda vivo para el final.
+        for (let i = 0; i <= rondas; i++) {
+          await atrasar(2 * 60_000);
+          const ip = `203.0.113.${i + 1}`;
           const galleta = galletaCliente(await identificar(web, cliente.documento, { ip }))!;
-          const malo = otroCodigo(correos.at(-1)!.codigo);
-          for (let i = 0; i < MAX_INTENTOS_CODIGO; i++) await verificar(web, galleta, malo);
+          sesiones.push({ galleta, codigo: correos.at(-1)!.codigo });
         }
-        await bd.rateLimitHit.updateMany({
-          where: { clave: { not: { startsWith: 'codigo-fallido:' } } },
-          data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) },
-        });
+        for (const { galleta, codigo } of sesiones.slice(0, rondas)) {
+          for (let i = 0; i < MAX_INTENTOS_CODIGO; i++) {
+            await verificar(web, galleta, otroCodigo(codigo));
+          }
+        }
+        // Llegado el tope, ni el código correcto de otra sesión sirve.
+        const viva = sesiones[rondas]!;
+        const correcto = await verificar(web, viva.galleta, viva.codigo);
+        expect(correcto.statusCode).toBe(429);
+        expect(cuerpo(correcto)).toMatchObject({ mensaje: REGLAS.codigoFallido.mensaje });
+        // Y no se emiten más códigos.
+        await atrasar(2 * 60 * 60_000);
         const enviados = correos.length;
         const bloqueado = await identificar(web, cliente.documento, { ip: '203.0.113.99' });
         expect(bloqueado.statusCode).toBe(429);
         expect(cuerpo(bloqueado)).toMatchObject({ mensaje: REGLAS.codigoFallido.mensaje });
         expect(correos).toHaveLength(enviados);
+      }));
+
+    it('un acierto no cuenta como código equivocado', () =>
+      conApp(prisma, async (contexto) => {
+        const { galleta, codigo } = await conCodigo(contexto);
+        expect((await verificar(contexto.web, galleta, codigo)).statusCode).toBe(200);
+        const fallos = await contexto.bd.rateLimitHit.count({
+          where: { clave: { startsWith: 'codigo-fallido:' } },
+        });
+        expect(fallos).toBe(0);
       }));
 
     it('si el correo falla: 503 y no queda código ni sesión pendiente', () =>

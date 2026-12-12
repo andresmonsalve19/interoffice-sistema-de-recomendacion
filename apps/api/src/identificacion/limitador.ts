@@ -172,14 +172,6 @@ export class Limitador {
     return resultado.ids;
   }
 
-  /** Cuenta un intento sin revisar el máximo (p. ej. un código equivocado). */
-  async anotar(regla: Regla, valor: string): Promise<void> {
-    await this.bd.rateLimitHit.create({
-      data: { clave: this.huellas.limite(regla.nombre, valor), createdAt: new Date(this.reloj()) },
-      select: { id: true },
-    });
-  }
-
   /** Devuelve los intentos de algo que no llegó a hacerse (p. ej. un correo que falló). */
   async liberar(ids: readonly string[]): Promise<void> {
     if (ids.length > 0) await this.bd.rateLimitHit.deleteMany({ where: { id: { in: [...ids] } } });

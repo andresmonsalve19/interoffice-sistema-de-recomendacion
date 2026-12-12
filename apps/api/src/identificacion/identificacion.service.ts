@@ -10,7 +10,7 @@ import {
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
-import { codigoPrisma } from '../comun/bd.js';
+import { codigoPrisma, sqlstateCrudo } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { EnviadorCorreo } from './correo.js';
@@ -61,7 +61,19 @@ export interface Registro extends Identificacion {
 }
 
 type Consultas = Pick<ClientePrisma, 'clientSession' | 'priceList'>;
-type Transaccion = Pick<ClientePrisma, 'clientSession' | 'priceList' | 'otpCode' | '$queryRaw'>;
+type Transaccion = Pick<
+  ClientePrisma,
+  'clientSession' | 'priceList' | 'otpCode' | '$queryRaw' | '$executeRawUnsafe'
+>;
+
+/**
+ * Espera máxima por la fila del cliente. Una importación que tiene a los clientes bloqueados no
+ * retiene las conexiones del pool: quien no obtiene la fila a tiempo recibe 503.
+ */
+const ESPERA_CLIENTE = '5s';
+
+/** SQLSTATE de PostgreSQL cuando vence `lock_timeout`. */
+const BLOQUEO_VENCIDO = '55P03';
 
 /** El cliente leído con su fila bloqueada (`FOR SHARE`). */
 interface ClienteBloqueado {
@@ -144,13 +156,14 @@ export class IdentificacionService {
     const limites = pideCodigo ? await this.limitarCodigos(encontrado.id) : [];
     const codigo = nuevoCodigo();
     const ahora = this.reloj();
-    const hecho = await this.bd.$transaction(async (tx): Promise<Identificado> => {
+    const hecho = await this.conCliente(limites, async (tx): Promise<Identificado> => {
       // Primero el bloqueo (el mismo orden que el admin): un cambio de correo, lista o estado
       // a la vez espera, o se ve aquí ya hecho.
       const cliente = await this.bloquearCliente(tx, encontrado.id);
       await this.cerrar(tx, contexto.token);
       if (!cliente) return { tipo: 'no_registrado' };
-      if (cliente.activo && cliente.requiereOtp) {
+      const exigeCodigo = cliente.activo && cliente.requiereOtp;
+      if (exigeCodigo && pideCodigo) {
         // Hasta verificar el código, la sesión no es del cliente ni tiene su lista.
         const sesion = await this.crearSesion(
           tx,
@@ -169,18 +182,20 @@ export class IdentificacionService {
         return { tipo: 'codigo', sesion, otpId: otp.id, email: cliente.email };
       }
       // Lista sin código (la de defecto) o cliente desactivado, que entra como visitante con
-      // la lista por defecto (context/12 B32).
-      const sesion = cliente.activo
-        ? await this.crearSesion(
-            tx,
-            { clientId: encontrado.id, priceListId: cliente.priceListId },
-            contexto,
-          )
-        : await this.crearSesion(
-            tx,
-            { clientId: null, priceListId: await this.listaPorDefecto(tx) },
-            contexto,
-          );
+      // la lista por defecto (context/12 B32). También quien pasó a una lista con código justo
+      // ahora: sus límites de códigos no se contaron, así que entra como visitante.
+      const sesion =
+        cliente.activo && !exigeCodigo
+          ? await this.crearSesion(
+              tx,
+              { clientId: encontrado.id, priceListId: cliente.priceListId },
+              contexto,
+            )
+          : await this.crearSesion(
+              tx,
+              { clientId: null, priceListId: await this.listaPorDefecto(tx) },
+              contexto,
+            );
       return { tipo: 'acceso', token: sesion.token };
     });
     if (hecho.tipo !== 'codigo') await this.limitador.liberar(limites);
@@ -278,18 +293,22 @@ export class IdentificacionService {
       select: { id: true, clientId: true, codeHash: true },
     });
     if (!otp) throw CODIGO_VENCIDO();
-    await this.limitador.consumir([
-      { regla: REGLAS.verificarIp, valor: agruparIp(contexto.ip) },
-      { regla: REGLAS.codigoFallido, valor: otp.clientId, soloRevisar: true },
+    await this.limitador.consumir([{ regla: REGLAS.verificarIp, valor: agruparIp(contexto.ip) }]);
+    // Cada intento cuenta como fallido antes de comparar, bajo el bloqueo del limitador: ni en
+    // paralelo se pasa el tope del día. Si acierta, se devuelve.
+    const fallo = await this.limitador.consumir([
+      { regla: REGLAS.codigoFallido, valor: otp.clientId },
     ]);
     // Reserva el intento antes de comparar: dos solicitudes a la vez no pasan de 5.
     const reservado = await this.bd.otpCode.updateMany({
       where: { id: otp.id, usedAt: null, attempts: { lt: MAX_INTENTOS_CODIGO } },
       data: { attempts: { increment: 1 } },
     });
-    if (reservado.count === 0) throw CODIGO_VENCIDO();
+    if (reservado.count === 0) {
+      await this.limitador.liberar(fallo);
+      throw CODIGO_VENCIDO();
+    }
     if (!this.huellas.codigoCorrecto(sesion.id, codigo, otp.codeHash)) {
-      await this.limitador.anotar(REGLAS.codigoFallido, otp.clientId);
       // Evento de seguridad para las alertas (docs/03 §15): el id interno, sin datos personales.
       this.registro.warn(`Código equivocado del cliente ${otp.clientId}`);
       const { attempts } = await this.bd.otpCode.findUniqueOrThrow({
@@ -306,7 +325,8 @@ export class IdentificacionService {
           : `El código no es correcto. Le quedan ${restantes} intentos.`,
       );
     }
-    const nueva = await this.bd.$transaction(async (tx) => {
+    await this.limitador.liberar(fallo);
+    const nueva = await this.conCliente([], async (tx) => {
       // Con la fila bloqueada: si el admin cambió el correo, la lista o el estado, su cambio ya
       // anuló el código o espera a que esto termine (y entonces cierra la sesión nueva).
       const cliente = await this.bloquearCliente(tx, otp.clientId);
@@ -344,7 +364,7 @@ export class IdentificacionService {
     const limites = await this.limitarCodigos(ultimo.clientId);
     const codigo = nuevoCodigo();
     const ahora = this.reloj();
-    const creado = await this.bd.$transaction(async (tx) => {
+    const creado = await this.conCliente(limites, async (tx) => {
       const cliente = await this.bloquearCliente(tx, ultimo.clientId);
       if (!cliente?.activo || !cliente.requiereOtp) return null;
       // Un cambio del admin anterior a este bloqueo ya cerró la sesión.
@@ -355,7 +375,8 @@ export class IdentificacionService {
           clientId: ultimo.clientId,
           clientSessionId: sesion.id,
           codeHash: this.huellas.codigo(sesion.id, codigo),
-          expiresAt: new Date(ahora + VIGENCIA_CODIGO_MS),
+          // Inactivo hasta enviarse: mientras sale el correo, el cliente sigue usando el anterior.
+          expiresAt: new Date(ahora),
         },
         select: { id: true },
       });
@@ -366,11 +387,18 @@ export class IdentificacionService {
       throw SIN_CODIGO();
     }
     await this.enviar(creado.email, codigo, { otpId: creado.otpId, sesionId: null, limites });
-    // Enviado el nuevo, se anulan los anteriores de la sesión (si el correo falla, el cliente
-    // conserva el que ya tenía).
-    await this.bd.otpCode.updateMany({
-      where: { clientSessionId: sesion.id, usedAt: null, id: { not: creado.otpId } },
-      data: { usedAt: new Date(ahora) },
+    // Enviado el nuevo, se activa y se anulan los anteriores de la sesión (si el correo falla,
+    // el cliente conserva el que ya tenía).
+    const enviado = this.reloj();
+    await this.bd.$transaction(async (tx) => {
+      await tx.otpCode.updateMany({
+        where: { clientSessionId: sesion.id, usedAt: null, id: { not: creado.otpId } },
+        data: { usedAt: new Date(enviado) },
+      });
+      await tx.otpCode.updateMany({
+        where: { id: creado.otpId, usedAt: null },
+        data: { expiresAt: new Date(enviado + VIGENCIA_CODIGO_MS) },
+      });
     });
     return {
       respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(creado.email) },
@@ -442,6 +470,27 @@ export class IdentificacionService {
       { regla: REGLAS.codigoHora, valor: clientId },
       { regla: REGLAS.codigoFallido, valor: clientId, soloRevisar: true },
     ]);
+  }
+
+  /**
+   * Transacción que bloquea la fila de un cliente, con espera limitada (503 si vence). Si falla,
+   * devuelve los intentos `limites` que ya se habían anotado.
+   */
+  private async conCliente<T>(
+    limites: readonly string[],
+    trabajo: (tx: Transaccion) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${ESPERA_CLIENTE}'`);
+        return trabajo(tx);
+      });
+    } catch (error) {
+      await this.limitador.liberar(limites).catch(() => undefined);
+      if (sqlstateCrudo(error) !== BLOQUEO_VENCIDO) throw error;
+      this.registro.warn('Identificación: espera de la fila del cliente vencida');
+      throw new ErrorApi(503, 'ocupado', 'Estamos actualizando datos. Intente en unos segundos.');
+    }
   }
 
   /** El cliente con su fila bloqueada hasta el fin de la transacción, o `null` si no existe. */
