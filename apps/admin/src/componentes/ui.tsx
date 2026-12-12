@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComponentProps, type ReactNode, useId } from 'react';
+import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from 'react';
 
 /** Anillo de foco visible y con contraste suficiente sobre fondo claro (WCAG 2.4.7 y 2.4.11). */
 export const FOCO =
@@ -45,6 +45,125 @@ export function Campo({ etiqueta, ayuda, error, ...props }: PropsCampo) {
           {error}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Ayuda y error de un control, ligados con `aria-describedby`. */
+function useDescripcion(ayuda: ReactNode, error: string | null | undefined) {
+  const id = useId();
+  const idAyuda = `${id}-ayuda`;
+  const idError = `${id}-error`;
+  const descrito = [ayuda ? idAyuda : null, error ? idError : null].filter(Boolean).join(' ');
+  const textos = (
+    <>
+      {ayuda ? (
+        <p id={idAyuda} className="text-sm text-neutral-700">
+          {ayuda}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={idError} className="text-sm font-medium text-red-800">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+  return {
+    id,
+    props: { 'aria-invalid': error ? true : undefined, 'aria-describedby': descrito || undefined },
+    textos,
+  };
+}
+
+const CONTROL =
+  'rounded-md border bg-white px-3 py-2 text-base text-neutral-900 disabled:bg-neutral-100';
+
+type PropsSelector = Omit<ComponentProps<'select'>, 'id' | 'className' | 'children'> & {
+  etiqueta: string;
+  ayuda?: ReactNode;
+  error?: string | null;
+  /** Opciones `[valor, texto]`. */
+  opciones: readonly (readonly [string, string])[];
+  /** Primera opción con valor vacío, p. ej. «Todas». */
+  vacia?: string;
+};
+
+/** Lista desplegable con etiqueta visible; no cambia nada al elegir (WCAG 3.2.2). */
+export function Selector({ etiqueta, ayuda, error, opciones, vacia, ...props }: PropsSelector) {
+  const { id, props: aria, textos } = useDescripcion(ayuda, error);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
+        {etiqueta}
+      </label>
+      <select
+        id={id}
+        {...aria}
+        className={`min-h-11 ${CONTROL} ${error ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+        {...props}
+      >
+        {vacia === undefined ? null : <option value="">{vacia}</option>}
+        {opciones.map(([valor, texto]) => (
+          <option key={valor} value={valor}>
+            {texto}
+          </option>
+        ))}
+      </select>
+      {textos}
+    </div>
+  );
+}
+
+type PropsAreaTexto = Omit<ComponentProps<'textarea'>, 'id' | 'className'> & {
+  etiqueta: string;
+  ayuda?: ReactNode;
+  error?: string | null;
+};
+
+export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsAreaTexto) {
+  const { id, props: aria, textos } = useDescripcion(ayuda, error);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
+        {etiqueta}
+      </label>
+      <textarea
+        id={id}
+        rows={rows}
+        {...aria}
+        className={`${CONTROL} ${error ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+        {...props}
+      />
+      {textos}
+    </div>
+  );
+}
+
+type PropsCasilla = Omit<ComponentProps<'input'>, 'id' | 'className' | 'type'> & {
+  etiqueta: string;
+  ayuda?: ReactNode;
+  error?: string | null;
+};
+
+/** Casilla de verificación con área de toque de 44 px (WCAG 2.5.8). */
+export function Casilla({ etiqueta, ayuda, error, ...props }: PropsCasilla) {
+  const { id, props: aria, textos } = useDescripcion(ayuda, error);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex min-h-11 items-center gap-3">
+        <input
+          id={id}
+          type="checkbox"
+          {...aria}
+          className={`size-5 accent-neutral-900 ${FOCO}`}
+          {...props}
+        />
+        <label htmlFor={id} className="text-base text-neutral-900">
+          {etiqueta}
+        </label>
+      </div>
+      {textos}
     </div>
   );
 }
@@ -163,5 +282,59 @@ export function Tarjeta({ children, className = '' }: { children: ReactNode; cla
     >
       {children}
     </section>
+  );
+}
+
+/**
+ * Confirmación en línea de una acción que no se deshace. Al aparecer, el foco va a «Cancelar»
+ * (la opción segura); devolverlo al cerrar es de quien la muestra.
+ */
+export function Confirmacion({
+  titulo,
+  children,
+  textoConfirmar,
+  textoOcupado,
+  ocupado,
+  peligro = true,
+  alConfirmar,
+  alCancelar,
+}: {
+  titulo: string;
+  children: ReactNode;
+  textoConfirmar: string;
+  textoOcupado: string;
+  ocupado: boolean;
+  peligro?: boolean;
+  alConfirmar: () => void;
+  alCancelar: () => void;
+}) {
+  const cancelar = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelar.current?.focus();
+  }, []);
+  return (
+    <Aviso tono="advertencia" titulo={titulo}>
+      {children}
+      <div className="mt-3 flex flex-wrap gap-3">
+        <Boton
+          variante={peligro ? 'peligro' : 'principal'}
+          ocupado={ocupado}
+          textoOcupado={textoOcupado}
+          onClick={alConfirmar}
+        >
+          {textoConfirmar}
+        </Boton>
+        <Boton
+          ref={cancelar}
+          variante="secundario"
+          aria-disabled={ocupado || undefined}
+          onClick={() => {
+            if (!ocupado) alCancelar();
+          }}
+        >
+          Cancelar
+        </Boton>
+      </div>
+    </Aviso>
   );
 }

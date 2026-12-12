@@ -1,0 +1,249 @@
+/**
+ * Respuestas de las rutas del catálogo, las listas y los clientes (`/admin-api`, tarea 3.4) que
+ * usa el panel (tarea 4.2), y cómo se muestran. La API valida todo de nuevo: los topes de aquí
+ * solo avisan antes de enviar.
+ */
+
+/** Los mismos topes de `@interoffice/shared` (catalogo.ts). */
+export const PRECIO_MAXIMO = 1_000_000_000;
+export const STOCK_MAXIMO = 10_000_000;
+export const LARGO_MAXIMO_NOTA_STOCK = 300;
+export const LARGO_MAXIMO_MOTIVO = 200;
+
+export interface Pagina<T> {
+  filas: T[];
+  total: number;
+  pagina: number;
+  porPagina: number;
+}
+
+export const TIPOS_PRODUCTO = {
+  SILLA: 'Silla',
+  PARTE: 'Parte',
+  KIT: 'Kit',
+  TAPIZADO: 'Tapizado',
+  ADICIONAL: 'Adicional',
+} as const;
+export type TipoProducto = keyof typeof TIPOS_PRODUCTO;
+
+export const ESTADOS_PRODUCTO = {
+  DISPONIBLE: 'Disponible',
+  AGOTADO: 'Agotado',
+  PROXIMAMENTE: 'Próximamente',
+  NO_APLICA: 'Sin inventario',
+} as const;
+export type EstadoProducto = keyof typeof ESTADOS_PRODUCTO;
+
+export const TIPOS_CLIENTE = { PERSONA_NATURAL: 'Persona natural', EMPRESA: 'Empresa' } as const;
+export type TipoCliente = keyof typeof TIPOS_CLIENTE;
+
+export const TIPOS_DOCUMENTO = { CC: 'CC', NIT: 'NIT', CE: 'CE' } as const;
+export type TipoDocumento = keyof typeof TIPOS_DOCUMENTO;
+
+export const ORIGENES_CLIENTE = {
+  IMPORTACION: 'Importación',
+  REGISTRO: 'Registro en el sitio',
+  ADMIN: 'Panel',
+  SEED: 'Datos de prueba',
+} as const;
+export type OrigenCliente = keyof typeof ORIGENES_CLIENTE;
+
+export interface Categoria {
+  id: string;
+  slug: string;
+  nombre: string;
+  orden: number;
+  productos: number;
+}
+
+export interface Lista {
+  id: string;
+  numero: number;
+  nombre: string;
+  descripcion: string | null;
+  vigencia: string | null;
+  esDefault: boolean;
+  requiereOtp: boolean;
+  precios: number;
+  clientes: number;
+}
+
+export interface ProductoFila {
+  id: string;
+  codigo: string | null;
+  referencia: string;
+  nombre: string;
+  familia: string | null;
+  tipo: TipoProducto;
+  estado: EstadoProducto;
+  stock: number | null;
+  activo: boolean;
+  esPrueba: boolean;
+  categoria: { id: string; nombre: string };
+  precios: { priceListId: string; precio: number }[];
+}
+
+/** Lo que cambia `PUT productos/:id/inventario`. */
+export interface Inventario {
+  estado: EstadoProducto;
+  stock: number | null;
+  disponibleDesde: string | null;
+  notaStock: string | null;
+}
+
+export interface ProductoDetalle extends Inventario {
+  id: string;
+  codigo: string | null;
+  referencia: string;
+  nombre: string;
+  familia: string | null;
+  alias: string[];
+  tipo: TipoProducto;
+  categoryId: string;
+  descripcion: string;
+  atributos: Record<string, unknown>;
+  activo: boolean;
+  esPrueba: boolean;
+  createdAt: string;
+  updatedAt: string;
+  categoria: { id: string; nombre: string };
+  imagenes: { id: string; path: string; alt: string | null; orden: number }[];
+  precios: { precio: number; lista: { id: string; numero: number; nombre: string } }[];
+  paquetes: { id: string; nombre: string }[];
+}
+
+export interface Movimiento {
+  id: string;
+  delta: number;
+  motivo: string;
+  createdAt: string;
+  importJobId: string | null;
+  actor: { id: string; nombre: string } | null;
+}
+
+export interface PrecioFila {
+  id: string;
+  precio: number;
+  updatedAt: string;
+  producto: {
+    id: string;
+    codigo: string | null;
+    referencia: string;
+    nombre: string;
+    activo: boolean;
+  } | null;
+  paquete: { id: string; nombre: string } | null;
+}
+
+export interface Cliente {
+  id: string;
+  tipo: TipoCliente;
+  tipoDoc: TipoDocumento;
+  documento: string;
+  dv: number | null;
+  nombre: string;
+  correo: string;
+  listaId: string;
+  origen: OrigenCliente;
+  habeasDataAt: string | null;
+  habeasDataVersion: string | null;
+  activo: boolean;
+  esPrueba: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClienteFila extends Cliente {
+  lista: { numero: number; nombre: string };
+}
+
+export interface ClienteDetalle extends ClienteFila {
+  cotizaciones: number;
+}
+
+export interface AvisoCampo {
+  campo: string;
+  mensaje: string;
+}
+
+export interface ClienteGuardado extends Cliente {
+  avisos: AvisoCampo[];
+  sesionesCerradas?: number;
+}
+
+export interface EstadoCodigos {
+  fallidos: number;
+  maximo: number;
+  bloqueado: boolean;
+  /** ISO 8601; `null` si no está bloqueado. */
+  hasta: string | null;
+}
+
+const PESOS = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  maximumFractionDigits: 0,
+});
+const NUMERO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+const FECHA_HORA = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'America/Bogota',
+});
+
+/** Pesos colombianos sin decimales (los precios de la BD son sin IVA). */
+export function pesos(valor: number): string {
+  return PESOS.format(valor);
+}
+
+export function numero(valor: number): string {
+  return NUMERO.format(valor);
+}
+
+/** Fecha y hora de Colombia, la de la empresa, sin importar el reloj del equipo. */
+export function fechaHora(iso: string): string {
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime()) ? '' : FECHA_HORA.format(fecha);
+}
+
+/** Documento como se escribe en Colombia: el NIT con su DV (`900123456-7`). */
+export function documentoCompleto(cliente: Pick<Cliente, 'tipoDoc' | 'documento' | 'dv'>): string {
+  const numeroDoc = cliente.dv === null ? cliente.documento : `${cliente.documento}-${cliente.dv}`;
+  return `${TIPOS_DOCUMENTO[cliente.tipoDoc]} ${numeroDoc}`;
+}
+
+/**
+ * Entero de un campo de texto: acepta separadores de miles (`1.250.000`, `1 250 000`; `\s`
+ * incluye el espacio duro) y nada más. `null` si no es un entero de 0 en adelante. Los decimales no se aceptan: los precios son
+ * en pesos enteros y el stock en unidades.
+ */
+export function enteroDe(texto: string): number | null {
+  const limpio = texto.trim().replace(/[.\s]/g, '');
+  if (!/^\d{1,15}$/.test(limpio)) return null;
+  const valor = Number(limpio);
+  return Number.isSafeInteger(valor) ? valor : null;
+}
+
+/** El stock que exige cada estado (las mismas reglas que la API y los CHECK de la BD). */
+export function problemaInventario(estado: EstadoProducto, stock: number | null): string | null {
+  if (estado === 'NO_APLICA') {
+    return stock === null
+      ? null
+      : 'Un producto sin inventario no lleva stock: deje el campo vacío.';
+  }
+  if (stock === null) return 'Escriba el stock (un número entero, 0 o más).';
+  if (stock > STOCK_MAXIMO) return `El stock no puede pasar de ${numero(STOCK_MAXIMO)}.`;
+  if (estado === 'AGOTADO' && stock !== 0) return 'Un producto agotado tiene stock 0.';
+  if (estado === 'DISPONIBLE' && stock === 0) {
+    return 'Un producto disponible tiene stock mayor que 0. Si no hay, márquelo agotado.';
+  }
+  return null;
+}
+
+/** Problema de un precio escrito, o `null` si sirve. */
+export function problemaPrecio(precio: number | null): string | null {
+  if (precio === null) return 'Escriba el precio en pesos, sin decimales.';
+  if (precio < 1) return 'El precio debe ser mayor que 0.';
+  if (precio > PRECIO_MAXIMO) return `El precio no puede pasar de ${pesos(PRECIO_MAXIMO)}.`;
+  return null;
+}
