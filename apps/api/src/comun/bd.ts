@@ -15,11 +15,17 @@ const CONFLICTOS_PG = new Set(['40P01', '40001']);
  */
 function esConflicto(error: unknown, codigo: string | null): boolean {
   if (codigo === 'P2034') return true;
-  if (codigo !== 'P2010') return false;
+  const sqlstate = sqlstateCrudo(error);
+  return sqlstate !== null && CONFLICTOS_PG.has(sqlstate);
+}
+
+/** SQLSTATE de PostgreSQL de una consulta cruda que falló (P2010), o null. */
+export function sqlstateCrudo(error: unknown): string | null {
+  if (codigoPrisma(error) !== 'P2010') return null;
   const meta = (error as Prisma.PrismaClientKnownRequestError).meta as
     { driverAdapterError?: { cause?: { originalCode?: unknown } } } | undefined;
   const sqlstate = meta?.driverAdapterError?.cause?.originalCode;
-  return typeof sqlstate === 'string' && CONFLICTOS_PG.has(sqlstate);
+  return typeof sqlstate === 'string' ? sqlstate : null;
 }
 
 /** Mensajes para los errores esperables de una escritura. */

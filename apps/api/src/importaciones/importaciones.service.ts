@@ -29,7 +29,7 @@ import {
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
-import { noEncontrado } from '../comun/bd.js';
+import { noEncontrado, sqlstateCrudo, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { type Pagina, rango } from '../comun/paginacion.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
@@ -55,6 +55,8 @@ const CANCELABLES: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVI
 
 /** Llave del candado de las subidas (`pg_advisory_xact_lock`): los topes no se pasan a la vez. */
 const CANDADO_SUBIDAS = 'importaciones.subida';
+/** SQLSTATE de PostgreSQL: el bloqueo pedido con NOWAIT lo tiene otra transacción. */
+const BLOQUEO_NO_DISPONIBLE = '55P03';
 
 const SIN_IMPORTACION = 'La importación no existe.';
 /** Un 5xx sale con el mensaje genérico (errores.ts): el admin vuelve a intentar. */
@@ -137,9 +139,11 @@ export class ImportacionesService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CANDADO_SUBIDAS}))`;
         await this.revisarTopes(tx, actor.actorId);
         // La lista no se borra mientras se crea la importación (y si ya se borró, se dice).
+        // NOWAIT: si el worker la está aplicando, no se espera con el candado de todas las
+        // subidas tomado.
         if (subida.listaId !== undefined) {
           const lista = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id::text FROM "PriceList" WHERE id = ${subida.listaId}::uuid FOR SHARE`;
+            SELECT id::text FROM "PriceList" WHERE id = ${subida.listaId}::uuid FOR SHARE NOWAIT`;
           if (lista.length === 0) throw noEncontrado('La lista no existe.');
         }
         const creado = await tx.importJob.create({
@@ -169,7 +173,14 @@ export class ImportacionesService {
       });
     } catch (error) {
       await this.borrarArchivo(archivoPath);
-      throw error;
+      if (sqlstateCrudo(error) === BLOQUEO_NO_DISPONIBLE) {
+        throw new ErrorApi(
+          409,
+          'conflicto',
+          'La lista se está actualizando. Intente en un momento.',
+        );
+      }
+      traducirErrorBd(error, {});
     }
     try {
       await this.cola.enviar(COLA_ANALIZAR, { importacionId: job.id } satisfies TrabajoAnalisis);

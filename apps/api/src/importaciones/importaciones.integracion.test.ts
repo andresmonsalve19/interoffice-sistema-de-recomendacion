@@ -220,6 +220,29 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
     });
   });
 
+  it('si el worker tiene tomada la lista, responde 409 sin esperar y no deja el archivo', async () => {
+    await conApp(prisma, async ({ enviar, bd, importacionesDir }) => {
+      const lista = await bd.priceList.findFirstOrThrow({ where: { numero: 1 } });
+      // Otra conexión, como el worker al aplicar una lista (FOR UPDATE).
+      const worker = clientePruebas();
+      await worker
+        .$transaction(
+          async (otra) => {
+            await otra.$queryRaw`SELECT id FROM "PriceList" WHERE id = ${lista.id}::uuid FOR UPDATE`;
+            const r = await subir(
+              enviar,
+              `tipo=LISTA&modo=UPSERT&listaId=${lista.id}&nombre=a.xlsx`,
+            );
+            expect(r.statusCode).toBe(409);
+            expect(cuerpo(r)).toMatchObject({ error: 'conflicto' });
+          },
+          { timeout: 20_000 },
+        )
+        .finally(() => worker.$disconnect());
+      expect(await readdir(importacionesDir)).toHaveLength(0);
+    });
+  });
+
   it('una vista previa con errores no cuenta para el tope', async () => {
     await conApp(prisma, async ({ enviar, bd }) => {
       const ids: string[] = [];

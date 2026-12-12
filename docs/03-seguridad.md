@@ -264,7 +264,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - El tipo, el modo, la lista y el nombre van en la *query*, con esquema estricto. Productos se rechaza (B14). Stock solo admite upsert. La lista de precios exige `listaId`, y los demás tipos no lo aceptan.
   - La API solo revisa la firma ZIP (`PK\x03\x04`). Guarda el archivo con nombre aleatorio (`<uuid>.xlsx`, permisos 640, carpeta 750, sin sobrescribir) en `IMPORTACIONES_DIR`, crea el `ImportJob` con su SHA-256 y encola. Nunca lee el Excel.
   - **Límites:** 3 importaciones sin terminar por admin y 20 en total, contadas bajo un bloqueo consultivo para que dos subidas a la vez no pasen las dos (429 `demasiadas_importaciones`, B30). Se revisan también antes de escribir el archivo, para no llenar el disco con subidas que se iban a rechazar. Una vista previa con errores no cuenta. Además, cada admin sube como mucho 20 archivos por hora, terminados o no: cada análisis cuesta hasta un minuto de CPU y 512 MB en el worker.
-  - La lista elegida se comparte (`FOR SHARE`) mientras se crea la importación. Si ya se borró, la respuesta es 404 y el archivo se borra.
+  - La lista elegida se comparte (`FOR SHARE NOWAIT`) mientras se crea la importación. Si ya se borró, la respuesta es 404; si el worker la está aplicando, 409 sin esperar (no se retienen las demás subidas). En los dos casos el archivo se borra.
   - Cualquier otro error de la BD al crear la fila es un 500, sin mensajes que confundan.
   - Si la transacción falla, el archivo se borra. Si la cola no responde (tope de 10 s), el job queda `FALLIDA`, el archivo se borra y la respuesta es 503, sin nada a medias.
 - **Worker aparte** (`worker-importaciones`, `dist/importaciones.js`):
