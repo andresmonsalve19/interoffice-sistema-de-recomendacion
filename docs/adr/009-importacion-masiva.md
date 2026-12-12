@@ -1,7 +1,7 @@
 # ADR-009: Importación masiva por Excel: un job por paso, vista previa con huella y proceso propio
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-11
-- **Relacionado:** [ADR-004](004-importacion-de-excel.md), [ADR-007](007-autorizacion-del-admin.md), [ADR-008](008-crud-del-admin-e-imagenes.md), [docs/03 §9 y §14](../03-seguridad.md), [context/12 A20, A21, B20, B26, B28–B30](../../context/12-pendientes-y-preguntas.md)
+- **Relacionado:** [ADR-004](004-importacion-de-excel.md), [ADR-007](007-autorizacion-del-admin.md), [ADR-008](008-crud-del-admin-e-imagenes.md), [docs/03 §9 y §14](../03-seguridad.md), [context/12 A20, A21, B20, B26, B28–B31](../../context/12-pendientes-y-preguntas.md)
 
 ## Contexto
 La tarea 3.5 sigue este flujo: subir el Excel, ver una vista previa con la simulación de los cambios, aplicar (upsert o reemplazo) y recibir un reporte. Todo corre como job de pg-boss y un archivo de 5.000 filas no debe bloquear la API. Los lectores estrictos y aislados ya existen (ADR-004). Faltaba decidir dónde corre cada paso, cómo garantizar que lo aplicado sea lo que el admin vio, qué hace cada tipo de archivo y cómo se protege el archivo, que trae datos personales.
@@ -14,7 +14,8 @@ La tarea 3.5 sigue este flujo: subir el Excel, ver una vista previa con la simul
    - Responde 202.
 2. **Un proceso propio para las importaciones** (ADR-004 §4).
    - Es un contenedor `worker-importaciones` que corre `dist/importaciones.js`, con límite de memoria, sin salida a internet y aparte de la cola de correos y OTP.
-   - Atiende **un job a la vez**: dos aplicaciones nunca se pisan.
+   - Atiende **un job a la vez entre sus tres colas** (analizar, aplicar y limpiar), con una fila en memoria: dos aplicaciones nunca se pisan y un análisis no compite con una aplicación. Por eso corre **una sola réplica**; si un día hacen falta más, la fila tendría que pasar a la BD.
+   - Al arrancar marca `FALLIDA` los análisis que quedaron en `VALIDANDO` (el proceso se cayó a mitad de uno). Las aplicaciones que quedaron en `APLICANDO` las cierra la limpieza: su transacción ya se deshizo o ya terminó, y la limpieza lo distingue por el tiempo.
    - Los análisis usan solo los lectores aislados (hilo con tope de tiempo y memoria).
    - pg-boss no reintenta: un error de formato no mejora al repetirlo.
 3. **Simulación con huella.**
@@ -32,7 +33,8 @@ La tarea 3.5 sigue este flujo: subir el Excel, ver una vista previa con la simul
      - Se identifican por tipo y número de documento.
      - Upsert crea los nuevos (`origen: IMPORTACION`) y actualiza los demás, incluido reactivarlos.
      - Reemplazo además **desactiva** (no suprime) los activos que no vienen en el archivo (B29).
-     - Cambiar la lista, el documento o el correo, o desactivar, cierra las sesiones del cliente, como en el CRUD.
+     - Cambiar la lista o el correo, o desactivar, cierra las sesiones del cliente, como en el CRUD. El documento no cambia: es la llave con la que se identifica la fila.
+     - Un cambio de correo se muestra enmascarado en la vista previa, se cuenta aparte en el resumen y queda en la auditoría como `correoCambiado` (sin el correo).
    - **Stock.**
      - Solo upsert: un producto que no viene no se toca (B20).
      - Cada cambio de cantidad deja un `StockMovement` con el job.
@@ -43,10 +45,13 @@ La tarea 3.5 sigue este flujo: subir el Excel, ver una vista previa con la simul
      - Reemplazo además quita los precios de esa lista que no vienen en el archivo.
    - **Productos:** se rechaza hasta definir la plantilla (B14).
 6. **Seguridad.**
-   - Aplicar un reemplazo pide reautenticación (docs/03 §2).
-   - Cada admin tiene a lo sumo 3 importaciones sin terminar, y la API a lo sumo 20.
+   - Aplicar pide reautenticación (docs/03 §2), salvo el stock en modo upsert: tocar clientes o precios es una operación sensible aunque no quite nada (B31).
+   - La aprobación se audita (`importacion.aprobada`, con el admin y la IP). La cola solo lleva el id del job y el worker toma de esa auditoría quién aprobó: el mensaje de la cola no decide el autor. Si encolar falla, el job vuelve a la vista previa con su fecha original (no gana vigencia) y se audita `importacion.aprobacion_revertida`.
+   - Los cambios de estado que hace el sistema (fallida, vencida, interrumpida) también se auditan, sin actor.
+   - Cada admin tiene a lo sumo 3 importaciones sin terminar, y la API a lo sumo 20. Una vista previa con errores no cuenta: no se puede aplicar y su archivo ya se borró. El tope se revisa antes de escribir el archivo y otra vez dentro de la transacción.
    - La vista previa de clientes guarda el documento y el correo **enmascarados**, nunca el nombre. La auditoría guarda una fila por cambio, con la lista permitida (sin datos personales), más una de la importación con los conteos.
-   - El archivo se borra al terminar, al cancelar o al vencer (24 horas sin aplicar), y nunca se vuelve a servir. Queda su SHA-256.
+   - El archivo se borra al terminar, al fallar, al cancelar, al vencer (24 horas sin aplicar) o cuando la vista previa trae errores, y nunca se vuelve a servir. Queda su SHA-256.
+   - Los textos del archivo pasan la misma regla de caracteres invisibles que la API (`tieneInvisibles` de `@interoffice/shared`) y los mismos topes de precio y stock.
 7. **Auditoría compartida.** La lista permitida (`cambios.ts`) pasa a `@interoffice/db/auditoria`, porque ahora escriben la API y el worker.
 
 ## Alternativas consideradas
@@ -59,4 +64,5 @@ La tarea 3.5 sigue este flujo: subir el Excel, ver una vista previa con la simul
 - El despliegue suma un contenedor (`worker-importaciones`) y un volumen compartido con la API para los archivos subidos.
 - Una vista previa vence: si la BD cambió, el admin vuelve a subir el archivo.
 - La API depende de pg-boss para encolar. Si la cola no responde, la subida falla con 503 y no queda nada a medias.
-- Las decisiones B28 a B30 están adoptadas, pero el usuario debe confirmarlas.
+- El worker de importaciones no escala horizontalmente sin mover la fila a la BD.
+- Las decisiones B28 a B31 están adoptadas, pero el usuario debe confirmarlas.
