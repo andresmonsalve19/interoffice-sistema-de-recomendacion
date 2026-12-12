@@ -416,7 +416,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
     - Una regla de límite del WAF de Cloudflare en `/api/cliente/*`: es la primera barrera contra las ráfagas desde muchas direcciones, que la API frena pero anota en `RateLimitHit`.
     - Remitente y SPF, DKIM y DMARC del dominio (C3).
   - **Worker:** borrar las sesiones del cliente vencidas o revocadas, los códigos viejos y las filas de `RateLimitHit` de más de 24 h (hoy, al azar dentro de las solicitudes).
-  - **Admin (fase 4):** advertir al pasar a una lista con código a un cliente con origen `REGISTRO` (B33), y poder liberar a un cliente bloqueado por el tope de códigos equivocados.
+  - ~~**Admin (fase 4):** advertir al pasar a una lista con código a un cliente con origen `REGISTRO` (B33), y poder liberar a un cliente bloqueado por el tope de códigos equivocados.~~ Hecho en la 4.2 (§18).
   - **Endurecimiento del login del admin** que §11 dejó para la 3.6 (Turnstile, límite por IP, tiempo mínimo del 401 y auditoría del bloqueo una vez por ventana): va en una rama propia.
 
 ## 16. Sesión del cliente y su lista (tarea 3.7, [ADR-011](adr/011-sesion-del-cliente-y-su-lista.md))
@@ -454,3 +454,16 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Mi cuenta:** cambio de contraseña (12 a 256 caracteres, se pide la actual y confirmar la nueva), códigos de recuperación nuevos y cerrar la sesión en todos los equipos (con confirmación en la página). Las dos primeras piden reautenticación (§12).
 - **Probado en el navegador** (2026-12-11, con la API local): login con Turnstile de prueba, enrolamiento con QR y códigos, entrada al panel, códigos nuevos con reautenticación, contraseña actual equivocada (error en su campo), salir, entrar con un código de recuperación (en minúsculas y con espacios) y cerrar todas las sesiones. La compilación de producción se probó con la CSP estricta: estilos, Turnstile y sin violaciones en la consola.
 - **Pendiente:** el contenedor `admin` del entorno Docker de desarrollo no tiene quién le enrute `/admin-api` (no hay Caddy hasta la fase 8): para usar el panel en local se corre `pnpm --filter @interoffice/admin dev`. Pruebas e2e del acceso con Playwright (agente `qa-e2e`). Las cabeceras de la fase 8 (arriba). Decisiones del frontend: [ADR-012](adr/012-frontend-del-panel-admin.md).
+
+## 18. Panel admin: tablas de productos, listas y clientes (tarea 4.2)
+
+- **Tope de códigos equivocados** (`admin-api/clientes/:id/codigos`):
+  - `GET` dice cuántos códigos equivocados lleva el cliente, el tope (15 en 24 h) y hasta cuándo está bloqueado.
+  - `POST liberar` los pone en cero dentro de una transacción. Además borra los límites de pedir código del cliente (1 por minuto y 5 por hora) y el tope de 20 por hora de su documento, para que pueda pedir uno ya mismo.
+  - **No pide reautenticación** (context/12 B38): no muestra datos ni cambia una lista. Queda en la auditoría con lo que cambió (`codigosFallidos`, `codigosPedidos`) y pide el token CSRF como todo cambio.
+  - El panel advierte que, si no fue el cliente quien los escribió, poner en cero le da a esa persona otros 15 intentos.
+- **B33 en el panel:** al pasar a una lista con verificación a un cliente con origen `REGISTRO`, el panel pide confirmar antes de enviar y nombra el correo al que irán los códigos. La API devuelve además un aviso (`avisos`, campo `listaId`) que el panel anuncia.
+- **Búsqueda de clientes:** por nombre, correo o el número de documento completo (no hay búsqueda parcial por documento). Los filtros van en la URL del panel, que no sale del navegador del admin salvo hacia su propia API.
+- **Supresión** (B22): pide confirmar en la página y reautenticación; al terminar, vuelve al listado con una confirmación.
+- **Pantallas:** listados con filtros que se aplican al enviar, paginación de 50 que corrige una página fuera de rango, ficha de producto con datos del catálogo, inventario y movimientos, lista de precios con edición en línea de cada precio, y ficha del cliente. Un formulario no pierde lo que se escribe cuando otro de la misma pantalla guarda. Si una recarga falla con datos a la vista, se avisa que pueden no estar al día.
+- **Pendiente:** imágenes, paquetes, categorías, alias y atributos en el panel (la API existe, §13); pruebas e2e de estas pantallas (agente `qa-e2e`).
