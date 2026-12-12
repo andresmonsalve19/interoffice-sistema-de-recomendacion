@@ -5,8 +5,12 @@ import {
   errorDeRespuesta,
   mensajeDe,
   pedirApi,
+  pedirConSesion,
   REAUTENTICACION_CANCELADA,
   rutaApi,
+  segmento,
+  type SesionPedido,
+  sesionPerdida,
   SIN_CONEXION,
 } from './api';
 
@@ -31,6 +35,33 @@ describe('rutaApi', () => {
     expect(() => rutaApi('../api/cliente')).toThrow();
     expect(() => rutaApi('auth/../../x')).toThrow();
     expect(() => rutaApi('')).toThrow();
+    expect(() => rutaApi('./auth')).toThrow();
+  });
+
+  it('no deja salir con puntos codificados ni barras invertidas (el navegador los normaliza)', () => {
+    expect(() => rutaApi('productos/%2e%2e/auth/logout-todas')).toThrow();
+    expect(() => rutaApi('%2e%2e/healthz')).toThrow();
+    expect(() => rutaApi('productos/.%2E/x')).toThrow();
+    expect(() => rutaApi('auth\\..\\..\\ingresar')).toThrow();
+    expect(() => rutaApi('productos/%5c..')).toThrow();
+  });
+
+  it('acepta la consulta y valores codificados con segmento()', () => {
+    expect(rutaApi('productos?q=a..b')).toBe('/admin-api/productos?q=a..b');
+    expect(rutaApi(`productos/${segmento('A/B 1')}`)).toBe('/admin-api/productos/A%2FB%201');
+  });
+});
+
+describe('segmento', () => {
+  it('codifica el valor como un solo segmento', () => {
+    expect(segmento('x/../y')).toBe('x%2F..%2Fy');
+    expect(segmento(42)).toBe('42');
+  });
+
+  it('rechaza vacío, . y ..', () => {
+    expect(() => segmento('')).toThrow();
+    expect(() => segmento('.')).toThrow();
+    expect(() => segmento('..')).toThrow();
   });
 });
 
@@ -99,9 +130,33 @@ describe('pedirApi', () => {
     await expect(pedirApi('x')).rejects.toMatchObject({ estado: 0, codigo: SIN_CONEXION });
   });
 
-  it('una cancelación sigue siendo AbortError', async () => {
+  it('una cancelación de quien pidió sigue siendo AbortError', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('Abortado', 'AbortError')));
-    await expect(pedirApi('x')).rejects.toMatchObject({ name: 'AbortError' });
+    const control = new AbortController();
+    control.abort();
+    await expect(pedirApi('x', { senal: control.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('se corta por tiempo: sin_conexion, y en un cambio pide revisar si quedó hecho', async () => {
+    const corte = new DOMException('Tiempo', 'TimeoutError');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(corte));
+    await expect(pedirApi('x')).rejects.toMatchObject({
+      codigo: SIN_CONEXION,
+      message: expect.stringContaining('a tiempo') as unknown,
+    });
+    await expect(pedirApi('x', { metodo: 'POST' })).rejects.toMatchObject({
+      message: expect.stringContaining('quedó hecho') as unknown,
+    });
+  });
+
+  it('cada petición lleva un límite de tiempo', async () => {
+    const fetchFalso = vi.fn().mockResolvedValue(respuestaJson(200, {}));
+    vi.stubGlobal('fetch', fetchFalso);
+    await pedirApi('x');
+    const [, init] = fetchFalso.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 });
 
@@ -164,5 +219,111 @@ describe('conReautenticacion', () => {
     const reautenticar = vi.fn();
     await expect(conReautenticacion(() => Promise.reject(otro), reautenticar)).rejects.toBe(otro);
     expect(reautenticar).not.toHaveBeenCalled();
+  });
+});
+
+describe('sesionPerdida', () => {
+  it('solo la sesión que la API ya no reconoce', () => {
+    expect(sesionPerdida(new ErrorPanel(401, 'no_autenticado', ''))).toBe(true);
+    expect(sesionPerdida(new ErrorPanel(401, 'segundo_factor_pendiente', ''))).toBe(true);
+    // La contraseña actual errada al cambiarla es 401, pero la sesión sigue.
+    expect(sesionPerdida(new ErrorPanel(401, 'credenciales_invalidas', ''))).toBe(false);
+    expect(sesionPerdida(new Error('x'))).toBe(false);
+  });
+});
+
+describe('pedirConSesion', () => {
+  function sesionFalsa(token: string) {
+    const sesion = {
+      token,
+      csrf: () => sesion.token,
+      refrescar: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+      reautenticar: vi.fn<(accion?: string) => Promise<boolean>>(() => Promise.resolve(true)),
+      alResponder: vi.fn<() => void>(),
+    };
+    return sesion satisfies SesionPedido;
+  }
+  const cabecerasDe = (fetchFalso: ReturnType<typeof vi.fn>, llamada: number) =>
+    (fetchFalso.mock.calls[llamada] as [string, RequestInit])[1].headers;
+
+  it('manda el token vigente y avisa que la API respondió', async () => {
+    const fetchFalso = vi.fn().mockResolvedValue(respuestaJson(200, { ok: 1 }));
+    vi.stubGlobal('fetch', fetchFalso);
+    const sesion = sesionFalsa('t1');
+    await expect(pedirConSesion('x', { metodo: 'POST' }, sesion)).resolves.toEqual({ ok: 1 });
+    expect(cabecerasDe(fetchFalso, 0)).toMatchObject({ 'X-CSRF-Token': 't1' });
+    expect(sesion.alResponder).toHaveBeenCalledTimes(1);
+  });
+
+  it('csrf_invalido (otra pestaña rotó la sesión): refresca el token y repite una vez', async () => {
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce(respuestaJson(403, { error: 'csrf_invalido', mensaje: 'Recargue.' }))
+      .mockResolvedValueOnce(respuestaJson(200, { ok: 1 }));
+    vi.stubGlobal('fetch', fetchFalso);
+    const sesion = sesionFalsa('viejo');
+    sesion.refrescar.mockImplementation(() => {
+      sesion.token = 'nuevo';
+      return Promise.resolve();
+    });
+    await expect(pedirConSesion('x', { metodo: 'POST' }, sesion)).resolves.toEqual({ ok: 1 });
+    expect(cabecerasDe(fetchFalso, 1)).toMatchObject({ 'X-CSRF-Token': 'nuevo' });
+  });
+
+  it('csrf_invalido sin token nuevo: no repite', async () => {
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValue(respuestaJson(403, { error: 'csrf_invalido', mensaje: 'Recargue.' }));
+    vi.stubGlobal('fetch', fetchFalso);
+    await expect(pedirConSesion('x', { metodo: 'POST' }, sesionFalsa('t'))).rejects.toMatchObject({
+      codigo: 'csrf_invalido',
+    });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it('no_autenticado de una petición que salió antes de rotar la sesión: repite', async () => {
+    const sesion = sesionFalsa('viejo');
+    const fetchFalso = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        sesion.token = 'nuevo'; // la reautenticación terminó mientras la petición viajaba
+        return Promise.resolve(respuestaJson(401, { error: 'no_autenticado', mensaje: 'No.' }));
+      })
+      .mockResolvedValueOnce(respuestaJson(200, { ok: 1 }));
+    vi.stubGlobal('fetch', fetchFalso);
+    await expect(pedirConSesion('x', {}, sesion)).resolves.toEqual({ ok: 1 });
+  });
+
+  it('no_autenticado con el mismo token: la sesión se perdió', async () => {
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValue(respuestaJson(401, { error: 'no_autenticado', mensaje: 'No.' }));
+    vi.stubGlobal('fetch', fetchFalso);
+    await expect(pedirConSesion('x', {}, sesionFalsa('t'))).rejects.toMatchObject({
+      codigo: 'no_autenticado',
+    });
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it('reautenticación: le dice al diálogo qué acción es y repite con el token nuevo', async () => {
+    const fetchFalso = vi
+      .fn()
+      .mockResolvedValueOnce(
+        respuestaJson(403, { error: 'reautenticacion_requerida', mensaje: 'Confirme.' }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchFalso);
+    const sesion = sesionFalsa('antes');
+    sesion.reautenticar.mockImplementation(() => {
+      sesion.token = 'despues';
+      return Promise.resolve(true);
+    });
+    await pedirConSesion(
+      'cuenta/contrasena',
+      { cuerpo: {}, accion: 'cambiar la contraseña' },
+      sesion,
+    );
+    expect(sesion.reautenticar).toHaveBeenCalledWith('cambiar la contraseña');
+    expect(cabecerasDe(fetchFalso, 1)).toMatchObject({ 'X-CSRF-Token': 'despues' });
   });
 });

@@ -40,14 +40,38 @@ export interface OpcionesPedido {
   senal?: AbortSignal;
 }
 
-/** Une el prefijo sin permitir rutas que se salgan de `/admin-api/`. */
+/**
+ * Une el prefijo sin permitir rutas que se salgan de `/admin-api/`. El navegador normaliza
+ * `%2e%2e` como `..` y `\` como `/`: se rechazan antes, y el resultado se comprueba además con
+ * el mismo parser de URL que usa `fetch`. Un valor variable (un id) va siempre con `segmento()`.
+ */
 export function rutaApi(ruta: string): string {
   const limpia = ruta.replace(/^\/+/, '');
-  if (limpia.length === 0 || limpia.split(/[/?#]/).some((parte) => parte === '..')) {
-    throw new Error(`Ruta de la API inválida: ${ruta}`);
-  }
+  const camino = limpia.split(/[?#]/, 1)[0] ?? '';
+  const invalida =
+    camino.length === 0 ||
+    /\\|%2e|%5c/i.test(camino) ||
+    camino.split('/').some((parte) => parte === '.' || parte === '..') ||
+    !new URL(`/admin-api/${limpia}`, 'http://panel.invalid').pathname.startsWith('/admin-api/');
+  if (invalida) throw new Error(`Ruta de la API inválida: ${ruta}`);
   return `/admin-api/${limpia}`;
 }
+
+/**
+ * Un valor variable (un id, un código del Excel) como **un** segmento de la ruta:
+ * `pedir(\`productos/${segmento(id)}\`)`. `encodeURIComponent` no codifica los puntos, así que
+ * `.` y `..` se rechazan aparte.
+ */
+export function segmento(valor: string | number): string {
+  const texto = String(valor);
+  if (texto === '' || texto === '.' || texto === '..') {
+    throw new Error(`Segmento de ruta inválido: «${texto}»`);
+  }
+  return encodeURIComponent(texto);
+}
+
+/** Si la API no responde en este tiempo, se corta: «Saliendo…» no puede quedar para siempre. */
+export const ESPERA_MAXIMA_MS = 30_000;
 
 function esCuerpoError(
   valor: unknown,
@@ -99,26 +123,48 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
   if (opciones.csrf) cabeceras['X-CSRF-Token'] = opciones.csrf;
 
+  const metodo = opciones.metodo ?? (opciones.cuerpo === undefined ? 'GET' : 'POST');
+  const limite = AbortSignal.timeout(ESPERA_MAXIMA_MS);
+  const senal =
+    opciones.senal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([opciones.senal, limite])
+      : (opciones.senal ?? limite);
+
+  /** Sin respuesta: la persona cancelló (se relanza) o se cortó por tiempo o red. */
+  const sinRespuesta = (error: unknown): unknown => {
+    if (opciones.senal?.aborted) return error;
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      return new ErrorPanel(
+        0,
+        SIN_CONEXION,
+        metodo === 'GET'
+          ? 'El servidor no respondió a tiempo. Intente de nuevo.'
+          : 'El servidor no respondió a tiempo. Revise si el cambio quedó hecho antes de repetirlo.',
+      );
+    }
+    return new ErrorPanel(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);
+  };
+
   let respuesta: Response;
   try {
     respuesta = await fetch(rutaApi(ruta), {
-      method: opciones.metodo ?? (opciones.cuerpo === undefined ? 'GET' : 'POST'),
+      method: metodo,
       headers: cabeceras,
       credentials: 'same-origin',
       cache: 'no-store',
+      signal: senal,
       ...(opciones.cuerpo === undefined ? {} : { body: JSON.stringify(opciones.cuerpo) }),
-      ...(opciones.senal ? { signal: opciones.senal } : {}),
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ErrorPanel(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);
+    throw sinRespuesta(error);
   }
 
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (respuesta.status === 204) return undefined as T;
   try {
     return (await respuesta.json()) as T;
-  } catch {
+  } catch (error) {
+    if (senal.aborted) throw sinRespuesta(error);
     throw new ErrorPanel(respuesta.status, 'error_desconocido', MENSAJE_DESCONOCIDO);
   }
 }
@@ -157,4 +203,67 @@ export async function conReautenticacion<T>(
     }
     return accion();
   }
+}
+
+/** La API ya no reconoce la sesión (venció, se cerró o quedó a mitad del segundo paso). */
+export function sesionPerdida(error: unknown): boolean {
+  return (
+    error instanceof ErrorPanel &&
+    (error.codigo === 'no_autenticado' || error.codigo === 'segundo_factor_pendiente')
+  );
+}
+
+/** Lo que `pedirConSesion` necesita de la sesión del panel (`lib/sesion.tsx`). */
+export interface SesionPedido {
+  /** Token CSRF vigente; se lee en cada intento, porque la sesión rota. */
+  csrf: () => string | null;
+  /** Vuelve a pedir el token (`GET auth/sesion`): otra pestaña pudo rotar la sesión. */
+  refrescar: () => Promise<void>;
+  /** Abre el diálogo de reautenticación; `true` si la persona confirmó. */
+  reautenticar: (accion?: string) => Promise<boolean>;
+  /** La API respondió con éxito: la sesión renovó su inactividad. */
+  alResponder: () => void;
+}
+
+export interface OpcionesSesion extends Omit<OpcionesPedido, 'csrf'> {
+  /** Qué se va a hacer, para el diálogo de reautenticación («Para cambiar la contraseña…»). */
+  accion?: string;
+}
+
+/**
+ * Pide a la API con la sesión del panel:
+ * - Con `csrf_invalido`, otra pestaña rotó la sesión (la cookie ya es la nueva y el token de
+ *   esta pestaña no): pide el token otra vez y repite **una** vez.
+ * - Con `no_autenticado`, si el token cambió mientras la petición viajaba (esta pestaña rotó la
+ *   sesión y la petición salió con la cookie anterior), repite una vez.
+ * - Con `reautenticacion_requerida`, abre el diálogo y repite una vez (`conReautenticacion`).
+ *
+ * Repetir es seguro: en los tres casos la API rechazó la petición antes de hacer nada.
+ */
+export async function pedirConSesion<T>(
+  ruta: string,
+  opciones: OpcionesSesion,
+  sesion: SesionPedido,
+): Promise<T> {
+  const { accion, ...resto } = opciones;
+  const enviar = async (token: string | null): Promise<T> => {
+    const respuesta = await pedirApi<T>(ruta, { ...resto, csrf: token });
+    sesion.alResponder();
+    return respuesta;
+  };
+  const intentar = async (): Promise<T> => {
+    const token = sesion.csrf();
+    try {
+      return await enviar(token);
+    } catch (error) {
+      if (esError(error, 'csrf_invalido')) {
+        await sesion.refrescar();
+        if (sesion.csrf() !== token) return enviar(sesion.csrf());
+      } else if (sesionPerdida(error) && sesion.csrf() !== token) {
+        return enviar(sesion.csrf());
+      }
+      throw error;
+    }
+  };
+  return conReautenticacion(intentar, () => sesion.reautenticar(accion));
 }
