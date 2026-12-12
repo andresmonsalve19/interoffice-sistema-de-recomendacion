@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Prisma } from '@interoffice/db';
-import { COLA_ANALIZAR, COLA_APLICAR, MAX_IMPORTACIONES_POR_ADMIN } from '@interoffice/shared';
+import {
+  COLA_ANALIZAR,
+  COLA_APLICAR,
+  MAX_IMPORTACIONES_POR_ADMIN,
+  MAX_SUBIDAS_POR_HORA,
+} from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import {
@@ -185,6 +190,33 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
       expect(otra.statusCode).toBe(429);
       expect(cuerpo(otra)).toMatchObject({ error: 'demasiadas_importaciones' });
       expect(await readdir(importacionesDir)).toHaveLength(MAX_IMPORTACIONES_POR_ADMIN);
+    });
+  });
+
+  it('limita las subidas por hora de cada admin, aunque estén terminadas', async () => {
+    await conApp(prisma, async ({ enviar, bd, adminId, importacionesDir }) => {
+      const terminada = (minutos: number) => ({
+        tipo: 'STOCK' as const,
+        modo: 'UPSERT' as const,
+        estado: 'CANCELADA' as const,
+        archivoPath: `${crypto.randomUUID()}.xlsx`,
+        nombreOriginal: 'a.xlsx',
+        archivoSha256: 'a'.repeat(64),
+        actorId: adminId,
+        createdAt: new Date(Date.now() - minutos * 60_000),
+      });
+      // Una de hace más de una hora no cuenta.
+      await bd.importJob.createMany({
+        data: [
+          terminada(61),
+          ...Array.from({ length: MAX_SUBIDAS_POR_HORA - 1 }, () => terminada(5)),
+        ],
+      });
+      expect((await subir(enviar, 'tipo=STOCK&modo=UPSERT&nombre=a.xlsx')).statusCode).toBe(202);
+      const otra = await subir(enviar, 'tipo=STOCK&modo=UPSERT&nombre=a.xlsx');
+      expect(otra.statusCode).toBe(429);
+      expect(cuerpo(otra)).toMatchObject({ error: 'demasiadas_importaciones' });
+      expect(await readdir(importacionesDir)).toHaveLength(1);
     });
   });
 
