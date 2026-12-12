@@ -14,6 +14,7 @@ export const SECCIONES = [
   { ruta: '/listas', nombre: 'Listas de precios' },
   { ruta: '/clientes', nombre: 'Clientes' },
   { ruta: '/importaciones', nombre: 'Importaciones' },
+  { ruta: '/ia', nombre: 'Inteligencia artificial' },
   { ruta: '/cuenta', nombre: 'Mi cuenta' },
 ] as const;
 

@@ -12,6 +12,7 @@ import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import type { Encolador } from './importaciones/cola.js';
+import { IaModule } from './ia/ia.module.js';
 import { ImportacionesModule } from './importaciones/importaciones.module.js';
 import {
   IdentificacionModule,
@@ -92,6 +93,7 @@ export class AppModule {
         PreciosModule,
         ClientesModule,
         ImportacionesModule.con(opciones.encolador),
+        IaModule,
         IdentificacionModule.con(opciones.identificacion),
       ],
     };
