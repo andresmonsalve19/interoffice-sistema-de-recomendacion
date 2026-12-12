@@ -190,7 +190,17 @@ export function ErrorCarga({
       <p>{mensaje}</p>
       {desactualizado ? <p className="mt-1">Lo que ve abajo puede no estar al día.</p> : null}
       <div className="mt-3">
-        <Boton variante="secundario" onClick={alReintentar}>
+        <Boton
+          variante="secundario"
+          onClick={(evento) => {
+            // Al reintentar, este aviso se desmonta: el foco pasa antes al contenido de la página
+            // para no caer al <body> (WCAG 2.4.3).
+            if (document.activeElement === evento.currentTarget) {
+              document.getElementById('contenido')?.focus();
+            }
+            alReintentar();
+          }}
+        >
           Reintentar
         </Boton>
       </div>

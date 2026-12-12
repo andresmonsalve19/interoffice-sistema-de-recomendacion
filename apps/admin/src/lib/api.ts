@@ -54,12 +54,13 @@ export interface ArchivoDescargado {
 }
 
 /**
- * El nombre de `Content-Disposition: attachment; filename="…"`. Solo se acepta un nombre simple
- * (sin rutas ni comillas, sin empezar por punto): lo pone la API, pero el navegador lo usará como nombre del archivo.
+ * El nombre de `Content-Disposition: attachment; filename="…"`. Solo se acepta un Excel con un
+ * nombre simple (sin rutas ni comillas, sin empezar por punto): lo pone la API, pero el navegador
+ * lo usará como nombre del archivo. Si no cumple, quien llama usa su propio nombre.
  */
 export function nombreDeAdjunto(cabecera: string | null): string | null {
   const nombre = /filename="([^"]+)"/.exec(cabecera ?? '')?.[1];
-  return nombre && /^\w[\w.-]{0,119}$/.test(nombre) ? nombre : null;
+  return nombre && /^\w[\w.-]{0,114}\.xlsx$/.test(nombre) ? nombre : null;
 }
 
 /**
@@ -132,6 +133,14 @@ export async function errorDeRespuesta(respuesta: Response): Promise<ErrorPanel>
   }
   if (respuesta.status === 502 || respuesta.status === 503 || respuesta.status === 504) {
     return new ErrorPanel(respuesta.status, SIN_CONEXION, MENSAJE_SIN_CONEXION);
+  }
+  if (respuesta.status === 408) {
+    // El servidor dejó de esperar el cuerpo (una subida lenta): no recibió nada.
+    return new ErrorPanel(
+      408,
+      'tiempo_agotado',
+      'El envío tardó demasiado y el servidor no lo recibió. Pruebe con una conexión más rápida.',
+    );
   }
   return new ErrorPanel(respuesta.status, 'error_desconocido', MENSAJE_DESCONOCIDO);
 }

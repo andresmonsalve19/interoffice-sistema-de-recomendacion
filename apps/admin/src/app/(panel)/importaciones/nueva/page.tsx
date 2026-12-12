@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useId, useRef, useState } from 'react';
-import { ENLACE } from '../../../../componentes/tabla';
+import { ENLACE, ErrorCarga } from '../../../../componentes/tabla';
 import { Boton, Campo, RegionMensaje, Selector, Tarjeta } from '../../../../componentes/ui';
-import { type ArchivoDescargado, segmento } from '../../../../lib/api';
+import { type ArchivoDescargado, esError, mensajeDe, segmento } from '../../../../lib/api';
 import type { Lista } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { guardarArchivo } from '../../../../lib/descarga';
@@ -24,9 +24,17 @@ import {
   type TipoImportacion,
 } from '../../../../lib/importaciones';
 import { useSesion } from '../../../../lib/sesion';
+import { useTitulo } from '../../../../lib/titulo';
 
 type CampoFormulario = 'tipo' | 'listaId' | 'modo' | 'archivo';
 const ORDEN: readonly CampoFormulario[] = ['tipo', 'listaId', 'modo', 'archivo'];
+/** Errores de la API sobre el archivo mismo, sin `detalles`: van al campo «Archivo». */
+const ERRORES_DEL_ARCHIVO = [
+  'archivo_invalido',
+  'demasiado_grande',
+  'tipo_no_admitido',
+  'tiempo_agotado',
+] as const;
 
 export default function NuevaImportacion() {
   const router = useRouter();
@@ -43,6 +51,7 @@ export default function NuevaImportacion() {
   const [descargada, setDescargada] = useState<string | null>(null);
   const formulario = useRef<HTMLFormElement>(null);
   const idModo = useId();
+  useTitulo('Nueva importación', 'Importaciones');
 
   // El stock solo se importa en modo agregar (la API rechaza el reemplazo).
   const modoEfectivo: ModoImportacion = tipo === 'STOCK' ? 'UPSERT' : modo;
@@ -100,6 +109,9 @@ export default function NuevaImportacion() {
         for (const campo of ORDEN) {
           const texto = porCampo[campo] ?? (campo === 'archivo' ? porCampo.nombre : undefined);
           if (texto) delServidor[campo] = texto;
+        }
+        if (ERRORES_DEL_ARCHIVO.some((codigo) => esError(error, codigo))) {
+          delServidor.archivo = mensajeDe(error);
         }
         setErrores(delServidor);
         setMensaje(resultadoDeError(error));
@@ -169,12 +181,15 @@ export default function NuevaImportacion() {
               name="listaId"
               vacia={listas.datos ? 'Elija…' : 'Cargando listas…'}
               value={listaId}
-              error={errores.listaId ?? listas.error ?? null}
+              error={errores.listaId ?? null}
               onChange={(evento) => setListaId(evento.target.value)}
               opciones={(listas.datos?.filas ?? []).map(
                 (lista) => [lista.id, `Lista ${lista.numero}: ${lista.nombre}`] as const,
               )}
             />
+          ) : null}
+          {tipo === 'LISTA' && listas.error ? (
+            <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} />
           ) : null}
 
           {tipo === '' ? null : tipo === 'STOCK' ? (
@@ -183,7 +198,10 @@ export default function NuevaImportacion() {
               {explicacionModo('STOCK', 'UPSERT').toLowerCase()}
             </p>
           ) : (
-            <fieldset aria-describedby={`${idModo}-ayuda`} className="flex flex-col gap-2">
+            <fieldset
+              aria-describedby={`${idModo}-ayuda${errores.modo ? ` ${idModo}-error` : ''}`}
+              className="flex flex-col gap-2"
+            >
               <legend className="text-sm font-medium text-neutral-900">Modo</legend>
               {(Object.keys(MODOS_IMPORTACION) as ModoImportacion[]).map((valor) => (
                 <div key={valor} className="flex min-h-11 items-start gap-3">
@@ -195,22 +213,27 @@ export default function NuevaImportacion() {
                     checked={modo === valor}
                     onChange={() => setModo(valor)}
                     aria-describedby={`${idModo}-${valor}-detalle`}
+                    aria-invalid={errores.modo ? true : undefined}
                     className="mt-1 size-5 accent-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
                   />
-                  <label htmlFor={`${idModo}-${valor}`} className="text-base text-neutral-900">
-                    {MODOS_IMPORTACION[valor]}
-                    <span
-                      id={`${idModo}-${valor}-detalle`}
-                      className="block text-sm text-neutral-700"
-                    >
+                  <div>
+                    <label htmlFor={`${idModo}-${valor}`} className="text-base text-neutral-900">
+                      {MODOS_IMPORTACION[valor]}
+                    </label>
+                    <p id={`${idModo}-${valor}-detalle`} className="text-sm text-neutral-700">
                       {explicacionModo(tipo, valor)}
-                    </span>
-                  </label>
+                    </p>
+                  </div>
                 </div>
               ))}
               <p id={`${idModo}-ayuda`} className="text-sm text-neutral-700">
                 Lo que se quitaría aparece en la vista previa antes de aplicar.
               </p>
+              {errores.modo ? (
+                <p id={`${idModo}-error`} className="text-sm font-medium text-red-800">
+                  {errores.modo}
+                </p>
+              ) : null}
             </fieldset>
           )}
 
@@ -242,13 +265,21 @@ export default function NuevaImportacion() {
             accept={`.xlsx,${TIPO_XLSX}`}
             ayuda="Formato .xlsx, hasta 10 MB."
             error={errores.archivo ?? null}
-            onChange={(evento) => setArchivo(evento.target.files?.[0] ?? null)}
+            onChange={(evento) => {
+              setArchivo(evento.target.files?.[0] ?? null);
+              setErrores(({ archivo: _anterior, ...resto }) => resto);
+            }}
           />
 
-          <div>
-            <Boton type="submit" ocupado={subida.ocupado} textoOcupado="Subiendo…">
-              Subir y revisar
-            </Boton>
+          <div className="flex flex-col gap-2">
+            <div>
+              <Boton type="submit" ocupado={subida.ocupado} textoOcupado="Subiendo…">
+                Subir y revisar
+              </Boton>
+            </div>
+            <p role="status" className="text-sm text-neutral-700">
+              {subida.ocupado ? 'Subiendo el archivo; puede tardar hasta un minuto.' : ''}
+            </p>
           </div>
         </form>
       </Tarjeta>

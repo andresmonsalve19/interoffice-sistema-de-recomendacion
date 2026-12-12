@@ -18,6 +18,7 @@ import {
 } from '../../../componentes/tabla';
 import { ENLACE_BOTON, EstadoImportacion } from '../../../componentes/importacion';
 import { Selector } from '../../../componentes/ui';
+import { segmento } from '../../../lib/api';
 import { fechaHora, numero, type Pagina } from '../../../lib/catalogo';
 import { useConsulta } from '../../../lib/datos';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../lib/filtros';
@@ -36,7 +37,13 @@ const DEFINICION = {
 
 export default function PaginaImportaciones() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando importaciones…</p>}>
+    <Suspense
+      fallback={
+        <p role="status" className="text-neutral-700">
+          Cargando importaciones…
+        </p>
+      }
+    >
       <Importaciones />
     </Suspense>
   );
@@ -59,7 +66,8 @@ function Importaciones() {
           <h1 className="text-2xl font-semibold text-neutral-900">Importaciones</h1>
           <p className="mt-1 max-w-prose text-neutral-700">
             Cargue clientes, stock o los precios de una lista desde Excel. Antes de aplicar, se ve
-            qué cambia fila por fila; nada cambia hasta que usted lo confirme.
+            qué cambia fila por fila; nada cambia hasta que usted lo confirme. Esta lista no se
+            actualiza sola: el avance de una importación se sigue en su página.
           </p>
         </div>
         <Link href="/importaciones/nueva" className={ENLACE_BOTON}>
@@ -147,12 +155,18 @@ function Importaciones() {
                 </tr>
               ) : null}
               {datos.filas.map((fila) => {
-                const resumen = resumenCorto(fila.resumen, fila.cantidadErrores);
+                const resumen = resumenCorto(fila.estado, fila.resumen, fila.cantidadErrores);
                 return (
                   <tr key={fila.id} className={FILA}>
                     <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                      <Link href={`/importaciones/${fila.id}`} className={`font-medium ${ENLACE}`}>
+                      <Link
+                        href={`/importaciones/${segmento(fila.id)}`}
+                        className={`font-medium ${ENLACE}`}
+                      >
                         {fechaHora(fila.createdAt)}
+                        <span className="sr-only">
+                          {`: ${TIPOS_IMPORTACION[fila.tipo].toLowerCase()}, ${fila.nombreOriginal}`}
+                        </span>
                       </Link>
                     </th>
                     <td className={TD}>

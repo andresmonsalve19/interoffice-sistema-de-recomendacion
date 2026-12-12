@@ -14,8 +14,11 @@ export const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsh
 export const MAX_ERRORES_GUARDADOS = 1_000;
 /** Largo máximo del nombre del archivo que se guarda para mostrarlo. */
 export const LARGO_MAXIMO_NOMBRE = 200;
-/** Una subida de 10 MB por una conexión lenta tarda más que los 30 s de una consulta. */
-export const ESPERA_SUBIDA_MS = 120_000;
+/**
+ * Una subida de 10 MB por una conexión lenta tarda más que los 30 s de una consulta. La API deja
+ * de recibir a los 60 s (`TOPE_RECEPCION_MS`, con un 408): se espera un poco más para leerlo.
+ */
+export const ESPERA_SUBIDA_MS = 65_000;
 
 export const TIPOS_IMPORTACION = {
   CLIENTES: 'Clientes',
@@ -33,7 +36,7 @@ export type ModoImportacion = keyof typeof MODOS_IMPORTACION;
 export const ESTADOS_IMPORTACION = {
   PENDIENTE: 'En cola',
   VALIDANDO: 'Revisando el archivo',
-  VISTA_PREVIA: 'Lista para revisar',
+  VISTA_PREVIA: 'Por revisar',
   APLICANDO: 'Aplicando',
   COMPLETADA: 'Aplicada',
   FALLIDA: 'Falló',
@@ -125,14 +128,23 @@ export function pideReautenticacion(tipo: TipoImportacion, modo: ModoImportacion
   return modo === 'REEMPLAZO' || tipo !== 'STOCK';
 }
 
-/** Qué hace cada modo con lo que no está en el archivo. */
+/**
+ * Qué hace cada modo, según lo que hace el worker: el stock solo cambia productos que ya existen
+ * (una referencia desconocida es un error), una lista solo pone precios a productos y paquetes que
+ * ya existen, y un cliente desactivado que viene en el archivo se reactiva.
+ */
 export function explicacionModo(tipo: TipoImportacion, modo: ModoImportacion): string {
-  if (modo === 'UPSERT') {
-    return 'Agrega lo nuevo y actualiza lo que cambió; lo que no está en el archivo queda igual.';
+  if (tipo === 'STOCK') {
+    return 'Actualiza el stock de los productos del archivo, que ya deben existir; los demás no cambian.';
   }
-  return tipo === 'CLIENTES'
-    ? 'Además, desactiva los clientes activos que no estén en el archivo.'
-    : 'Además, quita de la lista los precios que no estén en el archivo.';
+  if (tipo === 'LISTA') {
+    return modo === 'UPSERT'
+      ? 'Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir; los demás precios quedan igual.'
+      : 'Además, quita de la lista los precios que no estén en el archivo.';
+  }
+  return modo === 'UPSERT'
+    ? 'Agrega los clientes nuevos y actualiza los que cambiaron (un cliente desactivado que venga en el archivo se reactiva); los demás quedan igual.'
+    : 'Además, desactiva los clientes activos que no estén en el archivo.';
 }
 
 /** Hasta cuándo se puede aplicar una vista previa (24 h desde que quedó lista). */
@@ -149,10 +161,16 @@ export function problemaArchivo(archivo: Pick<File, 'name' | 'size'> | null): st
   return null;
 }
 
-/** Nombre del archivo para la API: sin rutas y dentro del largo que guarda. */
+/**
+ * Nombre del archivo para la API: sin rutas, sin caracteres de control ni invisibles (U+202E
+ * disfraza la extensión, y la API los rechaza) y dentro del largo que guarda, sin partir un
+ * carácter en dos.
+ */
 export function nombreParaSubir(nombre: string): string {
-  const base = nombre.split(/[\\/]/).pop() ?? '';
-  return (base.trim() || 'archivo.xlsx').slice(0, LARGO_MAXIMO_NOMBRE);
+  const base = (nombre.split(/[\\/]/).pop() ?? '').replace(/[\p{C}\u2800]/gu, '').trim();
+  return Array.from(base || 'archivo.xlsx')
+    .slice(0, LARGO_MAXIMO_NOMBRE)
+    .join('');
 }
 
 const NOMBRES_CAMPO: Record<string, string> = {
@@ -203,16 +221,37 @@ function plural(cantidad: number, singular: string, varios: string): string {
   return `${numero(cantidad)} ${cantidad === 1 ? singular : varios}`;
 }
 
-/** Resumen de una línea para el listado: los errores o lo que cambia. */
+/**
+ * Resumen de una línea para el listado, según el estado: la vista previa de una importación que
+ * no se aplicó (cancelada, vencida o fallida) no se muestra como si hubiera cambiado algo.
+ */
 export function resumenCorto(
+  estado: EstadoImportacion,
   resumen: ResumenImportacion | null,
   cantidadErrores: number,
 ): string | null {
-  // El worker guarda hasta `MAX_PROBLEMAS` errores y una línea final «Y N más.».
-  if (cantidadErrores > MAX_ERRORES_GUARDADOS)
-    return `Más de ${numero(MAX_ERRORES_GUARDADOS)} errores`;
-  if (cantidadErrores > 0) return plural(cantidadErrores, 'error', 'errores');
-  if (!resumen) return null;
+  switch (estado) {
+    case 'PENDIENTE':
+    case 'VALIDANDO':
+    case 'APLICANDO':
+      return null;
+    case 'CANCELADA':
+      return 'Sin aplicar';
+    case 'FALLIDA':
+      return 'Falló: no se aplicó nada';
+    case 'COMPLETADA':
+      return resumen ? textoCambios(resumen) : 'Aplicada';
+    case 'VISTA_PREVIA':
+      // El worker guarda hasta `MAX_PROBLEMAS` errores y una línea final «Y N más.».
+      if (cantidadErrores > MAX_ERRORES_GUARDADOS) {
+        return `Más de ${numero(MAX_ERRORES_GUARDADOS)} errores`;
+      }
+      if (cantidadErrores > 0) return plural(cantidadErrores, 'error', 'errores');
+      return resumen ? `Cambiaría: ${textoCambios(resumen).toLowerCase()}` : null;
+  }
+}
+
+function textoCambios(resumen: ResumenImportacion): string {
   const partes = [
     resumen.nuevos > 0 ? plural(resumen.nuevos, 'nuevo', 'nuevos') : null,
     resumen.modificados > 0 ? plural(resumen.modificados, 'modificado', 'modificados') : null,

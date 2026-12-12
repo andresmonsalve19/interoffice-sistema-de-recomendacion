@@ -26,7 +26,13 @@ describe('explicacionModo', () => {
   it('dice qué se quita en un reemplazo según el tipo', () => {
     expect(explicacionModo('CLIENTES', 'REEMPLAZO')).toMatch(/desactiva los clientes/);
     expect(explicacionModo('LISTA', 'REEMPLAZO')).toMatch(/quita de la lista los precios/);
-    expect(explicacionModo('LISTA', 'UPSERT')).toMatch(/queda igual/);
+    expect(explicacionModo('LISTA', 'UPSERT')).toMatch(/ya deben existir/);
+  });
+
+  it('no promete crear productos con el stock y avisa de la reactivación de clientes', () => {
+    expect(explicacionModo('STOCK', 'UPSERT')).not.toMatch(/agrega/i);
+    expect(explicacionModo('STOCK', 'UPSERT')).toMatch(/ya deben existir/);
+    expect(explicacionModo('CLIENTES', 'UPSERT')).toMatch(/se reactiva/);
   });
 });
 
@@ -47,6 +53,15 @@ describe('nombreParaSubir', () => {
     expect(nombreParaSubir('   ')).toBe('archivo.xlsx');
     expect(nombreParaSubir(`${'x'.repeat(300)}.xlsx`)).toHaveLength(200);
   });
+
+  it('quita caracteres invisibles y no parte un emoji', () => {
+    expect(nombreParaSubir('precios\u202Exslx.exe')).toBe('preciosxslx.exe');
+    expect(nombreParaSubir('lista\u200B 1.xlsx')).toBe('lista 1.xlsx');
+    expect(nombreParaSubir('\u202E')).toBe('archivo.xlsx');
+    const largo = nombreParaSubir(`${'x'.repeat(199)}😀😀.xlsx`);
+    expect(Array.from(largo)).toHaveLength(200);
+    expect(largo.endsWith('😀')).toBe(true);
+  });
 });
 
 describe('venceEn', () => {
@@ -56,16 +71,24 @@ describe('venceEn', () => {
 });
 
 describe('resumenCorto', () => {
-  it('muestra los errores primero', () => {
-    expect(resumenCorto(null, 1)).toBe('1 error');
-    expect(resumenCorto(resumen, 3)).toBe('3 errores');
-    expect(resumenCorto(null, 1001)).toBe('Más de 1.000 errores');
+  it('en la vista previa muestra los errores primero', () => {
+    expect(resumenCorto('VISTA_PREVIA', null, 1)).toBe('1 error');
+    expect(resumenCorto('VISTA_PREVIA', resumen, 3)).toBe('3 errores');
+    expect(resumenCorto('VISTA_PREVIA', null, 1001)).toBe('Más de 1.000 errores');
   });
 
-  it('muestra lo que cambia o que no cambia nada', () => {
-    expect(resumenCorto(resumen, 0)).toBe('2 nuevos · 1 modificado');
-    expect(resumenCorto({ ...resumen, nuevos: 0, modificados: 0 }, 0)).toBe('Sin cambios');
-    expect(resumenCorto(null, 0)).toBeNull();
+  it('distingue lo que cambiaría de lo que se aplicó', () => {
+    expect(resumenCorto('VISTA_PREVIA', resumen, 0)).toBe('Cambiaría: 2 nuevos · 1 modificado');
+    expect(resumenCorto('COMPLETADA', resumen, 0)).toBe('2 nuevos · 1 modificado');
+    expect(resumenCorto('COMPLETADA', { ...resumen, nuevos: 0, modificados: 0 }, 0)).toBe(
+      'Sin cambios',
+    );
+  });
+
+  it('no muestra cambios de lo que no se aplicó', () => {
+    expect(resumenCorto('CANCELADA', resumen, 0)).toBe('Sin aplicar');
+    expect(resumenCorto('FALLIDA', resumen, 1)).toBe('Falló: no se aplicó nada');
+    expect(resumenCorto('VALIDANDO', null, 0)).toBeNull();
   });
 });
 

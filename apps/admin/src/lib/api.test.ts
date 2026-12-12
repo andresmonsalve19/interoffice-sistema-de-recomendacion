@@ -204,9 +204,21 @@ describe('nombreDeAdjunto', () => {
     expect(nombreDeAdjunto('attachment')).toBeNull();
     expect(nombreDeAdjunto(null)).toBeNull();
   });
+
+  it('solo acepta un Excel', () => {
+    expect(nombreDeAdjunto('attachment; filename="plantilla.html"')).toBeNull();
+    expect(nombreDeAdjunto('attachment; filename="x.exe"')).toBeNull();
+    expect(nombreDeAdjunto('attachment; filename="x.xlsx.exe"')).toBeNull();
+  });
 });
 
 describe('errorDeRespuesta', () => {
+  it('408 del servidor (subida lenta): mensaje propio', async () => {
+    const error = await errorDeRespuesta(new Response('', { status: 408 }));
+    expect(error.codigo).toBe('tiempo_agotado');
+    expect(error.message).toMatch(/tardó demasiado/);
+  });
+
   it('HTML de un proxy caído: sin_conexion', async () => {
     const error = await errorDeRespuesta(new Response('<html>', { status: 502 }));
     expect(error.codigo).toBe(SIN_CONEXION);
