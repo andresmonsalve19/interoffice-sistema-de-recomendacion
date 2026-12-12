@@ -1,0 +1,64 @@
+/** Respuestas de `/admin-api/auth` y `/admin-api/cuenta` (docs/03 §11–12). */
+
+export interface RespuestaLogin {
+  siguientePaso: 'totp' | 'enrolar_totp';
+  csrf: string;
+}
+
+export interface RespuestaSegundoPaso {
+  nombre: string;
+  csrf: string;
+}
+
+export interface RespuestaRecuperacion extends RespuestaSegundoPaso {
+  codigosRestantes: number;
+}
+
+export interface RespuestaEnrolar {
+  /** Secreto en base32, para escribirlo a mano si la cámara no lee el QR. */
+  secreto: string;
+  uri: string;
+}
+
+export interface RespuestaActivar extends RespuestaSegundoPaso {
+  codigosRecuperacion: string[];
+}
+
+export interface RespuestaSesion {
+  nombre: string;
+  csrf: string;
+  /** ISO 8601; `null` si no hay reautenticación vigente. */
+  reautenticacionHasta: string | null;
+}
+
+export interface RespuestaReautenticar {
+  csrf: string;
+  reautenticacionHasta: string;
+}
+
+export interface RespuestaCodigos {
+  codigosRecuperacion: string[];
+}
+
+/** Mismos límites que la API (contrasenas.ts y cuenta.controller.ts). */
+export const MIN_CONTRASENA = 12;
+export const MAX_CONTRASENA = 256;
+
+/** El código TOTP: 6 dígitos. Quita espacios por si se pega «123 456». */
+export function normalizarTotp(texto: string): string {
+  return texto.replace(/\s/g, '');
+}
+
+export function esTotpValido(texto: string): boolean {
+  return /^\d{6}$/.test(normalizarTotp(texto));
+}
+
+/** Código de recuperación: 16 caracteres de base32, con o sin guiones (codigos.ts de la API). */
+export function esCodigoRecuperacionValido(texto: string): boolean {
+  return /^[A-Z2-7]{16}$/.test(texto.replace(/[\s-]/g, '').toUpperCase());
+}
+
+/** Largo en caracteres visibles, como lo cuenta la API (`[...texto].length`). */
+export function largoContrasena(texto: string): number {
+  return [...texto].length;
+}

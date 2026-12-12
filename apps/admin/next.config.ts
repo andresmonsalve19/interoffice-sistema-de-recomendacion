@@ -1,8 +1,8 @@
 import type { NextConfig } from 'next';
 
 /**
- * Encabezados de seguridad del admin: más estrictos que el sitio público.
- * Nunca se indexa. Login + TOTP y CSP con nonce llegan en las fases 3 y 4 (docs/03-seguridad.md).
+ * Encabezados de seguridad del admin: más estrictos que el sitio público. Nunca se indexa.
+ * La CSP lleva un nonce por solicitud y la pone `src/proxy.ts` (docs/03 §17).
  */
 const encabezadosSeguridad = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -12,10 +12,23 @@ const encabezadosSeguridad = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
 ];
 
+/**
+ * En desarrollo, `/admin-api/*` pasa a la API local para que el panel la llame en su mismo
+ * origen (cookie `__Host-` y `Origin` exacto, docs/03 §12). En producción lo hace Caddy: el
+ * build no lleva esta regla.
+ */
+const apiDesarrollo = process.env['API_DESARROLLO_URL'] ?? 'http://localhost:4000';
+
 const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   reactStrictMode: true,
+  rewrites() {
+    if (process.env.NODE_ENV === 'production') return Promise.resolve([]);
+    return Promise.resolve([
+      { source: '/admin-api/:ruta*', destination: `${apiDesarrollo}/admin-api/:ruta*` },
+    ]);
+  },
   headers() {
     return Promise.resolve([
       { source: '/:path*', headers: encabezadosSeguridad },

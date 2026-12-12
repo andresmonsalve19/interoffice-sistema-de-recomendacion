@@ -161,6 +161,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3002
+      # Clave pública de prueba de Turnstile (siempre pasa); la API usa el secreto de prueba.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
     ports:
       - '127.0.0.1:3002:3002'
     depends_on:
