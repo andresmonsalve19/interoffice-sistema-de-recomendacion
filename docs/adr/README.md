@@ -14,6 +14,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [008](008-crud-del-admin-e-imagenes.md) | CRUD del admin: borrar, desactivar o suprimir, e imágenes en un volumen local | Aceptada | 2026-12-11 |
 | [009](009-importacion-masiva.md) | Importación masiva por Excel: un job por paso, vista previa con huella y proceso propio | Aceptada | 2026-12-11 |
 | [010](010-identificacion-del-cliente.md) | Identificación del cliente: sesión en el servidor, código con HMAC y límites en PostgreSQL | Aceptada | 2026-12-11 |
+| [011](011-sesion-del-cliente-y-su-lista.md) | Sesión del cliente revisada en cada uso y precios con la lista de la sesión | Aceptada | 2026-12-11 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
 

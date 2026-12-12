@@ -12,6 +12,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
 import { codigoPrisma, sqlstateCrudo } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
+import { SesionClienteService } from '../sesion-cliente/sesion-cliente.service.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { EnviadorCorreo } from './correo.js';
 import { type Huellas, nuevoCodigo } from './huellas.js';
@@ -40,8 +41,8 @@ export interface Resultado<T> {
   galleta: Galleta;
 }
 
-/** Una sesión viva del cliente, para la API del cliente (3.7 en adelante). */
-export interface SesionVigente {
+/** Una sesión viva (ni cerrada ni vencida), sin revisar su coherencia. Para la identificación. */
+interface SesionVigente {
   id: string;
   clientId: string | null;
   priceListId: string;
@@ -121,6 +122,7 @@ export class IdentificacionService {
     @Inject(CORREO) private readonly correo: EnviadorCorreo,
     @Inject(Limitador) private readonly limitador: Limitador,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+    @Inject(SesionClienteService) private readonly sesiones: SesionClienteService,
   ) {}
 
   async identificar(
@@ -426,23 +428,22 @@ export class IdentificacionService {
    * en la lista sin código basta saber el documento, que no prueba quién es (ADR-010).
    */
   async estado(token: string | null): Promise<SesionCliente> {
-    const sesion = await this.sesionVigente(token);
+    const sesion = await this.sesiones.sesionValidada(token);
     if (!sesion) return { estado: 'SIN_SESION' };
-    if (sesion.clientId === null) {
+    if (sesion.clienteVerificadoId === null) {
+      // Solo la sesión de un visitante tiene códigos: la que espera el de la lista 2.
       const pendiente = await this.bd.otpCode.count({ where: { clientSessionId: sesion.id } });
-      if (pendiente > 0) return { estado: 'CODIGO_PENDIENTE' };
-      return { estado: 'ACCESO', nombre: null };
+      return pendiente > 0 ? { estado: 'CODIGO_PENDIENTE' } : { estado: 'ACCESO', nombre: null };
     }
-    if (sesion.otpVerificadoAt === null) return { estado: 'ACCESO', nombre: null };
     const cliente = await this.bd.client.findUnique({
-      where: { id: sesion.clientId },
+      where: { id: sesion.clienteVerificadoId },
       select: { nombre: true },
     });
     return { estado: 'ACCESO', nombre: cliente?.nombre ?? null };
   }
 
   /** La sesión del token, si está viva (ni cerrada ni vencida). */
-  async sesionVigente(token: string | null): Promise<SesionVigente | null> {
+  private async sesionVigente(token: string | null): Promise<SesionVigente | null> {
     if (!token) return null;
     return this.bd.clientSession.findFirst({
       where: {
