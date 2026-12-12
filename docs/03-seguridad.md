@@ -38,7 +38,7 @@
 ## 3. Encabezados HTTP (Caddy y Next)
 
 - `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
-- `Content-Security-Policy`: default-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; script-src 'self' con nonce y challenges.cloudflare.com para Turnstile.
+- `Content-Security-Policy`: default-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; script-src 'self' con nonce y challenges.cloudflare.com para Turnstile. En el panel admin ya está (§17).
 - `X-Content-Type-Options: nosniff` · `Referrer-Policy: strict-origin-when-cross-origin` · `Permissions-Policy` mínima.
 - CORS: solo los orígenes propios; el admin y el cliente no comparten cookies (dominios distintos).
 
@@ -429,3 +429,22 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Probado** contra PostgreSQL (`precios-cliente.integracion.test.ts`): sin cookie y con cookie alterada; lista 1, lista 2 verificada y sesión que espera el código (lista por defecto); campos de más; el cliente cambiado de lista o desactivado en la BD sin pasar por el CRUD; un visitante con otra lista; origen y sitio ajenos; topes; el límite por sesión; el estado de la web con una sesión incoherente y la lista 1 sin código (sin nombre). Una prueba recorre las rutas bajo `/api/cliente` y exige la guardia en todas, salvo la identificación; otra, unitaria, prueba la guardia en las lecturas de otro sitio.
 - **Riesgos aceptados** (ADR-011): validar la sesión y leer los precios son dos consultas, así que un cambio de lista justo entre ellas da una respuesta con la anterior (la cotización revalidará en su transacción); un correo cambiado por fuera del CRUD no cierra la sesión; la sesión no vence por inactividad (B32, punto 10).
 - **Pendiente:** una alerta (fase 8) cuando una sesión pida muchos ids distintos en un día, a partir de la línea de log de cada consulta; el asesor (fase 5) usará la misma guardia en sus herramientas.
+
+## 17. Panel admin: acceso (tarea 4.1)
+
+- **Mismo origen:** el panel llama a `/admin-api/...` en su propio host, con `credentials: 'same-origin'` y `cache: 'no-store'`. En desarrollo lo reenvían los _rewrites_ de Next a `API_DESARROLLO_URL` (por defecto `http://localhost:4000`); en producción no hay _rewrites_ y lo enruta Caddy (fase 8). La cookie de sesión la pone la API (`httpOnly`, `SameSite=Strict`): el panel no la lee.
+- **Token CSRF solo en memoria:** llega en el cuerpo del login, del segundo paso, de la reautenticación y de `GET auth/sesion`, y se guarda en una referencia de React. No va a `localStorage`, `sessionStorage` ni a una cookie legible; al recargar la página se pide otra vez a `GET auth/sesion`. Cada cambio manda `X-CSRF-Token`.
+- **Sesión perdida:** solo `no_autenticado` y `segundo_factor_pendiente` llevan a `/ingresar`. Otro 401 (por ejemplo, la contraseña actual equivocada al cambiarla) se muestra en el formulario sin cerrar la sesión.
+- **Reautenticación:** si una acción responde `reautenticacion_requerida`, se abre un diálogo modal que pide la contraseña y un código nuevo de la app; al confirmar se repite la acción una sola vez. Varias acciones a la vez comparten el mismo diálogo. Si se cancela, no se hace el cambio y se dice así.
+- **CSP con nonce** (`src/proxy.ts`, un nonce de 128 bits por solicitud):
+  - `script-src 'self' 'nonce-…' 'strict-dynamic' https://challenges.cloudflare.com` (el script de Turnstile se inserta desde código con nonce);
+  - `style-src 'self' 'nonce-…'` y `style-src-attr 'unsafe-inline'` (atributos `style` de React y del widget; no ejecutan código);
+  - `connect-src 'self'`, `frame-src https://challenges.cloudflare.com`, `img-src 'self' data: blob:` (el QR es SVG en línea; la descarga de los códigos usa `blob:`);
+  - `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`.
+  - En desarrollo se suman `'unsafe-eval'` y `style-src 'unsafe-inline'` (la recarga en caliente de Next). No se usa `upgrade-insecure-requests`: todo es del mismo origen, el HTTPS lo imponen HSTS y Cloudflare, y la directiva rompe el contenedor de desarrollo, que sirve por `http`.
+  - Todas las páginas son dinámicas (`connection()` en el layout) para que cada respuesta lleve su nonce. Se mantienen `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` y `Cache-Control: no-store`.
+- **Turnstile:** la clave pública se lee en el servidor al pedir la página (`TURNSTILE_SITE_KEY`), no al compilar: la misma imagen sirve para cualquier entorno. En producción, si falta, la página de ingreso falla en vez de usar la de prueba. El widget usa la acción `admin-login` y se reinicia tras cada intento (un token sirve una vez).
+- **Enrolamiento del TOTP:** el QR se dibuja en el navegador (`uqr`, sin servicios externos) y la clave también se muestra en texto para escribirla a mano. Los códigos de recuperación se muestran una vez, con copiar y descargar (.txt), y hay que marcar «Guardé los códigos» para seguir.
+- **Mi cuenta:** cambio de contraseña (12 a 256 caracteres, se pide la actual y confirmar la nueva), códigos de recuperación nuevos y cerrar la sesión en todos los equipos (con confirmación en la página). Las dos primeras piden reautenticación (§12).
+- **Probado en el navegador** (2026-12-11, con la API local): login con Turnstile de prueba, enrolamiento con QR y códigos, entrada al panel, códigos nuevos con reautenticación, contraseña actual equivocada (no cierra la sesión), salir, entrar con un código de recuperación (en minúsculas y con espacios) y cerrar todas las sesiones. La compilación de producción se probó con la CSP estricta: estilos, Turnstile y sin violaciones en la consola.
+- **Pendiente:** el contenedor `admin` del entorno Docker de desarrollo no tiene quién le enrute `/admin-api` (no hay Caddy hasta la fase 8): para usar el panel en local se corre `pnpm --filter @interoffice/admin dev`. Pruebas e2e del acceso con Playwright (agente `qa-e2e`).

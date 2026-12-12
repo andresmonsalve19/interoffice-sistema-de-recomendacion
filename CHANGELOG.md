@@ -39,6 +39,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - `@interoffice/shared`: `tieneInvisibles` y los topes `PRECIO_MAXIMO`, `STOCK_MAXIMO` y `LARGO_MAXIMO_NOTA_STOCK`, la misma regla para la API y los lectores del Excel.
 - Base de la API (tarea 3.1): validación con Zod (`ValidacionZod`, mensajes en español), formato único de error (`ErrorApi`, `FiltroErrores`), logs JSON de pino con una línea por solicitud e id propio, y cabeceras de seguridad.
 - Sesión del cliente (3.7, ADR-011): `GuardiaCliente` y `@SesionDelCliente()` para las rutas que usan la lista; la sesión se revisa contra la BD en cada uso. `POST /api/cliente/precios` da los precios de la lista de la sesión (productos activos y paquetes con todo activo, `null` sin precio), con límites por sesión y por conexión. Una prueba exige `GuardiaCliente` en toda ruta nueva bajo `/api/cliente`.
+- Panel admin, acceso (4.1): ingreso con Turnstile, enrolamiento del TOTP con QR (dibujado en el navegador) y códigos de recuperación (copiar y descargar), segundo paso con la app o un código de recuperación, diálogo de reautenticación que repite la acción, Mi cuenta (contraseña, códigos nuevos y cerrar todas las sesiones) y marco con navegación y enlace para saltar al contenido. Llama a `/admin-api` en el mismo origen (en desarrollo, _rewrites_ a `API_DESARROLLO_URL`).
 
 ### Cambiado
 - El admin tiene un solo rol con acceso completo (decisión del usuario, 3.3): se quitan `AdminUser.rol` y el tipo `RolAdmin` (migración `sin_roles_admin`) y la opción `--rol` de la consola. Las respuestas de la sesión ya no traen el rol.
@@ -48,6 +49,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - CI: la prueba de arranque de la API (`/api/health`) define las variables que exige desde la 3.6 (`WEB_ORIGEN`, `ADMIN_ORIGEN`, `SMTP_URL`, `CORREO_REMITENTE`, `TURNSTILE_SECRET`); fallaba en `dev` desde esa integración.
 
 ### Seguridad
+- Panel admin (4.1, docs/03 §17): CSP con nonce por solicitud y `strict-dynamic` (sin `unsafe-inline` en los scripts ni `unsafe-eval` en producción); token CSRF solo en memoria; la clave de Turnstile se lee al pedir la página y, si falta en producción, la página falla en vez de usar la de prueba; solo `no_autenticado` y `segundo_factor_pendiente` cierran la sesión en el panel.
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
 - Migraciones solo con el rol dueño; `AuditLog` de solo inserción y `_prisma_migrations` inaccesible para el rol de la app; reglas CHECK de integridad, verificadas en CI.
 - `minimatch` 11.0.10 forzado en `@nestjs/cli` (GHSA-3924-r96c-gp9w, baja).
