@@ -126,4 +126,23 @@ describe('leerEntorno', () => {
       expect(leerEntorno({ ...BASE, ADMIN_ORIGEN: valor }).ADMIN_ORIGEN).toBe(valor);
     },
   );
+
+  it('rechaza las carpetas de imágenes e importaciones una dentro de la otra', () => {
+    for (const [IMAGENES_DIR, IMPORTACIONES_DIR] of [
+      ['/data/imagenes', '/data/imagenes/importaciones'],
+      ['/data/todo/imagenes', '/data/todo'],
+      ['/data/mismo', '/data/mismo/'],
+    ]) {
+      expect(() => leerEntorno({ ...BASE, IMAGENES_DIR, IMPORTACIONES_DIR })).toThrow(
+        /^Variables de entorno inválidas o faltantes: IMPORTACIONES_DIR$/,
+      );
+    }
+    expect(() =>
+      leerEntorno({
+        ...BASE,
+        IMAGENES_DIR: '/data/imagenes',
+        IMPORTACIONES_DIR: '/data/imagenes-viejas',
+      }),
+    ).not.toThrow();
+  });
 });

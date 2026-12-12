@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { z } from 'zod';
 
 /** 32 bytes en base64 (`openssl rand -base64 32`): la clave de AES-256-GCM. */
@@ -89,7 +89,21 @@ const esquemaEntorno = z
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
-  }));
+  }))
+  // Las imágenes se sirven; los Excel (con datos personales) no: ninguna carpeta dentro de la
+  // otra (auditoría de la 3.5).
+  .refine(
+    (entorno) =>
+      !dentroDe(entorno.IMAGENES_DIR, entorno.IMPORTACIONES_DIR) &&
+      !dentroDe(entorno.IMPORTACIONES_DIR, entorno.IMAGENES_DIR),
+    { path: ['IMPORTACIONES_DIR'], message: 'No puede estar dentro de IMAGENES_DIR ni contenerla' },
+  );
+
+/** ¿`ruta` es `carpeta` o está dentro de ella? */
+function dentroDe(carpeta: string, ruta: string): boolean {
+  const camino = relative(resolve(carpeta), resolve(ruta));
+  return camino === '' || (!camino.startsWith('..') && !isAbsolute(camino));
+}
 
 export type Entorno = z.output<typeof esquemaEntorno>;
 
