@@ -13,6 +13,10 @@ import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import type { Encolador } from './importaciones/cola.js';
 import { ImportacionesModule } from './importaciones/importaciones.module.js';
+import {
+  IdentificacionModule,
+  type OpcionesIdentificacion,
+} from './identificacion/identificacion.module.js';
 import { PreciosModule } from './precios/precios.module.js';
 import { REPOSITORIO_AUTH } from './auth-admin/repositorio.js';
 import { RepositorioAuthPrisma } from './auth-admin/repositorio-prisma.js';
@@ -61,6 +65,8 @@ export interface OpcionesApp {
   prisma?: ClientePrisma;
   /** Otro encolador (las pruebas no levantan pg-boss). */
   encolador?: Encolador;
+  /** Turnstile, correo y tiempo mínimo de la identificación del cliente. */
+  identificacion?: OpcionesIdentificacion;
 }
 
 @Module({})
@@ -81,6 +87,7 @@ export class AppModule {
         PreciosModule,
         ClientesModule,
         ImportacionesModule.con(opciones.encolador),
+        IdentificacionModule.con(opciones.identificacion),
       ],
     };
   }
