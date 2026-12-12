@@ -554,3 +554,21 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - retención de conversaciones y de la auditoría (context/12);
   - tope por sesión de lecturas masivas y alerta cuando alguien abre muchas conversaciones seguidas;
   - guardar el cliente en la conversación si las sesiones llegan a borrarse.
+
+## 23. Gateway de IA y prueba de un agente (tarea 5.1, [ADR-016](adr/016-gateway-de-ia.md))
+
+- **Clave solo en memoria y solo si se usa:** el gateway pide la clave del proveedor en cada llamada y únicamente para el modelo que va a llamar: primero el principal, y el respaldo solo si el principal falla. La clave se descifra con la llave maestra, se pasa al SDK y no se guarda en ningún campo, log ni error. Si no se puede descifrar, ese modelo se trata como `sin_clave`.
+- **Solo tres proveedores, con su URL por defecto:** OpenAI, Anthropic y Google. No hay URL base configurable: el panel no puede apuntar la conversación a otro servidor (sin SSRF). El nombre del modelo se valida en la API (`esModeloValido`): letras, números, `.`, `_`, `:`, `@` y `-`, hasta 100 caracteres, sin `/`. Google admite solo el prefijo `models/` o `tunedModels/`. Así un nombre no puede cambiar la ruta de la petición al proveedor.
+- **Errores sin contenido:** el error del SDK trae el cuerpo enviado (la conversación del cliente), las cabeceras y la respuesta del proveedor. El gateway lo reduce a proveedor, modelo, motivo (`sin_clave`, `http`, `red` u `otro`), estado HTTP y número de llamadas (`ErrorDeIA`, sin `cause`). Eso mismo va al log (`ia.fallo`), a la respuesta de la prueba y a la auditoría. En streaming, un error a mitad del flujo se entrega como una parte `error` saneada.
+- **Uso medido sin datos:** `UsageEvent` guarda agente, proveedor, modelo, tokens, costo y conversación, sin texto. Si falla el registro, el log lleva solo el nombre del error. Un modelo sin precio en `ModelPricing` queda con costo 0 y deja `ia.sin_precio` en el log (B43).
+- **Prueba desde el panel:** `POST admin-api/ia/agentes/:agente/probar`.
+  - Exige sesión de admin y CSRF, como cualquier escritura.
+  - Manda un mensaje fijo, sin el prompt del agente ni datos de clientes, con 32 tokens de salida y 30 s de tope.
+  - Admite una prueba por agente cada 10 s (429 `prueba_reciente`), también mientras otra sigue en curso. El tope del gasto está en la memoria del proceso: a lo sumo 6 pruebas cada 10 s entre los 6 agentes.
+  - No exige reautenticación: no cambia la configuración, solo la usa.
+  - Queda en la auditoría como `agente_ia.probado`, con agente, proveedor, modelo y resultado (`principal`, `respaldo` o el código del error).
+- **El respaldo también exige reautenticación:** poner o cambiar `proveedorRespaldo` y `modeloRespaldo` decide a qué empresa puede ir la conversación, igual que el modelo principal. Quitarlo no la exige. Los dos campos van juntos (CHECK en la BD) y entran en la lista blanca de la auditoría.
+- **Pendiente:**
+  - cargar los precios de `ModelPricing` y una pantalla para editarlos (B43);
+  - aplicar el tope mensual antes de cada llamada (5.5);
+  - las salvaguardas del contenido (guardarraíles, inyección de prompt, herramientas de solo lectura) llegan con los agentes (5.2–5.4).

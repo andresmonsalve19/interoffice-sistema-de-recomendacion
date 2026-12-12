@@ -19,10 +19,10 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [013](013-configuracion-de-ia.md) | Configuración de IA en el panel: claves cifradas, modelo por agente y prompts versionados | Propuesta | 2026-12-12 |
 | [014](014-tablero-de-gasto-en-vivo.md) | Tablero de gasto de la IA en vivo con SSE y presupuesto mensual | Propuesta | 2026-12-12 |
 | [015](015-conversaciones-y-auditoria-en-el-panel.md) | Conversaciones, cotizaciones, retroalimentación y auditoría en el panel | Propuesta | 2026-12-12 |
+| [016](016-gateway-de-ia.md) | Gateway de IA multiproveedor con respaldo por agente y uso medido | Propuesta | 2026-12-12 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
 
-- Vercel AI SDK como capa multiproveedor (fase 5)
 - Precios fuera del LLM, con bloques estructurados (fase 5)
 
 ## Plantilla
