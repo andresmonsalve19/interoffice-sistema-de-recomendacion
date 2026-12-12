@@ -1,3 +1,4 @@
+export { LARGO_MAXIMO_NOTA_STOCK, PRECIO_MAXIMO, STOCK_MAXIMO } from './catalogo.js';
 export { esCorreoValido, LARGO_MAXIMO_CORREO, normalizarCorreo } from './correo.js';
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
@@ -21,3 +22,4 @@ export {
   type TrabajoAplicacion,
   type VistaPreviaImportacion,
 } from './importaciones.js';
+export { tieneInvisibles } from './texto.js';

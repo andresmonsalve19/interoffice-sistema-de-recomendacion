@@ -1,4 +1,5 @@
 import { EstadoProducto, TipoProducto } from '@interoffice/db';
+import { LARGO_MAXIMO_NOTA_STOCK, STOCK_MAXIMO } from '@interoffice/shared';
 import { z } from 'zod';
 import {
   conAlgunCampo,
@@ -48,9 +49,9 @@ function reglasInventario(
 
 const camposInventario = {
   estado: z.enum(EstadoProducto),
-  stock: z.number().int().min(0).max(10_000_000).nullable(),
+  stock: z.number().int().min(0).max(STOCK_MAXIMO).nullable(),
   disponibleDesde: fecha.nullable().optional(),
-  notaStock: textoOpcional(300).optional(),
+  notaStock: textoOpcional(LARGO_MAXIMO_NOTA_STOCK).optional(),
 };
 
 const camposCatalogo = {

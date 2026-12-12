@@ -333,6 +333,10 @@ describe('leerStock: lo que Excel muestra distinto de lo que se importaría', ()
         ['C-1', 'A', 1, 'DISPONIBLE'],
         ['C-2', 'B', 1, 'DISPONIBLE', null, 'a\u0090b'], // C1: el XML lo admite
         ['C-3', 'C', 1, 'DISPONIBLE', null, 'a\u200Bb'], // espacio de ancho cero
+        ['C-4', 'D', 1, 'DISPONIBLE', null, 'a\uFE0Fb'], // selector de variación
+        ['C-5', 'E', 1, 'DISPONIBLE', null, 'a\u3164b'], // relleno Hangul
+        ['C-6', 'F', 1, 'DISPONIBLE', null, 'a\u2800b'], // braille en blanco
+        ['C-7', 'G', 1, 'DISPONIBLE', null, 'a\uE000b'], // uso privado
       ],
       (hoja) => {
         hoja.getRow(2).hidden = true;
@@ -346,6 +350,10 @@ describe('leerStock: lo que Excel muestra distinto de lo que se importaría', ()
     expect(errores).toEqual([
       { fila: 3, mensaje: invisibles },
       { fila: 4, mensaje: invisibles },
+      { fila: 5, mensaje: invisibles },
+      { fila: 6, mensaje: invisibles },
+      { fila: 7, mensaje: invisibles },
+      { fila: 8, mensaje: invisibles },
     ]);
   });
 
