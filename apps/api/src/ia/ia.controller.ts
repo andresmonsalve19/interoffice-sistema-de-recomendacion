@@ -13,7 +13,12 @@ import {
 } from '@nestjs/common';
 import { AgenteIA, ProveedorIA } from '@interoffice/db';
 import { z } from 'zod';
-import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
+import {
+  type Actor,
+  ActorAdmin,
+  ExigirReautenticacion,
+  Reautenticacion,
+} from '../auth-admin/guardia.js';
 import { pipeId, textoLargo } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { AgentesService } from './agentes.service.js';
@@ -25,12 +30,37 @@ import { PromptsService } from './prompts.service.js';
  * 200 caracteres; el rango deja margen sin aceptar un texto cualquiera. El mensaje no la repite.
  */
 export const CLAVE_API = /^[\x21-\x7E]{20,300}$/;
-/** El nombre del modelo como lo da el proveedor (p. ej. `gpt-5-mini`, `models/gemini-3-pro`). */
-export const NOMBRE_MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
+/**
+ * El nombre del modelo como lo da el proveedor. OpenAI y Anthropic, sin barras (p. ej.
+ * `gpt-5-mini`, `ft:gpt-4o-mini:org:x:1`). Google pone el modelo en la ruta de la URL: solo
+ * admite el prefijo `models/` o `tunedModels/` y ninguna otra barra, para que el nombre no
+ * pueda llevar la clave a otra ruta del proveedor. En ninguno se acepta `..`.
+ */
+export const MODELO_SIN_RUTA = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
+export const MODELO_GOOGLE = /^(?:models\/|tunedModels\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/;
+
+export function esModeloValido(proveedor: ProveedorIA, modelo: string): boolean {
+  if (modelo.includes('..')) return false;
+  return (proveedor === 'GOOGLE' ? MODELO_GOOGLE : MODELO_SIN_RUTA).test(modelo);
+}
 /** Tope de tokens de respuesta por llamada; el gateway (fase 5) aplica además el presupuesto. */
 export const MAX_TOKENS = 128_000;
-/** Tope del texto de un prompt: el cuerpo de una solicitud no pasa de 64 KiB (app.ts). */
+/** Tope del texto de un prompt, en caracteres y en bytes: el cuerpo no pasa de 64 KiB (app.ts). */
 export const MAX_PROMPT = 30_000;
+export const MAX_PROMPT_BYTES = 60_000;
+/**
+ * Formas de las claves de API de los proveedores. Un prompt no debe llevar una: los clientes
+ * pueden pedirle a la IA que repita sus instrucciones (OWASP LLM07).
+ */
+export const CLAVE_EN_TEXTO = /(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,})/;
+
+const contenidoPrompt = textoLargo(MAX_PROMPT)
+  .refine((texto) => Buffer.byteLength(texto, 'utf8') <= MAX_PROMPT_BYTES, {
+    message: 'El texto es demasiado largo: recórtelo (tiene muchos símbolos o emojis).',
+  })
+  .refine((texto) => !CLAVE_EN_TEXTO.test(texto), {
+    message: 'El texto parece incluir una clave de API. Quítela: la IA podría repetirla.',
+  });
 
 const proveedor = z.enum(ProveedorIA);
 const agente = z.enum(AgenteIA);
@@ -41,16 +71,21 @@ const esquemaClave = z.strictObject({
     message: 'La clave debe tener de 20 a 300 caracteres, sin espacios. Cópiela de nuevo.',
   }),
 });
-const esquemaAgente = z.strictObject({
-  proveedor,
-  modelo: z.string().regex(NOMBRE_MODELO, {
+const esquemaAgente = z
+  .strictObject({
+    proveedor,
+    modelo: z.string().max(100),
+    temperatura: z.number().min(0).max(2),
+    maxTokens: z.number().int().min(1).max(MAX_TOKENS),
+  })
+  .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
+    path: ['modelo'],
     message: 'Escriba el nombre del modelo como lo da el proveedor, sin espacios.',
-  }),
-  temperatura: z.number().min(0).max(2),
-  maxTokens: z.number().int().min(1).max(MAX_TOKENS),
-});
-const esquemaPromptNuevo = z.strictObject({ agente, contenido: textoLargo(MAX_PROMPT) });
-const esquemaPromptEdicion = z.strictObject({ contenido: textoLargo(MAX_PROMPT) });
+  });
+const esquemaPromptNuevo = z.strictObject({ agente, contenido: contenidoPrompt });
+const esquemaPromptEdicion = z.strictObject({ contenido: contenidoPrompt });
+/** La huella del texto que vio quien activa: si el borrador cambió después, no se activa. */
+const esquemaActivar = z.strictObject({ huella: z.string().regex(/^[0-9a-f]{64}$/) });
 const esquemaFiltroPrompts = z.strictObject({ agente });
 
 /** Claves de los proveedores de IA (tarea 4.4). Ninguna respuesta trae la clave. */
@@ -91,13 +126,19 @@ export class AgentesController {
     return this.agentes.listar();
   }
 
+  /**
+   * Elegir o cambiar el proveedor o el modelo, o subir el tope de tokens, exige
+   * reautenticación (cambia quién recibe las conversaciones o cuánto cuesta cada respuesta).
+   * Bajar el tope o mover la temperatura, no (context/12 B40).
+   */
   @Put(':agente')
   configurar(
     @Param('agente', new ValidacionZod(agente)) nombre: AgenteIA,
     @Body(new ValidacionZod(esquemaAgente)) cuerpo: z.output<typeof esquemaAgente>,
     @ActorAdmin() actor: Actor,
+    @ExigirReautenticacion() exigirReautenticacion: () => void,
   ) {
-    return this.agentes.configurar(nombre, cuerpo, actor);
+    return this.agentes.configurar(nombre, cuerpo, actor, exigirReautenticacion);
   }
 }
 
@@ -148,7 +189,11 @@ export class PromptsController {
   @Post(':id/activar')
   @HttpCode(200)
   @Reautenticacion()
-  activar(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor) {
-    return this.prompts.activar(id, actor);
+  activar(
+    @Param('id', pipeId) id: string,
+    @Body(new ValidacionZod(esquemaActivar)) cuerpo: z.output<typeof esquemaActivar>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.prompts.activar(id, cuerpo.huella, actor);
   }
 }

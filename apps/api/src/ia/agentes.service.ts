@@ -5,6 +5,7 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { traducirErrorBd } from '../comun/bd.js';
 import { PRISMA } from '../configuracion.js';
 import { ClavesService } from './claves.service.js';
+import { bloquearAgente } from './candado.js';
 
 /** Los agentes, en el orden de docs/04 §1. */
 export const AGENTES = Object.values(AgenteIA);
@@ -73,11 +74,27 @@ export class AgentesService {
   }
 
   /** Crea o cambia la configuración del agente y la ata a su prompt activo. */
-  async configurar(agente: AgenteIA, datos: DatosAgente, actor: Actor) {
+  async configurar(
+    agente: AgenteIA,
+    datos: DatosAgente,
+    actor: Actor,
+    exigirReautenticacion: () => void,
+  ) {
     const temperatura = new Prisma.Decimal(datos.temperatura).toDecimalPlaces(2);
     try {
       return await this.bd.$transaction(async (tx) => {
+        // El mismo candado que `PromptsService.activar`: el prompt que se ata aquí no puede
+        // quedar archivado por una activación que se cruce.
+        await bloquearAgente(tx, agente);
         const antes = await tx.agentConfig.findUnique({ where: { agente }, select: CAMPOS });
+        if (
+          !antes ||
+          antes.proveedor !== datos.proveedor ||
+          antes.modelo !== datos.modelo ||
+          datos.maxTokens > antes.maxTokens
+        ) {
+          exigirReautenticacion();
+        }
         const activa = await tx.promptVersion.findFirst({
           where: { agente, estado: 'ACTIVA' },
           select: { id: true },

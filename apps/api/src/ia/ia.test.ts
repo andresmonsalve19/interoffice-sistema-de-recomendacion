@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLAVE_API, NOMBRE_MODELO } from './ia.controller.js';
+import { CLAVE_API, CLAVE_EN_TEXTO, esModeloValido } from './ia.controller.js';
 import { huellaPrompt } from './prompts.service.js';
 
 describe('formatos de la configuración de IA', () => {
@@ -18,16 +18,47 @@ describe('formatos de la configuración de IA', () => {
   });
 
   it('acepta nombres de modelo de los tres proveedores y rechaza espacios o un guion inicial', () => {
-    for (const bueno of [
-      'gpt-5-mini',
-      'claude-sonnet-5-5',
-      'models/gemini-3-pro',
-      'ft:gpt-4o:org@x',
-    ]) {
-      expect(NOMBRE_MODELO.test(bueno)).toBe(true);
+    for (const [proveedor, bueno] of [
+      ['OPENAI', 'gpt-5-mini'],
+      ['OPENAI', 'ft:gpt-4o:org@x'],
+      ['ANTHROPIC', 'claude-sonnet-5-5'],
+      ['GOOGLE', 'gemini-3-pro'],
+      ['GOOGLE', 'models/gemini-3-pro'],
+      ['GOOGLE', 'tunedModels/mi-modelo-1'],
+    ] as const) {
+      expect(esModeloValido(proveedor, bueno), bueno).toBe(true);
     }
-    for (const malo of ['', '-gpt', 'gpt 5', 'a'.repeat(101), 'gpt\n']) {
-      expect(NOMBRE_MODELO.test(malo)).toBe(false);
+    for (const malo of ['', '-gpt', 'gpt 5', 'a'.repeat(101), 'gpt\n', 'a..b']) {
+      expect(esModeloValido('OPENAI', malo), malo).toBe(false);
+    }
+  });
+
+  it('no deja que el nombre del modelo cambie la ruta de la URL del proveedor', () => {
+    expect(esModeloValido('OPENAI', 'models/gpt')).toBe(false);
+    expect(esModeloValido('ANTHROPIC', 'v1/claude')).toBe(false);
+    for (const malo of [
+      'models/x/../../v1beta/files/abc',
+      'models/../files',
+      'files/abc',
+      'models/a/b',
+      'models//a',
+      'models/',
+    ]) {
+      expect(esModeloValido('GOOGLE', malo), malo).toBe(false);
+    }
+  });
+
+  it('reconoce claves de API dentro del texto de un prompt', () => {
+    for (const clave of [
+      `sk-${'a'.repeat(20)}`,
+      `sk-proj-${'B1_'.repeat(8)}`,
+      `sk-ant-api03-${'c'.repeat(20)}`,
+      `AIza${'d'.repeat(35)}`,
+    ]) {
+      expect(CLAVE_EN_TEXTO.test(`Use la clave ${clave} para todo`), clave).toBe(true);
+    }
+    for (const texto of ['Pregunte el NIT del cliente', 'risk-free', 'sk-corta']) {
+      expect(CLAVE_EN_TEXTO.test(texto), texto).toBe(false);
     }
   });
 

@@ -6,13 +6,16 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
+import { bloquearAgente } from './candado.js';
 
 /** Huella del texto de un prompt: la auditoría dice qué versión exacta se activó sin copiarla. */
 export const huellaPrompt = (contenido: string) =>
   createHash('sha256').update(contenido, 'utf8').digest('hex');
 
-/** Tope de versiones del listado de un agente: el optimizador (fase 6) puede proponer muchas. */
+/** Tope de versiones del listado de un agente: el optimizador (fase 7) puede proponer muchas. */
 export const TOPE_VERSIONES = 200;
+/** Tope de borradores por agente: más no ayudan y llenarían el listado. */
+export const TOPE_BORRADORES = 50;
 
 const CAMPOS_LISTADO = {
   id: true,
@@ -47,7 +50,7 @@ function fotoDe(fila: {
  * Prompts versionados por agente (tarea 4.4, docs/04 §3). Una versión nueva nace BORRADOR;
  * se edita o se borra solo mientras lo sea. Activar una deja la anterior ARCHIVADA y apunta
  * la configuración del agente a la nueva, en una transacción. Una ACTIVA o ARCHIVADA no se
- * edita: queda como registro de lo que la IA usó. Las PROPUESTAS del optimizador (fase 6) se
+ * edita: queda como registro de lo que la IA usó. Las PROPUESTAS del optimizador (fase 7) se
  * aprueban por su propio flujo, con evaluación: aquí no se activan.
  */
 @Injectable()
@@ -57,14 +60,21 @@ export class PromptsService {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
   ) {}
 
+  /** Las versiones, de la más nueva a la más vieja, y la activa aparte (puede quedar fuera). */
   async listar(agente: AgenteIA) {
-    const filas = await this.bd.promptVersion.findMany({
-      where: { agente },
-      orderBy: { version: 'desc' },
-      take: TOPE_VERSIONES,
-      select: CAMPOS_LISTADO,
-    });
-    return { filas };
+    const [filas, activa] = await Promise.all([
+      this.bd.promptVersion.findMany({
+        where: { agente },
+        orderBy: { version: 'desc' },
+        take: TOPE_VERSIONES,
+        select: CAMPOS_LISTADO,
+      }),
+      this.bd.promptVersion.findFirst({
+        where: { agente, estado: 'ACTIVA' },
+        select: CAMPOS_LISTADO,
+      }),
+    ]);
+    return { filas, activa };
   }
 
   async detalle(id: string) {
@@ -80,6 +90,15 @@ export class PromptsService {
   async crear(agente: AgenteIA, contenido: string, actor: Actor) {
     try {
       return await this.bd.$transaction(async (tx) => {
+        await bloquearAgente(tx, agente);
+        const borradores = await tx.promptVersion.count({ where: { agente, estado: 'BORRADOR' } });
+        if (borradores >= TOPE_BORRADORES) {
+          throw new ErrorApi(
+            409,
+            'demasiados_borradores',
+            `Este agente ya tiene ${TOPE_BORRADORES} borradores. Borre alguno antes de crear otro.`,
+          );
+        }
         const ultima = await tx.promptVersion.findFirst({
           where: { agente },
           orderBy: { version: 'desc' },
@@ -153,18 +172,33 @@ export class PromptsService {
 
   /**
    * Activa un borrador o vuelve a una versión archivada. La que estaba activa queda
-   * ARCHIVADA y la configuración del agente, si existe, apunta a la nueva.
+   * ARCHIVADA y la configuración del agente, si existe, apunta a la nueva. `huella` es la del
+   * texto que vio quien activa: si el borrador cambió entre tanto (otra pestaña, otra sesión),
+   * no se activa un texto que nadie revisó.
    */
-  async activar(id: string, actor: Actor) {
+  async activar(id: string, huella: string, actor: Actor) {
     try {
       return await this.bd.$transaction(async (tx) => {
-        // Bloquea la fila: dos activaciones de la misma versión no se cruzan.
+        const agente = await tx.promptVersion.findUnique({
+          where: { id },
+          select: { agente: true },
+        });
+        if (!agente) throw noEncontrado(NO_EXISTE);
+        // Un agente a la vez (ver `bloquearAgente`), y la fila bloqueada contra ediciones.
+        await bloquearAgente(tx, agente.agente);
         await tx.$queryRaw`SELECT id FROM "PromptVersion" WHERE id = ${id}::uuid FOR UPDATE`;
         const elegida = await tx.promptVersion.findUnique({
           where: { id },
           select: { ...CAMPOS_LISTADO, contenido: true },
         });
         if (!elegida) throw noEncontrado(NO_EXISTE);
+        if (huellaPrompt(elegida.contenido) !== huella) {
+          throw new ErrorApi(
+            409,
+            'contenido_cambio',
+            'El texto de esta versión cambió mientras la revisaba. Revíselo de nuevo antes de activarla.',
+          );
+        }
         if (elegida.estado === 'ACTIVA') {
           throw new ErrorApi(409, 'ya_activa', 'Esta versión ya es la activa.');
         }
@@ -208,8 +242,9 @@ export class PromptsService {
             accion: 'prompt.activado',
             entidad: 'PromptVersion',
             entidadId: id,
-            antes: fotoDe(elegida),
-            despues: { estado: 'ACTIVA' },
+            // La foto completa después (con la huella): dice qué texto exacto quedó activo.
+            antes: { estado: elegida.estado },
+            despues: fotoDe({ ...elegida, estado: 'ACTIVA' }),
           },
           tx,
         );

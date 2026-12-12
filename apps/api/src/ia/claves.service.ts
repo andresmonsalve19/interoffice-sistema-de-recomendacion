@@ -16,6 +16,7 @@ const CAMPOS = {
   id: true,
   proveedor: true,
   last4: true,
+  keyVersion: true,
   activo: true,
   createdAt: true,
   creadaPor: { select: { nombre: true } },
@@ -56,9 +57,11 @@ export class ClavesService {
         select: { ...CAMPOS, updatedAt: true },
       }),
     ]);
-    const fila = ({ creadaPor, ...resto }: (typeof activas)[number]) => ({
+    const fila = ({ creadaPor, keyVersion, ...resto }: (typeof activas)[number]) => ({
       ...resto,
       creadaPor: creadaPor.nombre,
+      // Cifrada con otra versión de la llave maestra: el gateway no la puede usar.
+      requiereVolverAGuardar: keyVersion !== this.entorno.MASTER_KEY_VERSION,
     });
     return {
       activas: activas.map(fila),
@@ -75,7 +78,9 @@ export class ClavesService {
    */
   async registrar(proveedor: ProveedorIA, clave: string, actor: Actor) {
     const id = randomUUID();
-    const cifrada = cifrar(this.entorno.MASTER_KEY, Buffer.from(clave, 'utf8'), contextoClave(id));
+    const enClaro = Buffer.from(clave, 'utf8');
+    const cifrada = cifrar(this.entorno.MASTER_KEY, enClaro, contextoClave(id));
+    enClaro.fill(0);
     const last4 = clave.slice(-4);
     try {
       return await this.bd.$transaction(async (tx) => {
@@ -83,11 +88,14 @@ export class ClavesService {
           where: { proveedor, activo: true },
           select: { id: true, proveedor: true, last4: true, keyVersion: true, activo: true },
         });
-        if (anterior) {
-          await tx.aIProviderConfig.update({
-            where: { id: anterior.id },
-            data: { activo: false, apiKeyEnc: SIN_CLAVE },
-          });
+        // Solo si sigue activa: un `quitar` que se cruce ya la auditó.
+        const { count } = anterior
+          ? await tx.aIProviderConfig.updateMany({
+              where: { id: anterior.id, activo: true },
+              data: { activo: false, apiKeyEnc: SIN_CLAVE },
+            })
+          : { count: 0 };
+        if (anterior && count > 0) {
           await this.auditoria.registrarCambio(
             {
               ...actor,
@@ -118,12 +126,16 @@ export class ClavesService {
             entidad: 'AIProviderConfig',
             entidadId: nueva.id,
             antes: null,
-            despues: { ...nueva, keyVersion: this.entorno.MASTER_KEY_VERSION },
+            despues: nueva,
           },
           tx,
         );
-        const { creadaPor, ...resto } = nueva;
-        return { ...resto, creadaPor: creadaPor.nombre };
+        const { creadaPor, keyVersion, ...resto } = nueva;
+        return {
+          ...resto,
+          creadaPor: creadaPor.nombre,
+          requiereVolverAGuardar: keyVersion !== this.entorno.MASTER_KEY_VERSION,
+        };
       });
     } catch (error) {
       // Dos registros a la vez para el mismo proveedor: el índice único deja pasar uno.
@@ -160,10 +172,13 @@ export class ClavesService {
     });
   }
 
-  /** Los proveedores con una clave activa (para avisar en el panel qué agente no tiene). */
+  /**
+   * Los proveedores con una clave activa que el gateway puede usar (cifrada con la versión
+   * vigente de la llave maestra), para avisar en el panel qué agente no tiene.
+   */
   async proveedoresConClave(): Promise<Set<ProveedorIA>> {
     const filas = await this.bd.aIProviderConfig.findMany({
-      where: { activo: true },
+      where: { activo: true, keyVersion: this.entorno.MASTER_KEY_VERSION },
       select: { proveedor: true },
     });
     return new Set(filas.map((fila) => fila.proveedor));
