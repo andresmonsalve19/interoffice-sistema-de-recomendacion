@@ -22,8 +22,9 @@ export default function PaginaListas() {
       <div>
         <h1 className="text-2xl font-semibold text-neutral-900">Listas de precios</h1>
         <p className="mt-1 text-neutral-700">
-          La lista por defecto es la de quien no está registrado. Las demás piden un código enviado
-          al correo del cliente. Los precios son en pesos, sin IVA.
+          La lista por defecto la ven quienes no están registrados, los recién registrados, los
+          clientes inactivos y los clientes asignados a ella. Las demás piden un código enviado al
+          correo del cliente. Los precios son en pesos, sin IVA.
         </p>
       </div>
       {listas.error ? <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} /> : null}
@@ -70,7 +71,7 @@ export default function PaginaListas() {
                   ) : lista.requiereOtp ? (
                     <Etiqueta>Con código al correo</Etiqueta>
                   ) : (
-                    <Etiqueta tono="alerta">Sin código</Etiqueta>
+                    <Etiqueta tono="alerta">Sin verificación</Etiqueta>
                   )}
                 </td>
                 <td className={`${TD} text-right tabular-nums`}>{numero(lista.precios)}</td>

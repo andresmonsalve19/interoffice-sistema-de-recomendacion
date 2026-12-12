@@ -106,11 +106,14 @@ export function EditorPrecio({
               error ? 'border-red-700' : 'border-neutral-500'
             } ${FOCO}`}
           />
-          {error ? (
-            <p id={idError} className="max-w-56 text-left text-sm font-medium text-red-800">
-              {error}
-            </p>
-          ) : null}
+          {/* Siempre montada: el error se anuncia aunque el foco ya esté en el campo. */}
+          <div role="alert" aria-atomic="true">
+            {error ? (
+              <p id={idError} className="max-w-56 text-left text-sm font-medium text-red-800">
+                {error}
+              </p>
+            ) : null}
+          </div>
         </div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
           Guardar
@@ -130,8 +133,14 @@ export function EditorPrecio({
 
   if (modo === 'quitando') {
     return (
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <p className="text-sm text-neutral-900">¿Quitar este precio?</p>
+      <div
+        role="group"
+        aria-labelledby={`${id}-pregunta`}
+        className="flex flex-wrap items-center justify-end gap-2"
+      >
+        <p id={`${id}-pregunta`} className="text-sm text-neutral-900">
+          ¿Quitar el precio de {descripcion}?
+        </p>
         <Boton variante="peligro" ocupado={ocupado} textoOcupado="Quitando…" onClick={quitar}>
           Sí, quitar
         </Boton>
@@ -141,11 +150,9 @@ export function EditorPrecio({
             if (!ocupado) cerrar();
           }}
         />
-        {error ? (
-          <p role="alert" className="w-full text-right text-sm font-medium text-red-800">
-            {error}
-          </p>
-        ) : null}
+        <div role="alert" aria-atomic="true" className="w-full">
+          {error ? <p className="text-right text-sm font-medium text-red-800">{error}</p> : null}
+        </div>
       </div>
     );
   }

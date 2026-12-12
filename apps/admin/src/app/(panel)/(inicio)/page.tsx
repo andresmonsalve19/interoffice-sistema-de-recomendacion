@@ -31,7 +31,7 @@ export default function Inicio() {
             <li key={ruta}>
               <Link
                 href={ruta}
-                className={`font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
+                className={`inline-flex min-h-11 items-center font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
               >
                 {nombre}
               </Link>

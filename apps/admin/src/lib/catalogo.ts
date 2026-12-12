@@ -213,13 +213,18 @@ export function documentoCompleto(cliente: Pick<Cliente, 'tipoDoc' | 'documento'
 }
 
 /**
- * Entero de un campo de texto: acepta separadores de miles (`1.250.000`, `1 250 000`; `\s`
- * incluye el espacio duro) y nada más. `null` si no es un entero de 0 en adelante. Los decimales no se aceptan: los precios son
- * en pesos enteros y el stock en unidades.
+ * Entero de un campo de texto, con o sin separadores de miles (`1.250.000`, `1 250 000`; `\s`
+ * incluye el espacio duro). Los grupos tienen que ser de tres cifras y con el mismo separador:
+ * `450000.00` o `12.5` no son `45000000` ni `125`, son un error. `null` si no es un entero de 0
+ * en adelante: los precios son en pesos enteros y el stock en unidades.
  */
 export function enteroDe(texto: string): number | null {
-  const limpio = texto.trim().replace(/[.\s]/g, '');
-  if (!/^\d{1,15}$/.test(limpio)) return null;
+  const recortado = texto.trim();
+  if (!/^\d+$/.test(recortado) && !/^\d{1,3}([.\s])\d{3}(?:\1\d{3})*$/.test(recortado)) {
+    return null;
+  }
+  const limpio = recortado.replace(/[.\s]/g, '');
+  if (limpio.length > 15) return null;
   const valor = Number(limpio);
   return Number.isSafeInteger(valor) ? valor : null;
 }

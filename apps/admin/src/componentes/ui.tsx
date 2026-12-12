@@ -214,7 +214,7 @@ export function Boton({
         if (ocupado) evento.preventDefault();
         else onClick?.(evento);
       }}
-      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} inline-flex items-center justify-center gap-2 text-base disabled:cursor-not-allowed aria-disabled:cursor-progress ${FOCO}`}
+      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} inline-flex items-center justify-center gap-2 text-base disabled:cursor-not-allowed ${ocupado ? 'cursor-progress' : 'aria-disabled:cursor-not-allowed'} ${FOCO}`}
       {...props}
     >
       {ocupado && textoOcupado ? textoOcupado : children}
@@ -233,15 +233,22 @@ const TONOS = {
 export function Aviso({
   tono,
   titulo,
+  idTitulo,
   children,
 }: {
   tono: keyof typeof TONOS;
   titulo?: string;
+  /** Id del título, para nombrar un grupo con él. */
+  idTitulo?: string;
   children: ReactNode;
 }) {
   return (
     <div className={`rounded-md border-l-4 px-4 py-3 text-sm ${TONOS[tono]}`}>
-      {titulo ? <p className="font-semibold">{titulo}</p> : null}
+      {titulo ? (
+        <p id={idTitulo} className="font-semibold">
+          {titulo}
+        </p>
+      ) : null}
       <div className={titulo ? 'mt-1' : undefined}>{children}</div>
     </div>
   );
@@ -286,8 +293,10 @@ export function Tarjeta({ children, className = '' }: { children: ReactNode; cla
 }
 
 /**
- * Confirmación en línea de una acción que no se deshace. Al aparecer, el foco va a «Cancelar»
- * (la opción segura); devolverlo al cerrar es de quien la muestra.
+ * Confirmación en línea de una acción que no se deshace: un grupo con la pregunta como nombre y
+ * el detalle como descripción, para que el lector de pantalla los lea al llegar a «Cancelar».
+ * Al aparecer, el foco va a «Cancelar» (la opción segura); devolverlo al cerrar es de quien la
+ * muestra.
  */
 export function Confirmacion({
   titulo,
@@ -309,32 +318,35 @@ export function Confirmacion({
   alCancelar: () => void;
 }) {
   const cancelar = useRef<HTMLButtonElement>(null);
+  const id = useId();
   useEffect(() => {
     cancelar.current?.focus();
   }, []);
   return (
-    <Aviso tono="advertencia" titulo={titulo}>
-      {children}
-      <div className="mt-3 flex flex-wrap gap-3">
-        <Boton
-          variante={peligro ? 'peligro' : 'principal'}
-          ocupado={ocupado}
-          textoOcupado={textoOcupado}
-          onClick={alConfirmar}
-        >
-          {textoConfirmar}
-        </Boton>
-        <Boton
-          ref={cancelar}
-          variante="secundario"
-          aria-disabled={ocupado || undefined}
-          onClick={() => {
-            if (!ocupado) alCancelar();
-          }}
-        >
-          Cancelar
-        </Boton>
-      </div>
-    </Aviso>
+    <div role="group" aria-labelledby={`${id}-titulo`} aria-describedby={`${id}-cuerpo`}>
+      <Aviso tono="advertencia" titulo={titulo} idTitulo={`${id}-titulo`}>
+        <div id={`${id}-cuerpo`}>{children}</div>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <Boton
+            variante={peligro ? 'peligro' : 'principal'}
+            ocupado={ocupado}
+            textoOcupado={textoOcupado}
+            onClick={alConfirmar}
+          >
+            {textoConfirmar}
+          </Boton>
+          <Boton
+            ref={cancelar}
+            variante="secundario"
+            aria-disabled={ocupado || undefined}
+            onClick={() => {
+              if (!ocupado) alCancelar();
+            }}
+          >
+            Cancelar
+          </Boton>
+        </div>
+      </Aviso>
+    </div>
   );
 }

@@ -39,6 +39,22 @@ describe('enteroDe', () => {
       expect(enteroDe(texto)).toBeNull();
     }
   });
+
+  it('rechaza puntos que no separan miles: no multiplica el valor', () => {
+    for (const texto of [
+      '450000.00',
+      '12.5',
+      '1.5',
+      '1.25.000',
+      '1.250 000',
+      '.250',
+      '1.',
+      '1..250',
+    ]) {
+      expect(enteroDe(texto)).toBeNull();
+    }
+    expect(enteroDe('450.000')).toBe(450_000);
+  });
 });
 
 describe('problemaInventario', () => {

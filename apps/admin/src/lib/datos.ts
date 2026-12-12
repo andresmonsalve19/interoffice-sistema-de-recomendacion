@@ -6,12 +6,16 @@ import { useSesion } from './sesion';
 
 interface Resultado<T> {
   clave: string;
+  ruta: string;
   datos: T | null;
   error: string | null;
 }
 
 export interface Consulta<T> {
-  /** Lo último que llegó; mientras carga otra ruta, se sigue mostrando lo anterior. */
+  /**
+   * Lo último que llegó; mientras carga otra ruta, se sigue mostrando lo anterior. Si falla, se
+   * conservan solo los datos de la misma ruta (al recargar), y `error` lo dice.
+   */
   datos: T | null;
   error: string | null;
   cargando: boolean;
@@ -36,13 +40,15 @@ export function useConsulta<T>(ruta: string | null): Consulta<T> {
     const estaClave = `${version}|${ruta}`;
     pedir<T>(ruta, { senal: control.signal }).then(
       (datos) => {
-        if (!control.signal.aborted) setResultado({ clave: estaClave, datos, error: null });
+        if (!control.signal.aborted) setResultado({ clave: estaClave, ruta, datos, error: null });
       },
       (error: unknown) => {
         if (control.signal.aborted) return;
+        // Los datos de otra ruta (otro filtro, otra página) no se muestran como si fueran estos.
         setResultado((anterior) => ({
           clave: estaClave,
-          datos: anterior?.datos ?? null,
+          ruta,
+          datos: anterior?.ruta === ruta ? anterior.datos : null,
           error: mensajeDe(error),
         }));
       },

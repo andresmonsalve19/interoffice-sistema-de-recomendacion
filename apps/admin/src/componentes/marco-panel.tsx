@@ -74,7 +74,7 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
           </div>
         </div>
         <nav aria-label="Secciones del panel" className="mx-auto max-w-6xl px-4">
-          <ul className="-mb-px flex gap-1 overflow-x-auto">
+          <ul className="-mb-px flex flex-wrap gap-x-1">
             {SECCIONES.map((seccion) => {
               const actual = esSeccionActual(rutaActual, seccion.ruta);
               return (

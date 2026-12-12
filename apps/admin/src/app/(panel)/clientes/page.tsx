@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import {
   BarraFiltros,
   ENLACE,
@@ -16,7 +16,7 @@ import {
   Tabla,
   valorDe,
 } from '../../../componentes/tabla';
-import { Campo, Selector } from '../../../componentes/ui';
+import { Aviso, Campo, Selector } from '../../../componentes/ui';
 import {
   type ClienteFila,
   documentoCompleto,
@@ -66,9 +66,11 @@ function Clientes() {
         </p>
       </div>
 
+      {parametros.get('suprimido') === '1' ? <AvisoSuprimido /> : null}
+
       <BarraFiltros
-        key={parametros.toString()}
         nombre="clientes"
+        valores={filtros}
         hrefLimpiar="/clientes"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) =>
@@ -90,6 +92,8 @@ function Clientes() {
           ayuda="Nombre, correo o número de documento completo."
         />
         <Selector
+          // Se monta otra vez al llegar las listas: antes no está la opción del filtro.
+          key={listas.datos ? 'con-listas' : 'sin-listas'}
           etiqueta="Lista"
           name="listaId"
           vacia="Todas"
@@ -128,7 +132,11 @@ function Clientes() {
       </BarraFiltros>
 
       {clientes.error ? (
-        <ErrorCarga mensaje={clientes.error} alReintentar={clientes.recargar} />
+        <ErrorCarga
+          mensaje={clientes.error}
+          alReintentar={clientes.recargar}
+          desactualizado={datos !== null}
+        />
       ) : null}
       <p role="status" className="text-sm text-neutral-700">
         {clientes.cargando
@@ -205,6 +213,20 @@ function Clientes() {
           />
         </>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Confirmación al volver de suprimir un cliente. Recibe el foco para que se lea (una región viva
+ * que ya trae el texto al montarse no siempre se anuncia) y no deja el foco en el `<body>`.
+ */
+function AvisoSuprimido() {
+  const caja = useRef<HTMLDivElement>(null);
+  useEffect(() => caja.current?.focus(), []);
+  return (
+    <div ref={caja} tabIndex={-1} className="outline-none">
+      <Aviso tono="exito">Se suprimieron los datos del cliente.</Aviso>
     </div>
   );
 }

@@ -40,6 +40,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
   const { pedir } = useSesion();
   const idTitulo = useId();
   const campoStock = useRef<HTMLInputElement>(null);
+  const formulario = useRef<HTMLFormElement>(null);
   const [estado, setEstado] = useState<EstadoProducto>(producto.estado);
   const [stock, setStock] = useState(producto.stock === null ? '' : String(producto.stock));
   const [fecha, setFecha] = useState(producto.disponibleDesde?.slice(0, 10) ?? '');
@@ -68,6 +69,8 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
           : problemaInventario(estado, valorStock);
       if (problema) {
         setErrores({ stock: problema });
+        // El aviso se anuncia aunque el foco ya esté en el campo.
+        setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
         campoStock.current?.focus();
         return;
       }
@@ -82,6 +85,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
             ...(completo ? { disponibleDesde: fecha || null, notaStock: nota.trim() || null } : {}),
           },
         });
+        setMotivo('');
         alGuardar(guardado);
       } catch (error) {
         const porCampo = erroresPorCampo(error) as Errores;
@@ -91,12 +95,20 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
             ? { texto: 'Revise los campos marcados.', tono: 'error' }
             : resultadoDeError(error),
         );
+        const primero = Object.keys(porCampo)[0];
+        if (primero) formulario.current?.querySelector<HTMLElement>(`[name="${primero}"]`)?.focus();
       }
     });
   }
 
   return (
-    <form onSubmit={enviar} noValidate aria-labelledby={idTitulo} className="flex flex-col gap-4">
+    <form
+      ref={formulario}
+      onSubmit={enviar}
+      noValidate
+      aria-labelledby={idTitulo}
+      className="flex flex-col gap-4"
+    >
       <p id={idTitulo} className="font-semibold text-neutral-900">
         Inventario de {producto.referencia}
       </p>
@@ -104,7 +116,9 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
       <div className="grid gap-4 sm:grid-cols-2">
         <Selector
           etiqueta="Estado"
+          name="estado"
           opciones={OPCIONES_ESTADO}
+          ayuda="Al cambiarlo, el stock se ajusta solo (agotado: 0; sin inventario: vacío)."
           value={estado}
           onChange={(evento) => cambiarEstado(evento.target.value as EstadoProducto)}
           error={errores.estado ?? null}
@@ -112,6 +126,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
         <Campo
           ref={campoStock}
           etiqueta="Stock (unidades)"
+          name="stock"
           inputMode="numeric"
           autoComplete="off"
           value={stock}
@@ -123,6 +138,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
           <>
             <Campo
               etiqueta="Disponible desde (opcional)"
+              name="disponibleDesde"
               type="date"
               value={fecha}
               onChange={(evento) => setFecha(evento.target.value)}
@@ -130,6 +146,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
             />
             <Campo
               etiqueta="Nota de stock (opcional)"
+              name="notaStock"
               maxLength={LARGO_MAXIMO_NOTA_STOCK}
               value={nota}
               onChange={(evento) => setNota(evento.target.value)}
@@ -141,6 +158,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
         <div className="sm:col-span-2">
           <Campo
             etiqueta="Motivo del cambio (opcional)"
+            name="motivo"
             maxLength={LARGO_MAXIMO_MOTIVO}
             value={motivo}
             onChange={(evento) => setMotivo(evento.target.value)}

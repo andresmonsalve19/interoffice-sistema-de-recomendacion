@@ -91,8 +91,8 @@ function Productos() {
       </div>
 
       <BarraFiltros
-        key={parametros.toString()}
         nombre="productos"
+        valores={filtros}
         hrefLimpiar="/productos"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) =>
@@ -114,6 +114,8 @@ function Productos() {
           ayuda="Código, referencia, nombre o modelo."
         />
         <Selector
+          // Se monta otra vez al llegar las categorías: antes no está la opción del filtro.
+          key={categorias.datos ? 'con-categorias' : 'sin-categorias'}
           etiqueta="Categoría"
           name="categoriaId"
           vacia="Todas"
@@ -148,7 +150,11 @@ function Productos() {
 
       <RegionMensaje mensaje={mensaje} tono="exito" />
       {productos.error ? (
-        <ErrorCarga mensaje={productos.error} alReintentar={productos.recargar} />
+        <ErrorCarga
+          mensaje={productos.error}
+          alReintentar={productos.recargar}
+          desactualizado={productos.datos !== null}
+        />
       ) : null}
 
       <p role="status" className="text-sm text-neutral-700">

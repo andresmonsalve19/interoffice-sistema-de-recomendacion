@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { type ReactNode, useId } from 'react';
+import { useRouter } from 'next/navigation';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { numero } from '../lib/catalogo';
 import { totalPaginas } from '../lib/filtros';
 import { Aviso, Boton, FOCO } from './ui';
@@ -12,9 +13,10 @@ export const TD = 'px-3 py-2 align-top text-sm text-neutral-900';
 export const ENLACE = `text-sky-800 underline underline-offset-2 hover:text-sky-950 ${FOCO}`;
 
 /**
- * Tabla con título (`caption`) y desplazamiento horizontal. El contenedor que se desplaza se
- * puede enfocar y tiene nombre, para moverlo con el teclado (WCAG 2.1.1). Mientras carga otra
- * página o filtro, se marca ocupada y se atenúa, sin quitar lo anterior.
+ * Tabla con título (`caption`) y desplazamiento horizontal. Si no cabe, el contenedor que se
+ * desplaza se puede enfocar y tiene nombre, para moverlo con el teclado (WCAG 2.1.1); si cabe,
+ * no agrega una parada de tabulación de más. Mientras carga otra página o filtro, se marca
+ * ocupada y se atenúa, sin quitar lo anterior.
  */
 export function Tabla({
   titulo,
@@ -28,16 +30,29 @@ export function Tabla({
   children: ReactNode;
 }) {
   const id = useId();
+  const contenedor = useRef<HTMLDivElement>(null);
+  const [desborda, setDesborda] = useState(false);
+  useEffect(() => {
+    const elemento = contenedor.current;
+    if (!elemento) return;
+    const medir = () => setDesborda(elemento.scrollWidth > elemento.clientWidth);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(elemento);
+    if (elemento.firstElementChild) observador.observe(elemento.firstElementChild);
+    return () => observador.disconnect();
+  }, []);
   return (
     <div
+      ref={contenedor}
       role="region"
       aria-labelledby={id}
-      tabIndex={0}
+      tabIndex={desborda ? 0 : undefined}
       className={`overflow-x-auto rounded-lg border border-neutral-300 bg-white ${FOCO}`}
     >
       <table
         aria-busy={ocupada || undefined}
-        className={`w-full border-collapse ${ocupada ? 'opacity-60' : ''}`}
+        className={`w-full border-collapse ${ocupada ? 'opacity-80' : ''}`}
       >
         <caption
           id={id}
@@ -68,7 +83,9 @@ export const FILA = 'border-b border-neutral-200 last:border-b-0';
 
 /**
  * Páginas de un listado, con enlaces reales: se abren en otra pestaña y el «Atrás» funciona.
- * El resumen («51–100 de 230») se anuncia al cambiar de página.
+ * «Anterior» y «Siguiente» son siempre el mismo enlace (marcado `aria-disabled` en el borde), así
+ * el foco no se pierde al llegar a la primera o la última página. Una página fuera de rango (la
+ * dirección vieja o el último precio de la última página que se quitó) lleva a la última.
  */
 export function Paginacion({
   nombre,
@@ -84,12 +101,15 @@ export function Paginacion({
   total: number;
   hrefDe: (pagina: number) => string;
 }) {
+  const router = useRouter();
   const paginas = totalPaginas(total, porPagina);
-  const desde = total === 0 ? 0 : (pagina - 1) * porPagina + 1;
-  const hasta = Math.min(total, pagina * porPagina);
-  const claseEnlace = `inline-flex min-h-11 items-center rounded-md border border-neutral-500 bg-white px-4 font-medium text-neutral-900 hover:bg-neutral-100 ${FOCO}`;
-  const claseInactivo =
-    'inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 text-neutral-600';
+  const fuera = pagina > paginas;
+  const hrefUltima = hrefDe(paginas);
+  useEffect(() => {
+    if (fuera) router.replace(hrefUltima);
+  }, [fuera, hrefUltima, router]);
+  const desde = total === 0 || fuera ? 0 : (pagina - 1) * porPagina + 1;
+  const hasta = fuera ? 0 : Math.min(total, pagina * porPagina);
   return (
     <nav
       aria-label={`Páginas de ${nombre}`}
@@ -98,47 +118,77 @@ export function Paginacion({
       <p className="text-sm text-neutral-700">
         {total === 0
           ? 'Sin resultados.'
-          : `${numero(desde)}–${numero(hasta)} de ${numero(total)} · página ${numero(pagina)} de ${numero(paginas)}`}
+          : fuera
+            ? 'Esta página ya no existe; vamos a la última…'
+            : `${numero(desde)}–${numero(hasta)} de ${numero(total)} · página ${numero(pagina)} de ${numero(paginas)}`}
       </p>
       <ul className="flex gap-2">
         <li>
-          {pagina > 1 ? (
-            <Link href={hrefDe(pagina - 1)} className={claseEnlace} rel="prev">
-              Anterior
-            </Link>
-          ) : (
-            <span className={claseInactivo} aria-disabled="true">
-              Anterior
-            </span>
-          )}
+          <EnlacePagina
+            href={hrefDe(Math.max(1, pagina - 1))}
+            activo={pagina > 1 && !fuera}
+            rel="prev"
+          >
+            Anterior
+          </EnlacePagina>
         </li>
         <li>
-          {pagina < paginas ? (
-            <Link href={hrefDe(pagina + 1)} className={claseEnlace} rel="next">
-              Siguiente
-            </Link>
-          ) : (
-            <span className={claseInactivo} aria-disabled="true">
-              Siguiente
-            </span>
-          )}
+          <EnlacePagina href={hrefDe(pagina + 1)} activo={pagina < paginas} rel="next">
+            Siguiente
+          </EnlacePagina>
         </li>
       </ul>
     </nav>
   );
 }
 
-/** Error al cargar un listado o una ficha, con la opción de volver a intentar. */
+function EnlacePagina({
+  href,
+  activo,
+  rel,
+  children,
+}: {
+  href: string;
+  activo: boolean;
+  rel: 'prev' | 'next';
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      rel={activo ? rel : undefined}
+      aria-disabled={activo ? undefined : true}
+      onClick={(evento) => {
+        if (!activo) evento.preventDefault();
+      }}
+      className={`inline-flex min-h-11 items-center rounded-md border px-4 font-medium ${
+        activo
+          ? 'border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100'
+          : 'cursor-not-allowed border-neutral-300 text-neutral-600'
+      } ${FOCO}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/**
+ * Error al cargar un listado o una ficha, con la opción de volver a intentar. Con
+ * `desactualizado`, lo que sigue en pantalla es de antes (falló al recargar tras un cambio).
+ */
 export function ErrorCarga({
   mensaje,
   alReintentar,
+  desactualizado = false,
 }: {
   mensaje: string;
   alReintentar: () => void;
+  desactualizado?: boolean;
 }) {
   return (
-    <Aviso tono="error" titulo="No se pudo cargar">
+    <Aviso tono="error" titulo={desactualizado ? 'No se pudo actualizar' : 'No se pudo cargar'}>
       <p>{mensaje}</p>
+      {desactualizado ? <p className="mt-1">Lo que ve abajo puede no estar al día.</p> : null}
       <div className="mt-3">
         <Boton variante="secundario" onClick={alReintentar}>
           Reintentar
@@ -173,23 +223,41 @@ export function Etiqueta({
 
 /**
  * Filtros de un listado: se aplican al enviar (no al elegir, WCAG 3.2.2) y quedan en la
- * dirección. `alFiltrar` recibe los valores del formulario.
+ * dirección. `alFiltrar` recibe los valores del formulario. Los campos no se controlan: cuando
+ * la dirección cambia por fuera («Quitar filtros», «Atrás»), se ponen los `valores` de la
+ * dirección en el mismo formulario, sin volver a montarlo (el foco se queda donde estaba).
  */
 export function BarraFiltros({
   nombre,
+  valores,
   alFiltrar,
   hrefLimpiar,
   hayFiltros,
   children,
 }: {
   nombre: string;
+  /** Los filtros de la dirección, por `name` de campo. */
+  valores: Record<string, string>;
   alFiltrar: (valores: FormData) => void;
   hrefLimpiar: string;
   hayFiltros: boolean;
   children: ReactNode;
 }) {
+  const formulario = useRef<HTMLFormElement>(null);
+  const firma = JSON.stringify(valores);
+  useEffect(() => {
+    const elementos = formulario.current?.elements;
+    if (!elementos) return;
+    for (const [clave, valor] of Object.entries(JSON.parse(firma) as Record<string, string>)) {
+      const campo = elementos.namedItem(clave);
+      if (campo instanceof HTMLInputElement || campo instanceof HTMLSelectElement) {
+        campo.value = valor;
+      }
+    }
+  }, [firma]);
   return (
     <form
+      ref={formulario}
       role="search"
       aria-label={`Filtrar ${nombre}`}
       onSubmit={(evento) => {

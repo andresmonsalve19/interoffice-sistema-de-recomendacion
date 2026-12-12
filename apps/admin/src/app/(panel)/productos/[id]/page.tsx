@@ -41,7 +41,9 @@ import {
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { esUuid } from '../../../../lib/filtros';
+import { useValores } from '../../../../lib/formulario';
 import { useSesion } from '../../../../lib/sesion';
+import { useTitulo } from '../../../../lib/titulo';
 
 type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
 
@@ -50,6 +52,7 @@ export default function PaginaProducto() {
   const valido = esUuid(id);
   const producto = useConsulta<ProductoDetalle>(valido ? `productos/${segmento(id)}` : null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  useTitulo(producto.datos?.nombre ?? null, 'Productos');
 
   const volver = (
     <Link href="/productos" className={`text-sm ${ENLACE}`}>
@@ -77,6 +80,9 @@ export default function PaginaProducto() {
           <ErrorCarga mensaje={producto.error} alReintentar={producto.recargar} />
         </>
       ) : null}
+      {producto.error && datos ? (
+        <ErrorCarga mensaje={producto.error} alReintentar={producto.recargar} desactualizado />
+      ) : null}
       {!datos ? (
         producto.error ? null : (
           <p role="status" className="text-neutral-700">
@@ -98,7 +104,6 @@ export default function PaginaProducto() {
           </div>
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
           <DatosCatalogo
-            key={datos.updatedAt}
             producto={datos}
             alGuardar={(texto) => {
               setMensaje({ texto, tono: 'exito' });
@@ -113,7 +118,6 @@ export default function PaginaProducto() {
             </p>
             <div className="mt-4 max-w-2xl">
               <FormularioInventario
-                key={datos.updatedAt}
                 producto={datos}
                 completo
                 alGuardar={() => {
@@ -162,7 +166,28 @@ type CampoCatalogo =
   | 'descripcion'
   | 'activo';
 
-/** Datos del catálogo (`PATCH productos/:id`): solo se envía lo que cambió. */
+type ValoresCatalogo = {
+  referencia: string;
+  nombre: string;
+  codigo: string;
+  familia: string;
+  tipo: TipoProducto;
+  categoriaId: string;
+  descripcion: string;
+  activo: boolean;
+};
+
+/** El valor que se envía: texto recortado, y `null` para el código o el modelo vacíos. */
+function normalizar(campo: CampoCatalogo, valor: string | boolean): string | boolean | null {
+  if (typeof valor !== 'string') return valor;
+  const recortado = valor.trim();
+  return (campo === 'codigo' || campo === 'familia') && recortado === '' ? null : recortado;
+}
+
+/**
+ * Datos del catálogo (`PATCH productos/:id`): solo se envía lo que cambió. Al guardar el
+ * inventario no se pierde lo que se estaba escribiendo aquí (`useValores`).
+ */
 function DatosCatalogo({
   producto,
   alGuardar,
@@ -172,7 +197,7 @@ function DatosCatalogo({
 }) {
   const { pedir } = useSesion();
   const categorias = useConsulta<{ filas: Categoria[] }>('categorias');
-  const inicial = {
+  const inicial: ValoresCatalogo = {
     referencia: producto.referencia,
     nombre: producto.nombre,
     codigo: producto.codigo ?? '',
@@ -182,15 +207,11 @@ function DatosCatalogo({
     descripcion: producto.descripcion,
     activo: producto.activo,
   };
-  const [valores, setValores] = useState(inicial);
+  const { valores, cambiar, marcarGuardado } = useValores(inicial, producto.updatedAt);
   const [errores, setErrores] = useState<Partial<Record<CampoCatalogo, string>>>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const { ocupado, ejecutar } = useEnvio();
   const formulario = useRef<HTMLFormElement>(null);
-
-  function cambiar<K extends keyof typeof inicial>(campo: K, valor: (typeof inicial)[K]) {
-    setValores((anterior) => ({ ...anterior, [campo]: valor }));
-  }
 
   function enfocarError(campos: string[]) {
     const primero = campos[0];
@@ -208,19 +229,15 @@ function DatosCatalogo({
       if (!valores.descripcion.trim()) locales.descripcion = 'Escriba la descripción.';
       setErrores(locales);
       if (Object.keys(locales).length > 0) {
+        setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
         enfocarError(Object.keys(locales));
         return;
       }
+      // Se compara lo que se enviaría: un espacio de más no es un cambio.
       const cambios: Record<string, unknown> = {};
-      for (const campo of Object.keys(inicial) as (keyof typeof inicial)[]) {
-        const valor = valores[campo];
-        if (valor === inicial[campo]) continue;
-        cambios[campo] =
-          typeof valor === 'string'
-            ? (campo === 'codigo' || campo === 'familia') && valor.trim() === ''
-              ? null
-              : valor.trim()
-            : valor;
+      for (const campo of Object.keys(inicial) as CampoCatalogo[]) {
+        const valor = normalizar(campo, valores[campo]);
+        if (valor !== normalizar(campo, inicial[campo])) cambios[campo] = valor;
       }
       if (Object.keys(cambios).length === 0) {
         setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
@@ -228,6 +245,7 @@ function DatosCatalogo({
       }
       try {
         await pedir(`productos/${segmento(producto.id)}`, { metodo: 'PATCH', cuerpo: cambios });
+        marcarGuardado();
         alGuardar('Datos del producto guardados.');
       } catch (error) {
         const porCampo = erroresPorCampo(error);
@@ -453,7 +471,9 @@ function Movimientos({ id }: { id: string }) {
               <tbody>
                 {datos.filas.map((fila) => (
                   <tr key={fila.id} className={FILA}>
-                    <td className={`${TD} whitespace-nowrap`}>{fechaHora(fila.createdAt)}</td>
+                    <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
+                      {fechaHora(fila.createdAt)}
+                    </th>
                     <td className={`${TD} text-right tabular-nums`}>
                       {fila.delta > 0 ? `+${numero(fila.delta)}` : numero(fila.delta)}
                     </td>

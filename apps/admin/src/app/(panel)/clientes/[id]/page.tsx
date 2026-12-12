@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ENLACE, ErrorCarga, Etiqueta } from '../../../../componentes/tabla';
 import {
   Aviso,
@@ -32,7 +32,9 @@ import {
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { esUuid } from '../../../../lib/filtros';
+import { useValores } from '../../../../lib/formulario';
 import { useSesion } from '../../../../lib/sesion';
+import { useTitulo } from '../../../../lib/titulo';
 
 type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
 
@@ -43,6 +45,7 @@ export default function PaginaCliente() {
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [avisos, setAvisos] = useState<string[]>([]);
+  useTitulo(cliente.datos?.nombre ?? null, 'Clientes');
 
   const volver = (
     <Link href="/clientes" className={`text-sm ${ENLACE}`}>
@@ -67,6 +70,9 @@ export default function PaginaCliente() {
           <h1 className="text-2xl font-semibold text-neutral-900">Cliente</h1>
           <ErrorCarga mensaje={cliente.error} alReintentar={cliente.recargar} />
         </>
+      ) : null}
+      {cliente.error && datos ? (
+        <ErrorCarga mensaje={cliente.error} alReintentar={cliente.recargar} desactualizado />
       ) : null}
       {!datos ? (
         cliente.error ? null : (
@@ -93,17 +99,19 @@ export default function PaginaCliente() {
             </p>
           </div>
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-          {avisos.length > 0 ? (
-            <Aviso tono="advertencia" titulo="Guardado, con avisos">
-              <ul className="list-disc pl-5">
-                {avisos.map((aviso) => (
-                  <li key={aviso}>{aviso}</li>
-                ))}
-              </ul>
-            </Aviso>
-          ) : null}
+          {/* Siempre montada: los avisos del guardado se anuncian al llegar. */}
+          <div role="status" aria-atomic="true">
+            {avisos.length > 0 ? (
+              <Aviso tono="advertencia" titulo="Guardado, con avisos">
+                <ul className="list-disc pl-5">
+                  {avisos.map((aviso) => (
+                    <li key={aviso}>{aviso}</li>
+                  ))}
+                </ul>
+              </Aviso>
+            ) : null}
+          </div>
           <DatosCliente
-            key={datos.updatedAt}
             cliente={datos}
             listas={listas.datos?.filas ?? null}
             alGuardar={(guardado) => {
@@ -139,66 +147,94 @@ function DatosCliente({
   alGuardar: (guardado: ClienteGuardado) => void;
 }) {
   const { pedir } = useSesion();
-  const [tipo, setTipo] = useState<TipoCliente>(cliente.tipo);
-  const [tipoDoc, setTipoDoc] = useState<TipoDocumento>(cliente.tipoDoc);
-  const [documento, setDocumento] = useState(cliente.documento);
-  const [dv, setDv] = useState(cliente.dv === null ? '' : String(cliente.dv));
-  const [nombre, setNombre] = useState(cliente.nombre);
-  const [correo, setCorreo] = useState(cliente.correo);
-  const [listaId, setListaId] = useState(cliente.listaId);
-  const [activo, setActivo] = useState(cliente.activo);
+  const { valores, cambiar, marcarGuardado } = useValores(
+    {
+      tipo: cliente.tipo,
+      tipoDoc: cliente.tipoDoc,
+      documento: cliente.documento,
+      dv: cliente.dv === null ? '' : String(cliente.dv),
+      nombre: cliente.nombre,
+      correo: cliente.correo,
+      listaId: cliente.listaId,
+      activo: cliente.activo,
+    },
+    cliente.updatedAt,
+  );
+  const { tipo, tipoDoc, documento, dv, nombre, correo, listaId, activo } = valores;
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  // Cambios que esperan confirmación (context/12 B33) antes de enviarse.
+  const [pendientes, setPendientes] = useState<Record<string, unknown> | null>(null);
+  const formulario = useRef<HTMLFormElement>(null);
+  const botonGuardar = useRef<HTMLButtonElement>(null);
   const { ocupado, ejecutar } = useEnvio();
 
-  function enviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const formulario = evento.currentTarget;
+  function enfocar(campo: string | undefined) {
+    if (campo) formulario.current?.querySelector<HTMLElement>(`[name="${campo}"]`)?.focus();
+  }
+
+  function guardar(cambios: Record<string, unknown>) {
     void ejecutar(async () => {
       setMensaje(null);
-      const locales: Record<string, string> = {};
-      if (!nombre.trim()) locales['nombre'] = 'Escriba el nombre.';
-      if (!documento.trim()) locales['documento'] = 'Escriba el número de documento.';
-      if (!correo.trim()) locales['correo'] = 'Escriba el correo.';
-      const dvNumero = tipoDoc === 'NIT' && dv.trim() !== '' ? Number(dv.trim()) : null;
-      if (tipoDoc === 'NIT' && !/^\d$/.test(dv.trim())) locales['dv'] = 'El DV es un dígito.';
-      if (Object.keys(locales).length > 0) {
-        setErrores(locales);
-        setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
-        const primero = Object.keys(locales)[0];
-        formulario.querySelector<HTMLElement>(`[name="${primero}"]`)?.focus();
-        return;
-      }
-      setErrores({});
-      const cambios: Record<string, string | number | boolean | null> = {};
-      if (tipo !== cliente.tipo) cambios['tipo'] = tipo;
-      if (tipoDoc !== cliente.tipoDoc) cambios['tipoDoc'] = tipoDoc;
-      if (documento.trim() !== cliente.documento) cambios['documento'] = documento.trim();
-      if (dvNumero !== cliente.dv) cambios['dv'] = dvNumero;
-      if (nombre.trim() !== cliente.nombre) cambios['nombre'] = nombre.trim();
-      if (correo.trim() !== cliente.correo) cambios['correo'] = correo.trim();
-      if (listaId !== cliente.listaId) cambios['listaId'] = listaId;
-      if (activo !== cliente.activo) cambios['activo'] = activo;
-      if (Object.keys(cambios).length === 0) {
-        setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
-        return;
-      }
       try {
         const guardado = await pedir<ClienteGuardado>(`clientes/${segmento(cliente.id)}`, {
           metodo: 'PATCH',
           cuerpo: cambios,
         });
+        setPendientes(null);
+        marcarGuardado();
         alGuardar(guardado);
       } catch (error) {
         const porCampo = erroresPorCampo(error);
+        setPendientes(null);
         setErrores(porCampo);
         setMensaje(
           Object.keys(porCampo).length > 0
             ? { texto: 'Revise los campos marcados.', tono: 'error' }
             : resultadoDeError(error),
         );
+        enfocar(Object.keys(porCampo)[0]);
       }
     });
+  }
+
+  function enviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setMensaje(null);
+    const locales: Record<string, string> = {};
+    if (!nombre.trim()) locales['nombre'] = 'Escriba el nombre.';
+    if (!documento.trim()) locales['documento'] = 'Escriba el número de documento.';
+    if (!correo.trim()) locales['correo'] = 'Escriba el correo.';
+    const dvNumero = tipoDoc === 'NIT' && dv.trim() !== '' ? Number(dv.trim()) : null;
+    if (tipoDoc === 'NIT' && !/^\d$/.test(dv.trim())) locales['dv'] = 'El DV es un dígito.';
+    if (Object.keys(locales).length > 0) {
+      setErrores(locales);
+      setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
+      enfocar(Object.keys(locales)[0]);
+      return;
+    }
+    setErrores({});
+    const cambios: Record<string, string | number | boolean | null> = {};
+    if (tipo !== cliente.tipo) cambios['tipo'] = tipo;
+    if (tipoDoc !== cliente.tipoDoc) cambios['tipoDoc'] = tipoDoc;
+    if (documento.trim() !== cliente.documento) cambios['documento'] = documento.trim();
+    if (dvNumero !== cliente.dv) cambios['dv'] = dvNumero;
+    if (nombre.trim() !== cliente.nombre) cambios['nombre'] = nombre.trim();
+    if (correo.trim() !== cliente.correo) cambios['correo'] = correo.trim();
+    if (listaId !== cliente.listaId) cambios['listaId'] = listaId;
+    if (activo !== cliente.activo) cambios['activo'] = activo;
+    if (Object.keys(cambios).length === 0) {
+      setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
+      return;
+    }
+    // Quien se registró en el sitio no verificó su correo: los códigos de una lista con
+    // verificación llegarían a un correo sin confirmar (context/12 B33).
+    const nueva = listas?.find((lista) => lista.id === cambios['listaId']);
+    if (nueva?.requiereOtp && cliente.origen === 'REGISTRO') {
+      setPendientes(cambios);
+      return;
+    }
+    guardar(cambios);
   }
 
   return (
@@ -208,7 +244,12 @@ function DatosCliente({
         Cambiar el documento, el correo o la lista, o desactivarlo, cierra las sesiones abiertas del
         cliente.
       </p>
-      <form onSubmit={enviar} noValidate className="mt-4 flex max-w-2xl flex-col gap-4">
+      <form
+        ref={formulario}
+        onSubmit={enviar}
+        noValidate
+        className="mt-4 flex max-w-2xl flex-col gap-4"
+      >
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
         <Campo
           etiqueta="Nombre o razón social"
@@ -216,35 +257,35 @@ function DatosCliente({
           maxLength={200}
           autoComplete="off"
           value={nombre}
-          onChange={(e) => setNombre(e.target.value)}
+          onChange={(e) => cambiar('nombre', e.target.value)}
           error={errores['nombre'] ?? null}
         />
         <Selector
           etiqueta="Tipo de cliente"
           name="tipo"
           value={tipo}
-          onChange={(e) => setTipo(e.target.value as TipoCliente)}
+          onChange={(e) => cambiar('tipo', e.target.value as TipoCliente)}
           opciones={Object.entries(TIPOS_CLIENTE)}
           error={errores['tipo'] ?? null}
         />
-        <div className="grid gap-4 sm:grid-cols-[10rem_1fr_6rem]">
+        <div className="grid gap-4 sm:grid-cols-[12rem_1fr_6rem]">
           <Selector
-            etiqueta="Documento"
+            etiqueta="Tipo de documento"
             name="tipoDoc"
             value={tipoDoc}
-            onChange={(e) => setTipoDoc(e.target.value as TipoDocumento)}
+            onChange={(e) => cambiar('tipoDoc', e.target.value as TipoDocumento)}
             opciones={Object.entries(TIPOS_DOCUMENTO)}
             error={errores['tipoDoc'] ?? null}
           />
           <Campo
-            etiqueta="Número"
+            etiqueta="Número de documento"
             name="documento"
             inputMode="numeric"
             maxLength={40}
             autoComplete="off"
             spellCheck={false}
             value={documento}
-            onChange={(e) => setDocumento(e.target.value)}
+            onChange={(e) => cambiar('documento', e.target.value)}
             ayuda="Sin puntos ni DV."
             error={errores['documento'] ?? null}
           />
@@ -256,7 +297,7 @@ function DatosCliente({
               maxLength={1}
               autoComplete="off"
               value={dv}
-              onChange={(e) => setDv(e.target.value)}
+              onChange={(e) => cambiar('dv', e.target.value)}
               error={errores['dv'] ?? null}
             />
           ) : null}
@@ -269,15 +310,15 @@ function DatosCliente({
           autoComplete="off"
           spellCheck={false}
           value={correo}
-          onChange={(e) => setCorreo(e.target.value)}
-          ayuda="Aquí llegan los códigos de su lista y sus cotizaciones."
+          onChange={(e) => cambiar('correo', e.target.value)}
+          ayuda="Aquí llegan los códigos de su lista."
           error={errores['correo'] ?? null}
         />
         <Selector
           etiqueta="Lista de precios"
           name="listaId"
           value={listaId}
-          onChange={(e) => setListaId(e.target.value)}
+          onChange={(e) => cambiar('listaId', e.target.value)}
           opciones={
             listas
               ? listas.map((lista) => [lista.id, `Lista ${lista.numero}: ${lista.nombre}`] as const)
@@ -289,15 +330,33 @@ function DatosCliente({
           etiqueta="Activo"
           name="activo"
           checked={activo}
-          onChange={(e) => setActivo(e.target.checked)}
+          onChange={(e) => cambiar('activo', e.target.checked)}
           ayuda="Inactivo, su documento ya no da su lista: ve la lista por defecto."
           error={errores['activo'] ?? null}
         />
-        <div>
-          <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
-            Guardar cliente
-          </Boton>
-        </div>
+        {pendientes ? (
+          <Confirmacion
+            titulo="¿Pasarlo a una lista con verificación?"
+            textoConfirmar="Guardar de todos modos"
+            textoOcupado="Guardando…"
+            ocupado={ocupado}
+            alConfirmar={() => guardar(pendientes)}
+            alCancelar={() => {
+              setPendientes(null);
+              // El botón se desmonta mientras se confirma; se le devuelve el foco al volver.
+              requestAnimationFrame(() => botonGuardar.current?.focus());
+            }}
+          >
+            Este cliente se registró en el sitio y su correo no se verificó: los códigos de la lista
+            llegarán a {correo.trim()}. Confírmelo con el cliente por otro medio.
+          </Confirmacion>
+        ) : (
+          <div>
+            <Boton ref={botonGuardar} type="submit" ocupado={ocupado} textoOcupado="Guardando…">
+              Guardar cliente
+            </Boton>
+          </div>
+        )}
       </form>
     </Tarjeta>
   );
@@ -335,6 +394,15 @@ function Codigos({ idCliente }: { idCliente: string }) {
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const { ocupado, ejecutar } = useEnvio();
   const datos = estado.datos;
+  // Tras poner en cero, el botón desaparece: el foco pasa al estado nuevo.
+  const textoEstado = useRef<HTMLParagraphElement>(null);
+  const enfocarEstado = useRef(false);
+  useEffect(() => {
+    if (enfocarEstado.current) {
+      enfocarEstado.current = false;
+      textoEstado.current?.focus();
+    }
+  }, [datos]);
 
   function liberar() {
     void ejecutar(async () => {
@@ -344,8 +412,12 @@ function Codigos({ idCliente }: { idCliente: string }) {
           `clientes/${segmento(idCliente)}/codigos/liberar`,
           { metodo: 'POST' },
         );
+        enfocarEstado.current = true;
         estado.actualizar(() => nuevo);
-        setMensaje({ texto: 'Listo: el cliente puede pedir un código otra vez.', tono: 'exito' });
+        setMensaje({
+          texto: 'Listo: el cliente puede pedir un código ya mismo, sin esperar.',
+          tono: 'exito',
+        });
       } catch (error) {
         setMensaje(resultadoDeError(error));
       }
@@ -357,7 +429,13 @@ function Codigos({ idCliente }: { idCliente: string }) {
       <h2 className="text-lg font-semibold text-neutral-900">Códigos equivocados</h2>
       <div className="mt-4 flex flex-col gap-4">
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-        {estado.error ? <ErrorCarga mensaje={estado.error} alReintentar={estado.recargar} /> : null}
+        {estado.error ? (
+          <ErrorCarga
+            mensaje={estado.error}
+            alReintentar={estado.recargar}
+            desactualizado={datos !== null}
+          />
+        ) : null}
         {!datos ? (
           estado.error ? null : (
             <p role="status" className="text-neutral-700">
@@ -366,21 +444,27 @@ function Codigos({ idCliente }: { idCliente: string }) {
           )
         ) : (
           <>
-            <p className="text-neutral-700">
+            <p ref={textoEstado} tabIndex={-1} className="text-neutral-700 outline-none">
               {datos.bloqueado
-                ? `Bloqueado: escribió ${numero(datos.fallidos)} códigos equivocados (el tope es ${numero(datos.maximo)}). No recibe códigos${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}.`
+                ? `Bloqueado: se escribieron ${numero(datos.fallidos)} códigos equivocados (el tope es ${numero(datos.maximo)}). No recibe códigos${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}.`
                 : `${numero(datos.fallidos)} de ${numero(datos.maximo)} códigos equivocados. No está bloqueado.`}
             </p>
             {datos.fallidos > 0 ? (
-              <div>
-                <Boton
-                  variante="secundario"
-                  onClick={liberar}
-                  ocupado={ocupado}
-                  textoOcupado="Liberando…"
-                >
-                  Poner en cero
-                </Boton>
+              <div className="flex flex-col gap-2">
+                <p className="text-sm text-neutral-700">
+                  Si no fue el cliente quien los escribió, poner en cero le da a esa persona otros{' '}
+                  {numero(datos.maximo)} intentos. Confírmelo con el cliente antes.
+                </p>
+                <div>
+                  <Boton
+                    variante="secundario"
+                    onClick={liberar}
+                    ocupado={ocupado}
+                    textoOcupado="Poniendo en cero…"
+                  >
+                    Poner en cero
+                  </Boton>
+                </div>
               </div>
             ) : null}
           </>
@@ -397,6 +481,20 @@ function Supresion({ cliente }: { cliente: ClienteDetalle }) {
   const [confirmando, setConfirmando] = useState(false);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const { ocupado, ejecutar } = useEnvio();
+  // Al cancelar o fallar, el foco vuelve a «Suprimir datos…», que se desmontó al confirmar.
+  const botonSuprimir = useRef<HTMLButtonElement>(null);
+  const volverFoco = useRef(false);
+  useEffect(() => {
+    if (!confirmando && volverFoco.current) {
+      volverFoco.current = false;
+      botonSuprimir.current?.focus();
+    }
+  }, [confirmando]);
+
+  function cerrar() {
+    volverFoco.current = true;
+    setConfirmando(false);
+  }
 
   function suprimir() {
     void ejecutar(async () => {
@@ -406,10 +504,10 @@ function Supresion({ cliente }: { cliente: ClienteDetalle }) {
           metodo: 'DELETE',
           accion: 'suprimir los datos del cliente',
         });
-        router.push('/clientes');
+        router.push('/clientes?suprimido=1');
       } catch (error) {
         setMensaje(resultadoDeError(error));
-        setConfirmando(false);
+        cerrar();
       }
     });
   }
@@ -432,13 +530,13 @@ function Supresion({ cliente }: { cliente: ClienteDetalle }) {
             ocupado={ocupado}
             peligro
             alConfirmar={suprimir}
-            alCancelar={() => setConfirmando(false)}
+            alCancelar={cerrar}
           >
             Se borran para siempre. Puede que le pidamos confirmar con su contraseña y un código.
           </Confirmacion>
         ) : (
           <div>
-            <Boton variante="peligro" onClick={() => setConfirmando(true)}>
+            <Boton ref={botonSuprimir} variante="peligro" onClick={() => setConfirmando(true)}>
               Suprimir datos…
             </Boton>
           </div>
