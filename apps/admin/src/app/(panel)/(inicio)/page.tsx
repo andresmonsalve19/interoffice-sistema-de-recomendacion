@@ -1,9 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Tarjeta } from '../../componentes/ui';
-import { FOCO } from '../../componentes/ui';
-import { useSesion } from '../../lib/sesion';
+import { FOCO, Tarjeta } from '../../../componentes/ui';
+import { useSesion } from '../../../lib/sesion';
 
 /** Lo que llega al panel en las siguientes tareas de la fase 4 (docs/01). */
 const PROXIMAS = [

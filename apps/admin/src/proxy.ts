@@ -18,15 +18,13 @@ export function proxy(solicitud: NextRequest) {
   return respuesta;
 }
 
+/**
+ * Ni la API (la sirve otro proceso), ni los estáticos, ni el healthcheck. `admin-api` se excluye
+ * solo como segmento completo: una página `/admin-apis` sí lleva CSP. Las precargas también
+ * pasan por aquí: una respuesta sin nonce no podría ejecutar sus scripts.
+ */
 export const config = {
   matcher: [
-    {
-      // Ni la API (la sirve otro proceso), ni los estáticos, ni el healthcheck.
-      source: '/((?!admin-api|_next/static|_next/image|healthz|favicon.ico|robots.txt).*)',
-      missing: [
-        { type: 'header', key: 'next-router-prefetch' },
-        { type: 'header', key: 'purpose', value: 'prefetch' },
-      ],
-    },
+    '/((?!admin-api/|admin-api$|_next/static|_next/image|healthz$|favicon.ico$|robots.txt$).*)',
   ],
 };

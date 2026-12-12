@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { reenviosApi } from './src/lib/reenvios';
 
 /**
  * Encabezados de seguridad del admin: más estrictos que el sitio público. Nunca se indexa.
@@ -12,22 +13,15 @@ const encabezadosSeguridad = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
 ];
 
-/**
- * En desarrollo, `/admin-api/*` pasa a la API local para que el panel la llame en su mismo
- * origen (cookie `__Host-` y `Origin` exacto, docs/03 §12). En producción lo hace Caddy: el
- * build no lleva esta regla.
- */
-const apiDesarrollo = process.env['API_DESARROLLO_URL'] ?? 'http://localhost:4000';
-
 const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   reactStrictMode: true,
+  // `/admin-api` a la API local solo en desarrollo; en producción lo enruta Caddy.
   rewrites() {
-    if (process.env.NODE_ENV === 'production') return Promise.resolve([]);
-    return Promise.resolve([
-      { source: '/admin-api/:ruta*', destination: `${apiDesarrollo}/admin-api/:ruta*` },
-    ]);
+    return Promise.resolve(
+      reenviosApi(process.env.NODE_ENV, process.env['API_DESARROLLO_URL'] || undefined),
+    );
   },
   headers() {
     return Promise.resolve([

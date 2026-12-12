@@ -14,7 +14,8 @@ export function politicaCsp(nonce: string, desarrollo: boolean): string {
     desarrollo ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     // Atributos `style` (React y el widget de Turnstile): no ejecutan código.
     "style-src-attr 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // El QR es SVG en línea; la descarga de los códigos (`blob:`) es una navegación, no una imagen.
+    "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self'",
     `frame-src ${ORIGEN_TURNSTILE}`,
