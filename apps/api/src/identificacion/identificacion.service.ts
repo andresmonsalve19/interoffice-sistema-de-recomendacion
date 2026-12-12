@@ -430,14 +430,13 @@ export class IdentificacionService {
   async estado(token: string | null): Promise<SesionCliente> {
     const sesion = await this.sesiones.sesionValidada(token);
     if (!sesion) return { estado: 'SIN_SESION' };
-    if (sesion.clientId === null) {
+    if (sesion.clienteVerificadoId === null) {
+      // Solo la sesión de un visitante tiene códigos: la que espera el de la lista 2.
       const pendiente = await this.bd.otpCode.count({ where: { clientSessionId: sesion.id } });
-      if (pendiente > 0) return { estado: 'CODIGO_PENDIENTE' };
-      return { estado: 'ACCESO', nombre: null };
+      return pendiente > 0 ? { estado: 'CODIGO_PENDIENTE' } : { estado: 'ACCESO', nombre: null };
     }
-    if (!sesion.verificada) return { estado: 'ACCESO', nombre: null };
     const cliente = await this.bd.client.findUnique({
-      where: { id: sesion.clientId },
+      where: { id: sesion.clienteVerificadoId },
       select: { nombre: true },
     });
     return { estado: 'ACCESO', nombre: cliente?.nombre ?? null };

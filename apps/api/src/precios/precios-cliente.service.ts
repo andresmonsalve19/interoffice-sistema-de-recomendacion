@@ -21,8 +21,10 @@ export class PreciosClienteService {
   constructor(@Inject(PRISMA) private readonly bd: ClientePrisma) {}
 
   /**
-   * Los productos activos y los paquetes cuyos productos siguen todos activos, en el orden
-   * pedido y sin repetir. Un id que no existe, o de algo inactivo, no aparece.
+   * Los productos activos y los paquetes con productos, todos activos, en el orden pedido y sin
+   * repetir. Un id que no existe, de algo inactivo o de un paquete vacío no aparece. La lista se
+   * lee aparte de la validación de la sesión: si el admin la cambia justo entre las dos, esta
+   * respuesta sale con la anterior (ADR-011). La cotización revalida dentro de su transacción.
    */
   async paraSesion(sesion: SesionValidada, ids: readonly string[]): Promise<PrecioParaCliente[]> {
     const unicos = [...new Set(ids)];

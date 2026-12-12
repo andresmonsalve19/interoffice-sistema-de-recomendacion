@@ -11,13 +11,13 @@ export interface SesionValidada {
   id: string;
   /** La lista de precios atada a la sesión en el servidor. */
   priceListId: string;
-  /** El cliente identificado, si lo hay (también en la lista sin código, sin verificar). */
-  clientId: string | null;
   /**
-   * ¿Verificó el código del correo? Sin él, solo se sabe el documento: no se muestra ningún
-   * dato del cliente (nombre, correo, cotizaciones o conversaciones; ADR-010).
+   * El cliente, solo si verificó el código del correo en esta sesión. En la lista sin código
+   * basta el documento, que no prueba quién es: esa sesión no expone el cliente, así que ninguna
+   * ruta puede mostrar sus datos (nombre, correo, cotizaciones o conversaciones; ADR-010) sin
+   * el código.
    */
-  verificada: boolean;
+  clienteVerificadoId: string | null;
 }
 
 /**
@@ -77,8 +77,7 @@ export class SesionClienteService {
     return {
       id: sesion.id,
       priceListId: sesion.priceListId,
-      clientId: sesion.clientId,
-      verificada: sesion.otpVerificadoAt !== null,
+      clienteVerificadoId: sesion.otpVerificadoAt === null ? null : sesion.clientId,
     };
   }
 }

@@ -1,5 +1,9 @@
 import { createHash, randomInt } from 'node:crypto';
+import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
+import { ModulesContainer } from '@nestjs/core';
 import { afterAll, describe, expect, it } from 'vitest';
+import { IdentificacionController } from '../identificacion/identificacion.controller.js';
+import { GuardiaCliente } from '../sesion-cliente/guardia-cliente.js';
 import {
   clientePruebas,
   conApp,
@@ -10,6 +14,7 @@ import {
   productoEnBd,
   TOPE_E2E,
 } from '../pruebas/app-bd.prueba.js';
+import { REGLAS_PRECIOS } from './precios-cliente.controller.js';
 
 type Bd = ContextoE2e['bd'];
 type Precio = { id: string; tipo: 'producto' | 'paquete'; precioSinIva: number | null };
@@ -210,10 +215,33 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
         data: { priceListId: l2, revokedAt: null },
       });
       expect((await precios(web, d.pendiente, [id])).statusCode).toBe(401);
+    }));
 
-      // La web ve lo mismo: sin sesión.
-      const estado = await web('GET', '/api/cliente/sesion', undefined, { galleta: a.galleta });
-      expect(cuerpo(estado)['estado']).toBe('SIN_SESION');
+  it('el estado de la web usa la misma revisión y cierra la sesión incoherente', () =>
+    conApp(prisma, async (contexto) => {
+      const { bd, web } = contexto;
+      const { l1 } = await listas(bd);
+      const { cliente, galleta } = await sesionLista2(contexto);
+      const estado = () => web('GET', '/api/cliente/sesion', undefined, { galleta });
+      expect(cuerpo(await estado())).toMatchObject({
+        estado: 'ACCESO',
+        nombre: 'Cliente de prueba',
+      });
+      // Sin pasar antes por /precios: es el estado el que la revisa.
+      await bd.client.update({ where: { id: cliente.id }, data: { priceListId: l1 } });
+      expect(cuerpo(await estado())).toEqual({ estado: 'SIN_SESION' });
+      const cerrada = await bd.clientSession.findUniqueOrThrow({
+        where: { tokenHash: hashDe(galleta) },
+        select: { revokedAt: true },
+      });
+      expect(cerrada.revokedAt).not.toBeNull();
+    }));
+
+  it('la lista 1 sin código no expone el cliente: el estado no da su nombre', () =>
+    conApp(prisma, async (contexto) => {
+      const { galleta } = await sesionLista1(contexto);
+      const estado = await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
+      expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null });
     }));
 
   it('solo productos activos y paquetes con todos sus productos activos, sin repetir', () =>
@@ -232,6 +260,11 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
         },
         select: { id: true },
       });
+      // Sin productos (solo por fuera del CRUD, que exige 2): no se ofrece.
+      const paqueteVacio = await bd.productBundle.create({
+        data: { clave: 'p37-vacio', nombre: 'Paquete vacío' },
+        select: { id: true },
+      });
       const paqueteConInactivo = await bd.productBundle.create({
         data: {
           clave: 'p37-malo',
@@ -244,6 +277,7 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
         data: [
           { priceListId: l1, bundleId: paquete.id, precio: 5000 },
           { priceListId: l1, bundleId: paqueteConInactivo.id, precio: 6000 },
+          { priceListId: l1, bundleId: paqueteVacio.id, precio: 7000 },
         ],
       });
       const { galleta } = await sesionLista1(contexto);
@@ -254,6 +288,7 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
         inactivo,
         paquete.id,
         paqueteConInactivo.id,
+        paqueteVacio.id,
         desconocido,
         conPrecio,
       ]);
@@ -293,5 +328,48 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       const muchos = Array.from({ length: 51 }, () => id);
       expect((await precios(contexto.web, galleta, muchos)).statusCode).toBe(400);
       expect((await precios(contexto.web, galleta, ['no-es-uuid'])).statusCode).toBe(400);
+    }));
+
+  it('limita las consultas por sesión', () =>
+    conApp(prisma, async (contexto) => {
+      const id = await productoConPrecios(contexto.bd);
+      const { galleta } = await sesionLista1(contexto);
+      for (let i = 0; i < REGLAS_PRECIOS.sesion.max; i++) {
+        expect((await precios(contexto.web, galleta, [id])).statusCode).toBe(200);
+      }
+      const pasada = await precios(contexto.web, galleta, [id]);
+      expect(pasada.statusCode).toBe(429);
+      expect(cuerpo(pasada)).toMatchObject({ error: 'demasiados_intentos' });
+      // Otra sesión desde la misma conexión sigue.
+      const otra = await sesionLista1(contexto);
+      expect((await precios(contexto.web, otra.galleta, [id])).statusCode).toBe(200);
+    }));
+
+  it('toda ruta bajo /api/cliente, salvo la identificación, pasa por GuardiaCliente', () =>
+    conApp(prisma, ({ app }) => {
+      const sinGuardia: string[] = [];
+      let revisadas = 0;
+      for (const modulo of app.get(ModulesContainer).values()) {
+        for (const { metatype } of modulo.controllers.values()) {
+          if (typeof metatype !== 'function' || metatype === IdentificacionController) continue;
+          const base = String(Reflect.getMetadata(PATH_METADATA, metatype) ?? '');
+          if (!/^\/?api\/cliente(\/|$)/.test(base)) continue;
+          const deClase = (Reflect.getMetadata(GUARDS_METADATA, metatype) ?? []) as unknown[];
+          const prototipo = metatype.prototype as Record<string, unknown>;
+          for (const nombre of Object.getOwnPropertyNames(prototipo)) {
+            const metodo = prototipo[nombre];
+            if (typeof metodo !== 'function') continue;
+            if (Reflect.getMetadata(METHOD_METADATA, metodo) === undefined) continue;
+            revisadas++;
+            const deMetodo = (Reflect.getMetadata(GUARDS_METADATA, metodo) ?? []) as unknown[];
+            if (![...deClase, ...deMetodo].includes(GuardiaCliente)) {
+              sinGuardia.push(`${metatype.name}.${nombre}`);
+            }
+          }
+        }
+      }
+      expect(revisadas).toBeGreaterThan(0);
+      expect(sinGuardia).toEqual([]);
+      return Promise.resolve();
     }));
 });
