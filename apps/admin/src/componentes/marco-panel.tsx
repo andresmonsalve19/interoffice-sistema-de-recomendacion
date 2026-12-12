@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
+import { mensajeDe } from '../lib/api';
 import { useSesion } from '../lib/sesion';
-import { Boton, FOCO } from './ui';
+import { Boton, FOCO, RegionMensaje } from './ui';
 
 /** Secciones del panel. Las de las tareas 4.2–4.6 se agregan aquí cuando existan. */
 export const SECCIONES = [
@@ -23,6 +24,23 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
   const { nombre, salir } = useSesion();
   const rutaActual = usePathname();
   const [saliendo, setSaliendo] = useState(false);
+  const saliendoRef = useRef(false);
+  const [errorSalida, setErrorSalida] = useState<string | null>(null);
+
+  async function alSalir() {
+    if (saliendoRef.current) return;
+    saliendoRef.current = true;
+    setSaliendo(true);
+    setErrorSalida(null);
+    try {
+      await salir();
+    } catch (error) {
+      // Sigue adentro: lo dice y deja volver a intentar.
+      setErrorSalida(mensajeDe(error));
+      saliendoRef.current = false;
+      setSaliendo(false);
+    }
+  }
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -46,10 +64,7 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
               variante="secundario"
               ocupado={saliendo}
               textoOcupado="Saliendo…"
-              onClick={() => {
-                setSaliendo(true);
-                void salir();
-              }}
+              onClick={() => void alSalir()}
             >
               Salir
             </Boton>
@@ -77,6 +92,9 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
             })}
           </ul>
         </nav>
+        <div className="mx-auto max-w-6xl px-4">
+          <RegionMensaje mensaje={errorSalida} />
+        </div>
       </header>
       <main
         id="contenido"

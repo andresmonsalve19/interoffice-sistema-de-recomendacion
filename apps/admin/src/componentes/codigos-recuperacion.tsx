@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Aviso, Boton, FOCO, RegionMensaje } from './ui';
 
 /** Texto del archivo descargable: sin el correo ni el nombre de la cuenta. */
@@ -23,19 +23,29 @@ export function CodigosRecuperacion({
   codigos,
   alContinuar,
   textoContinuar,
+  reemplazaAnteriores = false,
 }: {
   codigos: readonly string[];
   alContinuar: () => void;
   textoContinuar: string;
+  /** Se generaron en «Mi cuenta»: los anteriores dejaron de servir. */
+  reemplazaAnteriores?: boolean;
 }) {
   const idConfirmacion = useId();
+  const aviso = useRef<HTMLDivElement>(null);
+  // Al aparecer, el foco va al aviso: lo primero que debe leerse es que se muestran una vez.
+  useEffect(() => {
+    aviso.current?.focus();
+  }, []);
   const [guardados, setGuardados] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
   async function copiar() {
     try {
       await navigator.clipboard.writeText(codigos.join('\n'));
-      setMensaje('Códigos copiados. Péguelos en su gestor de contraseñas.');
+      setMensaje(
+        'Códigos copiados. Péguelos en su gestor de contraseñas. Si usa el historial del portapapeles (Windows + V), bórrelos de ahí.',
+      );
     } catch {
       setMensaje('No se pudieron copiar. Descárguelos o escríbalos a mano.');
     }
@@ -57,16 +67,20 @@ export function CodigosRecuperacion({
 
   return (
     <div className="flex flex-col gap-4">
-      <Aviso tono="advertencia" titulo="Se muestran una sola vez">
-        Si pierde el teléfono con la app autenticadora, cada código le permite entrar una vez. Los
-        códigos anteriores ya no sirven.
-      </Aviso>
+      <div ref={aviso} tabIndex={-1} className="outline-none">
+        <Aviso tono="advertencia" titulo="Se muestran una sola vez">
+          Si pierde el teléfono con la app autenticadora, cada código le permite entrar una vez.
+          {reemplazaAnteriores ? ' Los códigos anteriores ya no sirven.' : null}
+        </Aviso>
+      </div>
+      {/* role="list": Safari quita la semántica de lista cuando el estilo quita las viñetas. */}
       <ol
+        role="list"
         aria-label="Códigos de recuperación"
         className="grid grid-cols-1 gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-4 font-mono text-base"
       >
         {codigos.map((codigo) => (
-          <li key={codigo} className="whitespace-nowrap tracking-wider text-neutral-900">
+          <li key={codigo} className="text-neutral-900 [overflow-wrap:anywhere]">
             {codigo}
           </li>
         ))}
@@ -80,18 +94,20 @@ export function CodigosRecuperacion({
         </Boton>
       </div>
       <RegionMensaje mensaje={mensaje} tono="info" />
-      <div className="flex items-start gap-3">
+      {/* La etiqueta envuelve la fila: toda el área (44 px de alto) marca la casilla. */}
+      <label
+        htmlFor={idConfirmacion}
+        className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-neutral-900"
+      >
         <input
           id={idConfirmacion}
           type="checkbox"
           checked={guardados}
           onChange={(evento) => setGuardados(evento.target.checked)}
-          className={`mt-0.5 h-5 w-5 shrink-0 accent-neutral-900 ${FOCO}`}
+          className={`h-5 w-5 shrink-0 accent-neutral-900 ${FOCO}`}
         />
-        <label htmlFor={idConfirmacion} className="text-base text-neutral-900">
-          Guardé los códigos en un lugar seguro.
-        </label>
-      </div>
+        Guardé los códigos en un lugar seguro.
+      </label>
       <Boton onClick={alContinuar} disabled={!guardados} ancho>
         {textoContinuar}
       </Boton>

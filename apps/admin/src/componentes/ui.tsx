@@ -29,8 +29,9 @@ export function Campo({ etiqueta, ayuda, error, ...props }: PropsCampo) {
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={descrito || undefined}
-        className={`min-h-11 rounded-md border bg-white px-3 py-2 text-base text-neutral-900 placeholder:text-neutral-500 disabled:bg-neutral-100 ${
-          error ? 'border-red-700' : 'border-neutral-400'
+        className={`min-h-11 rounded-md border bg-white px-3 py-2 text-base text-neutral-900 placeholder:text-neutral-500 read-only:bg-neutral-100 disabled:bg-neutral-100 ${
+          // neutral-500 sobre blanco: 4,7:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
+          error ? 'border-red-700' : 'border-neutral-500'
         } ${FOCO}`}
         {...props}
       />
@@ -50,17 +51,23 @@ export function Campo({ etiqueta, ayuda, error, ...props }: PropsCampo) {
 
 type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
   variante?: 'principal' | 'secundario' | 'peligro' | 'enlace';
-  /** Mientras se envía: deshabilitado (un doble envío cuenta como intento fallido) y anunciado. */
+  /**
+   * Mientras se envía: no responde (un doble envío cuenta como intento fallido) y se anuncia,
+   * pero **no** se deshabilita: un botón deshabilitado pierde el foco y este cae al `<body>`
+   * (WCAG 2.4.3). Quien lo usa igual protege el envío con una referencia.
+   */
   ocupado?: boolean;
   textoOcupado?: string;
   ancho?: boolean;
 };
 
 const VARIANTES = {
-  principal: 'bg-neutral-900 text-white hover:bg-neutral-700 disabled:bg-neutral-500',
+  // Ocupado (aria-disabled) conserva el contraste del texto: solo cambia el fondo y el cursor.
+  principal:
+    'bg-neutral-900 text-white hover:bg-neutral-700 disabled:bg-neutral-500 aria-disabled:bg-neutral-700',
   secundario:
-    'border border-neutral-400 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-500',
-  peligro: 'bg-red-800 text-white hover:bg-red-700 disabled:bg-red-400',
+    'border border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-500 aria-disabled:bg-neutral-100',
+  peligro: 'bg-red-800 text-white hover:bg-red-700 disabled:bg-red-400 aria-disabled:bg-red-700',
   enlace: 'text-sky-800 underline underline-offset-2 hover:text-sky-950 disabled:text-neutral-500',
 } as const;
 
@@ -72,6 +79,7 @@ export function Boton({
   disabled,
   children,
   type = 'button',
+  onClick,
   ...props
 }: PropsBoton) {
   const forma =
@@ -79,9 +87,15 @@ export function Boton({
   return (
     <button
       type={type}
-      disabled={disabled || ocupado}
+      disabled={disabled}
+      aria-disabled={ocupado || undefined}
       aria-busy={ocupado || undefined}
-      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} inline-flex items-center justify-center gap-2 text-base disabled:cursor-not-allowed ${FOCO}`}
+      onClick={(evento) => {
+        // También evita el envío del formulario si es de tipo submit.
+        if (ocupado) evento.preventDefault();
+        else onClick?.(evento);
+      }}
+      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} inline-flex items-center justify-center gap-2 text-base disabled:cursor-not-allowed aria-disabled:cursor-progress ${FOCO}`}
       {...props}
     >
       {ocupado && textoOcupado ? textoOcupado : children}
@@ -115,26 +129,38 @@ export function Aviso({
 }
 
 /**
- * Región viva que siempre está en el DOM: así los lectores de pantalla anuncian el mensaje
- * cuando aparece (una región que se monta junto con su texto a veces no se anuncia).
+ * Regiones vivas que siempre están en el DOM, una `alert` para los errores y una `status` para
+ * lo demás: así el lector de pantalla anuncia el mensaje cuando aparece. Una región que se monta
+ * junto con su texto, o que cambia de rol al recibirlo, a veces no se anuncia (WCAG 4.1.3).
+ * Debe quedar montada aunque cambie lo que la rodea (un paso del login, por ejemplo).
  */
 export function RegionMensaje({
   mensaje,
   tono = 'error',
+  id,
 }: {
   mensaje: string | null;
   tono?: keyof typeof TONOS;
+  id?: string;
 }) {
+  const esError = tono === 'error';
   return (
-    <div role={tono === 'error' ? 'alert' : 'status'} aria-atomic="true">
-      {mensaje ? <Aviso tono={tono}>{mensaje}</Aviso> : null}
+    <div id={id}>
+      <div role="alert" aria-atomic="true">
+        {mensaje && esError ? <Aviso tono="error">{mensaje}</Aviso> : null}
+      </div>
+      <div role="status" aria-atomic="true">
+        {mensaje && !esError ? <Aviso tono={tono}>{mensaje}</Aviso> : null}
+      </div>
     </div>
   );
 }
 
 export function Tarjeta({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-lg border border-neutral-300 bg-white p-6 shadow-sm ${className}`}>
+    <section
+      className={`rounded-lg border border-neutral-300 bg-white p-4 shadow-sm sm:p-6 ${className}`}
+    >
       {children}
     </section>
   );

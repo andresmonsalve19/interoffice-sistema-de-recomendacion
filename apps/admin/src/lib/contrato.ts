@@ -29,6 +29,8 @@ export interface RespuestaSesion {
   csrf: string;
   /** ISO 8601; `null` si no hay reautenticación vigente. */
   reautenticacionHasta: string | null;
+  /** ISO 8601: cuándo vence la sesión por el tope de 8 h, aunque se use. */
+  venceAt: string;
 }
 
 export interface RespuestaReautenticar {

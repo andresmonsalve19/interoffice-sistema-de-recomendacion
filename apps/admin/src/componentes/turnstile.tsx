@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ORIGEN_TURNSTILE } from '../lib/csp';
+
+type Tamano = 'normal' | 'compact';
 
 /** Lo que usamos de la API del widget (https://developers.cloudflare.com/turnstile/). */
 interface ApiTurnstile {
@@ -12,8 +14,10 @@ interface ApiTurnstile {
       action: string;
       language: string;
       theme: 'light';
+      size: Tamano;
       callback: (token: string) => void;
       'expired-callback': () => void;
+      'timeout-callback': () => void;
       'error-callback': () => void;
     },
   ): string;
@@ -54,62 +58,91 @@ function cargarTurnstile(): Promise<ApiTurnstile> {
   return cargando;
 }
 
+export type EstadoTurnstile = 'pendiente' | 'listo' | 'vencido' | 'error' | 'sin_cargar';
+
+/** Ancho mínimo del widget normal (300 px); en pantallas más angostas se usa el compacto. */
+const ANCHO_NORMAL = 300;
+const ALTO: Record<Tamano, string> = { normal: 'min-h-[65px]', compact: 'min-h-[140px]' };
+
 interface Props {
   claveSitio: string;
   /** Acción declarada: la API la exige (`admin-login`). */
   accion: string;
-  /** Token nuevo, o `null` si venció, falló o se reinició. */
+  /** Token nuevo, o `null` si venció, falló, se reinició o el widget no está. */
   alCambiar: (token: string | null) => void;
-  /** Se llama si el script no carga (red o bloqueador). */
-  alFallarCarga: () => void;
+  /** Para explicarle a la persona en qué va la verificación. */
+  alEstado: (estado: EstadoTurnstile) => void;
   /** Cambiarlo reinicia el widget: cada token sirve una sola vez. */
   reinicio: number;
 }
 
 /** Widget de Cloudflare Turnstile del login del panel. */
-export function Turnstile({ claveSitio, accion, alCambiar, alFallarCarga, reinicio }: Props) {
+export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }: Props) {
   const contenedor = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);
   const api = useRef<ApiTurnstile | null>(null);
   const alCambiarRef = useRef(alCambiar);
-  const alFallarRef = useRef(alFallarCarga);
+  const alEstadoRef = useRef(alEstado);
+  const [tamano, setTamano] = useState<Tamano>('normal');
 
   useEffect(() => {
     alCambiarRef.current = alCambiar;
-    alFallarRef.current = alFallarCarga;
+    alEstadoRef.current = alEstado;
   });
 
   useEffect(() => {
     let vivo = true;
+    // Un token de un widget anterior no sirve: arranca sin token.
+    alCambiarRef.current(null);
+    alEstadoRef.current('pendiente');
     cargarTurnstile()
       .then((turnstile) => {
-        if (!vivo || !contenedor.current) return;
+        const elemento = contenedor.current;
+        if (!vivo || !elemento) return;
+        const tamanoWidget: Tamano = elemento.clientWidth < ANCHO_NORMAL ? 'compact' : 'normal';
+        setTamano(tamanoWidget);
         api.current = turnstile;
-        widget.current = turnstile.render(contenedor.current, {
+        widget.current = turnstile.render(elemento, {
           sitekey: claveSitio,
           action: accion,
           language: 'es',
           theme: 'light',
-          callback: (token) => alCambiarRef.current(token),
-          'expired-callback': () => alCambiarRef.current(null),
-          'error-callback': () => alCambiarRef.current(null),
+          size: tamanoWidget,
+          callback: (token) => {
+            alCambiarRef.current(token);
+            alEstadoRef.current('listo');
+          },
+          'expired-callback': () => {
+            alCambiarRef.current(null);
+            alEstadoRef.current('vencido');
+          },
+          'timeout-callback': () => {
+            alCambiarRef.current(null);
+            alEstadoRef.current('vencido');
+          },
+          'error-callback': () => {
+            alCambiarRef.current(null);
+            alEstadoRef.current('error');
+          },
         });
       })
       .catch(() => {
-        if (vivo) alFallarRef.current();
+        if (vivo) alEstadoRef.current('sin_cargar');
       });
     return () => {
       vivo = false;
       if (api.current && widget.current) api.current.remove(widget.current);
       widget.current = null;
+      alCambiarRef.current(null);
     };
   }, [claveSitio, accion]);
 
   useEffect(() => {
     if (reinicio === 0 || !api.current || !widget.current) return;
     alCambiarRef.current(null);
+    alEstadoRef.current('pendiente');
     api.current.reset(widget.current);
   }, [reinicio]);
 
-  return <div ref={contenedor} className="min-h-[65px]" />;
+  return <div ref={contenedor} className={`w-full ${ALTO[tamano]}`} />;
 }
