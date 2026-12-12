@@ -511,3 +511,18 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - La temperatura va de 0 a 2, con 2 decimales; el tope, de 1 a 128 000 tokens. Los rangos propios de cada proveedor (Anthropic, de 0 a 1) los aplica el gateway (fase 5).
   - **Pide reautenticación** al configurar un agente por primera vez, al cambiar el proveedor o el modelo (cambia a quién se mandan las conversaciones y cuánto cuestan) y al subir el tope de tokens. Bajar el tope o cambiar la temperatura no la pide, pero queda en la auditoría (context/12 B40).
 - **Pendiente para la fase 5:** el gateway es el único que descifra (`ClavesService.claveActiva`). El registro de cada uso de una clave y la prueba de la clave contra el proveedor llegan con él.
+
+## 21. Tablero de gasto de la IA en vivo (tarea 4.5, [ADR-014](adr/014-tablero-de-gasto-en-vivo.md))
+
+- **Mismo origen y la misma guardia:** `GET admin-api/ia/gasto/flujo` pasa por la guardia del admin como cualquier ruta (cookie `httpOnly` y `SameSite=Strict`; `Sec-Fetch-Site` de otro sitio rechazado). Es un GET que no cambia nada, así que no lleva el token CSRF. El panel lo abre con `fetch` (`credentials: 'same-origin'`, `cache: 'no-store'`).
+- **No mantiene viva la sesión:** cada 5 s revisa la sesión sin renovarla (`validarSesion(token, { tocar: false })`). Si la sesión venció por inactividad o por el tope de 8 h, se cerró o rotó, el flujo termina con `event: fin` (`motivo: sesion`) y el panel vuelve a pedir el resumen: si la sesión se perdió, lleva al ingreso. Tener el tablero abierto no evita el cierre a los 30 min sin actividad.
+- **Límites de recursos:**
+  - 3 flujos por sesión y 10 en total por proceso; el siguiente recibe 429 `demasiados_flujos`.
+  - Cada flujo dura hasta 10 min (`motivo: renovar`) y libera su cupo al cerrarse, también si el cliente se desconecta.
+  - Latido (`: latido`) cada 20 s, por debajo de los 100 s de Cloudflare.
+  - Si hay más de 256 KiB sin enviar (un cliente que no lee), la API cierra el flujo.
+  - El panel corta un flujo callado a los 60 s, reintenta con espera creciente (2 s a 60 s) y descarta un evento de más de 1 MiB.
+- **Cabeceras:** `text/event-stream; charset=utf-8`, `cache-control: no-store, no-transform` (ningún proxy lo comprime ni lo retiene), `x-accel-buffering: no` y las de §10 (`nosniff` y demás). Caddy no guarda en búfer `text/event-stream`.
+- **Qué lleva:** totales, agentes, modelos y las 10 conversaciones más costosas del mes por su id, fechas, estado y costo. No lleva mensajes, documentos, correos ni datos del cliente.
+- **Presupuesto:** `PUT admin-api/ia/gasto/presupuesto` pide CSRF y reautenticación (§12). El esquema es estricto (campos de más → 400): tope de 1 a 100 000 USD con hasta 2 decimales, de 1 a 5 alertas enteras distintas entre 1 y 100, acción `DEGRADAR` o `BLOQUEAR`. La auditoría registra `presupuesto_ia.creado` y `presupuesto_ia.cambiado` con antes y después de lo que cambió.
+- **Pendiente:** aplicar el tope (degradar o bloquear) es del gateway (tarea 5.5); las alertas por correo, de la tarea 8.5.
