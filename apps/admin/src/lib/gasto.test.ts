@@ -40,6 +40,14 @@ describe('LectorSse', () => {
     const lector = new LectorSse();
     expect(() => lector.agregar('data: ' + 'x'.repeat(LectorSse.MAX_PENDIENTE))).toThrow();
   });
+
+  it('tampoco acumula sin tope muchas líneas `data:` de un evento que no termina', () => {
+    const lector = new LectorSse();
+    const linea = `data: ${'x'.repeat(1023)}\n`;
+    expect(() => {
+      for (let i = 0; i < 1100; i++) lector.agregar(linea);
+    }).toThrow();
+  });
 });
 
 describe('formato', () => {
@@ -58,9 +66,13 @@ describe('formato', () => {
 
 describe('nivelPresupuesto', () => {
   it('el tope pesa más que las alertas', () => {
-    expect(nivelPresupuesto({ usadoPct: 10, alertasAlcanzadas: [] })).toBe('normal');
-    expect(nivelPresupuesto({ usadoPct: 80, alertasAlcanzadas: [50, 80] })).toBe('alerta');
-    expect(nivelPresupuesto({ usadoPct: 120, alertasAlcanzadas: [50, 80, 100] })).toBe('tope');
+    expect(nivelPresupuesto({ topeAlcanzado: false, alertasAlcanzadas: [] })).toBe('normal');
+    expect(nivelPresupuesto({ topeAlcanzado: false, alertasAlcanzadas: [50, 80] })).toBe('alerta');
+    expect(nivelPresupuesto({ topeAlcanzado: true, alertasAlcanzadas: [50, 80, 100] })).toBe(
+      'tope',
+    );
+    // 99,96 de 100 redondea a «100 %», pero no es el tope: decide la API, sin redondear.
+    expect(nivelPresupuesto({ topeAlcanzado: false, alertasAlcanzadas: [50, 80] })).toBe('alerta');
   });
 });
 

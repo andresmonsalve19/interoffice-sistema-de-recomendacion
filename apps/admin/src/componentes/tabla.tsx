@@ -9,6 +9,9 @@ import { Aviso, Boton, FOCO } from './ui';
 
 /** Clases de las celdas: encabezados con `scope` y filas legibles en pantallas angostas. */
 export const TH = 'px-3 py-2 text-left text-sm font-semibold whitespace-nowrap text-neutral-900';
+/** Encabezado de una columna de cifras: alineado a la derecha, como sus celdas. */
+export const TH_NUM =
+  'px-3 py-2 text-right text-sm font-semibold whitespace-nowrap text-neutral-900';
 export const TD = 'px-3 py-2 align-top text-sm text-neutral-900';
 export const ENLACE = `text-sky-800 underline underline-offset-2 hover:text-sky-950 ${FOCO}`;
 

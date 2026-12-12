@@ -12,6 +12,8 @@ import { useSesion } from './sesion';
  * - `pausado`: la pestaña no se ve; el flujo se cierra para no gastar el cupo.
  * - `ocupado`: la API ya tiene abiertos todos los flujos que permite (otras pestañas).
  */
+export const TEXTO_OCUPADO = 'Pausado: el tablero está abierto en otras pestañas';
+
 export type EstadoFlujo = 'conectando' | 'en_vivo' | 'reconectando' | 'pausado' | 'ocupado';
 
 /** Si en este tiempo no llega nada (el latido es cada 20 s), la conexión se da por muerta. */
@@ -101,13 +103,19 @@ export function useGastoEnVivo() {
   const [error, setError] = useState<string | null>(null);
   const [visible, setVisible] = useState(true);
   const [ciclo, setCiclo] = useState(0);
+  /**
+   * Lo que se lee en voz alta: solo un corte, la vuelta después de un corte y `ocupado`. El
+   * paso normal por «Conectando…» (al volver a la pestaña o tras una reautenticación) no.
+   */
+  const [anuncio, setAnuncio] = useState('');
 
   useEffect(() => {
     const alCambiar = () => {
       const ahora = document.visibilityState !== 'hidden';
       setVisible(ahora);
-      // Al volver, el flujo se abre otra vez: hasta el primer resumen, «Conectando…».
-      if (ahora) setEstado((anterior) => (anterior === 'ocupado' ? anterior : 'conectando'));
+      // Al volver, el flujo se abre otra vez (también tras `ocupado`: quizá ya se cerró otra
+      // pestaña): hasta el primer resumen, «Conectando…».
+      if (ahora) setEstado('conectando');
     };
     alCambiar();
     document.addEventListener('visibilitychange', alCambiar);
@@ -122,6 +130,12 @@ export function useGastoEnVivo() {
     async function escuchar() {
       let intento = 0;
       let cargar = true;
+      let cortado = false;
+      const cortar = () => {
+        setEstado('reconectando');
+        if (!cortado) setAnuncio('Sin conexión con el tablero: se reintenta solo.');
+        cortado = true;
+      };
       while (!senal.aborted) {
         if (cargar) {
           try {
@@ -131,7 +145,7 @@ export function useGastoEnVivo() {
           } catch (falla) {
             if (senal.aborted || sesionPerdida(falla)) return;
             setError(mensajeDe(falla));
-            setEstado('reconectando');
+            cortar();
             await esperar(esperaReconexion(intento++), senal);
             continue;
           }
@@ -141,10 +155,13 @@ export function useGastoEnVivo() {
           setError(null);
           setEstado('en_vivo');
           intento = 0;
+          if (cortado) setAnuncio('Conexión restablecida: el tablero está en vivo.');
+          cortado = false;
         });
         if (senal.aborted) return;
         if (fin === 429) {
           setEstado('ocupado');
+          setAnuncio(TEXTO_OCUPADO);
           return;
         }
         if (fin === 'renovar') continue;
@@ -159,7 +176,7 @@ export function useGastoEnVivo() {
             continue;
           }
         }
-        setEstado('reconectando');
+        cortar();
         await esperar(esperaReconexion(intento++), senal);
       }
     }
@@ -173,11 +190,18 @@ export function useGastoEnVivo() {
     setResumen(await pedir<ResumenGasto>('ia/gasto'));
   }, [pedir]);
 
-  /** Vuelve a intentar después de `ocupado`. */
+  /** Vuelve a intentar ya: después de `ocupado` o sin esperar el próximo reintento. */
   const reintentar = useCallback(() => {
     setEstado('conectando');
     setCiclo((anterior) => anterior + 1);
   }, []);
 
-  return { resumen, estado: visible ? estado : 'pausado', error, refrescar, reintentar };
+  return {
+    resumen,
+    estado: visible ? estado : 'pausado',
+    anuncio,
+    error,
+    refrescar,
+    reintentar,
+  };
 }

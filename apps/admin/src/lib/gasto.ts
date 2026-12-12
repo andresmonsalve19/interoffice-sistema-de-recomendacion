@@ -20,6 +20,12 @@ export const NOMBRE_ACCION: Record<AccionTope, string> = {
   BLOQUEAR: 'Detener la IA',
 };
 
+/** La misma acción en medio de una frase (sin pasar «IA» a minúsculas). */
+export const ACCION_EN_FRASE: Record<AccionTope, string> = {
+  DEGRADAR: 'seguir con un modelo más económico',
+  BLOQUEAR: 'detener la IA',
+};
+
 export type EstadoConversacion = 'ACTIVA' | 'CERRADA' | 'ESCALADA';
 export const NOMBRE_ESTADO_CONVERSACION: Record<EstadoConversacion, string> = {
   ACTIVA: 'Activa',
@@ -57,7 +63,14 @@ export interface ResumenGasto {
       estado: EstadoConversacion | null;
     } & Totales)[];
   };
-  presupuesto: (Presupuesto & { usadoPct: number; alertasAlcanzadas: number[] }) | null;
+  presupuesto:
+    | (Presupuesto & {
+        usadoPct: number;
+        alertasAlcanzadas: number[];
+        /** El gasto llegó al tope (sin redondear: `usadoPct` puede dar 100 antes de llegar). */
+        topeAlcanzado: boolean;
+      })
+    | null;
 }
 
 /** Límites del presupuesto: los mismos que valida la API. */
@@ -130,9 +143,12 @@ export type NivelPresupuesto = 'normal' | 'alerta' | 'tope';
 
 /** Cómo se muestra el medidor: el tope es lo más grave; una alerta alcanzada, aviso. */
 export function nivelPresupuesto(
-  presupuesto: Pick<NonNullable<ResumenGasto['presupuesto']>, 'usadoPct' | 'alertasAlcanzadas'>,
+  presupuesto: Pick<
+    NonNullable<ResumenGasto['presupuesto']>,
+    'topeAlcanzado' | 'alertasAlcanzadas'
+  >,
 ): NivelPresupuesto {
-  if (presupuesto.usadoPct >= 100) return 'tope';
+  if (presupuesto.topeAlcanzado) return 'tope';
   return presupuesto.alertasAlcanzadas.length > 0 ? 'alerta' : 'normal';
 }
 
@@ -211,6 +227,8 @@ export class LectorSse {
   private pendiente = '';
   private evento = '';
   private datos: string[] = [];
+  /** Lo que suman las líneas `data:` del evento en curso (cuenta para el tope). */
+  private largoDatos = 0;
 
   /** Tope de lo que se guarda sin terminar: una línea sin fin no llena la memoria. */
   static readonly MAX_PENDIENTE = 1024 * 1024;
@@ -226,7 +244,7 @@ export class LectorSse {
       if (evento) eventos.push(evento);
       corte = this.siguienteFin();
     }
-    if (this.pendiente.length > LectorSse.MAX_PENDIENTE) {
+    if (this.pendiente.length + this.largoDatos > LectorSse.MAX_PENDIENTE) {
       throw new Error('El flujo mandó una línea demasiado larga.');
     }
     return eventos;
@@ -248,6 +266,7 @@ export class LectorSse {
           : null;
       this.evento = '';
       this.datos = [];
+      this.largoDatos = 0;
       return evento;
     }
     if (linea.startsWith(':')) return null;
@@ -256,7 +275,10 @@ export class LectorSse {
     let valor = dosPuntos === -1 ? '' : linea.slice(dosPuntos + 1);
     if (valor.startsWith(' ')) valor = valor.slice(1);
     if (campo === 'event') this.evento = valor;
-    else if (campo === 'data') this.datos.push(valor);
+    else if (campo === 'data') {
+      this.datos.push(valor);
+      this.largoDatos += valor.length + 1;
+    }
     return null;
   }
 }
