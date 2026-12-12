@@ -94,8 +94,9 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(sesion).toMatchObject({ clientId: cliente.id, priceListId: cliente.priceListId });
         expect(sesion?.ipHash).toMatch(/^[0-9a-f]{64}$/);
 
+        // Con solo el documento no se sabe de quién es: el nombre no sale (ADR-010).
         const estado = await web('GET', '/api/cliente/sesion', undefined, { galleta: galleta! });
-        expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: 'Cliente de prueba' });
+        expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null });
       }));
 
     it('lista 2: código al correo enmascarado y sesión sin la lista hasta verificarlo', () =>
@@ -135,6 +136,20 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
           priceListId: cliente.priceListId,
         });
         expect((await sesionDe(bd, nueva))?.otpVerificadoAt).toBeInstanceOf(Date);
+        // Verificado el código, la web ya puede saludarlo por su nombre.
+        const verificada = await web('GET', '/api/cliente/sesion', undefined, { galleta: nueva });
+        expect(cuerpo(verificada)).toEqual({ estado: 'ACCESO', nombre: 'Cliente de prueba' });
+      }));
+
+    it('identificarse otra vez con el código vigente no envía otro', () =>
+      conApp(prisma, async ({ web, bd, correos }) => {
+        const cliente = await clienteEn(bd, 2);
+        const galleta = galletaCliente(await identificar(web, cliente.documento))!;
+        const otraVez = await identificar(web, cliente.documento, { galleta });
+        expect(cuerpo(otraVez)).toMatchObject({ estado: 'CODIGO_ENVIADO' });
+        expect(galletaCliente(otraVez)).toBeNull();
+        expect(correos).toHaveLength(1);
+        expect((await verificar(web, galleta, correos[0]!.codigo)).statusCode).toBe(200);
       }));
 
     it('no registrado: lo dice y borra la cookie', () =>
@@ -236,15 +251,37 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         );
       }));
 
-    it('límite por documento: desde varias IP, el 6.º intento con el mismo documento da 429', () =>
+    it('límite por documento y conexión: la otra conexión del dueño sigue entrando', () =>
       conApp(prisma, async ({ web }) => {
         const documento = documentoNuevo();
         for (let i = 0; i < REGLAS.identificarDocumento.max; i++) {
+          expect((await identificar(web, documento)).statusCode).toBe(200);
+        }
+        expect((await identificar(web, documento)).statusCode).toBe(429);
+        expect((await identificar(web, documento, { ip: '203.0.113.9' })).statusCode).toBe(200);
+      }));
+
+    it('límite total por documento: desde muchas IP, el intento de más da 429', () =>
+      conApp(prisma, async ({ web }) => {
+        const documento = documentoNuevo();
+        for (let i = 0; i < REGLAS.identificarDocumentoTotal.max; i++) {
           const respuesta = await identificar(web, documento, { ip: `203.0.113.${i + 1}` });
           expect(respuesta.statusCode).toBe(200);
         }
         const bloqueada = await identificar(web, documento, { ip: '203.0.113.200' });
         expect(bloqueada.statusCode).toBe(429);
+      }));
+
+    it('IPv6: toda la red /64 cuenta como una conexión', () =>
+      conApp(prisma, async ({ web }) => {
+        for (let i = 0; i < REGLAS.identificarIp.max; i++) {
+          const ip = `2001:db8:1:2::${(i + 1).toString(16)}`;
+          expect((await identificar(web, documentoNuevo(), { ip })).statusCode).toBe(200);
+        }
+        const misma = await identificar(web, documentoNuevo(), { ip: '2001:db8:1:2:ffff::1' });
+        expect(misma.statusCode).toBe(429);
+        const otra = await identificar(web, documentoNuevo(), { ip: '2001:db8:1:3::1' });
+        expect(otra.statusCode).toBe(200);
       }));
 
     it('un Turnstile fallido no gasta los intentos del documento', () =>
@@ -379,6 +416,43 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(ultimo).toBe(429);
       }));
 
+    it('sin una sesión que espere el código, verificar no anota nada', () =>
+      conApp(prisma, async ({ web, bd }) => {
+        const antes = await bd.rateLimitHit.count();
+        for (let i = 0; i < 3; i++) {
+          const respuesta = await web('POST', '/api/cliente/codigo/verificar', {
+            codigo: '123456',
+          });
+          expect(respuesta.statusCode).toBe(409);
+        }
+        expect(await bd.rateLimitHit.count()).toBe(antes);
+      }));
+
+    it(`tope de ${REGLAS.codigoFallido.max} códigos equivocados al día por cliente`, () =>
+      conApp(prisma, async ({ web, bd, correos }) => {
+        const cliente = await clienteEn(bd, 2);
+        const rondas = REGLAS.codigoFallido.max / MAX_INTENTOS_CODIGO;
+        for (let ronda = 0; ronda < rondas; ronda++) {
+          // Cada ronda desde otra conexión y pasado el minuto entre códigos.
+          await bd.rateLimitHit.updateMany({
+            data: { createdAt: new Date(Date.now() - 2 * 60_000) },
+          });
+          const ip = `203.0.113.${ronda + 1}`;
+          const galleta = galletaCliente(await identificar(web, cliente.documento, { ip }))!;
+          const malo = otroCodigo(correos.at(-1)!.codigo);
+          for (let i = 0; i < MAX_INTENTOS_CODIGO; i++) await verificar(web, galleta, malo);
+        }
+        await bd.rateLimitHit.updateMany({
+          where: { clave: { not: { startsWith: 'codigo-fallido:' } } },
+          data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) },
+        });
+        const enviados = correos.length;
+        const bloqueado = await identificar(web, cliente.documento, { ip: '203.0.113.99' });
+        expect(bloqueado.statusCode).toBe(429);
+        expect(cuerpo(bloqueado)).toMatchObject({ mensaje: REGLAS.codigoFallido.mensaje });
+        expect(correos).toHaveLength(enviados);
+      }));
+
     it('si el correo falla: 503 y no queda código ni sesión pendiente', () =>
       conApp(prisma, async ({ web, bd, correoCaido }) => {
         correoCaido.valor = true;
@@ -391,6 +465,24 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
             where: { revokedAt: null, otps: { some: { clientId: cliente.id } } },
           }),
         ).toBe(0);
+        // El intento fallido no gastó el minuto entre códigos: se puede reintentar ya.
+        correoCaido.valor = false;
+        const reintento = await identificar(web, cliente.documento);
+        expect(cuerpo(reintento)).toMatchObject({ estado: 'CODIGO_ENVIADO' });
+      }));
+
+    it('si el correo falla al reenviar, el código anterior sigue sirviendo', () =>
+      conApp(prisma, async (contexto) => {
+        const { web, bd, correoCaido } = contexto;
+        const { galleta, codigo } = await conCodigo(contexto);
+        await bd.rateLimitHit.updateMany({
+          data: { createdAt: new Date(Date.now() - 2 * 60_000) },
+        });
+        correoCaido.valor = true;
+        const caido = await web('POST', '/api/cliente/codigo/reenviar', undefined, { galleta });
+        expect(caido.statusCode).toBe(503);
+        correoCaido.valor = false;
+        expect((await verificar(web, galleta, codigo)).statusCode).toBe(200);
       }));
   });
 

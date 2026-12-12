@@ -1,5 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma } from '@interoffice/db';
+import { sqlstateCrudo } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { Huellas } from './huellas.js';
@@ -19,7 +20,8 @@ const HORA = 60 * MINUTO;
 
 /**
  * Límites de la identificación del cliente (docs/03 §2 y §15). Los de identificar y los del
- * código son los de docs/03; los de registro y verificación son provisionales (context/12 B32).
+ * código son los de docs/03; los de registro, verificación, el total por documento y el tope
+ * de códigos fallidos son provisionales (context/12 B32).
  */
 export const REGLAS = {
   identificarIp: {
@@ -28,9 +30,20 @@ export const REGLAS = {
     ventanaMs: 10 * MINUTO,
     mensaje: 'Demasiados intentos desde esta conexión. Espere unos minutos.',
   },
+  /**
+   * Por documento y conexión: así quien insiste con el documento de otro desde su conexión no
+   * deja al dueño sin entrar desde la suya.
+   */
   identificarDocumento: {
-    nombre: 'identificar-documento',
+    nombre: 'identificar-documento-ip',
     max: 5,
+    ventanaMs: HORA,
+    mensaje: 'Demasiados intentos con ese documento. Intente más tarde.',
+  },
+  /** Por documento desde cualquier conexión: el techo para quien cambia de IP. */
+  identificarDocumentoTotal: {
+    nombre: 'identificar-documento',
+    max: 20,
     ventanaMs: HORA,
     mensaje: 'Demasiados intentos con ese documento. Intente más tarde.',
   },
@@ -58,6 +71,18 @@ export const REGLAS = {
     ventanaMs: HORA,
     mensaje: 'Pidió demasiados códigos. Intente en una hora.',
   },
+  /**
+   * Códigos equivocados de un cliente en un día, sumando todos sus códigos: sin este tope,
+   * 5 códigos por hora con 5 intentos cada uno dan unos 600 intentos al día.
+   */
+  codigoFallido: {
+    nombre: 'codigo-fallido',
+    max: 15,
+    ventanaMs: 24 * HORA,
+    mensaje:
+      'Por seguridad, se bloquearon los códigos de este cliente por hoy. Intente mañana o ' +
+      'comuníquese con Interoffice.',
+  },
 } as const satisfies Record<string, Regla>;
 
 /** Las filas de más de un día se borran (ninguna ventana es más larga). */
@@ -67,12 +92,30 @@ const RETENCION_MS = 24 * HORA;
 const PROBABILIDAD_LIMPIEZA = 0.01;
 
 /**
+ * Espera máxima por el bloqueo de una clave. Muchas solicitudes a la vez con la misma clave no
+ * retienen todas las conexiones del pool: las que no lo obtienen a tiempo reciben 429.
+ */
+const ESPERA_BLOQUEO = '2s';
+
+/** SQLSTATE de PostgreSQL cuando vence `lock_timeout`. */
+const BLOQUEO_VENCIDO = '55P03';
+
+export interface Entrada {
+  regla: Regla;
+  valor: string;
+  /** Solo revisa que la regla no esté llena: este intento no cuenta. */
+  soloRevisar?: boolean;
+}
+
+/**
  * Límite de intentos por ventana deslizante, en PostgreSQL (`RateLimitHit`): funciona igual
  * con varias instancias de la API y sobrevive a un reinicio. Cada clave lleva un HMAC del
  * valor (IP, documento o cliente), nunca el valor.
  */
 @Injectable()
 export class Limitador {
+  private readonly registro = new Logger(Limitador.name);
+
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(RELOJ) private readonly reloj: Reloj,
@@ -81,31 +124,65 @@ export class Limitador {
 
   /**
    * Cuenta un intento en cada regla, o ninguno: si alguna ya llegó a su máximo, responde 429
-   * con su mensaje y no anota nada (pasarse no alarga el bloqueo).
+   * con su mensaje y no anota nada (pasarse no alarga el bloqueo). Devuelve las filas anotadas,
+   * para `liberar` las de un intento que no llegó a hacerse.
    */
-  async consumir(entradas: readonly { regla: Regla; valor: string }[]): Promise<void> {
+  async consumir(entradas: readonly Entrada[]): Promise<string[]> {
     const ahora = this.reloj();
     const claves = entradas
       .map((e) => ({ ...e, clave: this.huellas.limite(e.regla.nombre, e.valor) }))
       // En orden: dos solicitudes con las mismas claves no se bloquean mutuamente.
       .sort((a, b) => (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0));
-    const excedida = await this.bd.$transaction(async (tx) => {
-      for (const { clave } of claves) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${clave}, 0))`;
-      }
-      for (const { regla, clave } of claves) {
-        const usados = await tx.rateLimitHit.count({
-          where: { clave, createdAt: { gt: new Date(ahora - regla.ventanaMs) } },
+    let resultado: { excedida: Regla } | { ids: string[] };
+    try {
+      resultado = await this.bd.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${ESPERA_BLOQUEO}'`);
+        for (const { clave } of claves) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${clave}, 0))`;
+        }
+        for (const { regla, clave } of claves) {
+          const usados = await tx.rateLimitHit.count({
+            where: { clave, createdAt: { gt: new Date(ahora - regla.ventanaMs) } },
+          });
+          if (usados >= regla.max) return { excedida: regla };
+        }
+        const anotadas = await tx.rateLimitHit.createManyAndReturn({
+          data: claves
+            .filter((c) => !c.soloRevisar)
+            .map(({ clave }) => ({ clave, createdAt: new Date(ahora) })),
+          select: { id: true },
         });
-        if (usados >= regla.max) return regla;
-      }
-      await tx.rateLimitHit.createMany({
-        data: claves.map(({ clave }) => ({ clave, createdAt: new Date(ahora) })),
+        return { ids: anotadas.map((fila) => fila.id) };
       });
-      return null;
-    });
-    if (excedida) throw new ErrorApi(429, 'demasiados_intentos', excedida.mensaje);
+    } catch (error) {
+      if (sqlstateCrudo(error) !== BLOQUEO_VENCIDO) throw error;
+      this.registro.warn('Límite: espera de bloqueo vencida');
+      throw new ErrorApi(
+        429,
+        'demasiados_intentos',
+        'Hay muchas solicitudes a la vez. Intente en unos segundos.',
+      );
+    }
+    if ('excedida' in resultado) {
+      // Evento de seguridad para las alertas (docs/03 §15): solo la regla, sin el valor.
+      this.registro.warn(`Límite alcanzado: ${resultado.excedida.nombre}`);
+      throw new ErrorApi(429, 'demasiados_intentos', resultado.excedida.mensaje);
+    }
     if (Math.random() < PROBABILIDAD_LIMPIEZA) await this.limpiar();
+    return resultado.ids;
+  }
+
+  /** Cuenta un intento sin revisar el máximo (p. ej. un código equivocado). */
+  async anotar(regla: Regla, valor: string): Promise<void> {
+    await this.bd.rateLimitHit.create({
+      data: { clave: this.huellas.limite(regla.nombre, valor), createdAt: new Date(this.reloj()) },
+      select: { id: true },
+    });
+  }
+
+  /** Devuelve los intentos de algo que no llegó a hacerse (p. ej. un correo que falló). */
+  async liberar(ids: readonly string[]): Promise<void> {
+    if (ids.length > 0) await this.bd.rateLimitHit.deleteMany({ where: { id: { in: [...ids] } } });
   }
 
   /** Borra las filas que ya no cuentan en ninguna ventana. */

@@ -15,6 +15,7 @@ import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { EnviadorCorreo } from './correo.js';
 import { type Huellas, nuevoCodigo } from './huellas.js';
+import { agruparIp } from './ip.js';
 import { Limitador, REGLAS } from './limitador.js';
 import { CORREO, HUELLAS, TURNSTILE } from './tokens.js';
 import type { AccionTurnstile, VerificadorTurnstile } from './turnstile.js';
@@ -60,6 +61,21 @@ export interface Registro extends Identificacion {
 }
 
 type Consultas = Pick<ClientePrisma, 'clientSession' | 'priceList'>;
+type Transaccion = Pick<ClientePrisma, 'clientSession' | 'priceList' | 'otpCode' | '$queryRaw'>;
+
+/** El cliente leído con su fila bloqueada (`FOR SHARE`). */
+interface ClienteBloqueado {
+  email: string;
+  activo: boolean;
+  priceListId: string;
+  requiereOtp: boolean;
+}
+
+/** Lo que dejó escrito la transacción de `identificar`. */
+type Identificado =
+  | { tipo: 'no_registrado' }
+  | { tipo: 'acceso'; token: string }
+  | { tipo: 'codigo'; sesion: { id: string; token: string }; otpId: string; email: string };
 
 const SIN_CODIGO = () =>
   new ErrorApi(409, 'sin_codigo_pendiente', 'No hay un código pendiente. Identifíquese de nuevo.');
@@ -98,43 +114,91 @@ export class IdentificacionService {
     turnstile: string,
     contexto: Contexto,
   ): Promise<Resultado<EstadoIdentificacion>> {
-    await this.limitador.consumir([{ regla: REGLAS.identificarIp, valor: contexto.ip }]);
+    const ip = agruparIp(contexto.ip);
+    await this.limitador.consumir([{ regla: REGLAS.identificarIp, valor: ip }]);
     await this.exigirTurnstile(turnstile, contexto.ip, 'identificar');
     // Después de Turnstile: sin resolverlo, nadie gasta los intentos del documento de otro.
+    const documento = `${datos.tipoDoc}:${datos.documento}`;
     await this.limitador.consumir([
-      { regla: REGLAS.identificarDocumento, valor: `${datos.tipoDoc}:${datos.documento}` },
+      { regla: REGLAS.identificarDocumento, valor: `${documento}|${ip}` },
+      { regla: REGLAS.identificarDocumentoTotal, valor: documento },
     ]);
 
-    const cliente = await this.bd.client.findUnique({
+    const encontrado = await this.bd.client.findUnique({
       where: { tipoDoc_documento: { tipoDoc: datos.tipoDoc, documento: datos.documento } },
-      select: {
-        id: true,
-        activo: true,
-        email: true,
-        priceListId: true,
-        priceList: { select: { requiereOtp: true } },
-      },
+      select: { id: true, activo: true, email: true, priceList: { select: { requiereOtp: true } } },
     });
-    if (!cliente) {
+    if (!encontrado) {
       await this.cerrar(this.bd, contexto.token);
       return { respuesta: { estado: 'NO_REGISTRADO' }, galleta: 'borrar' };
     }
-    if (cliente.activo && cliente.priceList.requiereOtp) {
-      return this.enviarPrimerCodigo(cliente, contexto);
+    const pideCodigo = encontrado.activo && encontrado.priceList.requiereOtp;
+    // Quien recarga la página con su código vigente lo sigue usando: no gasta otro ni recibe
+    // otro correo.
+    if (pideCodigo && (await this.tieneCodigoVigente(contexto.token, encontrado.id))) {
+      return {
+        respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(encontrado.email) },
+        galleta: null,
+      };
     }
-    // Lista sin código (la de defecto) o cliente desactivado, que entra como visitante con la
-    // lista por defecto (context/12 B32).
-    const sesion = await this.bd.$transaction(async (tx) => {
+    const limites = pideCodigo ? await this.limitarCodigos(encontrado.id) : [];
+    const codigo = nuevoCodigo();
+    const ahora = this.reloj();
+    const hecho = await this.bd.$transaction(async (tx): Promise<Identificado> => {
+      // Primero el bloqueo (el mismo orden que el admin): un cambio de correo, lista o estado
+      // a la vez espera, o se ve aquí ya hecho.
+      const cliente = await this.bloquearCliente(tx, encontrado.id);
       await this.cerrar(tx, contexto.token);
-      return cliente.activo
-        ? this.crearSesion(tx, { clientId: cliente.id, priceListId: cliente.priceListId }, contexto)
-        : this.crearSesion(
+      if (!cliente) return { tipo: 'no_registrado' };
+      if (cliente.activo && cliente.requiereOtp) {
+        // Hasta verificar el código, la sesión no es del cliente ni tiene su lista.
+        const sesion = await this.crearSesion(
+          tx,
+          { clientId: null, priceListId: await this.listaPorDefecto(tx) },
+          contexto,
+        );
+        const otp = await tx.otpCode.create({
+          data: {
+            clientId: encontrado.id,
+            clientSessionId: sesion.id,
+            codeHash: this.huellas.codigo(sesion.id, codigo),
+            expiresAt: new Date(ahora + VIGENCIA_CODIGO_MS),
+          },
+          select: { id: true },
+        });
+        return { tipo: 'codigo', sesion, otpId: otp.id, email: cliente.email };
+      }
+      // Lista sin código (la de defecto) o cliente desactivado, que entra como visitante con
+      // la lista por defecto (context/12 B32).
+      const sesion = cliente.activo
+        ? await this.crearSesion(
+            tx,
+            { clientId: encontrado.id, priceListId: cliente.priceListId },
+            contexto,
+          )
+        : await this.crearSesion(
             tx,
             { clientId: null, priceListId: await this.listaPorDefecto(tx) },
             contexto,
           );
+      return { tipo: 'acceso', token: sesion.token };
     });
-    return { respuesta: { estado: 'ACCESO' }, galleta: this.galleta(sesion.token) };
+    if (hecho.tipo !== 'codigo') await this.limitador.liberar(limites);
+    if (hecho.tipo === 'no_registrado') {
+      return { respuesta: { estado: 'NO_REGISTRADO' }, galleta: 'borrar' };
+    }
+    if (hecho.tipo === 'acceso') {
+      return { respuesta: { estado: 'ACCESO' }, galleta: this.galleta(hecho.token) };
+    }
+    await this.enviar(hecho.email, codigo, {
+      otpId: hecho.otpId,
+      sesionId: hecho.sesion.id,
+      limites,
+    });
+    return {
+      respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(hecho.email) },
+      galleta: this.galleta(hecho.sesion.token),
+    };
   }
 
   async registrar(
@@ -142,7 +206,7 @@ export class IdentificacionService {
     turnstile: string,
     contexto: Contexto,
   ): Promise<Resultado<EstadoIdentificacion>> {
-    await this.limitador.consumir([{ regla: REGLAS.registroIp, valor: contexto.ip }]);
+    await this.limitador.consumir([{ regla: REGLAS.registroIp, valor: agruparIp(contexto.ip) }]);
     await this.exigirTurnstile(turnstile, contexto.ip, 'registro');
     const ahora = new Date(this.reloj());
     try {
@@ -203,7 +267,8 @@ export class IdentificacionService {
     codigo: string,
     contexto: Contexto,
   ): Promise<Resultado<EstadoIdentificacion>> {
-    await this.limitador.consumir([{ regla: REGLAS.verificarIp, valor: contexto.ip }]);
+    // Sin una sesión a la espera de su código no se anota nada: una ráfaga sin cookie no llena
+    // la tabla de límites.
     const sesion = await this.sesionVigente(contexto.token);
     if (!sesion || sesion.clientId !== null) throw SIN_CODIGO();
     const ahora = new Date(this.reloj());
@@ -213,6 +278,10 @@ export class IdentificacionService {
       select: { id: true, clientId: true, codeHash: true },
     });
     if (!otp) throw CODIGO_VENCIDO();
+    await this.limitador.consumir([
+      { regla: REGLAS.verificarIp, valor: agruparIp(contexto.ip) },
+      { regla: REGLAS.codigoFallido, valor: otp.clientId, soloRevisar: true },
+    ]);
     // Reserva el intento antes de comparar: dos solicitudes a la vez no pasan de 5.
     const reservado = await this.bd.otpCode.updateMany({
       where: { id: otp.id, usedAt: null, attempts: { lt: MAX_INTENTOS_CODIGO } },
@@ -220,6 +289,9 @@ export class IdentificacionService {
     });
     if (reservado.count === 0) throw CODIGO_VENCIDO();
     if (!this.huellas.codigoCorrecto(sesion.id, codigo, otp.codeHash)) {
+      await this.limitador.anotar(REGLAS.codigoFallido, otp.clientId);
+      // Evento de seguridad para las alertas (docs/03 §15): el id interno, sin datos personales.
+      this.registro.warn(`Código equivocado del cliente ${otp.clientId}`);
       const { attempts } = await this.bd.otpCode.findUniqueOrThrow({
         where: { id: otp.id },
         select: { attempts: true },
@@ -235,16 +307,15 @@ export class IdentificacionService {
       );
     }
     const nueva = await this.bd.$transaction(async (tx) => {
+      // Con la fila bloqueada: si el admin cambió el correo, la lista o el estado, su cambio ya
+      // anuló el código o espera a que esto termine (y entonces cierra la sesión nueva).
+      const cliente = await this.bloquearCliente(tx, otp.clientId);
+      if (!cliente?.activo) return null;
       const usado = await tx.otpCode.updateMany({
         where: { id: otp.id, usedAt: null },
         data: { usedAt: ahora },
       });
       if (usado.count === 0) return null;
-      const cliente = await tx.client.findUnique({
-        where: { id: otp.clientId },
-        select: { activo: true, priceListId: true },
-      });
-      if (!cliente?.activo) return null;
       // Rota: la sesión pendiente se cierra y la verificada lleva otro token.
       const cerrada = await tx.clientSession.updateMany({
         where: { id: sesion.id, revokedAt: null },
@@ -267,23 +338,18 @@ export class IdentificacionService {
     const ultimo = await this.bd.otpCode.findFirst({
       where: { clientSessionId: sesion.id },
       orderBy: { createdAt: 'desc' },
-      select: {
-        clientId: true,
-        client: {
-          select: { email: true, activo: true, priceList: { select: { requiereOtp: true } } },
-        },
-      },
+      select: { clientId: true },
     });
-    if (!ultimo?.client.activo || !ultimo.client.priceList.requiereOtp) throw SIN_CODIGO();
-    await this.limitarCodigos(ultimo.clientId);
+    if (!ultimo) throw SIN_CODIGO();
+    const limites = await this.limitarCodigos(ultimo.clientId);
     const codigo = nuevoCodigo();
     const ahora = this.reloj();
-    const otpId = await this.bd.$transaction(async (tx) => {
-      // Un código nuevo anula los anteriores de la sesión.
-      await tx.otpCode.updateMany({
-        where: { clientSessionId: sesion.id, usedAt: null },
-        data: { usedAt: new Date(ahora) },
-      });
+    const creado = await this.bd.$transaction(async (tx) => {
+      const cliente = await this.bloquearCliente(tx, ultimo.clientId);
+      if (!cliente?.activo || !cliente.requiereOtp) return null;
+      // Un cambio del admin anterior a este bloqueo ya cerró la sesión.
+      const viva = await tx.clientSession.count({ where: { id: sesion.id, revokedAt: null } });
+      if (viva === 0) return null;
       const otp = await tx.otpCode.create({
         data: {
           clientId: ultimo.clientId,
@@ -293,11 +359,21 @@ export class IdentificacionService {
         },
         select: { id: true },
       });
-      return otp.id;
+      return { otpId: otp.id, email: cliente.email };
     });
-    await this.enviar(ultimo.client.email, codigo, { otpId, sesionId: null });
+    if (!creado) {
+      await this.limitador.liberar(limites);
+      throw SIN_CODIGO();
+    }
+    await this.enviar(creado.email, codigo, { otpId: creado.otpId, sesionId: null, limites });
+    // Enviado el nuevo, se anulan los anteriores de la sesión (si el correo falla, el cliente
+    // conserva el que ya tenía).
+    await this.bd.otpCode.updateMany({
+      where: { clientSessionId: sesion.id, usedAt: null, id: { not: creado.otpId } },
+      data: { usedAt: new Date(ahora) },
+    });
     return {
-      respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(ultimo.client.email) },
+      respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(creado.email) },
       galleta: null,
     };
   }
@@ -307,7 +383,10 @@ export class IdentificacionService {
     return { respuesta: { ok: true }, galleta: 'borrar' };
   }
 
-  /** Lo que la web muestra al cargar. El nombre es del propio cliente. */
+  /**
+   * Lo que la web muestra al cargar. El nombre solo va con una sesión verificada con el código:
+   * en la lista sin código basta saber el documento, que no prueba quién es (ADR-010).
+   */
   async estado(token: string | null): Promise<SesionCliente> {
     const sesion = await this.sesionVigente(token);
     if (!sesion) return { estado: 'SIN_SESION' };
@@ -316,6 +395,7 @@ export class IdentificacionService {
       if (pendiente > 0) return { estado: 'CODIGO_PENDIENTE' };
       return { estado: 'ACCESO', nombre: null };
     }
+    if (sesion.otpVerificadoAt === null) return { estado: 'ACCESO', nombre: null };
     const cliente = await this.bd.client.findUnique({
       where: { id: sesion.clientId },
       select: { nombre: true },
@@ -336,56 +416,53 @@ export class IdentificacionService {
     });
   }
 
-  /** Cliente de la lista 2 que se identifica: sesión pendiente (lista por defecto) y código. */
-  private async enviarPrimerCodigo(
-    cliente: { id: string; email: string },
-    contexto: Contexto,
-  ): Promise<Resultado<EstadoIdentificacion>> {
-    await this.limitarCodigos(cliente.id);
-    const codigo = nuevoCodigo();
-    const ahora = this.reloj();
-    const { sesion, otpId } = await this.bd.$transaction(async (tx) => {
-      await this.cerrar(tx, contexto.token);
-      // Hasta verificar el código, la sesión no es del cliente ni tiene su lista.
-      const sesion = await this.crearSesion(
-        tx,
-        { clientId: null, priceListId: await this.listaPorDefecto(tx) },
-        contexto,
-      );
-      const otp = await tx.otpCode.create({
-        data: {
-          clientId: cliente.id,
-          clientSessionId: sesion.id,
-          codeHash: this.huellas.codigo(sesion.id, codigo),
-          expiresAt: new Date(ahora + VIGENCIA_CODIGO_MS),
-        },
-        select: { id: true },
-      });
-      return { sesion, otpId: otp.id };
+  /** ¿La sesión del token espera un código vigente de este cliente? */
+  private async tieneCodigoVigente(token: string | null, clientId: string): Promise<boolean> {
+    const sesion = await this.sesionVigente(token);
+    if (!sesion || sesion.clientId !== null) return false;
+    const vigentes = await this.bd.otpCode.count({
+      where: {
+        clientSessionId: sesion.id,
+        clientId,
+        usedAt: null,
+        expiresAt: { gt: new Date(this.reloj()) },
+        attempts: { lt: MAX_INTENTOS_CODIGO },
+      },
     });
-    await this.enviar(cliente.email, codigo, { otpId, sesionId: sesion.id });
-    return {
-      respuesta: { estado: 'CODIGO_ENVIADO', correo: enmascararCorreo(cliente.email) },
-      galleta: this.galleta(sesion.token),
-    };
+    return vigentes > 0;
   }
 
-  /** Reenvío limitado por cliente: 1 por minuto y 5 por hora (docs/03 §2). */
-  private limitarCodigos(clientId: string) {
+  /**
+   * Códigos limitados por cliente: 1 por minuto y 5 por hora (docs/03 §2), y ninguno si ya
+   * llegó al tope de códigos equivocados del día.
+   */
+  private limitarCodigos(clientId: string): Promise<string[]> {
     return this.limitador.consumir([
       { regla: REGLAS.codigoMinuto, valor: clientId },
       { regla: REGLAS.codigoHora, valor: clientId },
+      { regla: REGLAS.codigoFallido, valor: clientId, soloRevisar: true },
     ]);
+  }
+
+  /** El cliente con su fila bloqueada hasta el fin de la transacción, o `null` si no existe. */
+  private async bloquearCliente(tx: Transaccion, id: string): Promise<ClienteBloqueado | null> {
+    const filas = await tx.$queryRaw<ClienteBloqueado[]>`
+      SELECT c.email, c.activo, c."priceListId", p."requiereOtp"
+      FROM "Client" c JOIN "PriceList" p ON p.id = c."priceListId"
+      WHERE c.id = ${id}::uuid
+      FOR SHARE OF c`;
+    return filas[0] ?? null;
   }
 
   /**
    * Envía el código. Si el correo falla, anula el código (y la sesión pendiente recién creada,
-   * si la hay) y responde 503: no queda un código que nadie recibió.
+   * si la hay), devuelve los intentos que gastó y responde 503: no queda un código que nadie
+   * recibió, y el reintento no espera el minuto entre códigos.
    */
   private async enviar(
     correo: string,
     codigo: string,
-    creado: { otpId: string; sesionId: string | null },
+    creado: { otpId: string; sesionId: string | null; limites: readonly string[] },
   ): Promise<void> {
     try {
       await this.correo.enviarCodigo(correo, codigo);
@@ -400,6 +477,7 @@ export class IdentificacionService {
           data: { revokedAt: ahora },
         });
       }
+      await this.limitador.liberar(creado.limites);
       throw new ErrorApi(
         503,
         'correo_no_disponible',
@@ -431,7 +509,7 @@ export class IdentificacionService {
         otpVerificadoAt: datos.otpVerificadoAt ?? null,
         tokenHash: sha256(token),
         expiresAt: new Date(this.reloj() + VIGENCIA_SESION_MS),
-        ipHash: this.huellas.ip(contexto.ip),
+        ipHash: this.huellas.ip(agruparIp(contexto.ip)),
       },
       select: { id: true },
     });
