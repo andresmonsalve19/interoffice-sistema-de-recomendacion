@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crearAppCon } from '../app.js';
 import { descifrar } from '../comun/cifrado.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
@@ -28,7 +28,7 @@ import { hotp, pasoTotp } from './totp.js';
 const CORREO = 'ana@ejemplo.co';
 const CONTRASENA = 'una contraseña de prueba bastante larga';
 const MENSAJE_CREDENCIALES =
-  'Correo, contraseña o código incorrectos. Tras varios intentos fallidos la cuenta se bloquea por un tiempo.';
+  'Correo, contraseña o código incorrectos. Tras varios intentos fallidos deberá esperar un tiempo.';
 
 const repositorio = new RepositorioAuthMemoria();
 let ahora = Date.parse('2026-12-11T15:00:00Z');
@@ -349,6 +349,8 @@ describe('autenticación del admin (HTTP)', () => {
       const bloqueado = await login();
       expect(bloqueado.statusCode).toBe(429);
       expect(bloqueado.json()).toEqual({ error: 'demasiados_intentos', mensaje: MENSAJE_CUENTA });
+      // Solo se llenó el cupo de esa conexión: no es un bloqueo de la cuenta.
+      expect(repositorio.auditoria.map((e) => e.accion)).not.toContain('admin.acceso_bloqueado');
       // La dueña entra desde su conexión, y la cuenta no queda bloqueada.
       expect((await loginDesde('203.0.113.7')).statusCode).toBe(200);
       expect(admin.lockedUntil).toBeNull();
@@ -395,6 +397,19 @@ describe('autenticación del admin (HTTP)', () => {
 
       ahora += 24 * 60 * 60_000;
       expect((await loginDesde('203.0.113.7')).statusCode).toBe(200);
+    });
+
+    it('si la auditoría del bloqueo falla, igual responde el 429', async () => {
+      await llenar(REGLAS_LOGIN.falloCuenta, CORREO);
+      const auditar = vi
+        .spyOn(repositorio, 'auditar')
+        .mockRejectedValueOnce(new Error('la BD no responde'));
+      try {
+        expect((await login()).statusCode).toBe(429);
+        expect(auditar).toHaveBeenCalledOnce();
+      } finally {
+        auditar.mockRestore();
+      }
     });
 
     it('tope por conexión: con 20 intentos en 15 min, 429 sin preguntar a Turnstile', async () => {

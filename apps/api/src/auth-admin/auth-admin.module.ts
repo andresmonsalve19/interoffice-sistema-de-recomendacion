@@ -1,6 +1,7 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import type { ClientePrisma } from '@interoffice/db';
+import { TIEMPO_MINIMO_RESPUESTA_MS } from '../comun/tiempo-minimo.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { Huellas } from '../identificacion/huellas.js';
@@ -16,9 +17,6 @@ import {
   TIEMPO_MINIMO_LOGIN,
   TURNSTILE_LOGIN,
 } from './limites.js';
-
-/** Tiempo mínimo de la respuesta del login (docs/03 §11), como en la identificación. */
-export const TIEMPO_MINIMO_LOGIN_MS = 400;
 
 /** Lo que las pruebas reemplazan: sin PostgreSQL para los límites, sin Cloudflare, sin esperas. */
 export interface OpcionesAuthAdmin {
@@ -54,7 +52,7 @@ export class AuthAdminModule {
           : { provide: TURNSTILE_LOGIN, useClass: TurnstileCloudflare },
         {
           provide: TIEMPO_MINIMO_LOGIN,
-          useValue: opciones.tiempoMinimoMs ?? TIEMPO_MINIMO_LOGIN_MS,
+          useValue: opciones.tiempoMinimoMs ?? TIEMPO_MINIMO_RESPUESTA_MS,
         },
         // Global: toda ruta bajo /admin-api pasa por la guardia, se declare o no.
         { provide: APP_GUARD, useClass: GuardiaAdmin },

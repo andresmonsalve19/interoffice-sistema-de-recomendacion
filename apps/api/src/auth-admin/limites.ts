@@ -5,8 +5,9 @@ const MINUTO = 60_000;
 /**
  * Límites del login del admin (docs/03 §11). Los fallos de contraseña cuentan por cuenta y
  * conexión, con un tope diario por cuenta más alto: quien conoce el correo de un admin ya no
- * puede dejarlo sin entrar desde su propia conexión. Los valores son provisionales
- * (context/12 B34).
+ * lo bloquea con 5 intentos desde su conexión. El tope diario sí lo puede llenar (unas 2 h desde
+ * una conexión) y sostener; la consola lo levanta (`admin desbloquear`). Los valores son
+ * provisionales (context/12 B34).
  */
 export const REGLAS_LOGIN = {
   /** Todo intento de login desde una conexión (IPv6 agrupada por /64). */
@@ -30,12 +31,13 @@ export const REGLAS_LOGIN = {
     ventanaMs: 24 * 60 * MINUTO,
     mensaje: 'Demasiados intentos con esta cuenta. Intente más tarde.',
   },
-  /** Un solo `admin.acceso_bloqueado` en la auditoría por cuenta en esta ventana. */
+  /** Un solo `admin.acceso_bloqueado` en la auditoría por cuenta y motivo en esta ventana. */
   avisoBloqueo: {
     nombre: 'admin-aviso-bloqueo',
     max: 1,
     ventanaMs: 15 * MINUTO,
     mensaje: 'Aviso de bloqueo ya registrado.',
+    silenciosa: true,
   },
 } as const satisfies Record<string, Regla>;
 

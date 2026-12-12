@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { cifrar, descifrar } from '../comun/cifrado.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO, RELOJ, type Reloj } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { agruparIp } from '../identificacion/ip.js';
+import { ErrorLimite } from '../identificacion/limitador.js';
 import type { VerificadorTurnstile } from '../identificacion/turnstile.js';
 import {
   hashCodigoRecuperacion,
@@ -65,7 +66,7 @@ function credencialesInvalidas() {
   return new ErrorApi(
     401,
     'credenciales_invalidas',
-    'Correo, contraseña o código incorrectos. Tras varios intentos fallidos la cuenta se bloquea por un tiempo.',
+    'Correo, contraseña o código incorrectos. Tras varios intentos fallidos deberá esperar un tiempo.',
   );
 }
 
@@ -81,11 +82,14 @@ function verificarFicticio(contrasena: string) {
 
 const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
 
-/** ¿Es el 429 de un límite de intentos? */
-const esLimite = (error: unknown) => error instanceof ErrorApi && error.getStatus() === 429;
+/** La cola de argon2 estaba llena: la contraseña no llegó a verificarse (contrasenas.ts). */
+const esServicioOcupado = (error: unknown) =>
+  error instanceof ErrorApi && error.codigo === 'servicio_ocupado';
 
 @Injectable()
 export class AuthAdminService {
+  private readonly registro = new Logger(AuthAdminService.name);
+
   constructor(
     @Inject(REPOSITORIO_AUTH) private readonly repositorio: RepositorioAuthAdmin,
     @Inject(ENTORNO) private readonly entorno: Entorno,
@@ -109,7 +113,8 @@ export class AuthAdminService {
    * Los fallos se cuentan por correo y conexión, con un tope diario por correo (limites.ts),
    * exista o no la cuenta: la respuesta no delata qué correos son de un admin. No alimentan el
    * bloqueo progresivo de la cuenta, que queda para quien ya tiene una sesión (códigos y
-   * reautenticación): así quien solo conoce el correo no deja a la dueña sin entrar.
+   * reautenticación): quien solo conoce el correo no bloquea la cuenta desde su conexión. El
+   * tope diario sí puede llenarlo (docs/03 §11); la consola lo levanta (`admin desbloquear`).
    */
   async login(
     correo: string,
@@ -136,10 +141,57 @@ export class AuthAdminService {
         { regla: REGLAS_LOGIN.falloCuenta, valor: correo },
       ]);
     } catch (error) {
-      if (admin && esLimite(error)) await this.avisarBloqueo(admin, 'limite_intentos', contexto);
+      // Solo el tope diario deja la cuenta sin login desde toda conexión: eso se audita.
+      if (
+        admin &&
+        error instanceof ErrorLimite &&
+        error.regla === REGLAS_LOGIN.falloCuenta.nombre
+      ) {
+        await this.avisarBloqueo(admin, 'limite_intentos', contexto);
+      }
       throw error;
     }
 
+    const ahora = this.ahora();
+    let cuenta: AdminGuardado;
+    try {
+      cuenta = await this.verificarCredenciales(admin, contrasena, ahora, contexto);
+    } catch (error) {
+      // Con la cola de argon2 llena la contraseña no se probó: el intento no cuenta como fallo.
+      if (esServicioOcupado(error)) await this.limites.liberar(fallos);
+      throw error;
+    }
+    // La contraseña es correcta: no cuenta como fallo (el intento de la conexión sí).
+    await this.limites.liberar(fallos);
+
+    const token = nuevoToken();
+    await this.repositorio.crearSesion({
+      adminId: cuenta.id,
+      tokenHash: sha256(token),
+      lastSeenAt: ahora,
+      expiresAt: new Date(ahora.getTime() + VIGENCIA_PENDIENTE_MS),
+      mfaVerificadaAt: null,
+      ip: contexto.ip,
+      userAgent: contexto.userAgent,
+    });
+    return {
+      token,
+      segundos: VIGENCIA_PENDIENTE_MS / 1000,
+      siguientePaso: cuenta.totpActivadoAt ? 'totp' : 'enrolar_totp',
+    };
+  }
+
+  /**
+   * Devuelve la cuenta si puede entrar con esa contraseña. Si no, audita el motivo y lanza el
+   * mismo 401 en todos los casos, después de un argon2 (real o contra un hash ficticio): ni la
+   * respuesta ni su demora dicen si el correo existe.
+   */
+  private async verificarCredenciales(
+    admin: AdminGuardado | null,
+    contrasena: string,
+    ahora: Date,
+    contexto: Contexto,
+  ): Promise<AdminGuardado> {
     if (!admin?.activo) {
       await verificarFicticio(contrasena);
       await this.auditar(
@@ -154,7 +206,6 @@ export class AuthAdminService {
       throw credencialesInvalidas();
     }
 
-    const ahora = this.ahora();
     if (!this.puedeEntrarSinTotp(admin, ahora)) {
       await verificarFicticio(contrasena);
       await this.auditar(
@@ -189,24 +240,7 @@ export class AuthAdminService {
       );
       throw credencialesInvalidas();
     }
-    // La contraseña es correcta: no cuenta como fallo (el intento de la conexión sí).
-    await this.limites.liberar(fallos);
-
-    const token = nuevoToken();
-    await this.repositorio.crearSesion({
-      adminId: admin.id,
-      tokenHash: sha256(token),
-      lastSeenAt: ahora,
-      expiresAt: new Date(ahora.getTime() + VIGENCIA_PENDIENTE_MS),
-      mfaVerificadaAt: null,
-      ip: contexto.ip,
-      userAgent: contexto.userAgent,
-    });
-    return {
-      token,
-      segundos: VIGENCIA_PENDIENTE_MS / 1000,
-      siguientePaso: admin.totpActivadoAt ? 'totp' : 'enrolar_totp',
-    };
+    return admin;
   }
 
   /** Segundo paso con el código de la app autenticadora. */
@@ -518,25 +552,30 @@ export class AuthAdminService {
   }
 
   /**
-   * Un solo `admin.acceso_bloqueado` por cuenta cada 15 min: quien insiste contra una cuenta
-   * bloqueada no llena la auditoría (los demás intentos quedan en el log del límite).
+   * Un solo `admin.acceso_bloqueado` por cuenta y motivo cada 15 min: quien insiste contra una
+   * cuenta bloqueada no llena la auditoría (los demás intentos quedan en el log del límite).
+   * Nunca falla: un error aquí no reemplaza la respuesta (el 429 o el 401) por un 500.
    */
   private async avisarBloqueo(admin: AdminGuardado, motivo: string, contexto: Contexto) {
     try {
-      await this.limites.consumir([{ regla: REGLAS_LOGIN.avisoBloqueo, valor: admin.id }]);
+      await this.limites.consumir([
+        { regla: REGLAS_LOGIN.avisoBloqueo, valor: `${admin.id}|${motivo}` },
+      ]);
+      await this.auditar(
+        {
+          actorId: admin.id,
+          accion: 'admin.acceso_bloqueado',
+          entidadId: admin.id,
+          despues: { motivo },
+        },
+        contexto,
+      );
     } catch (error) {
-      if (esLimite(error)) return;
-      throw error;
+      if (error instanceof ErrorLimite) return;
+      this.registro.error(
+        `No se pudo auditar un acceso bloqueado (${error instanceof Error ? error.name : 'desconocido'})`,
+      );
     }
-    await this.auditar(
-      {
-        actorId: admin.id,
-        accion: 'admin.acceso_bloqueado',
-        entidadId: admin.id,
-        despues: { motivo },
-      },
-      contexto,
-    );
   }
 
   /**

@@ -13,6 +13,24 @@ export interface Regla {
   ventanaMs: number;
   /** Lo que ve la persona al pasarse (sin datos: ni la IP ni el documento). */
   mensaje: string;
+  /**
+   * Llenarla no es un evento de seguridad (p. ej. «ya se auditó el aviso»): no se escribe la
+   * advertencia que vigilan las alertas.
+   */
+  silenciosa?: boolean;
+}
+
+/**
+ * El 429 de un límite. `regla` dice cuál se llenó; no la hay cuando la clave estaba ocupada por
+ * muchas solicitudes a la vez (nadie excedió nada).
+ */
+export class ErrorLimite extends ErrorApi {
+  constructor(
+    mensaje: string,
+    readonly regla?: string,
+  ) {
+    super(429, 'demasiados_intentos', mensaje);
+  }
 }
 
 const MINUTO = 60_000;
@@ -157,16 +175,13 @@ export class Limitador {
     } catch (error) {
       if (sqlstateCrudo(error) !== BLOQUEO_VENCIDO) throw error;
       this.registro.warn('Límite: espera de bloqueo vencida');
-      throw new ErrorApi(
-        429,
-        'demasiados_intentos',
-        'Hay muchas solicitudes a la vez. Intente en unos segundos.',
-      );
+      throw new ErrorLimite('Hay muchas solicitudes a la vez. Intente en unos segundos.');
     }
     if ('excedida' in resultado) {
+      const { excedida } = resultado;
       // Evento de seguridad para las alertas (docs/03 §15): solo la regla, sin el valor.
-      this.registro.warn(`Límite alcanzado: ${resultado.excedida.nombre}`);
-      throw new ErrorApi(429, 'demasiados_intentos', resultado.excedida.mensaje);
+      if (!excedida.silenciosa) this.registro.warn(`Límite alcanzado: ${excedida.nombre}`);
+      throw new ErrorLimite(excedida.mensaje, excedida.nombre);
     }
     if (Math.random() < PROBABILIDAD_LIMPIEZA) await this.limpiar();
     return resultado.ids;

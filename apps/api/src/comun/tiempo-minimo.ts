@@ -1,6 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { setTimeout as esperar } from 'node:timers/promises';
 
+/** Mínimo de las respuestas que no deben delatar si un documento o un correo existen. */
+export const TIEMPO_MINIMO_RESPUESTA_MS = 400;
+
 /**
  * Corre la operación y no responde antes de `minimoMs`, con o sin error (docs/03 §2): que la
  * demora no delate si el documento o el correo existen. Con algo de azar, para que el mínimo

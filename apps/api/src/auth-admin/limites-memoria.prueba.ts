@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ErrorApi } from '../comun/error-api.js';
-import type { Entrada } from '../identificacion/limitador.js';
+import { type Entrada, ErrorLimite } from '../identificacion/limitador.js';
 import type { LimitesLogin } from './limites.js';
 
 /**
@@ -21,7 +20,7 @@ export class LimitesMemoria implements LimitesLogin {
         (a) => a.clave === clave && a.en > ahora - regla.ventanaMs,
       ).length;
       if (usados >= regla.max) {
-        return Promise.reject(new ErrorApi(429, 'demasiados_intentos', regla.mensaje));
+        return Promise.reject(new ErrorLimite(regla.mensaje, regla.nombre));
       }
     }
     const ids: string[] = [];
@@ -39,7 +38,7 @@ export class LimitesMemoria implements LimitesLogin {
     return Promise.resolve();
   }
 
-  /** Cuántos intentos cuentan hoy en la regla (para las pruebas). */
+  /** Cuántos intentos de la regla siguen anotados, vigentes o no (para las pruebas). */
   usados(nombreRegla: string): number {
     return [...this.anotados.values()].filter((a) => a.clave.startsWith(`${nombreRegla}:`)).length;
   }

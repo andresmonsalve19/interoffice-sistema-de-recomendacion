@@ -35,17 +35,21 @@ describe.skipIf(!conBd)('Login del admin contra la BD', { timeout: TOPE_E2E }, (
       expect(desdeOtra.statusCode).toBe(200);
       expect(desdeOtra.json()).toMatchObject({ siguientePaso: 'totp' });
 
-      const claves = (await bd.rateLimitHit.findMany({ select: { clave: true } })).map(
-        (fila) => fila.clave,
-      );
-      // 7 intentos de conexión, 5 fallos en cada regla de la cuenta (el correcto se liberó) y
-      // el aviso de bloqueo del intento 6, que quedó en la auditoría una vez.
-      expect(claves).toHaveLength(7 + 5 + 5 + 1);
+      // Solo las del login: limitador.integracion.test.ts confirma filas propias a la vez.
+      const claves = (
+        await bd.rateLimitHit.findMany({
+          where: { clave: { startsWith: 'admin-' } },
+          select: { clave: true },
+        })
+      ).map((fila) => fila.clave);
+      // 7 intentos de conexión y 5 fallos en cada regla de la cuenta (el correcto se liberó).
+      // El 429 del intento 6 solo llenó el cupo de esa conexión: no es un bloqueo de la cuenta.
+      expect(claves).toHaveLength(7 + 5 + 5);
       expect(
         await bd.auditLog.count({
           where: { entidadId: adminId, accion: 'admin.acceso_bloqueado' },
         }),
-      ).toBe(1);
+      ).toBe(0);
       const texto = claves.join(' ');
       expect(texto).not.toContain('ejemplo.co');
       expect(texto).not.toContain('203.0.113');
