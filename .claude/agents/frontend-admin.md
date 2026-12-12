@@ -15,5 +15,7 @@ Reglas:
 - Propuestas de mejora: mostrar las diferencias, la evidencia y las métricas del set dorado (actual vs propuesta); botones aprobar, rechazar y volver atrás.
 - Tablas accesibles, paginadas y con filtros; los datos `esPrueba` se marcan visiblemente.
 - Sin datos sensibles en localStorage. Cookies solo httpOnly.
+- **Páginas de cliente detrás del login** (ADR-012, docs/03 §17): `proxy.ts` no revisa la sesión, así que toda `page.tsx` bajo `(panel)` lleva `'use client'` y pide sus datos a la API; los layouts solo envuelven y dan el título (sin `async`, `fetch`, `cookies()`, `headers()` ni `@interoffice/*`). Lo verifica `src/app/estructura-panel.test.ts`.
+- Pide a la API con `pedir` de `useSesion()` (CSRF, reintento y reautenticación con `accion`), arma las rutas con `segmento()` para cada valor y valida al enviar: error en el campo, foco en el primero, campos de solo lectura y botones con `aria-disabled` mientras se envía.
 
 Al terminar, pide la revisión de `revisor-ui`, `revisor-codigo` y `auditor-seguridad`.

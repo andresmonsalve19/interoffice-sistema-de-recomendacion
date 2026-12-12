@@ -142,7 +142,11 @@ export class AuthAdminController {
     };
   }
 
-  /** Para el panel al cargar: quién es, el token CSRF y si hay una reautenticación vigente. */
+  /**
+   * Para el panel al cargar: quién es, el token CSRF, si hay una reautenticación vigente y
+   * cuándo vence la sesión por el tope de 8 h (el panel avisa antes, WCAG 2.2.1). Como toda ruta
+   * con sesión, renueva la inactividad: el «Seguir en el panel» del aviso la usa.
+   */
   @Get('sesion')
   sesion(@SesionActual() sesion: SesionAdmin, @Req() peticion: FastifyRequest) {
     // La guardia ya validó la cookie: el token está.
@@ -151,6 +155,7 @@ export class AuthAdminController {
       nombre: sesion.nombre,
       csrf: tokenCsrf(token),
       reautenticacionHasta: this.auth.reautenticacionHasta(sesion)?.toISOString() ?? null,
+      venceAt: sesion.expiraAt.toISOString(),
     };
   }
 
