@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CupoFlujos, eventoSse } from './flujo.js';
-import { alertasAlcanzadas, periodos, porcentajeUsado, proyectarMes } from './periodos.js';
+import { Compartida } from './gasto.service.js';
+import {
+  alertasAlcanzadas,
+  periodos,
+  porcentajeUsado,
+  proyectarMes,
+  topeAlcanzado,
+} from './periodos.js';
 
 describe('periodos en la hora de Colombia', () => {
   it('a las 11 p. m. de Colombia sigue siendo el mismo día, aunque en UTC ya sea el siguiente', () => {
@@ -34,6 +41,15 @@ describe('periodos en la hora de Colombia', () => {
     expect(porcentajeUsado(1, 3)).toBe(33.3);
     expect(alertasAlcanzadas(80, 100, [50, 80, 100])).toEqual([50, 80]);
     expect(alertasAlcanzadas(49.99, 100, [50, 80, 100])).toEqual([]);
+    // En coma flotante 1,1 × 90 / 100 da 0,9900000000000001: un gasto de 0,99 no la alcanzaba.
+    expect(alertasAlcanzadas(0.99, 1.1, [90])).toEqual([90]);
+  });
+
+  it('el tope se alcanza con el gasto exacto, no con el porcentaje redondeado', () => {
+    expect(porcentajeUsado(99.96, 100)).toBe(100);
+    expect(topeAlcanzado(99.96, 100)).toBe(false);
+    expect(topeAlcanzado(100, 100)).toBe(true);
+    expect(topeAlcanzado(120, 100)).toBe(true);
   });
 });
 
@@ -51,6 +67,22 @@ describe('flujo del tablero', () => {
     cupo.soltar('b');
     cupo.soltar('c');
     expect(cupo.abiertos).toBe(0);
+  });
+
+  it('comparte una consulta entre flujos mientras sigue vigente, y no guarda un error', async () => {
+    const compartida = new Compartida<number>(60_000);
+    let veces = 0;
+    const calcular = () => Promise.resolve(++veces);
+    const [a, b] = await Promise.all([
+      compartida.obtener('f1', calcular),
+      compartida.obtener('f1', calcular),
+    ]);
+    expect([a, b, veces]).toEqual([1, 1, 1]);
+    // Otra llave (otra firma): se vuelve a consultar.
+    expect(await compartida.obtener('f2', calcular)).toBe(2);
+    const fallida = new Compartida<number>(60_000);
+    await expect(fallida.obtener('f', () => Promise.reject(new Error('BD')))).rejects.toThrow();
+    expect(await fallida.obtener('f', calcular)).toBe(3);
   });
 
   it('arma un evento SSE en una sola línea de datos', () => {

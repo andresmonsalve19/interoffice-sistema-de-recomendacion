@@ -9,6 +9,7 @@ import {
   porcentajeUsado,
   proyectarMes,
   redondearUsd,
+  topeAlcanzado,
   ZONA_HORARIA,
 } from './periodos.js';
 
@@ -44,6 +45,9 @@ export const OPCIONES_GASTO_DEFECTO: OpcionesGasto = {
 /** Conversaciones más costosas del mes que muestra el tablero. */
 export const MAX_CONVERSACIONES = 10;
 
+/** Llave del bloqueo de Postgres que ordena dos cambios del presupuesto a la vez. */
+const BLOQUEO_PRESUPUESTO = 4_005_001;
+
 export interface DatosPresupuesto {
   topeMensualUsd: number;
   alertasPct: number[];
@@ -76,6 +80,32 @@ const SUMA = {
   _sum: { costoUsd: true, tokensIn: true, tokensOut: true },
 } as const;
 
+type Resumen = Awaited<ReturnType<GastoService['resumen']>>;
+
+/**
+ * Una consulta que comparten los flujos: mientras siga vigente para la misma llave, quien la
+ * pida recibe la misma promesa (también la que aún está en curso). Un error no se guarda.
+ */
+export class Compartida<T> {
+  private actual: { promesa: Promise<T>; desde: number; llave: string } | null = null;
+
+  constructor(private readonly vigenciaMs: number) {}
+
+  obtener(llave: string, calcular: () => Promise<T>): Promise<T> {
+    const ahora = Date.now();
+    const previa = this.actual;
+    if (previa && previa.llave === llave && ahora - previa.desde < this.vigenciaMs) {
+      return previa.promesa;
+    }
+    const nueva = { promesa: calcular(), desde: ahora, llave };
+    this.actual = nueva;
+    nueva.promesa.catch(() => {
+      if (this.actual === nueva) this.actual = null;
+    });
+    return nueva.promesa;
+  }
+}
+
 /**
  * Gasto de la IA (tarea 4.5, docs/04 §7): suma los `UsageEvent` que registra el gateway (fase
  * 5) por día y mes de Colombia, por agente, por modelo y por conversación, y el presupuesto
@@ -87,7 +117,32 @@ export class GastoService {
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
-  ) {}
+  ) {
+    this.firmas = new Compartida<string>(opciones.intervaloMs / 2);
+    this.resumenes = new Compartida<Resumen>(opciones.intervaloMs);
+  }
+
+  /** Una sola firma por medio intervalo, sin importar cuántos flujos haya abiertos. */
+  private readonly firmas: Compartida<string>;
+  /** Un solo resumen por firma y por intervalo. */
+  private readonly resumenes: Compartida<Resumen>;
+
+  /**
+   * La firma para los flujos (auditoría de la 4.5): cada flujo puede ver un cambio hasta medio
+   * intervalo más tarde, a cambio de una consulta en vez de una por flujo.
+   */
+  firmaCompartida(): Promise<string> {
+    return this.firmas.obtener('', () => this.firma());
+  }
+
+  /**
+   * El resumen para los flujos: si otro flujo ya lo pidió para la misma firma hace menos de un
+   * intervalo, se reusa. Así un gasto nuevo no lanza las consultas del resumen una vez por
+   * flujo, compitiendo con el chat por el pool de la BD.
+   */
+  resumenCompartido(firma: string): Promise<Resumen> {
+    return this.resumenes.obtener(firma, () => this.resumen());
+  }
 
   async resumen() {
     const ahora = this.opciones.ahora();
@@ -105,7 +160,7 @@ export class GastoService {
           by: ['proveedor', 'modelo'],
           where: enMes,
           ...SUMA,
-          orderBy: { _sum: { costoUsd: 'desc' } },
+          orderBy: [{ _sum: { costoUsd: 'desc' } }, { proveedor: 'asc' }, { modelo: 'asc' }],
         }),
         this.bd.$queryRaw<{ cantidad: number; con: Prisma.Decimal; sin: Prisma.Decimal }[]>`
           SELECT count(DISTINCT "conversationId")::int AS cantidad,
@@ -117,7 +172,8 @@ export class GastoService {
           by: ['conversationId'],
           where: { ...enMes, conversationId: { not: null } },
           ...SUMA,
-          orderBy: { _sum: { costoUsd: 'desc' } },
+          // Con empates, el id: la tabla no cambia de orden entre un resumen y el siguiente.
+          orderBy: [{ _sum: { costoUsd: 'desc' } }, { conversationId: 'asc' }],
           take: MAX_CONVERSACIONES,
         }),
         this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
@@ -177,6 +233,7 @@ export class GastoService {
               num(presupuesto.topeMensualUsd),
               presupuesto.alertasPct,
             ),
+            topeAlcanzado: topeAlcanzado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
           }
         : null,
     };
@@ -210,6 +267,9 @@ export class GastoService {
   async guardarPresupuesto(datos: DatosPresupuesto, actor: Actor) {
     const alertasPct = [...new Set(datos.alertasPct)].sort((a, b) => a - b);
     return this.bd.$transaction(async (tx) => {
+      // Dos cambios a la vez se ordenan: cada auditoría lleva el «antes» que de verdad
+      // sobrescribió, y la primera creación no choca con otra (P2002).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_PRESUPUESTO})`;
       const antes = await tx.budgetConfig.findUnique({ where: { id: 1 } });
       const guardado = await tx.budgetConfig.upsert({
         where: { id: 1 },

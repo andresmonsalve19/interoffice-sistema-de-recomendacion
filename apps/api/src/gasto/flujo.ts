@@ -45,7 +45,8 @@ export interface FuentesFlujo {
   /** ¿La sesión sigue vigente? Sin contarla como actividad. */
   sesionVigente: () => Promise<boolean>;
   firma: () => Promise<string>;
-  resumen: () => Promise<unknown>;
+  /** El resumen que corresponde a esa firma. */
+  resumen: (firma: string) => Promise<unknown>;
   /** Se llama una vez, al cerrar, para soltar el cupo. */
   alCerrar: () => void;
 }
@@ -64,36 +65,30 @@ export function atenderFlujo(
 ): void {
   respuesta.hijack();
   const salida = respuesta.raw;
-  const ya = Object.entries(respuesta.getHeaders()).filter(
-    (par): par is [string, string | number | string[]] => par[1] !== undefined,
-  );
-  salida.writeHead(200, {
-    ...Object.fromEntries(ya),
-    'content-type': 'text/event-stream; charset=utf-8',
-    // `no-transform`: ningún proxy lo comprime. Comprimido, el proxy de desarrollo de Next (y
-    // Cloudflare) lo retienen hasta llenar su búfer y los eventos no llegan.
-    'cache-control': 'no-store, no-transform',
-    // Caddy y otros proxies no deben guardar el flujo en búfer.
-    'x-accel-buffering': 'no',
-  });
-  // El navegador reintenta a los 5 s si la conexión se cae.
-  salida.write('retry: 5000\n\n');
-
   const abierto = Date.now();
   let cerrado = false;
-  let siguiente: NodeJS.Timeout | undefined;
+  /** El próximo ciclo y el cierre para renovar (puede cerrarse antes de programarlos). */
+  const reloj: { siguiente?: NodeJS.Timeout; limite?: NodeJS.Timeout } = {};
   let firma = '';
   let ultimoResumen = 0;
   let ultimoEnvio = Date.now();
+  /** Desde cuándo el navegador no recibe lo que se le manda (`write` devolvió false). */
+  let atascadoDesde: number | null = null;
 
-  const terminar = (motivo?: MotivoFin) => {
+  /**
+   * Cierra el flujo y suelta el cupo, una sola vez. Con `fin`, avisa al panel por qué; sin él
+   * (el navegador ya cortó) o si la conexión está atascada, la destruye sin escribir más.
+   */
+  const terminar = (motivo?: MotivoFin | 'atascado') => {
     if (cerrado) return;
     cerrado = true;
-    clearTimeout(siguiente);
-    clearTimeout(limite);
+    clearTimeout(reloj.siguiente);
+    clearTimeout(reloj.limite);
     fuentes.alCerrar();
-    if (motivo && !salida.destroyed && salida.writable) salida.end(eventoSse('fin', { motivo }));
-    else salida.end();
+    if (motivo === 'atascado') salida.destroy();
+    else if (motivo && !salida.destroyed && salida.writable) {
+      salida.end(eventoSse('fin', { motivo }));
+    } else salida.end();
     peticion.log.info(
       {
         metodo: peticion.method,
@@ -104,29 +99,68 @@ export function atenderFlujo(
       'Flujo del tablero de gasto cerrado',
     );
   };
-  const limite = setTimeout(() => terminar('renovar'), opciones.duracionMaxMs);
+  // Primero el aviso de cierre: si el navegador ya cortó, se suelta el cupo de una vez.
   salida.on('close', () => terminar());
+  if (salida.destroyed || peticion.raw.destroyed) {
+    terminar();
+    return;
+  }
+  try {
+    const ya = Object.entries(respuesta.getHeaders()).filter(
+      (par): par is [string, string | number | string[]] => par[1] !== undefined,
+    );
+    salida.writeHead(200, {
+      ...Object.fromEntries(ya),
+      'content-type': 'text/event-stream; charset=utf-8',
+      // `no-transform`: ningún proxy lo comprime. Comprimido, el proxy de desarrollo de Next (y
+      // Cloudflare) lo retienen hasta llenar su búfer y los eventos no llegan.
+      'cache-control': 'no-store, no-transform',
+      // Caddy y otros proxies no deben guardar el flujo en búfer.
+      'x-accel-buffering': 'no',
+    });
+    // El navegador reintenta a los 5 s si la conexión se cae.
+    salida.write('retry: 5000\n\n');
+  } catch (error) {
+    peticion.log.error({ err: error }, 'No se pudo abrir el flujo del tablero de gasto');
+    terminar('atascado');
+    return;
+  }
+  reloj.limite = setTimeout(() => terminar('renovar'), opciones.duracionMaxMs);
+  salida.on('drain', () => {
+    atascadoDesde = null;
+  });
 
   const escribir = (texto: string) => {
+    if (cerrado) return;
     if (salida.writableLength > TOPE_PENDIENTE_BYTES) {
-      terminar('error');
+      terminar('atascado');
       return;
     }
-    salida.write(texto);
+    if (!salida.write(texto)) atascadoDesde ??= Date.now();
     ultimoEnvio = Date.now();
   };
 
   const ciclo = async () => {
     try {
+      if (salida.destroyed || !salida.writable) {
+        terminar();
+        return;
+      }
+      // Si el navegador no lee hace más de tres latidos, la conexión está muerta o es abusiva.
+      if (atascadoDesde !== null && Date.now() - atascadoDesde > 3 * opciones.latidoMs) {
+        terminar('atascado');
+        return;
+      }
       if (!(await fuentes.sesionVigente())) {
         terminar('sesion');
         return;
       }
       if (cerrado) return;
       const nueva = await fuentes.firma();
+      if (cerrado) return;
       const ahora = Date.now();
       if (nueva !== firma || ahora - ultimoResumen >= opciones.refrescoMs) {
-        const resumen = await fuentes.resumen();
+        const resumen = await fuentes.resumen(nueva);
         if (cerrado) return;
         firma = nueva;
         ultimoResumen = ahora;
@@ -139,7 +173,7 @@ export function atenderFlujo(
       terminar('error');
       return;
     }
-    if (!cerrado) siguiente = setTimeout(() => void ciclo(), opciones.intervaloMs);
+    if (!cerrado) reloj.siguiente = setTimeout(() => void ciclo(), opciones.intervaloMs);
   };
   void ciclo();
 }

@@ -63,11 +63,20 @@ export function porcentajeUsado(costoMes: number, topeUsd: number): number {
   return topeUsd > 0 ? Math.round((costoMes / topeUsd) * 1000) / 10 : 0;
 }
 
-/** Los umbrales de alerta (en %) que el gasto del mes ya alcanzó. */
+/**
+ * Los umbrales de alerta (en %) que el gasto del mes ya alcanzó. Compara en micro-dólares
+ * enteros: en coma flotante, un gasto justo en el umbral podía quedar por debajo.
+ */
 export function alertasAlcanzadas(
   costoMes: number,
   topeUsd: number,
   alertasPct: readonly number[],
 ) {
-  return alertasPct.filter((pct) => costoMes >= (topeUsd * pct) / 100);
+  const gasto = Math.round(costoMes * 1e6);
+  return alertasPct.filter((pct) => gasto >= Math.round(topeUsd * pct * 1e4));
+}
+
+/** ¿El gasto del mes llegó al tope? Sin redondear el porcentaje (99,96 % no es el tope). */
+export function topeAlcanzado(costoMes: number, topeUsd: number): boolean {
+  return Math.round(costoMes * 1e6) >= Math.round(topeUsd * 1e6);
 }

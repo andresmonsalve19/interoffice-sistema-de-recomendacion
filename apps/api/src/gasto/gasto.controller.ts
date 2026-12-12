@@ -5,7 +5,13 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AuthAdminService, type SesionAdmin } from '../auth-admin/auth-admin.service.js';
 import { leerToken } from '../auth-admin/galleta.js';
-import { type Actor, ActorAdmin, Reautenticacion, SesionActual } from '../auth-admin/guardia.js';
+import {
+  type Actor,
+  ActorAdmin,
+  Reautenticacion,
+  SesionActual,
+  SinActividad,
+} from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { atenderFlujo, CupoFlujos } from './flujo.js';
@@ -54,10 +60,11 @@ export class GastoController {
 
   /**
    * El resumen en vivo (SSE). Es una lectura: no lleva token CSRF, pero la guardia exige la
-   * sesión y que la solicitud venga del mismo sitio. Revisa la sesión en cada ciclo, sin
-   * contarla como actividad: dejar el tablero abierto no evita que la sesión venza.
+   * sesión y que la solicitud venga del mismo sitio. Ni al abrirlo (`SinActividad`) ni en cada
+   * ciclo cuenta como actividad: dejar el tablero abierto no evita que la sesión venza.
    */
   @Get('flujo')
+  @SinActividad()
   flujo(
     @Req() peticion: FastifyRequest,
     @Res() respuesta: FastifyReply,
@@ -65,6 +72,14 @@ export class GastoController {
   ): void {
     const token = leerToken(peticion.headers.cookie);
     if (!token) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    const auth = this.modulos.get(AuthAdminService, { strict: false });
+    // Si el navegador cortó mientras la guardia revisaba la sesión, no se ocupa un cupo: el
+    // aviso de cierre ya pasó y el flujo quedaría abierto sin nadie hasta el límite.
+    if (peticion.raw.destroyed || peticion.raw.socket.destroyed) {
+      respuesta.hijack();
+      respuesta.raw.destroy();
+      return;
+    }
     if (!this.cupo.tomar(sesion.sesionId)) {
       throw new ErrorApi(
         429,
@@ -72,7 +87,22 @@ export class GastoController {
         'El tablero está abierto en muchas pestañas. Cierre alguna e intente de nuevo.',
       );
     }
-    const auth = this.modulos.get(AuthAdminService, { strict: false });
+    try {
+      this.abrir(peticion, respuesta, sesion, token, auth);
+    } catch (error) {
+      // `atenderFlujo` suelta el cupo al cerrar; si falla antes de tomar la respuesta, aquí.
+      this.cupo.soltar(sesion.sesionId);
+      throw error;
+    }
+  }
+
+  private abrir(
+    peticion: FastifyRequest,
+    respuesta: FastifyReply,
+    sesion: SesionAdmin,
+    token: string,
+    auth: AuthAdminService,
+  ): void {
     atenderFlujo(
       peticion,
       respuesta,
@@ -81,8 +111,8 @@ export class GastoController {
           const vigente = await auth.validarSesion(token, { tocar: false });
           return vigente !== null && vigente.mfa && vigente.sesionId === sesion.sesionId;
         },
-        firma: () => this.gasto.firma(),
-        resumen: () => this.gasto.resumen(),
+        firma: () => this.gasto.firmaCompartida(),
+        resumen: (firma) => this.gasto.resumenCompartido(firma),
         alCerrar: () => this.cupo.soltar(sesion.sesionId),
       },
       this.opciones,

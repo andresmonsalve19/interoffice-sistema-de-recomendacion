@@ -35,6 +35,7 @@ interface Resumen {
     accionAlTope: string;
     usadoPct: number;
     alertasAlcanzadas: number[];
+    topeAlcanzado: boolean;
   };
 }
 
@@ -157,6 +158,7 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
           accionAlTope: 'DEGRADAR',
           usadoPct: 80,
           alertasAlcanzadas: [50, 80],
+          topeAlcanzado: false,
         });
 
         const cambio = await enviar('PUT', '/admin-api/ia/gasto/presupuesto', {
@@ -183,6 +185,7 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         });
         const tras = cuerpo<Resumen>(await enviar('GET', '/admin-api/ia/gasto'));
         expect(tras.presupuesto?.alertasAlcanzadas).toEqual([50, 80, 100]);
+        expect(tras.presupuesto?.topeAlcanzado).toBe(true);
       },
       { gasto: RAPIDO },
     );
@@ -191,8 +194,11 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
   it('el flujo manda el resumen como SSE y se cierra para renovarse', async () => {
     await conApp(
       prisma,
-      async ({ enviar, bd }) => {
+      async ({ enviar, bd, adminId }) => {
         await sembrarGasto(bd);
+        // Hace 5 minutos que el admin no hace nada: ni abrir el flujo ni sus ciclos lo cambian.
+        const quieta = new Date(Date.now() - 5 * 60_000);
+        await bd.adminSession.updateMany({ where: { adminId }, data: { lastSeenAt: quieta } });
         const flujo = await enviar('GET', '/admin-api/ia/gasto/flujo');
         expect(flujo.statusCode).toBe(200);
         expect(flujo.headers['content-type']).toBe('text/event-stream; charset=utf-8');
@@ -207,8 +213,21 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect(eventos.at(-1)?.[1]).toBe('fin');
         expect(JSON.parse(eventos.at(-1)![2]!)).toEqual({ motivo: 'renovar' });
         // No cuenta como actividad: la sesión no se toca.
-        const sesion = await bd.adminSession.findFirstOrThrow({ select: { lastSeenAt: true } });
-        expect(Date.now() - sesion.lastSeenAt.getTime()).toBeGreaterThan(0);
+        const sesiones = await bd.adminSession.findMany({
+          where: { adminId },
+          select: { lastSeenAt: true },
+        });
+        expect(sesiones.map((s) => s.lastSeenAt.getTime())).toEqual(
+          sesiones.map(() => quieta.getTime()),
+        );
+        // Una lectura normal sí cuenta (la regla general no cambió).
+        await enviar('GET', '/admin-api/ia/gasto');
+        const tocada = await bd.adminSession.findFirstOrThrow({
+          where: { adminId },
+          orderBy: { lastSeenAt: 'desc' },
+          select: { lastSeenAt: true },
+        });
+        expect(tocada.lastSeenAt.getTime()).toBeGreaterThan(quieta.getTime());
       },
       { gasto: RAPIDO },
     );
@@ -246,14 +265,14 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
   it('el flujo se cierra cuando la sesión se revoca, y limita las pestañas', async () => {
     await conApp(
       prisma,
-      async ({ enviar, bd }) => {
+      async ({ enviar, bd, adminId }) => {
         const pedido = enviar('GET', '/admin-api/ia/gasto/flujo');
         await new Promise((listo) => setTimeout(listo, 60));
         // Con el cupo de 1 por sesión, otra pestaña recibe 429.
         const otra = await enviar('GET', '/admin-api/ia/gasto/flujo');
         expect(otra.statusCode).toBe(429);
         expect(cuerpo(otra)).toMatchObject({ error: 'demasiados_flujos' });
-        await bd.adminSession.updateMany({ data: { revokedAt: new Date() } });
+        await bd.adminSession.updateMany({ where: { adminId }, data: { revokedAt: new Date() } });
         const flujo = await pedido;
         expect(flujo.body).toContain('event: fin\ndata: {"motivo":"sesion"}');
         // Sin sesión, ni siquiera abre.
