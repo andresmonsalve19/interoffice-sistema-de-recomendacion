@@ -104,3 +104,8 @@ export const VIGENCIA_VISTA_PREVIA_MS = 24 * 60 * 60_000;
 /** Importaciones sin terminar que puede tener cada admin, y toda la API (context/12 B30). */
 export const MAX_IMPORTACIONES_POR_ADMIN = 3;
 export const MAX_IMPORTACIONES_EN_CURSO = 20;
+/**
+ * Subidas por admin en una hora, terminadas o no (context/12 B30): cada una cuesta hasta un
+ * minuto de CPU y 512 MB en el worker, y una con errores ya no cuenta como "sin terminar".
+ */
+export const MAX_SUBIDAS_POR_HORA = 20;

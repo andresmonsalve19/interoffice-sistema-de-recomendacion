@@ -20,6 +20,7 @@ import {
   COLA_APLICAR,
   MAX_IMPORTACIONES_EN_CURSO,
   MAX_IMPORTACIONES_POR_ADMIN,
+  MAX_SUBIDAS_POR_HORA,
   NOMBRE_ARCHIVO_IMPORTACION,
   type ResumenImportacion,
   type TrabajoAnalisis,
@@ -28,7 +29,7 @@ import {
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
-import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
+import { noEncontrado, sqlstateCrudo, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { type Pagina, rango } from '../comun/paginacion.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
@@ -54,6 +55,8 @@ const CANCELABLES: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVI
 
 /** Llave del candado de las subidas (`pg_advisory_xact_lock`): los topes no se pasan a la vez. */
 const CANDADO_SUBIDAS = 'importaciones.subida';
+/** SQLSTATE de PostgreSQL: el bloqueo pedido con NOWAIT lo tiene otra transacción. */
+const BLOQUEO_NO_DISPONIBLE = '55P03';
 
 const SIN_IMPORTACION = 'La importación no existe.';
 /** Un 5xx sale con el mensaje genérico (errores.ts): el admin vuelve a intentar. */
@@ -135,6 +138,14 @@ export class ImportacionesService {
       job = await this.bd.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CANDADO_SUBIDAS}))`;
         await this.revisarTopes(tx, actor.actorId);
+        // La lista no se borra mientras se crea la importación (y si ya se borró, se dice).
+        // NOWAIT: si el worker la está aplicando, no se espera con el candado de todas las
+        // subidas tomado.
+        if (subida.listaId !== undefined) {
+          const lista = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id::text FROM "PriceList" WHERE id = ${subida.listaId}::uuid FOR SHARE NOWAIT`;
+          if (lista.length === 0) throw noEncontrado('La lista no existe.');
+        }
         const creado = await tx.importJob.create({
           data: {
             tipo: subida.tipo,
@@ -162,8 +173,14 @@ export class ImportacionesService {
       });
     } catch (error) {
       await this.borrarArchivo(archivoPath);
-      // La lista se borró entre la revisión y la creación.
-      traducirErrorBd(error, { enUso: 'La lista ya no existe.' });
+      if (sqlstateCrudo(error) === BLOQUEO_NO_DISPONIBLE) {
+        throw new ErrorApi(
+          409,
+          'conflicto',
+          'La lista se está actualizando. Intente en un momento.',
+        );
+      }
+      traducirErrorBd(error, {});
     }
     try {
       await this.cola.enviar(COLA_ANALIZAR, { importacionId: job.id } satisfies TrabajoAnalisis);
@@ -384,10 +401,19 @@ export class ImportacionesService {
 
   /** Lanza un 429 si el admin o el sistema llegaron al tope de importaciones sin terminar. */
   private async revisarTopes(bd: Pick<ClientePrisma, 'importJob'>, actorId: string) {
-    const [propias, total] = await Promise.all([
+    const haceUnaHora = new Date(this.reloj() - 60 * 60_000);
+    const [propias, total, recientes] = await Promise.all([
       bd.importJob.count({ where: { AND: [EN_CURSO, { actorId }] } }),
       bd.importJob.count({ where: EN_CURSO }),
+      bd.importJob.count({ where: { actorId, createdAt: { gte: haceUnaHora } } }),
     ]);
+    if (recientes >= MAX_SUBIDAS_POR_HORA) {
+      throw new ErrorApi(
+        429,
+        'demasiadas_importaciones',
+        `Subió ${recientes} archivos en la última hora. Espere un rato antes de subir otro.`,
+      );
+    }
     if (propias >= MAX_IMPORTACIONES_POR_ADMIN || total >= MAX_IMPORTACIONES_EN_CURSO) {
       throw new ErrorApi(
         429,
