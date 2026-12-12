@@ -55,8 +55,9 @@ export function productosConStock(bd: Consultas, bloquear: boolean): Promise<Pro
 
 /**
  * Productos, paquetes y precios de una lista. Los productos y los paquetes se comparten (que no
- * cambien ni se borren mientras tanto); la lista se bloquea para escribir sus precios. Devuelve
- * nulo si la lista ya no existe.
+ * cambien ni se borren mientras tanto); la lista y sus precios se bloquean para escribir. El
+ * CRUD de precios comparte la fila de la lista antes de tocar un precio, así que espera a la
+ * importación (y la importación, a él). Devuelve nulo si la lista ya no existe.
  */
 export async function datosDeLista(bd: Consultas, listaId: string, bloquear: boolean) {
   const productos = await bd.$queryRaw<ProductoListaBd[]>`
@@ -76,6 +77,7 @@ export async function datosDeLista(bd: Consultas, listaId: string, bloquear: boo
   if (lista.length === 0) return null;
   const precios = await bd.$queryRaw<PrecioBd[]>`
     SELECT id::text, "productId"::text, "bundleId"::text, precio
-    FROM "PriceListItem" WHERE "priceListId" = ${listaId}::uuid ORDER BY id`;
+    FROM "PriceListItem" WHERE "priceListId" = ${listaId}::uuid
+    ORDER BY id ${bloqueo(bloquear, 'UPDATE')}`;
   return { productos, paquetes, precios };
 }

@@ -83,7 +83,7 @@ export class PreciosService {
   async fijar(listaId: string, articulo: Articulo, precio: number, actor: Actor) {
     try {
       return await this.bd.$transaction(async (tx) => {
-        await this.exigirLista(tx, listaId);
+        await this.bloquearLista(tx, listaId);
         await this.exigirArticulo(tx, articulo);
         const antes = await tx.priceListItem.findFirst({
           where: dondeArticulo(listaId, articulo),
@@ -126,6 +126,7 @@ export class PreciosService {
   /** Quita el precio: el artículo deja de venderse con esa lista. */
   async quitar(listaId: string, articulo: Articulo, actor: Actor) {
     await this.bd.$transaction(async (tx) => {
+      await this.bloquearLista(tx, listaId);
       const antes = await tx.priceListItem.findFirst({
         where: dondeArticulo(listaId, articulo),
         select: CAMPOS,
@@ -144,6 +145,17 @@ export class PreciosService {
         tx,
       );
     });
+  }
+
+  /**
+   * Comparte la fila de la lista hasta el final de la transacción: una importación de esa lista
+   * la bloquea para escribir (ADR-009), así que un precio no cambia a la mitad de una importación
+   * ni se pierde bajo ella.
+   */
+  private async bloquearLista(tx: Pick<ClientePrisma, '$queryRaw'>, id: string) {
+    const filas = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id::text FROM "PriceList" WHERE id = ${id}::uuid FOR SHARE`;
+    if (filas.length === 0) throw noEncontrado('La lista de precios no existe.');
   }
 
   private async exigirLista(bd: Pick<ClientePrisma, 'priceList'>, id: string) {
