@@ -7,7 +7,6 @@ import { useSesion } from '../../../lib/sesion';
 /** Lo que llega al panel en las siguientes tareas de la fase 4 (docs/01). */
 const PROXIMAS = [
   'Categorías, imágenes y paquetes',
-  'Importación de Excel con vista previa',
   'Proveedores y claves de IA',
   'Gasto de IA en vivo',
   'Conversaciones, cotizaciones y auditoría',
@@ -17,6 +16,7 @@ const ATAJOS = [
   ['/productos', 'Productos', 'stock, estado y precios de cada lista'],
   ['/listas', 'Listas de precios', 'nombre, vigencia y precios'],
   ['/clientes', 'Clientes', 'documento, correo, lista y supresión de datos'],
+  ['/importaciones', 'Importaciones', 'clientes, stock y precios desde Excel, con vista previa'],
 ] as const;
 
 export default function Inicio() {
