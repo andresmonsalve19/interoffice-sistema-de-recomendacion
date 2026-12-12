@@ -2,6 +2,14 @@ export { LARGO_MAXIMO_NOTA_STOCK, PRECIO_MAXIMO, STOCK_MAXIMO } from './catalogo
 export { esCorreoValido, LARGO_MAXIMO_CORREO, normalizarCorreo } from './correo.js';
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
+export {
+  DIGITOS_CODIGO,
+  MAX_INTENTOS_CODIGO,
+  VERSION_HABEAS_DATA,
+  VIGENCIA_CODIGO_MS,
+  type EstadoIdentificacion,
+  type SesionCliente,
+} from './identificacion.js';
 export { enmascararCorreo, enmascararDocumento } from './mascaras.js';
 export {
   COLA_ANALIZAR,

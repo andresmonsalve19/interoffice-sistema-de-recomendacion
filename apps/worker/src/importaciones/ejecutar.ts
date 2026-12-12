@@ -88,12 +88,24 @@ async function actualizarEnLote(
   }
 }
 
+/**
+ * Cierra las sesiones de los clientes, también las que esperan su código (aún sin cliente,
+ * tarea 3.6), y anula sus códigos pendientes: el siguiente va al correo y la lista nuevos.
+ */
 async function cerrarSesiones(bd: Consultas, clientIds: readonly string[]) {
   let cerradas = 0;
   for (const lote of lotes(clientIds)) {
+    const ahora = new Date();
     const { count } = await bd.clientSession.updateMany({
-      where: { clientId: { in: lote }, revokedAt: null },
-      data: { revokedAt: new Date() },
+      where: {
+        revokedAt: null,
+        OR: [{ clientId: { in: lote } }, { otps: { some: { clientId: { in: lote } } } }],
+      },
+      data: { revokedAt: ahora },
+    });
+    await bd.otpCode.updateMany({
+      where: { clientId: { in: lote }, usedAt: null },
+      data: { usedAt: ahora },
     });
     cerradas += count;
   }

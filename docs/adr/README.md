@@ -12,6 +12,8 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [006](006-autenticacion-del-admin.md) | Autenticación del admin con sesiones en la BD y TOTP propio | Aceptada | 2026-12-11 |
 | [007](007-autorizacion-del-admin.md) | Autorización del admin: un solo rol, token CSRF de la sesión y reautenticación | Aceptada | 2026-12-11 |
 | [008](008-crud-del-admin-e-imagenes.md) | CRUD del admin: borrar, desactivar o suprimir, e imágenes en un volumen local | Aceptada | 2026-12-11 |
+| [009](009-importacion-masiva.md) | Importación masiva por Excel: un job por paso, vista previa con huella y proceso propio | Aceptada | 2026-12-11 |
+| [010](010-identificacion-del-cliente.md) | Identificación del cliente: sesión en el servidor, código con HMAC y límites en PostgreSQL | Aceptada | 2026-12-11 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
 

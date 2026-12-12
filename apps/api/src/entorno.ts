@@ -16,7 +16,41 @@ export const IMAGENES_DIR_DESARROLLO = 'uploads/imagenes';
 /** Excel subidos para importar, en desarrollo (gitignore). El worker debe ver la misma carpeta. */
 export const IMPORTACIONES_DIR_DESARROLLO = 'uploads/importaciones';
 
+/** Origen de la web del cliente en desarrollo (`next dev --port 3000` de apps/web). */
+export const WEB_ORIGEN_DESARROLLO = 'http://localhost:3000';
+
+/** Mailpit de infra/compose.dev.yml, visto desde la máquina (docs/07). */
+export const SMTP_URL_DESARROLLO = 'smtp://localhost:1025';
+
+/** Remitente de los correos fuera de producción (context/12 C3: falta el real). */
+export const CORREO_REMITENTE_DESARROLLO = 'no-responder@interoffice.localhost';
+
+/**
+ * Clave secreta de prueba de Cloudflare Turnstile que siempre aprueba
+ * (developers.cloudflare.com/turnstile/troubleshooting/testing).
+ */
+export const TURNSTILE_SECRETO_PRUEBA = '1x0000000000000000000000000000000AA';
+
+/** Las claves de prueba de Turnstile: `1x…`, `2x…` y `3x…` seguidas de ceros. */
+export function esSecretoTurnstileDePrueba(secreto: string): boolean {
+  return /^[123]x0{31}A{2}$/.test(secreto);
+}
+
 const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** ¿El origen es de una máquina local (el Docker de desarrollo corre en modo producción)? */
+function esOrigenLocal(origenWeb: string): boolean {
+  return LOCALES.has(new URL(origenWeb).hostname);
+}
+
+/**
+ * ¿El servidor de correo es local (Mailpit)? Solo entonces se permite SMTP sin TLS: se decide
+ * por el servidor, no por la web, para que un SMTP real nunca reciba el código en claro.
+ */
+function esSmtpLocal(url: string): boolean {
+  const host = new URL(url).hostname;
+  return LOCALES.has(host) || host === 'mailpit';
+}
 
 /**
  * Origen del panel admin (`https://admin.ejemplo.com`), sin ruta ni barra final: los cambios
@@ -63,6 +97,25 @@ const esquemaEntorno = z
       .min(1)
       .refine(isAbsolute, { message: 'Debe ser una ruta absoluta' })
       .optional(),
+    /**
+     * Origen de la web del cliente: la identificación solo acepta esa cabecera `Origin` y
+     * Turnstile debe venir de ese host (tarea 3.6, ADR-010). Obligatorio en producción.
+     */
+    WEB_ORIGEN: origen.optional(),
+    /** Clave secreta de Turnstile. Obligatoria en producción; allí no vale una de prueba. */
+    TURNSTILE_SECRET: z.string().min(1).max(200).optional(),
+    /**
+     * Servidor de correo (`smtps://usuario:clave@host:465` o `smtp://…:587`, que exige STARTTLS
+     * fuera de una máquina local). Obligatorio en producción (context/12 C3: Brevo).
+     */
+    SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
+    /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
+    CORREO_REMITENTE: z
+      .string()
+      .min(3)
+      .max(200)
+      .regex(/^[^\r\n]+$/)
+      .optional(),
   })
   .refine(
     // La de las pruebas es de ceros: si se copia a producción, el cifrado no protege nada.
@@ -84,8 +137,37 @@ const esquemaEntorno = z
     (entorno) => entorno.NODE_ENV !== 'production' || entorno.IMPORTACIONES_DIR !== undefined,
     { path: ['IMPORTACIONES_DIR'], message: 'Falta la carpeta de las importaciones' },
   )
+  .refine((entorno) => entorno.NODE_ENV !== 'production' || entorno.WEB_ORIGEN !== undefined, {
+    path: ['WEB_ORIGEN'],
+    message: 'Falta el origen de la web',
+  })
+  .refine((entorno) => entorno.NODE_ENV !== 'production' || entorno.SMTP_URL !== undefined, {
+    path: ['SMTP_URL'],
+    message: 'Falta el servidor de correo',
+  })
+  .refine(
+    (entorno) => entorno.NODE_ENV !== 'production' || entorno.CORREO_REMITENTE !== undefined,
+    { path: ['CORREO_REMITENTE'], message: 'Falta el remitente de los correos' },
+  )
+  .refine(
+    // La clave de prueba aprueba cualquier token: en un servidor real, Turnstile no protegería
+    // nada. Solo se acepta si la web es local (el Docker de desarrollo).
+    (entorno) =>
+      entorno.NODE_ENV !== 'production' ||
+      (entorno.TURNSTILE_SECRET !== undefined &&
+        (!esSecretoTurnstileDePrueba(entorno.TURNSTILE_SECRET) ||
+          (entorno.WEB_ORIGEN !== undefined && esOrigenLocal(entorno.WEB_ORIGEN)))),
+    { path: ['TURNSTILE_SECRET'], message: 'Falta la clave de Turnstile o es de prueba' },
+  )
   .transform((entorno) => ({
     ...entorno,
+    WEB_ORIGEN: entorno.WEB_ORIGEN ?? WEB_ORIGEN_DESARROLLO,
+    TURNSTILE_SECRET: entorno.TURNSTILE_SECRET ?? TURNSTILE_SECRETO_PRUEBA,
+    SMTP_URL: entorno.SMTP_URL ?? SMTP_URL_DESARROLLO,
+    CORREO_REMITENTE: entorno.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
+    // El código del cliente no viaja en claro: STARTTLS obligatorio salvo con la web local
+    // (Mailpit en desarrollo). `smtps://` ya va cifrado desde el inicio.
+    SMTP_EXIGE_TLS: !esSmtpLocal(entorno.SMTP_URL ?? SMTP_URL_DESARROLLO),
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),

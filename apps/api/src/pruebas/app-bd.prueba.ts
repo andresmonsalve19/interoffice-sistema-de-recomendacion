@@ -7,10 +7,13 @@ import type { LightMyRequestResponse } from 'fastify';
 import { crearApp } from '../app.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
 import { CABECERA_CSRF, tokenCsrf } from '../auth-admin/csrf.js';
-import { NOMBRE_GALLETA } from '../auth-admin/galleta.js';
+import { GALLETA_CLIENTE, NOMBRE_GALLETA } from '../auth-admin/galleta.js';
 import type { Entorno } from '../entorno.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import type { Encolador } from '../importaciones/cola.js';
+
+/** IP de las solicitudes de la web en las pruebas (TEST-NET-2, RFC 5737). */
+export const IP_CLIENTE = '198.51.100.7';
 
 /**
  * Pruebas de punta a punta de la API del admin contra PostgreSQL (PRUEBAS_BD=1 y
@@ -87,6 +90,33 @@ export interface ContextoE2e {
   ) => Promise<LightMyRequestResponse>;
   /** Marca la sesión como recién reautenticada (contraseña + TOTP). */
   reautenticar: () => Promise<void>;
+  /** Códigos que la API mandó por correo (no hay SMTP en estas pruebas). */
+  correos: { destino: string; codigo: string }[];
+  /** Si es `true`, enviar el correo falla. */
+  correoCaido: { valor: boolean };
+  /** Lo que responde Turnstile (por defecto, válido). */
+  turnstileValido: { valor: boolean };
+  /**
+   * Solicitud desde la web del cliente: su origen, la IP `ip` (por defecto IP_CLIENTE) y, si se
+   * da, el token de su cookie. Sin la sesión del admin.
+   */
+  web: (
+    metodo: 'GET' | 'POST',
+    url: string,
+    cuerpo?: object,
+    opciones?: { galleta?: string | null; ip?: string; cabeceras?: Record<string, string> },
+  ) => Promise<LightMyRequestResponse>;
+}
+
+/** El token de la cookie de la sesión del cliente que puso una respuesta, o null. */
+export function galletaCliente(respuesta: LightMyRequestResponse): string | null {
+  const cabecera = respuesta.headers['set-cookie'];
+  const valores = Array.isArray(cabecera) ? cabecera : cabecera ? [String(cabecera)] : [];
+  for (const valor of valores) {
+    const [par] = valor.split(';');
+    if (par?.startsWith(`${GALLETA_CLIENTE}=`)) return par.slice(GALLETA_CLIENTE.length + 1);
+  }
+  return null;
 }
 
 /** Cliente de la BD para un archivo de pruebas (cerrar en `afterAll`). */
@@ -103,6 +133,9 @@ export async function conApp(
   const importacionesDir = await mkdtemp(join(tmpdir(), 'interoffice-importaciones-'));
   const encolados: { cola: string; datos: object }[] = [];
   const colaCaida = { valor: false };
+  const correos: { destino: string; codigo: string }[] = [];
+  const correoCaido = { valor: false };
+  const turnstileValido = { valor: true };
   const encolador: Encolador = {
     enviar: (cola, datos) => {
       if (colaCaida.valor) return Promise.reject(new Error('cola caída'));
@@ -146,7 +179,21 @@ export async function conApp(
             IMAGENES_DIR: imagenesDir,
             IMPORTACIONES_DIR: importacionesDir,
           };
-          const app = await crearApp(entorno, { prisma: bd, encolador });
+          const app = await crearApp(entorno, {
+            prisma: bd,
+            encolador,
+            identificacion: {
+              turnstile: { verificar: () => Promise.resolve(turnstileValido.valor) },
+              correo: {
+                enviarCodigo: (destino, codigo) => {
+                  if (correoCaido.valor) return Promise.reject(new Error('SMTP caído'));
+                  correos.push({ destino, codigo });
+                  return Promise.resolve();
+                },
+              },
+              tiempoMinimoMs: 0,
+            },
+          });
           await app.init();
           await app.getHttpAdapter().getInstance().ready();
           try {
@@ -173,6 +220,23 @@ export async function conApp(
                     : Buffer.isBuffer(cuerpo)
                       ? { payload: cuerpo }
                       : { payload: cuerpo as object }),
+                }),
+              correos,
+              correoCaido,
+              turnstileValido,
+              web: (metodo, url, cuerpo, opciones = {}) =>
+                app.inject({
+                  method: metodo,
+                  url,
+                  remoteAddress: opciones.ip ?? IP_CLIENTE,
+                  headers: {
+                    origin: entorno.WEB_ORIGEN,
+                    ...(opciones.galleta
+                      ? { cookie: `${GALLETA_CLIENTE}=${opciones.galleta}` }
+                      : {}),
+                    ...opciones.cabeceras,
+                  },
+                  ...(cuerpo === undefined ? {} : { payload: cuerpo }),
                 }),
               reautenticar: async () => {
                 await bd.adminSession.update({

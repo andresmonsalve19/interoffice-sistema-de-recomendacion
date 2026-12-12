@@ -174,11 +174,14 @@ model OtpCode {
   clientId        String    @db.Uuid
   /// Sesión que lo pidió: el código solo sirve en esa sesión.
   clientSessionId String    @db.Uuid
-  /// HMAC-SHA256 del código de 6 dígitos con OTP_PEPPER (nunca en texto plano).
+  /// HMAC-SHA256 de la sesión y el código de 6 dígitos, con una clave derivada de MASTER_KEY
+  /// (nunca en texto plano; ADR-010).
   codeHash        String
   expiresAt       DateTime
   /// Máximo 5 (CHECK; docs/03 §2).
   attempts        Int       @default(0) @db.SmallInt
+  /// Se usó, o quedó anulado: por un código nuevo, o porque cambió el correo o la lista del
+  /// cliente.
   usedAt          DateTime?
   createdAt       DateTime  @default(now())
 
@@ -191,7 +194,8 @@ model OtpCode {
 
 model ClientSession {
   id              String    @id @default(uuid(7)) @db.Uuid
-  /// Nulo para visitantes no registrados (lista por defecto).
+  /// Nulo para visitantes no registrados (lista por defecto) y, en la lista 2, hasta verificar
+  /// el código (ADR-010).
   clientId        String?   @db.Uuid
   /// La lista vive aquí, en el servidor: ninguna ruta la acepta desde el navegador.
   /// Fase 3: revocar las sesiones del cliente cuando el admin le cambie la lista.
@@ -202,7 +206,7 @@ model ClientSession {
   createdAt       DateTime  @default(now())
   expiresAt       DateTime
   revokedAt       DateTime?
-  /// HMAC-SHA256 de la IP con IP_PEPPER (docs/03 §4).
+  /// HMAC-SHA256 de la IP con una clave derivada de MASTER_KEY (docs/03 §4).
   ipHash          String
 
   client         Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
@@ -213,6 +217,18 @@ model ClientSession {
   @@index([clientId])
   @@index([priceListId])
   @@index([expiresAt])
+}
+
+/// Intentos recientes para los límites por IP, documento o cliente (tarea 3.6, ADR-010). La
+/// clave lleva un HMAC, nunca la IP ni el documento. Las filas de más de un día se borran.
+model RateLimitHit {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// `<regla>:<hmac>`, p. ej. `identificar-ip:3f2a…`.
+  clave     String
+  createdAt DateTime @default(now())
+
+  @@index([clave, createdAt])
+  @@index([createdAt])
 }
 
 // ─────────────────────────────────── Catálogo ───────────────────────────────────

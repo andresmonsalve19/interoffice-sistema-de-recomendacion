@@ -1,10 +1,22 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { IMAGENES_DIR_DESARROLLO, IMPORTACIONES_DIR_DESARROLLO, leerEntorno } from './entorno.js';
+import {
+  IMAGENES_DIR_DESARROLLO,
+  IMPORTACIONES_DIR_DESARROLLO,
+  leerEntorno,
+  TURNSTILE_SECRETO_PRUEBA,
+} from './entorno.js';
 
 /** Clave de prueba: 32 bytes en cero. */
 const CLAVE = Buffer.alloc(32).toString('base64');
 const BASE = { DATABASE_URL: 'postgres://u:p@localhost:5432/db', MASTER_KEY: CLAVE };
+/** Lo que la identificación del cliente exige en producción (3.6). */
+const CLIENTE = {
+  WEB_ORIGEN: 'https://www.ejemplo.co',
+  TURNSTILE_SECRET: '0x4AAAAAAAsecretoReal',
+  SMTP_URL: 'smtps://usuario:clave@smtp.ejemplo.co:465',
+  CORREO_REMITENTE: 'Interoffice <no-responder@ejemplo.co>',
+};
 
 describe('leerEntorno', () => {
   it('aplica valores por defecto y decodifica la clave maestra', () => {
@@ -43,6 +55,7 @@ describe('leerEntorno', () => {
       ADMIN_ORIGEN: 'https://admin.ejemplo.co',
       IMAGENES_DIR: '/data/imagenes',
       IMPORTACIONES_DIR: '/data/importaciones',
+      ...CLIENTE,
     };
     expect(() => leerEntorno({ ...BASE, ...origen, NODE_ENV: 'production' })).toThrow(
       /^Variables de entorno inválidas o faltantes: MASTER_KEY$/,
@@ -65,6 +78,7 @@ describe('leerEntorno', () => {
         ...BASE,
         NODE_ENV: 'production',
         MASTER_KEY: fuerte,
+        ...CLIENTE,
         IMAGENES_DIR: '/data/imagenes',
         IMPORTACIONES_DIR: '/data/importaciones',
       }),
@@ -77,6 +91,7 @@ describe('leerEntorno', () => {
       ...BASE,
       NODE_ENV: 'production',
       MASTER_KEY: fuerte,
+      ...CLIENTE,
       ADMIN_ORIGEN: 'https://admin.ejemplo.co',
       IMPORTACIONES_DIR: '/data/importaciones',
     };
@@ -97,6 +112,7 @@ describe('leerEntorno', () => {
       ...BASE,
       NODE_ENV: 'production',
       MASTER_KEY: fuerte,
+      ...CLIENTE,
       ADMIN_ORIGEN: 'https://admin.ejemplo.co',
       IMAGENES_DIR: '/data/imagenes',
     };
@@ -106,6 +122,75 @@ describe('leerEntorno', () => {
     expect(() => leerEntorno({ ...produccion, IMPORTACIONES_DIR: 'relativa' })).toThrow(
       /^Variables de entorno inválidas o faltantes: IMPORTACIONES_DIR$/,
     );
+  });
+
+  it('fuera de producción usa la web, Mailpit y la clave de prueba de Turnstile', () => {
+    const entorno = leerEntorno(BASE);
+    expect(entorno).toMatchObject({
+      WEB_ORIGEN: 'http://localhost:3000',
+      TURNSTILE_SECRET: TURNSTILE_SECRETO_PRUEBA,
+      SMTP_URL: 'smtp://localhost:1025',
+      SMTP_EXIGE_TLS: false,
+    });
+  });
+
+  describe('en producción, la identificación del cliente (3.6)', () => {
+    const fuerte = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
+    const produccion = {
+      ...BASE,
+      ...CLIENTE,
+      NODE_ENV: 'production',
+      MASTER_KEY: fuerte,
+      ADMIN_ORIGEN: 'https://admin.ejemplo.co',
+      IMAGENES_DIR: '/data/imagenes',
+      IMPORTACIONES_DIR: '/data/importaciones',
+    };
+
+    it.each(['WEB_ORIGEN', 'TURNSTILE_SECRET', 'SMTP_URL', 'CORREO_REMITENTE'] as const)(
+      'exige %s',
+      (variable) => {
+        expect(() => leerEntorno({ ...produccion, [variable]: undefined })).toThrow(
+          new RegExp(`^Variables de entorno inválidas o faltantes: ${variable}$`),
+        );
+      },
+    );
+
+    it('exige STARTTLS con un servidor de correo real, aunque la web sea local', () => {
+      expect(leerEntorno(produccion).SMTP_EXIGE_TLS).toBe(true);
+      const local = { ...produccion, WEB_ORIGEN: 'http://localhost:3000' };
+      expect(
+        leerEntorno({ ...local, SMTP_URL: 'smtp://smtp-relay.brevo.com:587' }).SMTP_EXIGE_TLS,
+      ).toBe(true);
+    });
+
+    it.each([
+      TURNSTILE_SECRETO_PRUEBA,
+      '2x0000000000000000000000000000000AA',
+      '3x0000000000000000000000000000000AA',
+    ])('rechaza la clave de prueba de Turnstile %s con una web real', (secreto) => {
+      expect(() => leerEntorno({ ...produccion, TURNSTILE_SECRET: secreto })).toThrow(
+        /^Variables de entorno inválidas o faltantes: TURNSTILE_SECRET$/,
+      );
+    });
+
+    it('acepta la clave de prueba y correo sin TLS si la web es local (Docker de desarrollo)', () => {
+      const entorno = leerEntorno({
+        ...produccion,
+        WEB_ORIGEN: 'http://localhost:3000',
+        TURNSTILE_SECRET: TURNSTILE_SECRETO_PRUEBA,
+        SMTP_URL: 'smtp://mailpit:1025',
+      });
+      expect(entorno.SMTP_EXIGE_TLS).toBe(false);
+    });
+
+    it('rechaza un remitente con saltos de línea y un correo que no es SMTP', () => {
+      expect(() =>
+        leerEntorno({ ...produccion, CORREO_REMITENTE: 'a@b.co\r\nBcc: x@y.co' }),
+      ).toThrow(/CORREO_REMITENTE/);
+      expect(() => leerEntorno({ ...produccion, SMTP_URL: 'http://smtp.ejemplo.co' })).toThrow(
+        /SMTP_URL/,
+      );
+    });
   });
 
   it.each([

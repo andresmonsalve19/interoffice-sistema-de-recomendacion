@@ -221,14 +221,7 @@ export class ClientesService {
           despues.documento !== antes.documento ||
           despues.email !== antes.email ||
           (antes.activo && !despues.activo);
-        const sesionesCerradas = cierra
-          ? (
-              await tx.clientSession.updateMany({
-                where: { clientId: id, revokedAt: null },
-                data: { revokedAt: new Date() },
-              })
-            ).count
-          : 0;
+        const sesionesCerradas = cierra ? await cerrarSesionesDe(tx, id) : 0;
         await this.auditoria.registrarCambio(
           {
             ...actor,
@@ -260,6 +253,8 @@ export class ClientesService {
         SELECT id FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
       if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
       const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+      // Las sesiones a la espera de su código no son del cliente: se cierran aparte.
+      await cerrarSesionesDe(tx, id);
       await tx.$executeRaw`
         UPDATE "Quote" SET "enviadaA" = '{}' WHERE "clientId" = ${id}::uuid`;
       await tx.client.delete({ where: { id } });
@@ -276,4 +271,21 @@ export class ClientesService {
       );
     });
   }
+}
+
+/**
+ * Cierra las sesiones del cliente, también las que esperan su código (aún sin cliente, 3.6), y
+ * anula sus códigos pendientes: el siguiente va al correo y la lista nuevos.
+ */
+async function cerrarSesionesDe(
+  tx: Pick<ClientePrisma, 'clientSession' | 'otpCode'>,
+  clientId: string,
+): Promise<number> {
+  const ahora = new Date();
+  const { count } = await tx.clientSession.updateMany({
+    where: { revokedAt: null, OR: [{ clientId }, { otps: { some: { clientId } } }] },
+    data: { revokedAt: ahora },
+  });
+  await tx.otpCode.updateMany({ where: { clientId, usedAt: null }, data: { usedAt: ahora } });
+  return count;
 }

@@ -77,7 +77,8 @@ export function problemasDeIdentidad(
   return problemas;
 }
 
-const campos = {
+/** Los campos del cliente; el registro del cliente (3.6) usa los mismos. */
+export const campos = {
   tipo: z.enum(TipoCliente),
   tipoDoc: z.enum(TipoDocumento),
   documento,
