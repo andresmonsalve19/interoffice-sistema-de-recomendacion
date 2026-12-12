@@ -17,7 +17,7 @@
 | [ ] | **Dominio provisional** comprado | U | Puede ser en Cloudflare Registrar |
 | [ ] | Cuenta **Cloudflare**, con el dominio agregado | U | Plan Free |
 | [ ] | Cuenta **Resend** o **Brevo** + dominio verificado (SPF, DKIM, DMARC) | U | Remitente sugerido: `cotizaciones@<dominio>` |
-| [ ] | Sitio **Turnstile** creado | U | Claves en `.env` |
+| [ ] | Sitio **Turnstile** creado | U | Claves en `.env`; el widget con los hosts de la web **y** del panel |
 | [ ] | Texto de **Habeas Data** y política de privacidad | I | Se usa un borrador hasta tenerlo |
 
 ## Antes de la fase 8 (producción)

@@ -54,7 +54,7 @@ systemctl restart ssh   # PRUEBA en otra terminal: ssh -p 2222 deploy@IP antes d
    - `<subdominio-admin-no-obvio>.<dominio>` → IP del VPS
 3. SSL/TLS → modo **Full (strict)**. Caddy emite el certificado de origen (o se usa un *Origin Certificate* de Cloudflare).
 4. **WAF**: reglas administradas gratis + regla de rate limit para `/api/identify` y `/api/otp/*`.
-5. **Turnstile**: crea un sitio y guarda `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET`.
+5. **Turnstile**: crea un sitio y guarda `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET`. Agrega al widget **los dos hosts**, el de la web y el del panel: la API verifica que el token venga del host de `WEB_ORIGEN` (identificación del cliente) o de `ADMIN_ORIGEN` (login del admin), y con uno solo el otro responde 403.
 6. **Zero Trust → Access → Application** (self-hosted) para el subdominio del admin: política "Allow" para los correos del equipo, con un código de un solo uso por correo o SSO.
 7. Registros de correo del proveedor (SPF, DKIM, DMARC).
 
