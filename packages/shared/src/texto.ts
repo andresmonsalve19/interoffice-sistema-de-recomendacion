@@ -9,8 +9,11 @@
  * - `Default_Ignorable_Code_Point`: selectores de variación (U+FE00–FE0F, U+E0100–E01EF), el
  *   separador de grafemas U+034F y los rellenos Hangul (U+115F, U+1160, U+3164, U+FFA0).
  * - U+2800: el braille en blanco, que se ve como un espacio.
+ *
+ * `Cn` depende de la versión de Unicode de Node: un carácter que una versión nueva asigna deja de
+ * rechazarse al actualizar Node. Por eso las imágenes fijan la versión de Node.
  */
-const CLASE = String.raw`[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}⠀]`;
+const CLASE = String.raw`[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Default_Ignorable_Code_Point}\u{2800}]`;
 
 const INVISIBLES = new RegExp(CLASE, 'u');
 /** Igual, pero acepta el salto de línea y la tabulación (textos de varias líneas). */

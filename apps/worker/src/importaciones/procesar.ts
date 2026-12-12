@@ -4,8 +4,9 @@
  * vio) y limpiar (vence las vistas previas viejas y los jobs atascados).
  *
  * Cada paso cambia el estado con una condición sobre el anterior: si el admin canceló mientras
- * tanto, el paso no pisa la cancelación. Cada cambio de estado queda en la auditoría (los del
- * sistema, sin actor). Los mensajes guardados son textos fijos o los de los lectores (sin datos
+ * tanto, el paso no pisa la cancelación. Quedan en la auditoría la aprobación (la escribe la API),
+ * la aplicación y los finales que decide el sistema (fallida, vencida, interrumpida; sin actor);
+ * los pasos intermedios del análisis (`VALIDANDO`, `VISTA_PREVIA`) solo cambian el estado. Los mensajes guardados son textos fijos o los de los lectores (sin datos
  * del archivo); de un error inesperado solo va al log su tipo.
  */
 import {
@@ -37,7 +38,14 @@ import {
   productosConStock,
   type Consultas,
 } from './bd.js';
-import { auditar, ejecutarClientes, ejecutarLista, ejecutarStock, type Autor } from './ejecutar.js';
+import {
+  auditar,
+  ejecutarClientes,
+  ejecutarLista,
+  ejecutarStock,
+  type Autor,
+  type AutorSistema,
+} from './ejecutar.js';
 import { planClientes } from './planes/clientes.js';
 import { planLista } from './planes/lista.js';
 import { huellaDe, type Plan } from './planes/plan.js';
@@ -55,8 +63,19 @@ export interface OpcionesProceso {
 
 /** Tope de errores y avisos guardados; del resto solo se dice cuántos son. */
 export const MAX_PROBLEMAS = 1_000;
+/** Tiempo máximo de la lectura aislada de un archivo (el hilo se termina al vencer). */
+export const TIEMPO_LECTURA_MS = 60_000;
 /** Tiempo máximo de la transacción que aplica (con 5.000 filas tarda segundos). */
 export const TIEMPO_APLICACION_MS = 10 * 60_000;
+/** Lo que la aplicación espera por una conexión para abrir su transacción. */
+export const ESPERA_TRANSACCION_MS = 30_000;
+/**
+ * Lo más que puede tardar un job desde que pg-boss lo entrega, contando la fila (colas.ts): un
+ * análisis que esperaba delante, su propia lectura, la espera y la transacción, y un margen para
+ * las consultas y la limpieza. pg-boss no debe vencerlo antes.
+ */
+export const TIEMPO_MAXIMO_JOB_MS =
+  2 * TIEMPO_LECTURA_MS + ESPERA_TRANSACCION_MS + TIEMPO_APLICACION_MS + 5 * 60_000;
 /** Un job sin terminar más de esto se da por interrumpido. */
 export const TIEMPO_MAXIMO_EN_CURSO_MS = 30 * 60_000;
 
@@ -89,7 +108,11 @@ const CAMPOS_JOB = {
   preview: true,
 } as const;
 /** Lo que la auditoría guarda de un cambio de estado del sistema (lista permitida). */
-const sistema = (importacionId: string): Autor => ({ actorId: null, ip: null, importacionId });
+const sistema = (importacionId: string): AutorSistema => ({
+  actorId: null,
+  ip: null,
+  importacionId,
+});
 type Job = Prisma.ImportJobGetPayload<{ select: typeof CAMPOS_JOB }>;
 
 /** Lo leído del archivo, ya sin el tipo. */
@@ -107,7 +130,7 @@ async function leer(
   contenido: Buffer,
   op: OpcionesProceso,
 ): Promise<Leido> {
-  const aislamiento = op.aislamiento ?? {};
+  const aislamiento = { tiempoMaximoMs: TIEMPO_LECTURA_MS, ...op.aislamiento };
   switch (job.tipo) {
     case 'CLIENTES': {
       const listas = [...(await listasPorNumero(bd, false)).keys()];
@@ -246,14 +269,21 @@ async function fallar(
   }
 }
 
-/** Quién aprobó: la API lo deja en la auditoría en la misma transacción que la aprobación. */
+/**
+ * Quién aprobó: la API lo deja en la auditoría en la misma transacción que la aprobación. Cuenta
+ * la última aprobación o reversión: si lo último es una reversión, no hay aprobación vigente.
+ */
 async function aprobador(bd: ClientePrisma, importacionId: string): Promise<Autor> {
   const aprobacion = await bd.auditLog.findFirst({
-    where: { entidad: 'ImportJob', entidadId: importacionId, accion: 'importacion.aprobada' },
+    where: {
+      entidad: 'ImportJob',
+      entidadId: importacionId,
+      accion: { in: ['importacion.aprobada', 'importacion.aprobacion_revertida'] },
+    },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { actorId: true, ip: true },
+    select: { accion: true, actorId: true, ip: true },
   });
-  if (!aprobacion?.actorId) {
+  if (aprobacion?.accion !== 'importacion.aprobada' || !aprobacion.actorId) {
     throw new ImportacionRechazadaError('La importación no tiene una aprobación registrada.');
   }
   return { actorId: aprobacion.actorId, ip: aprobacion.ip, importacionId };
@@ -350,7 +380,7 @@ export async function aplicar(bd: ClientePrisma, importacionId: string, op: Opci
         // La limpieza lo dio por interrumpido mientras tanto: no se aplica nada.
         if (fin.count === 0) throw new VistaPreviaDesactualizadaError();
       },
-      { timeout: TIEMPO_APLICACION_MS, maxWait: 30_000 },
+      { timeout: TIEMPO_APLICACION_MS, maxWait: ESPERA_TRANSACCION_MS },
     );
     await borrarArchivo(op.dir, job.archivoPath).catch(() => undefined);
   } catch (error) {

@@ -6,6 +6,7 @@ import {
   type ClientePrisma,
   type EstadoImportacion,
   Prisma,
+  type ModoImportacion,
   type TipoImportacion,
 } from '@interoffice/db';
 import {
@@ -292,28 +293,41 @@ export class ImportacionesService {
     } catch (error) {
       this.registro.error(`No se pudo encolar la aplicación (${nombreDe(error)}).`);
       // Vuelve a la vista previa con su fecha: la vigencia no se alarga. El admin puede
-      // intentar de nuevo.
-      await this.bd.$transaction(async (tx) => {
-        const vuelto = await tx.importJob.updateMany({
-          where: { id, estado: 'APLICANDO' },
-          data: { estado: 'VISTA_PREVIA', updatedAt: job.updatedAt },
-        });
-        if (vuelto.count === 0) return;
-        await this.auditoria.registrarCambio(
-          {
-            ...actor,
-            accion: 'importacion.aprobacion_revertida',
-            entidad: 'ImportJob',
-            entidadId: id,
-            antes: fotoDe({ ...job, estado: 'APLICANDO' }),
-            despues: fotoDe(job),
-          },
-          tx,
-        );
+      // intentar de nuevo. Si tampoco se puede volver (la BD también falla), el job queda en
+      // APLICANDO sin trabajo en la cola y la limpieza lo da por interrumpido; la respuesta
+      // sigue siendo 503.
+      await this.revertirAprobacion(id, job, actor).catch((falla: unknown) => {
+        this.registro.error(`No se pudo revertir la aprobación (${nombreDe(falla)}).`);
       });
       throw COLA_CAIDA();
     }
     return { id, estado: 'APLICANDO' as const };
+  }
+
+  /** Devuelve a la vista previa una aprobación que no se pudo encolar, y lo audita. */
+  private async revertirAprobacion(
+    id: string,
+    job: Parameters<typeof fotoDe>[0] & { updatedAt: Date },
+    actor: Actor,
+  ) {
+    await this.bd.$transaction(async (tx) => {
+      const vuelto = await tx.importJob.updateMany({
+        where: { id, estado: 'APLICANDO' },
+        data: { estado: 'VISTA_PREVIA', updatedAt: job.updatedAt },
+      });
+      if (vuelto.count === 0) return;
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'importacion.aprobacion_revertida',
+          entidad: 'ImportJob',
+          entidadId: id,
+          antes: fotoDe({ ...job, estado: 'APLICANDO' }),
+          despues: fotoDe(job),
+        },
+        tx,
+      );
+    });
   }
 
   /** Cancela una importación que no se ha aplicado y borra su archivo. */
@@ -404,7 +418,7 @@ export class ImportacionesService {
  * cambiar lo que ve un cliente (o subir la lista 2 a la pública), y una de clientes, sus listas
  * y correos. El stock solo cambia existencias (context/12 B31).
  */
-export function pideReautenticacion(tipo: TipoImportacion, modo: string): boolean {
+export function pideReautenticacion(tipo: TipoImportacion, modo: ModoImportacion): boolean {
   return modo === 'REEMPLAZO' || tipo !== 'STOCK';
 }
 

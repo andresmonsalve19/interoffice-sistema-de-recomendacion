@@ -299,6 +299,61 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
     });
   });
 
+  it('el autor es la última aprobación; si lo último es una reversión, no aplica', async () => {
+    await enTransaccion(async ({ bd, adminId, subir, job }) => {
+      const otro = await bd.adminUser.create({
+        data: {
+          email: 'importaciones-2@ejemplo.co',
+          nombre: 'Otro admin',
+          passwordHash: 'x',
+          totpSecretEnc: new Uint8Array([1]),
+          totpKeyVersion: 1,
+          totpActivadoAt: new Date(),
+        },
+        select: { id: true },
+      });
+      const [a] = await dosProductos(bd);
+      const archivo = () =>
+        excel(PLANTILLA_STOCK, [
+          [a!.codigo, a!.referencia, (a!.stock ?? 0) + 1, 'DISPONIBLE', null, null],
+        ]);
+      // En la prueba todo corre en una transacción (mismo now()): las fechas van explícitas.
+      const hace = (minutos: number) => new Date(Date.now() - minutos * 60_000);
+      const registrar = (id: string, accion: string, actorId: string, minutos: number) =>
+        bd.auditLog.create({
+          data: { actorId, accion, entidad: 'ImportJob', entidadId: id, createdAt: hace(minutos) },
+        });
+
+      // A aprueba, la cola falla y se revierte; B aprueba otra vez: aplica a nombre de B.
+      const primera = await subir(await archivo(), { tipo: 'STOCK' });
+      await analizar(bd, primera.id, op);
+      await registrar(primera.id, 'importacion.aprobada', adminId, 2);
+      await registrar(primera.id, 'importacion.aprobacion_revertida', adminId, 1);
+      await registrar(primera.id, 'importacion.aprobada', otro.id, 0);
+      await bd.importJob.update({ where: { id: primera.id }, data: { estado: 'APLICANDO' } });
+      await aplicar(bd, primera.id, op);
+      expect((await job(primera.id)).estado).toBe('COMPLETADA');
+      expect(
+        await bd.stockMovement.findMany({
+          where: { importJobId: primera.id },
+          select: { actorId: true },
+        }),
+      ).toEqual([{ actorId: otro.id }]);
+
+      // Lo último es una reversión: no hay aprobación vigente.
+      const segunda = await subir(await archivo(), { tipo: 'STOCK' });
+      await analizar(bd, segunda.id, op);
+      await registrar(segunda.id, 'importacion.aprobada', adminId, 2);
+      await registrar(segunda.id, 'importacion.aprobacion_revertida', adminId, 1);
+      await bd.importJob.update({ where: { id: segunda.id }, data: { estado: 'APLICANDO' } });
+      await aplicar(bd, segunda.id, op);
+      const fin = await job(segunda.id);
+      expect(fin.estado).toBe('FALLIDA');
+      expect(JSON.stringify(fin.errores)).toContain('no tiene una aprobación registrada');
+      expect(await bd.stockMovement.count({ where: { importJobId: segunda.id } })).toBe(0);
+    });
+  });
+
   it('al arrancar, un análisis a medias queda fallido; lo demás no se toca', async () => {
     await enTransaccion(async ({ bd, subir, job }) => {
       const archivo = await excel(PLANTILLA_STOCK, []);

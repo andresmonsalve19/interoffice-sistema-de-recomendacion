@@ -16,10 +16,17 @@ export const LOTE = 1000;
 /** Motivo de los movimientos de stock de una importación. */
 export const MOTIVO_IMPORTACION = 'importación de stock';
 
+/** Quien aprobó la aplicación: los cambios de datos (y sus movimientos de stock) siempre lo llevan. */
 export interface Autor {
-  /** Quien aprobó la aplicación; null en un cambio de estado del sistema (fallas, vencimientos). */
-  actorId: string | null;
+  actorId: string;
   ip: string | null;
+  importacionId: string;
+}
+
+/** Un cambio de estado que decide el sistema (fallas, vencimientos): solo se audita, sin actor. */
+export interface AutorSistema {
+  actorId: null;
+  ip: null;
   importacionId: string;
 }
 
@@ -35,7 +42,11 @@ function* lotes<T>(lista: readonly T[]): Generator<T[]> {
   for (let desde = 0; desde < lista.length; desde += LOTE) yield lista.slice(desde, desde + LOTE);
 }
 
-export async function auditar(bd: Consultas, autor: Autor, cambios: readonly Cambio[]) {
+export async function auditar(
+  bd: Consultas,
+  autor: Autor | AutorSistema,
+  cambios: readonly Cambio[],
+) {
   for (const lote of lotes(cambios)) {
     await bd.auditLog.createMany({
       data: lote.map((c) => {

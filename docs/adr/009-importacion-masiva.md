@@ -17,7 +17,7 @@ La tarea 3.5 sigue este flujo: subir el Excel, ver una vista previa con la simul
    - Atiende **un job a la vez entre sus tres colas** (analizar, aplicar y limpiar), con una fila en memoria: dos aplicaciones nunca se pisan y un análisis no compite con una aplicación. Por eso corre **una sola réplica**; si un día hacen falta más, la fila tendría que pasar a la BD.
    - Al arrancar marca `FALLIDA` los análisis que quedaron en `VALIDANDO` (el proceso se cayó a mitad de uno). Las aplicaciones que quedaron en `APLICANDO` las cierra la limpieza: su transacción ya se deshizo o ya terminó, y la limpieza lo distingue por el tiempo.
    - Los análisis usan solo los lectores aislados (hilo con tope de tiempo y memoria).
-   - pg-boss no reintenta: un error de formato no mejora al repetirlo.
+   - pg-boss no reintenta: un error de formato no mejora al repetirlo. El vencimiento de pg-boss (20 minutos) cubre lo más que tarda un job contando la espera en la fila.
 3. **Simulación con huella.**
    - El análisis lee el archivo, lo cruza con la BD y arma el **plan**: la lista de operaciones, en un orden fijo. Guarda en `ImportJob.preview` el resumen, los cambios y el SHA-256 del plan.
    - Al aplicar, el worker vuelve a leer el archivo, comprueba su SHA-256 y, dentro de la transacción y con las filas bloqueadas, rearma el plan.

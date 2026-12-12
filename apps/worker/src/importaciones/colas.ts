@@ -20,13 +20,17 @@ import {
   aplicar,
   limpiar,
   recuperarInterrumpidas,
-  TIEMPO_APLICACION_MS,
+  TIEMPO_MAXIMO_EN_CURSO_MS,
+  TIEMPO_MAXIMO_JOB_MS,
   type OpcionesProceso,
 } from './procesar.js';
 
-// pg-boss no debe dar por vencido un job mientras su transacción sigue abierta.
-if (OPCIONES_COLA_IMPORTACION.expireInSeconds * 1000 <= TIEMPO_APLICACION_MS) {
-  throw new Error('El vencimiento de las colas debe superar el tiempo de la aplicación.');
+// pg-boss cuenta el vencimiento desde que entrega el job, también mientras espera en la fila: no
+// debe vencer uno que sigue trabajando. Y la limpieza no debe dar por interrumpido uno que pg-boss
+// todavía considera vivo.
+const VENCIMIENTO_MS = OPCIONES_COLA_IMPORTACION.expireInSeconds * 1000;
+if (VENCIMIENTO_MS <= TIEMPO_MAXIMO_JOB_MS || VENCIMIENTO_MS >= TIEMPO_MAXIMO_EN_CURSO_MS) {
+  throw new Error('El vencimiento de las colas no cubre el tiempo máximo de un job.');
 }
 
 /** Cada hora, al minuto 7 (hora de Colombia). */
@@ -45,9 +49,13 @@ export function crearFila() {
   };
 }
 
-/** `createQueue` no es idempotente en pg-boss 12: solo se crea la que falta. */
+/**
+ * `createQueue` no es idempotente en pg-boss 12: solo se crea la que falta. La que ya existe se
+ * pone al día con las opciones de este código (la creó una versión anterior, o la API).
+ */
 async function asegurarCola(boss: PgBoss, nombre: string) {
-  if (!(await boss.getQueue(nombre))) await boss.createQueue(nombre, OPCIONES_COLA_IMPORTACION);
+  if (await boss.getQueue(nombre)) await boss.updateQueue(nombre, OPCIONES_COLA_IMPORTACION);
+  else await boss.createQueue(nombre, OPCIONES_COLA_IMPORTACION);
 }
 
 export async function iniciarColas(boss: PgBoss, bd: ClientePrisma, op: OpcionesProceso) {

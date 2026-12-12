@@ -88,12 +88,12 @@ export const TOPE_ARCHIVO_IMPORTACION = 10 * 1024 * 1024;
 /**
  * Opciones de las colas de importación en pg-boss. Las crea quien llegue primero (la API al
  * encolar o el worker al arrancar), así que las dos partes usan las mismas. Sin reintentos: un
- * error de formato no se arregla repitiendo. El vencimiento cubre la transacción que aplica
- * (10 minutos) con margen.
+ * error de formato no se arregla repitiendo. El vencimiento cubre lo más que tarda un job en el
+ * worker, contando la espera en su fila (unos 17 minutos; el worker lo comprueba al arrancar).
  */
 export const OPCIONES_COLA_IMPORTACION = {
   retryLimit: 0,
-  expireInSeconds: 12 * 60,
+  expireInSeconds: 20 * 60,
   retentionSeconds: 24 * 60 * 60,
   deleteAfterSeconds: 7 * 24 * 60 * 60,
 } as const;

@@ -6,7 +6,7 @@ const de = (...puntos: number[]) => String.fromCodePoint(...puntos);
 describe('tieneInvisibles', () => {
   it.each([
     ['texto normal', 'Silla KAN (GR) — 2 años de garantía, ñandú'],
-    ['emoji con selector incluido en un texto común', 'Llega pronto 🚚'],
+    ['un emoji sin selector de variación', 'Llega pronto 🚚'],
   ])('acepta %s', (_, texto) => {
     expect(tieneInvisibles(texto)).toBe(false);
   });
@@ -27,6 +27,10 @@ describe('tieneInvisibles', () => {
     ['sustituto suelto', '\uD800'],
   ])('rechaza %s', (_, caracter) => {
     expect(tieneInvisibles(`Llega pronto.${caracter}`)).toBe(true);
+  });
+
+  it('rechaza un emoji con selector de variación (context/12 B31)', () => {
+    expect(tieneInvisibles(`Con cariño ${de(0x2764, 0xfe0f)}`)).toBe(true);
   });
 
   it('acepta saltos y tabulaciones solo si se piden', () => {

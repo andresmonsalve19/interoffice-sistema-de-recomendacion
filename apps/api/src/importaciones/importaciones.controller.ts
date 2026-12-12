@@ -22,7 +22,8 @@ export const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsh
  * Importación masiva por Excel (tarea 3.5, ADR-009). La subida manda el .xlsx tal cual como
  * cuerpo (máx. 10 MB), con el tipo, el modo, la lista y el nombre del archivo en la query.
  * Responde 202: el análisis corre en el worker y el panel consulta el detalle hasta ver la
- * vista previa. Aplicar también es asíncrono; un reemplazo exige reautenticación.
+ * vista previa. Aplicar también es asíncrono y pide reautenticación salvo el stock en upsert
+ * (`pideReautenticacion`).
  */
 @Controller('admin-api/importaciones')
 export class ImportacionesController {
