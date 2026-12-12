@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { type FormEvent, type RefObject, useRef, useState } from 'react';
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import {
   ENLACE,
   Encabezado,
@@ -19,11 +19,12 @@ import {
   Boton,
   Campo,
   Confirmacion,
+  FOCO,
   RegionMensaje,
   Selector,
   Tarjeta,
 } from '../../../../componentes/ui';
-import { segmento } from '../../../../lib/api';
+import { ErrorPanel, segmento } from '../../../../lib/api';
 import { fechaHora } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
@@ -37,12 +38,15 @@ import {
   esAgente,
   type EstadoPrompt,
   type FilaAgente,
+  huellaDe,
+  type ListadoPrompts,
   MAX_PROMPT,
   MAX_TOKENS,
   NOMBRE_AUTOR,
   NOMBRE_ESTADO,
   NOMBRE_PROVEEDOR,
   PROVEEDORES,
+  textoEntero,
   textoTemperatura,
   validarAgente,
   type VersionPrompt,
@@ -93,11 +97,9 @@ export default function PaginaAgente() {
 function Detalle({ agente }: { agente: Agente }) {
   const agentes = useConsulta<{ filas: FilaAgente[] }>('ia/agentes');
   const fila = agentes.datos?.filas.find((f) => f.agente === agente) ?? null;
-  const [mensaje, setMensaje] = useState<Mensaje | null>(null);
 
   return (
     <>
-      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <Tarjeta>
         <h2 className="text-lg font-semibold text-neutral-900">Modelo</h2>
         <div className="mt-4">
@@ -115,24 +117,12 @@ function Detalle({ agente }: { agente: Agente }) {
               </p>
             )
           ) : (
-            <FormularioModelo
-              agente={agente}
-              fila={fila}
-              alGuardar={() => {
-                setMensaje({ texto: 'Modelo del agente guardado.', tono: 'exito' });
-                agentes.recargar();
-              }}
-            />
+            <FormularioModelo agente={agente} fila={fila} alGuardar={agentes.recargar} />
           )}
         </div>
       </Tarjeta>
-      <Prompts
-        agente={agente}
-        alActivar={(version) => {
-          setMensaje({ texto: `La versión ${version} es ahora la activa.`, tono: 'exito' });
-          agentes.recargar();
-        }}
-      />
+      {/* Activar cambia el prompt activo del agente: solo se vuelve a leer, sin otro aviso. */}
+      <Prompts agente={agente} alActivar={agentes.recargar} />
     </>
   );
 }
@@ -153,7 +143,7 @@ function FormularioModelo({
       proveedor: config?.proveedor ?? '',
       modelo: config?.modelo ?? '',
       temperatura: config ? textoTemperatura(config.temperatura) : '',
-      maxTokens: config ? String(config.maxTokens) : '',
+      maxTokens: config ? textoEntero(config.maxTokens) : '',
     },
     config?.updatedAt ?? 'nuevo',
   );
@@ -177,12 +167,25 @@ function FormularioModelo({
         return;
       }
       setErrores({});
+      const datos = resultado.datos;
+      if (
+        config &&
+        config.proveedor === datos.proveedor &&
+        config.modelo === datos.modelo &&
+        config.temperatura === datos.temperatura &&
+        config.maxTokens === datos.maxTokens
+      ) {
+        setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
+        return;
+      }
       try {
         await pedir<ConfigAgente>(`ia/agentes/${segmento(agente)}`, {
           metodo: 'PUT',
-          cuerpo: resultado.datos,
+          cuerpo: datos,
+          accion: `cambiar el modelo de ${AGENTE[agente].nombre}`,
         });
         marcarGuardado();
+        setMensaje({ texto: 'Modelo del agente guardado.', tono: 'exito' });
         alGuardar();
       } catch (error) {
         const porCampo = erroresPorCampo(error);
@@ -217,6 +220,9 @@ function FormularioModelo({
           </p>
         </Aviso>
       ) : null}
+      <p className="text-sm text-neutral-700">
+        Elegir otro proveedor o modelo, o subir el tope de tokens, pide confirmar su identidad.
+      </p>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
       <Selector
         etiqueta="Proveedor"
@@ -236,7 +242,7 @@ function FormularioModelo({
         value={valores.modelo}
         onChange={(e) => cambiar('modelo', e.target.value)}
         error={errores['modelo'] ?? null}
-        ayuda="El nombre exacto que da el proveedor en su documentación."
+        ayuda="El nombre exacto que da el proveedor en su documentación. En Google puede empezar con models/."
       />
       <Campo
         etiqueta="Temperatura"
@@ -246,7 +252,7 @@ function FormularioModelo({
         value={valores.temperatura}
         onChange={(e) => cambiar('temperatura', e.target.value)}
         error={errores['temperatura'] ?? null}
-        ayuda="De 0 a 2. Más baja, respuestas más previsibles; más alta, más variadas."
+        ayuda="De 0 a 2, con hasta 2 decimales. Más baja, respuestas más previsibles; más alta, más variadas."
       />
       <Campo
         etiqueta="Tope de tokens por respuesta"
@@ -256,7 +262,7 @@ function FormularioModelo({
         value={valores.maxTokens}
         onChange={(e) => cambiar('maxTokens', e.target.value)}
         error={errores['maxTokens'] ?? null}
-        ayuda={`Un número entero de 1 a ${MAX_TOKENS.toLocaleString('es-CO')}.`}
+        ayuda={`Un número entero de 1 a ${textoEntero(MAX_TOKENS)}.`}
       />
       <div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
@@ -267,31 +273,57 @@ function FormularioModelo({
   );
 }
 
+const AVISO_SIN_GUARDAR =
+  'Hay cambios sin guardar en el texto. Guárdelos, o descártelos, antes de pasar a otra versión.';
+
 /** Las versiones del prompt del agente, la elegida y el editor de borradores. */
-function Prompts({ agente, alActivar }: { agente: Agente; alActivar: (version: number) => void }) {
-  const versiones = useConsulta<{ filas: VersionPrompt[] }>(
-    `ia/prompts?agente=${encodeURIComponent(agente)}`,
-  );
+function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void }) {
+  const versiones = useConsulta<ListadoPrompts>(`ia/prompts?agente=${encodeURIComponent(agente)}`);
   const filas = versiones.datos?.filas ?? null;
+  const activa = versiones.datos?.activa ?? null;
   const [elegida, setElegida] = useState<string | null>(null);
-  /** El texto de partida de un borrador nuevo (`null`: no se está creando uno). */
-  const [nuevo, setNuevo] = useState<string | null>(null);
+  /** El borrador nuevo: su texto de partida y de qué versión sale (`null`: no se crea uno). */
+  const [nuevo, setNuevo] = useState<{ texto: string; desde: number | null } | null>(null);
+  /** El botón al que vuelve el foco si se cancela el borrador nuevo. */
+  const [volverA, setVolverA] = useState<'nuevo' | 'copiar'>('nuevo');
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  /** Hay texto escrito y sin guardar (en la versión en pantalla o en el borrador nuevo). */
+  const [sucio, setSucio] = useState(false);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const botonNuevo = useRef<HTMLButtonElement>(null);
 
   // Sin elección, se muestra la activa (o la más reciente).
-  const idVista =
-    elegida ?? filas?.find((f) => f.estado === 'ACTIVA')?.id ?? filas?.[0]?.id ?? null;
-  const detalle = useConsulta<DetallePrompt>(
-    idVista && nuevo === null ? `ia/prompts/${segmento(idVista)}` : null,
-  );
+  const idVista = elegida ?? activa?.id ?? filas?.[0]?.id ?? null;
+  const filaVista =
+    (idVista &&
+      (filas?.find((f) => f.id === idVista) ?? (activa?.id === idVista ? activa : null))) ||
+    null;
+  // La versión en pantalla sigue leída mientras se escribe un borrador nuevo: al cancelar vuelve
+  // sin esperar, y el foco puede regresar a «Copiar a un borrador nuevo».
+  const detalle = useConsulta<DetallePrompt>(idVista ? `ia/prompts/${segmento(idVista)}` : null);
+
+  // Cerrar la pestaña o recargar con texto sin guardar: el navegador pregunta antes.
+  useEffect(() => {
+    if (!sucio) return;
+    const avisar = (evento: BeforeUnloadEvent) => evento.preventDefault();
+    window.addEventListener('beforeunload', avisar);
+    return () => window.removeEventListener('beforeunload', avisar);
+  }, [sucio]);
 
   function enfocarVista() {
     setTimeout(() => titulo.current?.focus(), 0);
   }
 
+  /** Cambiar lo que está en pantalla; no si se perdería texto sin guardar. */
+  function puedeSalir(): boolean {
+    if (!sucio) return true;
+    setMensaje({ texto: AVISO_SIN_GUARDAR, tono: 'error' });
+    return false;
+  }
+
   function alCambiar(texto: string, id: string | null) {
     setMensaje({ texto, tono: 'exito' });
+    setSucio(false);
     setElegida(id);
     setNuevo(null);
     versiones.recargar();
@@ -299,19 +331,39 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: (version: n
     enfocarVista();
   }
 
+  function abrirNuevo(texto: string, desde: number | null, origen: 'nuevo' | 'copiar') {
+    if (!puedeSalir()) return;
+    setMensaje(null);
+    setVolverA(origen);
+    setNuevo({ texto, desde });
+    enfocarVista();
+  }
+
+  const tituloVista =
+    nuevo !== null
+      ? nuevo.desde === null
+        ? 'Borrador nuevo'
+        : `Borrador nuevo, desde la versión ${nuevo.desde}`
+      : filaVista
+        ? `Versión ${filaVista.version} · ${NOMBRE_ESTADO[filaVista.estado]}`
+        : 'Versión';
+  const vistaCargada =
+    detalle.datos !== null && detalle.datos.id === idVista ? detalle.datos : null;
+
   return (
     <Tarjeta>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold text-neutral-900">Prompt</h2>
         {nuevo === null ? (
           <Boton
+            ref={botonNuevo}
             variante="secundario"
-            onClick={() => {
-              setMensaje(null);
+            onClick={() =>
               // Parte del texto de la versión que se está viendo, si ya cargó.
-              setNuevo(detalle.datos?.id === idVista ? (detalle.datos?.contenido ?? '') : '');
-              enfocarVista();
-            }}
+              vistaCargada
+                ? abrirNuevo(vistaCargada.contenido, vistaCargada.version, 'nuevo')
+                : abrirNuevo('', null, 'nuevo')
+            }
           >
             Nuevo borrador
           </Boton>
@@ -347,6 +399,7 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: (version: n
             vista={nuevo === null ? idVista : null}
             ocupada={versiones.cargando}
             alElegir={(id) => {
+              if (!puedeSalir()) return;
               setMensaje(null);
               setNuevo(null);
               setElegida(id);
@@ -355,56 +408,79 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: (version: n
           />
         ) : null}
 
-        {nuevo !== null ? (
+        {nuevo !== null || idVista ? (
           <section aria-labelledby="titulo-vista" className="flex flex-col gap-3">
+            {/* El título no se desmonta mientras carga: el foco que se le da no se pierde. */}
             <h3
               id="titulo-vista"
               ref={titulo}
               tabIndex={-1}
-              className="font-semibold text-neutral-900 focus:outline-none"
+              className={`rounded-sm font-semibold text-neutral-900 ${FOCO}`}
             >
-              Borrador nuevo
+              {tituloVista}
             </h3>
-            <EditorNuevo
-              agente={agente}
-              inicial={nuevo}
-              alCrear={(creada) =>
-                alCambiar(`Borrador versión ${creada.version} creado.`, creada.id)
-              }
-              alCancelar={() => {
-                setNuevo(null);
-                enfocarVista();
-              }}
-            />
-          </section>
-        ) : idVista ? (
-          <section aria-labelledby="titulo-vista" className="flex flex-col gap-3">
-            {detalle.error ? (
-              <ErrorCarga mensaje={detalle.error} alReintentar={detalle.recargar} />
-            ) : null}
-            {detalle.datos && detalle.datos.id === idVista ? (
-              <VistaVersion
-                key={detalle.datos.id}
-                titulo={titulo}
-                version={detalle.datos}
-                activa={filas?.find((f) => f.estado === 'ACTIVA') ?? null}
-                alCambiar={alCambiar}
-                alActivar={(v) => {
-                  alActivar(v.version);
-                  alCambiar(`Versión ${v.version} activada.`, v.id);
-                }}
-                alCopiar={(texto) => {
+            {nuevo !== null ? (
+              <EditorNuevo
+                agente={agente}
+                inicial={nuevo.texto}
+                alEnsuciar={setSucio}
+                alCrear={(creada) =>
+                  alCambiar(`Borrador versión ${creada.version} creado.`, creada.id)
+                }
+                alCancelar={() => {
+                  setSucio(false);
                   setMensaje(null);
-                  setNuevo(texto);
-                  enfocarVista();
+                  setNuevo(null);
+                  setTimeout(() => {
+                    const destino =
+                      volverA === 'copiar'
+                        ? document.getElementById('copiar-a-borrador')
+                        : botonNuevo.current;
+                    (destino ?? titulo.current)?.focus();
+                  }, 0);
                 }}
               />
-            ) : detalle.error ? null : (
-              <p role="status" className="text-neutral-700">
-                <span id="titulo-vista" ref={titulo} tabIndex={-1} className="focus:outline-none">
-                  Cargando versión…
-                </span>
-              </p>
+            ) : (
+              <>
+                {detalle.error ? (
+                  <ErrorCarga mensaje={detalle.error} alReintentar={detalle.recargar} />
+                ) : null}
+                {vistaCargada ? (
+                  <VistaVersion
+                    // Otro estado (activada, archivada) es otra vista: sin confirmaciones abiertas.
+                    key={`${vistaCargada.id}:${vistaCargada.estado}`}
+                    titulo={titulo}
+                    version={vistaCargada}
+                    activa={activa}
+                    alEnsuciar={setSucio}
+                    alGuardar={(editada) => {
+                      detalle.actualizar(() => editada);
+                      setSucio(false);
+                    }}
+                    alBorrar={(borrada) => {
+                      // Fuera de la lista ya, para no pedir una versión que no existe.
+                      versiones.actualizar((d) => ({
+                        ...d,
+                        filas: d.filas.filter((f) => f.id !== borrada.id),
+                      }));
+                      alCambiar(`Borrador versión ${borrada.version} borrado.`, null);
+                    }}
+                    alActivar={(v) => {
+                      alActivar();
+                      alCambiar(`La versión ${v.version} es ahora la activa.`, v.id);
+                    }}
+                    alDesactualizarse={() => {
+                      versiones.recargar();
+                      detalle.recargar();
+                    }}
+                    alCopiar={(texto) => abrirNuevo(texto, vistaCargada.version, 'copiar')}
+                  />
+                ) : detalle.error ? null : (
+                  <p role="status" className="text-neutral-700">
+                    Cargando versión…
+                  </p>
+                )}
+              </>
             )}
           </section>
         ) : null}
@@ -474,14 +550,20 @@ function ayudaLargo(texto: string): string {
   return `${texto.trim().length.toLocaleString('es-CO')} de ${MAX_PROMPT.toLocaleString('es-CO')} caracteres.`;
 }
 
+/** Lo que nunca va en un prompt (CLAUDE.md, regla 4, y docs/03). */
+const AYUDA_CONTENIDO =
+  'No escriba precios, datos de clientes ni claves: los precios salen siempre de la base de datos.';
+
 function EditorNuevo({
   agente,
   inicial,
+  alEnsuciar,
   alCrear,
   alCancelar,
 }: {
   agente: Agente;
   inicial: string;
+  alEnsuciar: (sucio: boolean) => void;
   alCrear: (creada: DetallePrompt) => void;
   alCancelar: () => void;
 }) {
@@ -490,16 +572,21 @@ function EditorNuevo({
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const { ocupado, ejecutar } = useEnvio();
+  const campo = useRef<HTMLDivElement>(null);
+
+  function enfocarCampo() {
+    setTimeout(() => campo.current?.querySelector<HTMLElement>('textarea')?.focus(), 0);
+  }
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const campo = evento.currentTarget.querySelector<HTMLElement>('[name="contenido"]');
     void ejecutar(async () => {
       setMensaje(null);
       const problema = errorDePrompt(contenido);
       setError(problema);
       if (problema) {
-        campo?.focus();
+        setMensaje({ texto: problema, tono: 'error' });
+        enfocarCampo();
         return;
       }
       try {
@@ -513,7 +600,8 @@ function EditorNuevo({
         const porCampo = erroresPorCampo(falla);
         if (porCampo['contenido']) {
           setError(porCampo['contenido']);
-          campo?.focus();
+          setMensaje({ texto: porCampo['contenido'], tono: 'error' });
+          enfocarCampo();
         } else setMensaje(resultadoDeError(falla));
       }
     });
@@ -522,16 +610,22 @@ function EditorNuevo({
   return (
     <form onSubmit={enviar} noValidate className="flex flex-col gap-3">
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-      <AreaTexto
-        etiqueta="Texto del prompt"
-        name="contenido"
-        rows={18}
-        spellCheck
-        value={contenido}
-        onChange={(e) => setContenido(e.target.value)}
-        error={error}
-        ayuda={ayudaLargo(contenido)}
-      />
+      <div ref={campo}>
+        <AreaTexto
+          etiqueta="Texto del prompt"
+          name="contenido"
+          rows={18}
+          // El corrector del navegador puede mandar el texto a un servicio externo.
+          spellCheck={false}
+          value={contenido}
+          onChange={(e) => {
+            setContenido(e.target.value);
+            alEnsuciar(e.target.value !== inicial);
+          }}
+          error={error}
+          ayuda={`${AYUDA_CONTENIDO} ${ayudaLargo(contenido)}`}
+        />
+      </div>
       <div className="flex flex-wrap gap-3">
         <Boton type="submit" ocupado={ocupado} textoOcupado="Creando…">
           Crear borrador
@@ -549,21 +643,32 @@ function VistaVersion({
   titulo,
   version,
   activa,
-  alCambiar,
+  alEnsuciar,
+  alGuardar,
+  alBorrar,
   alActivar,
+  alDesactualizarse,
   alCopiar,
 }: {
   titulo: RefObject<HTMLHeadingElement | null>;
   version: DetallePrompt;
   activa: VersionPrompt | null;
-  alCambiar: (texto: string, id: string | null) => void;
+  alEnsuciar: (sucio: boolean) => void;
+  alGuardar: (editada: DetallePrompt) => void;
+  alBorrar: (borrada: DetallePrompt) => void;
   alActivar: (version: DetallePrompt) => void;
+  alDesactualizarse: () => void;
   alCopiar: (texto: string) => void;
 }) {
   const { pedir } = useSesion();
   const esBorrador = version.estado === 'BORRADOR';
   const [contenido, setContenido] = useState(version.contenido);
+  // El texto que tiene la API; si llega otro (otra pestaña lo guardó), se toma si no hay cambios.
   const [guardado, setGuardado] = useState(version.contenido);
+  if (version.contenido !== guardado) {
+    setGuardado(version.contenido);
+    if (contenido === guardado) setContenido(version.contenido);
+  }
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [confirmar, setConfirmar] = useState<'activar' | 'borrar' | null>(null);
@@ -573,15 +678,28 @@ function VistaVersion({
   const campo = useRef<HTMLDivElement>(null);
   const cambiado = contenido !== guardado;
 
+  function enfocarCampo() {
+    setTimeout(() => campo.current?.querySelector<HTMLElement>('textarea')?.focus(), 0);
+  }
+
+  function escribir(texto: string) {
+    setContenido(texto);
+    alEnsuciar(texto !== guardado);
+  }
+
   function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const enfocar = () => campo.current?.querySelector<HTMLElement>('textarea')?.focus();
     void ejecutar(async () => {
       setMensaje(null);
+      if (!cambiado) {
+        setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
+        return;
+      }
       const problema = errorDePrompt(contenido);
       setError(problema);
       if (problema) {
-        enfocar();
+        setMensaje({ texto: problema, tono: 'error' });
+        enfocarCampo();
         return;
       }
       try {
@@ -589,14 +707,17 @@ function VistaVersion({
           metodo: 'PATCH',
           cuerpo: { contenido },
         });
+        // La API normaliza el texto (espacios, saltos de línea): queda el suyo.
         setContenido(editada.contenido);
         setGuardado(editada.contenido);
+        alGuardar(editada);
         setMensaje({ texto: 'Borrador guardado.', tono: 'exito' });
       } catch (falla) {
         const porCampo = erroresPorCampo(falla);
         if (porCampo['contenido']) {
           setError(porCampo['contenido']);
-          enfocar();
+          setMensaje({ texto: porCampo['contenido'], tono: 'error' });
+          enfocarCampo();
         } else setMensaje(resultadoDeError(falla));
       }
     });
@@ -605,7 +726,8 @@ function VistaVersion({
   function cerrarConfirmacion() {
     const boton = confirmar === 'borrar' ? botonBorrar : botonActivar;
     setConfirmar(null);
-    setTimeout(() => boton.current?.focus(), 0);
+    // Si el botón ya no está (la versión cambió de estado), el foco va al título.
+    setTimeout(() => (boton.current ?? titulo.current)?.focus(), 0);
   }
 
   function activar() {
@@ -614,12 +736,18 @@ function VistaVersion({
       try {
         await pedir(`ia/prompts/${segmento(version.id)}/activar`, {
           metodo: 'POST',
+          // La huella del texto que se revisó: si cambió en otra pestaña, la API no lo activa.
+          cuerpo: { huella: await huellaDe(guardado) },
           accion: `activar la versión ${version.version} del prompt`,
         });
+        setConfirmar(null);
         alActivar(version);
       } catch (falla) {
         setMensaje(resultadoDeError(falla));
         cerrarConfirmacion();
+        if (falla instanceof ErrorPanel && (falla.estado === 404 || falla.estado === 409)) {
+          alDesactualizarse();
+        }
       }
     });
   }
@@ -629,10 +757,15 @@ function VistaVersion({
       setMensaje(null);
       try {
         await pedir(`ia/prompts/${segmento(version.id)}`, { metodo: 'DELETE' });
-        alCambiar(`Borrador versión ${version.version} borrado.`, null);
+        setConfirmar(null);
+        alEnsuciar(false);
+        alBorrar(version);
       } catch (falla) {
         setMensaje(resultadoDeError(falla));
         cerrarConfirmacion();
+        if (falla instanceof ErrorPanel && (falla.estado === 404 || falla.estado === 409)) {
+          alDesactualizarse();
+        }
       }
     });
   }
@@ -640,21 +773,11 @@ function VistaVersion({
   const puedeActivar = esBorrador || version.estado === 'ARCHIVADA';
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
-        <h3
-          id="titulo-vista"
-          ref={titulo}
-          tabIndex={-1}
-          className="font-semibold text-neutral-900 focus:outline-none"
-        >
-          Versión {version.version}
-        </h3>
-        <Etiqueta tono={TONO_ESTADO[version.estado]}>{NOMBRE_ESTADO[version.estado]}</Etiqueta>
-      </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
       {version.estado === 'PROPUESTA' ? (
         <Aviso tono="info">
-          Es una propuesta del optimizador: no se activa desde aquí. Puede copiarla a un borrador.
+          Es una propuesta del optimizador: se aprueba con su evaluación, no desde aquí. Puede
+          copiarla a un borrador.
         </Aviso>
       ) : null}
       <form onSubmit={guardar} noValidate className="flex flex-col gap-3">
@@ -664,13 +787,14 @@ function VistaVersion({
             name="contenido"
             rows={18}
             readOnly={!esBorrador}
-            spellCheck={esBorrador}
+            // El corrector del navegador puede mandar el texto a un servicio externo.
+            spellCheck={false}
             value={contenido}
-            onChange={(e) => setContenido(e.target.value)}
+            onChange={(e) => escribir(e.target.value)}
             error={error}
             ayuda={
               esBorrador
-                ? `${ayudaLargo(contenido)}${cambiado ? ' Hay cambios sin guardar.' : ''}`
+                ? `${AYUDA_CONTENIDO} ${ayudaLargo(contenido)}${cambiado ? ' Hay cambios sin guardar.' : ''}`
                 : 'Solo lectura: una versión que no es borrador no se edita.'
             }
           />
@@ -680,6 +804,18 @@ function VistaVersion({
             {esBorrador ? (
               <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
                 Guardar borrador
+              </Boton>
+            ) : null}
+            {cambiado ? (
+              <Boton
+                variante="secundario"
+                onClick={() => {
+                  setError(null);
+                  setMensaje({ texto: 'Cambios descartados.', tono: 'info' });
+                  escribir(guardado);
+                }}
+              >
+                Descartar cambios
               </Boton>
             ) : null}
             {puedeActivar ? (
@@ -701,7 +837,7 @@ function VistaVersion({
                 {esBorrador ? 'Activar esta versión' : 'Volver a esta versión'}
               </Boton>
             ) : null}
-            <Boton variante="secundario" onClick={() => alCopiar(contenido)}>
+            <Boton id="copiar-a-borrador" variante="secundario" onClick={() => alCopiar(contenido)}>
               Copiar a un borrador nuevo
             </Boton>
             {esBorrador ? (

@@ -71,6 +71,8 @@ export interface ClaveIA {
   activo: boolean;
   createdAt: string;
   creadaPor: string;
+  /** Cifrada con otra versión de la llave maestra: hay que volver a guardarla para usarla. */
+  requiereVolverAGuardar: boolean;
 }
 
 export interface ListadoClaves {
@@ -109,12 +111,39 @@ export interface DetallePrompt extends VersionPrompt {
   contenido: string;
 }
 
+/** Las versiones de un agente, la más nueva primero, y la activa aparte (puede no estar en `filas`). */
+export interface ListadoPrompts {
+  filas: VersionPrompt[];
+  activa: VersionPrompt | null;
+}
+
 /** Como `CLAVE_API` de la API: ASCII visible, sin espacios, de 20 a 300 caracteres. */
 const CLAVE_API = /^[\x21-\x7E]{20,300}$/;
-/** Como `NOMBRE_MODELO` de la API. */
-const NOMBRE_MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,99}$/;
+/** Como `MODELO_SIN_RUTA` y `MODELO_GOOGLE` de la API: el nombre no cambia la ruta de la URL. */
+const MODELO_SIN_RUTA = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
+const MODELO_GOOGLE = /^(?:models\/|tunedModels\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/;
 export const MAX_TOKENS = 128_000;
 export const MAX_PROMPT = 30_000;
+/** Como `MAX_PROMPT_BYTES` de la API. */
+const MAX_PROMPT_BYTES = 60_000;
+/** El cuerpo de la solicitud no pasa de 64 KiB (`TOPE_CUERPO` de la API); 1 KiB de margen. */
+const MAX_CUERPO_BYTES = 63 * 1024;
+/** Como `CLAVE_EN_TEXTO` de la API: formas de las claves de API de los proveedores. */
+const CLAVE_EN_TEXTO = /(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,})/;
+
+export function esModeloValido(proveedor: Proveedor, modelo: string): boolean {
+  if (modelo.includes('..')) return false;
+  return (proveedor === 'GOOGLE' ? MODELO_GOOGLE : MODELO_SIN_RUTA).test(modelo);
+}
+
+/** Temperatura de 0 a 2 con hasta dos decimales, con coma o punto: «0,3», «1.25». */
+const TEMPERATURA = /^\d(?:[.,]\d{1,2})?$/;
+/** Entero sin separador o con puntos de miles bien puestos: «800», «4.096». «1.5» no sirve. */
+const ENTERO = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/;
+
+function bytes(texto: string): number {
+  return new TextEncoder().encode(texto).length;
+}
 
 export function esAgente(valor: string): valor is Agente {
   return (AGENTES as readonly string[]).includes(valor);
@@ -162,21 +191,27 @@ export function validarAgente(
 ): { datos: DatosAgente; errores: null } | { datos: null; errores: Record<string, string> } {
   const errores: Record<string, string> = {};
   const modelo = valores.modelo.trim();
-  const temperatura = Number(valores.temperatura.trim().replace(',', '.'));
-  const maxTokens = Number(valores.maxTokens.trim().replace(/[.\s]/g, ''));
+  const textoTemp = valores.temperatura.trim();
+  const textoTokens = valores.maxTokens.trim();
+  const temperatura = Number(textoTemp.replace(',', '.'));
+  const maxTokens = Number(textoTokens.replaceAll('.', ''));
 
   if (!esProveedor(valores.proveedor)) errores['proveedor'] = 'Elija el proveedor.';
   if (!modelo) errores['modelo'] = 'Escriba el nombre del modelo.';
-  else if (!NOMBRE_MODELO.test(modelo)) {
-    errores['modelo'] = 'Escriba el nombre como lo da el proveedor, sin espacios.';
+  // Sin proveedor elegido, la regla más estricta (sin barras).
+  else if (!esModeloValido(esProveedor(valores.proveedor) ? valores.proveedor : 'OPENAI', modelo)) {
+    errores['modelo'] =
+      valores.proveedor === 'GOOGLE'
+        ? 'Escriba el nombre como lo da Google, sin espacios; puede empezar con models/.'
+        : 'Escriba el nombre como lo da el proveedor, sin espacios ni barras.';
   }
-  if (!valores.temperatura.trim() || !Number.isFinite(temperatura)) {
-    errores['temperatura'] = 'Escriba un número de 0 a 2, por ejemplo 0,3.';
-  } else if (temperatura < 0 || temperatura > 2) {
+  if (!TEMPERATURA.test(textoTemp)) {
+    errores['temperatura'] = 'Escriba un número de 0 a 2 con hasta 2 decimales, por ejemplo 0,3.';
+  } else if (temperatura > 2) {
     errores['temperatura'] = 'La temperatura va de 0 a 2.';
   }
-  if (!valores.maxTokens.trim() || !Number.isInteger(maxTokens)) {
-    errores['maxTokens'] = 'Escriba un número entero, sin decimales.';
+  if (!ENTERO.test(textoTokens)) {
+    errores['maxTokens'] = 'Escriba un número entero, sin decimales, por ejemplo 800.';
   } else if (maxTokens < 1 || maxTokens > MAX_TOKENS) {
     errores['maxTokens'] = `El tope va de 1 a ${MAX_TOKENS.toLocaleString('es-CO')} tokens.`;
   }
@@ -186,21 +221,46 @@ export function validarAgente(
     datos: {
       proveedor: valores.proveedor as Proveedor,
       modelo,
-      temperatura: Math.round(temperatura * 100) / 100,
+      temperatura,
       maxTokens,
     },
     errores: null,
   };
 }
 
-/** El error del texto de un prompt, o `null`. */
+/** El error del texto de un prompt, o `null`. Los mismos límites que la API, antes de enviarlo. */
 export function errorDePrompt(contenido: string): string | null {
   const texto = contenido.trim();
   if (!texto) return 'Escriba el texto del prompt.';
   if (texto.length > MAX_PROMPT) {
     return `El prompt pasa de ${MAX_PROMPT.toLocaleString('es-CO')} caracteres: tiene ${texto.length.toLocaleString('es-CO')}.`;
   }
+  // Las tildes, los símbolos y los emojis ocupan más de un byte; los saltos de línea y las
+  // comillas, dos en el cuerpo de la solicitud.
+  if (
+    bytes(texto) > MAX_PROMPT_BYTES ||
+    bytes(JSON.stringify({ contenido: texto })) > MAX_CUERPO_BYTES
+  ) {
+    return 'El texto es demasiado largo: recórtelo (tiene muchos símbolos, emojis o saltos de línea).';
+  }
+  if (CLAVE_EN_TEXTO.test(texto)) {
+    return 'El texto parece incluir una clave de API. Quítela: la IA podría repetirla.';
+  }
   return null;
+}
+
+/**
+ * Huella SHA-256 (hex) del texto de una versión, como `huellaPrompt` de la API. Activar la manda:
+ * si el borrador cambió desde que se leyó, la API no lo activa.
+ */
+export async function huellaDe(contenido: string): Promise<string> {
+  const resumen = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(contenido));
+  return Array.from(new Uint8Array(resumen), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Un número como se escribe en Colombia: «4.096». */
+export function textoEntero(valor: number): string {
+  return valor.toLocaleString('es-CO');
 }
 
 /** La temperatura como se escribe en Colombia (coma decimal). */

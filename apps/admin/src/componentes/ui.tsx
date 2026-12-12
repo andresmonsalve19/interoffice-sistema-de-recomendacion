@@ -12,10 +12,15 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
   ayuda?: ReactNode;
   /** Error del campo: se anuncia y marca el campo como inválido. */
   error?: string | null;
+  /**
+   * Muestra puntos en lugar del texto sin ser un campo de contraseña: para secretos que el
+   * gestor de contraseñas del navegador no debe ofrecer guardar (las claves de IA).
+   */
+  enmascarado?: boolean;
 };
 
 /** Campo con etiqueta visible, ayuda y error ligados con `aria-describedby`. */
-export function Campo({ etiqueta, ayuda, error, ...props }: PropsCampo) {
+export function Campo({ etiqueta, ayuda, error, enmascarado = false, ...props }: PropsCampo) {
   const id = useId();
   const idAyuda = `${id}-ayuda`;
   const idError = `${id}-error`;
@@ -32,7 +37,7 @@ export function Campo({ etiqueta, ayuda, error, ...props }: PropsCampo) {
         className={`min-h-11 rounded-md border bg-white px-3 py-2 text-base text-neutral-900 placeholder:text-neutral-500 read-only:bg-neutral-100 disabled:bg-neutral-100 ${
           // neutral-500 sobre blanco: 4,7:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
           error ? 'border-red-700' : 'border-neutral-500'
-        } ${FOCO}`}
+        } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${FOCO}`}
         {...props}
       />
       {ayuda ? (
@@ -132,7 +137,8 @@ export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsA
         id={id}
         rows={rows}
         {...aria}
-        className={`${CONTROL} ${error ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+        // `read-only:` solo aquí: un <select> siempre cumple :read-only y se vería apagado.
+        className={`${CONTROL} read-only:bg-neutral-100 ${error ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
         {...props}
       />
       {textos}

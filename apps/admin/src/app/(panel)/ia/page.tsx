@@ -14,7 +14,7 @@ import {
   Tabla,
 } from '../../../componentes/tabla';
 import { Boton, Campo, Confirmacion, FOCO, RegionMensaje, Tarjeta } from '../../../componentes/ui';
-import { segmento } from '../../../lib/api';
+import { ErrorPanel, segmento } from '../../../lib/api';
 import { fechaHora } from '../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../lib/errores';
@@ -56,7 +56,15 @@ export default function PaginaIa() {
         </p>
       </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-      <Claves consulta={claves} alCambiar={alCambiarClave} />
+      <Claves
+        consulta={claves}
+        alCambiar={alCambiarClave}
+        alEmpezar={() => setMensaje(null)}
+        alDesactualizarse={() => {
+          claves.recargar();
+          agentes.recargar();
+        }}
+      />
       <Agentes consulta={agentes} />
     </div>
   );
@@ -65,11 +73,15 @@ export default function PaginaIa() {
 function Claves({
   consulta,
   alCambiar,
+  alEmpezar,
+  alDesactualizarse,
 }: {
   consulta: ReturnType<typeof useConsulta<ListadoClaves>>;
   alCambiar: (texto: string) => void;
+  alEmpezar: () => void;
+  alDesactualizarse: () => void;
 }) {
-  const { datos, error, recargar } = consulta;
+  const { datos, error, recargar, cargando } = consulta;
   return (
     <Tarjeta>
       <h2 className="text-lg font-semibold text-neutral-900">Claves de los proveedores</h2>
@@ -88,13 +100,15 @@ function Claves({
           )
         ) : (
           <>
-            <ul className="flex flex-col divide-y divide-neutral-200">
+            <ul className="flex flex-col divide-y divide-neutral-200" aria-busy={cargando}>
               {PROVEEDORES.map((proveedor) => (
                 <ClaveProveedor
                   key={proveedor}
                   proveedor={proveedor}
                   activa={datos.activas.find((c) => c.proveedor === proveedor) ?? null}
                   alCambiar={alCambiar}
+                  alEmpezar={alEmpezar}
+                  alDesactualizarse={alDesactualizarse}
                 />
               ))}
             </ul>
@@ -111,10 +125,16 @@ function ClaveProveedor({
   proveedor,
   activa,
   alCambiar,
+  alEmpezar,
+  alDesactualizarse,
 }: {
   proveedor: Proveedor;
   activa: ClaveIA | null;
   alCambiar: (texto: string) => void;
+  /** Otra acción empieza: el aviso de la anterior ya no aplica. */
+  alEmpezar: () => void;
+  /** La clave cambió en otra pestaña: hay que volver a leer. */
+  alDesactualizarse: () => void;
 }) {
   const { pedir } = useSesion();
   const nombre = NOMBRE_PROVEEDOR[proveedor];
@@ -156,7 +176,11 @@ function ClaveProveedor({
         // La clave no se queda en la memoria de la página más de lo necesario.
         setClave('');
         cerrar('abrir');
-        alCambiar(`Clave de ${nombre} guardada. Termina en ${guardada.last4}.`);
+        alCambiar(
+          activa
+            ? `Clave de ${nombre} cambiada. Termina en ${guardada.last4}. Revoque la anterior en la consola de ${nombre}.`
+            : `Clave de ${nombre} guardada. Termina en ${guardada.last4}.`,
+        );
       } catch (error) {
         const porCampo = erroresPorCampo(error);
         if (porCampo['clave']) {
@@ -181,9 +205,14 @@ function ClaveProveedor({
         setAbierto(null);
         // El botón «Quitar» desaparece: el foco va a «Guardar clave».
         setTimeout(() => botonAbrir.current?.focus(), 0);
-        alCambiar(`Clave de ${nombre} quitada.`);
+        alCambiar(`Clave de ${nombre} quitada. Revóquela también en la consola de ${nombre}.`);
       } catch (error) {
         setMensaje(resultadoDeError(error));
+        // Ya no está o la cambiaron en otra pestaña: se muestra lo que hay ahora.
+        if (error instanceof ErrorPanel && (error.estado === 404 || error.estado === 409)) {
+          setAbierto(null);
+          alDesactualizarse();
+        }
       }
     });
   }
@@ -198,39 +227,50 @@ function ClaveProveedor({
           <p className="text-sm text-neutral-700">
             {activa ? (
               <>
-                <Etiqueta tono="bien">Activa</Etiqueta> Termina en{' '}
-                <span className="font-mono">{activa.last4}</span> · guardada por {activa.creadaPor}{' '}
-                el {fechaHora(activa.createdAt)}
+                {activa.requiereVolverAGuardar ? (
+                  <Etiqueta tono="alerta">Vuelva a guardarla</Etiqueta>
+                ) : (
+                  <Etiqueta tono="bien">Activa</Etiqueta>
+                )}{' '}
+                Termina en <span className="font-mono">{activa.last4}</span> · guardada por{' '}
+                {activa.creadaPor} el {fechaHora(activa.createdAt)}
               </>
             ) : (
               <Etiqueta tono="apagado">Sin clave</Etiqueta>
             )}
           </p>
+          {activa?.requiereVolverAGuardar ? (
+            <p className="mt-1 max-w-xl text-sm text-neutral-700">
+              Se cifró con una llave maestra anterior y los agentes no pueden usarla. Pegue de nuevo
+              la clave con «Cambiar clave».
+            </p>
+          ) : null}
         </div>
         {abierto === null ? (
           <div className="flex flex-wrap gap-3">
             <Boton
               ref={botonAbrir}
               variante="secundario"
-              aria-describedby={idTitulo}
               onClick={() => {
                 setMensaje(null);
+                alEmpezar();
                 setAbierto('formulario');
               }}
             >
               {activa ? 'Cambiar clave' : 'Guardar clave'}
+              <span className="sr-only"> de {nombre}</span>
             </Boton>
             {activa ? (
               <Boton
                 ref={botonQuitar}
                 variante="secundario"
-                aria-describedby={idTitulo}
                 onClick={() => {
                   setMensaje(null);
+                  alEmpezar();
                   setAbierto('quitar');
                 }}
               >
-                Quitar
+                Quitar<span className="sr-only"> la clave de {nombre}</span>
               </Boton>
             ) : null}
           </div>
@@ -242,18 +282,25 @@ function ClaveProveedor({
           <Campo
             etiqueta={`Clave de ${nombre}`}
             name="clave"
-            type="password"
+            // Con puntos y sin ser «password»: el gestor de contraseñas no ofrece guardarla. Si el
+            // navegador no sabe enmascarar, queda como contraseña.
+            type={enmascarable() ? 'text' : 'password'}
+            enmascarado
             autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
+            data-1p-ignore=""
+            data-lpignore="true"
+            data-bwignore=""
+            data-form-type="other"
             autoFocus
             value={clave}
             onChange={(e) => setClave(e.target.value)}
             error={errorCampo}
             ayuda={
               activa
-                ? `Reemplaza la que termina en ${activa.last4}; la anterior se borra.`
+                ? `Reemplaza la que termina en ${activa.last4}, que se borra de aquí. Revóquela también en la consola de ${nombre}.`
                 : 'Péguela tal como la da el proveedor.'
             }
           />
@@ -278,12 +325,18 @@ function ClaveProveedor({
         >
           <p>
             La clave que termina en {activa.last4} se borra. Los agentes configurados con {nombre}{' '}
-            no podrán usarlo hasta que guarde otra.
+            no podrán responder hasta que se guarde otra clave. Si ya no la va a usar, revóquela
+            también en la consola de {nombre}.
           </p>
         </Confirmacion>
       ) : null}
     </li>
   );
+}
+
+/** Si el navegador sabe mostrar puntos en un campo de texto. */
+function enmascarable(): boolean {
+  return typeof CSS !== 'undefined' && CSS.supports('-webkit-text-security', 'disc');
 }
 
 function ClavesAnteriores({ filas }: { filas: ListadoClaves['anteriores'] }) {
@@ -342,7 +395,8 @@ function Agentes({
         Agentes
       </h2>
       <p className="text-sm text-neutral-700">
-        Cada agente usa el proveedor y el modelo que elija aquí, y la versión activa de su prompt.
+        Cada agente usa el proveedor y el modelo que se elija en la página de cada agente, y la
+        versión activa de su prompt.
       </p>
       {error ? (
         <ErrorCarga mensaje={error} alReintentar={recargar} desactualizado={datos !== null} />
@@ -358,6 +412,9 @@ function Agentes({
           <Encabezado>
             <th scope="col" className={TH}>
               Agente
+            </th>
+            <th scope="col" className={TH}>
+              Qué hace
             </th>
             <th scope="col" className={TH}>
               Proveedor y modelo
@@ -379,13 +436,13 @@ function Agentes({
                   <Link href={`/ia/${segmento(fila.agente)}`} className={ENLACE}>
                     {AGENTE[fila.agente].nombre}
                   </Link>
-                  <p className="mt-0.5 font-normal text-neutral-700">{AGENTE[fila.agente].tarea}</p>
                 </th>
+                <td className={`${TD} max-w-xs text-neutral-700`}>{AGENTE[fila.agente].tarea}</td>
                 <td className={TD}>
                   {fila.config ? (
                     <>
                       {NOMBRE_PROVEEDOR[fila.config.proveedor]} ·{' '}
-                      <span className="font-mono">{fila.config.modelo}</span>
+                      <span className="font-mono break-words">{fila.config.modelo}</span>
                       {fila.proveedorConClave ? null : (
                         <p className="mt-1">
                           <Etiqueta tono="alerta">Sin clave del proveedor</Etiqueta>
