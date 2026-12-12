@@ -318,34 +318,42 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - Al verificar se crea otra sesión con el cliente, su lista leída en ese momento y `otpVerificadoAt`.
   - Un CHECK de la BD impide `otpVerificadoAt` sin cliente.
   - Las rutas del asesor (3.7) toman la lista solo de `sesionVigente`.
+  - En la lista sin código basta saber el documento: una sesión sin `otpVerificadoAt` no ve ningún dato del cliente. `GET sesion` da el nombre solo con el código verificado, y lo mismo vale para cotizaciones, conversaciones o el correo en la 3.7 y después.
 - **Código:**
   - 6 dígitos de `randomInt` y 10 minutos de vigencia.
   - Se guarda `HMAC(sesionId:codigo)` con una clave derivada de `MASTER_KEY` (HKDF, un propósito por uso) y se compara en tiempo constante.
   - Hay 5 intentos, reservados con una actualización condicional antes de comparar. Marcar el código usado también es condicional.
-  - Un código nuevo anula los anteriores de la sesión.
+  - Un código reenviado anula los anteriores de la sesión, pero solo después de enviarse.
+  - Identificarse de nuevo con la sesión que espera un código vigente no emite otro.
+  - Crear y verificar un código bloquea la fila del cliente (`FOR SHARE`) y relee allí el correo, el estado y la lista: un cambio del admin o de la importación a la vez (que bloquean `FOR UPDATE`) espera o ya se ve.
   - Cambiar el correo, la lista o el documento de un cliente, o desactivarlo o suprimirlo, desde el CRUD o la importación, anula sus códigos y cierra también las sesiones que esperan uno.
   - Si el cliente se desactiva entre el envío y la verificación, el código ya no sirve.
 - **Límites** (`RateLimitHit`):
   - La clave es `<regla>:<HMAC del valor>`, sin IP ni documento en claro.
-  - Se cuentan bajo un bloqueo consultivo por clave, en orden fijo. Un rechazo no se anota.
+  - La IP se agrupa: una IPv4 tal cual (también mapeada en IPv6) y una IPv6 por su red /64.
+  - Se cuentan bajo un bloqueo consultivo por clave, en orden fijo, con `lock_timeout` de 2 s (si vence, 429). Un rechazo no se anota; los intentos de un envío de correo fallido se devuelven.
+  - Verificar sin una sesión que espere un código no anota nada.
   - Las filas de más de 24 h se borran al azar (1 de cada 100 llamadas).
   - Las reglas son:
 
     | Regla | Límite |
     |---|---|
     | Identificar, por IP | 10 cada 10 min |
-    | Identificar, por documento | 5 por hora (se cuenta solo después de pasar Turnstile) |
+    | Identificar, por documento y conexión | 5 por hora (se cuenta solo después de pasar Turnstile) |
+    | Identificar, por documento desde cualquier conexión | 20 por hora (B32) |
     | Registro, por IP | 5 por hora |
     | Verificar, por IP | 30 cada 10 min |
     | Código, por cliente | 1 por minuto y 5 por hora, aunque cambie la IP |
+    | Códigos equivocados, por cliente | 15 al día (B32): después, ni se emiten ni se verifican códigos |
 
   - Al pasar un límite la respuesta es 429 `demasiados_intentos`, con un mensaje en español.
+  - **Eventos para las alertas:** cada 429 deja en el log la regla (sin el valor), y cada código equivocado, el id interno del cliente (sin datos personales). También quedan las fallas de Turnstile y del correo.
 - **Turnstile:**
   - Se verifica con `siteverify`, con un tope de 5 s, y falla cerrado (403 `turnstile_invalido`).
   - Exige el host de `WEB_ORIGEN` y la acción (`identificar` o `registro`). Un token de más de 2048 caracteres se rechaza sin consultar.
   - Con las claves de prueba de Cloudflare no se revisan el host ni la acción. Esas claves solo se aceptan si la web es local: en producción la API no arranca con ellas.
 - **Correo** (nodemailer, SMTP):
-  - Fuera de local se exige TLS (STARTTLS o el puerto 465), con TLS 1.2 como mínimo, topes de 5 a 10 s y sin acceso a archivos ni URL.
+  - Se exige TLS (STARTTLS o el puerto 465) salvo con Mailpit o un servidor en `localhost`, decidido por `SMTP_URL` y no por la web. TLS 1.2 como mínimo, topes de 5 a 10 s y sin acceso a archivos ni URL.
   - El remitente no admite saltos de línea.
   - El mensaje es texto plano con el código y su vigencia, sin el nombre del cliente.
   - Si el envío falla, el código y la sesión pendiente se anulan y la respuesta es 503 `correo_no_disponible`. En el log queda solo el tipo de error.
@@ -360,10 +368,15 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - El correo se muestra enmascarado (`a***@dominio`).
 - **Riesgos aceptados:**
   - **Enumeración por estados:** la respuesta dice si un documento está registrado y si su lista exige código. Lo exige el flujo: el no registrado debe poder registrarse y el de la lista 2, saber que le llegó un código. Lo frenan Turnstile, los límites por IP y por documento, y el correo enmascarado.
-  - **Bloqueo de un documento ajeno:** quien conozca un documento y resuelva Turnstile 5 veces lo deja una hora sin poder identificarse. Lo mismo con el reenvío del código de un cliente de la lista 2.
-  - **El registro afirma un documento ajeno:** cualquiera puede registrar un documento que no es suyo, si nadie lo registró antes. Solo obtiene la lista por defecto, que ve cualquier visitante. Pero el dueño real ya no puede registrarse y debe pedirle al admin que corrija el correo.
+  - **Bloqueo de un documento ajeno:** desde una conexión, 5 intentos solo bloquean esa conexión. Quien cambie de IP y resuelva Turnstile 20 veces deja el documento una hora sin poder identificarse. Contra un cliente de la lista 2 basta pedir 5 códigos en una hora, o equivocarse 15 veces (unos 3 códigos) para dejarlo sin códigos un día. El tope por día es el precio de frenar la fuerza bruta lenta: sin él, serían unos 600 intentos al día. Se vigila con los eventos del log.
+  - **El registro afirma un documento ajeno:** cualquiera puede registrar un documento que no es suyo, si nadie lo registró antes, **con su propio correo**, que no se verifica. Obtiene la lista por defecto, que ve cualquier visitante, y el dueño real ya no puede registrarse. **El peligro es que el admin lo pase después a la lista 2:** los códigos llegarían al correo de quien lo registró. Antes de pasar a una lista con código a un cliente con origen `REGISTRO`, el admin debe confirmar el correo con el cliente por otro medio (B33: ¿verificar el correo al registrarse?).
+  - **Sesión de 12 h sin vencimiento por inactividad** (B32): en un equipo compartido, la sesión con la lista 2 sigue abierta hasta 12 h. Se decide al cerrar B32.
 - **Pendiente:**
   - **Fase 5 (web):** el widget de Turnstile con la acción de cada formulario, `credentials: 'include'`, mensajes para 409, 429 y 503, y el texto de autorización de datos (B5).
-  - **Fase 8:** alertas por picos de identificaciones, de 429 y de 403 de Turnstile. Caddy debe reescribir `X-Forwarded-For` con la IP de Cloudflare (§11): si no, todos los clientes comparten la IP del borde y el límite por IP los bloquea juntos. Remitente y SPF, DKIM y DMARC del dominio (C3).
-  - **Worker:** borrar las sesiones del cliente vencidas o revocadas y los códigos viejos.
+  - **Fase 8:** alertas por picos de identificaciones, de 429, de 403 de Turnstile y de códigos equivocados, con los eventos del log.
+    - **Caddy y la IP real:** `trusted_proxies` con los rangos de Cloudflare, `client_ip_headers CF-Connecting-IP` y `header_up X-Forwarded-For {client_ip}`. El origen solo acepta tráfico de Cloudflare. Si no se reescribe, todos los clientes comparten la IP del borde y el límite por IP los bloquea juntos. Si se toma el valor de más a la izquierda de `X-Forwarded-For` (que Cloudflare agrega sin reemplazar), el atacante elige su IP.
+    - Una regla de límite del WAF de Cloudflare en `/api/cliente/*`: es la primera barrera contra las ráfagas desde muchas direcciones, que la API frena pero anota en `RateLimitHit`.
+    - Remitente y SPF, DKIM y DMARC del dominio (C3).
+  - **Worker:** borrar las sesiones del cliente vencidas o revocadas, los códigos viejos y las filas de `RateLimitHit` de más de 24 h (hoy, al azar dentro de las solicitudes).
+  - **Admin (fase 4):** advertir al pasar a una lista con código a un cliente con origen `REGISTRO` (B33), y poder liberar a un cliente bloqueado por el tope de códigos equivocados.
   - **Endurecimiento del login del admin** que §11 dejó para la 3.6 (Turnstile, límite por IP, tiempo mínimo del 401 y auditoría del bloqueo una vez por ventana): va en una rama propia.
