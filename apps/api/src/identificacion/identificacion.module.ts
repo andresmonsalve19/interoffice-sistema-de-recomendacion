@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { SesionClienteModule } from '../sesion-cliente/sesion-cliente.module.js';
 import { TIEMPO_MINIMO_RESPUESTA_MS } from '../comun/tiempo-minimo.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
@@ -24,7 +25,7 @@ export class IdentificacionModule {
   static con(opciones: OpcionesIdentificacion = {}): DynamicModule {
     return {
       module: IdentificacionModule,
-      imports: [AuditoriaModule],
+      imports: [AuditoriaModule, SesionClienteModule],
       controllers: [IdentificacionController],
       providers: [
         IdentificacionService,
