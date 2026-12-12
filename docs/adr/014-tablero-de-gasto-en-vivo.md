@@ -16,12 +16,14 @@ El gasto se registra en `UsageEvent` (costo en USD, con 6 decimales, como lo cob
    - `GET admin-api/ia/gasto` da el resumen; `GET admin-api/ia/gasto/flujo` lo manda por SSE (`text/event-stream`).
    - El panel lee el flujo con `fetch` y un lector propio (`LectorSse`): así controla el reintento, ve el estado HTTP (429, 401) y corta con `AbortSignal`. `EventSource` reintenta solo y no muestra el estado.
    - La API no empuja cada evento: cada 5 s calcula una **firma** barata del mes (cantidad, suma, último `createdAt` y la fecha del presupuesto) y manda el resumen completo solo si cambió, o cada 60 s. Así el tablero no depende de que el gateway avise, y la base hace una consulta agregada por flujo cada 5 s.
-2. **El flujo no mantiene viva la sesión.** Cada ciclo revisa la sesión con `validarSesion(token, { tocar: false })`: si venció, se cerró o rotó (reautenticación), el flujo termina con `event: fin` y `{"motivo":"sesion"}`. Una pestaña abierta con el tablero no evita el cierre por inactividad de 30 min. El panel no cuenta el flujo como actividad.
+2. **El flujo no mantiene viva la sesión.** La ruta lleva `@SinActividad()`: la guardia la valida con `tocar: false`, así que abrir o renovar el flujo cada 10 min tampoco cuenta como actividad. Cada ciclo revisa la sesión con `validarSesion(token, { tocar: false })`: si venció, se cerró o rotó (reautenticación), el flujo termina con `event: fin` y `{"motivo":"sesion"}`. Una pestaña abierta con el tablero no evita el cierre por inactividad de 30 min. El panel no cuenta el flujo como actividad.
 3. **Límites para no agotar el pool de la base ni la memoria:**
    - 3 flujos por sesión y 10 en total; el siguiente recibe 429 `demasiados_flujos` y el panel ofrece «Volver a conectar».
    - Cada flujo dura hasta 10 min y termina con `{"motivo":"renovar"}`; el panel lo abre otra vez de inmediato.
    - Un comentario de latido cada 20 s, por debajo de los 100 s en que Cloudflare corta una conexión callada.
-   - Si el cliente no lee y hay más de 256 KiB pendientes, la API cierra el flujo.
+   - Si el cliente no lee (más de 256 KiB pendientes, o `write` sin vaciarse por más de 60 s), la API destruye la conexión.
+   - Si el navegador cortó mientras la guardia revisaba la sesión, no se toma cupo; el aviso de cierre se registra antes de escribir, para que un corte temprano lo suelte.
+   - Todos los flujos comparten la firma (una consulta cada 2,5 s) y el resumen de una misma firma (uno por intervalo): un gasto nuevo no lanza las consultas del resumen una vez por flujo.
 4. **Cabeceras para que ningún proxy lo retenga:** `cache-control: no-store, no-transform` y `x-accel-buffering: no`. Sin `no-transform`, el proxy de desarrollo de Next comprimía el flujo y lo guardaba hasta llenar su búfer; Cloudflare puede hacer lo mismo. Caddy manda `text/event-stream` sin búfer por sí solo.
 5. **Periodos en hora de Colombia (UTC−5, sin horario de verano).** «Hoy» y «el mes» van de la medianoche de Colombia a la siguiente. La proyección del mes es lineal: lo gastado dividido por la fracción del mes transcurrida; no se muestra en las primeras horas del mes (menos de un día de datos).
 6. **Presupuesto en USD, con reautenticación.** `PUT admin-api/ia/gasto/presupuesto` pide reautenticación (cambia cuánto se puede gastar) y valida con un esquema estricto: tope de 1 a 100 000 USD con hasta 2 decimales, de 1 a 5 alertas enteras distintas entre 1 y 100, y la acción `DEGRADAR` o `BLOQUEAR`. Se audita como `presupuesto_ia.creado` o `presupuesto_ia.cambiado`, con solo lo que cambió.
@@ -36,7 +38,8 @@ El gasto se registra en `UsageEvent` (costo en USD, con 6 decimales, como lo cob
 
 ## Consecuencias
 
-- Con 10 flujos abiertos hay hasta 2 consultas agregadas por segundo, más el resumen completo cuando cambia algo. Si hace falta, se baja el cupo o se sube el intervalo en `OPCIONES_GASTO_DEFECTO`.
-- Un cambio se ve en el tablero hasta 5 s después.
+- Sin importar cuántos flujos haya, la firma se consulta como mucho cada 2,5 s y el resumen completo una vez por cambio (y por intervalo). Si hace falta, se sube el intervalo en `OPCIONES_GASTO_DEFECTO`.
+- Un cambio se ve en el tablero hasta 7,5 s después (5 s del ciclo y 2,5 s de la firma compartida).
+- «Se llegó al tope» lo decide la API sin redondear (`topeAlcanzado`), y las alertas se comparan en micro-dólares enteros: 99,96 % no es el tope aunque se muestre como 100 %.
 - El estado de los flujos (cupos) vive en la memoria del proceso: con varias réplicas de la API, el cupo total es por réplica.
-- Una pestaña oculta cierra su flujo y lo abre al volver; mientras tanto el tablero dice «En pausa».
+- Una pestaña oculta cierra su flujo y lo abre al volver; mientras tanto el tablero dice «Pausado mientras la pestaña no se ve».

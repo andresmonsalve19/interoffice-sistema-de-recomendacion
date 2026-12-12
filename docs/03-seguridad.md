@@ -515,14 +515,17 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 ## 21. Tablero de gasto de la IA en vivo (tarea 4.5, [ADR-014](adr/014-tablero-de-gasto-en-vivo.md))
 
 - **Mismo origen y la misma guardia:** `GET admin-api/ia/gasto/flujo` pasa por la guardia del admin como cualquier ruta (cookie `httpOnly` y `SameSite=Strict`; `Sec-Fetch-Site` de otro sitio rechazado). Es un GET que no cambia nada, así que no lleva el token CSRF. El panel lo abre con `fetch` (`credentials: 'same-origin'`, `cache: 'no-store'`).
-- **No mantiene viva la sesión:** cada 5 s revisa la sesión sin renovarla (`validarSesion(token, { tocar: false })`). Si la sesión venció por inactividad o por el tope de 8 h, se cerró o rotó, el flujo termina con `event: fin` (`motivo: sesion`) y el panel vuelve a pedir el resumen: si la sesión se perdió, lleva al ingreso. Tener el tablero abierto no evita el cierre a los 30 min sin actividad.
+- **No mantiene viva la sesión:** la ruta lleva `@SinActividad()`, así que ni abrirla ni renovarla cada 10 min renueva la inactividad; cada 5 s revisa la sesión sin renovarla (`validarSesion(token, { tocar: false })`). Si la sesión venció por inactividad o por el tope de 8 h, se cerró o rotó, el flujo termina con `event: fin` (`motivo: sesion`) y el panel vuelve a pedir el resumen: si la sesión se perdió, lleva al ingreso. Tener el tablero abierto no evita el cierre a los 30 min sin actividad.
 - **Límites de recursos:**
   - 3 flujos por sesión y 10 en total por proceso; el siguiente recibe 429 `demasiados_flujos`.
   - Cada flujo dura hasta 10 min (`motivo: renovar`) y libera su cupo al cerrarse, también si el cliente se desconecta.
   - Latido (`: latido`) cada 20 s, por debajo de los 100 s de Cloudflare.
-  - Si hay más de 256 KiB sin enviar (un cliente que no lee), la API cierra el flujo.
+  - Si hay más de 256 KiB sin enviar o el navegador no lee hace más de 60 s, la API destruye la conexión (sin escribir más).
+  - Un navegador que cortó mientras se revisaba la sesión no ocupa cupo, y si algo falla al abrir, el cupo se suelta.
+  - Los flujos comparten la firma y el resumen (una consulta para todos), para no competir con el chat por el pool de la BD.
+  - El panel también limita lo que suman las líneas `data:` de un evento (1 MiB).
   - El panel corta un flujo callado a los 60 s, reintenta con espera creciente (2 s a 60 s) y descarta un evento de más de 1 MiB.
-- **Cabeceras:** `text/event-stream; charset=utf-8`, `cache-control: no-store, no-transform` (ningún proxy lo comprime ni lo retiene), `x-accel-buffering: no` y las de §10 (`nosniff` y demás). Caddy no guarda en búfer `text/event-stream`.
+- **Cabeceras:** `text/event-stream; charset=utf-8`, `cache-control: no-store, no-transform` (ningún proxy lo comprime ni lo retiene), `x-accel-buffering: no` y las de §10 (`nosniff` y demás). Caddy no guarda en búfer `text/event-stream`; al escribir el Caddyfile hay que comprobar que `encode` no comprima `text/event-stream` y que Cloudflare entregue los eventos sin retenerlos (`x-accel-buffering` solo lo respeta nginx).
 - **Qué lleva:** totales, agentes, modelos y las 10 conversaciones más costosas del mes por su id, fechas, estado y costo. No lleva mensajes, documentos, correos ni datos del cliente.
-- **Presupuesto:** `PUT admin-api/ia/gasto/presupuesto` pide CSRF y reautenticación (§12). El esquema es estricto (campos de más → 400): tope de 1 a 100 000 USD con hasta 2 decimales, de 1 a 5 alertas enteras distintas entre 1 y 100, acción `DEGRADAR` o `BLOQUEAR`. La auditoría registra `presupuesto_ia.creado` y `presupuesto_ia.cambiado` con antes y después de lo que cambió.
+- **Presupuesto:** `PUT admin-api/ia/gasto/presupuesto` pide CSRF y reautenticación (§12). El esquema es estricto (campos de más → 400): tope de 1 a 100 000 USD con hasta 2 decimales, de 1 a 5 alertas enteras distintas entre 1 y 100, acción `DEGRADAR` o `BLOQUEAR`. La auditoría registra `presupuesto_ia.creado` y `presupuesto_ia.cambiado` con antes y después de lo que cambió; un bloqueo de Postgres (`pg_advisory_xact_lock`) ordena dos cambios simultáneos para que cada «antes» sea el que de verdad se sobrescribió.
 - **Pendiente:** aplicar el tope (degradar o bloquear) es del gateway (tarea 5.5); las alertas por correo, de la tarea 8.5.
