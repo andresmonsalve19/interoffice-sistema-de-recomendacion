@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { TIEMPO_MINIMO_RESPUESTA_MS } from '../comun/tiempo-minimo.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { CorreoSmtp, type EnviadorCorreo } from './correo.js';
@@ -9,9 +10,6 @@ import { IdentificacionService } from './identificacion.service.js';
 import { Limitador } from './limitador.js';
 import { CORREO, HUELLAS, TIEMPO_MINIMO, TURNSTILE } from './tokens.js';
 import { TurnstileCloudflare, type VerificadorTurnstile } from './turnstile.js';
-
-/** Tiempo mínimo de respuesta de identificar, registrarse y el código (docs/03 §2). */
-export const TIEMPO_MINIMO_MS = 400;
 
 /** Lo que las pruebas reemplazan: sin Cloudflare, sin SMTP y sin esperas. */
 export interface OpcionesIdentificacion {
@@ -42,7 +40,7 @@ export class IdentificacionModule {
         opciones.correo
           ? { provide: CORREO, useValue: opciones.correo }
           : { provide: CORREO, useClass: CorreoSmtp },
-        { provide: TIEMPO_MINIMO, useValue: opciones.tiempoMinimoMs ?? TIEMPO_MINIMO_MS },
+        { provide: TIEMPO_MINIMO, useValue: opciones.tiempoMinimoMs ?? TIEMPO_MINIMO_RESPUESTA_MS },
       ],
       exports: [IdentificacionService],
     };

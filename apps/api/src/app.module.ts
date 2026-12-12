@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@interoffice/db';
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
-import { AuthAdminModule } from './auth-admin/auth-admin.module.js';
+import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import type { Encolador } from './importaciones/cola.js';
@@ -67,6 +67,8 @@ export interface OpcionesApp {
   encolador?: Encolador;
   /** Turnstile, correo y tiempo mínimo de la identificación del cliente. */
   identificacion?: OpcionesIdentificacion;
+  /** Turnstile y tiempo mínimo del login del admin. */
+  authAdmin?: OpcionesAuthAdmin;
 }
 
 @Module({})
@@ -77,11 +79,14 @@ export class AppModule {
       imports: [
         ConfiguracionModule.con(entorno, opciones.prisma),
         SaludModule,
-        AuthAdminModule.con({
-          provide: REPOSITORIO_AUTH,
-          useFactory: (prisma: ClientePrisma) => new RepositorioAuthPrisma(prisma),
-          inject: [PRISMA],
-        }),
+        AuthAdminModule.con(
+          {
+            provide: REPOSITORIO_AUTH,
+            useFactory: (prisma: ClientePrisma) => new RepositorioAuthPrisma(prisma),
+            inject: [PRISMA],
+          },
+          opciones.authAdmin,
+        ),
         AuditoriaModule,
         CatalogoModule,
         PreciosModule,

@@ -1,21 +1,24 @@
 import { parseArgs } from 'node:util';
 import { crearClientePrisma } from '@interoffice/db';
 import { z } from 'zod';
-import { crearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
+import { crearAdmin, desbloquearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
 
 /**
  * Cuentas del admin desde la consola (solo DATABASE_URL):
  *
  *   pnpm --filter @interoffice/api admin crear --correo <correo> --nombre "<nombre>"
  *   pnpm --filter @interoffice/api admin restablecer --correo <correo>
+ *   pnpm --filter @interoffice/api admin desbloquear --correo <correo>
  *
  * En el VPS: `docker compose exec api node dist/auth-admin/cli.js crear …` (docs/05).
  * La contraseña se genera al azar y se muestra UNA vez. En el primer ingreso (dentro de 24 h)
  * la persona configura la app autenticadora y recibe sus 10 códigos de recuperación.
+ * `desbloquear` levanta los límites del login y el bloqueo de la cuenta sin cambiar nada más.
  */
 const USO = `Uso:
   admin crear --correo <correo> --nombre "<nombre>"
-  admin restablecer --correo <correo>`;
+  admin restablecer --correo <correo>
+  admin desbloquear --correo <correo>`;
 
 const correo = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const esquemaCrear = z.object({
@@ -38,7 +41,7 @@ async function main(argumentos: string[]): Promise<number> {
   }
   const { positionals, values } = leidos;
   const [comando] = positionals;
-  if (comando !== 'crear' && comando !== 'restablecer') {
+  if (comando !== 'crear' && comando !== 'restablecer' && comando !== 'desbloquear') {
     console.error(USO);
     return 2;
   }
@@ -67,6 +70,15 @@ async function main(argumentos: string[]): Promise<number> {
     if (!datos.success) {
       console.error(`Correo inválido.\n${USO}`);
       return 2;
+    }
+    if (comando === 'desbloquear') {
+      const { intentosBorrados } = await prisma.$transaction((tx) =>
+        desbloquearAdmin(tx, datos.data),
+      );
+      console.info(
+        `Cuenta desbloqueada: ${intentosBorrados} fallo(s) del login borrado(s). La contraseña y el TOTP no cambian.`,
+      );
+      return 0;
     }
     const { contrasena, sesionesCerradas } = await prisma.$transaction((tx) =>
       restablecerAdmin(tx, datos.data),

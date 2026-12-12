@@ -1,5 +1,3 @@
-import { randomInt } from 'node:crypto';
-import { setTimeout as esperar } from 'node:timers/promises';
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { DIGITOS_CODIGO } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -13,6 +11,7 @@ import {
 } from '../auth-admin/galleta.js';
 import { campos, problemasDeIdentidad } from '../clientes/clientes.esquemas.js';
 import { ErrorApi } from '../comun/error-api.js';
+import { conTiempoMinimo } from '../comun/tiempo-minimo.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
@@ -158,18 +157,10 @@ export class IdentificacionController {
     operacion: (contexto: Contexto) => Promise<{ respuesta: T; galleta: Galleta }>,
   ): Promise<T> {
     this.exigirOrigen(peticion);
-    const inicio = performance.now();
-    try {
-      const resultado = await operacion(contextoDe(peticion));
-      return aplicar(respuesta, resultado.galleta, resultado.respuesta);
-    } finally {
-      if (this.tiempoMinimo > 0) {
-        // Con algo de azar, para que el mínimo no se distinga de una consulta lenta.
-        const objetivo = this.tiempoMinimo + randomInt(0, Math.ceil(this.tiempoMinimo / 4));
-        const resta = objetivo - (performance.now() - inicio);
-        if (resta > 0) await esperar(resta);
-      }
-    }
+    const resultado = await conTiempoMinimo(this.tiempoMinimo, () =>
+      operacion(contextoDe(peticion)),
+    );
+    return aplicar(respuesta, resultado.galleta, resultado.respuesta);
   }
 
   private exigirOrigen(peticion: FastifyRequest) {

@@ -2,8 +2,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ENTORNO } from '../configuracion.js';
 import { type Entorno, esSecretoTurnstileDePrueba } from '../entorno.js';
 
-/** Acción declarada en el widget de la web: un token de un formulario no sirve en el otro. */
-export type AccionTurnstile = 'identificar' | 'registro';
+/**
+ * Acción declarada en el widget: un token de un formulario no sirve en otro. `admin-login` es
+ * del panel; las demás, de la web.
+ */
+export type AccionTurnstile = 'identificar' | 'registro' | 'admin-login';
 
 export interface VerificadorTurnstile {
   /** ¿El token es válido, de esta web y de esta acción? Ante cualquier falla, `false`. */
@@ -25,16 +28,19 @@ interface RespuestaSiteverify {
 
 /**
  * Verifica el token de Turnstile con Cloudflare (docs/03 §2). Falla cerrado: si Cloudflare no
- * responde en 5 s, no hay identificación. Con la clave de prueba (solo con la web local) no se
- * revisan el host ni la acción, que Cloudflare responde fijos.
+ * responde en 5 s, no hay identificación ni login. El token debe venir del host de la web o,
+ * en el login del admin, del host del panel. Con la clave de prueba (solo con la web y el panel
+ * locales) no se revisan el host ni la acción, que Cloudflare responde fijos.
  */
 @Injectable()
 export class TurnstileCloudflare implements VerificadorTurnstile {
   private readonly registro = new Logger(TurnstileCloudflare.name);
-  private readonly host: string;
+  private readonly hostWeb: string;
+  private readonly hostAdmin: string;
 
   constructor(@Inject(ENTORNO) private readonly entorno: Entorno) {
-    this.host = new URL(entorno.WEB_ORIGEN).hostname;
+    this.hostWeb = new URL(entorno.WEB_ORIGEN).hostname;
+    this.hostAdmin = new URL(entorno.ADMIN_ORIGEN).hostname;
   }
 
   async verificar(token: string, ip: string, accion: AccionTurnstile): Promise<boolean> {
@@ -63,6 +69,7 @@ export class TurnstileCloudflare implements VerificadorTurnstile {
     }
     if (datos.success !== true) return false;
     if (esSecretoTurnstileDePrueba(this.entorno.TURNSTILE_SECRET)) return true;
-    return datos.hostname === this.host && datos.action === accion;
+    const host = accion === 'admin-login' ? this.hostAdmin : this.hostWeb;
+    return datos.hostname === host && datos.action === accion;
   }
 }

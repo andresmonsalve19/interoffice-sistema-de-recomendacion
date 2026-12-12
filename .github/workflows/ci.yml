@@ -120,6 +120,14 @@ jobs:
           NODE_ENV: test
         run: pnpm --filter @interoffice/api exec vitest run integracion
       - name: /api/health responde 200 con la base de datos real
+        env:
+          # Producción exige estas variables. Con la web y el panel locales vale la clave de prueba
+          # de Turnstile; el arranque no se conecta al SMTP.
+          WEB_ORIGEN: http://localhost:3000
+          ADMIN_ORIGEN: http://localhost:3001
+          SMTP_URL: smtp://localhost:1025
+          CORREO_REMITENTE: no-responder@interoffice.localhost
+          TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
         run: |
           node apps/api/dist/main.js > api.log 2>&1 &
           for i in $(seq 1 30); do

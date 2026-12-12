@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crearAppCon } from '../app.js';
 import { descifrar } from '../comun/cifrado.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
@@ -19,6 +19,8 @@ import { hashContrasena } from './contrasenas.js';
 import { CABECERA_CSRF, tokenCsrf } from './csrf.js';
 import { NOMBRE_GALLETA } from './galleta.js';
 import { Reautenticacion, SesionActual } from './guardia.js';
+import { LimitesMemoria } from './limites-memoria.prueba.js';
+import { REGLAS_LOGIN } from './limites.js';
 import { REPOSITORIO_AUTH } from './repositorio.js';
 import { type AdminEnMemoria, RepositorioAuthMemoria } from './repositorio-memoria.prueba.js';
 import { hotp, pasoTotp } from './totp.js';
@@ -26,10 +28,14 @@ import { hotp, pasoTotp } from './totp.js';
 const CORREO = 'ana@ejemplo.co';
 const CONTRASENA = 'una contraseña de prueba bastante larga';
 const MENSAJE_CREDENCIALES =
-  'Correo, contraseña o código incorrectos. Tras varios intentos fallidos la cuenta se bloquea por un tiempo.';
+  'Correo, contraseña o código incorrectos. Tras varios intentos fallidos deberá esperar un tiempo.';
 
 const repositorio = new RepositorioAuthMemoria();
 let ahora = Date.parse('2026-12-11T15:00:00Z');
+const limites = new LimitesMemoria(() => ahora);
+/** Lo que responde el Turnstile falso, y con qué acción se le preguntó. */
+let turnstileValido = true;
+const accionesTurnstile: string[] = [];
 
 @Global()
 @Module({
@@ -92,7 +98,19 @@ class RutasPrueba {
 @Module({
   imports: [
     ConfiguracionPrueba,
-    AuthAdminModule.con({ provide: REPOSITORIO_AUTH, useValue: repositorio }),
+    AuthAdminModule.con(
+      { provide: REPOSITORIO_AUTH, useValue: repositorio },
+      {
+        limites,
+        turnstile: {
+          verificar: (_token, _ip, accion) => {
+            accionesTurnstile.push(accion);
+            return Promise.resolve(turnstileValido);
+          },
+        },
+        tiempoMinimoMs: 0,
+      },
+    ),
     AuditoriaModule,
   ],
   controllers: [RutasPrueba],
@@ -119,6 +137,9 @@ describe('autenticación del admin (HTTP)', () => {
     repositorio.admins.clear();
     repositorio.sesiones.clear();
     repositorio.auditoria.length = 0;
+    limites.anotados.clear();
+    turnstileValido = true;
+    accionesTurnstile.length = 0;
     ahora = Date.parse('2026-12-11T15:00:00Z');
     admin = repositorio.agregarAdmin({
       email: CORREO,
@@ -161,7 +182,34 @@ describe('autenticación del admin (HTTP)', () => {
   }
 
   const login = (contrasena = CONTRASENA, correo = CORREO) =>
-    enviar('POST', '/admin-api/auth/login', undefined, { correo, contrasena });
+    enviar('POST', '/admin-api/auth/login', undefined, {
+      correo,
+      contrasena,
+      turnstile: 'token',
+    });
+
+  /** El login desde otra conexión. */
+  const loginDesde = (ip: string, contrasena = CONTRASENA, correo = CORREO) =>
+    app.inject({
+      method: 'POST',
+      url: '/admin-api/auth/login',
+      remoteAddress: ip,
+      payload: { correo, contrasena, turnstile: 'token' },
+      headers: { origin: ENTORNO_PRUEBA.ADMIN_ORIGEN },
+    });
+
+  /** Llena una regla como si ya hubiera tenido todos sus intentos. */
+  async function llenar(regla: (typeof REGLAS_LOGIN)[keyof typeof REGLAS_LOGIN], valor: string) {
+    for (let i = 0; i < regla.max; i++) await limites.consumir([{ regla, valor }]);
+  }
+
+  /** Abre una sesión pendiente y manda `veces` códigos TOTP errados (el TOTP ya enrolado). */
+  async function fallarTotp(veces: number) {
+    const pendiente = tokenDe(await login());
+    for (let i = 0; i < veces; i++) {
+      await enviar('POST', '/admin-api/auth/totp', pendiente, { codigo: codigo(5) });
+    }
+  }
 
   /** Enrola el TOTP y devuelve el token de la sesión completa y los códigos. */
   async function enrolar() {
@@ -251,7 +299,7 @@ describe('autenticación del admin (HTTP)', () => {
         expect.objectContaining({
           actorId: admin.id,
           accion: 'admin.login_fallido',
-          despues: { motivo: 'contrasena', intento: 1, bloqueada: false },
+          despues: { motivo: 'contrasena' },
           ip: '127.0.0.1',
         }),
         expect.objectContaining({
@@ -263,32 +311,154 @@ describe('autenticación del admin (HTTP)', () => {
     });
 
     it.each([
-      ['correo inválido', { correo: 'no-es-correo', contrasena: 'x' }],
-      ['contraseña vacía', { correo: CORREO, contrasena: '' }],
-      ['contraseña de más de 256', { correo: CORREO, contrasena: 'a'.repeat(257) }],
-      ['campos de más', { correo: CORREO, contrasena: CONTRASENA, extra: 'x' }],
+      ['correo inválido', { correo: 'no-es-correo', contrasena: 'x', turnstile: 't' }],
+      ['contraseña vacía', { correo: CORREO, contrasena: '', turnstile: 't' }],
+      ['contraseña de más de 256', { correo: CORREO, contrasena: 'a'.repeat(257), turnstile: 't' }],
+      ['sin Turnstile', { correo: CORREO, contrasena: CONTRASENA }],
+      [
+        'Turnstile de más de 2048',
+        { correo: CORREO, contrasena: CONTRASENA, turnstile: 't'.repeat(2049) },
+      ],
+      ['campos de más', { correo: CORREO, contrasena: CONTRASENA, turnstile: 't', extra: 'x' }],
     ])('400 si llega %s (no cuenta como intento)', async (_caso, cuerpo) => {
       const respuesta = await enviar('POST', '/admin-api/auth/login', undefined, cuerpo);
       expect(respuesta.statusCode).toBe(400);
       expect(respuesta.json<{ error: string }>().error).toBe('entrada_invalida');
-      expect(admin.failedAttempts).toBe(0);
+      expect(limites.anotados.size).toBe(0);
+    });
+
+    it('Turnstile inválido: 403 sin gastar los intentos de la cuenta', async () => {
+      turnstileValido = false;
+      const respuesta = await login();
+      expect(respuesta.statusCode).toBe(403);
+      expect(respuesta.json<{ error: string }>().error).toBe('turnstile_invalido');
+      expect(accionesTurnstile).toEqual(['admin-login']);
+      expect(limites.usados(REGLAS_LOGIN.ip.nombre)).toBe(1);
+      expect(limites.usados(REGLAS_LOGIN.falloCuentaIp.nombre)).toBe(0);
+      expect(repositorio.sesiones.size).toBe(0);
     });
   });
 
-  // ─── Bloqueo progresivo ───
+  // ─── Límites del login ───
+
+  describe('límites del login', () => {
+    const MENSAJE_CUENTA = 'Demasiados intentos con esta cuenta. Espere unos minutos.';
+
+    it('5 contraseñas erradas desde una conexión: 429 15 min en esa conexión, no en otra', async () => {
+      for (let i = 1; i <= 5; i++) expect((await login('mala')).statusCode).toBe(401);
+      const bloqueado = await login();
+      expect(bloqueado.statusCode).toBe(429);
+      expect(bloqueado.json()).toEqual({ error: 'demasiados_intentos', mensaje: MENSAJE_CUENTA });
+      // Solo se llenó el cupo de esa conexión: no es un bloqueo de la cuenta.
+      expect(repositorio.auditoria.map((e) => e.accion)).not.toContain('admin.acceso_bloqueado');
+      // La dueña entra desde su conexión, y la cuenta no queda bloqueada.
+      expect((await loginDesde('203.0.113.7')).statusCode).toBe(200);
+      expect(admin.lockedUntil).toBeNull();
+      expect(admin.failedAttempts).toBe(0);
+
+      ahora += 15 * 60_000;
+      expect((await login()).statusCode).toBe(200);
+    });
+
+    it('la contraseña correcta no cuenta como fallo de la cuenta', async () => {
+      for (let i = 1; i <= 4; i++) await login('mala');
+      expect((await login()).statusCode).toBe(200);
+      expect((await login('mala')).statusCode).toBe(401);
+      expect((await login()).statusCode).toBe(429);
+    });
+
+    it('con un correo desconocido responde igual: no delata qué correos son de un admin', async () => {
+      const respuestas = [];
+      for (let i = 1; i <= 6; i++) respuestas.push(await login(CONTRASENA, 'nadie@ejemplo.co'));
+      expect(respuestas.map((r) => r.statusCode)).toEqual([401, 401, 401, 401, 401, 429]);
+      expect(respuestas[5]!.json()).toEqual({
+        error: 'demasiados_intentos',
+        mensaje: MENSAJE_CUENTA,
+      });
+    });
+
+    it('el tope diario por cuenta alcanza a todas las conexiones y se audita una vez', async () => {
+      admin.enrolarAntesDe = new Date(ahora + 72 * 3_600_000);
+      await llenar(REGLAS_LOGIN.falloCuenta, CORREO);
+      for (const ip of ['203.0.113.7', '198.51.100.9']) {
+        const respuesta = await loginDesde(ip);
+        expect(respuesta.statusCode).toBe(429);
+        expect(respuesta.json<{ mensaje: string }>().mensaje).toBe(
+          'Demasiados intentos con esta cuenta. Intente más tarde.',
+        );
+      }
+      expect(repositorio.auditoria).toEqual([
+        expect.objectContaining({
+          actorId: admin.id,
+          accion: 'admin.acceso_bloqueado',
+          despues: { motivo: 'limite_intentos' },
+        }),
+      ] as unknown[]);
+
+      ahora += 24 * 60 * 60_000;
+      expect((await loginDesde('203.0.113.7')).statusCode).toBe(200);
+    });
+
+    it('si la auditoría del bloqueo falla, igual responde el 429', async () => {
+      await llenar(REGLAS_LOGIN.falloCuenta, CORREO);
+      const auditar = vi
+        .spyOn(repositorio, 'auditar')
+        .mockRejectedValueOnce(new Error('la BD no responde'));
+      try {
+        expect((await login()).statusCode).toBe(429);
+        expect(auditar).toHaveBeenCalledOnce();
+      } finally {
+        auditar.mockRestore();
+      }
+    });
+
+    it('tope por conexión: con 20 intentos en 15 min, 429 sin preguntar a Turnstile', async () => {
+      await llenar(REGLAS_LOGIN.ip, '127.0.0.1');
+      const respuesta = await login();
+      expect(respuesta.statusCode).toBe(429);
+      expect(respuesta.json<{ mensaje: string }>().mensaje).toBe(
+        'Demasiados intentos desde esta conexión. Espere unos minutos.',
+      );
+      expect(accionesTurnstile).toEqual([]);
+      expect((await loginDesde('203.0.113.7')).statusCode).toBe(200);
+    });
+
+    it('las IPv6 de un mismo /64 comparten el tope de la conexión', async () => {
+      await llenar(REGLAS_LOGIN.ip, '2001:0db8:0000:0001::/64');
+      expect((await loginDesde('2001:db8:0:1::abcd')).statusCode).toBe(429);
+      expect((await loginDesde('2001:db8:0:2::abcd')).statusCode).toBe(200);
+    });
+  });
+
+  // ─── Bloqueo progresivo (fallos con una sesión) ───
 
   describe('bloqueo progresivo', () => {
-    it('5 fallos bloquean 15 min, incluso con la contraseña correcta', async () => {
-      for (let i = 1; i <= 4; i++) await login('mala');
+    it('las contraseñas erradas en el login no bloquean la cuenta', async () => {
+      for (let i = 1; i <= 5; i++) await login('mala');
+      expect(admin.failedAttempts).toBe(0);
       expect(admin.lockedUntil).toBeNull();
-      await login('mala');
-      expect(admin.lockedUntil).toEqual(new Date(ahora + 15 * 60_000));
+    });
 
-      const bloqueado = await login();
-      expect(bloqueado.statusCode).toBe(401);
-      expect(bloqueado.json<{ mensaje: string }>().mensaje).toBe(MENSAJE_CREDENCIALES);
-      expect(repositorio.auditoria.at(-1)).toMatchObject({ accion: 'admin.acceso_bloqueado' });
-      // Mientras está bloqueada, los intentos no se cuentan (ni se verifican).
+    it('5 códigos TOTP errados bloquean 15 min, incluso con la contraseña correcta', async () => {
+      await enrolar();
+      await fallarTotp(4);
+      expect(admin.lockedUntil).toBeNull();
+      await fallarTotp(1);
+      expect(admin.lockedUntil).toEqual(new Date(ahora + 15 * 60_000));
+      const auditados = repositorio.auditoria.length;
+
+      for (let i = 1; i <= 2; i++) {
+        const bloqueado = await login();
+        expect(bloqueado.statusCode).toBe(401);
+        expect(bloqueado.json<{ mensaje: string }>().mensaje).toBe(MENSAJE_CREDENCIALES);
+      }
+      // Un solo aviso en la auditoría por ventana, aunque se insista.
+      expect(repositorio.auditoria.slice(auditados)).toEqual([
+        expect.objectContaining({
+          accion: 'admin.acceso_bloqueado',
+          despues: { motivo: 'cuenta_bloqueada' },
+        }),
+      ] as unknown[]);
       expect(admin.failedAttempts).toBe(5);
 
       ahora += 15 * 60_000;
@@ -296,34 +466,35 @@ describe('autenticación del admin (HTTP)', () => {
     });
 
     it('después del primer bloqueo, cada fallo bloquea el doble (30 min, 60 min…)', async () => {
-      for (let i = 1; i <= 5; i++) await login('mala');
+      await enrolar();
+      await fallarTotp(5);
       ahora += 15 * 60_000;
-      await login('mala');
+      await fallarTotp(1);
       expect(admin.lockedUntil).toEqual(new Date(ahora + 30 * 60_000));
       ahora += 30 * 60_000;
-      await login('mala');
+      await fallarTotp(1);
       expect(admin.lockedUntil).toEqual(new Date(ahora + 60 * 60_000));
     });
 
     it('los fallos de hace más de 24 h se olvidan', async () => {
-      admin.enrolarAntesDe = new Date(ahora + 72 * 3_600_000);
-      for (let i = 1; i <= 4; i++) await login('mala');
+      await enrolar();
+      await fallarTotp(4);
       ahora += 24 * 3_600_000;
-      await login('mala');
+      await fallarTotp(1);
       expect(admin.failedAttempts).toBe(1);
       expect(admin.lockedUntil).toBeNull();
     });
 
     it('la contraseña correcta no borra los fallos: los borra el ingreso completo', async () => {
       await enrolar();
-      for (let i = 1; i <= 3; i++) await login('mala');
+      await fallarTotp(3);
       tokenDe(await login());
       expect(admin.failedAttempts).toBe(3);
       await entrar();
       expect(admin.failedAttempts).toBe(0);
     });
 
-    it('los códigos TOTP errados también cuentan y, al bloquear, anulan la sesión pendiente', async () => {
+    it('al bloquear, los códigos TOTP errados anulan la sesión pendiente', async () => {
       await enrolar();
       const pendiente = tokenDe(await login());
       for (let i = 1; i <= 5; i++) {
@@ -677,7 +848,7 @@ describe('autenticación del admin (HTTP)', () => {
       const respuesta = await crudo(
         '/admin-api/auth/login',
         { origin: ENTORNO_PRUEBA.ADMIN_ORIGEN, 'sec-fetch-site': 'same-origin' },
-        { correo: CORREO, contrasena: CONTRASENA },
+        { correo: CORREO, contrasena: CONTRASENA, turnstile: 'token' },
       );
       expect(respuesta.statusCode).toBe(200);
     });
@@ -888,9 +1059,9 @@ describe('autenticación del admin (HTTP)', () => {
       });
     });
 
-    it('si alguien bloqueó la cuenta desde el login, responde 403 sin cerrar la sesión', async () => {
+    it('si la cuenta se bloqueó desde otra sesión, responde 403 sin cerrar esta', async () => {
       const { token } = await enrolar();
-      for (let i = 1; i <= 5; i++) await login(`intento ajeno número ${i}`);
+      await fallarTotp(5);
       expect(admin.lockedUntil).not.toBeNull();
       const respuesta = await reautenticar(token);
       expect(respuesta.statusCode).toBe(403);

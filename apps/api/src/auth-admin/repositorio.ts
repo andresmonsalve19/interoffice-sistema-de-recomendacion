@@ -30,6 +30,8 @@ export interface AdminGuardado {
   totpActivadoAt: Date | null;
   /** Sin TOTP activo, el ingreso solo se permite hasta esta fecha (null: nunca). */
   enrolarAntesDe: Date | null;
+  /** Bloqueo progresivo por códigos o contraseñas errados con una sesión (no por el login). */
+  lockedUntil: Date | null;
 }
 
 export interface SesionGuardada {

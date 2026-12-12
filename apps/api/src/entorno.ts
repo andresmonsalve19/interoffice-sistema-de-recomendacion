@@ -151,12 +151,15 @@ const esquemaEntorno = z
   )
   .refine(
     // La clave de prueba aprueba cualquier token: en un servidor real, Turnstile no protegería
-    // nada. Solo se acepta si la web es local (el Docker de desarrollo).
+    // nada. Solo se acepta si la web y el panel son locales (el Docker de desarrollo).
     (entorno) =>
       entorno.NODE_ENV !== 'production' ||
       (entorno.TURNSTILE_SECRET !== undefined &&
         (!esSecretoTurnstileDePrueba(entorno.TURNSTILE_SECRET) ||
-          (entorno.WEB_ORIGEN !== undefined && esOrigenLocal(entorno.WEB_ORIGEN)))),
+          (entorno.WEB_ORIGEN !== undefined &&
+            esOrigenLocal(entorno.WEB_ORIGEN) &&
+            entorno.ADMIN_ORIGEN !== undefined &&
+            esOrigenLocal(entorno.ADMIN_ORIGEN)))),
     { path: ['TURNSTILE_SECRET'], message: 'Falta la clave de Turnstile o es de prueba' },
   )
   .transform((entorno) => ({

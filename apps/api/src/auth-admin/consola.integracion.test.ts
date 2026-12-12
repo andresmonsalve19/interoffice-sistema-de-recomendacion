@@ -1,6 +1,11 @@
 import { crearClientePrisma } from '@interoffice/db';
 import { afterAll, describe, expect, it } from 'vitest';
-import { crearAdmin, type ConsultasConsola, restablecerAdmin } from './consola.js';
+import {
+  crearAdmin,
+  type ConsultasConsola,
+  desbloquearAdmin,
+  restablecerAdmin,
+} from './consola.js';
 import { verificarContrasena } from './contrasenas.js';
 
 /** Igual que repositorio-prisma.integracion.test.ts: PRUEBAS_BD=1 y transacción que se deshace. */
@@ -98,6 +103,81 @@ describe.skipIf(!conBd)('cuentas del admin desde la consola (rol de la aplicaci�
       await expect(restablecerAdmin(tx, 'nadie@ejemplo.co')).rejects.toThrow(
         'No existe una cuenta con ese correo.',
       );
+    });
+  });
+
+  /** Una fila del limitador por clave; devuelve las claves que quedan después de `operacion`. */
+  async function clavesQueQuedan(tx: ConsultasConsola, operacion: () => Promise<unknown>) {
+    const claves = [
+      'admin-fallo-cuenta:aaa',
+      'admin-fallo-cuenta-ip:bbb',
+      'admin-login-ip:ccc',
+      'identificar-ip:ddd',
+    ];
+    await tx.rateLimitHit.createMany({ data: claves.map((clave) => ({ clave })) });
+    await operacion();
+    const filas = await tx.rateLimitHit.findMany({
+      where: { clave: { in: claves } },
+      select: { clave: true },
+    });
+    return filas.map((fila) => fila.clave).sort();
+  }
+
+  it('desbloquear borra los fallos del login y el bloqueo, sin tocar la contraseña ni el TOTP', async () => {
+    await enTransaccion(async (tx) => {
+      const { id, contrasena } = await crearAdmin(tx, {
+        correo: 'atacada@ejemplo.co',
+        nombre: 'Atacada',
+      });
+      const activado = new Date('2026-12-01T00:00:00.000Z');
+      await tx.adminUser.update({
+        where: { id },
+        data: {
+          totpSecretEnc: new Uint8Array([1, 2, 3]),
+          totpKeyVersion: 1,
+          totpActivadoAt: activado,
+          failedAttempts: 6,
+          lockedUntil: new Date(Date.now() + 3_600_000),
+          ultimoIntentoAt: new Date(),
+        },
+      });
+
+      let intentos = 0;
+      const quedan = await clavesQueQuedan(tx, async () => {
+        ({ intentosBorrados: intentos } = await desbloquearAdmin(tx, 'atacada@ejemplo.co'));
+      });
+      // Los de la conexión y los de la identificación del cliente no son de la cuenta.
+      expect(quedan).toEqual(['admin-login-ip:ccc', 'identificar-ip:ddd']);
+      expect(intentos).toBe(2);
+
+      const fila = await tx.adminUser.findUniqueOrThrow({
+        where: { id },
+        omit: { passwordHash: false },
+      });
+      expect(fila).toMatchObject({
+        failedAttempts: 0,
+        lockedUntil: null,
+        ultimoIntentoAt: null,
+        totpActivadoAt: activado,
+      });
+      expect(await verificarContrasena(fila.passwordHash, contrasena)).toBe(true);
+      expect(
+        await tx.auditLog.findFirstOrThrow({
+          where: { entidadId: id, accion: 'admin.desbloqueado' },
+        }),
+      ).toMatchObject({ actorId: null, despues: { origen: 'consola', intentosBorrados: 2 } });
+
+      await expect(desbloquearAdmin(tx, 'nadie@ejemplo.co')).rejects.toThrow(
+        'No existe una cuenta con ese correo.',
+      );
+    });
+  });
+
+  it('restablecer también borra los fallos del login', async () => {
+    await enTransaccion(async (tx) => {
+      await crearAdmin(tx, { correo: 'olvido@ejemplo.co', nombre: 'Olvidó' });
+      const quedan = await clavesQueQuedan(tx, () => restablecerAdmin(tx, 'olvido@ejemplo.co'));
+      expect(quedan).toEqual(['admin-login-ip:ccc', 'identificar-ip:ddd']);
     });
   });
 });

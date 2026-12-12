@@ -32,6 +32,7 @@ const CAMPOS_ADMIN = {
   passwordHash: true,
   totpActivadoAt: true,
   enrolarAntesDe: true,
+  lockedUntil: true,
 } as const;
 
 export class RepositorioAuthPrisma implements RepositorioAuthAdmin {

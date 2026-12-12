@@ -1,23 +1,59 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import type { ClientePrisma } from '@interoffice/db';
+import { TIEMPO_MINIMO_RESPUESTA_MS } from '../comun/tiempo-minimo.js';
+import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
+import { Huellas } from '../identificacion/huellas.js';
+import { Limitador } from '../identificacion/limitador.js';
+import { TurnstileCloudflare, type VerificadorTurnstile } from '../identificacion/turnstile.js';
 import { AuthAdminController } from './auth-admin.controller.js';
 import { AuthAdminService } from './auth-admin.service.js';
 import { CuentaController } from './cuenta.controller.js';
 import { GuardiaAdmin } from './guardia.js';
+import {
+  LIMITES_LOGIN,
+  type LimitesLogin,
+  TIEMPO_MINIMO_LOGIN,
+  TURNSTILE_LOGIN,
+} from './limites.js';
+
+/** Lo que las pruebas reemplazan: sin PostgreSQL para los límites, sin Cloudflare, sin esperas. */
+export interface OpcionesAuthAdmin {
+  limites?: LimitesLogin;
+  turnstile?: VerificadorTurnstile;
+  tiempoMinimoMs?: number;
+}
 
 /**
  * Autenticación del admin. Recibe el proveedor del repositorio (`REPOSITORIO_AUTH`): Prisma en
- * la app y uno en memoria en las pruebas de HTTP. Requiere `ENTORNO` y `RELOJ` globales.
+ * la app y uno en memoria en las pruebas de HTTP. Requiere `ENTORNO`, `RELOJ` y, si no se da
+ * otro limitador, `PRISMA` globales.
  */
 @Module({})
 export class AuthAdminModule {
-  static con(repositorio: Provider): DynamicModule {
+  static con(repositorio: Provider, opciones: OpcionesAuthAdmin = {}): DynamicModule {
     return {
       module: AuthAdminModule,
       controllers: [AuthAdminController, CuentaController],
       providers: [
         repositorio,
         AuthAdminService,
+        opciones.limites
+          ? { provide: LIMITES_LOGIN, useValue: opciones.limites }
+          : {
+              provide: LIMITES_LOGIN,
+              useFactory: (bd: ClientePrisma, reloj: Reloj, entorno: Entorno) =>
+                new Limitador(bd, reloj, new Huellas(entorno.MASTER_KEY)),
+              inject: [PRISMA, RELOJ, ENTORNO],
+            },
+        opciones.turnstile
+          ? { provide: TURNSTILE_LOGIN, useValue: opciones.turnstile }
+          : { provide: TURNSTILE_LOGIN, useClass: TurnstileCloudflare },
+        {
+          provide: TIEMPO_MINIMO_LOGIN,
+          useValue: opciones.tiempoMinimoMs ?? TIEMPO_MINIMO_RESPUESTA_MS,
+        },
         // Global: toda ruta bajo /admin-api pasa por la guardia, se declare o no.
         { provide: APP_GUARD, useClass: GuardiaAdmin },
       ],
