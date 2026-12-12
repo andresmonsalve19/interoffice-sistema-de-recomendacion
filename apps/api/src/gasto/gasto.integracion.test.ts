@@ -122,6 +122,10 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
       prisma,
       async ({ enviar, reautenticar, bd }) => {
         await sembrarGasto(bd);
+        // La BD de desarrollo puede traer auditoría de pruebas a mano: solo cuenta la de esta.
+        const previas = (
+          await bd.auditLog.findMany({ where: { entidad: 'BudgetConfig' }, select: { id: true } })
+        ).map((f) => f.id);
         const datos = { topeMensualUsd: 3.5, alertasPct: [100, 50, 80], accionAlTope: 'DEGRADAR' };
         const sinReauth = await enviar('PUT', '/admin-api/ia/gasto/presupuesto', datos);
         expect(sinReauth.statusCode).toBe(403);
@@ -162,7 +166,7 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         });
         expect(cambio.statusCode).toBe(200);
         const auditoria = await bd.auditLog.findMany({
-          where: { entidad: 'BudgetConfig' },
+          where: { entidad: 'BudgetConfig', id: { notIn: previas } },
           // En una transacción `now()` es el mismo: el id (UUIDv7) da el orden.
           orderBy: { id: 'asc' },
         });
@@ -192,7 +196,7 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         const flujo = await enviar('GET', '/admin-api/ia/gasto/flujo');
         expect(flujo.statusCode).toBe(200);
         expect(flujo.headers['content-type']).toBe('text/event-stream; charset=utf-8');
-        expect(flujo.headers['cache-control']).toBe('no-store');
+        expect(flujo.headers['cache-control']).toBe('no-store, no-transform');
         expect(flujo.headers['x-content-type-options']).toBe('nosniff');
         expect(flujo.body.startsWith('retry: 5000\n\n')).toBe(true);
         const eventos = [...flujo.body.matchAll(/event: (\w+)\ndata: (.*)\n\n/g)];

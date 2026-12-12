@@ -70,7 +70,9 @@ export function atenderFlujo(
   salida.writeHead(200, {
     ...Object.fromEntries(ya),
     'content-type': 'text/event-stream; charset=utf-8',
-    'cache-control': 'no-store',
+    // `no-transform`: ningún proxy lo comprime. Comprimido, el proxy de desarrollo de Next (y
+    // Cloudflare) lo retienen hasta llenar su búfer y los eventos no llegan.
+    'cache-control': 'no-store, no-transform',
     // Caddy y otros proxies no deben guardar el flujo en búfer.
     'x-accel-buffering': 'no',
   });
