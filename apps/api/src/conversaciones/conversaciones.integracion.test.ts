@@ -124,6 +124,14 @@ async function sembrar(bd: ClientePrisma) {
       createdAt: new Date('2032-03-02T04:30:05Z'),
     })),
   });
+  await bd.recommendation.create({
+    data: {
+      conversationId: conCliente.id,
+      motivo: 'Tiene soporte lumbar',
+      aceptada: true,
+      createdAt: new Date('2032-03-02T04:30:06Z'),
+    },
+  });
   const cotizacion = await bd.quote.create({
     data: {
       conversationId: conCliente.id,
@@ -197,6 +205,9 @@ describe.skipIf(!conBd)(
         expect(await filtrar(`${RANGO}&retro=DOWN`)).toEqual([s.conCliente]);
         expect(await filtrar(`${RANGO}&estado=ACTIVA`)).toEqual([s.anonima]);
         expect(await filtrar(`clienteId=${s.cliente}`)).toEqual([s.conCliente]);
+        expect(await filtrar(`${RANGO}&porPagina=1&pagina=2`)).toEqual([s.conCliente]);
+        // Los listados no traen el texto: no quedan en la auditoría.
+        expect(await bd.auditLog.count({ where: { entidad: 'Conversation' } })).toBe(0);
       });
     });
 
@@ -209,8 +220,17 @@ describe.skipIf(!conBd)(
           'estado=BORRADA',
           'lista=0',
           'porPagina=101',
+          'pagina=10001',
         ]) {
           expect((await enviar('GET', `/admin-api/conversaciones?${consulta}`)).statusCode).toBe(
+            400,
+          );
+        }
+        for (const consulta of ['numero=0', 'conversacionId=x', 'clienteId=x', 'otro=1']) {
+          expect((await enviar('GET', `/admin-api/cotizaciones?${consulta}`)).statusCode).toBe(400);
+        }
+        for (const consulta of ['valor=MEDIO', 'conComentario=quizas', 'otro=1']) {
+          expect((await enviar('GET', `/admin-api/retroalimentacion?${consulta}`)).statusCode).toBe(
             400,
           );
         }
@@ -232,12 +252,22 @@ describe.skipIf(!conBd)(
           mensajesOmitidos: number;
           cotizaciones: { numero: number; total: number }[];
           retroalimentacion: { valor: string; messageId: string | null }[];
+          recomendaciones: { motivo: string; aceptada: boolean | null; producto: unknown }[];
+          omitidos: Record<string, number>;
           uso: { costoUsd: number; llamadas: number; porAgente: { agente: string }[] };
           cliente: { id: string } | null;
         }>(r);
         expect(d.mensajes.map((m) => m['id'])).toEqual([s.pregunta, s.respuesta]);
         expect(d.mensajes[1]).not.toHaveProperty('toolCalls');
         expect(d.mensajesOmitidos).toBe(0);
+        expect(d.recomendaciones).toEqual([
+          expect.objectContaining({
+            motivo: 'Tiene soporte lumbar',
+            aceptada: true,
+            producto: null,
+          }),
+        ]);
+        expect(d.omitidos).toEqual({ recomendaciones: 0, cotizaciones: 0, retroalimentacion: 0 });
         expect(d.cotizaciones).toEqual([
           expect.objectContaining({ numero: s.cotizacion.numero, total: 238_000 }),
         ]);
@@ -255,6 +285,31 @@ describe.skipIf(!conBd)(
         expect(auditoria).toEqual([
           { accion: 'conversacion.consultada', actorId: adminId, antes: null, despues: null },
         ]);
+      });
+    });
+
+    it('con más de 500 mensajes devuelve los más recientes y dice cuántos omitió', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const { id } = await bd.conversation.create({
+          data: { priceListNumero: LISTA, createdAt: new Date('2032-03-05T12:00:00Z') },
+          select: { id: true },
+        });
+        const inicio = Date.parse('2032-03-05T12:00:00Z');
+        await bd.message.createMany({
+          data: Array.from({ length: 503 }, (_, i) => ({
+            conversationId: id,
+            rol: i % 2 ? ('ASISTENTE' as const) : ('USUARIO' as const),
+            contenido: `Mensaje ${i}`,
+            createdAt: new Date(inicio + i * 1000),
+          })),
+        });
+        const d = cuerpo<{ mensajes: { contenido: string }[]; mensajesOmitidos: number }>(
+          await enviar('GET', `/admin-api/conversaciones/${id}`),
+        );
+        expect(d.mensajesOmitidos).toBe(3);
+        expect(d.mensajes).toHaveLength(500);
+        expect(d.mensajes[0]?.contenido).toBe('Mensaje 3');
+        expect(d.mensajes.at(-1)?.contenido).toBe('Mensaje 502');
       });
     });
 
@@ -298,9 +353,40 @@ describe.skipIf(!conBd)(
           ivaPorcentaje: 19,
           tienePdf: true,
           enviadaA: ['conversaciones-e2e@ejemplo.invalid'],
-          items: [{ codigo: 'E2E-1', cantidad: 2, precioUnit: 100_000, totalLinea: 200_000 }],
+          items: [
+            {
+              codigo: 'E2E-1',
+              cantidad: 2,
+              precioUnit: 100_000,
+              totalLinea: 200_000,
+              productoId: null,
+              paqueteId: null,
+            },
+          ],
         });
         expect(JSON.stringify(detalle)).not.toContain('interno.pdf');
+        // El detalle trae los correos: abrirlo queda en la auditoría; el listado no.
+        expect(
+          await bd.auditLog.findMany({
+            where: { entidad: 'Quote' },
+            select: { accion: true, entidadId: true, antes: true, despues: true },
+          }),
+        ).toEqual([
+          {
+            accion: 'cotizacion.consultada',
+            entidadId: s.cotizacion.id,
+            antes: null,
+            despues: null,
+          },
+        ]);
+        const deLaConversacion = cuerpo<Pagina<{ id: string }>>(
+          await enviar('GET', `/admin-api/cotizaciones?conversacionId=${s.conCliente}`),
+        );
+        expect(deLaConversacion.filas.map((f) => f.id)).toEqual([s.cotizacion.id]);
+        const delCliente = cuerpo<Pagina<{ id: string }>>(
+          await enviar('GET', `/admin-api/cotizaciones?clienteId=${s.cliente}`),
+        );
+        expect(delCliente.filas.map((f) => f.id)).toEqual([s.cotizacion.id]);
         const id = '00000000-0000-7000-8000-000000000000';
         expect((await enviar('GET', `/admin-api/cotizaciones/${id}`)).statusCode).toBe(404);
       });
@@ -332,18 +418,106 @@ describe.skipIf(!conBd)(
           await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&conComentario=false`),
         );
         expect(sinComentario.filas.map((f) => f.conversacionId)).toEqual([s.anonima]);
+        const conComentario = cuerpo<Pagina<{ conversacionId: string }>>(
+          await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&conComentario=true`),
+        );
+        expect(conComentario.filas.map((f) => f.conversacionId)).toEqual([s.conCliente]);
       });
     });
 
-    it('las rutas piden la sesión del admin', async () => {
-      await conApp(prisma, async ({ app }) => {
+    it('del mensaje calificado da el extracto solo si es del asesor, y cada página se audita', async () => {
+      await conApp(prisma, async ({ enviar, bd, adminId }) => {
+        const s = await sembrar(bd);
+        await bd.feedback.create({
+          data: {
+            conversationId: s.conCliente,
+            messageId: s.pregunta,
+            valor: 'UP',
+            createdAt: new Date('2032-03-02T04:32:00Z'),
+          },
+        });
+        const r = cuerpo<
+          Pagina<{ mensaje: { id: string; rol: string; extracto: string | null } | null }>
+        >(await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&valor=UP`));
+        expect(r.filas.map((f) => f.mensaje)).toEqual([
+          null,
+          { id: s.pregunta, rol: 'USUARIO', extracto: null },
+        ]);
+        expect(
+          await bd.auditLog.findMany({
+            where: { entidad: 'Feedback' },
+            select: { accion: true, actorId: true, entidadId: true, antes: true, despues: true },
+          }),
+        ).toEqual([
+          {
+            accion: 'retroalimentacion.consultada',
+            actorId: adminId,
+            entidadId: null,
+            antes: null,
+            despues: null,
+          },
+        ]);
+      });
+    });
+
+    it('suprimir al cliente borra el texto de sus conversaciones y conserva las métricas', async () => {
+      await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
+        const s = await sembrar(bd);
+        await reautenticar();
+        expect((await enviar('DELETE', `/admin-api/clientes/${s.cliente}`)).statusCode).toBe(204);
+        const conversacion = await bd.conversation.findUniqueOrThrow({
+          where: { id: s.conCliente },
+          select: {
+            clientSessionId: true,
+            resumen: true,
+            mensajes: { select: { contenido: true, toolCalls: true } },
+            recomendaciones: { select: { motivo: true } },
+            feedback: { select: { comentario: true, valor: true } },
+            _count: { select: { usos: true } },
+          },
+        });
+        const suprimido = '[Suprimido a solicitud del titular]';
+        expect(conversacion).toEqual({
+          clientSessionId: null,
+          resumen: null,
+          mensajes: [
+            { contenido: suprimido, toolCalls: null },
+            { contenido: suprimido, toolCalls: null },
+          ],
+          recomendaciones: [{ motivo: suprimido }],
+          feedback: [{ comentario: suprimido, valor: 'DOWN' }],
+          _count: { usos: 3 },
+        });
+        // La conversación sin cliente no se toca.
+        expect(
+          await bd.auditLog.findMany({
+            where: { accion: 'conversacion.anonimizada' },
+            select: { entidadId: true, antes: true, despues: true },
+          }),
+        ).toEqual([{ entidadId: s.conCliente, antes: null, despues: null }]);
+      });
+    });
+
+    it('las rutas piden la sesión del admin y rechazan otro sitio', async () => {
+      await conApp(prisma, async ({ app, enviar, bd }) => {
+        const s = await sembrar(bd);
         for (const url of [
           '/admin-api/conversaciones',
+          `/admin-api/conversaciones/${s.conCliente}`,
           '/admin-api/cotizaciones',
+          `/admin-api/cotizaciones/${s.cotizacion.id}`,
           '/admin-api/retroalimentacion',
         ]) {
           expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+          const otroSitio = await enviar('GET', url, undefined, { 'sec-fetch-site': 'cross-site' });
+          expect(otroSitio.statusCode).toBe(403);
         }
+        // Nada de lo rechazado queda como lectura.
+        expect(
+          await bd.auditLog.count({
+            where: { entidad: { in: ['Conversation', 'Quote', 'Feedback'] } },
+          }),
+        ).toBe(0);
       });
     });
   },

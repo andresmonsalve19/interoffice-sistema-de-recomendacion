@@ -16,8 +16,13 @@ import {
 const NO_EXISTE_CONVERSACION = 'La conversación no existe.';
 const NO_EXISTE_COTIZACION = 'La cotización no existe.';
 
-/** Mensajes que se devuelven de una conversación; si hay más, se dice cuántos se omitieron. */
+/**
+ * Mensajes que se devuelven de una conversación: los más recientes, donde suelen estar el
+ * escalamiento o la queja. Si hay más, se dice cuántos de los primeros se omitieron.
+ */
 export const MAX_MENSAJES = 500;
+/** Recomendaciones, cotizaciones y calificaciones que se devuelven de una conversación. */
+export const MAX_PARTES = 200;
 /** Lo que se muestra del mensaje calificado en el listado de la retroalimentación. */
 export const LARGO_EXTRACTO = 300;
 
@@ -31,7 +36,7 @@ export function extracto(texto: string, largo = LARGO_EXTRACTO): string {
   return texto.length > largo ? `${texto.slice(0, largo - 1)}…` : texto;
 }
 
-const CLIENTE = { select: { id: true, nombre: true } } as const;
+const CLIENTE = { select: { id: true, nombre: true, esPrueba: true } } as const;
 
 /** El cliente de una conversación: el de su sesión, si la sesión sigue y se identificó. */
 const SESION_CLIENTE = { select: { client: CLIENTE } } as const;
@@ -125,7 +130,9 @@ export class ConversacionesService {
         resumen: true,
         puntaje: true,
         sesion: SESION_CLIENTE,
-        _count: { select: { mensajes: true } },
+        _count: {
+          select: { mensajes: true, recomendaciones: true, cotizaciones: true, feedback: true },
+        },
       },
     });
     if (!conversacion) throw noEncontrado(NO_EXISTE_CONVERSACION);
@@ -138,10 +145,10 @@ export class ConversacionesService {
       despues: null,
       ip: actor.ip,
     });
-    const [mensajes, recomendaciones, cotizaciones, calificaciones, usos] = await Promise.all([
+    const [recientes, recomendaciones, cotizaciones, calificaciones, usos] = await Promise.all([
       this.bd.message.findMany({
         where: { conversationId: id },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: MAX_MENSAJES,
         // `toolCalls` no se devuelve: su forma la define la capa de IA (fase 5).
         select: {
@@ -156,6 +163,7 @@ export class ConversacionesService {
       this.bd.recommendation.findMany({
         where: { conversationId: id },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: MAX_PARTES,
         select: {
           id: true,
           motivo: true,
@@ -167,11 +175,13 @@ export class ConversacionesService {
       this.bd.quote.findMany({
         where: { conversationId: id },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: MAX_PARTES,
         select: { id: true, numero: true, createdAt: true, total: true },
       }),
       this.bd.feedback.findMany({
         where: { conversationId: id },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: MAX_PARTES,
         select: { id: true, valor: true, comentario: true, messageId: true, createdAt: true },
       }),
       this.bd.usageEvent.groupBy({
@@ -182,6 +192,7 @@ export class ConversacionesService {
         orderBy: { agente: 'asc' },
       }),
     ]);
+    const mensajes = recientes.reverse();
     const { sesion, _count, puntaje, priceListNumero, ...resto } = conversacion;
     const porAgente = usos.map((uso) => ({
       agente: uso.agente,
@@ -197,6 +208,12 @@ export class ConversacionesService {
       cliente: sesion?.client ?? null,
       mensajes,
       mensajesOmitidos: Math.max(0, _count.mensajes - mensajes.length),
+      // Lo que pasó del tope de cada parte, para que el panel lo diga.
+      omitidos: {
+        recomendaciones: Math.max(0, _count.recomendaciones - recomendaciones.length),
+        cotizaciones: Math.max(0, _count.cotizaciones - cotizaciones.length),
+        retroalimentacion: Math.max(0, _count.feedback - calificaciones.length),
+      },
       recomendaciones,
       cotizaciones: cotizaciones.map(({ total, ...cotizacion }) => ({
         ...cotizacion,
@@ -258,7 +275,11 @@ export class ConversacionesService {
     };
   }
 
-  async cotizacion(id: string) {
+  /**
+   * El detalle de una cotización. Queda en la auditoría antes de responder: trae los correos a
+   * los que se envió (docs/03 §22).
+   */
+  async cotizacion(id: string, actor: Actor) {
     const cotizacion = await this.bd.quote.findUnique({
       where: { id },
       select: {
@@ -284,11 +305,21 @@ export class ConversacionesService {
             cantidad: true,
             precioUnit: true,
             productId: true,
+            bundleId: true,
           },
         },
       },
     });
     if (!cotizacion) throw noEncontrado(NO_EXISTE_COTIZACION);
+    await this.auditoria.registrarCambio({
+      actorId: actor.actorId,
+      accion: 'cotizacion.consultada',
+      entidad: 'Quote',
+      entidadId: id,
+      antes: null,
+      despues: null,
+      ip: actor.ip,
+    });
     const { conversationId, priceListNumero, pdfPath, subtotal, iva, total, items, ...resto } =
       cotizacion;
     return {
@@ -300,15 +331,22 @@ export class ConversacionesService {
       subtotal: pesos(subtotal),
       iva: pesos(iva),
       total: pesos(total),
-      items: items.map(({ productId, ...item }) => ({
+      items: items.map(({ productId, bundleId, ...item }) => ({
         ...item,
         productoId: productId,
+        paqueteId: bundleId,
         totalLinea: item.cantidad * item.precioUnit,
       })),
     };
   }
 
-  async listarRetroalimentacion(filtro: FiltroRetroalimentacion) {
+  /**
+   * La retroalimentación, por páginas. Cada página queda en la auditoría
+   * (`retroalimentacion.consultada`): los comentarios los escribe el cliente. Del mensaje
+   * calificado se da un extracto solo si es del asesor; el del cliente se lee en el detalle de
+   * la conversación, que también se audita (docs/03 §22).
+   */
+  async listarRetroalimentacion(filtro: FiltroRetroalimentacion, actor: Actor) {
     const base: Prisma.FeedbackWhereInput = {
       ...fechas(filtro.desde, filtro.hasta),
       ...(filtro.conComentario === undefined
@@ -339,13 +377,26 @@ export class ConversacionesService {
       // Positivas y negativas con los mismos filtros, salvo el del valor: la proporción.
       this.bd.feedback.groupBy({ by: ['valor'], where: base, _count: { _all: true } }),
     ]);
+    await this.auditoria.registrarCambio({
+      actorId: actor.actorId,
+      accion: 'retroalimentacion.consultada',
+      entidad: 'Feedback',
+      entidadId: null,
+      antes: null,
+      despues: null,
+      ip: actor.ip,
+    });
     const de = (valor: 'UP' | 'DOWN') => conteo.find((c) => c.valor === valor)?._count._all ?? 0;
     return {
       filas: filas.map(({ conversationId, mensaje, ...fila }) => ({
         ...fila,
         conversacionId: conversationId,
         mensaje: mensaje
-          ? { id: mensaje.id, rol: mensaje.rol, extracto: extracto(mensaje.contenido) }
+          ? {
+              id: mensaje.id,
+              rol: mensaje.rol,
+              extracto: mensaje.rol === 'ASISTENTE' ? extracto(mensaje.contenido) : null,
+            }
           : null,
       })),
       total,

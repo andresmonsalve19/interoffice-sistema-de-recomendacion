@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { normalizarDocumento } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -263,7 +263,9 @@ export class ClientesService {
   /**
    * Supresión (Ley 1581): borra al cliente con sus códigos y sesiones. Sus cotizaciones quedan
    * sin cliente y sin destinatarios: se vacían todos, porque el correo pudo cambiar después de
-   * enviarlas (auditorías de la 3.4). Sus conversaciones quedan sin sesión.
+   * enviarlas (auditorías de la 3.4). Sus conversaciones quedan sin sesión y sin texto: se
+   * borra lo escrito (mensajes, resumen, motivos y comentarios) y quedan los conteos, el uso y
+   * las calificaciones, para las métricas (`conversacion.anonimizada`, docs/03 §22).
    * La auditoría guarda solo campos sin datos personales (`@interoffice/db/auditoria`).
    */
   async suprimir(id: string, actor: Actor) {
@@ -272,24 +274,67 @@ export class ClientesService {
         SELECT id FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
       if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
       const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+      // Antes de borrar sus sesiones: después, sus conversaciones ya no se pueden ubicar.
+      const conversaciones = await anonimizarConversacionesDe(tx, id);
       // Las sesiones a la espera de su código no son del cliente: se cierran aparte.
       await cerrarSesionesDe(tx, id);
       await tx.$executeRaw`
         UPDATE "Quote" SET "enviadaA" = '{}' WHERE "clientId" = ${id}::uuid`;
       await tx.client.delete({ where: { id } });
-      await this.auditoria.registrarCambio(
-        {
-          ...actor,
-          accion: 'cliente.suprimido',
-          entidad: 'Client',
-          entidadId: id,
-          antes,
-          despues: null,
-        },
+      await this.auditoria.registrarCambios(
+        [
+          {
+            ...actor,
+            accion: 'cliente.suprimido',
+            entidad: 'Client',
+            entidadId: id,
+            antes,
+            despues: null,
+          },
+          ...conversaciones.map((conversacionId) => ({
+            ...actor,
+            accion: 'conversacion.anonimizada',
+            entidad: 'Conversation' as const,
+            entidadId: conversacionId,
+            antes: null,
+            despues: null,
+          })),
+        ],
         tx,
       );
     });
   }
+}
+
+/** Lo que queda en lugar de lo que escribió el cliente o la IA en sus conversaciones. */
+export const TEXTO_SUPRIMIDO = '[Suprimido a solicitud del titular]';
+
+/**
+ * Borra el texto de las conversaciones del cliente (las de sus sesiones): puede traer su
+ * nombre, documento, teléfono o dirección. Devuelve sus ids.
+ */
+async function anonimizarConversacionesDe(
+  tx: Pick<ClientePrisma, 'conversation' | 'message' | 'recommendation' | 'feedback'>,
+  clientId: string,
+): Promise<string[]> {
+  const filas = await tx.conversation.findMany({
+    where: { sesion: { clientId } },
+    select: { id: true },
+  });
+  const ids = filas.map((fila) => fila.id);
+  if (ids.length === 0) return ids;
+  const deEllas = { conversationId: { in: ids } };
+  await tx.message.updateMany({
+    where: deEllas,
+    data: { contenido: TEXTO_SUPRIMIDO, toolCalls: Prisma.DbNull },
+  });
+  await tx.recommendation.updateMany({ where: deEllas, data: { motivo: TEXTO_SUPRIMIDO } });
+  await tx.feedback.updateMany({
+    where: { ...deEllas, comentario: { not: null } },
+    data: { comentario: TEXTO_SUPRIMIDO },
+  });
+  await tx.conversation.updateMany({ where: { id: { in: ids } }, data: { resumen: null } });
+  return ids;
 }
 
 /**

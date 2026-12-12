@@ -74,7 +74,12 @@ export const CAMPOS_AUDITABLES = {
   BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope'],
   // Conversaciones (4.6): solo se audita que un admin abrió una (`conversacion.consultada`),
   // sin ningún campo: el texto lo escribe el cliente y puede traer datos personales.
+  // `conversacion.anonimizada`: al suprimir al cliente se borró su texto (sin campos).
   Conversation: [],
+  // Cotizaciones y retroalimentación (4.6): solo que un admin las leyó, sin campos (llevan
+  // correos y lo que escribe el cliente).
+  Quote: [],
+  Feedback: [],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;

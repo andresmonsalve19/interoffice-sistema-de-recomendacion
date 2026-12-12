@@ -584,6 +584,8 @@ model Feedback {
 
   @@index([conversationId])
   @@index([messageId])
+  /// El listado del panel ordena y filtra por fecha (4.6).
+  @@index([createdAt])
 }
 
 // ─────────────────────────────────────── IA ───────────────────────────────────────

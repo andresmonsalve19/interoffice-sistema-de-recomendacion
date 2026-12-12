@@ -38,9 +38,10 @@ export class CotizacionesController {
     return this.servicio.listarCotizaciones(filtro);
   }
 
+  /** Abrirla queda en la auditoría: trae los correos a los que se envió. */
   @Get(':id')
-  detalle(@Param('id', pipeId) id: string) {
-    return this.servicio.cotizacion(id);
+  detalle(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor) {
+    return this.servicio.cotizacion(id, actor);
   }
 }
 
@@ -48,10 +49,12 @@ export class CotizacionesController {
 export class RetroalimentacionController {
   constructor(@Inject(ConversacionesService) private readonly servicio: ConversacionesService) {}
 
+  /** Cada página queda en la auditoría: los comentarios los escribe el cliente. */
   @Get()
   listar(
     @Query(new ValidacionZod(esquemaFiltroRetroalimentacion)) filtro: FiltroRetroalimentacion,
+    @ActorAdmin() actor: Actor,
   ) {
-    return this.servicio.listarRetroalimentacion(filtro);
+    return this.servicio.listarRetroalimentacion(filtro, actor);
   }
 }
