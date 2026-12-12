@@ -343,8 +343,10 @@ export class AuthAdminService {
   /**
    * Valida el token de la cookie. Revoca la sesión vencida por inactividad. Devuelve `null`
    * si no sirve, sin decir por qué (no hace falta y no se le da información a un atacante).
+   * Con `tocar: false` no cuenta como actividad: lo usa el tablero en vivo (4.5), que revisa la
+   * sesión cada pocos segundos y no debe mantenerla abierta sin que nadie la use.
    */
-  async validarSesion(token: string): Promise<SesionAdmin | null> {
+  async validarSesion(token: string, { tocar = true } = {}): Promise<SesionAdmin | null> {
     const guardada = await this.repositorio.buscarSesion(sha256(token));
     if (!guardada) return null;
     const ahora = this.ahora();
@@ -357,7 +359,9 @@ export class AuthAdminService {
         await this.repositorio.revocarSesion(guardada.id, ahora);
         return null;
       }
-      if (inactiva >= INTERVALO_TOQUE_MS) await this.repositorio.tocarSesion(guardada.id, ahora);
+      if (tocar && inactiva >= INTERVALO_TOQUE_MS) {
+        await this.repositorio.tocarSesion(guardada.id, ahora);
+      }
     }
     return {
       sesionId: guardada.id,

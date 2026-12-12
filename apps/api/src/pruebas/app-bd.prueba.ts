@@ -5,6 +5,7 @@ import { type ClientePrisma, crearClientePrisma } from '@interoffice/db';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { crearApp } from '../app.js';
+import type { OpcionesApp } from '../app.module.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
 import { CABECERA_CSRF, tokenCsrf } from '../auth-admin/csrf.js';
 import { GALLETA_CLIENTE, NOMBRE_GALLETA } from '../auth-admin/galleta.js';
@@ -128,6 +129,7 @@ export function clientePruebas(): ClientePrisma {
 export async function conApp(
   prisma: ClientePrisma,
   prueba: (contexto: ContextoE2e) => Promise<void>,
+  extra: Pick<OpcionesApp, 'gasto'> = {},
 ): Promise<void> {
   const imagenesDir = await mkdtemp(join(tmpdir(), 'interoffice-imagenes-'));
   const importacionesDir = await mkdtemp(join(tmpdir(), 'interoffice-importaciones-'));
@@ -197,6 +199,7 @@ export async function conApp(
               turnstile: { verificar: () => Promise.resolve(turnstileValido.valor) },
               tiempoMinimoMs: 0,
             },
+            ...extra,
           });
           await app.init();
           await app.getHttpAdapter().getInstance().ready();

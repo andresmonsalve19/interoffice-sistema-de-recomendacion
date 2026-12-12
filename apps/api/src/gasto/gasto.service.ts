@@ -1,0 +1,253 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { type AccionTope, AgenteIA, type ClientePrisma, Prisma } from '@interoffice/db';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import type { Actor } from '../auth-admin/guardia.js';
+import { PRISMA } from '../configuracion.js';
+import {
+  alertasAlcanzadas,
+  periodos,
+  porcentajeUsado,
+  proyectarMes,
+  redondearUsd,
+  ZONA_HORARIA,
+} from './periodos.js';
+
+/** Opciones del tablero; las pruebas las acortan. */
+export interface OpcionesGasto {
+  /** Cada cuánto el flujo revisa si hubo gasto nuevo. */
+  intervaloMs: number;
+  /** Cada cuánto se manda el resumen aunque no haya cambios (p. ej. cambió el día). */
+  refrescoMs: number;
+  /** Cada cuánto se manda un comentario para que Cloudflare no corte la conexión (100 s). */
+  latidoMs: number;
+  /** Tras este tiempo el flujo se cierra y el panel abre otro: vuelve a pasar por la guardia. */
+  duracionMaxMs: number;
+  /** Flujos abiertos a la vez por sesión y en toda la API. */
+  maxPorSesion: number;
+  maxTotal: number;
+  /** La hora actual (las pruebas la fijan). */
+  ahora: () => Date;
+}
+
+export const OPCIONES_GASTO = Symbol('OPCIONES_GASTO');
+
+export const OPCIONES_GASTO_DEFECTO: OpcionesGasto = {
+  intervaloMs: 5_000,
+  refrescoMs: 60_000,
+  latidoMs: 20_000,
+  duracionMaxMs: 10 * 60_000,
+  maxPorSesion: 3,
+  maxTotal: 10,
+  ahora: () => new Date(),
+};
+
+/** Conversaciones más costosas del mes que muestra el tablero. */
+export const MAX_CONVERSACIONES = 10;
+
+export interface DatosPresupuesto {
+  topeMensualUsd: number;
+  alertasPct: number[];
+  accionAlTope: AccionTope;
+}
+
+const num = (valor: Prisma.Decimal | number | null | undefined) =>
+  valor === null || valor === undefined ? 0 : redondearUsd(Number(valor));
+
+interface Suma {
+  _count: { _all: number };
+  _sum: {
+    costoUsd: Prisma.Decimal | null;
+    tokensIn: number | null;
+    tokensOut: number | null;
+  };
+}
+
+function totales(suma: Suma) {
+  return {
+    costoUsd: num(suma._sum.costoUsd),
+    llamadas: suma._count._all,
+    tokensIn: suma._sum.tokensIn ?? 0,
+    tokensOut: suma._sum.tokensOut ?? 0,
+  };
+}
+
+const SUMA = {
+  _count: { _all: true },
+  _sum: { costoUsd: true, tokensIn: true, tokensOut: true },
+} as const;
+
+/**
+ * Gasto de la IA (tarea 4.5, docs/04 §7): suma los `UsageEvent` que registra el gateway (fase
+ * 5) por día y mes de Colombia, por agente, por modelo y por conversación, y el presupuesto
+ * del mes. Todo en dólares, como cobran los proveedores (context/12 B41).
+ */
+@Injectable()
+export class GastoService {
+  constructor(
+    @Inject(PRISMA) private readonly bd: ClientePrisma,
+    @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+    @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
+  ) {}
+
+  async resumen() {
+    const ahora = this.opciones.ahora();
+    const p = periodos(ahora);
+    const enMes = { createdAt: { gte: p.inicioMes, lt: p.finMes } };
+    const enHoy = { createdAt: { gte: p.inicioHoy, lt: p.finHoy } };
+
+    const [hoy, mes, agentesMes, agentesHoy, modelos, conversaciones, mayores, presupuesto] =
+      await Promise.all([
+        this.bd.usageEvent.aggregate({ where: enHoy, ...SUMA }),
+        this.bd.usageEvent.aggregate({ where: enMes, ...SUMA }),
+        this.bd.usageEvent.groupBy({ by: ['agente'], where: enMes, ...SUMA }),
+        this.bd.usageEvent.groupBy({ by: ['agente'], where: enHoy, _sum: { costoUsd: true } }),
+        this.bd.usageEvent.groupBy({
+          by: ['proveedor', 'modelo'],
+          where: enMes,
+          ...SUMA,
+          orderBy: { _sum: { costoUsd: 'desc' } },
+        }),
+        this.bd.$queryRaw<{ cantidad: number; con: Prisma.Decimal; sin: Prisma.Decimal }[]>`
+          SELECT count(DISTINCT "conversationId")::int AS cantidad,
+                 coalesce(sum("costoUsd") FILTER (WHERE "conversationId" IS NOT NULL), 0) AS con,
+                 coalesce(sum("costoUsd") FILTER (WHERE "conversationId" IS NULL), 0) AS sin
+          FROM "UsageEvent"
+          WHERE "createdAt" >= ${p.inicioMes} AND "createdAt" < ${p.finMes}`,
+        this.bd.usageEvent.groupBy({
+          by: ['conversationId'],
+          where: { ...enMes, conversationId: { not: null } },
+          ...SUMA,
+          orderBy: { _sum: { costoUsd: 'desc' } },
+          take: MAX_CONVERSACIONES,
+        }),
+        this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
+      ]);
+
+    const inicios = await this.bd.conversation.findMany({
+      where: { id: { in: mayores.flatMap((fila) => fila.conversationId ?? []) } },
+      select: { id: true, createdAt: true, estado: true },
+    });
+    const totalMes = totales(mes);
+    const fila = conversaciones[0];
+    const cantidad = fila?.cantidad ?? 0;
+    const conConversacion = num(fila?.con);
+
+    return {
+      generadoAt: ahora,
+      zonaHoraria: ZONA_HORARIA,
+      dia: p.hoy,
+      mes: p.mes,
+      diasDelMes: p.diasDelMes,
+      hoy: totales(hoy),
+      totalMes,
+      proyeccionMesUsd: proyectarMes(totalMes.costoUsd, p),
+      porAgente: Object.values(AgenteIA).map((agente) => {
+        const delMes = agentesMes.find((a) => a.agente === agente);
+        const deHoy = agentesHoy.find((a) => a.agente === agente);
+        return {
+          agente,
+          hoyUsd: num(deHoy?._sum.costoUsd),
+          mes: delMes ? totales(delMes) : { costoUsd: 0, llamadas: 0, tokensIn: 0, tokensOut: 0 },
+        };
+      }),
+      porModelo: modelos.map((m) => ({ proveedor: m.proveedor, modelo: m.modelo, ...totales(m) })),
+      conversaciones: {
+        cantidad,
+        promedioUsd: cantidad > 0 ? redondearUsd(conConversacion / cantidad) : null,
+        sinConversacionUsd: num(fila?.sin),
+        mayores: mayores.map((m) => {
+          const conversacion = inicios.find((c) => c.id === m.conversationId);
+          return {
+            id: m.conversationId,
+            inicio: conversacion?.createdAt ?? null,
+            estado: conversacion?.estado ?? null,
+            ...totales(m),
+          };
+        }),
+      },
+      presupuesto: presupuesto
+        ? {
+            topeMensualUsd: num(presupuesto.topeMensualUsd),
+            alertasPct: presupuesto.alertasPct,
+            accionAlTope: presupuesto.accionAlTope,
+            updatedAt: presupuesto.updatedAt,
+            usadoPct: porcentajeUsado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
+            alertasAlcanzadas: alertasAlcanzadas(
+              totalMes.costoUsd,
+              num(presupuesto.topeMensualUsd),
+              presupuesto.alertasPct,
+            ),
+          }
+        : null,
+    };
+  }
+
+  /**
+   * Lo mínimo para saber si el resumen cambió: el día, cuántos eventos y cuánto suman en el
+   * mes, el último y la fecha del presupuesto. Una consulta liviana cada pocos segundos.
+   */
+  async firma(): Promise<string> {
+    const p = periodos(this.opciones.ahora());
+    const [mes, presupuesto] = await Promise.all([
+      this.bd.usageEvent.aggregate({
+        where: { createdAt: { gte: p.inicioMes, lt: p.finMes } },
+        _count: { _all: true },
+        _sum: { costoUsd: true },
+        _max: { createdAt: true },
+      }),
+      this.bd.budgetConfig.findUnique({ where: { id: 1 }, select: { updatedAt: true } }),
+    ]);
+    return [
+      p.hoy,
+      mes._count._all,
+      mes._sum.costoUsd?.toString() ?? '0',
+      mes._max.createdAt?.toISOString() ?? '',
+      presupuesto?.updatedAt.toISOString() ?? '',
+    ].join('|');
+  }
+
+  /** Fija el tope del mes, sus alertas y qué hace el gateway al llegar (fase 5). */
+  async guardarPresupuesto(datos: DatosPresupuesto, actor: Actor) {
+    const alertasPct = [...new Set(datos.alertasPct)].sort((a, b) => a - b);
+    return this.bd.$transaction(async (tx) => {
+      const antes = await tx.budgetConfig.findUnique({ where: { id: 1 } });
+      const guardado = await tx.budgetConfig.upsert({
+        where: { id: 1 },
+        create: {
+          id: 1,
+          topeMensualUsd: datos.topeMensualUsd,
+          alertasPct,
+          accionAlTope: datos.accionAlTope,
+        },
+        update: {
+          topeMensualUsd: datos.topeMensualUsd,
+          alertasPct,
+          accionAlTope: datos.accionAlTope,
+        },
+      });
+      const foto = (fila: typeof guardado) => ({
+        topeMensualUsd: fila.topeMensualUsd.toString(),
+        alertasPct: fila.alertasPct.join(','),
+        accionAlTope: fila.accionAlTope,
+      });
+      await this.auditoria.registrarCambio(
+        {
+          actorId: actor.actorId,
+          accion: antes ? 'presupuesto_ia.cambiado' : 'presupuesto_ia.creado',
+          entidad: 'BudgetConfig',
+          entidadId: '1',
+          antes: antes ? foto(antes) : null,
+          despues: foto(guardado),
+          ip: actor.ip,
+        },
+        tx,
+      );
+      return {
+        topeMensualUsd: num(guardado.topeMensualUsd),
+        alertasPct: guardado.alertasPct,
+        accionAlTope: guardado.accionAlTope,
+        updatedAt: guardado.updatedAt,
+      };
+    });
+  }
+}

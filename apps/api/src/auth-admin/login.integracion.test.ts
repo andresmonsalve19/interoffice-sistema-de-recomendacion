@@ -16,6 +16,10 @@ describe.skipIf(!conBd)('Login del admin contra la BD', { timeout: TOPE_E2E }, (
 
   it('cuenta los fallos por cuenta y conexión, sin guardar el correo ni la IP', async () => {
     await conApp(prisma, async ({ app, bd, adminId }) => {
+      // Filas de ingresos reales en una BD de desarrollo: no son de esta prueba.
+      const previas = (
+        await bd.rateLimitHit.findMany({ where: { clave: { startsWith: 'admin-' } } })
+      ).map((fila) => fila.id);
       await bd.adminUser.update({
         where: { id: adminId },
         data: { passwordHash: await hashContrasena(CONTRASENA) },
@@ -38,7 +42,7 @@ describe.skipIf(!conBd)('Login del admin contra la BD', { timeout: TOPE_E2E }, (
       // Solo las del login: limitador.integracion.test.ts confirma filas propias a la vez.
       const claves = (
         await bd.rateLimitHit.findMany({
-          where: { clave: { startsWith: 'admin-' } },
+          where: { clave: { startsWith: 'admin-' }, id: { notIn: previas } },
           select: { clave: true },
         })
       ).map((fila) => fila.clave);

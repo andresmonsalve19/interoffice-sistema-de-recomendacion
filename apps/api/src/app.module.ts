@@ -12,6 +12,8 @@ import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import type { Encolador } from './importaciones/cola.js';
+import { GastoModule } from './gasto/gasto.module.js';
+import type { OpcionesGasto } from './gasto/gasto.service.js';
 import { IaModule } from './ia/ia.module.js';
 import { ImportacionesModule } from './importaciones/importaciones.module.js';
 import {
@@ -70,6 +72,8 @@ export interface OpcionesApp {
   identificacion?: OpcionesIdentificacion;
   /** Turnstile y tiempo mínimo del login del admin. */
   authAdmin?: OpcionesAuthAdmin;
+  /** Tiempos y hora del tablero de gasto. */
+  gasto?: Partial<OpcionesGasto>;
 }
 
 @Module({})
@@ -94,6 +98,7 @@ export class AppModule {
         ClientesModule,
         ImportacionesModule.con(opciones.encolador),
         IaModule,
+        GastoModule.con(opciones.gasto),
         IdentificacionModule.con(opciones.identificacion),
       ],
     };

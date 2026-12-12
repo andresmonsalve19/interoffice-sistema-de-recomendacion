@@ -1,0 +1,101 @@
+import { Body, Controller, Get, Inject, Put, Req, Res } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { AccionTope } from '@interoffice/db';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { AuthAdminService, type SesionAdmin } from '../auth-admin/auth-admin.service.js';
+import { leerToken } from '../auth-admin/galleta.js';
+import { type Actor, ActorAdmin, Reautenticacion, SesionActual } from '../auth-admin/guardia.js';
+import { ErrorApi } from '../comun/error-api.js';
+import { ValidacionZod } from '../comun/validacion.js';
+import { atenderFlujo, CupoFlujos } from './flujo.js';
+import { GastoService, OPCIONES_GASTO, type OpcionesGasto } from './gasto.service.js';
+
+/** Tope mensual permitido en dólares. Un valor mayor es casi seguro un error de digitación. */
+export const MAX_TOPE_USD = 100_000;
+
+const conDosDecimales = (valor: number) => Math.abs(valor * 100 - Math.round(valor * 100)) < 1e-6;
+
+const esquemaPresupuesto = z.strictObject({
+  topeMensualUsd: z
+    .number()
+    .min(1, { message: 'El tope debe ser de al menos 1 dólar.' })
+    .max(MAX_TOPE_USD, { message: 'El tope no puede pasar de 100.000 dólares.' })
+    .refine(conDosDecimales, { message: 'Use máximo dos decimales.' }),
+  alertasPct: z
+    .array(z.number().int().min(1).max(100), {
+      message: 'Cada alerta es un porcentaje entero de 1 a 100.',
+    })
+    .min(1, { message: 'Ponga al menos una alerta.' })
+    .max(5, { message: 'Ponga máximo 5 alertas.' })
+    .refine((lista) => new Set(lista).size === lista.length, {
+      message: 'No repita porcentajes.',
+    }),
+  accionAlTope: z.enum(AccionTope),
+});
+
+/** Tablero de gasto de la IA en vivo, con el presupuesto del mes (tarea 4.5). */
+@Controller('admin-api/ia/gasto')
+export class GastoController {
+  private readonly cupo: CupoFlujos;
+
+  constructor(
+    @Inject(GastoService) private readonly gasto: GastoService,
+    @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
+    @Inject(ModuleRef) private readonly modulos: ModuleRef,
+  ) {
+    this.cupo = new CupoFlujos(opciones);
+  }
+
+  @Get()
+  resumen() {
+    return this.gasto.resumen();
+  }
+
+  /**
+   * El resumen en vivo (SSE). Es una lectura: no lleva token CSRF, pero la guardia exige la
+   * sesión y que la solicitud venga del mismo sitio. Revisa la sesión en cada ciclo, sin
+   * contarla como actividad: dejar el tablero abierto no evita que la sesión venza.
+   */
+  @Get('flujo')
+  flujo(
+    @Req() peticion: FastifyRequest,
+    @Res() respuesta: FastifyReply,
+    @SesionActual() sesion: SesionAdmin,
+  ): void {
+    const token = leerToken(peticion.headers.cookie);
+    if (!token) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
+    if (!this.cupo.tomar(sesion.sesionId)) {
+      throw new ErrorApi(
+        429,
+        'demasiados_flujos',
+        'El tablero está abierto en muchas pestañas. Cierre alguna e intente de nuevo.',
+      );
+    }
+    const auth = this.modulos.get(AuthAdminService, { strict: false });
+    atenderFlujo(
+      peticion,
+      respuesta,
+      {
+        sesionVigente: async () => {
+          const vigente = await auth.validarSesion(token, { tocar: false });
+          return vigente !== null && vigente.mfa && vigente.sesionId === sesion.sesionId;
+        },
+        firma: () => this.gasto.firma(),
+        resumen: () => this.gasto.resumen(),
+        alCerrar: () => this.cupo.soltar(sesion.sesionId),
+      },
+      this.opciones,
+    );
+  }
+
+  /** Cambia cuánto se puede gastar al mes y qué pasa al llegar: exige reautenticación. */
+  @Put('presupuesto')
+  @Reautenticacion()
+  guardarPresupuesto(
+    @Body(new ValidacionZod(esquemaPresupuesto)) cuerpo: z.output<typeof esquemaPresupuesto>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.gasto.guardarPresupuesto(cuerpo, actor);
+  }
+}
