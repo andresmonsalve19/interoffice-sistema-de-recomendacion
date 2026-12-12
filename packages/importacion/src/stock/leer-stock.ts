@@ -17,6 +17,7 @@
  * `cruzarStock`.
  */
 import { claveProducto, normalizarCodigo, normalizarEspacios } from '@interoffice/db/normalizacion';
+import { LARGO_MAXIMO_NOTA_STOCK, STOCK_MAXIMO, tieneInvisibles } from '@interoffice/shared';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   FECHA_CORTA_REGIONAL,
@@ -92,10 +93,10 @@ export class FormatoStockError extends FormatoExcelError {
   override readonly name: string = 'FormatoStockError';
 }
 
-/** La columna `stock` es INTEGER de 32 bits (ADR-003). */
-export const STOCK_MAXIMO = 2_147_483_647;
-/** Topes de largo (técnicos; la referencia, igual que en la lista). */
-export const LARGO_MAXIMO_STOCK = { referencia: 200, nota: 500 } as const;
+/** Los mismos topes del CRUD del admin (`@interoffice/shared`). */
+export { STOCK_MAXIMO };
+/** Topes de largo (la referencia, igual que en la lista; la nota, la del CRUD). */
+export const LARGO_MAXIMO_STOCK = { referencia: 200, nota: LARGO_MAXIMO_NOTA_STOCK } as const;
 
 const TITULOS: Record<Columna, readonly string[]> = {
   codigo: [comparable(COLUMNAS_STOCK.codigo)],
@@ -243,7 +244,7 @@ function leerHoja(
     const referencia = normalizarEspacios(texto('referencia'));
     // Se repiten en los mensajes del cruce y en la vista previa: un ESC o un U+202E falsearía la
     // terminal o el texto que se ve (auditoría de la 2.5).
-    if (/[\p{Cc}\p{Cf}]/u.test(`${codigo ?? ''}${referencia}`)) {
+    if (tieneInvisibles(`${codigo ?? ''}${referencia}`)) {
       error(
         'El código o la referencia tiene caracteres invisibles (de control o de formato); ' +
           'escríbalo de nuevo.',
@@ -291,7 +292,7 @@ function leerHoja(
     const nota = texto('nota').replace(/\s+/g, ' ');
     if (nota.length > LARGO_MAXIMO_STOCK.nota) {
       error(`La nota es muy larga (máximo ${LARGO_MAXIMO_STOCK.nota} caracteres).`);
-    } else if (/[\p{Cc}\p{Cf}]/u.test(nota)) {
+    } else if (tieneInvisibles(nota)) {
       error('La nota tiene caracteres invisibles (de control o de formato); escríbala de nuevo.');
     }
 

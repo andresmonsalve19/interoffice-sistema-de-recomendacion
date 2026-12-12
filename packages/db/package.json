@@ -12,6 +12,10 @@
     "./normalizacion": {
       "types": "./dist/normalizacion.d.ts",
       "default": "./dist/normalizacion.js"
+    },
+    "./auditoria": {
+      "types": "./dist/auditoria.d.ts",
+      "default": "./dist/auditoria.js"
     }
   },
   "files": [

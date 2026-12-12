@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { z } from 'zod';
 
 /** 32 bytes en base64 (`openssl rand -base64 32`): la clave de AES-256-GCM. */
@@ -12,6 +12,9 @@ export const ADMIN_ORIGEN_DESARROLLO = 'http://localhost:3002';
 
 /** Imágenes de los productos en desarrollo, relativas al directorio de trabajo (gitignore). */
 export const IMAGENES_DIR_DESARROLLO = 'uploads/imagenes';
+
+/** Excel subidos para importar, en desarrollo (gitignore). El worker debe ver la misma carpeta. */
+export const IMPORTACIONES_DIR_DESARROLLO = 'uploads/importaciones';
 
 const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -51,6 +54,15 @@ const esquemaEntorno = z
       .min(1)
       .refine(isAbsolute, { message: 'Debe ser una ruta absoluta' })
       .optional(),
+    /**
+     * Carpeta de los Excel subidos (tarea 3.5), compartida con el worker de importaciones, que
+     * los lee y los borra (ADR-009). Ruta absoluta; fuera de las imágenes.
+     */
+    IMPORTACIONES_DIR: z
+      .string()
+      .min(1)
+      .refine(isAbsolute, { message: 'Debe ser una ruta absoluta' })
+      .optional(),
   })
   .refine(
     // La de las pruebas es de ceros: si se copia a producción, el cifrado no protege nada.
@@ -68,11 +80,30 @@ const esquemaEntorno = z
     (entorno) => entorno.NODE_ENV !== 'production' || entorno.IMAGENES_DIR !== undefined,
     { path: ['IMAGENES_DIR'], message: 'Falta la carpeta de las imágenes' },
   )
+  .refine(
+    (entorno) => entorno.NODE_ENV !== 'production' || entorno.IMPORTACIONES_DIR !== undefined,
+    { path: ['IMPORTACIONES_DIR'], message: 'Falta la carpeta de las importaciones' },
+  )
   .transform((entorno) => ({
     ...entorno,
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
-  }));
+    IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
+  }))
+  // Las imágenes se sirven; los Excel (con datos personales) no: ninguna carpeta dentro de la
+  // otra (auditoría de la 3.5).
+  .refine(
+    (entorno) =>
+      !dentroDe(entorno.IMAGENES_DIR, entorno.IMPORTACIONES_DIR) &&
+      !dentroDe(entorno.IMPORTACIONES_DIR, entorno.IMAGENES_DIR),
+    { path: ['IMPORTACIONES_DIR'], message: 'No puede estar dentro de IMAGENES_DIR ni contenerla' },
+  );
+
+/** ¿`ruta` es `carpeta` o está dentro de ella? */
+function dentroDe(carpeta: string, ruta: string): boolean {
+  const camino = relative(resolve(carpeta), resolve(ruta));
+  return camino === '' || (!camino.startsWith('..') && !isAbsolute(camino));
+}
 
 export type Entorno = z.output<typeof esquemaEntorno>;
 

@@ -128,16 +128,16 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - Los errores guardan el original en `cause`. La API debe registrarlo solo en logs internos y nunca devolverlo al cliente. (Los lectores aislados ya no lo devuelven.)
 - Otras formas de esconder un valor no se detectan: letra blanca, formato condicional con su propio formato de número (`dxf`), una forma o un comentario visible encima de la celda, y los formatos del grupo y la descripción en las listas. (Las secciones 2 a 4 del formato del precio no se usan: el precio es un número mayor que 0.) La defensa es la vista previa con las diferencias frente a la BD, que es requisito de la fase 4.
 
-**Pendiente para el admin y el worker (fases 3–4):**
-- La API solo valida sesión, tamaño (`bodyLimit` de 10 MB) y firma, y encola. Nunca llama al parser dentro de la petición.
-- La importación corre en una cola y un proceso aparte de la cola de correos (los OTP no deben depender de ella), con límite de memoria, sin red, de solo lectura y sin root, y con un tiempo límite duro (30–60 s).
-- **El parser es síncrono**: el tiempo límite de pg-boss no detiene código que no cede el control. Por eso la API y el worker usan `leerClientesAislado`, `leerListaPreciosAislado` y `leerStockAislado` (`src/aislado`), no los lectores directos: corren en un `worker_thread` sin variables de entorno, con tope de memoria (512 MB; mínimo 128 y generación joven de un octavo) y se terminan al vencer el tiempo (60 s). Hay como mucho dos análisis a la vez. Del hilo solo vuelve el resultado o el mensaje del error propio (sin `cause` ni pila); de un fallo inesperado, solo su tipo nativo (`TypeError`…). Las opciones (`listas`, `hoy`) se revisan antes de arrancar el hilo.
-- Como mucho 8 pedidos esperan turno; el siguiente recibe `AnalisisOcupadoError` y puede repetirse luego. La API además debe limitar cuántas importaciones encola cada usuario.
-- **El tope del hilo no es absoluto**: en una de siete pruebas de la auditoría, V8 cerró el proceso entero al llegar al límite. El worker debe correr las importaciones en un proceso propio (`fork` con `--max-old-space-size`, que se mata con `kill`) o en un contenedor con límite de memoria de Docker, separado de los correos y los OTP.
-- En pg-boss, sin reintentos para errores de formato.
-- No volver a servir el archivo original: guardar su SHA-256, el resultado del análisis y, si hace falta, una copia limpia.
-- Las filas leídas de clientes (documento, nombre, correo) no van a logs ni a la auditoría (Ley 1581): solo los conteos y los mensajes por fila.
-- La vista previa de clientes (fase 4) muestra los correos enmascarados (`a***@example.com`) y qué cambia frente a la BD (nuevos, modificados y sin cambios), para no sobrescribir datos sin verlo.
+**Pendiente para el admin y el worker (fases 3–4):** la 3.5 resolvió la mayoría (§14); se marcan con ✅.
+- ✅ La API solo valida sesión, tamaño (`bodyLimit` de 10 MB) y firma, y encola. Nunca llama al parser dentro de la petición.
+- ✅ La importación corre en una cola y un proceso aparte de la cola de correos (los OTP no deben depender de ella), con límite de memoria, sin red, de solo lectura y sin root, y con un tiempo límite duro (30–60 s).
+- **El parser es síncrono**: el tiempo límite de pg-boss no detiene código que no cede el control. Por eso la API y el worker usan `leerClientesAislado`, `leerListaPreciosAislado` y `leerStockAislado` (`src/aislado`), no los lectores directos: corren en un `worker_thread` con `process.env` vacío, con tope de memoria (512 MB; mínimo 128 y generación joven de un octavo) y se terminan al vencer el tiempo (60 s). Hay como mucho dos análisis a la vez. Del hilo solo vuelve el resultado o el mensaje del error propio (sin `cause` ni pila); de un fallo inesperado, solo su tipo nativo (`TypeError`…). Las opciones (`listas`, `hoy`) se revisan antes de arrancar el hilo. El `env` vacío evita filtrar secretos por descuido, pero **no es una frontera**: el hilo comparte el proceso, así que código que tomara el control dentro de él podría leer `/proc/self/environ` o los archivos del proceso. La frontera real es el contenedor del worker (§14), y un rol de BD con menos permisos sigue pendiente.
+- ✅ Como mucho 8 pedidos esperan turno; el siguiente recibe `AnalisisOcupadoError` y puede repetirse luego. La API además debe limitar cuántas importaciones encola cada usuario.
+- ✅ **El tope del hilo no es absoluto**: en una de siete pruebas de la auditoría, V8 cerró el proceso entero al llegar al límite. El worker debe correr las importaciones en un proceso propio (`fork` con `--max-old-space-size`, que se mata con `kill`) o en un contenedor con límite de memoria de Docker, separado de los correos y los OTP.
+- ✅ En pg-boss, sin reintentos para errores de formato.
+- ✅ No volver a servir el archivo original: guardar su SHA-256, el resultado del análisis y, si hace falta, una copia limpia.
+- ✅ Las filas leídas de clientes (documento, nombre, correo) no van a logs ni a la auditoría (Ley 1581): solo los conteos y los mensajes por fila.
+- ✅ (los datos; la pantalla es de la fase 4) La vista previa de clientes muestra los correos enmascarados (`a***@example.com`) y qué cambia frente a la BD (nuevos, modificados y sin cambios), para no sobrescribir datos sin verlo.
 - Los clientes importados no aceptaron la autorización de datos en el sitio: falta definir la base legal ([context/12 B16](../context/12-pendientes-y-preguntas.md)).
 
 ## 10. API: errores, validación y logs (tarea 3.1)
@@ -249,3 +249,57 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - La supresión de un cliente no borra lo que escribió en sus conversaciones (quedan sin sesión): se resuelve con la purga de conversaciones (fase 6).
   - Al crear un cliente desde el admin no se registra su autorización de datos (context/12 B16).
   - CRUD de las compatibilidades entre partes y sillas (context/12 A17): no estaba en la 3.4.
+
+## 14. Importación masiva (tarea 3.5, [ADR-009](adr/009-importacion-masiva.md))
+- **Rutas** bajo `/admin-api/importaciones`:
+  - `POST /` sube el archivo (202).
+  - `GET /` lista las importaciones, sin la vista previa ni la ruta del archivo.
+  - `GET /:id` da el detalle con la vista previa y los errores.
+  - `POST /:id/aplicar` (202) y `POST /:id/cancelar` (204).
+  - `GET /plantillas/clientes|stock|lista` descarga la plantilla, con `Content-Disposition: attachment`.
+
+  Todas exigen la sesión completa (§11), y las que cambian algo, el origen del panel y el token CSRF (§12).
+- **Subida** (cuerpo crudo `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, máx. 10 MB):
+  - Usa el mismo lector binario de las imágenes (§13), que valida sesión, origen y CSRF antes de leer un byte. Como mucho 2 subidas se leen a la vez (503 después). En cualquier otra ruta, ese tipo es 415 sin leer el cuerpo.
+  - El tipo, el modo, la lista y el nombre van en la *query*, con esquema estricto. Productos se rechaza (B14). Stock solo admite upsert. La lista de precios exige `listaId`, y los demás tipos no lo aceptan.
+  - La API solo revisa la firma ZIP (`PK\x03\x04`). Guarda el archivo con nombre aleatorio (`<uuid>.xlsx`, permisos 640, carpeta 750, sin sobrescribir) en `IMPORTACIONES_DIR`, crea el `ImportJob` con su SHA-256 y encola. Nunca lee el Excel.
+  - **Límites:** 3 importaciones sin terminar por admin y 20 en total, contadas bajo un bloqueo consultivo para que dos subidas a la vez no pasen las dos (429 `demasiadas_importaciones`, B30). Se revisan también antes de escribir el archivo, para no llenar el disco con subidas que se iban a rechazar. Una vista previa con errores no cuenta.
+  - Si la lista elegida se borra mientras tanto, la respuesta es 409 y el archivo se borra.
+  - Si la transacción falla, el archivo se borra. Si la cola no responde (tope de 10 s), el job queda `FALLIDA`, el archivo se borra y la respuesta es 503, sin nada a medias.
+- **Worker aparte** (`worker-importaciones`, `dist/importaciones.js`):
+  - Contenedor con 768 MB de memoria y 128 procesos, de solo lectura, sin capacidades ni root, en una red interna solo con PostgreSQL (sin salida a internet). Solo monta el volumen de los Excel.
+  - Un job a la vez **entre las tres colas** (una fila en memoria) y una sola réplica, sin reintentos. La transacción de aplicar tiene un tope de 10 minutos y la lectura, de 1. pg-boss cuenta el vencimiento desde que entrega el job, también mientras espera en la fila, así que lo vence a los 20 minutos: cubre un análisis delante, la lectura, la espera de conexión y la transacción (unos 17). El worker comprueba al arrancar que el vencimiento cubra ese tiempo y quede por debajo de los 30 minutos con que la limpieza da un job por interrumpido, y pone al día las opciones de las colas que ya existían.
+  - Al arrancar marca `FALLIDA` (auditado como `importacion.interrumpida`) los análisis que quedaron en `VALIDANDO`.
+  - El análisis usa los lectores aislados (§9).
+  - Del error de un archivo solo se guarda el mensaje propio del lector; de un fallo inesperado, un mensaje genérico que pide subir el archivo otra vez. Los logs del worker llevan solo el tipo y el código del error: ni filas, ni mensajes, ni la URL de la BD, ni la pila.
+  - Los textos pasan la regla de caracteres invisibles compartida con la API (`tieneInvisibles`: control, formato, uso privado, sin asignar, ignorables y U+2800), y los precios y el stock, los mismos topes (`PRECIO_MAXIMO`, `STOCK_MAXIMO`). Un emoji con selector de variación (U+FE0F) se rechaza.
+- **Lo que se aplica es lo que se vio:**
+  - La vista previa guarda la huella SHA-256 del plan de cambios.
+  - Al aplicar, el worker relee el archivo, comprueba su SHA-256 y rearma el plan con las filas bloqueadas. Si algo cambió en la BD o en el disco, no aplica nada.
+  - Pasar de `VISTA_PREVIA` a `APLICANDO` es una actualización condicional: dos clics a la vez no aplican dos veces.
+  - Una vista previa con errores por fila no se aplica (409). Tampoco una de más de 24 horas (409 `vista_previa_vencida`).
+  - Aplicar pide **reautenticación** (§12) salvo el stock en modo upsert: un reemplazo desactiva clientes o quita precios, y un upsert de clientes o de una lista cambia a qué precio ve cada cliente (B31).
+  - La aprobación se audita (`importacion.aprobada`, con admin e IP) en la misma transacción que el cambio de estado. La cola solo lleva el id; el worker toma de esa auditoría quién aprobó y, si no la encuentra, no aplica. Si encolar falla, el job vuelve a la vista previa sin ganar vigencia y se audita `importacion.aprobacion_revertida`.
+- **Datos personales** (Ley 1581):
+  - La vista previa de clientes guarda el documento y el correo enmascarados, nunca el nombre. Como mucho 5.000 cambios por vista previa; de los demás, solo el conteo.
+  - La auditoría guarda una fila por cambio, con la lista permitida de `@interoffice/db/auditoria` (sin nombre, documento ni correo), y una de la importación con los conteos.
+  - Cambiar la lista o el correo de un cliente, o desactivarlo, cierra sus sesiones, como en el CRUD (§13). La importación no cambia el documento: es la llave de la fila.
+  - Un cambio de correo cambia a dónde llega el OTP de la lista 2. Por eso se muestra enmascarado (antes y después) en la vista previa, se cuenta aparte (`correosCambiados`) y queda en la auditoría como `correoCambiado`, igual que en el CRUD.
+  - Los cambios de estado que hace el sistema (fallida, vencida, interrumpida) también se auditan, sin actor.
+- **El archivo no vive más de lo necesario:**
+  - Se borra al terminar, al fallar, al cancelar, al vencer o cuando la vista previa trae errores (no se puede aplicar). Nunca se vuelve a servir; queda su SHA-256.
+  - `IMPORTACIONES_DIR` e `IMAGENES_DIR` no pueden ser la misma carpeta ni estar una dentro de otra: un Excel no debe quedar servido como imagen, ni la limpieza borrar imágenes.
+  - El CRUD de precios comparte la fila de la lista antes de escribir y la importación la bloquea con sus precios: una edición a mano no se pierde a mitad de una importación.
+  - La limpieza (cada hora, al minuto 7) cancela las vistas previas vencidas, marca `FALLIDA` lo que lleva más de 30 minutos en curso y borra los `.xlsx` de más de 1 hora que ningún job use.
+  - Solo se borran nombres con la forma `<uuid>.xlsx` dentro de la carpeta.
+- **Pendiente:**
+  - **Producción (fase 8):** Caddy con `request_body max_size 10MB` en la subida, el volumen `importaciones` en el compose de producción con el mismo endurecimiento, y el volumen **fuera** del backup (son archivos de paso con datos personales).
+  - La subida tarda lo que tarda el cliente en mandar 10 MB: a través de Cloudflare se necesita ~1,4 Mbps de subida para no pasar los 60 s de `requestTimeout` (§13).
+  - La plantilla de productos y su importación esperan B14.
+  - Pantalla del asistente (4.3): mostrar los cambios, los avisos y los errores por fila, y el aviso de la reautenticación antes de aplicar un reemplazo.
+  - Los clientes importados no aceptaron la autorización de datos en el sitio ([context/12 B16](../context/12-pendientes-y-preguntas.md)).
+  - **Rol de BD con menos permisos para el worker** (auditoría 3.5, M3): hoy usa el mismo usuario de la API. Debería poder leer y escribir solo las tablas que importa, el `ImportJob`, el `AuditLog` (solo insertar) y las de pg-boss. Va con el compose de producción (fase 8).
+  - **Retención de datos personales** (auditoría 3.5, B6): la vista previa enmascarada y las filas de auditoría de una importación no tienen plazo de borrado. Se define con la política de datos ([context/12 B31](../context/12-pendientes-y-preguntas.md)).
+  - **Límite de frecuencia de las subidas** (segunda revisión 3.5): una vista previa con errores no cuenta para el tope, así que un admin puede encadenar análisis de hasta 1 minuto de CPU y 512 MB. Antes bastaba con cancelar, así que el riesgo es casi el mismo. Falta un límite de N subidas por hora por admin.
+  - **Encolar dentro de la transacción de la aprobación** (`send` de pg-boss sobre la misma conexión): quitaría la reversión. Hoy, si la cola y la BD fallan a la vez, el job queda en `APLICANDO` sin trabajo hasta que la limpieza lo marca interrumpido; la respuesta es 503 de todos modos.
+  - **Alerta de variación de precios** (auditoría 3.5, M1): la vista previa no avisa si un precio sube o baja mucho, ni compara el nombre de la hoja o el título del Excel con la lista elegida. Espera el umbral del usuario (B31).

@@ -21,6 +21,7 @@ import {
   LARGO_MAXIMO_CORREO,
   normalizarCorreo,
   normalizarDocumento,
+  tieneInvisibles,
 } from '@interoffice/shared';
 import type { CellValue, Worksheet } from 'exceljs';
 import { formatoMuestraElValor, largoCelda, numeroCelda, textoCelda } from '../xlsx/celdas.js';
@@ -230,7 +231,7 @@ function leerHoja(
     if (!nombre) error('Falta el nombre o razón social.');
     else if (nombre.length > LARGO_MAXIMO_CLIENTE.nombre) {
       error(`El nombre es muy largo (máximo ${LARGO_MAXIMO_CLIENTE.nombre} caracteres).`);
-    } else if (/[\p{Cc}\p{Cf}]/u.test(nombre)) {
+    } else if (tieneInvisibles(nombre)) {
       error('El nombre tiene caracteres invisibles (de control o de formato); escríbalo de nuevo.');
     }
 

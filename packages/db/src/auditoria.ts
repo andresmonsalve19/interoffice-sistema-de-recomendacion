@@ -36,7 +36,23 @@ export const CAMPOS_AUDITABLES = {
   PriceListItem: ['priceListId', 'productId', 'bundleId', 'precio'],
   // Clientes (3.4): sin nombre, documento, DV ni correo. El nombre de una persona natural es un
   // dato personal y la auditoría no se puede suprimir (Ley 1581); el id basta para seguirlo.
-  Client: ['tipo', 'tipoDoc', 'priceListId', 'activo', 'origen'],
+  // `correoCambiado`: si el correo (al que va el OTP de la lista 2) cambió, sin el correo.
+  Client: ['tipo', 'tipoDoc', 'priceListId', 'activo', 'origen', 'correoCambiado'],
+  // Importaciones (3.5): sin el nombre del archivo, que lo escribe quien lo arma, ni las filas.
+  // Los conteos los arma el worker con el resumen del plan.
+  ImportJob: [
+    'tipo',
+    'modo',
+    'estado',
+    'priceListId',
+    'archivoSha256',
+    'filas',
+    'nuevos',
+    'modificados',
+    'sinCambios',
+    'quitados',
+    'correosCambiados',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;

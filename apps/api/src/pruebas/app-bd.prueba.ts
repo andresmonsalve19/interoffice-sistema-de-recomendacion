@@ -10,6 +10,7 @@ import { CABECERA_CSRF, tokenCsrf } from '../auth-admin/csrf.js';
 import { NOMBRE_GALLETA } from '../auth-admin/galleta.js';
 import type { Entorno } from '../entorno.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
+import type { Encolador } from '../importaciones/cola.js';
 
 /**
  * Pruebas de punta a punta de la API del admin contra PostgreSQL (PRUEBAS_BD=1 y
@@ -71,6 +72,12 @@ export interface ContextoE2e {
   adminId: string;
   /** Carpeta temporal de las imágenes (se borra al final). */
   imagenesDir: string;
+  /** Carpeta temporal de los Excel subidos (se borra al final). */
+  importacionesDir: string;
+  /** Lo que la API encoló (no hay pg-boss en estas pruebas). */
+  encolados: { cola: string; datos: object }[];
+  /** Si es `true`, encolar falla (cola caída). */
+  colaCaida: { valor: boolean };
   /** Solicitud con la sesión del admin, el origen del panel y el token CSRF. */
   enviar: (
     metodo: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
@@ -93,6 +100,16 @@ export async function conApp(
   prueba: (contexto: ContextoE2e) => Promise<void>,
 ): Promise<void> {
   const imagenesDir = await mkdtemp(join(tmpdir(), 'interoffice-imagenes-'));
+  const importacionesDir = await mkdtemp(join(tmpdir(), 'interoffice-importaciones-'));
+  const encolados: { cola: string; datos: object }[] = [];
+  const colaCaida = { valor: false };
+  const encolador: Encolador = {
+    enviar: (cola, datos) => {
+      if (colaCaida.valor) return Promise.reject(new Error('cola caída'));
+      encolados.push({ cola, datos });
+      return Promise.resolve();
+    },
+  };
   let deshecha = false;
   try {
     await prisma
@@ -127,8 +144,9 @@ export async function conApp(
             ...ENTORNO_PRUEBA,
             DATABASE_URL: process.env['DATABASE_URL'] ?? '',
             IMAGENES_DIR: imagenesDir,
+            IMPORTACIONES_DIR: importacionesDir,
           };
-          const app = await crearApp(entorno, { prisma: bd });
+          const app = await crearApp(entorno, { prisma: bd, encolador });
           await app.init();
           await app.getHttpAdapter().getInstance().ready();
           try {
@@ -137,6 +155,9 @@ export async function conApp(
               bd,
               adminId: admin.id,
               imagenesDir,
+              importacionesDir,
+              encolados,
+              colaCaida,
               enviar: (metodo, url, cuerpo, cabeceras = {}) =>
                 app.inject({
                   method: metodo,
@@ -175,6 +196,7 @@ export async function conApp(
     if (!deshecha) throw new Error('La transacción de la prueba no se deshizo.');
   } finally {
     await rm(imagenesDir, { recursive: true, force: true });
+    await rm(importacionesDir, { recursive: true, force: true });
   }
 }
 

@@ -60,7 +60,7 @@ function aFecha(texto: string | null | undefined): Date | null | undefined {
 }
 
 /**
- * Para la auditoría, que guarda solo valores simples (cambios.ts): los alias y los atributos van
+ * Para la auditoría, que guarda solo valores simples (`@interoffice/db/auditoria`): los alias y los atributos van
  * como texto. Los atributos llegan a la IA (mecanismo, brazo…), así que su cambio debe quedar.
  */
 function paraAuditar<T extends { alias: string[]; atributos: Prisma.JsonValue }>(fila: T) {

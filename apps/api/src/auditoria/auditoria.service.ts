@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
-import { cambiosAuditables, type EntidadAuditable } from './cambios.js';
+import { cambiosAuditables, type EntidadAuditable } from '@interoffice/db/auditoria';
 
 /** El cliente o la transacción del cambio que se audita. */
 export type ConsultasAuditoria = Pick<ClientePrisma, 'auditLog'>;
@@ -52,7 +52,7 @@ export interface FilaAuditoria {
 /** Filas por inserción en `registrarCambios`. */
 export const LOTE_AUDITORIA = 1000;
 
-/** La fila de `AuditLog` de un cambio, con solo los campos permitidos (cambios.ts). */
+/** La fila de `AuditLog` de un cambio, con solo los campos permitidos (`@interoffice/db/auditoria`). */
 function filaDe(cambio: CambioAuditado): Prisma.AuditLogCreateManyInput {
   const { antes, despues } = cambiosAuditables(cambio.entidad, cambio.antes, cambio.despues);
   return {
@@ -75,7 +75,7 @@ export class AuditoriaService {
   constructor(@Inject(PRISMA) private readonly bd: ConsultasAuditoria) {}
 
   /**
-   * Registra un cambio con su antes y después (solo los campos permitidos, cambios.ts). Pase
+   * Registra un cambio con su antes y después (solo los campos permitidos, `@interoffice/db/auditoria`). Pase
    * la transacción del cambio (`tx`) para que queden los dos o ninguno.
    */
   async registrarCambio(cambio: CambioAuditado, bd: ConsultasAuditoria = this.bd): Promise<void> {

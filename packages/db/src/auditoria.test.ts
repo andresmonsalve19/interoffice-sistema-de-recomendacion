@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Prisma } from '@interoffice/db';
-import { cambiosAuditables, MAX_TEXTO_AUDITADO, valorAuditable } from './cambios.js';
+import { Prisma } from './index.js';
+import { cambiosAuditables, MAX_TEXTO_AUDITADO, valorAuditable } from './auditoria.js';
 
 const FILA = {
   id: '0193a1b2-0000-7000-8000-000000000001',

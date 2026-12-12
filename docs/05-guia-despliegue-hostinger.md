@@ -61,9 +61,10 @@ systemctl restart ssh   # PRUEBA en otra terminal: ssh -p 2222 deploy@IP antes d
 ## 5. Preparar el servidor para la app
 ```bash
 ssh -p 2222 deploy@IP
-sudo mkdir -p /opt/interoffice/{data/uploads,backups} && sudo chown -R deploy:deploy /opt/interoffice
-# Las imágenes las escribe el usuario `node` del contenedor (UID 1000), no `deploy`
-sudo chown -R 1000:1000 /opt/interoffice/data/uploads
+sudo mkdir -p /opt/interoffice/{data/uploads,data/importaciones,backups} && sudo chown -R deploy:deploy /opt/interoffice
+# Las imágenes y los Excel por importar los escribe el usuario `node` del contenedor (UID 1000), no `deploy`
+sudo chown -R 1000:1000 /opt/interoffice/data/uploads /opt/interoffice/data/importaciones
+sudo chmod 750 /opt/interoffice/data/importaciones
 cd /opt/interoffice
 # Copiar infra/docker-compose.yml e infra/Caddyfile (los copia el workflow o un git clone de solo-infra)
 nano .env    # variables de producción (ver abajo)
@@ -80,6 +81,7 @@ MASTER_KEY=<32 bytes base64: openssl rand -base64 32>      # cifra el TOTP del a
 MASTER_KEY_VERSION=1                                         # súbala al rotar la clave
 ADMIN_ORIGEN=https://<panel>.<dominio>                       # origen exacto del panel (CSRF, docs/03 §12)
 IMAGENES_DIR=/data/uploads/imagenes                          # imágenes de los productos (volumen, ADR-008)
+IMPORTACIONES_DIR=/data/importaciones                        # Excel por importar: API y worker-importaciones (ADR-009)
 SESSION_SECRET=<openssl rand -base64 48>
 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET=…
 EMAIL_PROVIDER=resend  EMAIL_API_KEY=…  EMAIL_FROM=cotizaciones@<dominio>
@@ -123,6 +125,7 @@ GHCR_OWNER=<usuario u org GitHub>
 ## 8. Backups
 - **Base de datos**: cron diario a las 2:00 → `pg_dump -Fc` → **restic** (cifrado) → B2 o R2. Retención: 7 diarios, 4 semanales y 6 mensuales.
 - **Imágenes** (`/opt/interoffice/data/uploads`): el mismo restic.
+- **Excel por importar** (`/opt/interoffice/data/importaciones`): **no** va al backup. Son archivos de paso con datos personales que se borran al terminar cada importación (docs/03 §14).
 - **.env**: copia cifrada fuera del servidor, en un gestor de contraseñas.
 - **Prueba de restauración mensual** en un contenedor aparte (script `infra/scripts/restore-test.sh`).
 

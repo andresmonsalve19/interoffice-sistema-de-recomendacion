@@ -48,23 +48,28 @@ describe('contraseñas con Argon2id', () => {
     await expect(hashContrasena(larga)).rejects.toThrow('Contraseña demasiado larga');
   });
 
-  it('atiende por turnos hasta llenar la cola; pasado el tope responde 503 sin calcular', async () => {
-    const capacidad = MAX_SIMULTANEOS + MAX_EN_ESPERA;
-    const resultados = await Promise.allSettled(
-      Array.from({ length: capacidad + 3 }, () =>
-        verificarContrasena(VECTOR_REFERENCIA, 'password'),
-      ),
-    );
-    const atendidas = resultados.filter((r) => r.status === 'fulfilled');
-    const rechazadas = resultados.filter((r) => r.status === 'rejected');
-    expect(atendidas).toHaveLength(capacidad);
-    expect(atendidas.every((r) => r.value)).toBe(true);
-    expect(rechazadas).toHaveLength(3);
-    for (const r of rechazadas) {
-      expect(r.reason).toBeInstanceOf(ErrorApi);
-      expect((r.reason as ErrorApi).getStatus()).toBe(503);
-    }
-    // Al vaciarse la cola vuelve a atender.
-    expect(await verificarContrasena(VECTOR_REFERENCIA, 'password')).toBe(true);
-  });
+  // Calcula decenas de Argon2id: con la suite entera en paralelo, los 5 s de Vitest no alcanzan.
+  it(
+    'atiende por turnos hasta llenar la cola; pasado el tope responde 503 sin calcular',
+    { timeout: 30_000 },
+    async () => {
+      const capacidad = MAX_SIMULTANEOS + MAX_EN_ESPERA;
+      const resultados = await Promise.allSettled(
+        Array.from({ length: capacidad + 3 }, () =>
+          verificarContrasena(VECTOR_REFERENCIA, 'password'),
+        ),
+      );
+      const atendidas = resultados.filter((r) => r.status === 'fulfilled');
+      const rechazadas = resultados.filter((r) => r.status === 'rejected');
+      expect(atendidas).toHaveLength(capacidad);
+      expect(atendidas.every((r) => r.value)).toBe(true);
+      expect(rechazadas).toHaveLength(3);
+      for (const r of rechazadas) {
+        expect(r.reason).toBeInstanceOf(ErrorApi);
+        expect((r.reason as ErrorApi).getStatus()).toBe(503);
+      }
+      // Al vaciarse la cola vuelve a atender.
+      expect(await verificarContrasena(VECTOR_REFERENCIA, 'password')).toBe(true);
+    },
+  );
 });

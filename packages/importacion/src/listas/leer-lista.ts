@@ -17,6 +17,7 @@
  * misma clave natural que usa la BD (`@interoffice/db/normalizacion`).
  */
 import { claveProducto, normalizarCodigo, normalizarEspacios } from '@interoffice/db/normalizacion';
+import { PRECIO_MAXIMO, tieneInvisibles as invisibles } from '@interoffice/shared';
 import type { Cell, CellValue, Worksheet } from 'exceljs';
 import {
   formatoDePrecioValido,
@@ -73,8 +74,8 @@ export class FormatoListaError extends FormatoExcelError {
   override readonly name: string = 'FormatoListaError';
 }
 
-/** La columna `precio` es INTEGER de 32 bits (ADR-003). */
-export const PRECIO_MAXIMO = 2_147_483_647;
+/** El mismo tope del CRUD del admin (`@interoffice/shared`). */
+export { PRECIO_MAXIMO };
 /** Columnas que identifican el producto de cada precio. */
 const CLAVES = ['codigo', 'referencia'] as const;
 
@@ -315,10 +316,11 @@ function leerHoja(
 }
 
 /**
- * Caracteres de control o de formato (`\p{Cc}`, `\p{Cf}`: U+202E, ancho cero, etiquetas). Los
- * saltos de línea y tabuladores cuentan como espacios, como en la clave de la BD.
+ * Caracteres invisibles (`tieneInvisibles` de shared: U+202E, ancho cero, etiquetas, selectores
+ * de variación…). Los saltos de línea y tabuladores cuentan como espacios, como en la clave de
+ * la BD.
  */
-const tieneInvisibles = (texto: string) => /[\p{Cc}\p{Cf}]/u.test(normalizarEspacios(texto));
+const tieneInvisibles = (texto: string) => invisibles(normalizarEspacios(texto));
 
 function leerPrecio(celda: Cell, fila: number, errores: Problema[]): number | null {
   const error = (mensaje: string) => {

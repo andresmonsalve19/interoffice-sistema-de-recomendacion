@@ -7,7 +7,7 @@
 | App cliente (`apps/web`) | **Next.js (App Router) + Tailwind + shadcn/ui** | Chat con streaming, SSR y buen rendimiento móvil. |
 | App admin (`apps/admin`) | **Next.js separada** | El código del admin nunca se sirve al público; despliegue y acceso independientes. |
 | API (`apps/api`) | **NestJS sobre Fastify** | Módulos, guards, validación y throttling; estructura clara para trabajar con varios agentes. |
-| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. Las importaciones de Excel usan solo los lectores aislados de `@interoffice/importacion` (`leerClientesAislado`, `leerListaPreciosAislado`, `leerStockAislado`: hilo con tiempo y memoria limitados, que necesita `dist/aislado/hilo.js`), en un proceso o contenedor con límite de memoria y aparte de los correos ([ADR-004](adr/004-importacion-de-excel.md), [docs/03 §9](03-seguridad.md)). |
+| Worker (`apps/worker`) | Node + **pg-boss** | Correos, PDF, importaciones, embeddings y evaluaciones, sin Redis. Las importaciones de Excel usan solo los lectores aislados de `@interoffice/importacion` (`leerClientesAislado`, `leerListaPreciosAislado`, `leerStockAislado`: hilo con tiempo y memoria limitados, que necesita `dist/aislado/hilo.js`), en el contenedor `worker-importaciones` (`dist/importaciones.js`), con límite de memoria, sin salida a internet y aparte de los correos ([ADR-004](adr/004-importacion-de-excel.md), [ADR-009](adr/009-importacion-masiva.md), [docs/03 §9 y §14](03-seguridad.md)). |
 | IA (`packages/ai`) | **Vercel AI SDK** (`ai`, `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/google`) | Una interfaz para los 3 proveedores; herramientas y streaming. |
 | Base de datos | **PostgreSQL 16 + pgvector** | Datos relacionales y búsqueda semántica en el mismo motor. |
 | ORM (`packages/db`) | **Prisma** | Migraciones versionadas y tipos. |
@@ -180,5 +180,6 @@ Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-006](adr/006-autenticacion-del-admin.md): autenticación del admin con sesiones en la BD y TOTP propio.
 - ✅ [ADR-007](adr/007-autorizacion-del-admin.md): un solo rol en el admin, token CSRF derivado de la sesión, reautenticación de 5 min y auditoría con lista permitida.
 - ✅ [ADR-008](adr/008-crud-del-admin-e-imagenes.md): CRUD del admin (desactivar, borrar o suprimir) e imágenes en un volumen local, recodificadas con sharp.
+- ✅ [ADR-009](adr/009-importacion-masiva.md): importación masiva con un job por paso, vista previa con huella del plan y el contenedor `worker-importaciones`.
 - Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.

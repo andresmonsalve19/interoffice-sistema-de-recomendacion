@@ -207,11 +207,12 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         orderBy: { id: 'asc' },
         select: { antes: true, despues: true },
       });
-      // Sin datos personales: el renombre, el correo y el documento no quedan.
+      // Sin datos personales: el renombre, el correo y el documento no quedan; que el correo
+      // cambió, sí.
       expect(auditoria).toEqual([
         { antes: {}, despues: {} },
         { antes: { priceListId: a }, despues: { priceListId: b } },
-        { antes: {}, despues: {} },
+        { antes: { correoCambiado: false }, despues: { correoCambiado: true } },
         { antes: { activo: true }, despues: { activo: false } },
         {
           antes: { tipo: 'EMPRESA', tipoDoc: 'NIT' },

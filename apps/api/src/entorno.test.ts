@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { IMAGENES_DIR_DESARROLLO, leerEntorno } from './entorno.js';
+import { IMAGENES_DIR_DESARROLLO, IMPORTACIONES_DIR_DESARROLLO, leerEntorno } from './entorno.js';
 
 /** Clave de prueba: 32 bytes en cero. */
 const CLAVE = Buffer.alloc(32).toString('base64');
@@ -14,6 +14,7 @@ describe('leerEntorno', () => {
     expect(entorno.MASTER_KEY_VERSION).toBe(1);
     expect(entorno.ADMIN_ORIGEN).toBe('http://localhost:3002');
     expect(entorno.IMAGENES_DIR).toBe(resolve(IMAGENES_DIR_DESARROLLO));
+    expect(entorno.IMPORTACIONES_DIR).toBe(resolve(IMPORTACIONES_DIR_DESARROLLO));
   });
 
   it('falla si falta DATABASE_URL, sin imprimir valores', () => {
@@ -38,7 +39,11 @@ describe('leerEntorno', () => {
   });
 
   it('en producción rechaza una clave maestra débil (la de ceros de las pruebas)', () => {
-    const origen = { ADMIN_ORIGEN: 'https://admin.ejemplo.co', IMAGENES_DIR: '/data/imagenes' };
+    const origen = {
+      ADMIN_ORIGEN: 'https://admin.ejemplo.co',
+      IMAGENES_DIR: '/data/imagenes',
+      IMPORTACIONES_DIR: '/data/importaciones',
+    };
     expect(() => leerEntorno({ ...BASE, ...origen, NODE_ENV: 'production' })).toThrow(
       /^Variables de entorno inválidas o faltantes: MASTER_KEY$/,
     );
@@ -61,6 +66,7 @@ describe('leerEntorno', () => {
         NODE_ENV: 'production',
         MASTER_KEY: fuerte,
         IMAGENES_DIR: '/data/imagenes',
+        IMPORTACIONES_DIR: '/data/importaciones',
       }),
     ).toThrow(/^Variables de entorno inválidas o faltantes: ADMIN_ORIGEN$/);
   });
@@ -72,6 +78,7 @@ describe('leerEntorno', () => {
       NODE_ENV: 'production',
       MASTER_KEY: fuerte,
       ADMIN_ORIGEN: 'https://admin.ejemplo.co',
+      IMPORTACIONES_DIR: '/data/importaciones',
     };
     expect(() => leerEntorno(produccion)).toThrow(
       /^Variables de entorno inválidas o faltantes: IMAGENES_DIR$/,
@@ -82,6 +89,23 @@ describe('leerEntorno', () => {
     expect(
       leerEntorno({ ...produccion, IMAGENES_DIR: '/data/uploads/imagenes' }).IMAGENES_DIR,
     ).toBe('/data/uploads/imagenes');
+  });
+
+  it('en producción exige la carpeta de las importaciones, como ruta absoluta', () => {
+    const fuerte = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
+    const produccion = {
+      ...BASE,
+      NODE_ENV: 'production',
+      MASTER_KEY: fuerte,
+      ADMIN_ORIGEN: 'https://admin.ejemplo.co',
+      IMAGENES_DIR: '/data/imagenes',
+    };
+    expect(() => leerEntorno(produccion)).toThrow(
+      /^Variables de entorno inválidas o faltantes: IMPORTACIONES_DIR$/,
+    );
+    expect(() => leerEntorno({ ...produccion, IMPORTACIONES_DIR: 'relativa' })).toThrow(
+      /^Variables de entorno inválidas o faltantes: IMPORTACIONES_DIR$/,
+    );
   });
 
   it.each([
@@ -102,4 +126,23 @@ describe('leerEntorno', () => {
       expect(leerEntorno({ ...BASE, ADMIN_ORIGEN: valor }).ADMIN_ORIGEN).toBe(valor);
     },
   );
+
+  it('rechaza las carpetas de imágenes e importaciones una dentro de la otra', () => {
+    for (const [IMAGENES_DIR, IMPORTACIONES_DIR] of [
+      ['/data/imagenes', '/data/imagenes/importaciones'],
+      ['/data/todo/imagenes', '/data/todo'],
+      ['/data/mismo', '/data/mismo/'],
+    ]) {
+      expect(() => leerEntorno({ ...BASE, IMAGENES_DIR, IMPORTACIONES_DIR })).toThrow(
+        /^Variables de entorno inválidas o faltantes: IMPORTACIONES_DIR$/,
+      );
+    }
+    expect(() =>
+      leerEntorno({
+        ...BASE,
+        IMAGENES_DIR: '/data/imagenes',
+        IMPORTACIONES_DIR: '/data/imagenes-viejas',
+      }),
+    ).not.toThrow();
+  });
 });

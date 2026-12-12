@@ -1,18 +1,19 @@
 import { normalizarEspacios } from '@interoffice/db';
+import { tieneInvisibles } from '@interoffice/shared';
 import { z } from 'zod';
 import { ValidacionZod } from './validacion.js';
 
 /**
- * Caracteres invisibles: de control (salvo salto de línea y tabulación) y de formato (ancho
- * cero, cambio de dirección). Estos textos llegan a los embeddings y al contexto de la IA: un
- * texto escondido sería una vía de inyección de instrucciones (auditoría de la 3.4, OWASP
- * LLM01). Los espacios ya se normalizaron antes de revisar.
+ * Caracteres invisibles (`tieneInvisibles` de shared), salvo el salto de línea y la tabulación.
+ * Estos textos llegan a los embeddings y al contexto de la IA: un texto escondido sería una vía
+ * de inyección de instrucciones (auditorías de la 3.4 y la 3.5, OWASP LLM01). Los espacios ya
+ * se normalizaron antes de revisar.
  */
-const INVISIBLES = /(?![\n\t])[\p{Cc}\p{Cf}]/u;
 const sinInvisibles = {
   message: 'Tiene caracteres invisibles; escríbalo de nuevo.',
 } as const;
-const visible = (valor: string | null) => valor === null || !INVISIBLES.test(valor);
+const visible = (valor: string | null) =>
+  valor === null || !tieneInvisibles(valor, { saltos: true });
 
 /** Texto de una línea: espacios colapsados y recortado, de 1 a `maximo` caracteres. */
 export function texto(maximo: number) {

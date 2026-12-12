@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leerEntorno, leerEntornoEmbeddings } from './entorno.js';
+import { leerEntorno, leerEntornoEmbeddings, leerEntornoImportaciones } from './entorno.js';
 
 describe('leerEntorno (worker)', () => {
   it('acepta una URL de PostgreSQL', () => {
@@ -30,5 +30,19 @@ describe('leerEntorno (worker)', () => {
     })();
     expect(error?.message).toMatch(/DATABASE_URL/);
     expect(error?.message).not.toContain('sk-secreta');
+  });
+
+  it('el proceso de importaciones exige una carpeta absoluta', () => {
+    const url = 'postgresql://u:p@db:5432/x';
+    expect(() => leerEntornoImportaciones({ DATABASE_URL: url })).toThrow(/IMPORTACIONES_DIR/);
+    expect(() =>
+      leerEntornoImportaciones({ DATABASE_URL: url, IMPORTACIONES_DIR: 'relativa/carpeta' }),
+    ).toThrow(/IMPORTACIONES_DIR/);
+    const absoluta =
+      process.platform === 'win32' ? 'C:\\datos\\importaciones' : '/datos/importaciones';
+    expect(
+      leerEntornoImportaciones({ DATABASE_URL: url, IMPORTACIONES_DIR: absoluta })
+        .IMPORTACIONES_DIR,
+    ).toBe(absoluta);
   });
 });

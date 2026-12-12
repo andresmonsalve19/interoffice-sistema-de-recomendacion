@@ -11,6 +11,7 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
+import { PRECIO_MAXIMO } from '@interoffice/shared';
 import { z } from 'zod';
 import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { conAlgunCampo, pipeId, texto, textoOpcional } from '../comun/esquemas.js';
@@ -18,9 +19,6 @@ import { camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { ListasService } from './listas.service.js';
 import { PreciosService } from './precios.service.js';
-
-/** Tope de un precio unitario en COP: cabe en el `Int` de la BD con margen. */
-export const PRECIO_MAXIMO = 1_000_000_000;
 
 const esquemaListaNueva = z.strictObject({
   numero: z.number().int().min(1).max(32_767),

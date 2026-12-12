@@ -1,3 +1,25 @@
+export { LARGO_MAXIMO_NOTA_STOCK, PRECIO_MAXIMO, STOCK_MAXIMO } from './catalogo.js';
 export { esCorreoValido, LARGO_MAXIMO_CORREO, normalizarCorreo } from './correo.js';
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
+export { enmascararCorreo, enmascararDocumento } from './mascaras.js';
+export {
+  COLA_ANALIZAR,
+  COLA_APLICAR,
+  COLA_LIMPIAR,
+  MAX_CAMBIOS_VISTA_PREVIA,
+  MAX_IMPORTACIONES_EN_CURSO,
+  MAX_IMPORTACIONES_POR_ADMIN,
+  NOMBRE_ARCHIVO_IMPORTACION,
+  OPCIONES_COLA_IMPORTACION,
+  TOPE_ARCHIVO_IMPORTACION,
+  VIGENCIA_VISTA_PREVIA_MS,
+  type AccionImportacion,
+  type CambioImportacion,
+  type ProblemaImportacion,
+  type ResumenImportacion,
+  type TrabajoAnalisis,
+  type TrabajoAplicacion,
+  type VistaPreviaImportacion,
+} from './importaciones.js';
+export { tieneInvisibles } from './texto.js';

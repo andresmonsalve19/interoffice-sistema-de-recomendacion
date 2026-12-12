@@ -26,6 +26,7 @@ services:
     volumes:
       - postgres-datos:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [default, importaciones]
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
@@ -59,6 +60,7 @@ services:
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
       ADMIN_ORIGEN: ${ADMIN_ORIGEN:-http://localhost:3002}
       IMAGENES_DIR: /data/uploads/imagenes
+      IMPORTACIONES_DIR: /data/importaciones
     # Endurecimiento (docs/03 §2): sistema de archivos de solo lectura salvo el volumen de las
     # imágenes y /tmp en memoria, sin capacidades de Linux ni escalada de privilegios.
     read_only: true
@@ -68,6 +70,8 @@ services:
     volumes:
       # Imágenes de los productos (docs/02), escritas por el usuario `node` (UID 1000).
       - uploads:/data/uploads
+      # Excel subidos para importar (ADR-009): los lee y los borra worker-importaciones.
+      - importaciones:/data/importaciones
     ports:
       - '127.0.0.1:4000:4000'
     depends_on:
@@ -91,6 +95,33 @@ services:
     environment:
       NODE_ENV: production # igual que en el despliegue
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker-importaciones:
+    # Analiza y aplica las importaciones por Excel (ADR-009), aparte del worker de correos: un
+    # archivo hostil no tumba la API ni las colas de OTP. Un job a la vez.
+    build:
+      context: ..
+      dockerfile: infra/docker/node.Dockerfile
+      args: { APP: worker }
+    command: ['node', 'dist/importaciones.js']
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      IMPORTACIONES_DIR: /data/importaciones
+    # Tope de memoria del contenedor: los lectores aislados tienen el suyo por hilo.
+    mem_limit: 768m
+    pids_limit: 128
+    read_only: true
+    tmpfs: ['/tmp:size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    volumes:
+      - importaciones:/data/importaciones
+    # Solo la red interna con PostgreSQL: sin salida a internet.
+    networks: [importaciones]
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -138,6 +169,13 @@ services:
           "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
 
+networks:
+  default:
+  # Sin salida a internet: solo PostgreSQL y el worker de importaciones.
+  importaciones:
+    internal: true
+
 volumes:
   postgres-datos:
   uploads:
+  importaciones:
