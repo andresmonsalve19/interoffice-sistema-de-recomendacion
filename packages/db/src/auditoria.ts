@@ -72,6 +72,9 @@ export const CAMPOS_AUDITABLES = {
   PromptVersion: ['agente', 'version', 'estado', 'autor', 'huella'],
   // Presupuesto de la IA (4.5). `alertasPct`, separados por comas (lo arma el servicio).
   BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope'],
+  // Conversaciones (4.6): solo se audita que un admin abrió una (`conversacion.consultada`),
+  // sin ningún campo: el texto lo escribe el cliente y puede traer datos personales.
+  Conversation: [],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;
