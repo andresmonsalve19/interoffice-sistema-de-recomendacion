@@ -61,6 +61,12 @@ services:
       ADMIN_ORIGEN: ${ADMIN_ORIGEN:-http://localhost:3002}
       IMAGENES_DIR: /data/uploads/imagenes
       IMPORTACIONES_DIR: /data/importaciones
+      # Identificación del cliente (3.6, ADR-010): web local, clave de prueba de Turnstile (solo
+      # se acepta con la web local) y los correos a Mailpit (http://localhost:8025).
+      WEB_ORIGEN: http://localhost:3000
+      TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
+      SMTP_URL: smtp://mailpit:1025
+      CORREO_REMITENTE: Interoffice (desarrollo) <no-responder@interoffice.localhost>
     # Endurecimiento (docs/03 §2): sistema de archivos de solo lectura salvo el volumen de las
     # imágenes y /tmp en memoria, sin capacidades de Linux ni escalada de privilegios.
     read_only: true

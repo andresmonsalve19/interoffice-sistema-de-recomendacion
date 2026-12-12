@@ -11,4 +11,9 @@ export const ENTORNO_PRUEBA: Entorno = {
   // Las pruebas que escriben imágenes usan una carpeta temporal propia.
   IMAGENES_DIR: '/ruta/inexistente/imagenes',
   IMPORTACIONES_DIR: '/ruta/inexistente/importaciones',
+  WEB_ORIGEN: 'https://www.prueba.co',
+  TURNSTILE_SECRET: '1x0000000000000000000000000000000AA',
+  SMTP_URL: 'smtp://127.0.0.1:1',
+  SMTP_EXIGE_TLS: true,
+  CORREO_REMITENTE: 'no-responder@prueba.co',
 };
