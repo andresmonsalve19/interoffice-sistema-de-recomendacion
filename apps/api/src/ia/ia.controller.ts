@@ -21,8 +21,11 @@ import {
 } from '../auth-admin/guardia.js';
 import { pipeId, textoLargo } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { ErrorApi } from '../comun/error-api.js';
 import { AgentesService } from './agentes.service.js';
 import { ClavesService } from './claves.service.js';
+import { GatewayIaService, type ResultadoPrueba } from './gateway.service.js';
 import { PromptsService } from './prompts.service.js';
 
 /**
@@ -43,6 +46,8 @@ export function esModeloValido(proveedor: ProveedorIA, modelo: string): boolean 
   if (modelo.includes('..')) return false;
   return (proveedor === 'GOOGLE' ? MODELO_GOOGLE : MODELO_SIN_RUTA).test(modelo);
 }
+/** Espera entre dos pruebas del mismo agente desde el panel. */
+export const ESPERA_PRUEBA_MS = 10_000;
 /** Tope de tokens de respuesta por llamada; el gateway (fase 5) aplica además el presupuesto. */
 export const MAX_TOKENS = 128_000;
 /** Tope del texto de un prompt, en caracteres y en bytes: el cuerpo no pasa de 64 KiB (app.ts). */
@@ -135,7 +140,14 @@ export class ClavesController {
 /** Modelo y parámetros de cada agente (tarea 4.4). */
 @Controller('admin-api/ia/agentes')
 export class AgentesController {
-  constructor(@Inject(AgentesService) private readonly agentes: AgentesService) {}
+  /** Agentes con una prueba en curso o reciente: una a la vez y cada `ESPERA_PRUEBA_MS`. */
+  private readonly pruebas = new Map<AgenteIA, number>();
+
+  constructor(
+    @Inject(AgentesService) private readonly agentes: AgentesService,
+    @Inject(GatewayIaService) private readonly gateway: GatewayIaService,
+    @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+  ) {}
 
   @Get()
   listar() {
@@ -156,6 +168,54 @@ export class AgentesController {
     @ExigirReautenticacion() exigirReautenticacion: () => void,
   ) {
     return this.agentes.configurar(nombre, cuerpo, actor, exigirReautenticacion);
+  }
+
+  /**
+   * Prueba el agente con un mensaje fijo, sin su prompt ni datos de clientes (tarea 5.1): dice
+   * qué modelo respondió, si fue el respaldo, o por qué fallaron los dos. Cuesta unos pocos
+   * tokens y queda en el gasto y en la auditoría.
+   */
+  @Post(':agente/probar')
+  @HttpCode(200)
+  async probar(
+    @Param('agente', new ValidacionZod(agente)) nombre: AgenteIA,
+    @ActorAdmin() actor: Actor,
+  ): Promise<ResultadoPrueba> {
+    const ahora = Date.now();
+    const anterior = this.pruebas.get(nombre);
+    if (anterior !== undefined && ahora - anterior < ESPERA_PRUEBA_MS) {
+      throw new ErrorApi(
+        429,
+        'prueba_reciente',
+        'Ya se está probando este agente o se probó hace poco. Espere unos segundos.',
+      );
+    }
+    // En curso: ninguna otra prueba del agente hasta que termine y pase la espera.
+    this.pruebas.set(nombre, Number.POSITIVE_INFINITY);
+    try {
+      const resultado = await this.gateway.probar(nombre);
+      await this.auditoria.registrarCambio({
+        ...actor,
+        accion: 'agente_ia.probado',
+        entidad: 'AgentConfig',
+        entidadId: null,
+        antes: null,
+        despues: {
+          agente: nombre,
+          ...(resultado.ok
+            ? {
+                proveedor: resultado.respondio.proveedor,
+                modelo: resultado.respondio.modelo,
+                resultado: resultado.respondio.respaldo ? 'respaldo' : 'principal',
+              }
+            : { resultado: resultado.codigo }),
+        },
+      });
+      return resultado;
+    } finally {
+      // La espera cuenta desde que termina: dos pruebas del mismo agente nunca se cruzan.
+      this.pruebas.set(nombre, Date.now());
+    }
   }
 }
 

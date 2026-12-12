@@ -15,6 +15,7 @@ import { ConversacionesModule } from './conversaciones/conversaciones.module.js'
 import type { Encolador } from './importaciones/cola.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
+import type { OpcionesGateway } from './ia/gateway.service.js';
 import { IaModule } from './ia/ia.module.js';
 import { ImportacionesModule } from './importaciones/importaciones.module.js';
 import {
@@ -75,6 +76,8 @@ export interface OpcionesApp {
   authAdmin?: OpcionesAuthAdmin;
   /** Tiempos y hora del tablero de gasto. */
   gasto?: Partial<OpcionesGasto>;
+  /** Fábrica de modelos simulados y esperas cortas del gateway de IA. */
+  ia?: OpcionesGateway;
 }
 
 @Module({})
@@ -98,7 +101,7 @@ export class AppModule {
         PreciosModule,
         ClientesModule,
         ImportacionesModule.con(opciones.encolador),
-        IaModule,
+        IaModule.con(opciones.ia),
         GastoModule.con(opciones.gasto),
         ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),

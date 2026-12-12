@@ -122,6 +122,22 @@ describe('crearGateway.preparar', () => {
     await expect(gateway.preparar('ASESOR')).rejects.toMatchObject({ codigo: 'SIN_PROMPT' });
   });
 
+  it('sin prompt (prueba del panel) responde sin el prompt aunque el agente no tenga uno', async () => {
+    const { gateway, llamadas } = armar({
+      configuracion: config({ prompt: null }),
+      modelos: { 'principal-1': () => Promise.resolve(respuesta('listo')) },
+    });
+    const resultado = await gateway.generarTexto('ASESOR', {
+      mensajes: [{ role: 'user', content: 'Responda: listo' }],
+      sinPrompt: true,
+      maxTokens: 32,
+    });
+    expect(resultado.texto).toBe('listo');
+    const enviado = llamadas['principal-1']?.[0];
+    expect(enviado?.maxOutputTokens).toBe(32);
+    expect(enviado?.prompt.some((m) => m.role === 'system')).toBe(false);
+  });
+
   it('entrega el prompt activo y los ajustes del agente, con los reintentos del SDK en 0', async () => {
     const { gateway } = armar({ modelos: {} });
     const preparado = await gateway.preparar('ASESOR', { conversacionId: 'c-1' });

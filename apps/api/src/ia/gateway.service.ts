@@ -1,0 +1,189 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import {
+  type AgenteIA,
+  type ConfiguracionAgente,
+  crearGateway,
+  ErrorDeIA,
+  type FabricaDeModelos,
+  type GatewayIA,
+  type IntentoFallido,
+  type Respondio,
+  type UsoDeLlamada,
+} from '@interoffice/ai';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
+import { PRISMA } from '../configuracion.js';
+import { ClavesService } from './claves.service.js';
+
+/** Para las pruebas: otra fábrica de modelos (sin red) y esperas cortas entre reintentos. */
+export const OPCIONES_GATEWAY = Symbol('OPCIONES_GATEWAY');
+export interface OpcionesGateway {
+  fabrica?: FabricaDeModelos;
+  esperaBaseMs?: number;
+}
+
+/** Lo que el modelo responde a la prueba; no lleva datos de nadie. */
+const MENSAJE_PRUEBA = 'Responda solo con la palabra: listo';
+/** Tope de la prueba: basta con saber que el proveedor contesta. */
+const TOKENS_PRUEBA = 32;
+const TIEMPO_PRUEBA_MS = 30_000;
+
+/** Resultado de probar un agente desde el panel: nunca trae el texto de un error del proveedor. */
+export type ResultadoPrueba =
+  | {
+      ok: true;
+      respondio: Respondio;
+      tokensEntrada: number;
+      tokensSalida: number;
+      duracionMs: number;
+    }
+  | {
+      ok: false;
+      codigo: ErrorDeIA['codigo'];
+      mensaje: string;
+      intentos: readonly IntentoFallido[];
+      duracionMs: number;
+    };
+
+/** Costo en USD de una llamada con el precio vigente, redondeado a 6 decimales como la tabla. */
+export function costoDeLlamada(
+  precio: { usdPorMTokIn: Prisma.Decimal; usdPorMTokOut: Prisma.Decimal },
+  tokensEntrada: number,
+  tokensSalida: number,
+): Prisma.Decimal {
+  return precio.usdPorMTokIn
+    .mul(tokensEntrada)
+    .plus(precio.usdPorMTokOut.mul(tokensSalida))
+    .div(1_000_000)
+    .toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+/**
+ * El gateway de IA de la API (tarea 5.1, ADR-016): lee el modelo, el respaldo y el prompt de
+ * cada agente en cada llamada (cambiar de proveedor en el panel no pide desplegar), descifra
+ * la clave solo en memoria y registra cada llamada en `UsageEvent` con el precio de
+ * `ModelPricing` vigente.
+ */
+@Injectable()
+export class GatewayIaService {
+  private readonly registro = new Logger(GatewayIaService.name);
+  readonly gateway: GatewayIA;
+
+  constructor(
+    @Inject(PRISMA) private readonly bd: ClientePrisma,
+    @Inject(ClavesService) private readonly claves: ClavesService,
+    @Inject(OPCIONES_GATEWAY) opciones: OpcionesGateway,
+  ) {
+    this.gateway = crearGateway({
+      configuracion: (agente) => this.configuracion(agente),
+      clave: (proveedor) => this.claves.claveActiva(proveedor),
+      registrarUso: (uso) => this.registrarUso(uso),
+      // Como objeto (RegistroNest lo escribe en `datos`, con los campos ocultos): solo el modelo,
+      // el motivo y el estado HTTP, nunca el mensaje ni el cuerpo enviado.
+      alFallar: (aviso) => {
+        this.registro.warn({ evento: 'ia.fallo', ...aviso });
+      },
+      alFallarRegistro: (error, uso) => {
+        this.registro.error({
+          evento: 'ia.uso_sin_registrar',
+          agente: uso.agente,
+          proveedor: uso.proveedor,
+          modelo: uso.modelo,
+          tokensEntrada: uso.tokensEntrada,
+          tokensSalida: uso.tokensSalida,
+          error: error instanceof Error ? error.name : 'desconocido',
+        });
+      },
+      ...(opciones.fabrica ? { fabrica: opciones.fabrica } : {}),
+      ...(opciones.esperaBaseMs === undefined ? {} : { esperaBaseMs: opciones.esperaBaseMs }),
+    });
+  }
+
+  /** La configuración del agente y su prompt activo, leídos en cada llamada. */
+  async configuracion(agente: AgenteIA): Promise<ConfiguracionAgente | null> {
+    const fila = await this.bd.agentConfig.findUnique({
+      where: { agente },
+      select: {
+        proveedor: true,
+        modelo: true,
+        temperatura: true,
+        maxTokens: true,
+        proveedorRespaldo: true,
+        modeloRespaldo: true,
+        promptVersion: { select: { id: true, contenido: true, estado: true } },
+      },
+    });
+    if (!fila) return null;
+    const prompt = fila.promptVersion?.estado === 'ACTIVA' ? fila.promptVersion : null;
+    return {
+      principal: { proveedor: fila.proveedor, modelo: fila.modelo },
+      respaldo:
+        fila.proveedorRespaldo && fila.modeloRespaldo
+          ? { proveedor: fila.proveedorRespaldo, modelo: fila.modeloRespaldo }
+          : null,
+      temperatura: fila.temperatura.toNumber(),
+      maxTokens: fila.maxTokens,
+      prompt: prompt ? { id: prompt.id, contenido: prompt.contenido } : null,
+    };
+  }
+
+  /**
+   * Registra la llamada con el precio vigente de su modelo. Sin precio registrado, el costo
+   * queda en 0 y se avisa en el log (context/12 B43): el gasto real lo cobra el proveedor.
+   */
+  async registrarUso(uso: UsoDeLlamada): Promise<void> {
+    const precio = await this.bd.modelPricing.findFirst({
+      where: { proveedor: uso.proveedor, modelo: uso.modelo, vigenteDesde: { lte: new Date() } },
+      orderBy: { vigenteDesde: 'desc' },
+      select: { usdPorMTokIn: true, usdPorMTokOut: true },
+    });
+    if (!precio) {
+      this.registro.warn({ evento: 'ia.sin_precio', proveedor: uso.proveedor, modelo: uso.modelo });
+    }
+    await this.bd.usageEvent.create({
+      data: {
+        agente: uso.agente,
+        proveedor: uso.proveedor,
+        modelo: uso.modelo,
+        tokensIn: uso.tokensEntrada,
+        tokensOut: uso.tokensSalida,
+        costoUsd: precio
+          ? costoDeLlamada(precio, uso.tokensEntrada, uso.tokensSalida)
+          : new Prisma.Decimal(0),
+        conversationId: uso.conversacionId,
+      },
+    });
+  }
+
+  /**
+   * Prueba el agente con un mensaje fijo, sin su prompt ni datos de clientes, y dice qué
+   * modelo respondió. Registra el uso como cualquier llamada.
+   */
+  async probar(agente: AgenteIA): Promise<ResultadoPrueba> {
+    const inicio = performance.now();
+    const duracion = () => Math.round(performance.now() - inicio);
+    try {
+      const resultado = await this.gateway.generarTexto(agente, {
+        mensajes: [{ role: 'user', content: MENSAJE_PRUEBA }],
+        sinPrompt: true,
+        maxTokens: TOKENS_PRUEBA,
+        tiempoMaximoMs: TIEMPO_PRUEBA_MS,
+      });
+      return {
+        ok: true,
+        respondio: resultado.respondio,
+        tokensEntrada: resultado.tokensEntrada,
+        tokensSalida: resultado.tokensSalida,
+        duracionMs: duracion(),
+      };
+    } catch (error) {
+      if (!ErrorDeIA.esInstancia(error)) throw error;
+      return {
+        ok: false,
+        codigo: error.codigo,
+        mensaje: error.message,
+        intentos: error.intentos,
+        duracionMs: duracion(),
+      };
+    }
+  }
+}

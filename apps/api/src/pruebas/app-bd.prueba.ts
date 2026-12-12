@@ -129,7 +129,7 @@ export function clientePruebas(): ClientePrisma {
 export async function conApp(
   prisma: ClientePrisma,
   prueba: (contexto: ContextoE2e) => Promise<void>,
-  extra: Pick<OpcionesApp, 'gasto'> = {},
+  extra: Pick<OpcionesApp, 'gasto' | 'ia'> = {},
 ): Promise<void> {
   const imagenesDir = await mkdtemp(join(tmpdir(), 'interoffice-imagenes-'));
   const importacionesDir = await mkdtemp(join(tmpdir(), 'interoffice-importaciones-'));

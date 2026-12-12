@@ -264,6 +264,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@interoffice/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@interoffice/db':
         specifier: workspace:*
         version: link:../../packages/db

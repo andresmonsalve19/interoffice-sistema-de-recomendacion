@@ -69,6 +69,11 @@ export interface OpcionesGenerarTexto extends ContextoLlamada {
   tiempoMaximoMs?: number;
   /** Tope de tokens de salida menor que el del agente (p. ej., una prueba corta). */
   maxTokens?: number;
+  /**
+   * Sin el prompt del agente: solo para probar desde el panel que el proveedor, el modelo y la
+   * clave responden, con un mensaje fijo y sin pagar los tokens del prompt.
+   */
+  sinPrompt?: boolean;
 }
 
 export interface TextoGenerado {
@@ -91,18 +96,20 @@ const NADA = () => undefined;
  * nada de eso está fijo en el código (docs/04 §1).
  */
 export function crearGateway(puertos: PuertosGateway): GatewayIA {
-  async function preparar(
-    agente: AgenteIA,
-    contexto: ContextoLlamada = {},
-  ): Promise<AgentePreparado> {
+  async function leerConfiguracion(agente: AgenteIA): Promise<ConfiguracionAgente> {
     const config = await puertos.configuracion(agente);
     if (!config) {
       throw new ErrorDeIA('SIN_CONFIGURACION', `El agente ${agente} no tiene modelo configurado.`);
     }
-    if (!config.prompt) {
-      throw new ErrorDeIA('SIN_PROMPT', `El agente ${agente} no tiene un prompt activo.`);
-    }
-    const modelo = crearModeloConRespaldo({
+    return config;
+  }
+
+  function armarModelo(
+    agente: AgenteIA,
+    config: ConfiguracionAgente,
+    contexto: ContextoLlamada,
+  ): ModeloConRespaldo {
+    return crearModeloConRespaldo({
       agente,
       principal: config.principal,
       respaldo: config.respaldo,
@@ -115,9 +122,19 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
       ...(puertos.reintentos === undefined ? {} : { reintentos: puertos.reintentos }),
       ...(puertos.esperaBaseMs === undefined ? {} : { esperaBaseMs: puertos.esperaBaseMs }),
     });
+  }
+
+  async function preparar(
+    agente: AgenteIA,
+    contexto: ContextoLlamada = {},
+  ): Promise<AgentePreparado> {
+    const config = await leerConfiguracion(agente);
+    if (!config.prompt) {
+      throw new ErrorDeIA('SIN_PROMPT', `El agente ${agente} no tiene un prompt activo.`);
+    }
     return {
       agente,
-      modelo,
+      modelo: armarModelo(agente, config, contexto),
       system: config.prompt.contenido,
       promptVersionId: config.prompt.id,
       principal: config.principal,
@@ -134,13 +151,26 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
     agente: AgenteIA,
     opciones: OpcionesGenerarTexto,
   ): Promise<TextoGenerado> {
-    const preparado = await preparar(agente, opciones);
+    let preparado: Pick<AgentePreparado, 'modelo' | 'ajustes'> & { system?: string };
+    if (opciones.sinPrompt) {
+      const config = await leerConfiguracion(agente);
+      preparado = {
+        modelo: armarModelo(agente, config, opciones),
+        ajustes: {
+          temperature: config.temperatura,
+          maxOutputTokens: config.maxTokens,
+          maxRetries: 0,
+        },
+      };
+    } else {
+      preparado = await preparar(agente, opciones);
+    }
     const tiempo = AbortSignal.timeout(opciones.tiempoMaximoMs ?? 60_000);
     const senal = opciones.senal ? AbortSignal.any([opciones.senal, tiempo]) : tiempo;
     try {
       const resultado = await generateText({
         model: preparado.modelo,
-        system: preparado.system,
+        ...(preparado.system === undefined ? {} : { system: preparado.system }),
         messages: opciones.mensajes,
         ...preparado.ajustes,
         ...(opciones.maxTokens === undefined
