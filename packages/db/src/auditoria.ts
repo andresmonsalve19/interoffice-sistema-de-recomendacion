@@ -63,6 +63,13 @@ export const CAMPOS_AUDITABLES = {
     'quitados',
     'correosCambiados',
   ],
+  // IA (4.4). La clave, ni cifrada ni en claro, nunca llega aquí: solo sus últimos 4 caracteres,
+  // que ya se muestran en el panel, y la versión de la llave maestra con que se cifró.
+  AIProviderConfig: ['proveedor', 'last4', 'keyVersion', 'activo'],
+  AgentConfig: ['agente', 'proveedor', 'modelo', 'temperatura', 'maxTokens', 'promptVersionId'],
+  // El texto del prompt no se guarda (puede ser largo y se recortaría): su huella SHA-256 dice
+  // qué versión exacta se activó; el texto sigue en `PromptVersion`, que no se borra al activar.
+  PromptVersion: ['agente', 'version', 'estado', 'autor', 'huella'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;
