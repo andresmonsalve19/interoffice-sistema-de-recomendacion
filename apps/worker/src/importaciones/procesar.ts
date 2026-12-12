@@ -4,8 +4,9 @@
  * vio) y limpiar (vence las vistas previas viejas y los jobs atascados).
  *
  * Cada paso cambia el estado con una condición sobre el anterior: si el admin canceló mientras
- * tanto, el paso no pisa la cancelación. Los mensajes guardados son textos fijos o los de los
- * lectores (sin datos del archivo); de un error inesperado solo va al log su tipo.
+ * tanto, el paso no pisa la cancelación. Cada cambio de estado queda en la auditoría (los del
+ * sistema, sin actor). Los mensajes guardados son textos fijos o los de los lectores (sin datos
+ * del archivo); de un error inesperado solo va al log su tipo.
  */
 import {
   AnalisisOcupadoError,
@@ -21,7 +22,6 @@ import {
   MAX_CAMBIOS_VISTA_PREVIA,
   VIGENCIA_VISTA_PREVIA_MS,
   type ProblemaImportacion,
-  type TrabajoAplicacion,
   type VistaPreviaImportacion,
 } from '@interoffice/shared';
 import {
@@ -68,9 +68,16 @@ export class VistaPreviaDesactualizadaError extends Error {
   }
 }
 
-class ImportacionNoSoportadaError extends Error {
-  override readonly name = 'ImportacionNoSoportadaError';
+/** Un rechazo con un mensaje fijo para el admin. */
+class ImportacionRechazadaError extends Error {
+  override readonly name = 'ImportacionRechazadaError';
 }
+
+/** Mensaje de un error inesperado: el detalle solo va al log, y solo su tipo. */
+export const MENSAJE_GENERICO =
+  'No se pudo procesar la importación: suba el archivo otra vez y, si se repite, revíselo.';
+/** Mensaje de un job que quedó a medias (el worker se reinició o se atascó). */
+export const MENSAJE_INTERRUMPIDA = 'La importación se interrumpió: suba el archivo otra vez.';
 
 const CAMPOS_JOB = {
   id: true,
@@ -81,6 +88,8 @@ const CAMPOS_JOB = {
   archivoSha256: true,
   preview: true,
 } as const;
+/** Lo que la auditoría guarda de un cambio de estado del sistema (lista permitida). */
+const sistema = (importacionId: string): Autor => ({ actorId: null, ip: null, importacionId });
 type Job = Prisma.ImportJobGetPayload<{ select: typeof CAMPOS_JOB }>;
 
 /** Lo leído del archivo, ya sin el tipo. */
@@ -102,7 +111,7 @@ async function leer(
   switch (job.tipo) {
     case 'CLIENTES': {
       const listas = [...(await listasPorNumero(bd, false)).keys()];
-      if (listas.length === 0) throw new ImportacionNoSoportadaError('No hay listas de precios.');
+      if (listas.length === 0) throw new ImportacionRechazadaError('No hay listas de precios.');
       return leerClientesAislado(contenido, { listas }, aislamiento);
     }
     case 'STOCK':
@@ -116,7 +125,7 @@ async function leer(
       return { hoja, titulo, filas, errores, avisos };
     }
     default:
-      throw new ImportacionNoSoportadaError('Este tipo de importación aún no está disponible.');
+      throw new ImportacionRechazadaError('Este tipo de importación aún no está disponible.');
   }
 }
 
@@ -149,7 +158,7 @@ async function armar(
       const listaId = job.priceListId;
       const datos = listaId === null ? null : await datosDeLista(bd, listaId, bloquear);
       if (listaId === null || datos === null) {
-        throw new ImportacionNoSoportadaError('La lista de precios elegida ya no existe.');
+        throw new ImportacionRechazadaError('La lista de precios elegida ya no existe.');
       }
       const plan = planLista(
         leido.filas as Parameters<typeof planLista>[0],
@@ -161,7 +170,7 @@ async function armar(
       return { plan, ejecutar: (autor) => ejecutarLista(bd, listaId, plan.operaciones, autor) };
     }
     default:
-      throw new ImportacionNoSoportadaError('Este tipo de importación aún no está disponible.');
+      throw new ImportacionRechazadaError('Este tipo de importación aún no está disponible.');
   }
 }
 
@@ -184,7 +193,7 @@ function mensajeDe(error: unknown, op: OpcionesProceso, importacionId: string): 
     error instanceof ArchivoNoDisponibleError ||
     error instanceof AnalisisOcupadoError ||
     error instanceof VistaPreviaDesactualizadaError ||
-    error instanceof ImportacionNoSoportadaError
+    error instanceof ImportacionRechazadaError
   ) {
     return error.message;
   }
@@ -193,7 +202,34 @@ function mensajeDe(error: unknown, op: OpcionesProceso, importacionId: string): 
   op.log?.(
     `[importaciones] ${importacionId}: error inesperado (${error instanceof Error ? error.name : typeof error}${codigo}).`,
   );
-  return 'No se pudo procesar la importación. Intente de nuevo; si se repite, revise el archivo.';
+  return MENSAJE_GENERICO;
+}
+
+/**
+ * Pasa el job de `desde` a `hasta` y lo audita, todo o nada. Devuelve si cambió: si no (el admin
+ * canceló, otro paso lo tomó), no se toca nada más, ni el archivo.
+ */
+async function cambiarEstado(
+  bd: ClientePrisma,
+  job: Pick<Job, 'id'>,
+  accion: string,
+  desde: EstadoImportacion,
+  data: Prisma.ImportJobUpdateManyMutationInput & { estado: EstadoImportacion },
+): Promise<boolean> {
+  return bd.$transaction(async (tx) => {
+    const { count } = await tx.importJob.updateMany({ where: { id: job.id, estado: desde }, data });
+    if (count === 0) return false;
+    await auditar(tx, sistema(job.id), [
+      {
+        accion,
+        entidad: 'ImportJob',
+        entidadId: job.id,
+        antes: { estado: desde },
+        despues: { estado: data.estado },
+      },
+    ]);
+    return true;
+  });
 }
 
 async function fallar(
@@ -202,12 +238,25 @@ async function fallar(
   job: Pick<Job, 'id' | 'archivoPath'>,
   desde: EstadoImportacion,
   mensaje: string,
+  accion = 'importacion.fallida',
 ) {
-  await bd.importJob.updateMany({
-    where: { id: job.id, estado: desde },
-    data: { estado: 'FALLIDA', errores: json([{ fila: null, mensaje }]) },
+  const data = { estado: 'FALLIDA' as const, errores: json([{ fila: null, mensaje }]) };
+  if (await cambiarEstado(bd, job, accion, desde, data)) {
+    await borrarArchivo(op.dir, job.archivoPath).catch(() => undefined);
+  }
+}
+
+/** Quién aprobó: la API lo deja en la auditoría en la misma transacción que la aprobación. */
+async function aprobador(bd: ClientePrisma, importacionId: string): Promise<Autor> {
+  const aprobacion = await bd.auditLog.findFirst({
+    where: { entidad: 'ImportJob', entidadId: importacionId, accion: 'importacion.aprobada' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { actorId: true, ip: true },
   });
-  await borrarArchivo(op.dir, job.archivoPath).catch(() => undefined);
+  if (!aprobacion?.actorId) {
+    throw new ImportacionRechazadaError('La importación no tiene una aprobación registrada.');
+  }
+  return { actorId: aprobacion.actorId, ip: aprobacion.ip, importacionId };
 }
 
 /** Analiza un job `PENDIENTE` y lo deja en `VISTA_PREVIA` (o `FALLIDA`). */
@@ -235,7 +284,7 @@ export async function analizar(bd: ClientePrisma, importacionId: string, op: Opc
       ...(leido.hoja === undefined ? {} : { hoja: leido.hoja }),
       ...(leido.titulo === undefined ? {} : { titulo: leido.titulo }),
     };
-    await bd.importJob.updateMany({
+    const guardada = await bd.importJob.updateMany({
       where: { id: job.id, estado: 'VALIDANDO' },
       data: {
         estado: 'VISTA_PREVIA',
@@ -243,20 +292,27 @@ export async function analizar(bd: ClientePrisma, importacionId: string, op: Opc
         errores: errores.length > 0 ? json(recortar(errores)) : Prisma.DbNull,
       },
     });
+    // Con errores no se puede aplicar: el archivo (con datos personales) ya no sirve.
+    if (guardada.count > 0 && errores.length > 0) {
+      await borrarArchivo(op.dir, job.archivoPath).catch(() => undefined);
+    }
   } catch (error) {
     await fallar(bd, op, job, 'VALIDANDO', mensajeDe(error, op, job.id));
   }
 }
 
-/** Aplica un job `APLICANDO` (la API lo pasó a ese estado) y lo deja `COMPLETADA` o `FALLIDA`. */
-export async function aplicar(bd: ClientePrisma, trabajo: TrabajoAplicacion, op: OpcionesProceso) {
+/**
+ * Aplica un job `APLICANDO` (la API lo pasó a ese estado al aprobarlo) y lo deja `COMPLETADA` o
+ * `FALLIDA`. Los cambios quedan a nombre de quien aprobó.
+ */
+export async function aplicar(bd: ClientePrisma, importacionId: string, op: OpcionesProceso) {
   const job = await bd.importJob.findFirst({
-    where: { id: trabajo.importacionId, estado: 'APLICANDO' },
+    where: { id: importacionId, estado: 'APLICANDO' },
     select: CAMPOS_JOB,
   });
   if (!job) return;
-  const autor: Autor = { actorId: trabajo.actorId, ip: trabajo.ip, importacionId: job.id };
   try {
+    const autor = await aprobador(bd, job.id);
     const huella = (job.preview as Partial<VistaPreviaImportacion> | null)?.huella;
     const contenido = await leerArchivo(op.dir, job.archivoPath, job.archivoSha256);
     // El archivo es el mismo (SHA-256), pero las listas pudieron cambiar: si ahora tiene
@@ -276,7 +332,7 @@ export async function aplicar(bd: ClientePrisma, trabajo: TrabajoAplicacion, op:
             accion: 'importacion.aplicada',
             entidad: 'ImportJob',
             entidadId: job.id,
-            antes: null,
+            antes: { estado: 'APLICANDO' },
             despues: {
               tipo: job.tipo,
               modo: job.modo,
@@ -304,6 +360,22 @@ export async function aplicar(bd: ClientePrisma, trabajo: TrabajoAplicacion, op:
 
 const EN_CURSO: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'APLICANDO'];
 
+/**
+ * Al arrancar: un análisis que quedó en `VALIDANDO` se cortó (solo este proceso lo pone en ese
+ * estado y corre una sola réplica). `APLICANDO` no: la API lo pone al aprobar, antes de que el
+ * worker lo tome; si se cortó, su transacción se deshizo y la limpieza lo marca después.
+ */
+export async function recuperarInterrumpidas(bd: ClientePrisma, op: OpcionesProceso) {
+  const cortadas = await bd.importJob.findMany({
+    where: { estado: 'VALIDANDO' },
+    select: { id: true, archivoPath: true },
+  });
+  for (const job of cortadas) {
+    await fallar(bd, op, job, 'VALIDANDO', MENSAJE_INTERRUMPIDA, 'importacion.interrumpida');
+  }
+  return cortadas.length;
+}
+
 /** Vence las vistas previas viejas, da por interrumpidos los jobs atascados y borra huérfanos. */
 export async function limpiar(bd: ClientePrisma, op: OpcionesProceso, ahora = new Date()) {
   const vencidas = await bd.importJob.findMany({
@@ -314,11 +386,10 @@ export async function limpiar(bd: ClientePrisma, op: OpcionesProceso, ahora = ne
     select: { id: true, archivoPath: true },
   });
   for (const job of vencidas) {
-    const { count } = await bd.importJob.updateMany({
-      where: { id: job.id, estado: 'VISTA_PREVIA' },
-      data: { estado: 'CANCELADA', resultado: json({ vencida: true }) },
-    });
-    if (count > 0) await borrarArchivo(op.dir, job.archivoPath).catch(() => undefined);
+    const data = { estado: 'CANCELADA' as const, resultado: json({ vencida: true }) };
+    if (await cambiarEstado(bd, job, 'importacion.vencida', 'VISTA_PREVIA', data)) {
+      await borrarArchivo(op.dir, job.archivoPath).catch(() => undefined);
+    }
   }
   const atascadas = await bd.importJob.findMany({
     where: {
@@ -328,7 +399,7 @@ export async function limpiar(bd: ClientePrisma, op: OpcionesProceso, ahora = ne
     select: { id: true, archivoPath: true, estado: true },
   });
   for (const job of atascadas) {
-    await fallar(bd, op, job, job.estado, 'La importación se interrumpió: súbala otra vez.');
+    await fallar(bd, op, job, job.estado, MENSAJE_INTERRUMPIDA, 'importacion.interrumpida');
   }
   const activas = await bd.importJob.findMany({
     where: { estado: { in: [...EN_CURSO, 'VISTA_PREVIA'] } },

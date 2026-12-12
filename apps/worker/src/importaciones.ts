@@ -18,13 +18,18 @@ const boss = new PgBoss({
   max: 3,
 });
 
-/** Solo el mensaje: el stack o la configuración podrían incluir la URL con credenciales. */
+/**
+ * Solo el tipo y el código: el mensaje de un error de la BD puede traer valores de las filas
+ * (datos personales) o la URL con credenciales.
+ */
 function mensaje(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) return typeof error;
+  const codigo = (error as { code?: unknown }).code;
+  return typeof codigo === 'string' ? `${error.name} ${codigo}` : error.name;
 }
 
 boss.on('error', (error: Error) => {
-  console.error('[importaciones] error de pg-boss:', error.message);
+  console.error('[importaciones] error de pg-boss:', mensaje(error));
 });
 
 try {

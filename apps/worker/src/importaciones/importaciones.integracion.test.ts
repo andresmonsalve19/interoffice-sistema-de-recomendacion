@@ -14,7 +14,14 @@ import type { VistaPreviaImportacion } from '@interoffice/shared';
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { conPuntosDeGuardado } from '../pruebas/puntos-de-guardado.prueba.js';
-import { analizar, aplicar, limpiar, type OpcionesProceso } from './procesar.js';
+import {
+  analizar,
+  aplicar,
+  limpiar,
+  MENSAJE_INTERRUMPIDA,
+  recuperarInterrumpidas,
+  type OpcionesProceso,
+} from './procesar.js';
 
 /**
  * El flujo del worker contra PostgreSQL real con el seed ficticio (PRUEBAS_BD=1 y DATABASE_URL
@@ -62,7 +69,7 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
         priceListId?: string;
       },
     ) => Promise<{ id: string; archivoPath: string }>;
-    /** Lo que hace la API al confirmar: VISTA_PREVIA → APLICANDO y encola. */
+    /** Lo que hace la API al aprobar (VISTA_PREVIA → APLICANDO, auditado) y lo que sigue. */
     aplicarJob: (id: string) => Promise<void>;
     job: (id: string) => Promise<{
       estado: string;
@@ -114,7 +121,16 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
                 data: { estado: 'APLICANDO' },
               });
               expect(count).toBe(1);
-              await aplicar(bd, { importacionId: id, actorId: admin.id, ip: '127.0.0.1' }, op);
+              await bd.auditLog.create({
+                data: {
+                  actorId: admin.id,
+                  ip: '127.0.0.1',
+                  accion: 'importacion.aprobada',
+                  entidad: 'ImportJob',
+                  entidadId: id,
+                },
+              });
+              await aplicar(bd, id, op);
             },
             async job(id) {
               const j = await bd.importJob.findUniqueOrThrow({
@@ -177,15 +193,25 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
         select: { productId: true, delta: true, actorId: true },
       });
       expect(movimientos).toEqual([{ productId: a!.id, delta: 5, actorId: adminId }]);
+      // Todo a nombre de quien aprobó, con su IP.
       const auditoria = await bd.auditLog.findMany({
         where: { actorId: adminId },
-        select: { accion: true, entidadId: true },
+        select: { accion: true, entidadId: true, ip: true },
         orderBy: { accion: 'asc' },
       });
       expect(auditoria).toEqual([
-        { accion: 'importacion.aplicada', entidadId: id },
-        { accion: 'producto.inventario', entidadId: a!.id },
+        { accion: 'importacion.aplicada', entidadId: id, ip: '127.0.0.1' },
+        { accion: 'importacion.aprobada', entidadId: id, ip: '127.0.0.1' },
+        { accion: 'producto.inventario', entidadId: a!.id, ip: '127.0.0.1' },
       ]);
+      const aplicada = await bd.auditLog.findFirstOrThrow({
+        where: { accion: 'importacion.aplicada', entidadId: id },
+        select: { antes: true, despues: true },
+      });
+      expect(aplicada).toMatchObject({
+        antes: { estado: 'APLICANDO' },
+        despues: { estado: 'COMPLETADA', tipo: 'STOCK', modificados: 1 },
+      });
       expect(await readdir(dir)).not.toContain(archivoPath);
     });
   });
@@ -216,7 +242,7 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
     });
   });
 
-  it('un archivo que no es Excel falla con un mensaje fijo y se borra', async () => {
+  it('un archivo que no es Excel falla con un mensaje fijo, se borra y queda auditado', async () => {
     await enTransaccion(async ({ bd, subir, job }) => {
       const { id, archivoPath } = await subir(Buffer.from('PK\u0003\u0004 no es un zip'), {
         tipo: 'STOCK',
@@ -226,6 +252,76 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
       expect(fin.estado).toBe('FALLIDA');
       expect(fin.preview).toBeNull();
       expect(await readdir(dir)).not.toContain(archivoPath);
+      expect(
+        await bd.auditLog.findMany({
+          where: { entidad: 'ImportJob', entidadId: id },
+          select: { accion: true, actorId: true, antes: true, despues: true },
+        }),
+      ).toEqual([
+        {
+          accion: 'importacion.fallida',
+          actorId: null,
+          antes: { estado: 'VALIDANDO' },
+          despues: { estado: 'FALLIDA' },
+        },
+      ]);
+    });
+  });
+
+  it('una vista previa con errores borra el archivo: no se puede aplicar', async () => {
+    await enTransaccion(async ({ bd, subir, job }) => {
+      const archivo = await excel(PLANTILLA_STOCK, [['NO-EXISTE-999', 'NADA', 1, 'DISPONIBLE']]);
+      const { id, archivoPath } = await subir(archivo, { tipo: 'STOCK' });
+      await analizar(bd, id, op);
+      const vista = await job(id);
+      expect(vista.estado).toBe('VISTA_PREVIA');
+      expect(vista.errores).not.toBeNull();
+      expect(await readdir(dir)).not.toContain(archivoPath);
+    });
+  });
+
+  it('sin una aprobación en la auditoría no aplica nada', async () => {
+    await enTransaccion(async ({ bd, subir, job }) => {
+      const [a] = await dosProductos(bd);
+      const archivo = await excel(PLANTILLA_STOCK, [
+        [a!.codigo, a!.referencia, (a!.stock ?? 0) + 2, 'DISPONIBLE', null, null],
+      ]);
+      const { id, archivoPath } = await subir(archivo, { tipo: 'STOCK' });
+      await analizar(bd, id, op);
+      // Como si alguien escribiera en la cola sin pasar por la API.
+      await bd.importJob.update({ where: { id }, data: { estado: 'APLICANDO' } });
+      await aplicar(bd, id, op);
+      const fin = await job(id);
+      expect(fin.estado).toBe('FALLIDA');
+      expect(JSON.stringify(fin.errores)).toContain('no tiene una aprobación registrada');
+      expect(await bd.stockMovement.count({ where: { importJobId: id } })).toBe(0);
+      expect(await readdir(dir)).not.toContain(archivoPath);
+    });
+  });
+
+  it('al arrancar, un análisis a medias queda fallido; lo demás no se toca', async () => {
+    await enTransaccion(async ({ bd, subir, job }) => {
+      const archivo = await excel(PLANTILLA_STOCK, []);
+      const cortada = await subir(archivo, { tipo: 'STOCK' });
+      await bd.importJob.update({ where: { id: cortada.id }, data: { estado: 'VALIDANDO' } });
+      const aprobada = await subir(archivo, { tipo: 'STOCK' });
+      await bd.importJob.update({ where: { id: aprobada.id }, data: { estado: 'APLICANDO' } });
+      const pendiente = await subir(archivo, { tipo: 'STOCK' });
+
+      expect(await recuperarInterrumpidas(bd, op)).toBe(1);
+      const fin = await job(cortada.id);
+      expect(fin.estado).toBe('FALLIDA');
+      expect(fin.errores).toEqual([{ fila: null, mensaje: MENSAJE_INTERRUMPIDA }]);
+      expect((await job(aprobada.id)).estado).toBe('APLICANDO');
+      expect((await job(pendiente.id)).estado).toBe('PENDIENTE');
+      const quedan = await readdir(dir);
+      expect(quedan).not.toContain(cortada.archivoPath);
+      expect(quedan).toContain(aprobada.archivoPath);
+      expect(
+        await bd.auditLog.count({
+          where: { accion: 'importacion.interrumpida', entidadId: cortada.id },
+        }),
+      ).toBe(1);
     });
   });
 
@@ -259,7 +355,15 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
       });
       const activosAntes = await bd.client.count({ where: { activo: true } });
       const archivo = await excel(PLANTILLA_CLIENTES, [
-        ['PERSONA NATURAL', 'CC', existente.documento, null, existente.nombre, existente.email, 2],
+        [
+          'PERSONA NATURAL',
+          'CC',
+          existente.documento,
+          null,
+          existente.nombre,
+          'otro@example.com',
+          2,
+        ],
         ['PERSONA NATURAL', 'CC', '8880000001', null, 'PERSONA NUEVA', 'nueva@example.com', 1],
       ]);
       const { id } = await subir(archivo, { tipo: 'CLIENTES', modo: 'REEMPLAZO' });
@@ -272,10 +376,12 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
         nuevos: 1,
         modificados: 1,
         quitados: activosAntes - 1,
+        correosCambiados: 1,
       });
       // La vista previa no lleva correos ni documentos completos.
       const texto = JSON.stringify(vista.preview);
       expect(texto).not.toContain(existente.email);
+      expect(texto).not.toContain('otro@example.com');
       expect(texto).not.toContain('nueva@example.com');
       expect(texto).not.toContain('8880000001');
 
@@ -306,7 +412,14 @@ describe.skipIf(!conBd)('importación masiva contra la BD', { timeout: 30_000 },
         select: { antes: true, despues: true },
       });
       expect(JSON.stringify(auditoria)).not.toContain(existente.email);
-      expect(auditoria).toHaveLength(1);
+      expect(JSON.stringify(auditoria)).not.toContain('otro@example.com');
+      // Sí queda que el correo cambió.
+      expect(auditoria).toEqual([
+        {
+          antes: { priceListId: lista(1), correoCambiado: false },
+          despues: { priceListId: lista(2), correoCambiado: true },
+        },
+      ]);
     });
   });
 

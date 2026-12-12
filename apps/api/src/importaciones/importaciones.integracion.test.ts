@@ -188,6 +188,19 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
     });
   });
 
+  it('una vista previa con errores no cuenta para el tope', async () => {
+    await conApp(prisma, async ({ enviar, bd }) => {
+      const ids: string[] = [];
+      for (let i = 0; i < MAX_IMPORTACIONES_POR_ADMIN; i++) {
+        const subida = await subir(enviar, 'tipo=STOCK&modo=UPSERT&nombre=a.xlsx');
+        ids.push(cuerpo<{ id: string }>(subida).id);
+      }
+      expect((await subir(enviar, 'tipo=STOCK&modo=UPSERT&nombre=a.xlsx')).statusCode).toBe(429);
+      await aVistaPrevia(bd, ids[0]!, [{ fila: 2, mensaje: 'Falta el stock.' }]);
+      expect((await subir(enviar, 'tipo=STOCK&modo=UPSERT&nombre=a.xlsx')).statusCode).toBe(202);
+    });
+  });
+
   it('si la cola no responde, la subida falla con 503 y no deja el archivo', async () => {
     await conApp(prisma, async ({ enviar, bd, importacionesDir, colaCaida }) => {
       colaCaida.valor = true;
@@ -199,9 +212,9 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
     });
   });
 
-  it('aplica solo una vista previa sin errores, una vez, y el reemplazo pide reautenticación', async () => {
+  it('aplica solo una vista previa sin errores, una vez, y audita quién la aprobó', async () => {
     await conApp(prisma, async (contexto) => {
-      const { enviar, bd, adminId, encolados, reautenticar } = contexto;
+      const { enviar, bd, adminId, encolados } = contexto;
       const id = (q: string) => subir(enviar, q).then((r) => cuerpo<{ id: string }>(r).id);
       const upsert = await id('tipo=STOCK&modo=UPSERT&nombre=a.xlsx');
 
@@ -220,9 +233,18 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
       const aplicada = await enviar('POST', `/admin-api/importaciones/${upsert}/aplicar`);
       expect(aplicada.statusCode).toBe(202);
       expect(cuerpo(aplicada)).toEqual({ id: upsert, estado: 'APLICANDO' });
-      expect(encolados.at(-1)).toEqual({
-        cola: COLA_APLICAR,
-        datos: { importacionId: upsert, actorId: adminId, ip: '127.0.0.1' },
+      // La cola solo lleva el id: el worker toma de la auditoría quién aprobó.
+      expect(encolados.at(-1)).toEqual({ cola: COLA_APLICAR, datos: { importacionId: upsert } });
+      expect(
+        await bd.auditLog.findFirstOrThrow({
+          where: { entidadId: upsert, accion: 'importacion.aprobada' },
+          select: { actorId: true, ip: true, antes: true, despues: true },
+        }),
+      ).toMatchObject({
+        actorId: adminId,
+        ip: '127.0.0.1',
+        antes: { estado: 'VISTA_PREVIA' },
+        despues: { estado: 'APLICANDO' },
       });
       const otraVez = await enviar('POST', `/admin-api/importaciones/${upsert}/aplicar`);
       expect(otraVez.statusCode).toBe(409);
@@ -242,18 +264,34 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
         resumen: { filas: 2 },
       });
       await enviar('POST', `/admin-api/importaciones/${conErrores}/cancelar`);
+    });
+  });
 
-      const reemplazo = await id('tipo=CLIENTES&modo=REEMPLAZO&nombre=c.xlsx');
-      await aVistaPrevia(bd, reemplazo);
-      const sinReauth = await enviar('POST', `/admin-api/importaciones/${reemplazo}/aplicar`);
-      expect(sinReauth.statusCode).toBe(403);
-      expect(cuerpo(sinReauth)).toMatchObject({ error: 'reautenticacion_requerida' });
-      expect(await bd.importJob.findUniqueOrThrow({ where: { id: reemplazo } })).toMatchObject({
-        estado: 'VISTA_PREVIA',
-      });
+  it('aplicar clientes, una lista o un reemplazo pide reautenticación; el stock no', async () => {
+    await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
+      const lista = await bd.priceList.findFirstOrThrow({ where: { numero: 1 } });
+      const pendientes: string[] = [];
+      for (const q of [
+        'tipo=CLIENTES&modo=REEMPLAZO&nombre=a.xlsx',
+        'tipo=CLIENTES&modo=UPSERT&nombre=b.xlsx',
+        `tipo=LISTA&modo=UPSERT&listaId=${lista.id}&nombre=c.xlsx`,
+      ]) {
+        const id = cuerpo<{ id: string }>(await subir(enviar, q)).id;
+        await aVistaPrevia(bd, id);
+        const sinReauth = await enviar('POST', `/admin-api/importaciones/${id}/aplicar`);
+        expect(sinReauth.statusCode).toBe(403);
+        expect(cuerpo(sinReauth)).toMatchObject({ error: 'reautenticacion_requerida' });
+        expect(await bd.importJob.findUniqueOrThrow({ where: { id } })).toMatchObject({
+          estado: 'VISTA_PREVIA',
+        });
+        pendientes.push(id);
+      }
       await reautenticar();
-      const conReauth = await enviar('POST', `/admin-api/importaciones/${reemplazo}/aplicar`);
-      expect(conReauth.statusCode).toBe(202);
+      for (const id of pendientes) {
+        expect((await enviar('POST', `/admin-api/importaciones/${id}/aplicar`)).statusCode).toBe(
+          202,
+        );
+      }
     });
   });
 
@@ -263,12 +301,24 @@ describe.skipIf(!conBd)('Importaciones del admin contra la BD', { timeout: TOPE_
         await subir(enviar, 'tipo=STOCK&modo=UPSERT&nombre=a.xlsx'),
       ).id;
       await aVistaPrevia(bd, id);
+      const { updatedAt } = await bd.importJob.findUniqueOrThrow({ where: { id } });
       colaCaida.valor = true;
       const caida = await enviar('POST', `/admin-api/importaciones/${id}/aplicar`);
       expect(caida.statusCode).toBe(503);
+      // Vuelve con su fecha: la vigencia no se alarga.
       expect(await bd.importJob.findUniqueOrThrow({ where: { id } })).toMatchObject({
         estado: 'VISTA_PREVIA',
+        updatedAt,
       });
+      const acciones = await bd.auditLog.findMany({
+        where: { entidadId: id, accion: { startsWith: 'importacion.aprob' } },
+        select: { accion: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      expect(acciones.map((a) => a.accion)).toEqual([
+        'importacion.aprobada',
+        'importacion.aprobacion_revertida',
+      ]);
       colaCaida.valor = false;
       await bd.$executeRaw`UPDATE "ImportJob" SET "updatedAt" = now() - interval '25 hours' WHERE id = ${id}::uuid`;
       const vencida = await enviar('POST', `/admin-api/importaciones/${id}/aplicar`);

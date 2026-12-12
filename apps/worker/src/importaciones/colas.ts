@@ -1,7 +1,8 @@
 /**
- * Las colas de la importación masiva (ADR-009). Un job a la vez por cola y sin reintentos: un
- * error de formato no se arregla repitiendo, y aplicar dos veces no debe pasar (el estado de la
- * BD lo impide de todos modos).
+ * Las colas de la importación masiva (ADR-009). Un solo job a la vez **entre las tres colas**:
+ * cada lectura usa un hilo con su tope de memoria, y dos a la vez no caben en el límite del
+ * contenedor. Sin reintentos: un error de formato no se arregla repitiendo, y aplicar dos veces
+ * no debe pasar (el estado de la BD lo impide de todos modos). Corre una sola réplica.
  */
 import type { ClientePrisma } from '@interoffice/db';
 import {
@@ -18,6 +19,7 @@ import {
   analizar,
   aplicar,
   limpiar,
+  recuperarInterrumpidas,
   TIEMPO_APLICACION_MS,
   type OpcionesProceso,
 } from './procesar.js';
@@ -31,12 +33,17 @@ if (OPCIONES_COLA_IMPORTACION.expireInSeconds * 1000 <= TIEMPO_APLICACION_MS) {
 const CRON_LIMPIEZA = '7 * * * *';
 
 const uuid = z.uuid();
-const esquemaAnalisis = z.object({ importacionId: uuid });
-const esquemaAplicacion = z.object({
-  importacionId: uuid,
-  actorId: uuid,
-  ip: z.string().max(64).nullable(),
-});
+const esquemaTrabajo = z.object({ importacionId: uuid });
+
+/** Corre las tareas de una en una, en el orden en que llegan, aunque vengan de colas distintas. */
+export function crearFila() {
+  let ultima: Promise<unknown> = Promise.resolve();
+  return <T>(tarea: () => Promise<T>): Promise<T> => {
+    const esta = ultima.then(tarea);
+    ultima = esta.catch(() => undefined);
+    return esta;
+  };
+}
 
 /** `createQueue` no es idempotente en pg-boss 12: solo se crea la que falta. */
 async function asegurarCola(boss: PgBoss, nombre: string) {
@@ -45,23 +52,26 @@ async function asegurarCola(boss: PgBoss, nombre: string) {
 
 export async function iniciarColas(boss: PgBoss, bd: ClientePrisma, op: OpcionesProceso) {
   for (const cola of [COLA_ANALIZAR, COLA_APLICAR, COLA_LIMPIAR]) await asegurarCola(boss, cola);
+  const cortadas = await recuperarInterrumpidas(bd, op);
+  if (cortadas > 0) op.log?.(`[importaciones] ${cortadas} análisis interrumpidos al reiniciar.`);
 
+  const enFila = crearFila();
   await boss.work<TrabajoAnalisis>(COLA_ANALIZAR, { localConcurrency: 1 }, async (jobs) => {
     for (const job of jobs) {
-      const datos = esquemaAnalisis.safeParse(job.data);
-      if (datos.success) await analizar(bd, datos.data.importacionId, op);
+      const datos = esquemaTrabajo.safeParse(job.data);
+      if (datos.success) await enFila(() => analizar(bd, datos.data.importacionId, op));
       else op.log?.(`[importaciones] trabajo de análisis inválido (${job.id}).`);
     }
   });
   await boss.work<TrabajoAplicacion>(COLA_APLICAR, { localConcurrency: 1 }, async (jobs) => {
     for (const job of jobs) {
-      const datos = esquemaAplicacion.safeParse(job.data);
-      if (datos.success) await aplicar(bd, datos.data, op);
+      const datos = esquemaTrabajo.safeParse(job.data);
+      if (datos.success) await enFila(() => aplicar(bd, datos.data.importacionId, op));
       else op.log?.(`[importaciones] trabajo de aplicación inválido (${job.id}).`);
     }
   });
   await boss.work(COLA_LIMPIAR, { localConcurrency: 1 }, async () => {
-    const r = await limpiar(bd, op);
+    const r = await enFila(() => limpiar(bd, op));
     if (r.vencidas + r.interrumpidas + r.huerfanos > 0) {
       op.log?.(
         `[importaciones] limpieza: ${r.vencidas} vencidas, ${r.interrumpidas} interrumpidas, ${r.huerfanos} archivos huérfanos.`,

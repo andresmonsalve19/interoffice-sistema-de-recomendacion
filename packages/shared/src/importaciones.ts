@@ -14,11 +14,13 @@ export interface TrabajoAnalisis {
   importacionId: string;
 }
 
+/**
+ * Solo el id: quién aplica (puede no ser quien subió) lo toma el worker de la auditoría
+ * `importacion.aprobada` que la API escribe en la misma transacción que la aprobación, no de la
+ * cola.
+ */
 export interface TrabajoAplicacion {
   importacionId: string;
-  /** Quien aplica (puede no ser quien subió): queda en la auditoría. */
-  actorId: string;
-  ip: string | null;
 }
 
 /** Nombre del archivo en el almacenamiento: un UUID y la extensión, nunca el nombre original. */
@@ -36,6 +38,11 @@ export interface ResumenImportacion {
   sinCambios: number;
   /** Clientes desactivados o precios quitados por un reemplazo. */
   quitados: number;
+  /**
+   * Clientes existentes a los que les cambia el correo (el del OTP de la lista 2): solo en una
+   * importación de clientes, para que el admin lo vea antes de aplicar.
+   */
+  correosCambiados?: number;
 }
 
 /** Un problema del archivo: la fila (o nulo si es del archivo entero) y qué revisar. */

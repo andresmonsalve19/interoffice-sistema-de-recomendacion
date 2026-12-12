@@ -17,7 +17,8 @@ export const LOTE = 1000;
 export const MOTIVO_IMPORTACION = 'importación de stock';
 
 export interface Autor {
-  actorId: string;
+  /** Quien aprobó la aplicación; null en un cambio de estado del sistema (fallas, vencimientos). */
+  actorId: string | null;
   ip: string | null;
   importacionId: string;
 }
@@ -154,8 +155,14 @@ export async function ejecutarClientes(
       accion: 'cliente.editado',
       entidad: 'Client',
       entidadId: o.id,
-      antes: o.antes,
-      despues: { tipo: o.tipo, priceListId: o.priceListId, activo: true },
+      // Que el correo cambió, sin el correo.
+      antes: { ...o.antes, correoCambiado: false },
+      despues: {
+        tipo: o.tipo,
+        priceListId: o.priceListId,
+        activo: true,
+        correoCambiado: o.correoCambiado,
+      },
     });
   }
 

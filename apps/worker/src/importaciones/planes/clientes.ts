@@ -6,7 +6,9 @@
  * - En reemplazo, los activos que no vienen en el archivo se desactivan (no se suprimen).
  * - Cambiar la lista o el correo, o desactivar, cierra sus sesiones (como el CRUD): la lista
  *   y el correo del OTP viven en la sesión.
- * - Los cambios de la vista previa no llevan nombre, documento ni correo en claro.
+ * - Los cambios de la vista previa no llevan nombre, documento ni correo en claro. Un cambio de
+ *   correo muestra el de antes y el de después enmascarados, y el resumen cuenta cuántos hay:
+ *   el correo recibe el OTP de la lista 2 (auditoría de la 3.5).
  */
 import type { FilaCliente } from '@interoffice/importacion';
 import {
@@ -54,6 +56,7 @@ export type OperacionCliente =
       id: string;
       /** Para la auditoría: los campos permitidos de antes. */
       antes: { tipo: string; priceListId: string; activo: boolean };
+      correoCambiado: boolean;
       cierraSesiones: boolean;
     } & DatosCliente)
   | { op: 'desactivar'; id: string; antes: { tipo: string; priceListId: string } };
@@ -79,7 +82,7 @@ export function planClientes(
   const operaciones: OperacionCliente[] = [];
   const cambios: CambioImportacion[] = [];
   const errores: ProblemaImportacion[] = [];
-  const resumen = resumenVacio(filas.length);
+  const resumen = { ...resumenVacio(filas.length), correosCambiados: 0 };
   const enArchivo = new Set<string>();
 
   for (const f of filas) {
@@ -119,7 +122,14 @@ export function planClientes(
     if (actual.tipo !== f.tipo) campos.tipo = { antes: actual.tipo, despues: f.tipo };
     if (actual.dv !== f.dv) campos.dv = null;
     if (actual.nombre !== f.nombre) campos.nombre = null;
-    if (actual.email !== f.correo) campos.correo = null;
+    const correoCambiado = actual.email !== f.correo;
+    if (correoCambiado) {
+      campos.correo = {
+        antes: enmascararCorreo(actual.email),
+        despues: enmascararCorreo(f.correo),
+      };
+      resumen.correosCambiados++;
+    }
     if (actual.priceListId !== priceListId) {
       campos.lista = { antes: numeroDeLista.get(actual.priceListId) ?? null, despues: f.lista };
     }
@@ -133,7 +143,8 @@ export function planClientes(
       fila: f.fila,
       id: actual.id,
       antes: { tipo: actual.tipo, priceListId: actual.priceListId, activo: actual.activo },
-      cierraSesiones: actual.priceListId !== priceListId || actual.email !== f.correo,
+      correoCambiado,
+      cierraSesiones: actual.priceListId !== priceListId || correoCambiado,
       ...datos,
     });
     cambios.push({

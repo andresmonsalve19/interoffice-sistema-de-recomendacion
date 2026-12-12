@@ -51,13 +51,18 @@ describe('planClientes', () => {
       modificados: 1,
       sinCambios: 1,
       quitados: 0,
+      correosCambiados: 1,
     });
     expect(plan.operaciones.map((o) => o.op)).toEqual(['crear', 'actualizar']);
-    expect(plan.operaciones[1]).toMatchObject({ id: 'c3', cierraSesiones: true });
+    expect(plan.operaciones[1]).toMatchObject({
+      id: 'c3',
+      correoCambiado: true,
+      cierraSesiones: true,
+    });
     expect(plan.errores).toEqual([]);
   });
 
-  it('la vista previa no lleva nombre, documento ni correo en claro', () => {
+  it('la vista previa no lleva nombre, documento ni correo en claro, pero sí qué correo cambia', () => {
     const plan = planClientes(
       [fila(2), fila(3, { nombre: 'Otro nombre', correo: 'nuevo@ejemplo.co', lista: 1 })],
       [cliente(3)],
@@ -71,6 +76,7 @@ describe('planClientes', () => {
       'Empresa 2',
       'Otro nombre',
       'compras2',
+      'compras3',
       'nuevo@',
     ]) {
       expect(texto).not.toContain(dato);
@@ -78,7 +84,7 @@ describe('planClientes', () => {
     expect(plan.cambios[0]!.etiqueta).toBe('NIT ***002 · c***@ejemplo.co');
     expect(plan.cambios[1]!.campos).toEqual({
       nombre: null,
-      correo: null,
+      correo: { antes: 'c***@ejemplo.co', despues: 'n***@ejemplo.co' },
       lista: { antes: 2, despues: 1 },
     });
   });

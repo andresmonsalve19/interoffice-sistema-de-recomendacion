@@ -2,7 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { type ClientePrisma, type EstadoImportacion, Prisma } from '@interoffice/db';
+import {
+  type ClientePrisma,
+  type EstadoImportacion,
+  Prisma,
+  type TipoImportacion,
+} from '@interoffice/db';
 import {
   crearPlantilla,
   type Plantilla,
@@ -22,7 +27,7 @@ import {
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
-import { noEncontrado } from '../comun/bd.js';
+import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { type Pagina, rango } from '../comun/paginacion.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
@@ -33,8 +38,16 @@ import type { FiltroImportaciones, Subida } from './importaciones.esquemas.js';
 /** Un .xlsx es un ZIP: empieza con la firma de un archivo local (`PK\x03\x04`). */
 const FIRMA_ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 
-/** Estados de una importación sin terminar: cuentan para el tope (context/12 B30). */
-const EN_CURSO: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVIA', 'APLICANDO'];
+/**
+ * Importaciones sin terminar: cuentan para el tope (context/12 B30). Una vista previa con
+ * errores no cuenta: no se puede aplicar y el worker ya borró su archivo.
+ */
+const EN_CURSO: Prisma.ImportJobWhereInput = {
+  OR: [
+    { estado: { in: ['PENDIENTE', 'VALIDANDO', 'APLICANDO'] } },
+    { estado: 'VISTA_PREVIA', errores: { equals: Prisma.DbNull } },
+  ],
+};
 /** Estados desde los que se puede cancelar: antes de aplicar. */
 const CANCELABLES: EstadoImportacion[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVIA'];
 
@@ -107,6 +120,8 @@ export class ImportacionesService {
       });
       if (!lista) throw noEncontrado('La lista no existe.');
     }
+    // Antes de escribir en el disco; se revisa otra vez con el candado, al crear la fila.
+    await this.revisarTopes(this.bd, actor.actorId);
     const archivoSha256 = createHash('sha256').update(datos).digest('hex');
     const archivoPath = `${randomUUID()}.xlsx`;
     await mkdir(this.entorno.IMPORTACIONES_DIR, { recursive: true, mode: 0o750 });
@@ -118,19 +133,7 @@ export class ImportacionesService {
     try {
       job = await this.bd.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CANDADO_SUBIDAS}))`;
-        const [propias, total] = await Promise.all([
-          tx.importJob.count({ where: { estado: { in: EN_CURSO }, actorId: actor.actorId } }),
-          tx.importJob.count({ where: { estado: { in: EN_CURSO } } }),
-        ]);
-        if (propias >= MAX_IMPORTACIONES_POR_ADMIN || total >= MAX_IMPORTACIONES_EN_CURSO) {
-          throw new ErrorApi(
-            429,
-            'demasiadas_importaciones',
-            propias >= MAX_IMPORTACIONES_POR_ADMIN
-              ? `Tiene ${propias} importaciones sin terminar: aplique o cancele alguna primero.`
-              : 'Hay muchas importaciones en curso. Intente de nuevo en unos minutos.',
-          );
-        }
+        await this.revisarTopes(tx, actor.actorId);
         const creado = await tx.importJob.create({
           data: {
             tipo: subida.tipo,
@@ -158,7 +161,8 @@ export class ImportacionesService {
       });
     } catch (error) {
       await this.borrarArchivo(archivoPath);
-      throw error;
+      // La lista se borró entre la revisión y la creación.
+      traducirErrorBd(error, { enUso: 'La lista ya no existe.' });
     }
     try {
       await this.cola.enviar(COLA_ANALIZAR, { importacionId: job.id } satisfies TrabajoAnalisis);
@@ -225,13 +229,23 @@ export class ImportacionesService {
   }
 
   /**
-   * Aprueba la vista previa: la pasa a `APLICANDO` y encola la aplicación. `exigirReautenticacion`
-   * lanza si la sesión no tiene una vigente; solo se llama para un reemplazo (docs/03 §2).
+   * Aprueba la vista previa: la pasa a `APLICANDO`, lo deja en la auditoría (el worker toma de
+   * ahí quién aplica) y encola la aplicación. `exigirReautenticacion` lanza si la sesión no tiene
+   * una vigente: se pide salvo para el stock, que no toca precios ni datos personales (docs/03
+   * §14, context/12 B31).
    */
   async aplicar(id: string, actor: Actor, exigirReautenticacion: () => void) {
     const job = await this.bd.importJob.findUnique({
       where: { id },
-      select: { estado: true, modo: true, errores: true, updatedAt: true },
+      select: {
+        estado: true,
+        tipo: true,
+        modo: true,
+        priceListId: true,
+        archivoSha256: true,
+        errores: true,
+        updatedAt: true,
+      },
     });
     if (!job) throw noEncontrado(SIN_IMPORTACION);
     if (job.estado !== 'VISTA_PREVIA') {
@@ -251,24 +265,51 @@ export class ImportacionesService {
         'La vista previa venció: suba el archivo otra vez.',
       );
     }
-    if (job.modo === 'REEMPLAZO') exigirReautenticacion();
-    // Solo una solicitud gana: la condición sobre el estado anterior lo garantiza.
-    const tomado = await this.bd.importJob.updateMany({
-      where: { id, estado: 'VISTA_PREVIA', errores: { equals: Prisma.DbNull } },
-      data: { estado: 'APLICANDO' },
+    if (pideReautenticacion(job.tipo, job.modo)) exigirReautenticacion();
+    // Solo una solicitud gana: la condición sobre la fila leída lo garantiza.
+    await this.bd.$transaction(async (tx) => {
+      const tomado = await tx.importJob.updateMany({
+        where: { id, estado: 'VISTA_PREVIA', updatedAt: job.updatedAt },
+        data: { estado: 'APLICANDO' },
+      });
+      if (tomado.count === 0) {
+        throw new ErrorApi(409, 'estado_invalido', 'Esta importación no está lista para aplicar.');
+      }
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'importacion.aprobada',
+          entidad: 'ImportJob',
+          entidadId: id,
+          antes: fotoDe(job),
+          despues: fotoDe({ ...job, estado: 'APLICANDO' }),
+        },
+        tx,
+      );
     });
-    if (tomado.count === 0) {
-      throw new ErrorApi(409, 'estado_invalido', 'Esta importación no está lista para aplicar.');
-    }
-    const trabajo: TrabajoAplicacion = { importacionId: id, actorId: actor.actorId, ip: actor.ip };
     try {
-      await this.cola.enviar(COLA_APLICAR, trabajo);
+      await this.cola.enviar(COLA_APLICAR, { importacionId: id } satisfies TrabajoAplicacion);
     } catch (error) {
       this.registro.error(`No se pudo encolar la aplicación (${nombreDe(error)}).`);
-      // Vuelve a la vista previa: el admin puede intentar de nuevo.
-      await this.bd.importJob.updateMany({
-        where: { id, estado: 'APLICANDO' },
-        data: { estado: 'VISTA_PREVIA' },
+      // Vuelve a la vista previa con su fecha: la vigencia no se alarga. El admin puede
+      // intentar de nuevo.
+      await this.bd.$transaction(async (tx) => {
+        const vuelto = await tx.importJob.updateMany({
+          where: { id, estado: 'APLICANDO' },
+          data: { estado: 'VISTA_PREVIA', updatedAt: job.updatedAt },
+        });
+        if (vuelto.count === 0) return;
+        await this.auditoria.registrarCambio(
+          {
+            ...actor,
+            accion: 'importacion.aprobacion_revertida',
+            entidad: 'ImportJob',
+            entidadId: id,
+            antes: fotoDe({ ...job, estado: 'APLICANDO' }),
+            despues: fotoDe(job),
+          },
+          tx,
+        );
       });
       throw COLA_CAIDA();
     }
@@ -327,6 +368,23 @@ export class ImportacionesService {
     return { nombre: plantilla.archivo, datos: Buffer.from(await crearPlantilla(plantilla)) };
   }
 
+  /** Lanza un 429 si el admin o el sistema llegaron al tope de importaciones sin terminar. */
+  private async revisarTopes(bd: Pick<ClientePrisma, 'importJob'>, actorId: string) {
+    const [propias, total] = await Promise.all([
+      bd.importJob.count({ where: { AND: [EN_CURSO, { actorId }] } }),
+      bd.importJob.count({ where: EN_CURSO }),
+    ]);
+    if (propias >= MAX_IMPORTACIONES_POR_ADMIN || total >= MAX_IMPORTACIONES_EN_CURSO) {
+      throw new ErrorApi(
+        429,
+        'demasiadas_importaciones',
+        propias >= MAX_IMPORTACIONES_POR_ADMIN
+          ? `Tiene ${propias} importaciones sin terminar: aplique o cancele alguna primero.`
+          : 'Hay muchas importaciones en curso. Intente de nuevo en unos minutos.',
+      );
+    }
+  }
+
   /** Borra un archivo subido. Solo nombres que creó esta API: nunca otra ruta. */
   private async borrarArchivo(nombre: string) {
     if (!NOMBRE_ARCHIVO_IMPORTACION.test(nombre)) {
@@ -339,6 +397,15 @@ export class ImportacionesService {
       },
     );
   }
+}
+
+/**
+ * ¿Aplicar pide una reautenticación reciente? Un reemplazo borra; una lista de precios puede
+ * cambiar lo que ve un cliente (o subir la lista 2 a la pública), y una de clientes, sus listas
+ * y correos. El stock solo cambia existencias (context/12 B31).
+ */
+export function pideReautenticacion(tipo: TipoImportacion, modo: string): boolean {
+  return modo === 'REEMPLAZO' || tipo !== 'STOCK';
 }
 
 /** Solo el nombre del error: el mensaje podría traer la URL de la BD o datos. */

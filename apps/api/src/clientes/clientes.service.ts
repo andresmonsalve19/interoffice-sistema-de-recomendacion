@@ -230,7 +230,15 @@ export class ClientesService {
             ).count
           : 0;
         await this.auditoria.registrarCambio(
-          { ...actor, accion: 'cliente.editado', entidad: 'Client', entidadId: id, antes, despues },
+          {
+            ...actor,
+            accion: 'cliente.editado',
+            entidad: 'Client',
+            entidadId: id,
+            // Que el correo cambió, sin el correo (auditoría de la 3.5).
+            antes: { ...antes, correoCambiado: false },
+            despues: { ...despues, correoCambiado: despues.email !== antes.email },
+          },
           tx,
         );
         return { ...presentar(despues), sesionesCerradas, avisos: await avisosDe(tx, despues) };
