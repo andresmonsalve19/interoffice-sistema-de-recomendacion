@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { conTiempoMinimo } from '../comun/tiempo-minimo.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { AuthAdminService, type Contexto, type SesionAdmin } from './auth-admin.service.js';
 import { normalizarCodigoRecuperacion } from './codigos.js';
@@ -8,10 +9,13 @@ import { MAX_CONTRASENA } from './contrasenas.js';
 import { tokenCsrf } from './csrf.js';
 import { galletaBorrada, galletaDeSesion, leerToken } from './galleta.js';
 import { AccesoAdmin, SesionActual } from './guardia.js';
+import { TIEMPO_MINIMO_LOGIN } from './limites.js';
 
 const esquemaLogin = z.strictObject({
   correo: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   contrasena: z.string().min(1).max(MAX_CONTRASENA),
+  /** El token del widget de Turnstile del panel (hasta 2048 caracteres, según Cloudflare). */
+  turnstile: z.string().min(1).max(2048),
 });
 
 const esquemaTotp = z.strictObject({
@@ -60,8 +64,12 @@ function emitir(respuesta: FastifyReply, sesion: { token: string; segundos: numb
  */
 @Controller('admin-api/auth')
 export class AuthAdminController {
-  constructor(@Inject(AuthAdminService) private readonly auth: AuthAdminService) {}
+  constructor(
+    @Inject(AuthAdminService) private readonly auth: AuthAdminService,
+    @Inject(TIEMPO_MINIMO_LOGIN) private readonly tiempoMinimo: number,
+  ) {}
 
+  /** Con un tiempo mínimo de respuesta: que la demora no delate si el correo existe. */
   @Post('login')
   @HttpCode(200)
   @AccesoAdmin('publico')
@@ -70,7 +78,9 @@ export class AuthAdminController {
     @Req() peticion: FastifyRequest,
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
-    const resultado = await this.auth.login(cuerpo.correo, cuerpo.contrasena, contextoDe(peticion));
+    const resultado = await conTiempoMinimo(this.tiempoMinimo, () =>
+      this.auth.login(cuerpo.correo, cuerpo.contrasena, cuerpo.turnstile, contextoDe(peticion)),
+    );
     return { siguientePaso: resultado.siguientePaso, csrf: emitir(respuesta, resultado) };
   }
 

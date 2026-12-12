@@ -173,14 +173,25 @@ describe('leerEntorno', () => {
       );
     });
 
-    it('acepta la clave de prueba y correo sin TLS si la web es local (Docker de desarrollo)', () => {
+    it('acepta la clave de prueba y correo sin TLS si la web y el panel son locales', () => {
       const entorno = leerEntorno({
         ...produccion,
         WEB_ORIGEN: 'http://localhost:3000',
+        ADMIN_ORIGEN: 'http://localhost:3002',
         TURNSTILE_SECRET: TURNSTILE_SECRETO_PRUEBA,
         SMTP_URL: 'smtp://mailpit:1025',
       });
       expect(entorno.SMTP_EXIGE_TLS).toBe(false);
+    });
+
+    it('rechaza la clave de prueba de Turnstile si el panel es real, aunque la web sea local', () => {
+      expect(() =>
+        leerEntorno({
+          ...produccion,
+          WEB_ORIGEN: 'http://localhost:3000',
+          TURNSTILE_SECRET: TURNSTILE_SECRETO_PRUEBA,
+        }),
+      ).toThrow(/^Variables de entorno inválidas o faltantes: TURNSTILE_SECRET$/);
     });
 
     it('rechaza un remitente con saltos de línea y un correo que no es SMTP', () => {

@@ -193,6 +193,10 @@ export async function conApp(
               },
               tiempoMinimoMs: 0,
             },
+            authAdmin: {
+              turnstile: { verificar: () => Promise.resolve(turnstileValido.valor) },
+              tiempoMinimoMs: 0,
+            },
           });
           await app.init();
           await app.getHttpAdapter().getInstance().ready();

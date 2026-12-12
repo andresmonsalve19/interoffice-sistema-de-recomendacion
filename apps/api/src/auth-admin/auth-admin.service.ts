@@ -4,6 +4,8 @@ import { cifrar, descifrar } from '../comun/cifrado.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO, RELOJ, type Reloj } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
+import { agruparIp } from '../identificacion/ip.js';
+import type { VerificadorTurnstile } from '../identificacion/turnstile.js';
 import {
   hashCodigoRecuperacion,
   nuevosCodigosRecuperacion,
@@ -11,6 +13,7 @@ import {
   sha256,
 } from './codigos.js';
 import { hashContrasena, verificarContrasena } from './contrasenas.js';
+import { LIMITES_LOGIN, type LimitesLogin, REGLAS_LOGIN, TURNSTILE_LOGIN } from './limites.js';
 import {
   REPOSITORIO_AUTH,
   UMBRAL_BLOQUEO,
@@ -78,12 +81,17 @@ function verificarFicticio(contrasena: string) {
 
 const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
 
+/** ¿Es el 429 de un límite de intentos? */
+const esLimite = (error: unknown) => error instanceof ErrorApi && error.getStatus() === 429;
+
 @Injectable()
 export class AuthAdminService {
   constructor(
     @Inject(REPOSITORIO_AUTH) private readonly repositorio: RepositorioAuthAdmin,
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(RELOJ) private readonly reloj: Reloj,
+    @Inject(LIMITES_LOGIN) private readonly limites: LimitesLogin,
+    @Inject(TURNSTILE_LOGIN) private readonly turnstile: VerificadorTurnstile,
   ) {}
 
   private ahora() {
@@ -97,13 +105,41 @@ export class AuthAdminService {
   /**
    * Primer paso: correo y contraseña. Deja una sesión pendiente (10 min) que solo sirve para
    * el código TOTP, un código de recuperación o, si aún no lo tiene, enrolar el TOTP.
+   *
+   * Los fallos se cuentan por correo y conexión, con un tope diario por correo (limites.ts),
+   * exista o no la cuenta: la respuesta no delata qué correos son de un admin. No alimentan el
+   * bloqueo progresivo de la cuenta, que queda para quien ya tiene una sesión (códigos y
+   * reautenticación): así quien solo conoce el correo no deja a la dueña sin entrar.
    */
   async login(
     correo: string,
     contrasena: string,
+    turnstile: string,
     contexto: Contexto,
   ): Promise<SesionEmitida & { siguientePaso: 'totp' | 'enrolar_totp' }> {
+    const ip = agruparIp(contexto.ip);
+    await this.limites.consumir([{ regla: REGLAS_LOGIN.ip, valor: ip }]);
+    if (!(await this.turnstile.verificar(turnstile, contexto.ip, 'admin-login'))) {
+      throw new ErrorApi(
+        403,
+        'turnstile_invalido',
+        'No pudimos comprobar que no es un robot. Recargue la página e intente de nuevo.',
+      );
+    }
+
+    // Después de Turnstile: sin resolverlo, nadie gasta los intentos de la cuenta de otro.
     const admin = await this.repositorio.buscarPorCorreo(correo);
+    let fallos: string[];
+    try {
+      fallos = await this.limites.consumir([
+        { regla: REGLAS_LOGIN.falloCuentaIp, valor: `${correo}|${ip}` },
+        { regla: REGLAS_LOGIN.falloCuenta, valor: correo },
+      ]);
+    } catch (error) {
+      if (admin && esLimite(error)) await this.avisarBloqueo(admin, 'limite_intentos', contexto);
+      throw error;
+    }
+
     if (!admin?.activo) {
       await verificarFicticio(contrasena);
       await this.auditar(
@@ -133,22 +169,28 @@ export class AuthAdminService {
       throw credencialesInvalidas();
     }
 
-    const intento = await this.repositorio.reservarIntento(admin.id, ahora);
-    if (intento === null) {
+    // Bloqueada por fallos con una sesión (código TOTP, reautenticación): no se revisa la
+    // contraseña, y la respuesta es la misma que con una contraseña errada.
+    if (admin.lockedUntil && admin.lockedUntil > ahora) {
       await verificarFicticio(contrasena);
-      await this.auditar(
-        { actorId: admin.id, accion: 'admin.acceso_bloqueado', entidadId: admin.id },
-        contexto,
-      );
+      await this.avisarBloqueo(admin, 'cuenta_bloqueada', contexto);
       throw credencialesInvalidas();
     }
 
     if (!(await verificarContrasena(admin.passwordHash, contrasena))) {
-      await this.registrarFallo(admin, intento, 'contrasena', contexto);
+      await this.auditar(
+        {
+          actorId: admin.id,
+          accion: 'admin.login_fallido',
+          entidadId: admin.id,
+          despues: { motivo: 'contrasena' },
+        },
+        contexto,
+      );
       throw credencialesInvalidas();
     }
-    // La contraseña es correcta, pero el ingreso aún no: el intento no cuenta como fallo.
-    await this.repositorio.devolverIntento(admin.id);
+    // La contraseña es correcta: no cuenta como fallo (el intento de la conexión sí).
+    await this.limites.liberar(fallos);
 
     const token = nuevoToken();
     await this.repositorio.crearSesion({
@@ -476,10 +518,32 @@ export class AuthAdminService {
   }
 
   /**
+   * Un solo `admin.acceso_bloqueado` por cuenta cada 15 min: quien insiste contra una cuenta
+   * bloqueada no llena la auditoría (los demás intentos quedan en el log del límite).
+   */
+  private async avisarBloqueo(admin: AdminGuardado, motivo: string, contexto: Contexto) {
+    try {
+      await this.limites.consumir([{ regla: REGLAS_LOGIN.avisoBloqueo, valor: admin.id }]);
+    } catch (error) {
+      if (esLimite(error)) return;
+      throw error;
+    }
+    await this.auditar(
+      {
+        actorId: admin.id,
+        accion: 'admin.acceso_bloqueado',
+        entidadId: admin.id,
+        despues: { motivo },
+      },
+      contexto,
+    );
+  }
+
+  /**
    * Reserva el intento. Si la cuenta está bloqueada, la sesión pendiente ya no sirve. Una
-   * sesión completa (reautenticación) sigue abierta: basta conocer el correo para bloquear la
-   * cuenta desde el login, y eso no debe expulsar a la dueña (revisión de la 3.3). Solo los
-   * fallos de esa misma sesión la cierran (`registrarFallo`).
+   * sesión completa (reautenticación) sigue abierta: otra sesión pendiente (con la contraseña)
+   * puede bloquear la cuenta con códigos errados, y eso no debe expulsar a la dueña (revisión
+   * de la 3.3). Solo los fallos de esa misma sesión la cierran (`registrarFallo`).
    */
   private async reservarSegundoPaso(admin: AdminGuardado, sesion: SesionAdmin, contexto: Contexto) {
     const ahora = this.ahora();
