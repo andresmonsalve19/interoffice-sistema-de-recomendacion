@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  type ArchivoDescargado,
   conReautenticacion,
   ErrorPanel,
   errorDeRespuesta,
   mensajeDe,
+  nombreDeAdjunto,
   pedirApi,
   pedirConSesion,
   REAUTENTICACION_CANCELADA,
@@ -151,6 +153,37 @@ describe('pedirApi', () => {
     });
   });
 
+  it('sube un archivo tal cual, con su tipo', async () => {
+    const fetchFalso = vi.fn().mockResolvedValue(respuestaJson(202, { id: 'x' }));
+    vi.stubGlobal('fetch', fetchFalso);
+    const datos = new Blob(['xlsx']);
+    await pedirApi('importaciones', {
+      archivo: { datos, tipo: 'application/x-prueba' },
+      csrf: 't',
+    });
+    const [, init] = fetchFalso.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(datos);
+    expect(init.headers).toMatchObject({ 'Content-Type': 'application/x-prueba' });
+  });
+
+  it('descarga un archivo con el nombre de la API', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response('datos', {
+          status: 200,
+          headers: { 'Content-Disposition': 'attachment; filename="plantilla-stock.xlsx"' },
+        }),
+      ),
+    );
+    const archivo = await pedirApi<ArchivoDescargado>('importaciones/plantillas/stock', {
+      formato: 'archivo',
+    });
+    expect(archivo.nombre).toBe('plantilla-stock.xlsx');
+    expect(await archivo.datos.text()).toBe('datos');
+  });
+
   it('cada petición lleva un límite de tiempo', async () => {
     const fetchFalso = vi.fn().mockResolvedValue(respuestaJson(200, {}));
     vi.stubGlobal('fetch', fetchFalso);
@@ -160,7 +193,32 @@ describe('pedirApi', () => {
   });
 });
 
+describe('nombreDeAdjunto', () => {
+  it('lee un nombre simple', () => {
+    expect(nombreDeAdjunto('attachment; filename="lista-1.xlsx"')).toBe('lista-1.xlsx');
+  });
+
+  it('rechaza rutas, nombres raros o la cabecera ausente', () => {
+    expect(nombreDeAdjunto('attachment; filename="../x.xlsx"')).toBeNull();
+    expect(nombreDeAdjunto('attachment; filename="a/b.xlsx"')).toBeNull();
+    expect(nombreDeAdjunto('attachment')).toBeNull();
+    expect(nombreDeAdjunto(null)).toBeNull();
+  });
+
+  it('solo acepta un Excel', () => {
+    expect(nombreDeAdjunto('attachment; filename="plantilla.html"')).toBeNull();
+    expect(nombreDeAdjunto('attachment; filename="x.exe"')).toBeNull();
+    expect(nombreDeAdjunto('attachment; filename="x.xlsx.exe"')).toBeNull();
+  });
+});
+
 describe('errorDeRespuesta', () => {
+  it('408 del servidor (subida lenta): mensaje propio', async () => {
+    const error = await errorDeRespuesta(new Response('', { status: 408 }));
+    expect(error.codigo).toBe('tiempo_agotado');
+    expect(error.message).toMatch(/tardó demasiado/);
+  });
+
   it('HTML de un proxy caído: sin_conexion', async () => {
     const error = await errorDeRespuesta(new Response('<html>', { status: 502 }));
     expect(error.codigo).toBe(SIN_CONEXION);

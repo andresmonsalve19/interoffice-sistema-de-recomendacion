@@ -34,10 +34,33 @@ const MENSAJE_DESCONOCIDO = 'Ocurrió un error inesperado. Intente de nuevo.';
 
 export interface OpcionesPedido {
   metodo?: Metodo;
+  /** Cuerpo JSON. */
   cuerpo?: unknown;
+  /** Cuerpo binario tal cual (un Excel), con su tipo; no va con `cuerpo`. */
+  archivo?: { datos: Blob; tipo: string };
+  /** `archivo`: la respuesta es un archivo para descargar (`ArchivoDescargado`), no JSON. */
+  formato?: 'json' | 'archivo';
+  /** Tope de espera; por defecto `ESPERA_MAXIMA_MS`. Una subida grande necesita más. */
+  esperaMs?: number;
   /** Token CSRF de la sesión; la API lo exige en todo cambio con sesión. */
   csrf?: string | null;
   senal?: AbortSignal;
+}
+
+/** Un archivo que la API devolvió para descargar, con el nombre de `Content-Disposition`. */
+export interface ArchivoDescargado {
+  datos: Blob;
+  nombre: string | null;
+}
+
+/**
+ * El nombre de `Content-Disposition: attachment; filename="…"`. Solo se acepta un Excel con un
+ * nombre simple (sin rutas ni comillas, sin empezar por punto): lo pone la API, pero el navegador
+ * lo usará como nombre del archivo. Si no cumple, quien llama usa su propio nombre.
+ */
+export function nombreDeAdjunto(cabecera: string | null): string | null {
+  const nombre = /filename="([^"]+)"/.exec(cabecera ?? '')?.[1];
+  return nombre && /^\w[\w.-]{0,114}\.xlsx$/.test(nombre) ? nombre : null;
 }
 
 /**
@@ -111,6 +134,14 @@ export async function errorDeRespuesta(respuesta: Response): Promise<ErrorPanel>
   if (respuesta.status === 502 || respuesta.status === 503 || respuesta.status === 504) {
     return new ErrorPanel(respuesta.status, SIN_CONEXION, MENSAJE_SIN_CONEXION);
   }
+  if (respuesta.status === 408) {
+    // El servidor dejó de esperar el cuerpo (una subida lenta): no recibió nada.
+    return new ErrorPanel(
+      408,
+      'tiempo_agotado',
+      'El envío tardó demasiado y el servidor no lo recibió. Pruebe con una conexión más rápida.',
+    );
+  }
   return new ErrorPanel(respuesta.status, 'error_desconocido', MENSAJE_DESCONOCIDO);
 }
 
@@ -121,10 +152,12 @@ export async function errorDeRespuesta(respuesta: Response): Promise<ErrorPanel>
 export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): Promise<T> {
   const cabeceras: Record<string, string> = { Accept: 'application/json' };
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
+  if (opciones.archivo) cabeceras['Content-Type'] = opciones.archivo.tipo;
   if (opciones.csrf) cabeceras['X-CSRF-Token'] = opciones.csrf;
 
-  const metodo = opciones.metodo ?? (opciones.cuerpo === undefined ? 'GET' : 'POST');
-  const limite = AbortSignal.timeout(ESPERA_MAXIMA_MS);
+  const hayCuerpo = opciones.cuerpo !== undefined || opciones.archivo !== undefined;
+  const metodo = opciones.metodo ?? (hayCuerpo ? 'POST' : 'GET');
+  const limite = AbortSignal.timeout(opciones.esperaMs ?? ESPERA_MAXIMA_MS);
   const senal =
     opciones.senal && typeof AbortSignal.any === 'function'
       ? AbortSignal.any([opciones.senal, limite])
@@ -153,7 +186,11 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
       credentials: 'same-origin',
       cache: 'no-store',
       signal: senal,
-      ...(opciones.cuerpo === undefined ? {} : { body: JSON.stringify(opciones.cuerpo) }),
+      ...(opciones.archivo
+        ? { body: opciones.archivo.datos }
+        : opciones.cuerpo === undefined
+          ? {}
+          : { body: JSON.stringify(opciones.cuerpo) }),
     });
   } catch (error) {
     throw sinRespuesta(error);
@@ -162,6 +199,13 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (respuesta.status === 204) return undefined as T;
   try {
+    if (opciones.formato === 'archivo') {
+      const archivo: ArchivoDescargado = {
+        datos: await respuesta.blob(),
+        nombre: nombreDeAdjunto(respuesta.headers.get('content-disposition')),
+      };
+      return archivo as T;
+    }
     return (await respuesta.json()) as T;
   } catch (error) {
     if (senal.aborted) throw sinRespuesta(error);
