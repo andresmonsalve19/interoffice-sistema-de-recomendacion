@@ -37,7 +37,17 @@ export const CAMPOS_AUDITABLES = {
   // Clientes (3.4): sin nombre, documento, DV ni correo. El nombre de una persona natural es un
   // dato personal y la auditoría no se puede suprimir (Ley 1581); el id basta para seguirlo.
   // `correoCambiado`: si el correo (al que va el OTP de la lista 2) cambió, sin el correo.
-  Client: ['tipo', 'tipoDoc', 'priceListId', 'activo', 'origen', 'correoCambiado'],
+  // `codigosFallidos` y `codigosPedidos`: lo que liberó el admin del tope de códigos (tarea 4.2).
+  Client: [
+    'tipo',
+    'tipoDoc',
+    'priceListId',
+    'activo',
+    'origen',
+    'correoCambiado',
+    'codigosFallidos',
+    'codigosPedidos',
+  ],
   // Importaciones (3.5): sin el nombre del archivo, que lo escribe quien lo arma, ni las filas.
   // Los conteos los arma el worker con el resumen del plan.
   ImportJob: [

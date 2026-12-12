@@ -10,6 +10,9 @@ import { Boton, FOCO, RegionMensaje } from './ui';
 /** Secciones del panel. Las de las tareas 4.2–4.6 se agregan aquí cuando existan. */
 export const SECCIONES = [
   { ruta: '/', nombre: 'Inicio' },
+  { ruta: '/productos', nombre: 'Productos' },
+  { ruta: '/listas', nombre: 'Listas de precios' },
+  { ruta: '/clientes', nombre: 'Clientes' },
   { ruta: '/cuenta', nombre: 'Mi cuenta' },
 ] as const;
 
@@ -71,7 +74,7 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
           </div>
         </div>
         <nav aria-label="Secciones del panel" className="mx-auto max-w-6xl px-4">
-          <ul className="-mb-px flex gap-1 overflow-x-auto">
+          <ul className="-mb-px flex flex-wrap gap-x-1">
             {SECCIONES.map((seccion) => {
               const actual = esSeccionActual(rutaActual, seccion.ruta);
               return (
