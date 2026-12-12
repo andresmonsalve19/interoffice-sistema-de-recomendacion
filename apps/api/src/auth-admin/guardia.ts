@@ -42,6 +42,7 @@ export function esRutaDelAdmin(ruta: string): boolean {
 
 const CLAVE_ACCESO = 'interoffice:acceso-admin';
 const CLAVE_REAUTENTICACION = 'interoffice:reautenticacion-admin';
+const CLAVE_SIN_ACTIVIDAD = 'interoffice:sin-actividad-admin';
 
 /** Declara qué sesión exige una ruta. Sin él, toda ruta del admin exige sesión completa. */
 export const AccesoAdmin = (nivel: NivelAcceso) => SetMetadata(CLAVE_ACCESO, nivel);
@@ -51,6 +52,12 @@ export const AccesoAdmin = (nivel: NivelAcceso) => SetMetadata(CLAVE_ACCESO, niv
  * y TOTP en los últimos 5 minutos (`POST /admin-api/auth/reautenticar`).
  */
 export const Reautenticacion = () => SetMetadata(CLAVE_REAUTENTICACION, true);
+
+/**
+ * La ruta revisa la sesión sin contarla como actividad: abrir (o reabrir) el flujo del tablero
+ * de gasto (4.5) no evita que la sesión venza por los 30 minutos de inactividad.
+ */
+export const SinActividad = () => SetMetadata(CLAVE_SIN_ACTIVIDAD, true);
 
 /**
  * Guardia global. Las rutas bajo `/admin-api/` exigen por defecto una sesión con el segundo
@@ -77,7 +84,13 @@ export class GuardiaAdmin implements CanActivate {
     const nivel = declarado ?? (delAdmin ? 'completa' : undefined);
     if (nivel === undefined) return true;
 
-    const sesion = await verificarAcceso(peticion, nivel, this.auth, this.entorno.ADMIN_ORIGEN);
+    const tocar = !this.reflector.getAllAndOverride<boolean | undefined>(
+      CLAVE_SIN_ACTIVIDAD,
+      objetivos,
+    );
+    const sesion = await verificarAcceso(peticion, nivel, this.auth, this.entorno.ADMIN_ORIGEN, {
+      tocar,
+    });
     if (!sesion) return true;
     if (
       this.reflector.getAllAndOverride<boolean | undefined>(CLAVE_REAUTENTICACION, objetivos) &&
@@ -101,6 +114,7 @@ export async function verificarAcceso(
   nivel: NivelAcceso,
   auth: Pick<AuthAdminService, 'validarSesion'>,
   adminOrigen: string,
+  { tocar = true }: { tocar?: boolean } = {},
 ): Promise<SesionAdmin | null> {
   // Ninguna solicitud de otro sitio, ni siquiera una lectura (<img src>, XS-Leaks): con
   // SameSite=Strict la cookie viaja entre subdominios del mismo sitio (auditoría de la 3.3).
@@ -114,7 +128,7 @@ export async function verificarAcceso(
   if (nivel === 'publico') return null;
 
   const token = leerToken(peticion.headers.cookie);
-  const sesion = token ? await auth.validarSesion(token) : null;
+  const sesion = token ? await auth.validarSesion(token, { tocar }) : null;
   if (!token || !sesion) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
   if (nivel === 'completa' && !sesion.mfa) {
     throw new ErrorApi(401, 'segundo_factor_pendiente', 'Falta el código de la app autenticadora.');

@@ -70,6 +70,8 @@ export const CAMPOS_AUDITABLES = {
   // El texto del prompt no se guarda (puede ser largo y se recortaría): su huella SHA-256 dice
   // qué versión exacta se activó; el texto sigue en `PromptVersion`, que no se borra al activar.
   PromptVersion: ['agente', 'version', 'estado', 'autor', 'huella'],
+  // Presupuesto de la IA (4.5). `alertasPct`, separados por comas (lo arma el servicio).
+  BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;
