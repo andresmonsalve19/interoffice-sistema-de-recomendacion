@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import {
   BarraFiltros,
   ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   FILA,
@@ -15,12 +16,15 @@ import {
   Tabla,
   valorDe,
 } from '../../../componentes/tabla';
-import { Aviso, Boton, Campo, FOCO, Selector } from '../../../componentes/ui';
+import { Boton, Campo, FOCO, RegionMensaje, Selector } from '../../../componentes/ui';
 import { mensajeDe } from '../../../lib/api';
 import {
   cambios,
   type FilaAuditoria,
+  NOMBRE_ACCION,
   NOMBRE_ENTIDAD,
+  nombreAccion,
+  nombreCampo,
   nombreEntidad,
   PATRON_ACCION,
   PATRON_ENTIDAD,
@@ -30,7 +34,7 @@ import {
   valorLegible,
 } from '../../../lib/auditoria';
 import { fechaHora, numero } from '../../../lib/catalogo';
-import { fechasEnOrden } from '../../../lib/conversaciones';
+import { AVISO_FECHAS, conFechasEnOrden } from '../../../lib/conversaciones';
 import { useConsulta, useEnvio } from '../../../lib/datos';
 import { consulta, hayFiltros, leerFiltros } from '../../../lib/filtros';
 import { useSesion } from '../../../lib/sesion';
@@ -50,7 +54,16 @@ interface Mas {
   firma: string;
   filas: FilaAuditoria[];
   siguiente: string | null;
+  /** Cuántas filas trajo el último «Ver más», para decirlo en el estado. */
+  ultimas: number;
 }
+
+const OPCIONES_ACCION = Object.entries(NOMBRE_ACCION).sort((a, b) =>
+  a[1].localeCompare(b[1], 'es'),
+);
+const OPCIONES_ENTIDAD = Object.entries(NOMBRE_ENTIDAD).sort((a, b) =>
+  a[1].localeCompare(b[1], 'es'),
+);
 
 export default function PaginaAuditoria() {
   return (
@@ -64,7 +77,7 @@ function Auditoria() {
   const router = useRouter();
   const parametros = useSearchParams();
   const { pedir } = useSesion();
-  const filtros = leerFiltros(parametros, DEFINICION);
+  const { filtros, intercambiadas } = conFechasEnOrden(leerFiltros(parametros, DEFINICION));
   const ruta = `auditoria${consulta({
     ...rangoAuditoria(filtros.desde, filtros.hasta),
     entidad: filtros.entidad,
@@ -77,6 +90,12 @@ function Auditoria() {
   const [mas, setMas] = useState<Mas | null>(null);
   const [errorMas, setErrorMas] = useState<{ firma: string; texto: string } | null>(null);
   const envio = useEnvio();
+  // Tras «Ver más», el foco va a la primera fila nueva; si no llegó ninguna, al aviso del final.
+  const [enfocar, setEnfocar] = useState<string | null>(null);
+  const finalRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (enfocar === FIN) finalRef.current?.focus();
+  }, [enfocar]);
 
   // Lo cargado con «Ver más» vale solo para estos filtros y esta primera página.
   const firma = `${ruta}|${primera.datos?.filas[0]?.id ?? ''}`;
@@ -97,12 +116,19 @@ function Auditoria() {
           firma,
           filas: [...(extra?.filas ?? []), ...respuesta.filas],
           siguiente: respuesta.siguiente,
+          ultimas: respuesta.filas.length,
         });
+        setEnfocar(respuesta.filas[0]?.id ?? FIN);
       } catch (error) {
         setErrorMas({ firma, texto: mensajeDe(error) });
       }
     });
   }
+
+  const accionDesconocida = filtros.accion && !(filtros.accion in NOMBRE_ACCION);
+  const opcionesAccion = accionDesconocida
+    ? [...OPCIONES_ACCION, [filtros.accion, filtros.accion] as [string, string]]
+    : OPCIONES_ACCION;
 
   const conActor = filtros.actorId
     ? (filas.find((fila) => fila.actor?.id === filtros.actorId)?.actor?.nombre ??
@@ -114,16 +140,20 @@ function Auditoria() {
       <div>
         <h1 className="text-2xl font-semibold text-neutral-900">Auditoría</h1>
         <p className="mt-1 text-neutral-700">
-          Cada cambio del panel, cada ingreso y cada consulta de una conversación, del más reciente
-          al más antiguo. Los registros no se pueden editar ni borrar. Se muestran solo los campos
-          que se guardan en la auditoría: nunca contraseñas, claves ni códigos.
+          Cada cambio del panel, cada ingreso y cada consulta de una conversación, una cotización o
+          una página de retroalimentación, del más reciente al más antiguo. Los registros no se
+          pueden editar ni borrar. Se muestran solo los campos que se guardan en la auditoría: nunca
+          contraseñas, claves ni códigos.
         </p>
       </div>
 
       {conActor ? (
-        <p className="text-sm text-neutral-800">
-          Solo lo que hizo {conActor}.{' '}
-          <Link href={`/auditoria${consulta({ ...filtros, actorId: '' })}`} className={ENLACE}>
+        <p className="flex flex-wrap items-center gap-x-4 text-sm text-neutral-800">
+          <span>Solo lo que hizo {conActor}.</span>
+          <Link
+            href={`/auditoria${consulta({ ...filtros, actorId: '' })}`}
+            className={ENLACE_SUELTO}
+          >
             Ver lo de todos
           </Link>
         </p>
@@ -135,12 +165,13 @@ function Auditoria() {
         hrefLimpiar="/auditoria"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) => {
-          const fechas = fechasEnOrden(valorDe(valores, 'desde'), valorDe(valores, 'hasta'));
+          // Si van al revés, la página las ordena al leerlas y lo dice.
           router.push(
             `/auditoria${consulta({
-              ...fechas,
+              desde: valorDe(valores, 'desde'),
+              hasta: valorDe(valores, 'hasta'),
               entidad: valorDe(valores, 'entidad'),
-              accion: valorDe(valores, 'accion').toLowerCase(),
+              accion: valorDe(valores, 'accion'),
               entidadId: valorDe(valores, 'entidadId'),
               actorId: filtros.actorId,
             })}`,
@@ -150,21 +181,18 @@ function Auditoria() {
         <Campo etiqueta="Desde" name="desde" type="date" defaultValue={filtros.desde} />
         <Campo etiqueta="Hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
         <Selector
-          etiqueta="Qué"
+          etiqueta="Tipo de registro"
           name="entidad"
-          vacia="Todo"
+          vacia="Todos"
           defaultValue={filtros.entidad}
-          opciones={Object.entries(NOMBRE_ENTIDAD).sort((a, b) => a[1].localeCompare(b[1], 'es'))}
+          opciones={OPCIONES_ENTIDAD}
         />
-        <Campo
-          etiqueta="Acción exacta"
+        <Selector
+          etiqueta="Acción"
           name="accion"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="producto.editado"
-          pattern="[a-zA-Z_]+(\.[a-zA-Z_]+)*"
-          ayuda="Como aparece en la columna «Acción»."
+          vacia="Todas"
           defaultValue={filtros.accion}
+          opciones={opcionesAccion}
         />
         <Campo
           etiqueta="Identificador"
@@ -172,6 +200,7 @@ function Auditoria() {
           autoComplete="off"
           spellCheck={false}
           maxLength={100}
+          ayuda="El código que aparece bajo el elemento, en la columna «Elemento»."
           defaultValue={filtros.entidadId}
         />
       </BarraFiltros>
@@ -187,7 +216,13 @@ function Auditoria() {
         {primera.cargando
           ? 'Cargando la auditoría…'
           : primera.datos
-            ? `${numero(filas.length)} ${filas.length === 1 ? 'registro' : 'registros'}${siguiente ? ' (hay más)' : ''}.`
+            ? `${
+                extra
+                  ? `Se cargaron ${numero(extra.ultimas)} registros más; van ${numero(filas.length)}`
+                  : `${numero(filas.length)} ${filas.length === 1 ? 'registro' : 'registros'}`
+              }${siguiente ? ' (hay más)' : ''}.${
+                primera.error ? ' No se pudo actualizar; se muestran los datos anteriores.' : ''
+              }${intercambiadas ? AVISO_FECHAS : ''}`
             : ''}
       </p>
 
@@ -205,7 +240,7 @@ function Auditoria() {
                 Acción
               </th>
               <th scope="col" className={TH}>
-                Sobre
+                Elemento
               </th>
               <th scope="col" className={TH}>
                 Cambios
@@ -223,15 +258,22 @@ function Auditoria() {
                 </tr>
               ) : null}
               {filas.map((fila) => (
-                <Registro key={fila.id} fila={fila} filtros={filtros} />
+                <Registro
+                  key={fila.id}
+                  fila={fila}
+                  filtros={filtros}
+                  enfocar={enfocar === fila.id}
+                />
               ))}
             </tbody>
           </Tabla>
-          {errorMas?.firma === firma ? (
-            <Aviso tono="error" titulo="No se pudieron cargar más registros">
-              <p>{errorMas.texto}</p>
-            </Aviso>
-          ) : null}
+          <RegionMensaje
+            mensaje={
+              errorMas?.firma === firma
+                ? `No se pudieron cargar más registros: ${errorMas.texto} Vuelva a intentarlo con «Ver ${numero(LIMITE)} más».`
+                : null
+            }
+          />
           {siguiente ? (
             <div>
               <Boton
@@ -244,7 +286,9 @@ function Auditoria() {
               </Boton>
             </div>
           ) : filas.length > 0 ? (
-            <p className="text-sm text-neutral-700">No hay registros más antiguos.</p>
+            <p ref={finalRef} tabIndex={-1} className={`text-sm text-neutral-700 ${FOCO}`}>
+              No hay registros más antiguos.
+            </p>
           ) : null}
         </>
       ) : null}
@@ -252,12 +296,32 @@ function Auditoria() {
   );
 }
 
-function Registro({ fila, filtros }: { fila: FilaAuditoria; filtros: Record<string, string> }) {
+/** Marca de «enfocar el aviso del final» (no es el id de ninguna fila). */
+const FIN = '__fin__';
+
+function Registro({
+  fila,
+  filtros,
+  enfocar,
+}: {
+  fila: FilaAuditoria;
+  filtros: Record<string, string>;
+  enfocar: boolean;
+}) {
   const lista = cambios(fila.antes, fila.despues);
   const ficha = rutaEntidad(fila.entidad, fila.entidadId);
+  const celdaRef = useRef<HTMLTableCellElement>(null);
+  useEffect(() => {
+    if (enfocar) celdaRef.current?.focus();
+  }, [enfocar]);
   return (
     <tr className={FILA}>
-      <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
+      <th
+        ref={celdaRef}
+        tabIndex={-1}
+        scope="row"
+        className={`${TD} text-left font-normal whitespace-nowrap ${FOCO}`}
+      >
         {fechaHora(fila.fecha)}
       </th>
       <td className={TD}>
@@ -274,7 +338,10 @@ function Registro({ fila, filtros }: { fila: FilaAuditoria; filtros: Record<stri
         )}
       </td>
       <td className={TD}>
-        <code className="text-xs break-all">{fila.accion}</code>
+        {nombreAccion(fila.accion)}
+        {fila.accion in NOMBRE_ACCION ? null : (
+          <span className="sr-only"> (acción sin nombre en el panel)</span>
+        )}
       </td>
       <td className={TD}>
         {nombreEntidad(fila.entidad)}
@@ -282,11 +349,11 @@ function Registro({ fila, filtros }: { fila: FilaAuditoria; filtros: Record<stri
           <span className="block text-xs text-neutral-700">
             {ficha ? (
               <Link href={ficha} className={ENLACE}>
-                <code className="break-all">{fila.entidadId}</code>
+                <code className="wrap-anywhere">{fila.entidadId}</code>
                 <span className="sr-only">: abrir la ficha</span>
               </Link>
             ) : (
-              <code className="break-all">{fila.entidadId}</code>
+              <code className="wrap-anywhere">{fila.entidadId}</code>
             )}
           </span>
         ) : null}
@@ -296,15 +363,19 @@ function Registro({ fila, filtros }: { fila: FilaAuditoria; filtros: Record<stri
           <SinDato texto="Sin cambios de datos" />
         ) : (
           <details>
-            <summary className={`cursor-pointer text-sky-800 underline underline-offset-2 ${FOCO}`}>
+            <summary
+              className={`min-h-11 cursor-pointer py-2 text-sky-800 underline underline-offset-2 ${FOCO}`}
+            >
               {numero(lista.length)} {lista.length === 1 ? 'campo' : 'campos'}
               {fila.antes === null ? ' (nuevo)' : fila.despues === null ? ' (borrado)' : ''}
             </summary>
             <dl className="mt-2 flex flex-col gap-1.5">
               {lista.map((cambio) => (
                 <div key={cambio.campo}>
-                  <dt className="text-xs font-semibold text-neutral-900">{cambio.campo}</dt>
-                  <dd className="text-xs break-all text-neutral-800">
+                  <dt className="text-xs font-semibold text-neutral-900">
+                    {nombreCampo(cambio.campo)}
+                  </dt>
+                  <dd className="text-xs wrap-anywhere text-neutral-800">
                     {fila.antes === null ? (
                       valorLegible(cambio.despues)
                     ) : fila.despues === null ? (
@@ -315,7 +386,9 @@ function Registro({ fila, filtros }: { fila: FilaAuditoria; filtros: Record<stri
                         <del className="text-neutral-700">{valorLegible(cambio.antes)}</del>
                         <span aria-hidden="true"> → </span>
                         <span className="sr-only">. Después: </span>
-                        <ins className="no-underline">{valorLegible(cambio.despues)}</ins>
+                        <ins className="font-medium no-underline">
+                          {valorLegible(cambio.despues)}
+                        </ins>
                       </>
                     )}
                   </dd>

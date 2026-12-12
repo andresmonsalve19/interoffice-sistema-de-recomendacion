@@ -6,6 +6,7 @@ import { Suspense } from 'react';
 import {
   BarraFiltros,
   ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   Etiqueta,
@@ -20,7 +21,13 @@ import {
 } from '../../../componentes/tabla';
 import { Campo, Selector } from '../../../componentes/ui';
 import { fechaHora, type Lista, numero, type Pagina } from '../../../lib/catalogo';
-import { type ConversacionFila, fechasEnOrden, NOMBRE_RETRO } from '../../../lib/conversaciones';
+import {
+  AVISO_FECHAS,
+  type ConversacionFila,
+  conFechasEnOrden,
+  NOMBRE_RETRO,
+  PATRON_LISTA,
+} from '../../../lib/conversaciones';
 import { useConsulta } from '../../../lib/datos';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../lib/filtros';
 import { NOMBRE_ESTADO_CONVERSACION, usd } from '../../../lib/gasto';
@@ -30,7 +37,7 @@ const DEFINICION = {
   desde: 'fecha',
   hasta: 'fecha',
   estado: Object.keys(NOMBRE_ESTADO_CONVERSACION),
-  lista: 'entero',
+  lista: PATRON_LISTA,
   retro: Object.keys(NOMBRE_RETRO),
   clienteId: 'uuid',
 } as const;
@@ -46,7 +53,7 @@ export default function PaginaConversaciones() {
 function Conversaciones() {
   const router = useRouter();
   const parametros = useSearchParams();
-  const filtros = leerFiltros(parametros, DEFINICION);
+  const { filtros, intercambiadas } = conFechasEnOrden(leerFiltros(parametros, DEFINICION));
   const pagina = leerPagina(parametros);
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   const conversaciones = useConsulta<Pagina<ConversacionFila>>(
@@ -66,15 +73,14 @@ function Conversaciones() {
       </div>
 
       {filtros.clienteId ? (
-        <p className="text-sm text-neutral-800">
-          Solo las de un cliente.{' '}
-          <Link href={`/clientes/${filtros.clienteId}`} className={ENLACE}>
+        <p className="flex flex-wrap items-center gap-x-4 text-sm text-neutral-800">
+          <span>Solo las de un cliente.</span>
+          <Link href={`/clientes/${filtros.clienteId}`} className={ENLACE_SUELTO}>
             Ver el cliente
-          </Link>{' '}
-          ·{' '}
+          </Link>
           <Link
             href={`/conversaciones${consulta({ ...filtros, clienteId: '' })}`}
-            className={ENLACE}
+            className={ENLACE_SUELTO}
           >
             Ver las de todos
           </Link>
@@ -87,10 +93,11 @@ function Conversaciones() {
         hrefLimpiar="/conversaciones"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) => {
-          const fechas = fechasEnOrden(valorDe(valores, 'desde'), valorDe(valores, 'hasta'));
+          // Si van al revés, la página las ordena al leerlas y lo dice.
           router.push(
             `/conversaciones${consulta({
-              ...fechas,
+              desde: valorDe(valores, 'desde'),
+              hasta: valorDe(valores, 'hasta'),
               estado: valorDe(valores, 'estado'),
               lista: valorDe(valores, 'lista'),
               retro: valorDe(valores, 'retro'),
@@ -115,6 +122,7 @@ function Conversaciones() {
           name="lista"
           vacia="Todas"
           defaultValue={filtros.lista}
+          ayuda={listas.error ? 'No se pudieron cargar las listas.' : undefined}
           opciones={(listas.datos?.filas ?? []).map(
             (lista) => [String(lista.numero), `Lista ${lista.numero}: ${lista.nombre}`] as const,
           )}
@@ -142,7 +150,11 @@ function Conversaciones() {
         {conversaciones.cargando
           ? 'Cargando conversaciones…'
           : datos
-            ? `${numero(datos.total)} ${datos.total === 1 ? 'conversación' : 'conversaciones'}.`
+            ? `${numero(datos.total)} ${datos.total === 1 ? 'conversación' : 'conversaciones'}.${
+                conversaciones.error
+                  ? ' No se pudo actualizar; se muestran los datos anteriores.'
+                  : ''
+              }${intercambiadas ? AVISO_FECHAS : ''}`
             : ''}
       </p>
 
@@ -191,7 +203,14 @@ function Conversaciones() {
                     </Link>
                   </th>
                   <td className={TD}>
-                    {fila.cliente ? fila.cliente.nombre : <SinDato texto="Sin identificar" />}
+                    {fila.cliente ? (
+                      <>
+                        {fila.cliente.nombre}{' '}
+                        {fila.cliente.esPrueba ? <Etiqueta tono="apagado">Prueba</Etiqueta> : null}
+                      </>
+                    ) : (
+                      <SinDato texto="Sin identificar" />
+                    )}
                   </td>
                   <td className={`${TD} whitespace-nowrap`}>Lista {fila.lista}</td>
                   <td className={TD}>

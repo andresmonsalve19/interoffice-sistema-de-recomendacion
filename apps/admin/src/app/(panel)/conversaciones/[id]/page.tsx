@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   Etiqueta,
@@ -18,8 +19,8 @@ import { Dato, Tarjeta } from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
 import { fechaHora, numero, pesos } from '../../../../lib/catalogo';
 import {
+  agruparCalificaciones,
   type Calificacion,
-  calificacionesPorMensaje,
   type ConversacionDetalle,
   type Mensaje,
   NOMBRE_RETRO,
@@ -41,16 +42,20 @@ export default function PaginaConversacion() {
   useTitulo(datos ? `Conversación del ${fechaHora(datos.createdAt)}` : null, 'Conversaciones');
 
   const volver = (
-    <Link href="/conversaciones" className={`text-sm ${ENLACE}`}>
+    <Link href="/conversaciones" className={`self-start text-sm ${ENLACE_SUELTO}`}>
       Volver a conversaciones
     </Link>
   );
-  if (!valido) {
+  if (!valido || conversacion.estadoError === 404) {
     return (
       <div className="flex flex-col gap-4">
         {volver}
         <h1 className="text-2xl font-semibold text-neutral-900">Conversación no encontrada</h1>
-        <p className="text-neutral-700">La dirección no corresponde a una conversación.</p>
+        <p className="text-neutral-700">
+          {valido
+            ? 'No hay una conversación con esta dirección: pudo borrarse.'
+            : 'La dirección no corresponde a una conversación.'}
+        </p>
       </div>
     );
   }
@@ -70,8 +75,11 @@ export default function PaginaConversacion() {
     );
   }
 
-  const porMensaje = calificacionesPorMensaje(datos.retroalimentacion);
-  const generales = porMensaje.get(null) ?? [];
+  const { porMensaje, generales, deOmitidos } = agruparCalificaciones(
+    datos.retroalimentacion,
+    new Set(datos.mensajes.map((mensaje) => mensaje.id)),
+  );
+  const { omitidos } = datos;
 
   return (
     <div className="flex flex-col gap-6">
@@ -90,9 +98,12 @@ export default function PaginaConversacion() {
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           <Dato termino="Cliente">
             {datos.cliente ? (
-              <Link href={`/clientes/${datos.cliente.id}`} className={ENLACE}>
-                {datos.cliente.nombre}
-              </Link>
+              <>
+                <Link href={`/clientes/${datos.cliente.id}`} className={ENLACE_SUELTO}>
+                  {datos.cliente.nombre}
+                </Link>{' '}
+                {datos.cliente.esPrueba ? <Etiqueta tono="apagado">Dato de prueba</Etiqueta> : null}
+              </>
             ) : (
               'Sin identificar'
             )}
@@ -105,7 +116,12 @@ export default function PaginaConversacion() {
           </Dato>
           <Dato termino="Última actividad">{fechaHora(datos.updatedAt)}</Dato>
           <Dato termino="Puntaje del evaluador">
-            {datos.puntaje === null ? 'Sin evaluar' : numero(datos.puntaje)}
+            {datos.puntaje === null
+              ? 'Sin evaluar'
+              : datos.puntaje.toLocaleString('es-CO', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
           </Dato>
           <Dato termino="Costo de la IA">
             {usd(datos.uso.costoUsd)} en {numero(datos.uso.llamadas)}{' '}
@@ -126,8 +142,14 @@ export default function PaginaConversacion() {
         </h2>
         {datos.mensajesOmitidos > 0 ? (
           <p className="text-sm text-neutral-700">
-            Se muestran los primeros {numero(datos.mensajes.length)}; hay{' '}
-            {numero(datos.mensajesOmitidos)} más que el panel no carga.
+            Se muestran los {numero(datos.mensajes.length)} más recientes; los{' '}
+            {numero(datos.mensajesOmitidos)} más antiguos no se cargan en el panel.
+          </p>
+        ) : null}
+        {omitidos.retroalimentacion > 0 ? (
+          <p className="text-sm text-neutral-700">
+            Hay {numero(omitidos.retroalimentacion)} calificaciones más que no se cargan en el
+            panel; están en Retroalimentación.
           </p>
         ) : null}
         {datos.mensajes.length === 0 ? (
@@ -152,10 +174,23 @@ export default function PaginaConversacion() {
         </section>
       ) : null}
 
+      {deOmitidos.length > 0 ? (
+        <section aria-labelledby="titulo-omitidas" className="flex flex-col gap-2">
+          <h2 id="titulo-omitidas" className="text-lg font-semibold text-neutral-900">
+            Calificaciones de mensajes no cargados
+          </h2>
+          <p className="text-sm text-neutral-700">
+            Son de mensajes antiguos que no se muestran arriba.
+          </p>
+          <ListaCalificaciones calificaciones={deOmitidos} />
+        </section>
+      ) : null}
+
       <section aria-labelledby="titulo-recomendaciones" className="flex flex-col gap-2">
         <h2 id="titulo-recomendaciones" className="text-lg font-semibold text-neutral-900">
-          Recomendaciones ({numero(datos.recomendaciones.length)})
+          Recomendaciones ({numero(datos.recomendaciones.length + omitidos.recomendaciones)})
         </h2>
+        <Omitidas cantidad={omitidos.recomendaciones} mostradas={datos.recomendaciones.length} />
         {datos.recomendaciones.length === 0 ? (
           <p className="text-neutral-700">El asesor no recomendó productos.</p>
         ) : (
@@ -213,18 +248,21 @@ export default function PaginaConversacion() {
 
       <section aria-labelledby="titulo-cotizaciones" className="flex flex-col gap-2">
         <h2 id="titulo-cotizaciones" className="text-lg font-semibold text-neutral-900">
-          Cotizaciones ({numero(datos.cotizaciones.length)})
+          Cotizaciones ({numero(datos.cotizaciones.length + omitidos.cotizaciones)})
         </h2>
+        <Omitidas cantidad={omitidos.cotizaciones} mostradas={datos.cotizaciones.length} />
         {datos.cotizaciones.length === 0 ? (
           <p className="text-neutral-700">No se generaron cotizaciones.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {datos.cotizaciones.map((cotizacion) => (
-              <li key={cotizacion.id} className="text-sm text-neutral-900">
-                <Link href={`/cotizaciones/${cotizacion.id}`} className={ENLACE}>
-                  Cotización {cotizacion.numero}
-                </Link>{' '}
-                · {fechaHora(cotizacion.createdAt)} · {pesos(cotizacion.total)} con IVA
+              <li key={cotizacion.id} className="flex flex-wrap items-center gap-x-2 text-sm">
+                <Link href={`/cotizaciones/${cotizacion.id}`} className={ENLACE_SUELTO}>
+                  Cotización N.º {cotizacion.numero}
+                </Link>
+                <span className="text-neutral-900">
+                  {fechaHora(cotizacion.createdAt)} · {pesos(cotizacion.total)} con IVA
+                </span>
               </li>
             ))}
           </ul>
@@ -275,6 +313,16 @@ export default function PaginaConversacion() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Lo que pasó del tope de 200 por parte que carga el panel. */
+function Omitidas({ cantidad, mostradas }: { cantidad: number; mostradas: number }) {
+  if (cantidad === 0) return null;
+  return (
+    <p className="text-sm text-neutral-700">
+      Se muestran {numero(mostradas)}; las otras {numero(cantidad)} no se cargan en el panel.
+    </p>
   );
 }
 

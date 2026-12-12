@@ -34,6 +34,8 @@ export const NOMBRE_ENTIDAD: Record<string, string> = {
   PromptVersion: 'Versión de prompt',
   BudgetConfig: 'Presupuesto de IA',
   Conversation: 'Conversación',
+  Quote: 'Cotización',
+  Feedback: 'Retroalimentación',
   Semilla: 'Datos de prueba',
 };
 
@@ -41,8 +43,146 @@ export function nombreEntidad(entidad: string): string {
   return NOMBRE_ENTIDAD[entidad] ?? entidad;
 }
 
-/** Formato de la acción que acepta la API (`producto.editado`). */
-export const PATRON_ACCION = /^[a-z_]+(\.[a-z_]+)*$/;
+/** Formato de la acción que acepta la API (`producto.editado`, `SEED_FICTICIO`). */
+export const PATRON_ACCION = /^[A-Za-z_]+(\.[A-Za-z_]+)*$/;
+
+/**
+ * Las acciones que registran la API, el worker y la semilla, en español. Una que no esté aquí
+ * (una nueva, o una que llegó en la dirección) se muestra tal cual.
+ */
+export const NOMBRE_ACCION: Record<string, string> = {
+  'admin.login': 'Ingreso al panel',
+  'admin.login_fallido': 'Ingreso fallido',
+  'admin.acceso_bloqueado': 'Acceso bloqueado por intentos',
+  'admin.logout': 'Salida del panel',
+  'admin.logout_todas': 'Cierre de todas las sesiones',
+  'admin.reautenticacion': 'Confirmación de identidad',
+  'admin.creado': 'Administrador creado',
+  'admin.editado': 'Administrador editado',
+  'admin.desbloqueado': 'Administrador desbloqueado',
+  'admin.restablecido': 'Acceso restablecido',
+  'admin.contrasena_cambiada': 'Contraseña cambiada',
+  'admin.codigos_regenerados': 'Códigos de respaldo nuevos',
+  'admin.totp_enrolamiento_iniciado': 'Inicio del enrolamiento del autenticador',
+  'admin.totp_activado': 'Autenticador activado',
+  'categoria.creada': 'Categoría creada',
+  'categoria.editada': 'Categoría editada',
+  'categoria.borrada': 'Categoría borrada',
+  'producto.creado': 'Producto creado',
+  'producto.editado': 'Producto editado',
+  'producto.borrado': 'Producto borrado',
+  'producto.inventario': 'Inventario cambiado',
+  'imagen.agregada': 'Imagen agregada',
+  'imagen.editada': 'Imagen editada',
+  'imagen.borrada': 'Imagen borrada',
+  'paquete.creado': 'Paquete creado',
+  'paquete.editado': 'Paquete editado',
+  'paquete.borrado': 'Paquete borrado',
+  'lista.creada': 'Lista creada',
+  'lista.editada': 'Lista editada',
+  'lista.borrada': 'Lista borrada',
+  'precio.creado': 'Precio creado',
+  'precio.cambiado': 'Precio cambiado',
+  'precio.quitado': 'Precio quitado',
+  'cliente.creado': 'Cliente creado',
+  'cliente.registrado': 'Cliente registrado desde el sitio',
+  'cliente.editado': 'Cliente editado',
+  'cliente.codigos_liberados': 'Códigos del cliente liberados',
+  'cliente.suprimido': 'Cliente suprimido',
+  'importacion.subida': 'Importación subida',
+  'importacion.aprobada': 'Importación aprobada',
+  'importacion.aprobacion_revertida': 'Aprobación de importación revertida',
+  'importacion.aplicada': 'Importación aplicada',
+  'importacion.cancelada': 'Importación descartada',
+  'importacion.fallida': 'Importación fallida',
+  'importacion.interrumpida': 'Importación interrumpida',
+  'importacion.vencida': 'Importación vencida',
+  'clave_ia.registrada': 'Clave de IA registrada',
+  'clave_ia.reemplazada': 'Clave de IA reemplazada',
+  'clave_ia.quitada': 'Clave de IA quitada',
+  'agente_ia.configurado': 'Agente configurado',
+  'agente_ia.editado': 'Agente editado',
+  'agente_ia.prompt_cambiado': 'Prompt del agente cambiado',
+  'prompt.creado': 'Prompt creado',
+  'prompt.editado': 'Prompt editado',
+  'prompt.activado': 'Prompt activado',
+  'prompt.archivado': 'Prompt archivado',
+  'prompt.borrado': 'Prompt borrado',
+  'presupuesto_ia.creado': 'Presupuesto de IA creado',
+  'presupuesto_ia.cambiado': 'Presupuesto de IA cambiado',
+  'conversacion.consultada': 'Conversación consultada',
+  'conversacion.anonimizada': 'Conversación anonimizada',
+  'cotizacion.consultada': 'Cotización consultada',
+  'retroalimentacion.consultada': 'Retroalimentación consultada',
+  SEED_FICTICIO: 'Carga de datos de prueba',
+};
+
+export function nombreAccion(accion: string): string {
+  return NOMBRE_ACCION[accion] ?? accion;
+}
+
+/** Los campos que guarda la auditoría (`CAMPOS_AUDITABLES`), en español; otro, tal cual. */
+export const NOMBRE_CAMPO: Record<string, string> = {
+  accionAlTope: 'Al llegar al tope',
+  activo: 'Activo',
+  agente: 'Agente',
+  alertasPct: 'Alertas (%)',
+  alias: 'Alias',
+  alt: 'Texto alternativo',
+  atributos: 'Atributos',
+  autor: 'Autor',
+  bundleId: 'Paquete',
+  categoryId: 'Categoría',
+  codigo: 'Código',
+  codigosFallidos: 'Códigos equivocados',
+  codigosPedidos: 'Códigos pedidos',
+  correoCambiado: 'Correo cambiado',
+  correosCambiados: 'Correos cambiados',
+  descripcion: 'Descripción',
+  disponibleDesde: 'Disponible desde',
+  enrolarAntesDe: 'Enrolar antes de',
+  esDefault: 'Lista por defecto',
+  estado: 'Estado',
+  familia: 'Familia',
+  filas: 'Filas',
+  huella: 'Huella',
+  keyVersion: 'Versión de la clave',
+  maxTokens: 'Máximo de tokens',
+  modelo: 'Modelo',
+  modificados: 'Modificados',
+  modo: 'Modo',
+  nombre: 'Nombre',
+  notaStock: 'Nota de inventario',
+  nuevos: 'Nuevos',
+  numero: 'Número',
+  orden: 'Orden',
+  origen: 'Origen',
+  path: 'Archivo',
+  precio: 'Precio',
+  priceListId: 'Lista de precios',
+  productId: 'Producto',
+  productos: 'Productos',
+  promptVersionId: 'Versión de prompt',
+  proveedor: 'Proveedor',
+  quitados: 'Quitados',
+  referencia: 'Referencia',
+  requiereOtp: 'Pide código al correo',
+  sinCambios: 'Sin cambios',
+  slug: 'Identificador en la dirección',
+  stock: 'Inventario',
+  temperatura: 'Temperatura',
+  tipo: 'Tipo',
+  tipoDoc: 'Tipo de documento',
+  topeMensualUsd: 'Tope mensual (USD)',
+  totpActivadoAt: 'Autenticador activado el',
+  valor: 'Valor',
+  version: 'Versión',
+  vigencia: 'Vigencia',
+};
+
+export function nombreCampo(campo: string): string {
+  return NOMBRE_CAMPO[campo] ?? campo;
+}
 /** Formato de la entidad que acepta la API. */
 export const PATRON_ENTIDAD = /^[A-Za-z]+$/;
 
@@ -107,6 +247,7 @@ const RUTAS: Record<string, string> = {
   PriceList: '/listas',
   Client: '/clientes',
   Conversation: '/conversaciones',
+  Quote: '/cotizaciones',
 };
 
 /** La ficha del panel de la entidad auditada, si tiene una y el id es un UUID. */

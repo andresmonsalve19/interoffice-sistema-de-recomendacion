@@ -5,9 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import {
   BarraFiltros,
-  ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
+  Etiqueta,
   FILA,
   Paginacion,
   SinDato,
@@ -19,7 +20,12 @@ import {
 } from '../../../componentes/tabla';
 import { Campo, Selector } from '../../../componentes/ui';
 import { fechaHora, type Lista, numero, type Pagina, pesos } from '../../../lib/catalogo';
-import { type CotizacionFila, fechasEnOrden } from '../../../lib/conversaciones';
+import {
+  AVISO_FECHAS,
+  type CotizacionFila,
+  conFechasEnOrden,
+  PATRON_LISTA,
+} from '../../../lib/conversaciones';
 import { useConsulta } from '../../../lib/datos';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../lib/filtros';
 
@@ -28,7 +34,7 @@ const DEFINICION = {
   numero: 'entero',
   desde: 'fecha',
   hasta: 'fecha',
-  lista: 'entero',
+  lista: PATRON_LISTA,
   clienteId: 'uuid',
 } as const;
 
@@ -43,7 +49,7 @@ export default function PaginaCotizaciones() {
 function Cotizaciones() {
   const router = useRouter();
   const parametros = useSearchParams();
-  const filtros = leerFiltros(parametros, DEFINICION);
+  const { filtros, intercambiadas } = conFechasEnOrden(leerFiltros(parametros, DEFINICION));
   const pagina = leerPagina(parametros);
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   const cotizaciones = useConsulta<Pagina<CotizacionFila>>(
@@ -56,19 +62,22 @@ function Cotizaciones() {
       <div>
         <h1 className="text-2xl font-semibold text-neutral-900">Cotizaciones</h1>
         <p className="mt-1 text-neutral-700">
-          Las cotizaciones que generó el asesor, de la más reciente a la más antigua. Los valores
-          son en pesos colombianos, con el IVA aparte.
+          Las cotizaciones que generó el asesor, de la más reciente a la más antigua: el subtotal
+          sin IVA, el IVA y el total con IVA, en pesos colombianos. Abrir una queda registrado en la
+          auditoría, porque muestra los correos a los que se envió.
         </p>
       </div>
 
       {filtros.clienteId ? (
-        <p className="text-sm text-neutral-800">
-          Solo las de un cliente.{' '}
-          <Link href={`/clientes/${filtros.clienteId}`} className={ENLACE}>
+        <p className="flex flex-wrap items-center gap-x-4 text-sm text-neutral-800">
+          <span>Solo las de un cliente.</span>
+          <Link href={`/clientes/${filtros.clienteId}`} className={ENLACE_SUELTO}>
             Ver el cliente
-          </Link>{' '}
-          ·{' '}
-          <Link href={`/cotizaciones${consulta({ ...filtros, clienteId: '' })}`} className={ENLACE}>
+          </Link>
+          <Link
+            href={`/cotizaciones${consulta({ ...filtros, clienteId: '' })}`}
+            className={ENLACE_SUELTO}
+          >
             Ver las de todos
           </Link>
         </p>
@@ -80,11 +89,12 @@ function Cotizaciones() {
         hrefLimpiar="/cotizaciones"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) => {
-          const fechas = fechasEnOrden(valorDe(valores, 'desde'), valorDe(valores, 'hasta'));
+          // Si van al revés, la página las ordena al leerlas y lo dice.
           router.push(
             `/cotizaciones${consulta({
               numero: valorDe(valores, 'numero'),
-              ...fechas,
+              desde: valorDe(valores, 'desde'),
+              hasta: valorDe(valores, 'hasta'),
               lista: valorDe(valores, 'lista'),
               clienteId: filtros.clienteId,
             })}`,
@@ -107,6 +117,7 @@ function Cotizaciones() {
           name="lista"
           vacia="Todas"
           defaultValue={filtros.lista}
+          ayuda={listas.error ? 'No se pudieron cargar las listas.' : undefined}
           opciones={(listas.datos?.filas ?? []).map(
             (lista) => [String(lista.numero), `Lista ${lista.numero}: ${lista.nombre}`] as const,
           )}
@@ -124,7 +135,11 @@ function Cotizaciones() {
         {cotizaciones.cargando
           ? 'Cargando cotizaciones…'
           : datos
-            ? `${numero(datos.total)} ${datos.total === 1 ? 'cotización' : 'cotizaciones'}.`
+            ? `${numero(datos.total)} ${datos.total === 1 ? 'cotización' : 'cotizaciones'}.${
+                cotizaciones.error
+                  ? ' No se pudo actualizar; se muestran los datos anteriores.'
+                  : ''
+              }${intercambiadas ? AVISO_FECHAS : ''}`
             : ''}
       </p>
 
@@ -171,13 +186,23 @@ function Cotizaciones() {
               {datos.filas.map((fila) => (
                 <tr key={fila.id} className={FILA}>
                   <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                    <Link href={`/cotizaciones/${fila.id}`} className={`font-medium ${ENLACE}`}>
-                      {fila.numero}
+                    <Link
+                      href={`/cotizaciones/${fila.id}`}
+                      className={`min-w-11 font-medium ${ENLACE_SUELTO}`}
+                    >
+                      <span className="sr-only">Cotización </span>N.º {fila.numero}
                     </Link>
                   </th>
                   <td className={`${TD} whitespace-nowrap`}>{fechaHora(fila.createdAt)}</td>
                   <td className={TD}>
-                    {fila.cliente ? fila.cliente.nombre : <SinDato texto="Sin identificar" />}
+                    {fila.cliente ? (
+                      <>
+                        {fila.cliente.nombre}{' '}
+                        {fila.cliente.esPrueba ? <Etiqueta tono="apagado">Prueba</Etiqueta> : null}
+                      </>
+                    ) : (
+                      <SinDato texto="Sin identificar" />
+                    )}
                   </td>
                   <td className={`${TD} whitespace-nowrap`}>Lista {fila.lista}</td>
                   <td className={`${TD} text-right tabular-nums`}>{numero(fila.items)}</td>

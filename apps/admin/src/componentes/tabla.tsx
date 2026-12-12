@@ -14,6 +14,8 @@ export const TH_NUM =
   'px-3 py-2 text-right text-sm font-semibold whitespace-nowrap text-neutral-900';
 export const TD = 'px-3 py-2 align-top text-sm text-neutral-900';
 export const ENLACE = `text-sky-800 underline underline-offset-2 hover:text-sky-950 ${FOCO}`;
+/** Enlace suelto (fuera de un párrafo): con el alto mínimo táctil de 44 px. */
+export const ENLACE_SUELTO = `inline-flex min-h-11 items-center ${ENLACE}`;
 
 /**
  * Tabla con título (`caption`) y desplazamiento horizontal. Si no cabe, el contenedor que se
@@ -188,26 +190,29 @@ export function ErrorCarga({
   alReintentar: () => void;
   desactualizado?: boolean;
 }) {
+  // `role="alert"`: un error al filtrar o recargar se anuncia aunque el foco siga en el botón.
   return (
-    <Aviso tono="error" titulo={desactualizado ? 'No se pudo actualizar' : 'No se pudo cargar'}>
-      <p>{mensaje}</p>
-      {desactualizado ? <p className="mt-1">Lo que ve abajo puede no estar al día.</p> : null}
-      <div className="mt-3">
-        <Boton
-          variante="secundario"
-          onClick={(evento) => {
-            // Al reintentar, este aviso se desmonta: el foco pasa antes al contenido de la página
-            // para no caer al <body> (WCAG 2.4.3).
-            if (document.activeElement === evento.currentTarget) {
-              document.getElementById('contenido')?.focus();
-            }
-            alReintentar();
-          }}
-        >
-          Reintentar
-        </Boton>
-      </div>
-    </Aviso>
+    <div role="alert">
+      <Aviso tono="error" titulo={desactualizado ? 'No se pudo actualizar' : 'No se pudo cargar'}>
+        <p>{mensaje}</p>
+        {desactualizado ? <p className="mt-1">Lo que ve abajo puede no estar al día.</p> : null}
+        <div className="mt-3">
+          <Boton
+            variante="secundario"
+            onClick={(evento) => {
+              // Al reintentar, este aviso se desmonta: el foco pasa antes al contenido de la página
+              // para no caer al <body> (WCAG 2.4.3).
+              if (document.activeElement === evento.currentTarget) {
+                document.getElementById('contenido')?.focus();
+              }
+              alReintentar();
+            }}
+          >
+            Reintentar
+          </Boton>
+        </div>
+      </Aviso>
+    </div>
   );
 }
 

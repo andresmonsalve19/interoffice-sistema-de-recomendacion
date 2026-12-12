@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
+  Etiqueta,
   FILA,
   TD,
   TH,
@@ -28,16 +30,20 @@ export default function PaginaCotizacion() {
   useTitulo(datos ? `Cotización ${datos.numero}` : null, 'Cotizaciones');
 
   const volver = (
-    <Link href="/cotizaciones" className={`text-sm ${ENLACE}`}>
+    <Link href="/cotizaciones" className={`self-start text-sm ${ENLACE_SUELTO}`}>
       Volver a cotizaciones
     </Link>
   );
-  if (!valido) {
+  if (!valido || cotizacion.estadoError === 404) {
     return (
       <div className="flex flex-col gap-4">
         {volver}
         <h1 className="text-2xl font-semibold text-neutral-900">Cotización no encontrada</h1>
-        <p className="text-neutral-700">La dirección no corresponde a una cotización.</p>
+        <p className="text-neutral-700">
+          {valido
+            ? 'No hay una cotización con esta dirección: pudo borrarse.'
+            : 'La dirección no corresponde a una cotización.'}
+        </p>
       </div>
     );
   }
@@ -73,9 +79,12 @@ export default function PaginaCotizacion() {
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           <Dato termino="Cliente">
             {datos.cliente ? (
-              <Link href={`/clientes/${datos.cliente.id}`} className={ENLACE}>
-                {datos.cliente.nombre}
-              </Link>
+              <>
+                <Link href={`/clientes/${datos.cliente.id}`} className={ENLACE_SUELTO}>
+                  {datos.cliente.nombre}
+                </Link>{' '}
+                {datos.cliente.esPrueba ? <Etiqueta tono="apagado">Dato de prueba</Etiqueta> : null}
+              </>
             ) : (
               'Sin identificar'
             )}
@@ -83,7 +92,7 @@ export default function PaginaCotizacion() {
           <Dato termino="Lista de precios">Lista {datos.lista}</Dato>
           <Dato termino="Conversación">
             {datos.conversacionId ? (
-              <Link href={`/conversaciones/${datos.conversacionId}`} className={ENLACE}>
+              <Link href={`/conversaciones/${datos.conversacionId}`} className={ENLACE_SUELTO}>
                 Abrir la conversación
               </Link>
             ) : (
@@ -95,8 +104,8 @@ export default function PaginaCotizacion() {
               'Sin enviar'
             ) : (
               <ul>
-                {datos.enviadaA.map((correo) => (
-                  <li key={correo} className="break-all">
+                {datos.enviadaA.map((correo, i) => (
+                  <li key={`${i}-${correo}`} className="wrap-anywhere">
                     {correo}
                   </li>
                 ))}
@@ -105,7 +114,7 @@ export default function PaginaCotizacion() {
           </Dato>
           <Dato termino="PDF">
             {datos.tienePdf
-              ? 'Generado (la descarga desde el panel llega con la fase 6)'
+              ? 'Generado. La descarga desde el panel aún no está disponible.'
               : 'Sin generar'}
           </Dato>
         </dl>
@@ -140,6 +149,11 @@ export default function PaginaCotizacion() {
                 <span className="block text-xs text-neutral-700">
                   {item.codigo ?? item.referencia}
                 </span>
+                {item.paqueteId ? (
+                  <span className="mt-1 block">
+                    <Etiqueta tono="neutro">Paquete</Etiqueta>
+                  </span>
+                ) : null}
               </th>
               <td className={`${TD} text-right tabular-nums`}>{numero(item.cantidad)}</td>
               <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
@@ -152,9 +166,9 @@ export default function PaginaCotizacion() {
           ))}
         </tbody>
         <tfoot className="border-t border-neutral-300 bg-neutral-50">
-          <Total texto="Subtotal" valor={datos.subtotal} />
+          <Total texto="Subtotal sin IVA" valor={datos.subtotal} />
           <Total texto={`IVA ${numero(datos.ivaPorcentaje)} %`} valor={datos.iva} />
-          <Total texto="Total" valor={datos.total} fuerte />
+          <Total texto="Total con IVA" valor={datos.total} fuerte />
         </tfoot>
       </Tabla>
     </div>

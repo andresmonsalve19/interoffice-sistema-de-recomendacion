@@ -22,7 +22,12 @@ export function nombreAgente(agente: string): string {
 export interface ClienteBreve {
   id: string;
   nombre: string;
+  /** Cliente ficticio (datos de prueba): se marca junto al nombre. */
+  esPrueba: boolean;
 }
+
+/** Número de una lista en los filtros: el mismo tope de la API (hasta 4 cifras). */
+export const PATRON_LISTA = /^[1-9]\d{0,3}$/;
 
 export interface ConversacionFila {
   id: string;
@@ -65,8 +70,11 @@ export interface ConversacionDetalle {
   resumen: string | null;
   puntaje: number | null;
   cliente: ClienteBreve | null;
+  /** Los más recientes, hasta 500: `mensajesOmitidos` son los primeros que no se cargaron. */
   mensajes: Mensaje[];
   mensajesOmitidos: number;
+  /** Lo que pasó del tope (200) de cada parte. */
+  omitidos: { recomendaciones: number; cotizaciones: number; retroalimentacion: number };
   recomendaciones: {
     id: string;
     motivo: string;
@@ -116,6 +124,7 @@ export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'envio
     precioUnit: number;
     totalLinea: number;
     productoId: string | null;
+    paqueteId: string | null;
   }[];
 }
 
@@ -125,19 +134,32 @@ export interface RetroFila {
   comentario: string | null;
   createdAt: string;
   conversacionId: string;
-  mensaje: { id: string; rol: RolMensaje; extracto: string } | null;
+  /** El extracto llega solo si el mensaje es del asesor; el del cliente se lee en el detalle. */
+  mensaje: { id: string; rol: RolMensaje; extracto: string | null } | null;
 }
 
-/** Las calificaciones de cada mensaje, para mostrarlas junto a él. */
-export function calificacionesPorMensaje(
+/**
+ * Las calificaciones de cada mensaje cargado, para mostrarlas junto a él; las de toda la
+ * conversación (sin mensaje) y las de mensajes que no se cargaron (más allá de los 500), aparte.
+ */
+export function agruparCalificaciones(
   calificaciones: readonly Calificacion[],
-): Map<string | null, Calificacion[]> {
-  const mapa = new Map<string | null, Calificacion[]>();
+  mensajesCargados: ReadonlySet<string>,
+): {
+  porMensaje: Map<string, Calificacion[]>;
+  generales: Calificacion[];
+  deOmitidos: Calificacion[];
+} {
+  const porMensaje = new Map<string, Calificacion[]>();
+  const generales: Calificacion[] = [];
+  const deOmitidos: Calificacion[] = [];
   for (const calificacion of calificaciones) {
-    const clave = calificacion.messageId;
-    mapa.set(clave, [...(mapa.get(clave) ?? []), calificacion]);
+    const id = calificacion.messageId;
+    if (id === null) generales.push(calificacion);
+    else if (!mensajesCargados.has(id)) deOmitidos.push(calificacion);
+    else porMensaje.set(id, [...(porMensaje.get(id) ?? []), calificacion]);
   }
-  return mapa;
+  return { porMensaje, generales, deOmitidos };
 }
 
 /**
@@ -147,3 +169,17 @@ export function calificacionesPorMensaje(
 export function fechasEnOrden(desde: string, hasta: string): { desde: string; hasta: string } {
   return desde && hasta && desde > hasta ? { desde: hasta, hasta: desde } : { desde, hasta };
 }
+
+/**
+ * Los filtros de la dirección con las fechas en orden, también si alguien las escribió al revés
+ * en la dirección; `intercambiadas` permite decirlo en el estado de la página.
+ */
+export function conFechasEnOrden<F extends { desde: string; hasta: string }>(
+  filtros: F,
+): { filtros: F; intercambiadas: boolean } {
+  const fechas = fechasEnOrden(filtros.desde, filtros.hasta);
+  return { filtros: { ...filtros, ...fechas }, intercambiadas: fechas.desde !== filtros.desde };
+}
+
+/** Texto para el estado de la página cuando se intercambiaron las fechas. */
+export const AVISO_FECHAS = ' Se intercambiaron las fechas «Desde» y «Hasta».';
