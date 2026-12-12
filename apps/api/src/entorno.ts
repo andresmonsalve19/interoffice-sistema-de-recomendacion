@@ -44,6 +44,15 @@ function esOrigenLocal(origenWeb: string): boolean {
 }
 
 /**
+ * ¿El servidor de correo es local (Mailpit)? Solo entonces se permite SMTP sin TLS: se decide
+ * por el servidor, no por la web, para que un SMTP real nunca reciba el código en claro.
+ */
+function esSmtpLocal(url: string): boolean {
+  const host = new URL(url).hostname;
+  return LOCALES.has(host) || host === 'mailpit';
+}
+
+/**
  * Origen del panel admin (`https://admin.ejemplo.com`), sin ruta ni barra final: los cambios
  * del admin solo se aceptan con esa cabecera `Origin` (CSRF, docs/03 §12). HTTPS salvo en
  * una máquina local.
@@ -158,7 +167,7 @@ const esquemaEntorno = z
     CORREO_REMITENTE: entorno.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
     // El código del cliente no viaja en claro: STARTTLS obligatorio salvo con la web local
     // (Mailpit en desarrollo). `smtps://` ya va cifrado desde el inicio.
-    SMTP_EXIGE_TLS: !esOrigenLocal(entorno.WEB_ORIGEN ?? WEB_ORIGEN_DESARROLLO),
+    SMTP_EXIGE_TLS: !esSmtpLocal(entorno.SMTP_URL ?? SMTP_URL_DESARROLLO),
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),

@@ -155,8 +155,12 @@ describe('leerEntorno', () => {
       },
     );
 
-    it('exige STARTTLS con un servidor de correo real', () => {
+    it('exige STARTTLS con un servidor de correo real, aunque la web sea local', () => {
       expect(leerEntorno(produccion).SMTP_EXIGE_TLS).toBe(true);
+      const local = { ...produccion, WEB_ORIGEN: 'http://localhost:3000' };
+      expect(
+        leerEntorno({ ...local, SMTP_URL: 'smtp://smtp-relay.brevo.com:587' }).SMTP_EXIGE_TLS,
+      ).toBe(true);
     });
 
     it.each([
