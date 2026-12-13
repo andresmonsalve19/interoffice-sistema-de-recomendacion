@@ -8,6 +8,7 @@ import {
   type GatewayIA,
   type IntentoFallido,
   type Respondio,
+  type ProveedorIA,
   type UsoDeLlamada,
 } from '@interoffice/ai';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
@@ -19,12 +20,10 @@ export const OPCIONES_GATEWAY = Symbol('OPCIONES_GATEWAY');
 export interface OpcionesGateway {
   fabrica?: FabricaDeModelos;
   esperaBaseMs?: number;
+  tiempoPorIntentoMs?: number;
 }
 
-/** Lo que el modelo responde a la prueba; no lleva datos de nadie. */
-const MENSAJE_PRUEBA = 'Responda solo con la palabra: listo';
-/** Tope de la prueba: basta con saber que el proveedor contesta. */
-const TOKENS_PRUEBA = 32;
+/** Tiempo total de la prueba del panel: dos modelos con su plazo por intento caben de sobra. */
 const TIEMPO_PRUEBA_MS = 30_000;
 
 /** Resultado de probar un agente desde el panel: nunca trae el texto de un error del proveedor. */
@@ -35,6 +34,11 @@ export type ResultadoPrueba =
       tokensEntrada: number;
       tokensSalida: number;
       duracionMs: number;
+      /**
+       * El modelo que respondió no tiene precio en `ModelPricing`: su gasto queda en 0 y el
+       * presupuesto no lo ve (context/12 B43). El panel lo advierte.
+       */
+      sinPrecio: boolean;
     }
   | {
       ok: false;
@@ -82,6 +86,10 @@ export class GatewayIaService {
       alFallar: (aviso) => {
         this.registro.warn({ evento: 'ia.fallo', ...aviso });
       },
+      // Una respuesta cobrada que no queda en el gasto (flujo cortado, sin conteo de tokens).
+      alUsoSinMedir: (aviso) => {
+        this.registro.warn({ evento: 'ia.uso_sin_medir', ...aviso });
+      },
       alFallarRegistro: (error, uso) => {
         this.registro.error({
           evento: 'ia.uso_sin_registrar',
@@ -95,6 +103,9 @@ export class GatewayIaService {
       },
       ...(opciones.fabrica ? { fabrica: opciones.fabrica } : {}),
       ...(opciones.esperaBaseMs === undefined ? {} : { esperaBaseMs: opciones.esperaBaseMs }),
+      ...(opciones.tiempoPorIntentoMs === undefined
+        ? {}
+        : { tiempoPorIntentoMs: opciones.tiempoPorIntentoMs }),
     });
   }
 
@@ -131,11 +142,7 @@ export class GatewayIaService {
    * queda en 0 y se avisa en el log (context/12 B43): el gasto real lo cobra el proveedor.
    */
   async registrarUso(uso: UsoDeLlamada): Promise<void> {
-    const precio = await this.bd.modelPricing.findFirst({
-      where: { proveedor: uso.proveedor, modelo: uso.modelo, vigenteDesde: { lte: new Date() } },
-      orderBy: { vigenteDesde: 'desc' },
-      select: { usdPorMTokIn: true, usdPorMTokOut: true },
-    });
+    const precio = await this.precioVigente(uso.proveedor, uso.modelo);
     if (!precio) {
       this.registro.warn({ evento: 'ia.sin_precio', proveedor: uso.proveedor, modelo: uso.modelo });
     }
@@ -154,6 +161,21 @@ export class GatewayIaService {
     });
   }
 
+  /** El precio vigente del modelo, o `null` si nadie lo ha registrado. */
+  private precioVigente(proveedor: ProveedorIA, modelo: string) {
+    return this.bd.modelPricing.findFirst({
+      where: { proveedor, modelo, vigenteDesde: { lte: new Date() } },
+      orderBy: { vigenteDesde: 'desc' },
+      select: { usdPorMTokIn: true, usdPorMTokOut: true },
+    });
+  }
+
+  /** El id de la configuración del agente, para la auditoría; `null` si no existe. */
+  async idDeAgente(agente: AgenteIA): Promise<string | null> {
+    const fila = await this.bd.agentConfig.findUnique({ where: { agente }, select: { id: true } });
+    return fila?.id ?? null;
+  }
+
   /**
    * Prueba el agente con un mensaje fijo, sin su prompt ni datos de clientes, y dice qué
    * modelo respondió. Registra el uso como cualquier llamada.
@@ -162,18 +184,15 @@ export class GatewayIaService {
     const inicio = performance.now();
     const duracion = () => Math.round(performance.now() - inicio);
     try {
-      const resultado = await this.gateway.generarTexto(agente, {
-        mensajes: [{ role: 'user', content: MENSAJE_PRUEBA }],
-        sinPrompt: true,
-        maxTokens: TOKENS_PRUEBA,
-        tiempoMaximoMs: TIEMPO_PRUEBA_MS,
-      });
+      const resultado = await this.gateway.probar(agente, { tiempoMaximoMs: TIEMPO_PRUEBA_MS });
+      const { proveedor, modelo } = resultado.respondio;
       return {
         ok: true,
         respondio: resultado.respondio,
         tokensEntrada: resultado.tokensEntrada,
         tokensSalida: resultado.tokensSalida,
         duracionMs: duracion(),
+        sinPrecio: (await this.precioVigente(proveedor, modelo)) === null,
       };
     } catch (error) {
       if (!ErrorDeIA.esInstancia(error)) throw error;
