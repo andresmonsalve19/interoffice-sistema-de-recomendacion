@@ -8,6 +8,7 @@ import {
   ClavesController,
   PreciosController,
   PromptsController,
+  PropuestasController,
 } from './ia.controller.js';
 import { PreciosService } from './precios.service.js';
 import {
@@ -17,6 +18,7 @@ import {
   PresupuestoService,
 } from './presupuesto.service.js';
 import { PromptsService } from './prompts.service.js';
+import { PropuestasService } from './propuestas.service.js';
 
 /**
  * Configuración de la IA desde el admin (tarea 4.4: claves de los proveedores, modelo por
@@ -35,11 +37,18 @@ export class IaModule {
       module: IaModule,
       global: true,
       imports: [AuditoriaModule],
-      controllers: [ClavesController, AgentesController, PromptsController, PreciosController],
+      controllers: [
+        ClavesController,
+        AgentesController,
+        PromptsController,
+        PreciosController,
+        PropuestasController,
+      ],
       providers: [
         ClavesService,
         AgentesService,
         PromptsService,
+        PropuestasService,
         PreciosService,
         GatewayIaService,
         PresupuestoService,

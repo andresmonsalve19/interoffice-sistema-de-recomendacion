@@ -83,6 +83,9 @@ export const CAMPOS_AUDITABLES = {
   // El texto del prompt no se guarda (puede ser largo y se recortaría): su huella SHA-256 dice
   // qué versión exacta se activó; el texto sigue en `PromptVersion`, que no se borra al activar.
   PromptVersion: ['agente', 'version', 'estado', 'autor', 'huella'],
+  // Propuestas del optimizador (7.4): quién las aprobó o rechazó lo dice `actorId`. Ni el diff
+  // ni la justificación (largos; quedan en la propuesta, que no se borra).
+  ImprovementProposal: ['agente', 'estado', 'promptVersionId', 'basePromptVersionId'],
   // Presupuesto de la IA (4.5). `alertasPct`, separados por comas (lo arma el servicio).
   // `economico`: el modelo de `DEGRADAR` como `PROVEEDOR:modelo`, o nulo (5.5).
   BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope', 'economico'],
