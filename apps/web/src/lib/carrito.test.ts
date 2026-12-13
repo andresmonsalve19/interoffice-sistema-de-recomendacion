@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   bloquea,
   cantidadesDe,
+  descargarPdf,
   fijarLinea,
   pedirCotizacion,
   rutaPdf,
@@ -92,5 +93,68 @@ describe('carrito de la web', () => {
     expect(bloquea(linea({ motivo: 'PROXIMAMENTE' }))).toBe(true);
     expect(bloquea(linea({ precioSinIva: null }))).toBe(true);
     expect(textoLinea(linea({ precioSinIva: null }))).toMatch(/Sin precio/);
+  });
+});
+
+describe('descargarPdf', () => {
+  const id = '0190a000-0000-7000-8000-0000000000d1';
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('un error de la API se lanza y no crea ningún archivo', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: 'demasiados_intentos', mensaje: 'Espere.' }), {
+            status: 429,
+            headers: { 'content-type': 'application/json' },
+          }),
+        ),
+      ),
+    );
+    const crear = vi.spyOn(URL, 'createObjectURL');
+    await expect(descargarPdf(id, 42)).rejects.toMatchObject({
+      estado: 429,
+      codigo: 'demasiados_intentos',
+      message: 'Espere.',
+    });
+    expect(crear).not.toHaveBeenCalled();
+  });
+
+  it('guarda el PDF con el número de la cotización y libera la URL', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('%PDF-1.4', { status: 200 }))),
+    );
+    const enlace = { href: '', download: '', click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal('document', {
+      createElement: () => enlace,
+      body: { append: vi.fn() },
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pdf');
+    const revocar = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.stubGlobal('window', { setTimeout });
+
+    await descargarPdf(id, 42);
+    expect(enlace).toMatchObject({ href: 'blob:pdf', download: 'cotizacion-000042.pdf' });
+    expect(enlace.click).toHaveBeenCalledOnce();
+    expect(enlace.remove).toHaveBeenCalledOnce();
+    expect(revocar).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(revocar).toHaveBeenCalledWith('blob:pdf');
+  });
+
+  it('sin red responde sin_conexion', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))),
+    );
+    await expect(descargarPdf(id, 1)).rejects.toMatchObject({ codigo: 'sin_conexion' });
   });
 });

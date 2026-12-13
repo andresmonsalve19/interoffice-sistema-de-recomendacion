@@ -141,13 +141,16 @@ export function TarjetaProducto({
           <Boton
             variante="secundario"
             aria-disabled={alAgregar ? undefined : true}
+            aria-describedby={enCotizacion > 0 ? `${id}-en-cotizacion` : undefined}
             onClick={() => alAgregar?.(tarjeta)}
           >
-            {enCotizacion > 0 ? 'Agregar otra' : 'Agregar a la cotización'}
-            <span className="sr-only"> {tarjeta.nombre}</span>
+            {enCotizacion > 0 ? 'Agregar otra unidad' : 'Agregar a la cotización'}
+            <span className="sr-only">
+              {enCotizacion > 0 ? ` de ${tarjeta.nombre}` : ` ${tarjeta.nombre}`}
+            </span>
           </Boton>
           {enCotizacion > 0 ? (
-            <span className="text-sm text-neutral-800">
+            <span id={`${id}-en-cotizacion`} className="text-sm text-neutral-800">
               {enCotizacion === 1 ? '1 en la cotización' : `${enCotizacion} en la cotización`}
             </span>
           ) : null}

@@ -107,6 +107,23 @@ function carritoSimulado() {
 async function simular(pagina: Page) {
   const carrito = carritoSimulado();
   const cotizaciones: unknown[] = [];
+  // La primera descarga choca con el tope de la API: el error se ve, no se guarda como archivo.
+  let descargas = 0;
+  await pagina.route(`**/api/cliente/cotizaciones/${COTIZACION}/pdf`, async (ruta) => {
+    descargas += 1;
+    if (descargas === 1) {
+      await ruta.fulfill({
+        status: 429,
+        json: { error: 'demasiados_intentos', mensaje: 'Demasiadas descargas. Espere un poco.' },
+      });
+      return;
+    }
+    await ruta.fulfill({
+      status: 200,
+      headers: { 'content-type': 'application/pdf' },
+      body: '%PDF-1.4\n%%EOF\n',
+    });
+  });
   await pagina.route('**/api/cliente/chat', async (ruta: Route) => {
     // El asesor (la herramienta del cotizador) agrega la silla C al carrito durante el turno.
     carrito.cantidades.set(ID_C, 1);
@@ -193,27 +210,36 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   await a.getByRole('button', { name: 'Agregar a la cotización SILLA PRUEBA A' }).click();
   await expect(a.getByText('1 en la cotización')).toBeVisible();
   await expect(abrir).toContainText('2');
+  const otra = a.getByRole('button', { name: 'Agregar otra unidad de SILLA PRUEBA A' });
+  await expect(otra).toHaveAccessibleDescription('1 en la cotización');
 
   await abrir.click();
   const dialogo = page.getByRole('dialog', { name: 'Su cotización' });
   await expect(dialogo).toBeVisible();
   const lineaA = dialogo.getByRole('article', { name: 'SILLA PRUEBA A' });
   const lineaC = dialogo.getByRole('article', { name: /SILLA PRUEBA C/ });
+  const cantidadA = lineaA.getByRole('textbox', { name: 'Cantidad de SILLA PRUEBA A' });
   await lineaA.getByRole('button', { name: 'Agregar una unidad de SILLA PRUEBA A' }).click();
-  await expect(lineaA.getByRole('textbox', { name: 'Cantidad de SILLA PRUEBA A' })).toHaveValue(
-    '2',
-  );
+  await expect(cantidadA).toHaveValue('2');
+  await lineaA.getByRole('button', { name: 'Restar una unidad de SILLA PRUEBA A' }).click();
+  await expect(cantidadA).toHaveValue('1');
+  await lineaA.getByRole('button', { name: 'Agregar una unidad de SILLA PRUEBA A' }).click();
+  await expect(cantidadA).toHaveValue('2');
   await expect(lineaC.getByText(/Agotado/)).toBeVisible();
 
   // Con la agotada no se envía: el botón explica por qué.
   const enviar = dialogo.getByRole('button', { name: 'Enviar cotización' });
   await expect(enviar).toHaveAttribute('aria-disabled', 'true');
-  await expect(
-    dialogo.getByText('Quite las líneas marcadas para enviar la cotización.'),
-  ).toBeVisible();
-  await lineaC.getByRole('button', { name: 'Quitar SILLA PRUEBA C' }).click();
+  await expect(dialogo.getByText('Para enviar la cotización, quite SILLA PRUEBA C.')).toBeVisible();
+  // Enviar lleva el foco al «Quitar» que falta (el botón no está deshabilitado, solo marcado).
+  await enviar.click({ force: true });
+  const quitarC = lineaC.getByRole('button', { name: 'Quitar SILLA PRUEBA C' });
+  await expect(quitarC).toBeFocused();
+  await quitarC.click();
   await expect(lineaC).toHaveCount(0);
   await expect(enviar).not.toHaveAttribute('aria-disabled');
+  // El foco pasa al «Quitar» de la línea que queda, no se pierde en el documento.
+  await expect(lineaA.getByRole('button', { name: 'Quitar SILLA PRUEBA A' })).toBeFocused();
 
   // Totales de la API: 2 × 410.000 + IVA 19 %.
   await expect(dialogo.getByText('$ 820.000')).toHaveCount(2);
@@ -224,18 +250,28 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   const correo = dialogo.getByRole('textbox', { name: 'Correo para recibir la cotización' });
   await enviar.click();
   await expect(dialogo.getByText('Escriba el correo al que enviamos la cotización.')).toBeVisible();
+  await expect(correo).toBeFocused();
   await correo.fill('otro@ejemplo');
   await enviar.click();
   await expect(dialogo.getByText('Revise el correo.')).toBeVisible();
+  await expect(correo).toBeFocused();
   await correo.fill('prueba@example.com');
   await enviar.click();
 
-  const resultado = dialogo.getByText('Cotización N.º 000042');
+  const resultado = dialogo.getByRole('group', { name: 'Cotización N.º 000042' });
   await expect(resultado).toBeVisible();
+  await expect(resultado).toBeFocused();
   await expect(dialogo.getByText(/La enviamos a p\*{5}@example\.com/)).toBeVisible();
-  const pdf = dialogo.getByRole('link', { name: /Descargar el PDF/ });
-  await expect(pdf).toHaveAttribute('href', `/api/cliente/cotizaciones/${COTIZACION}/pdf`);
+  await expect(dialogo.getByRole('button', { name: 'Enviar una cotización nueva' })).toBeVisible();
   expect(cotizaciones.at(-1)).toMatchObject({ correo: 'prueba@example.com' });
+
+  const pdf = dialogo.getByRole('button', { name: /Descargar el PDF/ });
+  await pdf.click();
+  await expect(dialogo.getByText('Demasiadas descargas. Espere un poco.')).toBeVisible();
+  const descarga = page.waitForEvent('download');
+  await pdf.click();
+  expect((await descarga).suggestedFilename()).toBe('cotizacion-000042.pdf');
+  await expect(dialogo.getByText('Demasiadas descargas. Espere un poco.')).toHaveCount(0);
 
   await page.screenshot({ path: test.info().outputPath('cotizacion.png'), fullPage: true });
 
@@ -243,4 +279,35 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   await page.keyboard.press('Escape');
   await expect(dialogo).toBeHidden();
   await expect(abrir).toBeFocused();
+});
+
+test.describe('en un celular de 360 × 740', () => {
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+
+  test('el diálogo de la cotización cabe sin barra horizontal', async ({ page }) => {
+    await simular(page);
+    await entrar(page);
+    await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
+    await page.getByRole('button', { name: 'Enviar' }).click();
+    const abrir = page.getByRole('button', { name: /^Cotización/ });
+    await expect(abrir).toContainText('1');
+    await abrir.click();
+    const dialogo = page.getByRole('dialog', { name: 'Su cotización' });
+    await expect(dialogo.getByRole('article', { name: /SILLA PRUEBA C/ })).toBeVisible();
+
+    const desborda = await page.evaluate(() => {
+      const d = document.querySelector('dialog[open]');
+      return {
+        pagina: document.documentElement.scrollWidth > window.innerWidth,
+        dialogo: d ? d.scrollWidth > d.clientWidth : true,
+        ancho: d ? d.getBoundingClientRect().right <= window.innerWidth : false,
+      };
+    });
+    expect(desborda).toEqual({ pagina: false, dialogo: false, ancho: true });
+
+    // Al quitar la única línea, el foco va al aviso de carrito vacío.
+    await dialogo.getByRole('button', { name: 'Quitar SILLA PRUEBA C' }).tap();
+    await expect(dialogo.getByText(/Aún no hay productos/)).toBeFocused();
+    await page.screenshot({ path: test.info().outputPath('cotizacion-celular.png') });
+  });
 });

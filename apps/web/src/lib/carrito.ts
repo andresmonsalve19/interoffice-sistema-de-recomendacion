@@ -9,8 +9,18 @@ import {
   type LineaCarritoCliente,
   MAX_UNIDADES_LINEA,
   type MotivoConfirmacion,
+  numeroVisible,
+  TEXTO_SOBRE_STOCK,
 } from '@interoffice/shared';
-import { pedirApi, rutaApi } from './api';
+import {
+  ErrorApi,
+  errorDeRespuesta,
+  ESPERA_MAXIMA_MS,
+  MENSAJE_SIN_CONEXION,
+  pedirApi,
+  rutaApi,
+  SIN_CONEXION,
+} from './api';
 
 export function leerCarrito(senal?: AbortSignal): Promise<CarritoCliente> {
   return pedirApi<CarritoCliente>('carrito', senal ? { senal } : {});
@@ -53,6 +63,38 @@ export function rutaPdf(id: string): string {
   return rutaApi(`cotizaciones/${id}/pdf`);
 }
 
+/**
+ * Descarga el PDF con `fetch`: si la API responde un error (sesión vencida, tope de descargas),
+ * se lanza `ErrorApi` y la página lo muestra, en vez de que el navegador guarde un JSON con
+ * nombre de PDF. Sin red o sin respuesta a tiempo, `sin_conexion`.
+ */
+export async function descargarPdf(id: string, numero: number): Promise<void> {
+  let respuesta: Response;
+  try {
+    respuesta = await fetch(rutaPdf(id), {
+      headers: { Accept: 'application/pdf' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+    });
+  } catch {
+    throw new ErrorApi(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);
+  }
+  if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
+  const url = URL.createObjectURL(await respuesta.blob());
+  try {
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = `cotizacion-${numeroVisible(numero)}.pdf`;
+    document.body.append(enlace);
+    enlace.click();
+    enlace.remove();
+  } finally {
+    // El navegador ya empezó a guardar el archivo: la URL se libera después.
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+}
+
 /** Cuántas unidades hay en el carrito (para la insignia del botón). */
 export function unidades(carrito: CarritoCliente | null): number {
   return carrito ? carrito.lineas.reduce((suma, l) => suma + l.cantidad, 0) : 0;
@@ -74,7 +116,7 @@ export function bloquea(linea: LineaCarritoCliente): boolean {
 
 /** Lo que se dice de una línea marcada, sin decir cuánto stock hay (context/12 B45). */
 const MOTIVOS: Record<MotivoConfirmacion, string> = {
-  SOBRE_STOCK: 'Comercial confirma la cantidad disponible.',
+  SOBRE_STOCK: TEXTO_SOBRE_STOCK,
   AGOTADO: 'Agotado. Quítelo para enviar la cotización.',
   PROXIMAMENTE: 'Próximamente. Quítelo para enviar la cotización.',
 };

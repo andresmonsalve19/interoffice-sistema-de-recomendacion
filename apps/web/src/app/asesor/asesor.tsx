@@ -169,6 +169,8 @@ export function Asesor() {
   const [errorAgregar, setErrorAgregar] = useState<string | null>(null);
   const [carritoAbierto, setCarritoAbierto] = useState(false);
   const [agregando, setAgregando] = useState(false);
+  // Empieza en `true`: la primera lectura sale apenas se confirma la sesión.
+  const [cargandoCarrito, setCargandoCarrito] = useState(true);
   const controlCarrito = useRef<AbortController | null>(null);
   // Confirmación antes de descartar la conversación (empezar otra o salir).
   const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
@@ -193,6 +195,7 @@ export function Asesor() {
     controlTarjetas.current = null;
     controlCarrito.current?.abort();
     controlCarrito.current = null;
+    setCargandoCarrito(false);
     cargadas.current = {};
   }, []);
 
@@ -226,8 +229,8 @@ export function Asesor() {
     if (sesion.tipo === 'listo') titulo.current?.focus();
   }, [sesion.tipo]);
 
-  /** Lee el carrito de la API (al entrar, tras cada respuesta del asesor y al abrir el diálogo). */
-  const recargarCarrito = useCallback(() => {
+  /** Lee el carrito de la API; quien la llama marca la carga (la primera viene marcada). */
+  const leerCarritoApi = useCallback(() => {
     controlCarrito.current?.abort();
     const c = new AbortController();
     controlCarrito.current = c;
@@ -242,12 +245,37 @@ export function Asesor() {
         if (generacion.current !== gen || c.signal.aborted) return;
         if (esSinSesion(e)) return alInicio();
         setErrorCarrito(mensajeDe(e));
+      })
+      .finally(() => {
+        // Una lectura más nueva lleva su propio estado de carga.
+        if (controlCarrito.current === c) {
+          controlCarrito.current = null;
+          setCargandoCarrito(false);
+        }
       });
   }, [alInicio]);
 
+  /** Vuelve a leer el carrito (tras cada respuesta del asesor y al abrir el diálogo). */
+  const recargarCarrito = useCallback(() => {
+    setCargandoCarrito(true);
+    leerCarritoApi();
+  }, [leerCarritoApi]);
+
+  /**
+   * Un cambio guardado manda: si había una lectura en camino, traería el carrito de antes del
+   * cambio y lo pisaría (revisión de la 6.3).
+   */
+  const aplicarCambio = useCallback((nuevo: CarritoCliente) => {
+    controlCarrito.current?.abort();
+    controlCarrito.current = null;
+    setCargandoCarrito(false);
+    setCarrito(nuevo);
+    setErrorCarrito(null);
+  }, []);
+
   useEffect(() => {
-    if (sesion.tipo === 'listo') recargarCarrito();
-  }, [sesion.tipo, recargarCarrito]);
+    if (sesion.tipo === 'listo') leerCarritoApi();
+  }, [sesion.tipo, leerCarritoApi]);
 
   // Otra pestaña salió o se identificó, se volvió con «atrás» a una página guardada o se vuelve a
   // la pestaña: se revisa la sesión. Si cambió, o no se puede revisar, se vuelve al inicio.
@@ -516,7 +544,7 @@ export function Asesor() {
       try {
         const nuevo = await fijarLinea(t, cantidad);
         if (generacion.current !== gen) return;
-        setCarrito(nuevo);
+        aplicarCambio(nuevo);
         setAnuncio(
           `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
         );
@@ -528,7 +556,7 @@ export function Asesor() {
         setAgregando(false);
       }
     },
-    [alInicio, setAnuncio],
+    [alInicio, aplicarCambio, setAnuncio],
   );
   const alAgregar = useMemo(
     () => (agregando ? null : (t: Datos) => void agregar(t)),
@@ -811,12 +839,12 @@ export function Asesor() {
         abierto={carritoAbierto}
         carrito={carrito}
         errorCarga={errorCarrito}
+        cargando={cargandoCarrito}
         leerConversacion={leerConversacion}
         alCerrar={() => setCarritoAbierto(false)}
-        alCambiar={setCarrito}
+        alCambiar={aplicarCambio}
         alRecargar={recargarCarrito}
         alSinSesion={alInicio}
-        anunciar={setAnuncio}
       />
 
       <Comparacion
