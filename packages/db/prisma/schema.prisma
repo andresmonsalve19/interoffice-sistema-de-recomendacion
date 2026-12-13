@@ -525,7 +525,6 @@ model Recommendation {
   @@index([productId])
 }
 
-/// Se consulta SIEMPRE por `id` y comprobando que pertenece a la sesión; `numero` solo se muestra.
 /// Carrito de cotización de una sesión (tarea 5.2, ADR-017): lo llena la herramienta
 /// `agregar_a_cotizacion` y, en la fase 6, la web. Sin precios: se leen de la lista de la sesión
 /// al mostrarlo y al cotizar. Producto o paquete, uno solo (CHECK).
@@ -549,6 +548,7 @@ model CartItem {
   @@index([bundleId])
 }
 
+/// Se consulta SIEMPRE por `id` y comprobando que pertenece a la sesión; `numero` solo se muestra.
 model Quote {
   id              String   @id @default(uuid(7)) @db.Uuid
   /// Consecutivo visible para el cliente.
