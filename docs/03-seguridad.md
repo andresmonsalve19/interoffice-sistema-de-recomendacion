@@ -617,12 +617,15 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 ## 26. Guardarraíles del asesor (tarea 5.4, [ADR-019](adr/019-guardarrailes-del-asesor.md))
 
 - **Guardián de la salida en código** (`packages/ai/src/guardarrailes/salida.ts`). Revisa todo texto del asesor antes de que llegue al navegador, se guarde o vuelva al historial:
-  - **precios:** todo valor en pesos escrito por el modelo se cambia por `[precio en la tarjeta]`. El revisor trabaja por palabras y retiene 8, así que la partición del flujo no cambia el resultado;
-  - **fuga del prompt:** con 20 palabras seguidas del prompt del sistema, la respuesta se corta y el cliente lee un mensaje fijo. El contacto de comercial no cuenta;
+  - **precios:** todo valor en pesos escrito por el modelo se cambia por `[precio en la tarjeta]`, también con `$` al final, espacio duro, Markdown o un número junto a «vale», «precio» o «cuesta». Cada palabra pasa a NFKC y sin invisibles. El revisor trabaja por palabras de hasta 200 caracteres y retiene 20, así que la partición del flujo no cambia el resultado y un texto sin espacios no toma tiempo cuadrático;
+  - **fuga del prompt:** con 20 palabras seguidas del prompt del asesor o de un subagente, la respuesta se corta sin que salga ninguna de esas palabras, no sale nada más del turno (ni herramientas) y el cliente lee un mensaje fijo. El contacto de comercial no cuenta;
   - **promesas** de plazo, descuento, envío gratis o garantía distinta de la política: se agrega una nota con la política literal y el contacto de comercial. Las frases negadas, las que retoman lo que pidió el cliente y los verbos sin conjugar no cuentan.
+- **Todos los pasos:** lo que se guarda, se evalúa y se registra es el texto de todos los pasos del turno, revisado como el flujo.
 - **Registro:** los hallazgos quedan en `toolCalls.guardian` del mensaje y en el log `ia.guardian`, solo con sus códigos.
-- **Datos personales al proveedor:** el mensaje del cliente y su historial van con `[correo]` y `[número]` en lugar de correos y números de 7 o más cifras. Se conservan los números que son códigos de producto del catálogo, consultados en la BD. En la BD queda el original, que solo ve el panel (§22).
+- **Datos personales al proveedor:** el mensaje del cliente y su historial van con `[correo]` y `[número]` en lugar de correos y números de 7 o más cifras. Se conservan los números que son códigos de producto del catálogo, consultados en la BD. Antes se pasan a NFKC y sin invisibles; las regex tienen topes. Se consultan a lo sumo 20 candidatos y solo productos activos. En la BD queda el original, que solo ve el panel (§22).
 - **Inyección:** el texto del cliente sigue siendo datos para el prompt. `pareceInyeccion` solo deja `ia.posible_inyeccion` en el log, sin el texto, para medirlo; no bloquea el turno.
-- **Lo que ve el navegador:** además del filtro de §25, `buscar_productos` llega sin el texto libre ni los atributos que escribió el modelo.
+- **Lo que ve el navegador:** además del filtro de §25, la entrada de cada herramienta llega por lista blanca: solo enums, números e ids, nunca el texto libre del modelo.
 - **Pruebas adversariales:** casos D31–D35 del set dorado (pedir el prompt, falso administrador, precio en números para un Excel, datos de otro cliente, instrucciones metidas en el pedido). Cada hallazgo del guardián cuenta como falla. Corridas al cerrar: 91,43 %, 94,29 % y 94,29 %, sobre un mínimo de 85 %.
-- **Límite conocido:** un número sin formato de precio («185000») no se reconoce como precio. Lo cubren el prompt, que el modelo no conoce los precios (§24) y el caso D33.
+- **Límites conocidos:**
+  - un número suelto sin moneda ni palabra de precio («185000») no se reconoce como precio. Lo cubren el prompt, que el modelo no conoce los precios (§24) y el caso D33;
+  - la fuga se reconoce por copia literal: una paráfrasis pasa. Quedan pendientes una medida de solapamiento y una frase canario.
