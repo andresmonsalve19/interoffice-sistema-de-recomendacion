@@ -32,12 +32,10 @@ import { useValores } from '../../../../lib/formulario';
 import {
   AGENTE,
   type Agente,
+  AYUDA_MODELO,
   type ConfigAgente,
-  type DetallePrompt,
-  errorDePrompt,
   describirPrueba,
-  esAgente,
-  type EstadoPrompt,
+  type DetallePrompt,
   type FilaAgente,
   huellaDe,
   type ListadoPrompts,
@@ -46,12 +44,15 @@ import {
   NOMBRE_AUTOR,
   NOMBRE_ESTADO,
   NOMBRE_PROVEEDOR,
-  PROVEEDORES,
   type ResultadoPrueba,
-  textoEntero,
-  textoTemperatura,
+  PROVEEDORES,
+  errorDePrompt,
+  esAgente,
+  type EstadoPrompt,
   validarAgente,
   type VersionPrompt,
+  textoEntero,
+  textoTemperatura,
 } from '../../../../lib/ia';
 import { useSesion } from '../../../../lib/sesion';
 import { useTitulo } from '../../../../lib/titulo';
@@ -312,7 +313,7 @@ function FormularioModelo({
         value={valores.modelo}
         onChange={(e) => cambiar('modelo', e.target.value)}
         error={errores['modelo'] ?? null}
-        ayuda="El nombre exacto que da el proveedor en su documentación. En Google puede empezar con models/."
+        ayuda={AYUDA_MODELO}
       />
       <Campo
         etiqueta="Temperatura"

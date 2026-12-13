@@ -159,18 +159,12 @@ export class PreciosService {
   async crear(datos: DatosPrecio, actor: Actor, ahora = new Date()) {
     const vigenteDesde = datos.vigenteDesde ?? ahora;
     if (vigenteDesde.getTime() < ahora.getTime() - MARGEN_VIGENCIA_MS) {
-      throw new ErrorApi(
-        400,
-        'vigencia_pasada',
-        'La vigencia no puede quedar en el pasado: el gasto ya medido no se recalcula.',
-      );
+      const mensaje = '«Rige desde» no puede quedar en el pasado: el gasto ya medido no cambia.';
+      throw new ErrorApi(400, 'vigencia_pasada', mensaje, [{ campo: 'vigenteDesde', mensaje }]);
     }
     if (vigenteDesde.getTime() > ahora.getTime() + MAX_VIGENCIA_FUTURA_MS) {
-      throw new ErrorApi(
-        400,
-        'vigencia_lejana',
-        'Programe el precio para el próximo año, como máximo.',
-      );
+      const mensaje = '«Rige desde» puede ir, como máximo, un año adelante.';
+      throw new ErrorApi(400, 'vigencia_lejana', mensaje, [{ campo: 'vigenteDesde', mensaje }]);
     }
     try {
       return await this.bd.$transaction(async (tx) => {
@@ -206,7 +200,8 @@ export class PreciosService {
       });
     } catch (error) {
       traducirErrorBd(error, {
-        duplicado: 'Ese modelo ya tiene un precio con la misma fecha de vigencia.',
+        duplicado: 'Ese modelo ya tiene un precio que rige desde esa misma fecha y hora.',
+        campoDuplicado: 'vigenteDesde',
       });
     }
   }

@@ -36,7 +36,13 @@ import {
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
-import { AGENTE, NOMBRE_PROVEEDOR, PROVEEDORES, esProveedor } from '../../../../lib/ia';
+import {
+  AGENTE,
+  AYUDA_MODELO,
+  esProveedor,
+  NOMBRE_PROVEEDOR,
+  PROVEEDORES,
+} from '../../../../lib/ia';
 import { useSesion } from '../../../../lib/sesion';
 
 type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
@@ -266,7 +272,7 @@ function AvisoPresupuesto({ resumen }: { resumen: ResumenGasto }) {
     <div className="mt-3">
       {nivel === 'tope' ? (
         <Aviso tono="error" titulo="Se llegó al tope del mes">
-          <p>
+          <p className="[overflow-wrap:anywhere]">
             {cifras} Al tope, la acción elegida es: {accionEnFrase(presupuesto)}.
           </p>
         </Aviso>
@@ -331,7 +337,7 @@ function Medidor({
             />
           ))}
       </div>
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
         Alertas al {presupuesto.alertasPct.map((pct) => `${pct} %`).join(', ')}. Al llegar al tope:{' '}
         {accionEnFrase(presupuesto)}.{' '}
         {/* Sin punto final: la hora ya termina en «a. m.» o «p. m.». */}
@@ -463,12 +469,34 @@ function FormularioPresupuesto({
         ayuda="Lo aplica la IA al atender clientes. Guardar pide confirmar su identidad."
         error={errores.accionAlTope ?? null}
       />
+      {/* Siempre montado: el aviso se anuncia al elegir «seguir con un modelo económico». */}
+      <div role="status">
+        {valores.accionAlTope === 'DEGRADAR' && valores.proveedorEconomico === '' ? (
+          <Aviso tono="advertencia" titulo="Falta el modelo económico">
+            <p>
+              Sin él, al llegar al tope la IA se detiene en vez de seguir con un modelo económico.
+              Elíjalo abajo.
+            </p>
+          </Aviso>
+        ) : null}
+      </div>
       <fieldset className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
         <legend className="text-base font-semibold text-neutral-900">Modelo económico</legend>
         <p className="text-sm text-neutral-700">
           Con «{NOMBRE_ACCION.DEGRADAR}», al llegar al tope todos los agentes pasan a este modelo,
-          sin respaldo. Si no lo elige, la IA se detiene. Su proveedor necesita una clave
-          registrada, y el modelo, un precio para que su gasto se mida.
+          sin respaldo. Si no lo elige, la IA se detiene. Con «{NOMBRE_ACCION.BLOQUEAR}», el modelo
+          se guarda pero no se usa.
+        </p>
+        <p className="text-sm text-neutral-700">
+          Su proveedor necesita una{' '}
+          <Link href="/ia" className={ENLACE}>
+            clave registrada
+          </Link>
+          , y el modelo, un{' '}
+          <Link href="/ia/precios" className={ENLACE}>
+            precio
+          </Link>{' '}
+          para que su gasto se mida.
         </p>
         <Selector
           etiqueta="Proveedor del modelo económico"
@@ -488,16 +516,9 @@ function FormularioPresupuesto({
           value={valores.modeloEconomico}
           onChange={(e) => cambiar('modeloEconomico', e.target.value)}
           error={errores.modeloEconomico ?? null}
-          ayuda="El nombre como lo da el proveedor. Déjelo vacío si no elige proveedor."
+          ayuda={`${AYUDA_MODELO} Déjelo vacío si no elige proveedor.`}
         />
       </fieldset>
-      {valores.accionAlTope === 'DEGRADAR' && valores.proveedorEconomico === '' ? (
-        <Aviso tono="advertencia" titulo="Falta el modelo económico">
-          <p>
-            Sin él, al llegar al tope la IA se detiene en vez de seguir con un modelo económico.
-          </p>
-        </Aviso>
-      ) : null}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { nombreUso, textoPrecio, validarPrecio, type ValoresPrecio } from './precios';
+import {
+  avisosDePrecio,
+  type DatosPrecio,
+  limitesVigencia,
+  nombreUso,
+  type PrecioModelo,
+  textoPrecio,
+  validarPrecio,
+  type ValoresPrecio,
+} from './precios';
 
 const BASE: ValoresPrecio = {
   proveedor: 'OPENAI',
@@ -56,6 +65,57 @@ describe('validarPrecio', () => {
 it('nombra cada uso y escribe los precios como en Colombia', () => {
   expect(nombreUso({ tipo: 'RESPALDO', agente: 'ASESOR' })).toMatch(/\(respaldo\)$/);
   expect(nombreUso({ tipo: 'EMBEDDINGS' })).toBe('Búsqueda del catálogo (embeddings)');
-  expect(textoPrecio('0.15').replace(/\s/g, ' ')).toBe('USD 0,15');
-  expect(textoPrecio('0.000075').replace(/\s/g, ' ')).toBe('USD 0,000075');
+  expect(textoPrecio('0.15').replace(/\s/g, ' ')).toBe('US$ 0,15');
+  expect(textoPrecio('0.000075').replace(/\s/g, ' ')).toBe('US$ 0,000075');
+});
+
+describe('limitesVigencia', () => {
+  it('va de ahora a un año adelante, en la hora de Colombia', () => {
+    expect(limitesVigencia(new Date('2026-12-13T15:30:00Z'))).toEqual({
+      min: '2026-12-13T10:30',
+      max: '2027-12-13T10:30',
+    });
+  });
+});
+
+describe('avisosDePrecio', () => {
+  const datos: DatosPrecio = {
+    proveedor: 'OPENAI',
+    modelo: 'gpt-x',
+    usdPorMTokIn: 0.15,
+    usdPorMTokOut: 0.6,
+    usdPorMTokCacheLectura: null,
+    usdPorMTokCacheEscritura: null,
+  };
+  const vigente: PrecioModelo = {
+    id: 'p1',
+    proveedor: 'OPENAI',
+    modelo: 'gpt-x',
+    usdPorMTokIn: '0.15',
+    usdPorMTokOut: '0.6',
+    usdPorMTokCacheLectura: null,
+    usdPorMTokCacheEscritura: null,
+    vigenteDesde: '2026-12-01T00:00:00.000Z',
+    estado: 'VIGENTE',
+  };
+
+  it('no avisa un precio normal', () => {
+    expect(avisosDePrecio(datos, [vigente])).toEqual([]);
+    expect(avisosDePrecio(datos, [])).toEqual([]);
+  });
+
+  it('avisa un precio en cero', () => {
+    expect(avisosDePrecio({ ...datos, usdPorMTokOut: 0 }, [])).toHaveLength(1);
+  });
+
+  it('avisa un salto de 10 veces frente al vigente del mismo modelo', () => {
+    const avisos = avisosDePrecio({ ...datos, usdPorMTokIn: 15, usdPorMTokOut: 0.06 }, [vigente]);
+    expect(avisos).toHaveLength(2);
+    expect(
+      avisosDePrecio({ ...datos, usdPorMTokIn: 15 }, [{ ...vigente, modelo: 'otro' }]),
+    ).toEqual([]);
+    expect(
+      avisosDePrecio({ ...datos, usdPorMTokIn: 15 }, [{ ...vigente, estado: 'ANTERIOR' }]),
+    ).toEqual([]);
+  });
 });

@@ -141,13 +141,63 @@ export function validarPrecio(
 const USD_POR_MTOK = new Intl.NumberFormat('es-CO', {
   style: 'currency',
   currency: 'USD',
-  currencyDisplay: 'code',
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
 });
 
-/** Un precio de la API («0.15») como se lee en Colombia: «USD 0,15». */
+/** Un precio de la API («0.15») como se lee en Colombia: «US$ 0,15», como el resto del panel. */
 export function textoPrecio(valor: string): string {
   const numero = Number(valor);
   return Number.isFinite(numero) ? USD_POR_MTOK.format(numero) : valor;
+}
+
+const DIA_MS = 24 * 3600_000;
+const COLOMBIA_MS = -5 * 3600_000;
+
+/** `AAAA-MM-DDTHH:mm` de un instante en la hora de Colombia, para `datetime-local`. */
+function fechaLocalColombia(instante: Date): string {
+  return new Date(instante.getTime() + COLOMBIA_MS).toISOString().slice(0, 16);
+}
+
+/** Lo que admite la API para «Rige desde»: de ahora a un año adelante (366 días). */
+export function limitesVigencia(ahora: Date): { min: string; max: string } {
+  return {
+    min: fechaLocalColombia(ahora),
+    max: fechaLocalColombia(new Date(ahora.getTime() + 365 * DIA_MS)),
+  };
+}
+
+/** Veces que un precio nuevo puede alejarse del vigente sin aviso. */
+const SALTO_SOSPECHOSO = 10;
+
+/**
+ * Avisos antes de registrar un precio, que ya no se podrá editar: un precio en cero deja el
+ * modelo fuera del tope, y un salto de 10 veces o más frente al vigente suele ser un error al
+ * copiarlo («15» en vez de «0,15»).
+ */
+export function avisosDePrecio(datos: DatosPrecio, precios: readonly PrecioModelo[]): string[] {
+  const avisos: string[] = [];
+  if (datos.usdPorMTokIn === 0 || datos.usdPorMTokOut === 0) {
+    avisos.push('Un precio en cero hace que el gasto de este modelo no cuente para el tope.');
+  }
+  const vigente = precios.find(
+    (p) => p.estado === 'VIGENTE' && p.proveedor === datos.proveedor && p.modelo === datos.modelo,
+  );
+  if (!vigente) return avisos;
+  const salto = (nuevo: number, actual: string) => {
+    const antes = Number(actual);
+    if (!(antes > 0) || !(nuevo > 0)) return false;
+    return nuevo / antes >= SALTO_SOSPECHOSO || antes / nuevo >= SALTO_SOSPECHOSO;
+  };
+  if (salto(datos.usdPorMTokIn, vigente.usdPorMTokIn)) {
+    avisos.push(
+      `La entrada cambia 10 veces o más frente al precio vigente (${textoPrecio(vigente.usdPorMTokIn)}).`,
+    );
+  }
+  if (salto(datos.usdPorMTokOut, vigente.usdPorMTokOut)) {
+    avisos.push(
+      `La salida cambia 10 veces o más frente al precio vigente (${textoPrecio(vigente.usdPorMTokOut)}).`,
+    );
+  }
+  return avisos;
 }

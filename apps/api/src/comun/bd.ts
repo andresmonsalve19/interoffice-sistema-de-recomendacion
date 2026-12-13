@@ -32,6 +32,8 @@ export function sqlstateCrudo(error: unknown): string | null {
 export interface MensajesBd {
   /** Clave única repetida (P2002). */
   duplicado?: string;
+  /** Campo al que se ata el duplicado (va en `detalles`, para marcarlo en el formulario). */
+  campoDuplicado?: string;
   /** Una fila relacionada impide el cambio (P2003, P2014). */
   enUso?: string;
   /** La fila ya no existe (P2025). */
@@ -45,7 +47,10 @@ export interface MensajesBd {
 export function traducirErrorBd(error: unknown, mensajes: MensajesBd): never {
   const codigo = codigoPrisma(error);
   if (codigo === 'P2002' && mensajes.duplicado) {
-    throw new ErrorApi(409, 'duplicado', mensajes.duplicado);
+    const detalles = mensajes.campoDuplicado
+      ? [{ campo: mensajes.campoDuplicado, mensaje: mensajes.duplicado }]
+      : undefined;
+    throw new ErrorApi(409, 'duplicado', mensajes.duplicado, detalles);
   }
   if ((codigo === 'P2003' || codigo === 'P2014') && mensajes.enUso) {
     throw new ErrorApi(409, 'en_uso', mensajes.enUso);

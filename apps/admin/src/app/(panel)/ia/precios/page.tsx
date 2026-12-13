@@ -1,28 +1,38 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import {
-  ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   Etiqueta,
   FILA,
-  SinDato,
   TD,
   TH,
   TH_NUM,
   Tabla,
 } from '../../../../componentes/tabla';
-import { Aviso, Boton, Campo, RegionMensaje, Selector, Tarjeta } from '../../../../componentes/ui';
+import {
+  Aviso,
+  Boton,
+  Campo,
+  Confirmacion,
+  RegionMensaje,
+  Selector,
+  Tarjeta,
+} from '../../../../componentes/ui';
 import { fechaHora } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
-import { NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../lib/ia';
+import { AYUDA_MODELO, NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../lib/ia';
 import {
+  avisosDePrecio,
+  type DatosPrecio,
   type EstadoPrecio,
   type ListadoPrecios,
+  limitesVigencia,
   NOMBRE_ESTADO_PRECIO,
   nombreUso,
   textoPrecio,
@@ -56,9 +66,9 @@ export default function PaginaPrecios() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <p>
-          <Link href="/ia" className={ENLACE}>
-            Volver a Inteligencia artificial
+        <p className="text-sm">
+          <Link href="/ia" className={ENLACE_SUELTO}>
+            Volver a inteligencia artificial
           </Link>
         </p>
         <h1 className="mt-2 text-2xl font-semibold text-neutral-900">Precios de los modelos</h1>
@@ -83,7 +93,7 @@ export default function PaginaPrecios() {
           <SinPrecio listado={datos} />
           <Tarjeta>
             <h2 className="text-lg font-semibold text-neutral-900">Registrar un precio</h2>
-            <FormularioPrecio alGuardar={recargar} />
+            <FormularioPrecio listado={datos} alGuardar={recargar} />
           </Tarjeta>
           <TablaPrecios listado={datos} cargando={cargando} />
         </>
@@ -103,11 +113,14 @@ function SinPrecio({ listado }: { listado: ListadoPrecios }) {
           : `${listado.sinPrecio.length} modelos en uso no tienen precio`
       }
     >
-      <p>Su gasto se mide en cero y no cuenta para el tope del mes hasta que les ponga precio.</p>
+      <p>
+        Su gasto se mide en cero y no cuenta para el tope del mes hasta que{' '}
+        {listado.sinPrecio.length === 1 ? 'le' : 'les'} ponga precio.
+      </p>
       <ul className="mt-2 list-disc pl-5">
         {listado.sinPrecio.map((modelo) => (
           <li key={`${modelo.proveedor}|${modelo.modelo}`}>
-            <span className="font-medium break-all">{modelo.modelo}</span> (
+            <span className="font-mono font-medium break-all">{modelo.modelo}</span> (
             {NOMBRE_PROVEEDOR[modelo.proveedor]}): {modelo.usos.map(nombreUso).join(', ')}
           </li>
         ))}
@@ -116,53 +129,80 @@ function SinPrecio({ listado }: { listado: ListadoPrecios }) {
   );
 }
 
-function FormularioPrecio({ alGuardar }: { alGuardar: () => void }) {
+function FormularioPrecio({
+  listado,
+  alGuardar,
+}: {
+  listado: ListadoPrecios;
+  alGuardar: () => void;
+}) {
   const { pedir } = useSesion();
   const [guardados, setGuardados] = useState(0);
   const { valores, cambiar, marcarGuardado } = useValores(VACIO, String(guardados));
   const [errores, setErrores] = useState<Partial<Record<keyof ValoresPrecio, string>>>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const [porConfirmar, setPorConfirmar] = useState<DatosPrecio | null>(null);
+  const formulario = useRef<HTMLFormElement>(null);
   const { ocupado, ejecutar } = useEnvio();
+  const limites = limitesVigencia(new Date());
 
-  function enviar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const formulario = evento.currentTarget;
-    // Tras pintar el error: así el lector de pantalla lee el campo con su mensaje.
-    const enfocar = (campo: string | undefined) => {
-      if (campo) {
-        requestAnimationFrame(() =>
-          formulario.querySelector<HTMLElement>(`[name="${campo}"]`)?.focus(),
-        );
-      }
-    };
-    const revisar = (cuantos: number): Mensaje => ({
+  // Tras pintar el error: así el lector de pantalla lee el campo con su mensaje.
+  function enfocar(campo: string | undefined) {
+    if (campo) {
+      requestAnimationFrame(() =>
+        formulario.current?.querySelector<HTMLElement>(`[name="${campo}"]`)?.focus(),
+      );
+    }
+  }
+  function revisar(cuantos: number): Mensaje {
+    return {
       texto: cuantos === 1 ? 'Revise el campo marcado.' : `Revise los ${cuantos} campos marcados.`,
       tono: 'error',
-    });
+    };
+  }
+
+  /** Primero valida y muestra el resumen: un precio no se edita después. */
+  function enviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    setMensaje(null);
+    const resultado = validarPrecio(valores);
+    if ('errores' in resultado) {
+      setErrores(resultado.errores);
+      setMensaje(revisar(Object.keys(resultado.errores).length));
+      enfocar(Object.keys(resultado.errores)[0]);
+      return;
+    }
+    setErrores({});
+    setPorConfirmar(resultado.datos);
+  }
+
+  function cancelar() {
+    setPorConfirmar(null);
+    requestAnimationFrame(() =>
+      formulario.current?.querySelector<HTMLElement>('button[type="submit"]')?.focus(),
+    );
+  }
+
+  function registrar(datos: DatosPrecio) {
     void ejecutar(async () => {
-      setMensaje(null);
-      const resultado = validarPrecio(valores);
-      if ('errores' in resultado) {
-        setErrores(resultado.errores);
-        setMensaje(revisar(Object.keys(resultado.errores).length));
-        enfocar(Object.keys(resultado.errores)[0]);
-        return;
-      }
-      setErrores({});
       try {
         await pedir('ia/precios', {
           metodo: 'POST',
-          cuerpo: resultado.datos,
+          cuerpo: datos,
           accion: 'registrar el precio de un modelo',
         });
+        setPorConfirmar(null);
         marcarGuardado();
         setGuardados((n) => n + 1);
         setMensaje({
-          texto: `Precio de ${resultado.datos.modelo} registrado.`,
+          texto: datos.vigenteDesde
+            ? `Precio de ${datos.modelo} programado para el ${fechaHora(datos.vigenteDesde)}.`
+            : `Precio de ${datos.modelo} registrado: rige desde ahora.`,
           tono: 'exito',
         });
         alGuardar();
       } catch (falla) {
+        setPorConfirmar(null);
         const porCampo = erroresPorCampo(falla);
         setErrores(porCampo);
         setMensaje(
@@ -175,8 +215,14 @@ function FormularioPrecio({ alGuardar }: { alGuardar: () => void }) {
     });
   }
 
+  const cajaUnidad = '(US$ por millón de tokens';
   return (
-    <form onSubmit={enviar} noValidate className="mt-4 flex max-w-2xl flex-col gap-4">
+    <form
+      ref={formulario}
+      onSubmit={enviar}
+      noValidate
+      className="mt-4 flex max-w-2xl flex-col gap-4"
+    >
       <p className="text-sm text-neutral-700">
         Registrar un precio pide confirmar su identidad: cambia cuánto se mide y cuándo se llega al
         tope.
@@ -184,11 +230,12 @@ function FormularioPrecio({ alGuardar }: { alGuardar: () => void }) {
       <Selector
         etiqueta="Proveedor"
         name="proveedor"
-        vacia="Elija el proveedor"
+        vacia="Elija un proveedor"
         opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
         value={valores.proveedor}
         onChange={(e) => cambiar('proveedor', e.target.value)}
         error={errores.proveedor ?? null}
+        disabled={porConfirmar !== null}
       />
       <Campo
         etiqueta="Modelo"
@@ -198,12 +245,13 @@ function FormularioPrecio({ alGuardar }: { alGuardar: () => void }) {
         spellCheck={false}
         value={valores.modelo}
         onChange={(e) => cambiar('modelo', e.target.value)}
-        ayuda="El nombre exacto, como en la configuración del agente."
+        ayuda={AYUDA_MODELO}
         error={errores.modelo ?? null}
+        readOnly={porConfirmar !== null}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Campo
-          etiqueta="Entrada (US$ por millón de tokens)"
+          etiqueta={`Entrada ${cajaUnidad})`}
           name="usdPorMTokIn"
           inputMode="decimal"
           autoComplete="off"
@@ -211,9 +259,10 @@ function FormularioPrecio({ alGuardar }: { alGuardar: () => void }) {
           onChange={(e) => cambiar('usdPorMTokIn', e.target.value)}
           ayuda="Hasta 6 decimales. Ejemplo: 0,15"
           error={errores.usdPorMTokIn ?? null}
+          readOnly={porConfirmar !== null}
         />
         <Campo
-          etiqueta="Salida (US$ por millón de tokens)"
+          etiqueta={`Salida ${cajaUnidad})`}
           name="usdPorMTokOut"
           inputMode="decimal"
           autoComplete="off"
@@ -221,44 +270,96 @@ function FormularioPrecio({ alGuardar }: { alGuardar: () => void }) {
           onChange={(e) => cambiar('usdPorMTokOut', e.target.value)}
           ayuda="Hasta 6 decimales. Ejemplo: 0,6"
           error={errores.usdPorMTokOut ?? null}
+          readOnly={porConfirmar !== null}
         />
         <Campo
-          etiqueta="Lectura de la caché (opcional)"
+          etiqueta={`Lectura de la caché ${cajaUnidad}, opcional)`}
           name="usdPorMTokCacheLectura"
           inputMode="decimal"
           autoComplete="off"
           value={valores.usdPorMTokCacheLectura}
           onChange={(e) => cambiar('usdPorMTokCacheLectura', e.target.value)}
-          ayuda="Vacío: se cobra como entrada."
+          ayuda="Si lo deja vacío, se cobra al precio de entrada."
           error={errores.usdPorMTokCacheLectura ?? null}
+          readOnly={porConfirmar !== null}
         />
         <Campo
-          etiqueta="Escritura en la caché (opcional)"
+          etiqueta={`Escritura en la caché ${cajaUnidad}, opcional)`}
           name="usdPorMTokCacheEscritura"
           inputMode="decimal"
           autoComplete="off"
           value={valores.usdPorMTokCacheEscritura}
           onChange={(e) => cambiar('usdPorMTokCacheEscritura', e.target.value)}
-          ayuda="Vacío: se cobra como entrada."
+          ayuda="Si lo deja vacío, se cobra al precio de entrada."
           error={errores.usdPorMTokCacheEscritura ?? null}
+          readOnly={porConfirmar !== null}
         />
       </div>
       <Campo
         etiqueta="Rige desde (opcional)"
         name="vigenteDesde"
         type="datetime-local"
+        min={limites.min}
+        max={limites.max}
         value={valores.vigenteDesde}
         onChange={(e) => cambiar('vigenteDesde', e.target.value)}
-        ayuda="Hora de Colombia. Vacío: rige desde ya. No puede quedar en el pasado."
+        ayuda="Hora de Colombia. Si lo deja vacío, rige desde ahora. Desde ahora hasta un año adelante."
         error={errores.vigenteDesde ?? null}
+        readOnly={porConfirmar !== null}
       />
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-      <div>
-        <Boton type="submit" ocupado={ocupado} textoOcupado="Registrando…">
-          Registrar precio
-        </Boton>
-      </div>
+      {porConfirmar ? (
+        <Confirmacion
+          titulo="¿Registrar este precio?"
+          textoConfirmar="Registrar precio"
+          textoOcupado="Registrando…"
+          ocupado={ocupado}
+          peligro={false}
+          alConfirmar={() => registrar(porConfirmar)}
+          alCancelar={cancelar}
+        >
+          <ResumenPrecio datos={porConfirmar} listado={listado} />
+        </Confirmacion>
+      ) : (
+        <div>
+          <Boton type="submit">Revisar y registrar</Boton>
+        </div>
+      )}
     </form>
+  );
+}
+
+function ResumenPrecio({ datos, listado }: { datos: DatosPrecio; listado: ListadoPrecios }) {
+  const avisos = avisosDePrecio(datos, listado.precios);
+  const cache = (valor: number | null) =>
+    valor === null ? 'igual que la entrada' : textoPrecio(String(valor));
+  return (
+    <>
+      <p>Un precio no se puede editar ni borrar. Revise las cifras, en US$ por millón de tokens:</p>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dt className="font-medium">Modelo</dt>
+        <dd className="font-mono break-all">
+          {datos.modelo} ({NOMBRE_PROVEEDOR[datos.proveedor]})
+        </dd>
+        <dt className="font-medium">Entrada</dt>
+        <dd>{textoPrecio(String(datos.usdPorMTokIn))}</dd>
+        <dt className="font-medium">Salida</dt>
+        <dd>{textoPrecio(String(datos.usdPorMTokOut))}</dd>
+        <dt className="font-medium">Lectura de la caché</dt>
+        <dd>{cache(datos.usdPorMTokCacheLectura)}</dd>
+        <dt className="font-medium">Escritura en la caché</dt>
+        <dd>{cache(datos.usdPorMTokCacheEscritura)}</dd>
+        <dt className="font-medium">Rige desde</dt>
+        <dd>{datos.vigenteDesde ? fechaHora(datos.vigenteDesde) : 'ahora'}</dd>
+      </dl>
+      {avisos.length > 0 ? (
+        <ul className="mt-2 list-disc pl-5 font-medium">
+          {avisos.map((aviso) => (
+            <li key={aviso}>{aviso}</li>
+          ))}
+        </ul>
+      ) : null}
+    </>
   );
 }
 
@@ -273,6 +374,7 @@ function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando
       ) : (
         <Tabla
           titulo="Precios en dólares por millón de tokens, del más reciente al más antiguo"
+          tituloVisible
           ocupada={cargando}
         >
           <Encabezado>
@@ -304,8 +406,9 @@ function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando
           <tbody>
             {listado.precios.map((fila) => (
               <tr key={fila.id} className={FILA}>
-                <th scope="row" className={`${TD} text-left font-medium break-all`}>
+                <th scope="row" className={`${TD} text-left font-mono font-medium break-all`}>
                   {fila.modelo}
+                  <span className="sr-only">, {NOMBRE_PROVEEDOR[fila.proveedor]}</span>
                 </th>
                 <td className={TD}>{NOMBRE_PROVEEDOR[fila.proveedor]}</td>
                 <td className={TD}>
@@ -317,14 +420,14 @@ function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando
                 <td className={`${TD} ${NUM}`}>{textoPrecio(fila.usdPorMTokOut)}</td>
                 <td className={`${TD} ${NUM}`}>
                   {fila.usdPorMTokCacheLectura === null ? (
-                    <SinDato texto="Como entrada" />
+                    <span className="text-neutral-700">Igual que la entrada</span>
                   ) : (
                     textoPrecio(fila.usdPorMTokCacheLectura)
                   )}
                 </td>
                 <td className={`${TD} ${NUM}`}>
                   {fila.usdPorMTokCacheEscritura === null ? (
-                    <SinDato texto="Como entrada" />
+                    <span className="text-neutral-700">Igual que la entrada</span>
                   ) : (
                     textoPrecio(fila.usdPorMTokCacheEscritura)
                   )}

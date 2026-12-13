@@ -613,12 +613,18 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           vigenteDesde: new Date(ahora - 10 * 60_000).toISOString(),
         });
         expect(pasada.statusCode).toBe(400);
-        expect(cuerpo(pasada)).toMatchObject({ error: 'vigencia_pasada' });
+        expect(cuerpo(pasada)).toMatchObject({
+          error: 'vigencia_pasada',
+          detalles: [{ campo: 'vigenteDesde' }],
+        });
         const lejana = await enviar('POST', ruta, {
           ...datos,
           vigenteDesde: new Date(ahora + 400 * 24 * 3600_000).toISOString(),
         });
-        expect(cuerpo(lejana)).toMatchObject({ error: 'vigencia_lejana' });
+        expect(cuerpo(lejana)).toMatchObject({
+          error: 'vigencia_lejana',
+          detalles: [{ campo: 'vigenteDesde' }],
+        });
 
         const antes = cuerpo<Listado>(await enviar('GET', ruta));
         expect(antes.precios).toEqual([]);
@@ -660,6 +666,10 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
         expect(futuro.statusCode).toBe(201);
         const repetido = await enviar('POST', ruta, { ...datos, vigenteDesde: programada });
         expect(repetido.statusCode).toBe(409);
+        expect(cuerpo(repetido)).toMatchObject({
+          error: 'duplicado',
+          detalles: [{ campo: 'vigenteDesde' }],
+        });
 
         const despues = cuerpo<Listado>(await enviar('GET', ruta));
         expect(despues.precios.map((p) => [p.usdPorMTokIn, p.estado])).toEqual([

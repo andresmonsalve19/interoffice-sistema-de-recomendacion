@@ -192,6 +192,10 @@ export interface DatosAgente {
   respaldo: { proveedor: Proveedor; modelo: string } | null;
 }
 
+/** La ayuda del campo del nombre de un modelo, igual en todos los formularios. */
+export const AYUDA_MODELO =
+  'El nombre exacto que da el proveedor en su documentación. En Google puede empezar con models/.';
+
 /** El error del nombre de un modelo para el proveedor elegido, o `null`. */
 export function errorDeModelo(proveedor: string, modelo: string): string | null {
   if (!modelo) return 'Escriba el nombre del modelo.';
