@@ -108,7 +108,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ### Fase 6 · App cliente
 | Tarea | Criterios de aceptación | Agente |
 |---|---|---|
-| 6.1 Identificación, registro (con correo y Habeas Data) y pantalla OTP | Flujo e2e con lista 1, lista 2 y no registrado | frontend-cliente + qa-e2e |
+| ✅ 6.1 Identificación, registro (con correo y Habeas Data) y pantalla OTP | Flujo e2e con lista 1, lista 2 y no registrado — Resultado (2026-12-13): la web pide la cédula o el NIT (con DV) y Turnstile; la lista 1 entra directo, la lista 2 recibe un código en el correo registrado (enmascarado en pantalla, otro código a los 60 s) y quien no está registrado se registra con nombre, correo y la autorización de datos (borrador, B5), sin que la web conozca la lista. Errores junto a cada campo, foco al paso y al primer error, móvil primero, CSP con nonce y salida de respaldo. El e2e de Playwright pasa las 4 rutas (lista 1 en celular, lista 2 con el código de Mailpit, no registrado y sin sesión); corre a mano, fuera de CI. Revisión de código, seguridad y UI ([docs/03 §28](03-seguridad.md), [ADR-021](adr/021-web-del-cliente.md)); decisiones en context/12 B52–B56 | frontend-cliente + qa-e2e |
 | 6.2 Chat con streaming, tarjetas de producto, comparación y "ver otra opción" | Móvil primero; LCP < 2,5 s | frontend-cliente + revisor-ui |
 | 6.3 Carrito y cotización: subtotal, IVA 19%, total; PDF con condiciones comerciales; envío por correo | El PDF coincide con los precios de la BD | frontend-cliente + backend-api |
 | 6.4 Retroalimentación 👍/👎 y "hablar con un asesor" (teléfonos y correo) | — | frontend-cliente |
