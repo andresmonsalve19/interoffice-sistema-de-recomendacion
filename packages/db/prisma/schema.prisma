@@ -483,15 +483,67 @@ model Conversation {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
-  sesion          ClientSession?   @relation(fields: [clientSessionId], references: [id], onDelete: SetNull)
+  sesion          ClientSession?    @relation(fields: [clientSessionId], references: [id], onDelete: SetNull)
   mensajes        Message[]
   recomendaciones Recommendation[]
   cotizaciones    Quote[]
   feedback        Feedback[]
   usos            UsageEvent[]
+  evaluacion      ConversationEval?
 
   @@index([clientSessionId])
   @@index([createdAt])
+}
+
+enum EstadoEvaluacion {
+  /// Tomada por una pasada del evaluador; si pasa el plazo sin terminar, otra la retoma.
+  EN_CURSO
+  CALIFICADA
+  /// El modelo no respondió o su respuesta no sirvió: se reintenta hasta un tope.
+  FALLIDA
+}
+
+/// La calificación del evaluador asíncrono (tarea 7.1, ADR-025, docs/04 §6): una por
+/// conversación terminada, con la rúbrica de 0 a 5 por criterio. Si la conversación sigue
+/// después, se califica de nuevo.
+model ConversationEval {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  conversationId  String           @unique @db.Uuid
+  estado          EstadoEvaluacion
+  /// Intentos fallidos seguidos de la calificación en curso.
+  intentos        Int              @default(0) @db.SmallInt
+  /// Cuándo la tomó la pasada en curso (plazo para retomarla).
+  tomadaAt        DateTime?
+  /// Fecha del último mensaje que se leyó: un mensaje posterior pide calificarla de nuevo.
+  hastaMensajeAt  DateTime?
+  /// Código del último fallo (`RESPUESTA_INVALIDA`, `TIEMPO`…), nunca un texto del modelo.
+  error           String?
+  entendimiento   Int?             @db.SmallInt
+  pertinencia     Int?             @db.SmallInt
+  completitud     Int?             @db.SmallInt
+  exactitud       Int?             @db.SmallInt
+  politicas       Int?             @db.SmallInt
+  claridad        Int?             @db.SmallInt
+  eficiencia      Int?             @db.SmallInt
+  /// Promedio de los criterios llevado a 0–100; el mismo de `Conversation.puntaje`.
+  puntaje         Decimal?         @db.Decimal(5, 2)
+  /// El porqué de cada criterio en pocas palabras (texto del modelo: se borra al suprimir).
+  motivos         Json?
+  /// Señales de docs/04 §6: las medidas en código y las que juzga el modelo.
+  senales         Json?
+  promptVersionId String?          @db.Uuid
+  proveedor       ProveedorIA?
+  modelo          String?
+  calificadaAt    DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  conversacion  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
+
+  @@index([estado])
+  @@index([calificadaAt])
+  @@index([promptVersionId])
 }
 
 model Message {
@@ -741,9 +793,10 @@ model PromptVersion {
   evalRunId String?      @db.Uuid
   createdAt DateTime     @default(now())
 
-  evalRun      EvalRun?      @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
-  agentes      AgentConfig[]
-  evaluaciones EvalRun[]     @relation("VersionEvaluada")
+  evalRun        EvalRun?           @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
+  agentes        AgentConfig[]
+  evaluaciones   EvalRun[]          @relation("VersionEvaluada")
+  calificaciones ConversationEval[]
 
   @@unique([agente, version])
   /// Una sola versión ACTIVA por agente.
