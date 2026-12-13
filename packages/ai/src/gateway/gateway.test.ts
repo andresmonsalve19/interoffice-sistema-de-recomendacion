@@ -784,7 +784,9 @@ describe('streaming', () => {
                 },
               }),
             });
-          }, 60),
+            // Margen amplio frente al plazo: con todas las pruebas del repo en paralelo, los
+            // temporizadores se atrasan.
+          }, 300),
         ),
       { tiempoPorIntentoMs: 20 },
     );
@@ -795,9 +797,12 @@ describe('streaming', () => {
       ...preparado.ajustes,
     });
     expect(await resultado.text).toBe('Hola');
-    await vi.waitFor(() => {
-      expect(cancelado).toBe(true);
-    });
+    await vi.waitFor(
+      () => {
+        expect(cancelado).toBe(true);
+      },
+      { timeout: 3000 },
+    );
   });
 
   it('una excepción a mitad del flujo llega saneada, se avisa y el uso queda sin medir', async () => {
