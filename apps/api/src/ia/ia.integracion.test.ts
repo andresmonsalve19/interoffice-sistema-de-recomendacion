@@ -198,6 +198,7 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           modelo: 'gpt-prueba-mini',
           temperatura: 0.5,
           maxTokens: 800,
+          respaldo: null,
         });
         expect(configSinReauth.statusCode).toBe(403);
         await reautenticar();
@@ -210,6 +211,7 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           modelo: 'gpt-prueba-mini',
           temperatura: 0.456,
           maxTokens: 800,
+          respaldo: { proveedor: 'ANTHROPIC', modelo: 'claude-prueba' },
         });
         expect(guardada.statusCode).toBe(200);
         expect(cuerpo(guardada)).toMatchObject({
@@ -217,6 +219,8 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           modelo: 'gpt-prueba-mini',
           temperatura: 0.46,
           maxTokens: 800,
+          proveedorRespaldo: 'ANTHROPIC',
+          modeloRespaldo: 'claude-prueba',
           promptVersionId: borrador.id,
         });
 
@@ -258,13 +262,61 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           agente: 'REPUESTOS',
           modelo: 'gpt-prueba-mini',
           temperatura: '0.46',
+          proveedorRespaldo: 'ANTHROPIC',
+          modeloRespaldo: 'claude-prueba',
         });
+      });
+    });
+
+    it('poner o cambiar el respaldo exige reautenticación; quitarlo, no', async () => {
+      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        const base = { proveedor: 'OPENAI', modelo: 'gpt-x', temperatura: 0.3, maxTokens: 10 };
+        await reautenticar();
+        const respaldo = { proveedor: 'GOOGLE', modelo: 'gemini-x' };
+        expect(
+          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo })).statusCode,
+        ).toBe(200);
+        await bd.adminSession.updateMany({ data: { reauthAt: null } });
+
+        for (const otro of [
+          { proveedor: 'ANTHROPIC', modelo: 'gemini-x' },
+          { proveedor: 'GOOGLE', modelo: 'gemini-y' },
+        ]) {
+          const respuesta = await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', {
+            ...base,
+            respaldo: otro,
+          });
+          expect(respuesta.statusCode, JSON.stringify(otro)).toBe(403);
+        }
+        // Repetir el mismo respaldo o quitarlo no cambia quién recibe las conversaciones.
+        expect(
+          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo })).statusCode,
+        ).toBe(200);
+        expect(
+          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo: null }))
+            .statusCode,
+        ).toBe(200);
+        expect(
+          await bd.agentConfig.findUniqueOrThrow({
+            where: { agente: 'GUARDIAN' },
+            select: { proveedorRespaldo: true, modeloRespaldo: true },
+          }),
+        ).toEqual({ proveedorRespaldo: null, modeloRespaldo: null });
+        expect(
+          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo })).statusCode,
+        ).toBe(403);
       });
     });
 
     it('rechaza un agente, modelo o parámetros fuera de rango', async () => {
       await conApp(prisma, async ({ enviar }) => {
-        const valido = { proveedor: 'OPENAI', modelo: 'gpt-x', temperatura: 0.3, maxTokens: 10 };
+        const valido = {
+          proveedor: 'OPENAI',
+          modelo: 'gpt-x',
+          temperatura: 0.3,
+          maxTokens: 10,
+          respaldo: null,
+        };
         expect((await enviar('PUT', '/admin-api/ia/agentes/VENDEDOR', valido)).statusCode).toBe(
           400,
         );
@@ -281,6 +333,11 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           { maxTokens: 128_001 },
           { proveedor: 'MISTRAL' },
           { extra: true },
+          { respaldo: undefined },
+          { respaldo: { proveedor: 'OPENAI', modelo: 'gpt-x' } },
+          { respaldo: { proveedor: 'GOOGLE', modelo: 'models/x/../files' } },
+          { respaldo: { proveedor: 'ANTHROPIC' } },
+          { respaldo: { proveedor: 'ANTHROPIC', modelo: 'claude-x', extra: 1 } },
         ]) {
           const respuesta = await enviar('PUT', '/admin-api/ia/agentes/ASESOR', {
             ...valido,

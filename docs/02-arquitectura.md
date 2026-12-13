@@ -183,5 +183,5 @@ Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-007](adr/007-autorizacion-del-admin.md): un solo rol en el admin, token CSRF derivado de la sesión, reautenticación de 5 min y auditoría con lista permitida.
 - ✅ [ADR-008](adr/008-crud-del-admin-e-imagenes.md): CRUD del admin (desactivar, borrar o suprimir) e imágenes en un volumen local, recodificadas con sharp.
 - ✅ [ADR-009](adr/009-importacion-masiva.md): importación masiva con un job por paso, vista previa con huella del plan y el contenedor `worker-importaciones`.
-- Pendiente (fase 5): Vercel AI SDK como capa multiproveedor.
+- 🟡 [ADR-016](adr/016-gateway-de-ia.md) (propuesta): gateway multiproveedor con el Vercel AI SDK, respaldo por agente, reintentos propios y uso medido con `ModelPricing`.
 - Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.

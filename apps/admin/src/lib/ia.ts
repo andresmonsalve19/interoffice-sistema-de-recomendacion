@@ -87,6 +87,9 @@ export interface ConfigAgente {
   modelo: string;
   temperatura: number;
   maxTokens: number;
+  /** Modelo que se usa si el principal falla (tarea 5.1): los dos o ninguno. */
+  proveedorRespaldo: Proveedor | null;
+  modeloRespaldo: string | null;
   promptVersionId: string | null;
   updatedAt: string;
 }
@@ -176,6 +179,9 @@ export interface ValoresAgente {
   modelo: string;
   temperatura: string;
   maxTokens: string;
+  /** Vacío: sin respaldo. */
+  proveedorRespaldo: string;
+  modeloRespaldo: string;
 }
 
 export interface DatosAgente {
@@ -183,6 +189,16 @@ export interface DatosAgente {
   modelo: string;
   temperatura: number;
   maxTokens: number;
+  respaldo: { proveedor: Proveedor; modelo: string } | null;
+}
+
+function errorDeModelo(proveedor: string, modelo: string): string | null {
+  if (!modelo) return 'Escriba el nombre del modelo.';
+  // Sin proveedor elegido, la regla más estricta (sin barras).
+  if (esModeloValido(esProveedor(proveedor) ? proveedor : 'OPENAI', modelo)) return null;
+  return proveedor === 'GOOGLE'
+    ? 'Escriba el nombre como lo da Google, sin espacios; puede empezar con models/.'
+    : 'Escriba el nombre como lo da el proveedor, sin espacios ni barras.';
 }
 
 /** Valida el formulario de un agente: los datos para la API o los errores por campo. */
@@ -193,18 +209,13 @@ export function validarAgente(
   const modelo = valores.modelo.trim();
   const textoTemp = valores.temperatura.trim();
   const textoTokens = valores.maxTokens.trim();
+  const modeloRespaldo = valores.modeloRespaldo.trim();
   const temperatura = Number(textoTemp.replace(',', '.'));
   const maxTokens = Number(textoTokens.replaceAll('.', ''));
 
   if (!esProveedor(valores.proveedor)) errores['proveedor'] = 'Elija el proveedor.';
-  if (!modelo) errores['modelo'] = 'Escriba el nombre del modelo.';
-  // Sin proveedor elegido, la regla más estricta (sin barras).
-  else if (!esModeloValido(esProveedor(valores.proveedor) ? valores.proveedor : 'OPENAI', modelo)) {
-    errores['modelo'] =
-      valores.proveedor === 'GOOGLE'
-        ? 'Escriba el nombre como lo da Google, sin espacios; puede empezar con models/.'
-        : 'Escriba el nombre como lo da el proveedor, sin espacios ni barras.';
-  }
+  const errorModelo = errorDeModelo(valores.proveedor, modelo);
+  if (errorModelo) errores['modelo'] = errorModelo;
   if (!TEMPERATURA.test(textoTemp)) {
     errores['temperatura'] = 'Escriba un número de 0 a 2 con hasta 2 decimales, por ejemplo 0,3.';
   } else if (temperatura > 2) {
@@ -215,6 +226,19 @@ export function validarAgente(
   } else if (maxTokens < 1 || maxTokens > MAX_TOKENS) {
     errores['maxTokens'] = `El tope va de 1 a ${MAX_TOKENS.toLocaleString('es-CO')} tokens.`;
   }
+  if (valores.proveedorRespaldo === '') {
+    if (modeloRespaldo) {
+      errores['proveedorRespaldo'] = 'Elija el proveedor del respaldo, o borre su modelo.';
+    }
+  } else if (!esProveedor(valores.proveedorRespaldo)) {
+    errores['proveedorRespaldo'] = 'Elija el proveedor del respaldo.';
+  } else {
+    const errorRespaldo = errorDeModelo(valores.proveedorRespaldo, modeloRespaldo);
+    if (errorRespaldo) errores['modeloRespaldo'] = errorRespaldo;
+    else if (valores.proveedorRespaldo === valores.proveedor && modeloRespaldo === modelo) {
+      errores['modeloRespaldo'] = 'El respaldo debe ser otro modelo.';
+    }
+  }
 
   if (Object.keys(errores).length > 0) return { datos: null, errores };
   return {
@@ -223,6 +247,10 @@ export function validarAgente(
       modelo,
       temperatura,
       maxTokens,
+      respaldo:
+        valores.proveedorRespaldo === ''
+          ? null
+          : { proveedor: valores.proveedorRespaldo as Proveedor, modelo: modeloRespaldo },
     },
     errores: null,
   };
@@ -266,4 +294,109 @@ export function textoEntero(valor: number): string {
 /** La temperatura como se escribe en Colombia (coma decimal). */
 export function textoTemperatura(valor: number): string {
   return valor.toLocaleString('es-CO', { maximumFractionDigits: 2 });
+}
+
+/** Un modelo que no respondió en la prueba (sin el mensaje del proveedor). */
+export interface IntentoFallido {
+  proveedor: Proveedor;
+  modelo: string;
+  motivo: 'sin_clave' | 'clave_ilegible' | 'modelo_invalido' | 'http' | 'red' | 'tiempo' | 'otro';
+  estadoHttp?: number;
+  llamadas: number;
+}
+
+/** Lo que responde `POST ia/agentes/:agente/probar` (tarea 5.1). */
+export type ResultadoPrueba =
+  | {
+      ok: true;
+      respondio: { proveedor: Proveedor; modelo: string; respaldo: boolean };
+      tokensEntrada: number;
+      tokensSalida: number;
+      duracionMs: number;
+      /** El modelo que respondió no tiene precio registrado: su gasto queda en 0. */
+      sinPrecio: boolean;
+    }
+  | {
+      ok: false;
+      codigo:
+        'SIN_CONFIGURACION' | 'SIN_PROMPT' | 'SIN_CLAVE' | 'PROVEEDOR' | 'TIEMPO' | 'CANCELADA';
+      mensaje: string;
+      intentos: IntentoFallido[];
+      duracionMs: number;
+    };
+
+function porQueFallo(intento: IntentoFallido): string {
+  const http = intento.estadoHttp ? ` (HTTP ${intento.estadoHttp})` : '';
+  switch (intento.motivo) {
+    case 'sin_clave':
+      return 'no hay una clave guardada para este proveedor';
+    case 'clave_ilegible':
+      return 'la clave guardada no se puede leer: regístrela de nuevo';
+    case 'modelo_invalido':
+      return 'el nombre del modelo no es válido: corríjalo y guarde';
+    case 'tiempo':
+      return 'el proveedor no contestó a tiempo';
+    case 'red':
+      return 'no hubo conexión con el proveedor';
+    case 'otro':
+      return 'falló por una causa desconocida';
+    case 'http': {
+      const estado = intento.estadoHttp ?? 0;
+      if (estado === 401 || estado === 403) return `el proveedor rechazó la clave${http}`;
+      if (estado === 404) return `el proveedor no reconoce el nombre del modelo${http}`;
+      if (estado === 429) return `el proveedor pidió esperar: límite de uso o sin saldo${http}`;
+      if (estado >= 500) return `el proveedor tuvo una falla${http}`;
+      return `el proveedor rechazó la solicitud${http}`;
+    }
+  }
+}
+
+function segundos(ms: number): string {
+  return `${(ms / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} s`;
+}
+
+/** Texto del resultado de la prueba de un agente, para el panel. */
+export function describirPrueba(resultado: ResultadoPrueba): {
+  tono: 'exito' | 'advertencia' | 'error';
+  titulo: string;
+  lineas: string[];
+} {
+  if (resultado.ok) {
+    const { proveedor, modelo, respaldo } = resultado.respondio;
+    const quien = `${NOMBRE_PROVEEDOR[proveedor]} · ${modelo}`;
+    const lineas = [`Respondió ${quien} en ${segundos(resultado.duracionMs)}.`];
+    if (resultado.sinPrecio) {
+      lineas.push(
+        'Este modelo no tiene precio registrado: su gasto queda en 0 y el presupuesto no lo cuenta.',
+      );
+    }
+    if (respaldo) {
+      return {
+        tono: 'advertencia',
+        titulo: 'El modelo principal falló y respondió el respaldo',
+        lineas,
+      };
+    }
+    return resultado.sinPrecio
+      ? { tono: 'advertencia', titulo: 'El agente responde, pero sin precio', lineas }
+      : { tono: 'exito', titulo: 'El agente responde', lineas };
+  }
+  const lineas = resultado.intentos.map((intento) => {
+    const veces = intento.llamadas > 1 ? `, tras ${intento.llamadas} intentos` : '';
+    return `${NOMBRE_PROVEEDOR[intento.proveedor]} · ${intento.modelo}: ${porQueFallo(intento)}${veces}.`;
+  });
+  switch (resultado.codigo) {
+    case 'SIN_CONFIGURACION':
+      return { tono: 'error', titulo: 'Guarde primero el modelo del agente', lineas };
+    case 'SIN_PROMPT':
+      return { tono: 'error', titulo: 'El agente no tiene un prompt activo', lineas };
+    case 'SIN_CLAVE':
+      return { tono: 'error', titulo: 'Falta la clave del proveedor', lineas };
+    case 'TIEMPO':
+      return { tono: 'error', titulo: 'Ningún modelo contestó a tiempo', lineas };
+    case 'CANCELADA':
+      return { tono: 'error', titulo: 'La prueba se canceló', lineas };
+    case 'PROVEEDOR':
+      return { tono: 'error', titulo: 'Ningún modelo respondió', lineas };
+  }
 }

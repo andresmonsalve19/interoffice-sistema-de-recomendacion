@@ -10,10 +10,18 @@ import {
   limpiarClave,
   MAX_PROMPT,
   textoTemperatura,
+  describirPrueba,
   validarAgente,
 } from './ia';
 
-const VALIDO = { proveedor: 'OPENAI', modelo: 'gpt-5-mini', temperatura: '0,3', maxTokens: '800' };
+const VALIDO = {
+  proveedor: 'OPENAI',
+  modelo: 'gpt-5-mini',
+  temperatura: '0,3',
+  maxTokens: '800',
+  proveedorRespaldo: '',
+  modeloRespaldo: '',
+};
 
 describe('configuración de IA en el panel', () => {
   it('tiene nombre y tarea para cada agente de docs/04', () => {
@@ -39,6 +47,7 @@ describe('configuración de IA en el panel', () => {
       modelo: 'gpt-5-mini',
       temperatura: 0.3,
       maxTokens: 800,
+      respaldo: null,
     });
     expect(
       validarAgente({ ...VALIDO, temperatura: '0.45', maxTokens: '4.096' }).datos,
@@ -85,14 +94,117 @@ describe('configuración de IA en el panel', () => {
       modelo: 'gpt 5',
       temperatura: '3',
       maxTokens: '1,5',
+      proveedorRespaldo: 'MISTRAL',
+      modeloRespaldo: 'x',
     });
     expect(Object.keys(errores ?? {}).sort()).toEqual(
-      ['maxTokens', 'modelo', 'proveedor', 'temperatura'].sort(),
+      ['maxTokens', 'modelo', 'proveedor', 'proveedorRespaldo', 'temperatura'].sort(),
     );
     expect(validarAgente({ ...VALIDO, temperatura: '' }).errores).toHaveProperty('temperatura');
     expect(validarAgente({ ...VALIDO, maxTokens: '0' }).errores).toHaveProperty('maxTokens');
     expect(validarAgente({ ...VALIDO, maxTokens: '128001' }).errores).toHaveProperty('maxTokens');
     expect(validarAgente({ ...VALIDO, modelo: ' ' }).errores).toHaveProperty('modelo');
+  });
+
+  it('valida el respaldo: los dos o ninguno, y otro modelo distinto del principal', () => {
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'ANTHROPIC', modeloRespaldo: ' claude-x ' })
+        .datos,
+    ).toMatchObject({ respaldo: { proveedor: 'ANTHROPIC', modelo: 'claude-x' } });
+    expect(validarAgente({ ...VALIDO, modeloRespaldo: 'claude-x' }).errores).toHaveProperty(
+      'proveedorRespaldo',
+    );
+    expect(validarAgente({ ...VALIDO, proveedorRespaldo: 'GOOGLE' }).errores).toHaveProperty(
+      'modeloRespaldo',
+    );
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'GOOGLE', modeloRespaldo: 'models/x/../y' })
+        .errores,
+    ).toHaveProperty('modeloRespaldo');
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'OPENAI', modeloRespaldo: 'gpt-5-mini' })
+        .errores?.['modeloRespaldo'],
+    ).toMatch(/otro modelo/);
+  });
+
+  it('describe el resultado de probar un agente sin mostrar el error del proveedor', () => {
+    expect(
+      describirPrueba({
+        ok: true,
+        respondio: { proveedor: 'OPENAI', modelo: 'gpt-x', respaldo: false },
+        tokensEntrada: 10,
+        tokensSalida: 2,
+        duracionMs: 1234,
+        sinPrecio: false,
+      }),
+    ).toEqual({
+      tono: 'exito',
+      titulo: 'El agente responde',
+      lineas: ['Respondió OpenAI · gpt-x en 1,2 s.'],
+    });
+    expect(
+      describirPrueba({
+        ok: true,
+        respondio: { proveedor: 'GOOGLE', modelo: 'gemini-x', respaldo: true },
+        tokensEntrada: 10,
+        tokensSalida: 2,
+        duracionMs: 800,
+        sinPrecio: false,
+      }).tono,
+    ).toBe('advertencia');
+    const fallo = describirPrueba({
+      ok: false,
+      codigo: 'PROVEEDOR',
+      mensaje: 'x',
+      duracionMs: 10,
+      intentos: [
+        { proveedor: 'OPENAI', modelo: 'gpt-x', motivo: 'http', estadoHttp: 503, llamadas: 3 },
+        {
+          proveedor: 'ANTHROPIC',
+          modelo: 'claude-x',
+          motivo: 'http',
+          estadoHttp: 401,
+          llamadas: 1,
+        },
+        { proveedor: 'GOOGLE', modelo: 'gemini-x', motivo: 'sin_clave', llamadas: 0 },
+      ],
+    });
+    expect(fallo.titulo).toBe('Ningún modelo respondió');
+    expect(fallo.lineas).toEqual([
+      'OpenAI · gpt-x: el proveedor tuvo una falla (HTTP 503), tras 3 intentos.',
+      'Anthropic · claude-x: el proveedor rechazó la clave (HTTP 401).',
+      expect.stringMatching(/^Google · gemini-x: no hay una clave guardada/),
+    ]);
+  });
+
+  it('advierte si el modelo no tiene precio y explica plazos, claves ilegibles y modelos inválidos', () => {
+    const sinPrecio = describirPrueba({
+      ok: true,
+      respondio: { proveedor: 'OPENAI', modelo: 'gpt-x', respaldo: false },
+      tokensEntrada: 10,
+      tokensSalida: 2,
+      duracionMs: 500,
+      sinPrecio: true,
+    });
+    expect(sinPrecio.tono).toBe('advertencia');
+    expect(sinPrecio.lineas[1]).toMatch(/no tiene precio/);
+    const tiempo = describirPrueba({
+      ok: false,
+      codigo: 'TIEMPO',
+      mensaje: 'x',
+      duracionMs: 50_000,
+      intentos: [
+        { proveedor: 'OPENAI', modelo: 'gpt-x', motivo: 'tiempo', llamadas: 1 },
+        { proveedor: 'GOOGLE', modelo: 'models/x', motivo: 'modelo_invalido', llamadas: 0 },
+        { proveedor: 'ANTHROPIC', modelo: 'claude-x', motivo: 'clave_ilegible', llamadas: 0 },
+      ],
+    });
+    expect(tiempo.titulo).toBe('Ningún modelo contestó a tiempo');
+    expect(tiempo.lineas).toEqual([
+      'OpenAI · gpt-x: el proveedor no contestó a tiempo.',
+      'Google · models/x: el nombre del modelo no es válido: corríjalo y guarde.',
+      'Anthropic · claude-x: la clave guardada no se puede leer: regístrela de nuevo.',
+    ]);
   });
 
   it('valida el texto del prompt y muestra la temperatura con coma', () => {

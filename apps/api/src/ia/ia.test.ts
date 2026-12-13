@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CLAVE_API, CLAVE_EN_TEXTO, esModeloValido } from './ia.controller.js';
+import { esModeloValido } from '@interoffice/ai';
+import { CLAVE_API, CLAVE_EN_TEXTO } from './ia.controller.js';
 import { huellaPrompt } from './prompts.service.js';
 
 describe('formatos de la configuración de IA', () => {

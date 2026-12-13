@@ -201,8 +201,12 @@ export class ClavesService {
         `La clave de ${proveedor} se cifró con otra versión de la llave maestra; regístrela de nuevo.`,
       );
     }
-    return descifrar(this.entorno.MASTER_KEY, fila.apiKeyEnc, contextoClave(fila.id)).toString(
-      'utf8',
-    );
+    const enClaro = descifrar(this.entorno.MASTER_KEY, fila.apiKeyEnc, contextoClave(fila.id));
+    try {
+      return enClaro.toString('utf8');
+    } finally {
+      // El texto queda donde lo necesita el SDK; la copia en el buffer no se queda en memoria.
+      enClaro.fill(0);
+    }
   }
 }

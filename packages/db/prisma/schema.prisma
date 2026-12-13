@@ -658,15 +658,18 @@ model AIProviderConfig {
 }
 
 model AgentConfig {
-  id              String      @id @default(uuid(7)) @db.Uuid
-  agente          AgenteIA    @unique
-  proveedor       ProveedorIA
-  modelo          String
-  temperatura     Decimal     @default(0.3) @db.Decimal(3, 2)
-  maxTokens       Int
+  id                String       @id @default(uuid(7)) @db.Uuid
+  agente            AgenteIA     @unique
+  proveedor         ProveedorIA
+  modelo            String
+  temperatura       Decimal      @default(0.3) @db.Decimal(3, 2)
+  maxTokens         Int
+  /// Modelo de respaldo si el principal falla (tarea 5.1, ADR-016): los dos o ninguno (CHECK).
+  proveedorRespaldo ProveedorIA?
+  modeloRespaldo    String?
   /// Restrict: no se puede borrar el prompt que usa un agente (el guardián vive en el prompt).
-  promptVersionId String?     @db.Uuid
-  updatedAt       DateTime    @updatedAt
+  promptVersionId   String?      @db.Uuid
+  updatedAt         DateTime     @updatedAt
 
   promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: Restrict)
 

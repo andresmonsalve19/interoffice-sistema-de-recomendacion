@@ -17,6 +17,7 @@
     "admin": "tsx --env-file-if-exists=../../.env src/auth-admin/cli.ts"
   },
   "dependencies": {
+    "@interoffice/ai": "workspace:*",
     "@interoffice/db": "workspace:*",
     "@interoffice/importacion": "workspace:*",
     "@interoffice/shared": "workspace:*",

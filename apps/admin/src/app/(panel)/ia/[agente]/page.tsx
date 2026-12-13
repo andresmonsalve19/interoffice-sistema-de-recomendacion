@@ -35,6 +35,7 @@ import {
   type ConfigAgente,
   type DetallePrompt,
   errorDePrompt,
+  describirPrueba,
   esAgente,
   type EstadoPrompt,
   type FilaAgente,
@@ -46,6 +47,7 @@ import {
   NOMBRE_ESTADO,
   NOMBRE_PROVEEDOR,
   PROVEEDORES,
+  type ResultadoPrueba,
   textoEntero,
   textoTemperatura,
   validarAgente,
@@ -121,9 +123,70 @@ function Detalle({ agente }: { agente: Agente }) {
           )}
         </div>
       </Tarjeta>
+      {fila?.config ? <Prueba agente={agente} /> : null}
       {/* Activar cambia el prompt activo del agente: solo se vuelve a leer, sin otro aviso. */}
       <Prompts agente={agente} alActivar={agentes.recargar} />
     </>
+  );
+}
+
+/**
+ * Prueba el modelo guardado con un mensaje fijo, sin el prompt ni datos del negocio (tarea 5.1):
+ * así se ve si la clave y el nombre del modelo sirven, y si respondió el respaldo.
+ */
+function Prueba({ agente }: { agente: Agente }) {
+  const { pedir } = useSesion();
+  const { ocupado, ejecutar } = useEnvio();
+  const [resultado, setResultado] = useState<ResultadoPrueba | null>(null);
+  const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const descripcion = resultado ? describirPrueba(resultado) : null;
+
+  function probar() {
+    void ejecutar(async () => {
+      setMensaje(null);
+      setResultado(null);
+      try {
+        setResultado(
+          await pedir<ResultadoPrueba>(`ia/agentes/${segmento(agente)}/probar`, { metodo: 'POST' }),
+        );
+      } catch (falla) {
+        setMensaje(resultadoDeError(falla));
+      }
+    });
+  }
+
+  return (
+    <Tarjeta>
+      <h2 className="text-lg font-semibold text-neutral-900">Probar el modelo</h2>
+      <p className="mt-2 text-sm text-neutral-700">
+        Envía un mensaje corto, sin el prompt ni datos de clientes, al modelo guardado (y a su
+        respaldo si el principal falla). Cuesta unos pocos tokens y queda en el gasto y en la
+        auditoría.
+      </p>
+      <div className="mt-4">
+        <Boton variante="secundario" ocupado={ocupado} textoOcupado="Probando…" onClick={probar}>
+          Probar
+        </Boton>
+      </div>
+      <div className="mt-4">
+        <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+        <div role="status" aria-atomic="true">
+          {descripcion ? (
+            <Aviso tono={descripcion.tono} titulo={descripcion.titulo}>
+              {descripcion.lineas.length === 1 ? (
+                <p>{descripcion.lineas[0]}</p>
+              ) : descripcion.lineas.length > 1 ? (
+                <ul className="list-disc space-y-1 pl-5">
+                  {descripcion.lineas.map((linea) => (
+                    <li key={linea}>{linea}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </Aviso>
+          ) : null}
+        </div>
+      </div>
+    </Tarjeta>
   );
 }
 
@@ -144,6 +207,8 @@ function FormularioModelo({
       modelo: config?.modelo ?? '',
       temperatura: config ? textoTemperatura(config.temperatura) : '',
       maxTokens: config ? textoEntero(config.maxTokens) : '',
+      proveedorRespaldo: config?.proveedorRespaldo ?? '',
+      modeloRespaldo: config?.modeloRespaldo ?? '',
     },
     config?.updatedAt ?? 'nuevo',
   );
@@ -173,7 +238,9 @@ function FormularioModelo({
         config.proveedor === datos.proveedor &&
         config.modelo === datos.modelo &&
         config.temperatura === datos.temperatura &&
-        config.maxTokens === datos.maxTokens
+        config.maxTokens === datos.maxTokens &&
+        config.proveedorRespaldo === (datos.respaldo?.proveedor ?? null) &&
+        config.modeloRespaldo === (datos.respaldo?.modelo ?? null)
       ) {
         setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
         return;
@@ -188,7 +255,9 @@ function FormularioModelo({
         setMensaje({ texto: 'Modelo del agente guardado.', tono: 'exito' });
         alGuardar();
       } catch (error) {
-        const porCampo = erroresPorCampo(error);
+        // La API marca el respaldo como `respaldo.modelo`; aquí el campo es `modeloRespaldo`.
+        const { respaldo, ...porCampo } = erroresPorCampo(error);
+        if (respaldo) porCampo['modeloRespaldo'] = respaldo;
         setErrores(porCampo);
         setMensaje(
           Object.keys(porCampo).length > 0
@@ -221,7 +290,8 @@ function FormularioModelo({
         </Aviso>
       ) : null}
       <p className="text-sm text-neutral-700">
-        Elegir otro proveedor o modelo, o subir el tope de tokens, pide confirmar su identidad.
+        Elegir otro proveedor o modelo, principal o de respaldo, o subir el tope de tokens, pide
+        confirmar su identidad.
       </p>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
       <Selector
@@ -264,6 +334,33 @@ function FormularioModelo({
         error={errores['maxTokens'] ?? null}
         ayuda={`Un número entero de 1 a ${textoEntero(MAX_TOKENS)}.`}
       />
+      <fieldset className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
+        <legend className="text-base font-semibold text-neutral-900">Modelo de respaldo</legend>
+        <p className="text-sm text-neutral-700">
+          Si el modelo principal falla o no responde, el agente pasa a este. Use otro proveedor para
+          que una caída no los afecte a los dos.
+        </p>
+        <Selector
+          etiqueta="Proveedor del respaldo"
+          name="proveedorRespaldo"
+          vacia="Sin respaldo"
+          opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
+          value={valores.proveedorRespaldo}
+          onChange={(e) => cambiar('proveedorRespaldo', e.target.value)}
+          error={errores['proveedorRespaldo'] ?? null}
+        />
+        <Campo
+          etiqueta="Modelo del respaldo"
+          name="modeloRespaldo"
+          maxLength={100}
+          autoComplete="off"
+          spellCheck={false}
+          value={valores.modeloRespaldo}
+          onChange={(e) => cambiar('modeloRespaldo', e.target.value)}
+          error={errores['modeloRespaldo'] ?? null}
+          ayuda="Déjelo vacío si no elige proveedor de respaldo."
+        />
+      </fieldset>
       <div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
           Guardar modelo

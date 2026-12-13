@@ -448,6 +448,14 @@ function Agentes({
                     <>
                       {NOMBRE_PROVEEDOR[fila.config.proveedor]} ·{' '}
                       <span className="font-mono break-words">{fila.config.modelo}</span>
+                      {fila.config.proveedorRespaldo && fila.config.modeloRespaldo ? (
+                        <p className="mt-1 text-sm text-neutral-700">
+                          Respaldo: {NOMBRE_PROVEEDOR[fila.config.proveedorRespaldo]} ·{' '}
+                          <span className="font-mono break-words">
+                            {fila.config.modeloRespaldo}
+                          </span>
+                        </p>
+                      ) : null}
                       {fila.proveedorConClave ? null : (
                         <p className="mt-1">
                           <Etiqueta tono="alerta">Sin clave del proveedor</Etiqueta>

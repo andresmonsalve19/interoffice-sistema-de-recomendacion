@@ -16,6 +16,8 @@ export interface DatosAgente {
   /** De 0 a 2, con dos decimales. */
   temperatura: number;
   maxTokens: number;
+  /** Modelo de respaldo del gateway (tarea 5.1), o `null`. */
+  respaldo: { proveedor: ProveedorIA; modelo: string } | null;
 }
 
 const CAMPOS = {
@@ -25,6 +27,8 @@ const CAMPOS = {
   modelo: true,
   temperatura: true,
   maxTokens: true,
+  proveedorRespaldo: true,
+  modeloRespaldo: true,
   promptVersionId: true,
   updatedAt: true,
 } as const;
@@ -91,7 +95,10 @@ export class AgentesService {
           !antes ||
           antes.proveedor !== datos.proveedor ||
           antes.modelo !== datos.modelo ||
-          datos.maxTokens > antes.maxTokens
+          datos.maxTokens > antes.maxTokens ||
+          (datos.respaldo !== null &&
+            (antes.proveedorRespaldo !== datos.respaldo.proveedor ||
+              antes.modeloRespaldo !== datos.respaldo.modelo))
         ) {
           exigirReautenticacion();
         }
@@ -104,6 +111,8 @@ export class AgentesService {
           modelo: datos.modelo,
           temperatura,
           maxTokens: datos.maxTokens,
+          proveedorRespaldo: datos.respaldo?.proveedor ?? null,
+          modeloRespaldo: datos.respaldo?.modelo ?? null,
           promptVersionId: activa?.id ?? null,
         };
         const despues = await tx.agentConfig.upsert({

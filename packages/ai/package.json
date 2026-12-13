@@ -21,7 +21,10 @@
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.115",
+    "@ai-sdk/google": "^4.0.133",
     "@ai-sdk/openai": "^4.0.129",
+    "@ai-sdk/provider": "^4.0.40",
     "ai": "^7.1.0",
     "zod": "^4.6.7"
   }

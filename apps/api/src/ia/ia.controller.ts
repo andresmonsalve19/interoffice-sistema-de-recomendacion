@@ -9,8 +9,10 @@ import {
   Patch,
   Post,
   Put,
+  Logger,
   Query,
 } from '@nestjs/common';
+import { esModeloValido } from '@interoffice/ai';
 import { AgenteIA, ProveedorIA } from '@interoffice/db';
 import { z } from 'zod';
 import {
@@ -21,8 +23,11 @@ import {
 } from '../auth-admin/guardia.js';
 import { pipeId, textoLargo } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
+import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { ErrorApi } from '../comun/error-api.js';
 import { AgentesService } from './agentes.service.js';
 import { ClavesService } from './claves.service.js';
+import { GatewayIaService, type ResultadoPrueba } from './gateway.service.js';
 import { PromptsService } from './prompts.service.js';
 
 /**
@@ -30,19 +35,14 @@ import { PromptsService } from './prompts.service.js';
  * 200 caracteres; el rango deja margen sin aceptar un texto cualquiera. El mensaje no la repite.
  */
 export const CLAVE_API = /^[\x21-\x7E]{20,300}$/;
+/** Espera entre dos pruebas del mismo agente desde el panel. */
+export const ESPERA_PRUEBA_MS = 10_000;
 /**
- * El nombre del modelo como lo da el proveedor. OpenAI y Anthropic, sin barras (p. ej.
- * `gpt-5-mini`, `ft:gpt-4o-mini:org:x:1`). Google pone el modelo en la ruta de la URL: solo
- * admite el prefijo `models/` o `tunedModels/` y ninguna otra barra, para que el nombre no
- * pueda llevar la clave a otra ruta del proveedor. En ninguno se acepta `..`.
+ * Pruebas por hora entre todos los agentes: cada una cuesta tokens y una sesión robada no
+ * debe poder gastar sin techo (docs/03 §23). En memoria: la API corre en una sola instancia.
  */
-export const MODELO_SIN_RUTA = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,99}$/;
-export const MODELO_GOOGLE = /^(?:models\/|tunedModels\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,89}$/;
-
-export function esModeloValido(proveedor: ProveedorIA, modelo: string): boolean {
-  if (modelo.includes('..')) return false;
-  return (proveedor === 'GOOGLE' ? MODELO_GOOGLE : MODELO_SIN_RUTA).test(modelo);
-}
+export const PRUEBAS_POR_HORA = 30;
+const HORA = 3_600_000;
 /** Tope de tokens de respuesta por llamada; el gateway (fase 5) aplica además el presupuesto. */
 export const MAX_TOKENS = 128_000;
 /** Tope del texto de un prompt, en caracteres y en bytes: el cuerpo no pasa de 64 KiB (app.ts). */
@@ -71,17 +71,33 @@ const esquemaClave = z.strictObject({
     message: 'La clave debe tener de 20 a 300 caracteres, sin espacios. Cópiela de nuevo.',
   }),
 });
+const MENSAJE_MODELO = 'Escriba el nombre del modelo como lo da el proveedor, sin espacios.';
+const esquemaRespaldo = z
+  .strictObject({ proveedor, modelo: z.string().max(100) })
+  .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
+    path: ['modelo'],
+    message: MENSAJE_MODELO,
+  });
 const esquemaAgente = z
   .strictObject({
     proveedor,
     modelo: z.string().max(100),
     temperatura: z.number().min(0).max(2),
     maxTokens: z.number().int().min(1).max(MAX_TOKENS),
+    /** Modelo que el gateway usa si el principal falla (tarea 5.1), o `null`. */
+    respaldo: esquemaRespaldo.nullable(),
   })
   .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
     path: ['modelo'],
-    message: 'Escriba el nombre del modelo como lo da el proveedor, sin espacios.',
-  });
+    message: MENSAJE_MODELO,
+  })
+  .refine(
+    (datos) =>
+      !datos.respaldo ||
+      datos.respaldo.proveedor !== datos.proveedor ||
+      datos.respaldo.modelo !== datos.modelo,
+    { path: ['respaldo', 'modelo'], message: 'El respaldo debe ser otro modelo.' },
+  );
 const esquemaPromptNuevo = z.strictObject({ agente, contenido: contenidoPrompt });
 const esquemaPromptEdicion = z.strictObject({ contenido: contenidoPrompt });
 /** La huella del texto que vio quien activa: si el borrador cambió después, no se activa. */
@@ -119,7 +135,17 @@ export class ClavesController {
 /** Modelo y parámetros de cada agente (tarea 4.4). */
 @Controller('admin-api/ia/agentes')
 export class AgentesController {
-  constructor(@Inject(AgentesService) private readonly agentes: AgentesService) {}
+  /** Agentes con una prueba en curso o reciente: una a la vez y cada `ESPERA_PRUEBA_MS`. */
+  private readonly pruebas = new Map<AgenteIA, number>();
+  /** Cuándo empezaron las pruebas de la última hora, de todos los agentes. */
+  private recientes: number[] = [];
+  private readonly registro = new Logger(AgentesController.name);
+
+  constructor(
+    @Inject(AgentesService) private readonly agentes: AgentesService,
+    @Inject(GatewayIaService) private readonly gateway: GatewayIaService,
+    @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+  ) {}
 
   @Get()
   listar() {
@@ -127,8 +153,9 @@ export class AgentesController {
   }
 
   /**
-   * Elegir o cambiar el proveedor o el modelo, o subir el tope de tokens, exige
-   * reautenticación (cambia quién recibe las conversaciones o cuánto cuesta cada respuesta).
+   * Elegir o cambiar el proveedor o el modelo (principal o de respaldo), o subir el tope de
+   * tokens, exige reautenticación (cambia quién recibe las conversaciones o cuánto cuesta cada
+   * respuesta). Quitar el respaldo, no.
    * Bajar el tope o mover la temperatura, no (context/12 B40).
    */
   @Put(':agente')
@@ -139,6 +166,84 @@ export class AgentesController {
     @ExigirReautenticacion() exigirReautenticacion: () => void,
   ) {
     return this.agentes.configurar(nombre, cuerpo, actor, exigirReautenticacion);
+  }
+
+  /**
+   * Prueba el agente con un mensaje fijo, sin su prompt ni datos de clientes (tarea 5.1): dice
+   * qué modelo respondió, si fue el respaldo, o por qué fallaron los dos. Cuesta unos pocos
+   * tokens y queda en el gasto y en la auditoría.
+   */
+  @Post(':agente/probar')
+  @HttpCode(200)
+  async probar(
+    @Param('agente', new ValidacionZod(agente)) nombre: AgenteIA,
+    @ActorAdmin() actor: Actor,
+  ): Promise<ResultadoPrueba> {
+    const ahora = Date.now();
+    const anterior = this.pruebas.get(nombre);
+    if (anterior !== undefined && ahora - anterior < ESPERA_PRUEBA_MS) {
+      throw new ErrorApi(
+        429,
+        'prueba_reciente',
+        'Ya se está probando este agente o se probó hace poco. Espere unos segundos.',
+      );
+    }
+    this.recientes = this.recientes.filter((inicio) => ahora - inicio < HORA);
+    if (this.recientes.length >= PRUEBAS_POR_HORA) {
+      this.registro.warn({ evento: 'ia.pruebas_por_hora', maximo: PRUEBAS_POR_HORA });
+      throw new ErrorApi(
+        429,
+        'demasiadas_pruebas',
+        'Se hicieron muchas pruebas en la última hora. Intente más tarde.',
+      );
+    }
+    this.recientes.push(ahora);
+    // En curso: ninguna otra prueba del agente hasta que termine y pase la espera.
+    this.pruebas.set(nombre, Number.POSITIVE_INFINITY);
+    let despues: Record<string, unknown> = { agente: nombre, resultado: 'error_interno' };
+    try {
+      const resultado = await this.gateway.probar(nombre);
+      despues = {
+        agente: nombre,
+        ...(resultado.ok
+          ? {
+              proveedor: resultado.respondio.proveedor,
+              modelo: resultado.respondio.modelo,
+              resultado: resultado.respondio.respaldo ? 'respaldo' : 'principal',
+            }
+          : { resultado: resultado.codigo }),
+      };
+      return resultado;
+    } finally {
+      // También si la prueba falló sin respuesta: pudo costar tokens antes de fallar.
+      await this.auditarPrueba(nombre, actor, despues);
+      // La espera cuenta desde que termina: dos pruebas del mismo agente nunca se cruzan.
+      this.pruebas.set(nombre, Date.now());
+    }
+  }
+
+  /**
+   * La prueba ya se hizo (y se cobró): si la auditoría no se puede escribir, se avisa en el log
+   * para las alertas y la respuesta sigue, en vez de un 500 que invite a repetirla.
+   */
+  private async auditarPrueba(nombre: AgenteIA, actor: Actor, despues: Record<string, unknown>) {
+    try {
+      await this.auditoria.registrarCambio({
+        ...actor,
+        accion: 'agente_ia.probado',
+        entidad: 'AgentConfig',
+        entidadId: await this.gateway.idDeAgente(nombre),
+        antes: null,
+        despues,
+      });
+    } catch (error) {
+      this.registro.error({
+        evento: 'auditoria.fallo',
+        accion: 'agente_ia.probado',
+        agente: nombre,
+        error: error instanceof Error ? error.name : 'desconocido',
+      });
+    }
   }
 }
 
