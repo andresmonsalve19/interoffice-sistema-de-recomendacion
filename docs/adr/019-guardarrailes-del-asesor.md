@@ -47,6 +47,7 @@ docs/04 §2 describía al guardián como un agente con un modelo barato. Un mode
    - un verbo sin conjugar o un sustantivo («sobre la entrega en 2 días»), salvo con un auxiliar delante («se la podemos entregar en 2 días» sí promete);
    - lo que cae en un primer inciso que retoma lo que pidió el cliente («sobre el envío gratis que indicó, no puedo…»). Lo que sigue a la coma sí se revisa;
    - una garantía que dura lo mismo que la política, en otra unidad («36 meses»).
+   - lo que va entre comillas, que cita lo que pidió el cliente, o lo que la frase niega después con un pronombre («… envío gratis, pero no puedo aplicarlo»).
 5. **Lo que se guarda y el historial.**
    - El mensaje del asesor se guarda revisado y con su nota. Es el texto de **todos** los pasos del turno, revisado parte por parte como el flujo, no solo el del último paso: lo guardado y los hallazgos son lo que vio el cliente.
    - Los mensajes del modelo que vuelven al historial se revisan sin la nota; las respuestas viejas, que vuelven solo como texto, también pierden la nota.
