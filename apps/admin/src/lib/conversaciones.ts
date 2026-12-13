@@ -138,6 +138,11 @@ export interface ConversacionDetalle {
   cliente: ClienteBreve | null;
   /** El cliente pidió suprimir sus datos: ya no tiene texto ni puede ser un caso de la memoria. */
   suprimida: boolean;
+  /**
+   * Guardar un caso desde una conversación está encendido en la API
+   * (`MEMORIA_DESDE_CONVERSACION`): apagado hasta que el aviso de privacidad lo cubra.
+   */
+  memoriaDesdeConversacion: boolean;
   evaluacion: EvaluacionConversacion | null;
   /** Los más recientes, hasta 500: `mensajesOmitidos` son los primeros que no se cargaron. */
   mensajes: Mensaje[];

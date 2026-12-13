@@ -598,6 +598,11 @@ export const LARGOS_CASO = {
 
 export type CampoCaso = keyof typeof LARGOS_CASO;
 
+/** Crear o retirar un caso cambia la huella de la memoria: las mediciones dejan de valer. */
+export const AVISO_PROPUESTAS_CASO =
+  'Crear o retirar un caso deja sin validez las propuestas del optimizador que estén ' +
+  'pendientes: habrá que medirlas otra vez.';
+
 export interface FilaCaso {
   id: string;
   estado: EstadoCaso;
@@ -623,6 +628,8 @@ export interface BorradorCaso {
   conversacionId: string;
   consulta: string;
   respuesta: string;
+  /** Quedaron mensajes por fuera o uno se cortó en el máximo. */
+  cortado: boolean;
 }
 
 /** Los errores de largo de un caso por campo, como los diría la API. */
