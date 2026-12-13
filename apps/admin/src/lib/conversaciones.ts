@@ -108,12 +108,33 @@ export interface CotizacionFila {
   iva: number;
   total: number;
   items: number;
-  envios: number;
+  destinatarios: number;
+  envioEstado: EstadoEnvio | null;
+  enviadaAt: string | null;
 }
 
-export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'envios'> {
+/** Cómo va el correo de la cotización; `null` si no tiene destinatarios. */
+export type EstadoEnvio = 'PENDIENTE' | 'ENVIADA' | 'FALLIDA';
+
+/** El estado del correo en palabras, con el tono de su etiqueta. */
+export function envioVisible(estado: EstadoEnvio | null): {
+  texto: string;
+  tono: 'neutro' | 'bien' | 'alerta' | 'apagado';
+} {
+  switch (estado) {
+    case 'ENVIADA':
+      return { texto: 'Enviada', tono: 'bien' };
+    case 'PENDIENTE':
+      return { texto: 'En cola', tono: 'neutro' };
+    case 'FALLIDA':
+      return { texto: 'No se pudo enviar', tono: 'alerta' };
+    default:
+      return { texto: 'Sin correo', tono: 'apagado' };
+  }
+}
+
+export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'destinatarios'> {
   ivaPorcentaje: number;
-  tienePdf: boolean;
   enviadaA: string[];
   items: {
     id: string;
@@ -125,6 +146,7 @@ export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'envio
     totalLinea: number;
     productoId: string | null;
     paqueteId: string | null;
+    motivoConfirmacion: 'SOBRE_STOCK' | 'AGOTADO' | 'PROXIMAMENTE' | null;
   }[];
 }
 

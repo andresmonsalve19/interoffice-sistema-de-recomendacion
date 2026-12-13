@@ -24,6 +24,7 @@ import {
   AVISO_FECHAS,
   type CotizacionFila,
   conFechasEnOrden,
+  envioVisible,
   PATRON_LISTA,
 } from '../../../lib/conversaciones';
 import { useConsulta } from '../../../lib/datos';
@@ -216,9 +217,9 @@ function Cotizaciones() {
                     {pesos(fila.total)}
                   </td>
                   <td className={`${TD} whitespace-nowrap`}>
-                    {fila.envios === 0
-                      ? 'Sin enviar'
-                      : `A ${numero(fila.envios)} ${fila.envios === 1 ? 'correo' : 'correos'}`}
+                    <Etiqueta tono={envioVisible(fila.envioEstado).tono}>
+                      {envioVisible(fila.envioEstado).texto}
+                    </Etiqueta>
                   </td>
                 </tr>
               ))}

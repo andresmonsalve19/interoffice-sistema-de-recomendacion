@@ -17,7 +17,14 @@ import {
 import { Dato, Tarjeta } from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
 import { fechaHora, numero, pesos } from '../../../../lib/catalogo';
-import type { CotizacionDetalle } from '../../../../lib/conversaciones';
+import { type CotizacionDetalle, envioVisible } from '../../../../lib/conversaciones';
+
+/** Por qué comercial confirma la línea (context/12 B44, B45 y B62). */
+const MOTIVO = {
+  SOBRE_STOCK: 'Confirmar cantidad',
+  AGOTADO: 'Agotado al cotizar',
+  PROXIMAMENTE: 'Próximamente al cotizar',
+} as const;
 import { useConsulta } from '../../../../lib/datos';
 import { esUuid } from '../../../../lib/filtros';
 import { useTitulo } from '../../../../lib/titulo';
@@ -101,7 +108,7 @@ export default function PaginaCotizacion() {
           </Dato>
           <Dato termino="Enviada a">
             {datos.enviadaA.length === 0 ? (
-              'Sin enviar'
+              'Sin destinatarios'
             ) : (
               <ul>
                 {datos.enviadaA.map((correo, i) => (
@@ -112,10 +119,11 @@ export default function PaginaCotizacion() {
               </ul>
             )}
           </Dato>
-          <Dato termino="PDF">
-            {datos.tienePdf
-              ? 'Generado. La descarga desde el panel aún no está disponible.'
-              : 'Sin generar'}
+          <Dato termino="Correo">
+            <Etiqueta tono={envioVisible(datos.envioEstado).tono}>
+              {envioVisible(datos.envioEstado).texto}
+            </Etiqueta>
+            {datos.enviadaAt ? <> el {fechaHora(datos.enviadaAt)}</> : null}
           </Dato>
         </dl>
       </Tarjeta>
@@ -152,6 +160,11 @@ export default function PaginaCotizacion() {
                 {item.paqueteId ? (
                   <span className="mt-1 block">
                     <Etiqueta tono="neutro">Paquete</Etiqueta>
+                  </span>
+                ) : null}
+                {item.motivoConfirmacion ? (
+                  <span className="mt-1 block">
+                    <Etiqueta tono="alerta">{MOTIVO[item.motivoConfirmacion]}</Etiqueta>
                   </span>
                 ) : null}
               </th>
