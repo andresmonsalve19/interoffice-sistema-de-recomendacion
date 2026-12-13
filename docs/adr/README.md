@@ -20,10 +20,9 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [014](014-tablero-de-gasto-en-vivo.md) | Tablero de gasto de la IA en vivo con SSE y presupuesto mensual | Propuesta | 2026-12-12 |
 | [015](015-conversaciones-y-auditoria-en-el-panel.md) | Conversaciones, cotizaciones, retroalimentación y auditoría en el panel | Propuesta | 2026-12-12 |
 | [016](016-gateway-de-ia.md) | Gateway de IA multiproveedor con respaldo por agente y uso medido | Propuesta | 2026-12-12 |
+| [017](017-herramientas-del-asesor.md) | Herramientas del asesor atadas a la sesión y precios fuera del modelo | Propuesta | 2026-12-13 |
 
-**Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)):
-
-- Precios fuera del LLM, con bloques estructurados (fase 5)
+**Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 
 ## Plantilla
 
