@@ -250,8 +250,9 @@ export class PromptsService {
             accion: 'prompt.vuelto_atras',
             entidad: 'PromptVersion',
             entidadId: anteriorId,
-            antes: { agente, version: activa.version },
-            despues: { agente, version: anterior.version },
+            // Sobre la versión a la que se volvió; la que se deja queda en `prompt.archivado`.
+            antes: { agente, version: anterior.version, estado: 'ARCHIVADA' },
+            despues: { agente, version: anterior.version, estado: 'ACTIVA' },
           },
           tx,
         );
@@ -263,7 +264,7 @@ export class PromptsService {
   }
 
   /**
-   * La activación, dentro de una transacción que ya tiene el candado del agente. La que estaba
+   * La activación, dentro de una transacción (toma el candado del agente si no lo tiene). La que estaba
    * activa queda ARCHIVADA (con la hora, para «volver atrás») y la configuración del agente, si
    * existe, apunta a la nueva. Una PROPUESTA del optimizador solo se activa con `propuesta`: la
    * aprobación (`PropuestasService`) revisa antes que su medición siga valiendo.
@@ -275,6 +276,11 @@ export class PromptsService {
     actor: Actor,
     opciones: { propuesta?: boolean } = {},
   ) {
+    // El candado del agente aunque quien llama ya lo tenga (se puede tomar de nuevo en la misma
+    // transacción): así nadie activa sin él.
+    const deAgente = await tx.promptVersion.findUnique({ where: { id }, select: { agente: true } });
+    if (!deAgente) throw noEncontrado(NO_EXISTE);
+    await bloquearAgente(tx, deAgente.agente);
     // La fila bloqueada contra ediciones.
     await tx.$queryRaw`SELECT id FROM "PromptVersion" WHERE id = ${id}::uuid FOR UPDATE`;
     const elegida = await tx.promptVersion.findUnique({

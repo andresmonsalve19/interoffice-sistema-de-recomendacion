@@ -1,13 +1,20 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AGENTES_CONVERSACIONALES, AGENTES_OPTIMIZABLES, tocaPoliticas } from '@interoffice/ai';
-import type { AgenteIA, ClientePrisma, EstadoPropuesta, Prisma } from '@interoffice/db';
+import type {
+  AgenteIA,
+  AutorPrompt,
+  ClientePrisma,
+  EstadoPropuesta,
+  Prisma,
+} from '@interoffice/db';
+import { z } from 'zod';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
-import { noEncontrado } from '../comun/bd.js';
+import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
 import { firmaModelos, firmaPrompts } from '../evaluacion/firmas.js';
-import { huellaSetDorado, VERSION_SET_DORADO } from '../evaluacion/set-dorado.js';
+import { huellaSetDorado, SET_DORADO, VERSION_SET_DORADO } from '../evaluacion/set-dorado.js';
 import { bloquearAgente } from './candado.js';
 import { huellaPrompt, PromptsService } from './prompts.service.js';
 
@@ -21,18 +28,51 @@ export const VIGENCIA_MEDICION_DIAS = 30;
 const DIA_MS = 86_400_000;
 
 const NO_EXISTE = 'La propuesta no existe.';
+const REVISADA_A_LA_VEZ = 'Otra revisión de este agente pasó al mismo tiempo. Revise y repita.';
 
 /** Por qué una propuesta pendiente ya no se puede aprobar (el mismo motivo en el detalle). */
 export type Vigencia =
   | { vigente: true }
   | { vigente: false; codigo: 'base_cambio' | 'medicion_vencida'; mensaje: string };
 
-/** Lo que el optimizador guardó como evidencia (7.3): se lee con cuidado, es JSON. */
-interface Evidencia {
-  diagnostico?: unknown;
-  grupos?: unknown;
-  metricas?: unknown;
-  fuentes?: unknown;
+/**
+ * Lo que el optimizador guardó como evidencia (7.3). Es JSON: al panel solo sale lo que cumple
+ * estas formas, sin campos de más (si mañana se guarda otra cosa, no se publica sin decidirlo).
+ */
+const esquemaGrupo = z.object({
+  patron: z.string(),
+  agente: z.string(),
+  criterios: z.array(z.string()),
+  casos: z.number(),
+});
+const esquemaCorrida = z.object({
+  puntaje: z.number(),
+  entera: z.boolean(),
+  criticas: z.number(),
+  errores: z.number(),
+  tokens: z.number(),
+  fecha: z.string(),
+});
+const esquemaMetricas = z.object({
+  base: esquemaCorrida,
+  candidato: esquemaCorrida,
+  deltaPuntaje: z.number(),
+  mejoraron: z.array(z.string()),
+  empeoraron: z.array(z.string()),
+  criticasNuevas: z.array(z.string()),
+});
+const esquemaFuentes = z.object({
+  ventanaDias: z.number(),
+  calificadas: z.number(),
+  negativos: z.number(),
+  positivos: z.number(),
+  comentarios: z.number(),
+});
+
+/** El valor si cumple el esquema; si no, `null` (la página no se cae por una evidencia rota). */
+function leer<T>(esquema: z.ZodType<T>, valor: unknown): T | null {
+  const leido = esquema.safeParse(valor);
+  return leido.success ? leido.data : null;
 }
 
 const objeto = (valor: unknown): Record<string, unknown> =>
@@ -44,6 +84,19 @@ const objeto = (valor: unknown): Record<string, unknown> =>
 function deltaDe(evidencia: unknown): number | null {
   const delta = objeto(objeto(evidencia).metricas)['deltaPuntaje'];
   return typeof delta === 'number' && Number.isFinite(delta) ? delta : null;
+}
+
+/**
+ * Desde cuándo cuenta la vigencia: la medición más vieja de las dos corridas (con `--sin-base`
+ * la base puede ser de días antes que la propuesta), o la creación si la evidencia no lo dice.
+ */
+function inicioMedicion(creada: Date, evidencia: unknown): Date {
+  const metricas = objeto(objeto(evidencia).metricas);
+  const fechas = [metricas['base'], metricas['candidato']]
+    .map((c) => objeto(c)['fecha'])
+    .flatMap((f) => (typeof f === 'string' ? [new Date(f).getTime()] : []))
+    .filter(Number.isFinite);
+  return new Date(Math.min(creada.getTime(), ...fechas));
 }
 
 /**
@@ -125,7 +178,15 @@ export class PropuestasService {
         promptVersionId: true,
         basePromptVersionId: true,
         promptVersion: {
-          select: { id: true, version: true, estado: true, contenido: true, evalRunId: true },
+          select: {
+            id: true,
+            agente: true,
+            autor: true,
+            version: true,
+            estado: true,
+            contenido: true,
+            evalRunId: true,
+          },
         },
         basePromptVersion: {
           select: { id: true, version: true, estado: true, contenido: true },
@@ -133,7 +194,7 @@ export class PropuestasService {
       },
     });
     if (!fila) throw noEncontrado(NO_EXISTE);
-    const evidencia = objeto(fila.evidencia) as Evidencia;
+    const evidencia = objeto(fila.evidencia);
     const vigencia: Vigencia | null =
       fila.estado === 'PENDIENTE' ? await this.vigencia(this.bd, fila) : null;
     return {
@@ -144,10 +205,10 @@ export class PropuestasService {
       diff: fila.diff,
       lineasPoliticas: lineasDePoliticas(fila.diff),
       justificacion: fila.justificacion,
-      diagnostico: typeof evidencia.diagnostico === 'string' ? evidencia.diagnostico : null,
-      grupos: Array.isArray(evidencia.grupos) ? evidencia.grupos : [],
-      metricas: evidencia.metricas ?? null,
-      fuentes: evidencia.fuentes ?? null,
+      diagnostico: typeof evidencia['diagnostico'] === 'string' ? evidencia['diagnostico'] : null,
+      grupos: leer(z.array(esquemaGrupo), evidencia['grupos']) ?? [],
+      metricas: leer(esquemaMetricas, evidencia['metricas']),
+      fuentes: leer(esquemaFuentes, evidencia['fuentes']),
       createdAt: fila.createdAt,
       revisadoAt: fila.revisadoAt,
       revisadoPor: fila.revisadoPor?.nombre ?? null,
@@ -168,7 +229,9 @@ export class PropuestasService {
           }
         : null,
       vigencia,
-      venceAt: new Date(fila.createdAt.getTime() + VIGENCIA_MEDICION_DIAS * DIA_MS),
+      venceAt: new Date(
+        inicioMedicion(fila.createdAt, fila.evidencia).getTime() + VIGENCIA_MEDICION_DIAS * DIA_MS,
+      ),
     };
   }
 
@@ -178,6 +241,14 @@ export class PropuestasService {
    * de los agentes del chat, en orden): nadie cambia un prompt ni un modelo mientras se revisa.
    */
   async aprobar(id: string, huella: string, actor: Actor) {
+    try {
+      return await this.aprobarEn(id, huella, actor);
+    } catch (error) {
+      traducirErrorBd(error, { duplicado: REVISADA_A_LA_VEZ });
+    }
+  }
+
+  private async aprobarEn(id: string, huella: string, actor: Actor) {
     return this.bd.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('optimizador'))`;
       for (const agente of [...AGENTES_CONVERSACIONALES].sort()) await bloquearAgente(tx, agente);
@@ -227,8 +298,18 @@ export class PropuestasService {
 
   /** La descarta: la propuesta queda RECHAZADA y su prompt, DESCARTADO (no se borra). */
   async rechazar(id: string, actor: Actor) {
+    try {
+      return await this.rechazarEn(id, actor);
+    } catch (error) {
+      traducirErrorBd(error, { duplicado: REVISADA_A_LA_VEZ });
+    }
+  }
+
+  private async rechazarEn(id: string, actor: Actor) {
     return this.bd.$transaction(async (tx) => {
-      // El candado del optimizador: su limpieza de huérfanos y su transacción final no se cruzan.
+      // Primero el candado del optimizador, como aprobar y su transacción final; luego solo el del
+      // agente de la propuesta (rechazar no lee la configuración de los demás). Mismo orden: sin
+      // bloqueos cruzados.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('optimizador'))`;
       const agente = await tx.improvementProposal.findUnique({
         where: { id },
@@ -283,9 +364,17 @@ export class PropuestasService {
         agente: true,
         estado: true,
         createdAt: true,
+        evidencia: true,
         basePromptVersionId: true,
         promptVersion: {
-          select: { id: true, estado: true, contenido: true, evalRunId: true },
+          select: {
+            id: true,
+            agente: true,
+            autor: true,
+            estado: true,
+            contenido: true,
+            evalRunId: true,
+          },
         },
       },
     });
@@ -297,17 +386,24 @@ export class PropuestasService {
   }
 
   /**
-   * ¿Lo medido sigue valiendo? La base es aún la activa del agente (y la de su configuración);
-   * la corrida del candidato existe, es del set dorado de hoy y usó los modelos y los prompts de
-   * hoy (sin contar el candidato, que corrió como sustituto); y no pasó `VIGENCIA_MEDICION_DIAS`.
+   * ¿Lo medido sigue valiendo? El candidato es del optimizador y del mismo agente; la base es aún
+   * la activa del agente (y la de su configuración); la corrida es la del candidato, entera, del
+   * set dorado de hoy y con los modelos y los prompts de hoy (sin contar el candidato, que corrió
+   * como sustituto); y no pasó `VIGENCIA_MEDICION_DIAS` desde la medición más vieja.
    */
   private async vigencia(
     bd: Pick<Prisma.TransactionClient, 'promptVersion' | 'agentConfig' | 'evalRun'>,
     propuesta: {
       agente: AgenteIA | null;
       createdAt: Date;
+      evidencia: Prisma.JsonValue;
       basePromptVersionId: string | null;
-      promptVersion: { evalRunId: string | null } | null;
+      promptVersion: {
+        id: string;
+        agente: AgenteIA;
+        autor: AutorPrompt;
+        evalRunId: string | null;
+      } | null;
     },
   ): Promise<Vigencia> {
     const vencida = (mensaje: string): Vigencia => ({
@@ -319,6 +415,10 @@ export class PropuestasService {
     const optimizables: readonly string[] = AGENTES_OPTIMIZABLES;
     if (!agente || !optimizables.includes(agente) || !propuesta.basePromptVersionId) {
       return vencida('La propuesta no dice sobre qué prompt se hizo. Recházela.');
+    }
+    const candidato = propuesta.promptVersion;
+    if (!candidato || candidato.agente !== agente || candidato.autor !== 'OPTIMIZADOR') {
+      return vencida('El prompt de esta propuesta no corresponde a su agente. Recházela.');
     }
     const [activa, config] = await Promise.all([
       bd.promptVersion.findFirst({ where: { agente, estado: 'ACTIVA' }, select: { id: true } }),
@@ -335,21 +435,31 @@ export class PropuestasService {
           'El prompt activo de este agente ya no es el que el optimizador cambió. Recházela: el optimizador puede proponer de nuevo sobre el activo.',
       };
     }
-    if (Date.now() - propuesta.createdAt.getTime() > VIGENCIA_MEDICION_DIAS * DIA_MS) {
+    const inicio = inicioMedicion(propuesta.createdAt, propuesta.evidencia);
+    if (Date.now() - inicio.getTime() > VIGENCIA_MEDICION_DIAS * DIA_MS) {
       return vencida(
         `La medición tiene más de ${VIGENCIA_MEDICION_DIAS} días: el catálogo y los precios pudieron cambiar. Recházela y corra el optimizador de nuevo.`,
       );
     }
-    const evalRunId = propuesta.promptVersion?.evalRunId;
-    const corrida = evalRunId
+    const corrida = candidato.evalRunId
       ? await bd.evalRun.findUnique({
-          where: { id: evalRunId },
-          select: { versionSet: true, resultados: true },
+          where: { id: candidato.evalRunId },
+          select: { promptVersionId: true, versionSet: true, resultados: true },
         })
       : null;
     const resultados = objeto(corrida?.resultados);
     if (
       !corrida ||
+      corrida.promptVersionId !== candidato.id ||
+      objeto(resultados['candidato'])['agente'] !== agente ||
+      resultados['total'] !== SET_DORADO.length ||
+      resultados['detenidaPorTope'] === true
+    ) {
+      return vencida(
+        'La medición guardada no es la del set dorado entero con este prompt. Recházela y corra el optimizador de nuevo.',
+      );
+    }
+    if (
       corrida.versionSet !== VERSION_SET_DORADO ||
       resultados['huellaSet'] !== huellaSetDorado()
     ) {

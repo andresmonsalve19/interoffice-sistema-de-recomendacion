@@ -1,6 +1,6 @@
 import { SECCION_INTOCABLE, type AgenteIA } from '@interoffice/ai';
 import { afterAll, describe, expect, it } from 'vitest';
-import { huellaSetDorado, VERSION_SET_DORADO } from '../evaluacion/set-dorado.js';
+import { huellaSetDorado, SET_DORADO, VERSION_SET_DORADO } from '../evaluacion/set-dorado.js';
 import {
   clientePruebas,
   conApp,
@@ -37,6 +37,17 @@ describe.skipIf(!conBd)(
       evalRunId: string;
       contenido: string;
     }
+
+    /** Las métricas de una corrida como las guarda el optimizador. */
+    const corridaDe = (puntaje: number, fecha = new Date()) => ({
+      puntaje,
+      entera: true,
+      criticas: 0,
+      errores: 0,
+      tokens: 1000,
+      evalRunId: null,
+      fecha: fecha.toISOString(),
+    });
 
     /** Los agentes del chat con su prompt activo y una propuesta PENDIENTE para el asesor. */
     async function preparar({ bd }: ContextoE2e): Promise<Preparada> {
@@ -101,7 +112,8 @@ describe.skipIf(!conBd)(
           puntaje: 95,
           versionSet: VERSION_SET_DORADO,
           resultados: {
-            total: 0,
+            // El set entero: una corrida a medias no sirve para aprobar.
+            total: SET_DORADO.length,
             completa: false,
             candidato: { agente: 'ASESOR' },
             versionSet: VERSION_SET_DORADO,
@@ -132,8 +144,27 @@ describe.skipIf(!conBd)(
           justificacion: 'Los clientes preguntan por la garantía y no se cita.',
           evidencia: {
             diagnostico: 'No cita la garantía.',
-            grupos: [{ criterio: 'politicas', patron: 'No cita la garantía', casos: 3 }],
-            metricas: { deltaPuntaje: 6.5, mejoraron: ['C01', 'C02'], empeoraron: [] },
+            grupos: [
+              {
+                patron: 'No cita la garantía',
+                agente: 'ASESOR',
+                criterios: ['politicas'],
+                casos: 3,
+                // Lo que no está en la forma acordada no sale al panel.
+                extra: 'no sale',
+              },
+            ],
+            metricas: {
+              base: corridaDe(90),
+              candidato: corridaDe(96.5),
+              deltaPuntaje: 6.5,
+              mejoraron: ['C01', 'C02'],
+              empeoraron: [],
+              criticasNuevas: [],
+              comparable: true,
+              mismaConfiguracion: true,
+              cumpleRegla: true,
+            },
             fuentes: {
               ventanaDias: 30,
               calificadas: 12,
@@ -182,11 +213,23 @@ describe.skipIf(!conBd)(
           estado: 'PENDIENTE',
           vigencia: { vigente: true },
           diagnostico: 'No cita la garantía.',
+          grupos: [
+            {
+              patron: 'No cita la garantía',
+              agente: 'ASESOR',
+              criterios: ['politicas'],
+              casos: 3,
+            },
+          ],
+          metricas: { deltaPuntaje: 6.5, base: { puntaje: 90 }, candidato: { puntaje: 96.5 } },
+          fuentes: { calificadas: 12 },
           candidato: { id: p.candidatoId, estado: 'PROPUESTA', huella: huella.huella },
           base: { id: p.baseId, estado: 'ACTIVA' },
         });
         // La línea de la garantía se resalta; la de la calma, no.
         expect(detalle['lineasPoliticas']).toEqual([1]);
+        expect((detalle['grupos'] as Record<string, unknown>[])[0]).not.toHaveProperty('extra');
+        expect(detalle['metricas']).not.toHaveProperty('cumpleRegla');
 
         // Aprobar publica lo que la IA dice: exige reautenticación, como activar.
         const sinReauth = await enviar(
@@ -221,6 +264,14 @@ describe.skipIf(!conBd)(
         expect(cuerpo(otraHuella)).toMatchObject({ error: 'contenido_cambio' });
         expect(
           (await enviar('POST', `/admin-api/ia/propuestas/${p.propuestaId}/aprobar`)).statusCode,
+        ).toBe(400);
+        expect(
+          (
+            await enviar('POST', `/admin-api/ia/propuestas/${p.propuestaId}/aprobar`, {
+              ...huella,
+              agente: 'REPUESTOS',
+            })
+          ).statusCode,
         ).toBe(400);
 
         const aprobada = await enviar(
@@ -321,7 +372,12 @@ describe.skipIf(!conBd)(
         const vueltaAuditada = await bd.auditLog.findFirstOrThrow({
           where: { accion: 'prompt.vuelto_atras', entidadId: p.baseId },
         });
-        expect(vueltaAuditada).toMatchObject({ actorId: adminId });
+        expect(vueltaAuditada).toMatchObject({
+          actorId: adminId,
+          // La auditoría guarda lo que cambió: la versión es la de `entidadId`.
+          antes: { estado: 'ARCHIVADA' },
+          despues: { estado: 'ACTIVA' },
+        });
         // La anterior ahora es la que se acaba de dejar: volver atrás deshace la última activación.
         const despues = cuerpo<{ anterior: { id: string } | null }>(
           await enviar('GET', '/admin-api/ia/prompts?agente=ASESOR'),
@@ -403,6 +459,60 @@ describe.skipIf(!conBd)(
         await bd.improvementProposal.update({
           where: { id: p.propuestaId },
           data: { createdAt: creada.createdAt },
+        });
+        expect(await vigencia()).toEqual({ vigente: true });
+
+        // Una base medida hace mucho (`--sin-base`): cuenta la medición más vieja, no la propuesta.
+        const guardada = await bd.improvementProposal.findUniqueOrThrow({
+          where: { id: p.propuestaId },
+          select: { evidencia: true },
+        });
+        const evidencia = guardada.evidencia as Record<string, Record<string, unknown>>;
+        const vieja = new Date(Date.now() - (VIGENCIA_MEDICION_DIAS + 1) * 86_400_000);
+        await bd.improvementProposal.update({
+          where: { id: p.propuestaId },
+          data: {
+            evidencia: {
+              ...evidencia,
+              metricas: { ...evidencia['metricas'], base: corridaDe(90, vieja) },
+            } as never,
+          },
+        });
+        await esperaVencida('medicion_vencida');
+        await bd.improvementProposal.update({
+          where: { id: p.propuestaId },
+          data: { evidencia: evidencia as never },
+        });
+
+        // Una corrida a medias, o de otro agente, no es la medición del candidato.
+        for (const cambio of [
+          { total: SET_DORADO.length - 1 },
+          { detenidaPorTope: true },
+          { candidato: { agente: 'REPUESTOS' } },
+        ]) {
+          await bd.evalRun.update({
+            where: { id: p.evalRunId },
+            data: { resultados: { ...resultados, ...cambio } as never },
+          });
+          await esperaVencida('medicion_vencida');
+        }
+        await bd.evalRun.update({
+          where: { id: p.evalRunId },
+          data: { resultados: resultados as never },
+        });
+        expect(await vigencia()).toEqual({ vigente: true });
+
+        // Una evidencia rota no tumba el detalle: sale vacía.
+        await bd.improvementProposal.update({
+          where: { id: p.propuestaId },
+          data: { evidencia: { grupos: [{ patron: 1 }], metricas: { base: 'x' }, fuentes: 3 } },
+        });
+        expect(
+          cuerpo(await enviar('GET', `/admin-api/ia/propuestas/${p.propuestaId}`)),
+        ).toMatchObject({ grupos: [], metricas: null, fuentes: null, diagnostico: null });
+        await bd.improvementProposal.update({
+          where: { id: p.propuestaId },
+          data: { evidencia: evidencia as never },
         });
         expect(await vigencia()).toEqual({ vigente: true });
         // Nada de lo anterior la publicó.
