@@ -87,9 +87,6 @@ export function nombreErrorEvaluacion(codigo: string): string {
   return NOMBRE_ERROR_EVALUACION[codigo] ?? `Error ${codigo}`;
 }
 
-/** Los intentos que cuentan antes de esperar un mensaje nuevo (evaluador.service de la API). */
-export const MAXIMO_INTENTOS_EVALUACION = 3;
-
 /** Los criterios de la rúbrica del evaluador (docs/04 §6), con su nombre en el panel. */
 export const NOMBRE_CRITERIO: Record<string, string> = {
   entendimiento: 'Entendimiento de la necesidad',
@@ -112,6 +109,10 @@ export interface EvaluacionConversacion {
   error: string | null;
   /** Desde cuándo se vuelve a intentar; null si no hay reintento pendiente. */
   proximoIntentoAt: string | null;
+  /** Los intentos que cuentan antes de esperar un mensaje nuevo. */
+  intentosMaximos: number;
+  /** Se suprimieron los datos del cliente: la conversación ya no se vuelve a calificar. */
+  suprimida: boolean;
   calificadaAt: string | null;
   proveedor: Proveedor | null;
   modelo: string | null;

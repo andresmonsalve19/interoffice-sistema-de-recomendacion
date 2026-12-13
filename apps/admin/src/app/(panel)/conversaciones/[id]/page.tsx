@@ -23,7 +23,6 @@ import {
   type Calificacion,
   type ConversacionDetalle,
   type EvaluacionConversacion,
-  MAXIMO_INTENTOS_EVALUACION,
   type Mensaje,
   NOMBRE_CRITERIO,
   NOMBRE_ESTADO_EVALUACION,
@@ -401,13 +400,16 @@ function ListaCalificaciones({ calificaciones }: { calificaciones: Calificacion[
 /** Qué sigue con una calificación fallida: reintento con fecha, la próxima pasada o un mensaje. */
 function queSigue(evaluacion: EvaluacionConversacion): string {
   const { proximoIntentoAt } = evaluacion;
+  if (evaluacion.suprimida) {
+    return 'No se vuelve a calificar: se suprimieron los datos del cliente.';
+  }
   if (proximoIntentoAt === null) {
-    return evaluacion.intentos >= MAXIMO_INTENTOS_EVALUACION
+    return evaluacion.intentos >= evaluacion.intentosMaximos
       ? 'Se agotaron los intentos: se vuelve a calificar cuando el cliente escriba de nuevo.'
       : 'Se vuelve a calificar cuando el cliente escriba de nuevo.';
   }
   return new Date(proximoIntentoAt).getTime() <= Date.now()
-    ? 'Se vuelve a intentar en la próxima pasada del evaluador.'
+    ? 'Se vuelve a intentar en una próxima pasada del evaluador, con la conversación terminada.'
     : `Se vuelve a intentar desde ${fechaHora(proximoIntentoAt)}.`;
 }
 
@@ -449,7 +451,7 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
                 <span className="break-words">
                   {evaluacion.error ? nombreErrorEvaluacion(evaluacion.error) : 'Sin detalle'}
                   {evaluacion.intentos > 0
-                    ? ` (${numero(evaluacion.intentos)} de ${MAXIMO_INTENTOS_EVALUACION} ${
+                    ? ` (${numero(evaluacion.intentos)} de ${numero(evaluacion.intentosMaximos)} ${
                         evaluacion.intentos === 1 ? 'intento' : 'intentos'
                       })`
                     : ''}
@@ -460,8 +462,8 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
           </dl>
           {conPuntajes && evaluacion.estado !== 'CALIFICADA' ? (
             <p className="text-sm text-neutral-700">
-              Los puntajes de abajo son de la calificación anterior: la conversación siguió y la
-              nueva calificación aún no termina.
+              Los puntajes de abajo son de una calificación anterior a los últimos mensajes de la
+              conversación.
             </p>
           ) : null}
           {conPuntajes ? (
@@ -528,7 +530,8 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
             </>
           ) : evaluacion.estado === 'EN_CURSO' ? (
             <p className="text-sm text-neutral-700">
-              El evaluador la está calificando; los puntajes aparecen al terminar.
+              La calificación está en curso o pendiente de retomarse; los puntajes aparecen al
+              terminar.
             </p>
           ) : null}
         </>
