@@ -12,7 +12,7 @@ import {
   TOPE_E2E,
   type ContextoE2e,
 } from '../pruebas/app-bd.prueba.js';
-import { EvaluacionService } from './evaluacion.service.js';
+import { EvaluacionCancelada, EvaluacionService } from './evaluacion.service.js';
 import type { CasoDorado } from './set-dorado.js';
 
 /**
@@ -173,6 +173,105 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         );
         expect(resultado).toMatchObject({ evalRunId: null, puntaje: 100, aprobado: true });
         expect(await contexto.bd.evalRun.count()).toBe(corridas);
+      },
+      { ia: { fabrica, esperaBaseMs: 1 } },
+    );
+  });
+
+  it('borra lo que dejó una corrida muerta, limpia si el modelo falla y audita', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        const lista = await bd.priceList.findFirstOrThrow({
+          where: { numero: 2 },
+          select: { id: true },
+        });
+        const viejo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+        const huerfano = await bd.client.create({
+          data: {
+            tipo: 'EMPRESA',
+            tipoDoc: 'CE',
+            documento: `9${Date.now()}`,
+            nombre: 'Evaluación del set dorado',
+            email: 'set-dorado@evaluacion.invalid',
+            priceListId: lista.id,
+            origen: 'ADMIN',
+            esPrueba: true,
+            createdAt: viejo,
+          },
+          select: { id: true },
+        });
+        const sesion = (clientId: string | null, createdAt: Date, sufijo: string) =>
+          bd.clientSession.create({
+            data: {
+              clientId,
+              priceListId: lista.id,
+              tokenHash: `evaluacion:huerfana-${sufijo}`,
+              expiresAt: createdAt,
+              ipHash: 'evaluacion',
+              createdAt,
+            },
+            select: { id: true },
+          });
+        await sesion(huerfano.id, viejo, 'cliente');
+        await sesion(null, viejo, 'anonima');
+        // Una de hace un rato puede ser de otra corrida en curso: no se toca.
+        const reciente = await sesion(null, new Date(), 'reciente');
+
+        guion = () => Promise.reject(new Error('caído'));
+        const resultado = await app
+          .get(EvaluacionService)
+          .evaluar({ concurrencia: 2, sinGuardar: true }, SET);
+
+        expect(resultado.casos.map((c) => c.aprobado)).toEqual([false, false]);
+        expect(await bd.client.count({ where: { id: huerfano.id } })).toBe(0);
+        const quedan = await bd.clientSession.findMany({
+          where: { ipHash: 'evaluacion' },
+          select: { id: true },
+        });
+        expect(quedan).toEqual([reciente]);
+        expect(await bd.client.count({ where: { email: 'set-dorado@evaluacion.invalid' } })).toBe(
+          0,
+        );
+        const auditoria = await bd.auditLog.findMany({
+          where: { entidad: 'EvalRun' },
+          orderBy: { createdAt: 'asc' },
+          select: { accion: true, actorId: true },
+        });
+        expect(auditoria.map((a) => a.accion)).toEqual([
+          'evaluacion.iniciada',
+          'evaluacion.terminada',
+        ]);
+        expect(auditoria.every((a) => a.actorId === null)).toBe(true);
+      },
+      { ia: { fabrica, esperaBaseMs: 1 } },
+    );
+  });
+
+  it('cancelar corta los casos en curso, borra lo creado y no guarda', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        let avisar!: () => void;
+        const llamado = new Promise<void>((r) => (avisar = r));
+        guion = async () => {
+          avisar();
+          await new Promise((r) => setTimeout(r, 50));
+          return { texto: 'Con gusto.' };
+        };
+        const servicio = app.get(EvaluacionService);
+        const corridas = await bd.evalRun.count();
+        const corrida = servicio.evaluar({ concurrencia: 1 }, SET);
+        await llamado;
+        servicio.cancelar();
+        await expect(corrida).rejects.toBeInstanceOf(EvaluacionCancelada);
+        expect(await bd.evalRun.count()).toBe(corridas);
+        expect(await bd.clientSession.count({ where: { ipHash: 'evaluacion' } })).toBe(0);
+        expect(await bd.auditLog.count({ where: { accion: 'evaluacion.cancelada' } })).toBe(1);
       },
       { ia: { fabrica, esperaBaseMs: 1 } },
     );

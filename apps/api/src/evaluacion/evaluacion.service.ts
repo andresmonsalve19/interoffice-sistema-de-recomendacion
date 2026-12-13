@@ -20,6 +20,10 @@ import { type CasoDorado, PUNTAJE_MINIMO, SET_DORADO } from './set-dorado.js';
  * y al final el carrito. Lo que gasta se mide como cualquier conversación (`UsageEvent`); las
  * conversaciones, la sesión y el cliente de la lista 2 se borran al terminar (el gasto queda,
  * sin conversación). El resultado se guarda en `EvalRun` contra el prompt activo del asesor.
+ *
+ * Si una corrida anterior murió sin limpiar (se cayó el proceso), lo que dejó se borra al
+ * empezar la siguiente: los clientes y las sesiones de la evaluación con más de un día.
+ * El inicio y el final quedan en la auditoría.
  */
 
 export interface ResultadoCaso extends Calificacion {
@@ -58,10 +62,17 @@ export interface OpcionesEvaluacion {
 }
 
 const VIGENCIA_SESION_MS = 60 * 60 * 1000;
+/** Lo que deja una corrida que murió se reconoce por esto (y por ser más viejo que un día). */
+const NOMBRE_CLIENTE = 'Evaluación del set dorado';
+const CORREO_CLIENTE = 'set-dorado@evaluacion.invalid';
+const PREFIJO_SESION = 'evaluacion:';
+const EDAD_HUERFANO_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class EvaluacionService {
   private readonly registro = new Logger(EvaluacionService.name);
+  /** Corta los casos en curso (Ctrl+C): cada uno limpia lo suyo al salir. */
+  private readonly cancelacion = new AbortController();
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -77,19 +88,29 @@ export class EvaluacionService {
     if (desconocidos.length > 0) throw new Error(`Casos desconocidos: ${desconocidos.join(', ')}`);
 
     const listas = await this.listas();
+    await this.limpiarHuerfanos();
+    await this.auditar('evaluacion.iniciada', { casos: casos.length });
     // En el orden del set, no en el de terminación.
     const resultados: (ResultadoCaso & { promptVersionId: string | null })[] = [];
     let siguiente = 0;
     const concurrencia = Math.max(1, Math.min(opciones.concurrencia ?? 3, 10));
-    await Promise.all(
+    // allSettled: si un trabajador falla, los otros terminan (y limpian) antes de seguir.
+    const trabajadores = await Promise.allSettled(
       Array.from({ length: Math.min(concurrencia, casos.length) }, async () => {
         for (let i = siguiente++; i < casos.length; i = siguiente++) {
+          if (this.cancelacion.signal.aborted) return;
           const resultado = await this.correrCaso(casos[i] as CasoDorado, listas);
           resultados[i] = resultado;
           opciones.alTerminarCaso?.(resultado);
         }
       }),
     );
+    const fallo = trabajadores.find((t) => t.status === 'rejected');
+    if (fallo) throw fallo.reason;
+    if (this.cancelacion.signal.aborted) {
+      await this.auditar('evaluacion.cancelada', { terminados: resultados.filter(Boolean).length });
+      throw new EvaluacionCancelada();
+    }
 
     const valor = puntaje(resultados);
     const promptVersionId = resultados.find((r) => r.promptVersionId)?.promptVersionId ?? null;
@@ -108,6 +129,11 @@ export class EvaluacionService {
       });
       evalRunId = fila.id;
     }
+    await this.auditar('evaluacion.terminada', {
+      casos: sinVersion.length,
+      puntaje: valor,
+      evalRunId,
+    });
     return {
       evalRunId,
       promptVersionId,
@@ -115,6 +141,58 @@ export class EvaluacionService {
       aprobado: valor >= PUNTAJE_MINIMO,
       casos: sinVersion,
     };
+  }
+
+  /**
+   * Corta la corrida: los casos en curso se interrumpen y limpian; los demás no empiezan. Es
+   * para la consola (un proceso, una corrida): después, este servicio ya no corre más casos.
+   */
+  cancelar(): void {
+    this.cancelacion.abort();
+  }
+
+  /** Borra lo que dejó una corrida que murió sin limpiar (más de un día de viejo). */
+  private async limpiarHuerfanos(): Promise<void> {
+    const antes = new Date(Date.now() - EDAD_HUERFANO_MS);
+    const clientes = await this.bd.client.findMany({
+      where: {
+        esPrueba: true,
+        nombre: NOMBRE_CLIENTE,
+        email: CORREO_CLIENTE,
+        createdAt: { lt: antes },
+      },
+      select: { id: true },
+    });
+    const sesiones = await this.bd.clientSession.findMany({
+      where: {
+        tokenHash: { startsWith: PREFIJO_SESION },
+        createdAt: { lt: antes },
+        OR: [{ clientId: null }, { clientId: { in: clientes.map((c) => c.id) } }],
+      },
+      select: { id: true },
+    });
+    if (clientes.length === 0 && sesiones.length === 0) return;
+    const ids = sesiones.map((s) => s.id);
+    await this.bd.conversation.deleteMany({ where: { clientSessionId: { in: ids } } });
+    await this.bd.clientSession.deleteMany({ where: { id: { in: ids } } });
+    await this.bd.client.deleteMany({ where: { id: { in: clientes.map((c) => c.id) } } });
+    this.registro.warn({
+      evento: 'evaluacion.huerfanos_borrados',
+      clientes: clientes.length,
+      sesiones: sesiones.length,
+    });
+  }
+
+  /** Sin actor: la corre la consola, no un admin del panel. */
+  private async auditar(accion: string, despues: Prisma.InputJsonObject): Promise<void> {
+    await this.bd.auditLog.create({
+      data: {
+        actorId: null,
+        accion,
+        entidad: 'EvalRun',
+        despues: { origen: 'consola', ...despues },
+      },
+    });
   }
 
   private async listas(): Promise<{ 1: string; 2: string }> {
@@ -132,7 +210,7 @@ export class EvaluacionService {
     caso: CasoDorado,
     listas: { 1: string; 2: string },
   ): Promise<ResultadoCaso & { promptVersionId: string | null }> {
-    const { sesion, clienteId } = await this.abrirSesion(caso.lista, listas);
+    let abierta: { sesion: SesionValidada; clienteId: string | null } | undefined;
     // `fin` se cumple cuando la respuesta quedó guardada: al salir no queda nada del caso en curso.
     const turnos: TurnoObservado[] = [];
     const resumenes: ResumenTurno[] = [];
@@ -141,11 +219,13 @@ export class EvaluacionService {
     let conversacionId: string | undefined;
     let error: string | undefined;
     try {
+      abierta = await this.abrirSesion(caso.lista, listas);
+      const { sesion } = abierta;
       for (const mensaje of caso.turnos) {
         const turno = await this.chat.iniciar(
           sesion,
           { conversacionId, mensaje },
-          new AbortController().signal,
+          this.cancelacion.signal,
         );
         conversacionId = turno.conversacionId;
         conversaciones.add(turno.conversacionId);
@@ -189,7 +269,7 @@ export class EvaluacionService {
         promptVersionId,
       };
     } finally {
-      await this.cerrar(sesion.id, clienteId, [...conversaciones]);
+      if (abierta) await this.cerrar(abierta.sesion.id, abierta.clienteId, [...conversaciones]);
     }
   }
 
@@ -208,8 +288,8 @@ export class EvaluacionService {
           tipoDoc: 'CE',
           // CE con 15 dígitos y prefijo 9: fuera del rango de un documento real de prueba.
           documento: `9${String(randomInt(0, 1e14)).padStart(14, '0')}`,
-          nombre: 'Evaluación del set dorado',
-          email: 'set-dorado@evaluacion.invalid',
+          nombre: NOMBRE_CLIENTE,
+          email: CORREO_CLIENTE,
           priceListId,
           origen: 'ADMIN',
           esPrueba: true,
@@ -223,7 +303,7 @@ export class EvaluacionService {
         clientId: clienteId,
         priceListId,
         otpVerificadoAt: lista === 2 ? ahora : null,
-        tokenHash: `evaluacion:${randomBytes(24).toString('hex')}`,
+        tokenHash: `${PREFIJO_SESION}${randomBytes(24).toString('hex')}`,
         expiresAt: new Date(ahora.getTime() + VIGENCIA_SESION_MS),
         ipHash: 'evaluacion',
       },
@@ -270,6 +350,11 @@ export class EvaluacionService {
       });
     }
   }
+}
+
+/** La corrida se cortó con `cancelar()` (Ctrl+C): no hay puntaje. */
+export class EvaluacionCancelada extends Error {
+  override readonly name = 'EvaluacionCancelada';
 }
 
 function observar(resumen: ResumenTurno): TurnoObservado {

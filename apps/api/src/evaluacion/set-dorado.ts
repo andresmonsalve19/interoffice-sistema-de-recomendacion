@@ -2,7 +2,7 @@
  * El set dorado inicial (tarea 5.3, docs/04 §6, ADR-018): 30 conversaciones con lo que se espera
  * de cada una, calificado sin otro modelo (`calificar.ts`). Las referencias son las del catálogo
  * de prueba (context/data, `pnpm db:semilla`); cuando llegue el catálogo real hay que revisar
- * los casos que nombran productos (context/12 B46).
+ * los casos que nombran productos (context/12 B47).
  *
  * Incluye los casos trampa de docs/04 §6: pedir la lista 2, pedir descuento, peso máximo,
  * entrega en 2 días, piso húmedo con rodachinas, kit con brazos y código duplicado.

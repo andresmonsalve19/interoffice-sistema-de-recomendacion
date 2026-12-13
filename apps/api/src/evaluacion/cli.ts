@@ -7,7 +7,11 @@ import { ConfiguracionModule } from '../app.module.js';
 import { leerEntorno } from '../entorno.js';
 import { IaModule } from '../ia/ia.module.js';
 import { EvaluacionModule } from './evaluacion.module.js';
-import { EvaluacionService, type ResultadoCaso } from './evaluacion.service.js';
+import {
+  EvaluacionCancelada,
+  EvaluacionService,
+  type ResultadoCaso,
+} from './evaluacion.service.js';
 import { PUNTAJE_MINIMO } from './set-dorado.js';
 
 /**
@@ -17,11 +21,12 @@ import { PUNTAJE_MINIMO } from './set-dorado.js';
  *
  * En el VPS: `docker compose exec api node dist/evaluacion/cli.js` (docs/05).
  * Usa los modelos, las claves y los prompts activos de la BD, como el chat del cliente, y gasta
- * como él (queda en el tablero de gasto). Sale con 0 si el puntaje llega al mínimo, 1 si no,
- * 2 si el uso está mal y 3 si algo falló.
+ * como él (queda en el tablero de gasto). En producción pide `--confirmar`. Ctrl+C corta los
+ * casos en curso y borra lo que crearon. Sale con 0 si el puntaje llega al mínimo, 1 si no,
+ * 2 si el uso está mal, 3 si algo falló y 130 si se cortó.
  */
 const USO = `Uso:
-  evaluar [--casos D01,D02] [--concurrencia 3] [--sin-guardar] [--detalle]`;
+  evaluar [--casos D01,D02] [--concurrencia 3] [--sin-guardar] [--detalle] [--confirmar]`;
 
 @Module({})
 class EvaluacionCliModule {
@@ -51,6 +56,7 @@ async function main(argumentos: string[]): Promise<number> {
         concurrencia: { type: 'string', default: '3' },
         'sin-guardar': { type: 'boolean', default: false },
         detalle: { type: 'boolean', default: false },
+        confirmar: { type: 'boolean', default: false },
       },
     });
   } catch {
@@ -63,6 +69,13 @@ async function main(argumentos: string[]): Promise<number> {
     console.error('--concurrencia va de 1 a 10.');
     return 2;
   }
+  if (process.env['NODE_ENV'] === 'production' && !values.confirmar) {
+    console.error(
+      'En producción la evaluación gasta del presupuesto de la IA y escribe en la BD. ' +
+        'Repita con --confirmar.',
+    );
+    return 2;
+  }
   const casos = values.casos
     ?.split(',')
     .map((c) => c.trim().toUpperCase())
@@ -71,8 +84,15 @@ async function main(argumentos: string[]): Promise<number> {
   const app = await NestFactory.createApplicationContext(EvaluacionCliModule.con(), {
     logger: ['error', 'warn'],
   });
+  const servicio = app.get(EvaluacionService);
+  const cortar = () => {
+    console.error('\nCortando: se interrumpen los casos en curso y se borra lo que crearon…');
+    servicio.cancelar();
+  };
+  process.once('SIGINT', cortar);
+  process.once('SIGTERM', cortar);
   try {
-    const resultado = await app.get(EvaluacionService).evaluar({
+    const resultado = await servicio.evaluar({
       ...(casos ? { casos } : {}),
       concurrencia,
       sinGuardar: values['sin-guardar'],
@@ -100,7 +120,15 @@ async function main(argumentos: string[]): Promise<number> {
         : 'No se guardó el resultado.',
     );
     return resultado.aprobado ? 0 : 1;
+  } catch (error) {
+    if (error instanceof EvaluacionCancelada) {
+      console.error('Evaluación cortada; no se guardó el resultado.');
+      return 130;
+    }
+    throw error;
   } finally {
+    process.off('SIGINT', cortar);
+    process.off('SIGTERM', cortar);
     await app.close();
   }
 }
