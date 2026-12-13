@@ -54,7 +54,7 @@ Hasta ahora no había dónde guardar lo que el cliente quiere cotizar: `Quote` e
 
 - Cambiar la lista de un cliente cambia los precios que ve en la siguiente llamada, sin tocar al modelo (lo comprueba `herramientas.integracion.test.ts` con dos sesiones).
 - El asesor puede decir que un producto tiene precio, pero no cuánto: la web debe mostrar las tarjetas con el precio del bloque estructurado (fase 6).
-- El embedding de cada búsqueda con texto manda ese texto a OpenAI y cuesta, aunque poco; todavía no se registra en `UsageEvent` (5.5). Antes se le quitan los correos y los números largos; un nombre propio sí pasa: los guardarraíles de la 5.4 cubren el resto.
+- El embedding de cada búsqueda con texto manda ese texto a OpenAI y cuesta, aunque poco; desde la 5.5 se registra en `UsageEvent` a nombre del asesor ([ADR-020](020-costos-y-tope-de-gasto.md)). Antes se le quitan los correos y los números largos; un nombre propio sí pasa: los guardarraíles de la 5.4 cubren el resto.
 - La web hace dos llamadas para mostrar un precio (el chat dice qué ítems tienen precio y `/api/cliente/precios` da el valor), a cambio de que los límites y el log de precios valgan también para el chat.
 - `sujetaAConfirmacion` y el motivo `SOBRE_STOCK` dejan que un cliente insistente adivine el stock probando cantidades: queda como pregunta en context/12 B45.
 - El tope de 30 líneas con llamadas en paralelo no se prueba contra la BD: el arnés de pruebas corre cada caso en una sola transacción y no admite consultas a la vez. Lo garantiza el `FOR UPDATE`.

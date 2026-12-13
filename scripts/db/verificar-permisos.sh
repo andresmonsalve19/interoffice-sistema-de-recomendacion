@@ -23,6 +23,7 @@ AdminUser_totp_paso_no_negativo
 AgentConfig_max_tokens
 AgentConfig_respaldo_completo
 AgentConfig_temperatura
+BudgetConfig_economico_completo
 BudgetConfig_fila_unica
 BudgetConfig_tope_no_negativo
 CartItem_cantidad_rango
@@ -35,6 +36,7 @@ Client_email_minusculas
 Client_habeas_data_registro
 ImportJob_lista_destino
 ImportJob_sha256
+ModelPricing_cache_no_negativa
 ModelPricing_no_negativos
 OtpCode_intentos
 PriceListItem_precio_positivo
@@ -55,6 +57,7 @@ QuoteItem_producto_o_paquete
 Quote_iva_porcentaje
 Quote_montos_no_negativos
 Quote_total_cuadra
+UsageEvent_cache_valida
 UsageEvent_no_negativos'
 TRIGGERS_ESPERADOS='AuditLog_sin_truncate
 AuditLog_sin_update_delete'
@@ -174,6 +177,20 @@ debe_fallar 'TOTP activo sin secreto' \
 debe_fallar 'Intentos fallidos negativos' \
   "${ADMIN}; UPDATE \"AdminUser\" SET \"failedAttempts\" = -1 WHERE id = '00000000-0000-7000-8000-000000000006'" \
   'AdminUser_intentos_no_negativos'
+USO="INSERT INTO \"UsageEvent\" (id, agente, proveedor, modelo, \"tokensIn\", \"tokensOut\", \"costoUsd\")
+     VALUES (gen_random_uuid(), 'ASESOR', 'OPENAI', 'm', 10, 1, 0"
+debe_fallar 'Más tokens de caché que de entrada' \
+  "${USO}); UPDATE \"UsageEvent\" SET \"tokensCacheLectura\" = 8, \"tokensCacheEscritura\" = 3 WHERE modelo = 'm'" \
+  'UsageEvent_cache_valida'
+debe_fallar 'Precio de caché negativo' \
+  "INSERT INTO \"ModelPricing\" (id, proveedor, modelo, \"usdPorMTokIn\", \"usdPorMTokOut\", \"usdPorMTokCacheLectura\", \"vigenteDesde\")
+   VALUES (gen_random_uuid(), 'OPENAI', 'm', 1, 1, -1, now())" \
+  'ModelPricing_cache_no_negativa'
+debe_fallar 'Proveedor económico sin modelo' \
+  "INSERT INTO \"BudgetConfig\" (id, \"topeMensualUsd\", \"alertasPct\", \"accionAlTope\", \"proveedorEconomico\", \"updatedAt\")
+   VALUES (1, 10, '{50}', 'DEGRADAR', 'OPENAI', now())
+   ON CONFLICT (id) DO UPDATE SET \"proveedorEconomico\" = 'OPENAI', \"modeloEconomico\" = NULL" \
+  'BudgetConfig_economico_completo'
 
 if ((fallos > 0)); then
   echo "${fallos} verificación(es) fallaron." >&2

@@ -3,7 +3,19 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { AgentesService } from './agentes.service.js';
 import { ClavesService } from './claves.service.js';
 import { GatewayIaService, OPCIONES_GATEWAY, type OpcionesGateway } from './gateway.service.js';
-import { AgentesController, ClavesController, PromptsController } from './ia.controller.js';
+import {
+  AgentesController,
+  ClavesController,
+  PreciosController,
+  PromptsController,
+} from './ia.controller.js';
+import { PreciosService } from './precios.service.js';
+import {
+  OPCIONES_PRESUPUESTO,
+  OPCIONES_PRESUPUESTO_DEFECTO,
+  type OpcionesPresupuesto,
+  PresupuestoService,
+} from './presupuesto.service.js';
 import { PromptsService } from './prompts.service.js';
 
 /**
@@ -15,18 +27,27 @@ import { PromptsService } from './prompts.service.js';
  */
 @Module({})
 export class IaModule {
-  static con(opciones: OpcionesGateway = {}): DynamicModule {
+  static con(
+    opciones: OpcionesGateway & { presupuesto?: Partial<OpcionesPresupuesto> } = {},
+  ): DynamicModule {
+    const { presupuesto, ...gateway } = opciones;
     return {
       module: IaModule,
       global: true,
       imports: [AuditoriaModule],
-      controllers: [ClavesController, AgentesController, PromptsController],
+      controllers: [ClavesController, AgentesController, PromptsController, PreciosController],
       providers: [
         ClavesService,
         AgentesService,
         PromptsService,
+        PreciosService,
         GatewayIaService,
-        { provide: OPCIONES_GATEWAY, useValue: opciones },
+        PresupuestoService,
+        { provide: OPCIONES_GATEWAY, useValue: gateway },
+        {
+          provide: OPCIONES_PRESUPUESTO,
+          useValue: { ...OPCIONES_PRESUPUESTO_DEFECTO, ...presupuesto },
+        },
       ],
       exports: [GatewayIaService],
     };

@@ -1,7 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type AccionTope, AgenteIA, type ClientePrisma, Prisma } from '@interoffice/db';
+import {
+  type AccionTope,
+  AgenteIA,
+  type ClientePrisma,
+  Prisma,
+  type ProveedorIA,
+} from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
+import { Compartida } from '../comun/compartida.js';
+import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
 import {
   alertasAlcanzadas,
@@ -52,7 +60,18 @@ export interface DatosPresupuesto {
   topeMensualUsd: number;
   alertasPct: number[];
   accionAlTope: AccionTope;
+  /** `undefined` deja el que había; `null` lo quita. */
+  economico?: { proveedor: ProveedorIA; modelo: string } | null | undefined;
 }
+
+/** El modelo económico guardado, o `null`. */
+const economicoDe = (fila: {
+  proveedorEconomico: ProveedorIA | null;
+  modeloEconomico: string | null;
+}) =>
+  fila.proveedorEconomico && fila.modeloEconomico
+    ? { proveedor: fila.proveedorEconomico, modelo: fila.modeloEconomico }
+    : null;
 
 const num = (valor: Prisma.Decimal | number | null | undefined) =>
   valor === null || valor === undefined ? 0 : redondearUsd(Number(valor));
@@ -81,30 +100,6 @@ const SUMA = {
 } as const;
 
 type Resumen = Awaited<ReturnType<GastoService['resumen']>>;
-
-/**
- * Una consulta que comparten los flujos: mientras siga vigente para la misma llave, quien la
- * pida recibe la misma promesa (también la que aún está en curso). Un error no se guarda.
- */
-export class Compartida<T> {
-  private actual: { promesa: Promise<T>; desde: number; llave: string } | null = null;
-
-  constructor(private readonly vigenciaMs: number) {}
-
-  obtener(llave: string, calcular: () => Promise<T>): Promise<T> {
-    const ahora = Date.now();
-    const previa = this.actual;
-    if (previa && previa.llave === llave && ahora - previa.desde < this.vigenciaMs) {
-      return previa.promesa;
-    }
-    const nueva = { promesa: calcular(), desde: ahora, llave };
-    this.actual = nueva;
-    nueva.promesa.catch(() => {
-      if (this.actual === nueva) this.actual = null;
-    });
-    return nueva.promesa;
-  }
-}
 
 /**
  * Gasto de la IA (tarea 4.5, docs/04 §7): suma los `UsageEvent` que registra el gateway (fase
@@ -179,6 +174,8 @@ export class GastoService {
         this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
       ]);
 
+    const economico = presupuesto ? economicoDe(presupuesto) : null;
+    const problemaEconomico = economico ? await this.problemaDelEconomico(economico) : null;
     const inicios = await this.bd.conversation.findMany({
       where: { id: { in: mayores.flatMap((fila) => fila.conversationId ?? []) } },
       select: { id: true, createdAt: true, estado: true },
@@ -226,6 +223,9 @@ export class GastoService {
             topeMensualUsd: num(presupuesto.topeMensualUsd),
             alertasPct: presupuesto.alertasPct,
             accionAlTope: presupuesto.accionAlTope,
+            economico,
+            /** Por qué el modelo económico no serviría hoy (sin clave o sin precio), o `null`. */
+            problemaEconomico,
             updatedAt: presupuesto.updatedAt,
             usadoPct: porcentajeUsado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
             alertasAlcanzadas: alertasAlcanzadas(
@@ -265,7 +265,19 @@ export class GastoService {
 
   /** Fija el tope del mes, sus alertas y qué hace el gateway al llegar (fase 5). */
   async guardarPresupuesto(datos: DatosPresupuesto, actor: Actor) {
+    const problema = datos.economico ? await this.problemaDelEconomico(datos.economico) : null;
+    if (problema) {
+      const mensaje = `${problema} Corríjalo antes de elegirlo.`;
+      throw new ErrorApi(400, 'economico_no_usable', mensaje, [{ campo: 'economico', mensaje }]);
+    }
     const alertasPct = [...new Set(datos.alertasPct)].sort((a, b) => a - b);
+    const economico =
+      datos.economico === undefined
+        ? {}
+        : {
+            proveedorEconomico: datos.economico?.proveedor ?? null,
+            modeloEconomico: datos.economico?.modelo ?? null,
+          };
     return this.bd.$transaction(async (tx) => {
       // Dos cambios a la vez se ordenan: cada auditoría lleva el «antes» que de verdad
       // sobrescribió, y la primera creación no choca con otra (P2002).
@@ -278,18 +290,24 @@ export class GastoService {
           topeMensualUsd: datos.topeMensualUsd,
           alertasPct,
           accionAlTope: datos.accionAlTope,
+          ...economico,
         },
         update: {
           topeMensualUsd: datos.topeMensualUsd,
           alertasPct,
           accionAlTope: datos.accionAlTope,
+          ...economico,
         },
       });
-      const foto = (fila: typeof guardado) => ({
-        topeMensualUsd: fila.topeMensualUsd.toString(),
-        alertasPct: fila.alertasPct.join(','),
-        accionAlTope: fila.accionAlTope,
-      });
+      const foto = (fila: typeof guardado) => {
+        const modelo = economicoDe(fila);
+        return {
+          topeMensualUsd: fila.topeMensualUsd.toString(),
+          alertasPct: fila.alertasPct.join(','),
+          accionAlTope: fila.accionAlTope,
+          economico: modelo ? `${modelo.proveedor}:${modelo.modelo}` : null,
+        };
+      };
       await this.auditoria.registrarCambio(
         {
           actorId: actor.actorId,
@@ -306,8 +324,38 @@ export class GastoService {
         topeMensualUsd: num(guardado.topeMensualUsd),
         alertasPct: guardado.alertasPct,
         accionAlTope: guardado.accionAlTope,
+        economico: economicoDe(guardado),
         updatedAt: guardado.updatedAt,
       };
     });
+  }
+  /**
+   * Por qué el modelo económico no serviría al tope, o `null` si sirve. Debe tener su proveedor
+   * con una clave activa y un precio que ya rija: si no, al tope el gateway fallaría en cada
+   * mensaje o gastaría sin medir (revisión de la 5.5). Se exige al guardarlo, y el tablero lo
+   * avisa si después quitan la clave o el precio.
+   */
+  private async problemaDelEconomico(modelo: {
+    proveedor: ProveedorIA;
+    modelo: string;
+  }): Promise<string | null> {
+    const [clave, precio] = await Promise.all([
+      this.bd.aIProviderConfig.findFirst({
+        where: { proveedor: modelo.proveedor, activo: true },
+        select: { id: true },
+      }),
+      this.bd.modelPricing.findFirst({
+        where: {
+          proveedor: modelo.proveedor,
+          modelo: modelo.modelo,
+          vigenteDesde: { lte: this.opciones.ahora() },
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!clave) return 'El proveedor del modelo económico no tiene una clave activa.';
+    if (!precio)
+      return 'El modelo económico no tiene un precio que ya rija: su gasto no se mediría.';
+    return null;
   }
 }

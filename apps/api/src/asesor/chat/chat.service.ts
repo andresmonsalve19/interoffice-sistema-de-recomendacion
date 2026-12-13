@@ -9,6 +9,7 @@ import {
   crearDelegacion,
   ErrorDeIA,
   herramientasDe,
+  CONTACTO_COMERCIAL,
   iniciarTurno,
   PASOS_ASESOR,
   pareceInyeccion,
@@ -22,10 +23,11 @@ import {
   type RegistroDelegacion,
   type TurnoIA,
 } from '@interoffice/ai';
-import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { numerosLargos, ocultarDatosPersonales } from '@interoffice/shared';
-import { ErrorApi } from '../../comun/error-api.js';
+import { ErrorApi, ErrorNoDisponible } from '../../comun/error-api.js';
 import { PRISMA } from '../../configuracion.js';
+import { periodos } from '../../gasto/periodos.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
@@ -47,6 +49,11 @@ export const LIMITES_CHAT = {
   tiempoTurnoMs: 90_000,
   /** Al apagar, lo que se espera a los turnos en curso antes de cortarlos (Docker da 10 s). */
   esperaAlApagarMs: 6_000,
+  /**
+   * Tokens (entrada + salida) por día de Colombia: por cliente verificado, o por IP para las
+   * demás sesiones. Que nadie agote solo el presupuesto del mes (provisional, context/12 B51).
+   */
+  tokensPorDia: 400_000,
 } as const;
 
 export interface EntradaTurno {
@@ -90,6 +97,16 @@ export interface TurnoEnCurso {
 
 const MENSAJE_OCUPADO =
   'El asesor todavía está respondiendo su mensaje anterior. Espere un momento.';
+
+/** Lo que ve el cliente si la IA está detenida por el tope de gasto del mes (tarea 5.5). */
+export const MENSAJE_ASESOR_NO_DISPONIBLE =
+  `El asesor no está disponible en este momento. Para cotizar, contacte a comercial. ` +
+  CONTACTO_COMERCIAL;
+
+/** Lo que ve el cliente al agotar el cupo diario de tokens (context/12 B51). */
+export const MENSAJE_CUPO_DIARIO =
+  `Por hoy se alcanzó el límite de uso del asesor. Puede seguir mañana o contactar a comercial. ` +
+  CONTACTO_COMERCIAL;
 
 /** Los números del mensaje y del historial que se consultan como posibles códigos de producto. */
 const CANDIDATOS_A_CODIGO = 20;
@@ -158,6 +175,11 @@ export class ChatService implements BeforeApplicationShutdown {
     entrada: EntradaTurno,
     senal: AbortSignal,
   ): Promise<TurnoEnCurso> {
+    // Con la IA detenida por el tope no se abre una conversación que nadie va a contestar.
+    if (await this.ia.detenida()) {
+      throw new ErrorNoDisponible('asesor_no_disponible', MENSAJE_ASESOR_NO_DISPONIBLE);
+    }
+    await this.exigirCupoDiario(sesion);
     const conversacionId = await this.conversacion(sesion, entrada.conversacionId);
     let asesor: AgentePreparado;
     try {
@@ -197,7 +219,8 @@ export class ChatService implements BeforeApplicationShutdown {
     }
 
     const subagentes: RegistroDelegacion[] = [];
-    const deSesion = this.herramientas.paraSesion(sesion);
+    // Las búsquedas de los subagentes también se cargan al asesor (comparten las herramientas).
+    const deSesion = this.herramientas.paraSesion(sesion, { agente: 'ASESOR', conversacionId });
     const herramientas: HerramientasChat = {
       ...herramientasDe('ASESOR', deSesion),
       ...crearDelegacion({
@@ -283,6 +306,30 @@ export class ChatService implements BeforeApplicationShutdown {
     return (texto) => ocultarDatosPersonales(texto, conservar);
   }
 
+  /**
+   * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
+   * cliente verificado o, si la sesión no lo tiene, de las sesiones de la misma IP. No se cuenta
+   * por el documento sin verificar: otro podría escribirlo y agotarle el cupo al cliente.
+   */
+  private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
+    const p = periodos(new Date());
+    const grupo = sesion.clienteVerificadoId
+      ? Prisma.sql`s."clientId" = ${sesion.clienteVerificadoId}::uuid AND s."otpVerificadoAt" IS NOT NULL`
+      : Prisma.sql`s."ipHash" = (SELECT "ipHash" FROM "ClientSession" WHERE id = ${sesion.id}::uuid)`;
+    const [fila] = await this.bd.$queryRaw<{ tokens: bigint }[]>`
+      SELECT coalesce(sum(u."tokensIn" + u."tokensOut"), 0)::bigint AS tokens
+      FROM "UsageEvent" u
+      JOIN "Conversation" c ON c.id = u."conversationId"
+      JOIN "ClientSession" s ON s.id = c."clientSessionId"
+      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}`;
+    if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
+    this.registro.warn({
+      evento: 'chat.cupo_diario',
+      verificado: sesion.clienteVerificadoId !== null,
+    });
+    throw new ErrorApi(429, 'cupo_diario', MENSAJE_CUPO_DIARIO);
+  }
+
   /** La conversación de la sesión, o una nueva si no se pidió ninguna. */
   private async conversacion(sesion: SesionValidada, id: string | undefined): Promise<string> {
     if (id === undefined) {
@@ -321,9 +368,15 @@ export class ChatService implements BeforeApplicationShutdown {
       return await this.ia.gateway.preparar(agente, { conversacionId });
     } catch (error) {
       if (!ErrorDeIA.esInstancia(error)) throw error;
-      this.registro.error({ evento: 'ia.chat_sin_agente', agente, codigo: error.codigo });
-      // Para el asesor es un 503 (con el mensaje genérico de los 5xx); en un subagente, la
-      // delegación lo convierte en NO_DISPONIBLE para el asesor.
+      // El tope de gasto no es una falla: ya lo avisó el gateway (`ia.presupuesto`).
+      if (error.codigo !== 'PRESUPUESTO') {
+        this.registro.error({ evento: 'ia.chat_sin_agente', agente, codigo: error.codigo });
+      }
+      // Para el asesor es un 503: al tope, con un mensaje que dice a quién acudir; si no, el
+      // genérico de los 5xx. En un subagente, la delegación lo convierte en NO_DISPONIBLE.
+      if (agente === 'ASESOR' && error.codigo === 'PRESUPUESTO') {
+        throw new ErrorNoDisponible('asesor_no_disponible', MENSAJE_ASESOR_NO_DISPONIBLE);
+      }
       if (agente === 'ASESOR') throw new ServiceUnavailableException();
       throw error;
     }

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { type FormEvent, useRef, useState } from 'react';
 import {
   ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   Etiqueta,
@@ -54,11 +55,18 @@ export default function PaginaIa() {
           Las claves de los proveedores, el modelo de cada agente y sus prompts. Las claves se
           guardan cifradas: después de guardarlas solo se ven sus últimos 4 caracteres.
         </p>
-        <p className="mt-2">
-          <Link href="/ia/gasto" className={ENLACE}>
-            Ver el gasto de la IA y su presupuesto
-          </Link>
-        </p>
+        <ul className="mt-2 flex flex-col">
+          <li>
+            <Link href="/ia/gasto" className={ENLACE_SUELTO}>
+              Ver el gasto de la IA y su presupuesto
+            </Link>
+          </li>
+          <li>
+            <Link href="/ia/precios" className={ENLACE_SUELTO}>
+              Ver y registrar los precios de los modelos
+            </Link>
+          </li>
+        </ul>
       </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <Claves

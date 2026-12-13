@@ -77,12 +77,25 @@ export const CAMPOS_AUDITABLES = {
     'promptVersionId',
     /** La prueba desde el panel: `principal`, `respaldo` o el código del error (tarea 5.1). */
     'resultado',
+    /** La prueba se hizo con el modelo económico del tope (5.5), no con el del agente. */
+    'economico',
   ],
   // El texto del prompt no se guarda (puede ser largo y se recortaría): su huella SHA-256 dice
   // qué versión exacta se activó; el texto sigue en `PromptVersion`, que no se borra al activar.
   PromptVersion: ['agente', 'version', 'estado', 'autor', 'huella'],
   // Presupuesto de la IA (4.5). `alertasPct`, separados por comas (lo arma el servicio).
-  BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope'],
+  // `economico`: el modelo de `DEGRADAR` como `PROVEEDOR:modelo`, o nulo (5.5).
+  BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope', 'economico'],
+  // Precios de los modelos (5.5): solo se agregan filas, cada una con su fecha de vigencia.
+  ModelPricing: [
+    'proveedor',
+    'modelo',
+    'usdPorMTokIn',
+    'usdPorMTokOut',
+    'usdPorMTokCacheLectura',
+    'usdPorMTokCacheEscritura',
+    'vigenteDesde',
+  ],
   // Conversaciones (4.6): solo se audita que un admin abrió una (`conversacion.consultada`),
   // sin ningún campo: el texto lo escribe el cliente y puede traer datos personales.
   // `conversacion.anonimizada`: al suprimir al cliente se borró su texto (sin campos).

@@ -6,7 +6,7 @@ import {
   type FabricaDeModelos,
   type Guion,
 } from '@interoffice/ai';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   clientePruebas,
   conApp,
@@ -20,7 +20,13 @@ import {
 import { GALLETA_CLIENTE } from '../../auth-admin/galleta.js';
 import { ENTORNO_PRUEBA } from '../../entorno.prueba.js';
 import { MENSAJE_FALLA_CHAT, REGLAS_CHAT } from './chat.controller.js';
-import { ChatService, LIMITES_CHAT } from './chat.service.js';
+import { PresupuestoService } from '../../ia/presupuesto.service.js';
+import {
+  ChatService,
+  LIMITES_CHAT,
+  MENSAJE_ASESOR_NO_DISPONIBLE,
+  MENSAJE_CUPO_DIARIO,
+} from './chat.service.js';
 
 type Bd = ContextoE2e['bd'];
 type Evento = { type: string; messageMetadata?: { conversacionId?: string }; [k: string]: unknown };
@@ -422,6 +428,176 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         expect(respuesta.statusCode).toBe(503);
         expect(cuerpo(respuesta)).toMatchObject({ error: 'no_disponible' });
         expect(await contexto.bd.conversation.count()).toBe(antes);
+      },
+      opciones,
+    );
+  });
+
+  it('con la IA detenida por el tope responde 503 con el contacto y no llama al modelo', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const { bd } = contexto;
+        await bd.usageEvent.deleteMany();
+        await bd.usageEvent.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba-chat',
+            tokensIn: 1,
+            tokensOut: 1,
+            costoUsd: 3,
+          },
+        });
+        await bd.budgetConfig.deleteMany();
+        await bd.budgetConfig.create({
+          data: { id: 1, topeMensualUsd: 3, alertasPct: [100], accionAlTope: 'BLOQUEAR' },
+        });
+        const antes = await bd.conversation.count();
+        const galleta = await sesionLista1(contexto);
+        const respuesta = await chatear(contexto, galleta, 'Hola');
+        expect(respuesta.statusCode).toBe(503);
+        expect(cuerpo(respuesta)).toEqual({
+          error: 'asesor_no_disponible',
+          mensaje: MENSAJE_ASESOR_NO_DISPONIBLE,
+        });
+        expect(MENSAJE_ASESOR_NO_DISPONIBLE).toContain('comercial@interoffice.com.co');
+        expect(await bd.conversation.count()).toBe(antes);
+        expect(await bd.usageEvent.count()).toBe(1);
+      },
+      { ia: { ...opciones.ia, presupuesto: { vigenciaMs: 0 } } },
+    );
+  });
+
+  it('con DEGRADAR, al tope el asesor responde con el modelo económico', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const { bd } = contexto;
+        await bd.usageEvent.deleteMany();
+        await bd.usageEvent.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba-chat',
+            tokensIn: 1,
+            tokensOut: 1,
+            costoUsd: 3,
+          },
+        });
+        await bd.budgetConfig.deleteMany();
+        await bd.budgetConfig.create({
+          data: {
+            id: 1,
+            topeMensualUsd: 3,
+            alertasPct: [100],
+            accionAlTope: 'DEGRADAR',
+            proveedorEconomico: 'OPENAI',
+            modeloEconomico: 'modelo-economico',
+          },
+        });
+        guiones.set('modelo-asesor', () => ({ texto: 'Del modelo normal.' }));
+        guiones.set('modelo-economico', () => ({ texto: 'Del modelo económico.' }));
+        const galleta = await sesionLista1(contexto);
+        const respuesta = await chatear(contexto, galleta, 'Hola');
+        expect(respuesta.statusCode).toBe(200);
+        expect(respuesta.body).toContain('Del modelo económico.');
+        expect(respuesta.body).not.toContain('Del modelo normal.');
+        const usos = await bd.usageEvent.findMany({
+          where: { conversationId: { not: null } },
+          select: { modelo: true },
+        });
+        expect(usos).toEqual([{ modelo: 'modelo-economico' }]);
+      },
+      { ia: { ...opciones.ia, presupuesto: { vigenciaMs: 0 } } },
+    );
+  });
+
+  it('si el tope llega a mitad del turno, el subagente queda no disponible', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const silla = await producto(contexto.bd);
+        // El tope llega mientras el asesor responde: el cotizador ya no se puede preparar.
+        let detenida = false;
+        vi.spyOn(contexto.app.get(PresupuestoService), 'estado').mockImplementation(() =>
+          Promise.resolve(
+            detenida
+              ? { alcanzado: true, accion: 'BLOQUEAR', motivo: 'TOPE' }
+              : { alcanzado: false },
+          ),
+        );
+        guiones.set('modelo-asesor', ({ resultados }) => {
+          if (resultados.length > 0) return { texto: 'Por ahora no puedo cotizar.' };
+          detenida = true;
+          return {
+            llamadas: [
+              {
+                herramienta: 'armar_cotizacion',
+                entrada: {
+                  items: [{ productoId: silla.id, referencia: silla.referencia, cantidad: 1 }],
+                },
+              },
+            ],
+          };
+        });
+        guiones.set('modelo-cotizador', () => ({ texto: 'No debió llamarse.' }));
+        const galleta = await sesionLista1(contexto);
+        const respuesta = await chatear(contexto, galleta, 'Cotíceme 1');
+        expect(respuesta.statusCode).toBe(200);
+        const id = eventos(respuesta.body)[0]?.messageMetadata?.conversacionId;
+        const guardado = await contexto.bd.message.findFirstOrThrow({
+          where: { conversationId: id!, rol: 'ASISTENTE' },
+        });
+        expect(guardado.contenido).toBe('Por ahora no puedo cotizar.');
+        expect(guardado.toolCalls).toMatchObject({
+          subagentes: [{ agente: 'COTIZADOR', error: 'PRESUPUESTO' }],
+        });
+        expect(respuesta.body).not.toContain('No debió llamarse.');
+      },
+      opciones,
+    );
+  });
+
+  it('el cupo diario de tokens corta por IP y por cliente verificado', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const { bd } = contexto;
+        guiones.set('modelo-asesor', () => ({ texto: 'Hola.' }));
+        const gastar = async (conversationId: string) =>
+          bd.usageEvent.create({
+            data: {
+              agente: 'ASESOR',
+              proveedor: 'OPENAI',
+              modelo: 'modelo-asesor',
+              tokensIn: LIMITES_CHAT.tokensPorDia,
+              tokensOut: 0,
+              costoUsd: 0,
+              conversationId,
+            },
+          });
+        const conversacionDe = (r: { body: string }) =>
+          eventos(r.body)[0]?.messageMetadata?.conversacionId ?? '';
+
+        // Sin verificar: cuentan las sesiones de la misma IP, aunque sea otra sesión.
+        const primera = await chatear(contexto, await sesionLista1(contexto), 'Hola');
+        expect(primera.statusCode).toBe(200);
+        await gastar(conversacionDe(primera));
+        const otra = await chatear(contexto, await sesionLista1(contexto), 'Hola');
+        expect(otra.statusCode).toBe(429);
+        expect(cuerpo(otra)).toEqual({ error: 'cupo_diario', mensaje: MENSAJE_CUPO_DIARIO });
+
+        // Verificado: cuenta lo del cliente, no lo de la IP.
+        const verificada = await sesionLista2(contexto);
+        const suya = await chatear(contexto, verificada, 'Hola');
+        expect(suya.statusCode).toBe(200);
+        await gastar(conversacionDe(suya));
+        expect((await chatear(contexto, verificada, 'Hola')).statusCode).toBe(429);
       },
       opciones,
     );

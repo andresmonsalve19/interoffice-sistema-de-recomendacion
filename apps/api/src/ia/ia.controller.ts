@@ -13,7 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { esModeloValido } from '@interoffice/ai';
-import { AgenteIA, ProveedorIA } from '@interoffice/db';
+import { AgenteIA } from '@interoffice/db';
 import { z } from 'zod';
 import {
   type Actor,
@@ -27,7 +27,9 @@ import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { AgentesService } from './agentes.service.js';
 import { ClavesService } from './claves.service.js';
+import { esquemaModelo, MENSAJE_MODELO, proveedor } from './esquemas.js';
 import { GatewayIaService, type ResultadoPrueba } from './gateway.service.js';
+import { PreciosService } from './precios.service.js';
 import { PromptsService } from './prompts.service.js';
 
 /**
@@ -62,7 +64,6 @@ const contenidoPrompt = textoLargo(MAX_PROMPT)
     message: 'El texto parece incluir una clave de API. Quítela: la IA podría repetirla.',
   });
 
-const proveedor = z.enum(ProveedorIA);
 const agente = z.enum(AgenteIA);
 
 const esquemaClave = z.strictObject({
@@ -71,13 +72,7 @@ const esquemaClave = z.strictObject({
     message: 'La clave debe tener de 20 a 300 caracteres, sin espacios. Cópiela de nuevo.',
   }),
 });
-const MENSAJE_MODELO = 'Escriba el nombre del modelo como lo da el proveedor, sin espacios.';
-const esquemaRespaldo = z
-  .strictObject({ proveedor, modelo: z.string().max(100) })
-  .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
-    path: ['modelo'],
-    message: MENSAJE_MODELO,
-  });
+const esquemaPrueba = z.strictObject({ modelo: z.literal('economico').optional() });
 const esquemaAgente = z
   .strictObject({
     proveedor,
@@ -85,7 +80,7 @@ const esquemaAgente = z
     temperatura: z.number().min(0).max(2),
     maxTokens: z.number().int().min(1).max(MAX_TOKENS),
     /** Modelo que el gateway usa si el principal falla (tarea 5.1), o `null`. */
-    respaldo: esquemaRespaldo.nullable(),
+    respaldo: esquemaModelo.nullable(),
   })
   .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
     path: ['modelo'],
@@ -98,6 +93,31 @@ const esquemaAgente = z
       datos.respaldo.modelo !== datos.modelo,
     { path: ['respaldo', 'modelo'], message: 'El respaldo debe ser otro modelo.' },
   );
+/** Un precio por millón de tokens: de 0 a 10.000 dólares, con hasta 6 decimales (la columna). */
+const precioUsd = z
+  .number({ message: 'Escriba el precio en dólares por millón de tokens.' })
+  .min(0, { message: 'El precio no puede ser negativo.' })
+  .max(10_000, { message: 'El precio no puede pasar de 10.000 dólares por millón de tokens.' })
+  .refine((valor) => Math.abs(valor * 1e6 - Math.round(valor * 1e6)) < 1e-3, {
+    message: 'Use máximo seis decimales.',
+  });
+const esquemaPrecio = z
+  .strictObject({
+    proveedor,
+    modelo: z.string().max(100),
+    usdPorMTokIn: precioUsd,
+    usdPorMTokOut: precioUsd,
+    usdPorMTokCacheLectura: precioUsd.nullable(),
+    usdPorMTokCacheEscritura: precioUsd.nullable(),
+    vigenteDesde: z.iso
+      .datetime({ offset: true, message: 'Escriba la fecha y la hora de vigencia.' })
+      .transform((texto) => new Date(texto))
+      .optional(),
+  })
+  .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
+    path: ['modelo'],
+    message: MENSAJE_MODELO,
+  });
 const esquemaPromptNuevo = z.strictObject({ agente, contenido: contenidoPrompt });
 const esquemaPromptEdicion = z.strictObject({ contenido: contenidoPrompt });
 /** La huella del texto que vio quien activa: si el borrador cambió después, no se activa. */
@@ -129,6 +149,30 @@ export class ClavesController {
   @Reautenticacion()
   async quitar(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor): Promise<void> {
     await this.claves.quitar(id, actor);
+  }
+}
+
+/**
+ * Precios de los modelos (tarea 5.5): con ellos se mide el gasto y se aplica el tope. Solo se
+ * agregan: el gasto ya medido no cambia.
+ */
+@Controller('admin-api/ia/precios')
+export class PreciosController {
+  constructor(@Inject(PreciosService) private readonly precios: PreciosService) {}
+
+  @Get()
+  listar() {
+    return this.precios.listar();
+  }
+
+  /** Un precio cambia cuánto se mide y cuándo se llega al tope: exige reautenticación. */
+  @Post()
+  @Reautenticacion()
+  crear(
+    @Body(new ValidacionZod(esquemaPrecio)) cuerpo: z.output<typeof esquemaPrecio>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.precios.crear(cuerpo, actor);
   }
 }
 
@@ -177,8 +221,11 @@ export class AgentesController {
   @HttpCode(200)
   async probar(
     @Param('agente', new ValidacionZod(agente)) nombre: AgenteIA,
+    @Query(new ValidacionZod(esquemaPrueba)) consulta: z.output<typeof esquemaPrueba>,
     @ActorAdmin() actor: Actor,
   ): Promise<ResultadoPrueba> {
+    // `?modelo=economico` prueba el modelo económico del tope con los ajustes del agente.
+    const economico = consulta.modelo === 'economico';
     const ahora = Date.now();
     const anterior = this.pruebas.get(nombre);
     if (anterior !== undefined && ahora - anterior < ESPERA_PRUEBA_MS) {
@@ -200,11 +247,16 @@ export class AgentesController {
     this.recientes.push(ahora);
     // En curso: ninguna otra prueba del agente hasta que termine y pase la espera.
     this.pruebas.set(nombre, Number.POSITIVE_INFINITY);
-    let despues: Record<string, unknown> = { agente: nombre, resultado: 'error_interno' };
+    let despues: Record<string, unknown> = {
+      agente: nombre,
+      ...(economico ? { economico: true } : {}),
+      resultado: 'error_interno',
+    };
     try {
-      const resultado = await this.gateway.probar(nombre);
+      const resultado = await this.gateway.probar(nombre, { economico });
       despues = {
         agente: nombre,
+        ...(economico ? { economico: true } : {}),
         ...(resultado.ok
           ? {
               proveedor: resultado.respondio.proveedor,

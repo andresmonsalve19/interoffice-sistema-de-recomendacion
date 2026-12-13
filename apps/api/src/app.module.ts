@@ -18,6 +18,7 @@ import type { Encolador } from './importaciones/cola.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
 import type { OpcionesGateway } from './ia/gateway.service.js';
+import type { OpcionesPresupuesto } from './ia/presupuesto.service.js';
 import { IaModule } from './ia/ia.module.js';
 import { ImportacionesModule } from './importaciones/importaciones.module.js';
 import {
@@ -80,7 +81,7 @@ export interface OpcionesApp {
   /** Tiempos y hora del tablero de gasto. */
   gasto?: Partial<OpcionesGasto>;
   /** Modelos y embeddings simulados y esperas cortas del gateway de IA. */
-  ia?: OpcionesGateway;
+  ia?: OpcionesGateway & { presupuesto?: Partial<OpcionesPresupuesto> };
 }
 
 @Module({})

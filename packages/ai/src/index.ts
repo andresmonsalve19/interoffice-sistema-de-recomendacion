@@ -48,6 +48,7 @@ export {
   type ConfiguracionAgente,
   type ContextoLlamada,
   type GatewayIA,
+  type MotivoLlamada,
   type OpcionesGenerarTexto,
   type OpcionesProbar,
   type PuertosGateway,

@@ -18,7 +18,7 @@ import { useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
 import {
-  ACCION_EN_FRASE,
+  accionEnFrase,
   ACCIONES_TOPE,
   ALERTAS_SUGERIDAS,
   type DatosPresupuesto,
@@ -36,7 +36,13 @@ import {
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
-import { AGENTE, NOMBRE_PROVEEDOR, esProveedor } from '../../../../lib/ia';
+import {
+  AGENTE,
+  AYUDA_MODELO,
+  esProveedor,
+  NOMBRE_PROVEEDOR,
+  PROVEEDORES,
+} from '../../../../lib/ia';
 import { useSesion } from '../../../../lib/sesion';
 
 type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
@@ -200,13 +206,29 @@ function Contenido({
       <Tarjeta>
         <h2 className="text-lg font-semibold text-neutral-900">Presupuesto mensual</h2>
         <AvisoPresupuesto resumen={resumen} />
+        {presupuesto?.problemaEconomico ? (
+          <div className="mt-3">
+            <Aviso tono="advertencia" titulo="El modelo económico no serviría hoy">
+              <p>
+                {presupuesto.problemaEconomico}
+                {presupuesto.accionAlTope === 'DEGRADAR'
+                  ? ' Al llegar al tope, la IA no podría seguir con él.'
+                  : ''}
+              </p>
+            </Aviso>
+          </div>
+        ) : null}
         {presupuesto ? (
           <Medidor presupuesto={presupuesto} gastoMes={totalMes.costoUsd} />
         ) : (
-          <p className="mt-2 text-neutral-800">
-            Aún no hay un tope mensual. Fíjelo aquí para ver cuánto se ha usado y recibir las
-            alertas.
-          </p>
+          <div className="mt-3">
+            <Aviso tono="advertencia" titulo="Sin tope mensual">
+              <p>
+                Sin tope, la IA gasta sin límite: no hay alertas y nunca se detiene. Fíjelo aquí
+                para ver cuánto se ha usado y recibir las alertas.
+              </p>
+            </Aviso>
+          </div>
         )}
         <FormularioPresupuesto presupuesto={presupuesto} alGuardar={refrescar} />
       </Tarjeta>
@@ -240,7 +262,7 @@ function AnuncioPresupuesto({ resumen }: { resumen: ResumenGasto }) {
   const nivel = presupuesto ? nivelPresupuesto(presupuesto) : 'normal';
   let texto = '';
   if (presupuesto && nivel === 'tope') {
-    texto = `Se llegó al tope de gasto de la IA del mes. Al tope: ${ACCION_EN_FRASE[presupuesto.accionAlTope]}.`;
+    texto = `Se llegó al tope de gasto de la IA del mes. Al tope: ${accionEnFrase(presupuesto)}.`;
   } else if (presupuesto && nivel === 'alerta') {
     texto = `El gasto de la IA llegó a la alerta del ${Math.max(...presupuesto.alertasAlcanzadas)} % del tope.`;
   }
@@ -266,8 +288,8 @@ function AvisoPresupuesto({ resumen }: { resumen: ResumenGasto }) {
     <div className="mt-3">
       {nivel === 'tope' ? (
         <Aviso tono="error" titulo="Se llegó al tope del mes">
-          <p>
-            {cifras} Al tope, la acción elegida es: {ACCION_EN_FRASE[presupuesto.accionAlTope]}.
+          <p className="[overflow-wrap:anywhere]">
+            {cifras} Al tope, la acción elegida es: {accionEnFrase(presupuesto)}.
           </p>
         </Aviso>
       ) : (
@@ -331,9 +353,9 @@ function Medidor({
             />
           ))}
       </div>
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
         Alertas al {presupuesto.alertasPct.map((pct) => `${pct} %`).join(', ')}. Al llegar al tope:{' '}
-        {ACCION_EN_FRASE[presupuesto.accionAlTope]}.{' '}
+        {accionEnFrase(presupuesto)}.{' '}
         {/* Sin punto final: la hora ya termina en «a. m.» o «p. m.». */}
         Cambiado el {fechaHora(presupuesto.updatedAt)}
       </p>
@@ -354,6 +376,8 @@ function FormularioPresupuesto({
       topeMensualUsd: presupuesto ? String(presupuesto.topeMensualUsd).replace('.', ',') : '',
       alertasPct: (presupuesto?.alertasPct ?? ALERTAS_SUGERIDAS).join(', '),
       accionAlTope: presupuesto?.accionAlTope ?? ('' as const),
+      proveedorEconomico: presupuesto?.economico?.proveedor ?? '',
+      modeloEconomico: presupuesto?.economico?.modelo ?? '',
     },
     presupuesto?.updatedAt ?? 'nuevo',
   );
@@ -366,7 +390,9 @@ function FormularioPresupuesto({
       presupuesto !== null &&
       presupuesto.topeMensualUsd === datos.topeMensualUsd &&
       presupuesto.accionAlTope === datos.accionAlTope &&
-      presupuesto.alertasPct.join(',') === datos.alertasPct.join(',')
+      presupuesto.alertasPct.join(',') === datos.alertasPct.join(',') &&
+      presupuesto.economico?.proveedor === datos.economico?.proveedor &&
+      presupuesto.economico?.modelo === datos.economico?.modelo
     );
   }
 
@@ -409,7 +435,9 @@ function FormularioPresupuesto({
         setMensaje({ texto: 'Presupuesto guardado.', tono: 'exito' });
         await alGuardar().catch(() => undefined);
       } catch (falla) {
-        const porCampo = erroresPorCampo(falla);
+        // La API marca el modelo económico como `economico.modelo`; aquí es `modeloEconomico`.
+        const { economico, ...porCampo }: Record<string, string> = erroresPorCampo(falla);
+        if (economico) porCampo['modeloEconomico'] = economico;
         setErrores(porCampo);
         setMensaje(
           Object.keys(porCampo).length > 0
@@ -454,9 +482,64 @@ function FormularioPresupuesto({
         onChange={(e) =>
           cambiar('accionAlTope', e.target.value as (typeof valores)['accionAlTope'])
         }
-        ayuda="Lo aplicará la IA cuando atienda clientes. Guardar pide confirmar su identidad."
+        ayuda="Lo aplica la IA al atender clientes. Guardar pide confirmar su identidad."
         error={errores.accionAlTope ?? null}
       />
+      {/* Siempre montado: el aviso se anuncia al elegir «seguir con un modelo económico». */}
+      <div role="status">
+        {valores.accionAlTope === 'DEGRADAR' && valores.proveedorEconomico === '' ? (
+          <Aviso tono="advertencia" titulo="Falta el modelo económico">
+            <p>
+              Sin él, al llegar al tope la IA se detiene en vez de seguir con un modelo económico.
+              Elíjalo abajo.
+            </p>
+          </Aviso>
+        ) : null}
+      </div>
+      <fieldset className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
+        <legend className="text-base font-semibold text-neutral-900">Modelo económico</legend>
+        <p className="text-sm text-neutral-700">
+          Con «{NOMBRE_ACCION.DEGRADAR}», al llegar al tope todos los agentes pasan a este modelo,
+          sin respaldo. Si no lo elige, la IA se detiene. Si el gasto llega al doble del tope, la IA
+          se detiene igual. Con «{NOMBRE_ACCION.BLOQUEAR}», el modelo se guarda pero no se usa.
+        </p>
+        <p className="text-sm text-neutral-700">
+          Su proveedor necesita una{' '}
+          <Link href="/ia" className={ENLACE}>
+            clave registrada
+          </Link>
+          , y el modelo, un{' '}
+          <Link href="/ia/precios" className={ENLACE}>
+            precio
+          </Link>{' '}
+          que ya rija para que su gasto se mida: sin ellos no se puede guardar. Después de
+          guardarlo, pruébelo con «Probar el modelo económico» en la página de un{' '}
+          <Link href="/ia/ASESOR" className={ENLACE}>
+            agente
+          </Link>
+          .
+        </p>
+        <Selector
+          etiqueta="Proveedor del modelo económico"
+          name="proveedorEconomico"
+          vacia="Sin modelo económico"
+          opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
+          value={valores.proveedorEconomico}
+          onChange={(e) => cambiar('proveedorEconomico', e.target.value)}
+          error={errores.proveedorEconomico ?? null}
+        />
+        <Campo
+          etiqueta="Modelo económico"
+          name="modeloEconomico"
+          maxLength={100}
+          autoComplete="off"
+          spellCheck={false}
+          value={valores.modeloEconomico}
+          onChange={(e) => cambiar('modeloEconomico', e.target.value)}
+          error={errores.modeloEconomico ?? null}
+          ayuda={`${AYUDA_MODELO} Déjelo vacío si no elige proveedor.`}
+        />
+      </fieldset>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">

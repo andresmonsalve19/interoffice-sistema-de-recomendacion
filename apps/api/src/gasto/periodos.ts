@@ -76,5 +76,18 @@ export function alertasAlcanzadas(
 
 /** ¿El gasto del mes llegó al tope? Sin redondear el porcentaje (99,96 % no es el tope). */
 export function topeAlcanzado(costoMes: number, topeUsd: number): boolean {
+  // Un tope de 0 o negativo no es un tope (la API exige al menos 1 dólar): no detiene la IA.
+  if (!(topeUsd > 0)) return false;
   return Math.round(costoMes * 1e6) >= Math.round(topeUsd * 1e6);
+}
+
+/**
+ * Con `DEGRADAR`, el modelo económico sigue gastando pasado el tope; al llegar a este múltiplo
+ * del tope la IA se detiene igual, como con `BLOQUEAR` (provisional, context/12 B51).
+ */
+export const TECHO_DEGRADAR = 2;
+
+/** El techo duro de `DEGRADAR` en dólares: `TECHO_DEGRADAR` veces el tope. */
+export function techoDegradar(topeUsd: number): number {
+  return redondearUsd(topeUsd * TECHO_DEGRADAR);
 }

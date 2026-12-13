@@ -15,6 +15,9 @@ const RAPIDO = {
   duracionMaxMs: 300,
 };
 
+/** Una clave falsa con la forma válida: la prueba no llama al proveedor. */
+const CLAVE = `sk-prueba-${'g'.repeat(30)}GS01`;
+
 interface Resumen {
   dia: string;
   mes: string;
@@ -33,6 +36,8 @@ interface Resumen {
     topeMensualUsd: number;
     alertasPct: number[];
     accionAlTope: string;
+    economico: { proveedor: string; modelo: string } | null;
+    problemaEconomico: string | null;
     usadoPct: number;
     alertasAlcanzadas: number[];
     topeAlcanzado: boolean;
@@ -186,6 +191,91 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         const tras = cuerpo<Resumen>(await enviar('GET', '/admin-api/ia/gasto'));
         expect(tras.presupuesto?.alertasAlcanzadas).toEqual([50, 80, 100]);
         expect(tras.presupuesto?.topeAlcanzado).toBe(true);
+      },
+      { gasto: RAPIDO },
+    );
+  });
+
+  it('guarda el modelo económico del tope: queda si no viene y se quita con null', async () => {
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar, bd }) => {
+        const previas = (
+          await bd.auditLog.findMany({ where: { entidad: 'BudgetConfig' }, select: { id: true } })
+        ).map((f) => f.id);
+        await reautenticar();
+        const ruta = '/admin-api/ia/gasto/presupuesto';
+        const datos = { topeMensualUsd: 10, alertasPct: [80], accionAlTope: 'DEGRADAR' };
+        const economico = { proveedor: 'OPENAI', modelo: 'gpt-economico' };
+        for (const invalido of [
+          { proveedor: 'OPENAI', modelo: 'con espacio' },
+          { proveedor: 'OTRO', modelo: 'gpt' },
+          { proveedor: 'OPENAI', modelo: 'gpt', extra: 1 },
+        ]) {
+          const r = await enviar('PUT', ruta, { ...datos, economico: invalido });
+          expect(r.statusCode, JSON.stringify(invalido)).toBe(400);
+        }
+
+        // Sin clave activa del proveedor ni precio vigente, el modelo económico no se acepta.
+        await bd.aIProviderConfig.updateMany({
+          where: { proveedor: 'OPENAI' },
+          data: { activo: false },
+        });
+        const sinClave = await enviar('PUT', ruta, { ...datos, economico });
+        expect(sinClave.statusCode).toBe(400);
+        expect(cuerpo<{ error: string; detalles: unknown }>(sinClave)).toMatchObject({
+          error: 'economico_no_usable',
+          detalles: [{ campo: 'economico' }],
+        });
+        expect(
+          (await enviar('POST', '/admin-api/ia/claves', { proveedor: 'OPENAI', clave: CLAVE }))
+            .statusCode,
+        ).toBe(201);
+        const sinPrecio = await enviar('PUT', ruta, { ...datos, economico });
+        expect(sinPrecio.statusCode).toBe(400);
+        expect(cuerpo<{ mensaje: string }>(sinPrecio).mensaje).toContain('precio');
+        // Un precio que todavía no rige tampoco sirve.
+        await bd.modelPricing.create({
+          data: {
+            proveedor: 'OPENAI',
+            modelo: economico.modelo,
+            usdPorMTokIn: 0.1,
+            usdPorMTokOut: 0.4,
+            vigenteDesde: new Date('2099-01-01T00:00:00Z'),
+          },
+        });
+        expect((await enviar('PUT', ruta, { ...datos, economico })).statusCode).toBe(400);
+        await bd.modelPricing.create({
+          data: {
+            proveedor: 'OPENAI',
+            modelo: economico.modelo,
+            usdPorMTokIn: 0.1,
+            usdPorMTokOut: 0.4,
+            vigenteDesde: new Date('2026-01-01T00:00:00Z'),
+          },
+        });
+
+        expect((await enviar('PUT', ruta, { ...datos, economico })).statusCode).toBe(200);
+        const presupuesto = async () =>
+          cuerpo<Resumen>(await enviar('GET', '/admin-api/ia/gasto')).presupuesto;
+        const leer = async () => (await presupuesto())?.economico;
+        expect(await leer()).toEqual(economico);
+        expect((await presupuesto())?.problemaEconomico).toBeNull();
+        // Sin el campo, queda el que había.
+        expect((await enviar('PUT', ruta, { ...datos, topeMensualUsd: 12 })).statusCode).toBe(200);
+        expect(await leer()).toEqual(economico);
+        expect((await enviar('PUT', ruta, { ...datos, economico: null })).statusCode).toBe(200);
+        expect(await leer()).toBeNull();
+
+        const auditoria = await bd.auditLog.findMany({
+          where: { entidad: 'BudgetConfig', id: { notIn: previas } },
+          orderBy: { id: 'asc' },
+        });
+        expect(auditoria).toHaveLength(3);
+        expect(auditoria[0]?.despues).toMatchObject({ economico: 'OPENAI:gpt-economico' });
+        expect(auditoria[1]?.despues).not.toHaveProperty('economico');
+        expect(auditoria[2]?.antes).toMatchObject({ economico: 'OPENAI:gpt-economico' });
+        expect(auditoria[2]?.despues).toMatchObject({ economico: null });
       },
       { gasto: RAPIDO },
     );

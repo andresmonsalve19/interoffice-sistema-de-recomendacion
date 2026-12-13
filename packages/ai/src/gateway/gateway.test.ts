@@ -2,6 +2,7 @@ import {
   APICallError,
   type LanguageModelV4CallOptions,
   type LanguageModelV4StreamPart,
+  type LanguageModelV4Usage,
 } from '@ai-sdk/provider';
 import { simulateReadableStream, streamText } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
@@ -16,7 +17,7 @@ import {
 } from './gateway.js';
 import type { AvisoDeFallo, UsoDeLlamada, UsoSinMedir } from './modelo-con-respaldo.js';
 
-const USO = {
+const USO: LanguageModelV4Usage = {
   inputTokens: { total: 12, noCache: 12, cacheRead: undefined, cacheWrite: undefined },
   outputTokens: { total: 7, text: 7, reasoning: undefined },
 };
@@ -195,17 +196,32 @@ describe('crearGateway.preparar', () => {
 
 describe('crearGateway.probar', () => {
   it('manda solo el mensaje fijo, sin el prompt del agente y con un tope de 32 tokens', async () => {
-    const { gateway, llamadas } = armar({
+    const { gateway, llamadas, configuracion } = armar({
       configuracion: config({ prompt: null }),
       modelos: { 'principal-1': () => Promise.resolve(respuesta('listo')) },
     });
     const resultado = await gateway.probar('ASESOR');
     expect(resultado.texto).toBe('listo');
+    // El servidor sabe que es la prueba del panel: el tope de presupuesto no la detiene.
+    expect(configuracion).toHaveBeenCalledWith('ASESOR', 'PRUEBA');
     const enviado = llamadas['principal-1']?.[0];
     expect(enviado?.maxOutputTokens).toBe(32);
     expect(enviado?.prompt).toEqual([
       { role: 'user', content: [{ type: 'text', text: MENSAJE_PRUEBA }] },
     ]);
+  });
+
+  it('prueba otro modelo (el económico) sin respaldo si se pide', async () => {
+    const { gateway, llamadas, usos } = armar({
+      modelos: { 'barato-1': () => Promise.reject(new Error('caído')), 'respaldo-1': nunca },
+    });
+    await expect(
+      gateway.probar('ASESOR', { modelo: { proveedor: 'GOOGLE', modelo: 'barato-1' } }),
+    ).rejects.toMatchObject({ codigo: 'PROVEEDOR' });
+    expect(llamadas['barato-1']?.length).toBeGreaterThan(0);
+    expect(llamadas['principal-1']).toBeUndefined();
+    expect(llamadas['respaldo-1']).toBeUndefined();
+    expect(usos).toEqual([]);
   });
 
   it('no sube el tope del agente si es menor que el de la prueba', async () => {
@@ -259,6 +275,8 @@ describe('crearGateway.generarTexto', () => {
         modelo: 'principal-1',
         tokensEntrada: 12,
         tokensSalida: 7,
+        tokensCacheLectura: 0,
+        tokensCacheEscritura: 0,
         conversacionId: 'c-1',
         respaldo: false,
       },
@@ -266,6 +284,27 @@ describe('crearGateway.generarTexto', () => {
     expect(llamadas['principal-1']![0]).toMatchObject({ temperature: 1.5, maxOutputTokens: 500 });
     // La clave del respaldo no se descifra si no hace falta.
     expect(clavesUsadas).toEqual(['OPENAI:sk-o']);
+  });
+
+  it('registra los tokens de la caché, sin pasar del total de entrada', async () => {
+    const conCache = (cacheRead: number, cacheWrite: number) => () =>
+      Promise.resolve({
+        ...respuesta('ok'),
+        usage: { ...USO, inputTokens: { total: 12, noCache: 2, cacheRead, cacheWrite } },
+      });
+    const { gateway, usos } = armar({ modelos: { 'principal-1': conCache(8, 2) } });
+    await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(usos[0]).toMatchObject({ tokensCacheLectura: 8, tokensCacheEscritura: 2 });
+
+    // Un proveedor que contara la caché aparte del total no rompe el registro ni cobra de
+    // menos: la entrada es la suma de las partes (2 + 20 + 5).
+    const otro = armar({ modelos: { 'principal-1': conCache(20, 5) } });
+    await otro.gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
+    expect(otro.usos[0]).toMatchObject({
+      tokensEntrada: 27,
+      tokensCacheLectura: 20,
+      tokensCacheEscritura: 5,
+    });
   });
 
   it('recorta la temperatura al máximo de Anthropic (1)', async () => {

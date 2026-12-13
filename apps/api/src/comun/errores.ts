@@ -6,7 +6,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { type CuerpoError, ErrorApi } from './error-api.js';
+import { type CuerpoError, ErrorApi, ErrorNoDisponible } from './error-api.js';
 
 /** Código y mensaje por estado HTTP. Los mensajes del framework (en inglés) nunca salen. */
 const POR_ESTADO: Readonly<Record<number, readonly [string, string]>> = {
@@ -56,7 +56,8 @@ export function cuerpoDeError(
   solicitud: string,
 ): { estado: number; cuerpo: CuerpoError } {
   const estado = estadoDe(error);
-  if (error instanceof ErrorApi && estado < 500) {
+  // `ErrorNoDisponible` es un estado que la persona debe conocer, no una falla (error-api.ts).
+  if (error instanceof ErrorApi && (estado < 500 || error instanceof ErrorNoDisponible)) {
     const cuerpo: CuerpoError = { error: error.codigo, mensaje: error.mensaje };
     if (error.detalles?.length) cuerpo.detalles = error.detalles;
     return { estado, cuerpo };
@@ -72,7 +73,9 @@ export function cuerpoDeError(
 /** Responde un error y, si es del servidor, lo registra completo en el log. */
 export function responderError(error: unknown, peticion: FastifyRequest, respuesta: FastifyReply) {
   const { estado, cuerpo } = cuerpoDeError(error, peticion.id);
-  if (estado >= 500) peticion.log.error({ err: error }, 'Error al atender la solicitud');
+  if (estado >= 500 && !(error instanceof ErrorNoDisponible)) {
+    peticion.log.error({ err: error }, 'Error al atender la solicitud');
+  }
   // Un controlador que ya respondió y luego falla: queda el log, no se responde dos veces.
   if (respuesta.sent) return respuesta;
   return respuesta.status(estado).send(cuerpo);

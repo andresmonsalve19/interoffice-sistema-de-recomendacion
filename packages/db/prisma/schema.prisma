@@ -764,15 +764,20 @@ model EvalRun {
 
 /// Una fila por llamada al modelo: base del tablero de gasto en vivo.
 model UsageEvent {
-  id             String      @id @default(uuid(7)) @db.Uuid
-  agente         AgenteIA
-  proveedor      ProveedorIA
-  modelo         String
-  tokensIn       Int
-  tokensOut      Int
-  costoUsd       Decimal     @db.Decimal(12, 6)
-  conversationId String?     @db.Uuid
-  createdAt      DateTime    @default(now())
+  id                   String      @id @default(uuid(7)) @db.Uuid
+  agente               AgenteIA
+  proveedor            ProveedorIA
+  modelo               String
+  /// Todos los de entrada, también los leídos o escritos en caché (tarea 5.5, ADR-020).
+  tokensIn             Int
+  tokensOut            Int
+  /// De `tokensIn`, los leídos de la caché del proveedor (más baratos).
+  tokensCacheLectura   Int         @default(0)
+  /// De `tokensIn`, los escritos en la caché (Anthropic los cobra más caros).
+  tokensCacheEscritura Int         @default(0)
+  costoUsd             Decimal     @db.Decimal(12, 6)
+  conversationId       String?     @db.Uuid
+  createdAt            DateTime    @default(now())
 
   conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
@@ -782,24 +787,32 @@ model UsageEvent {
 }
 
 model ModelPricing {
-  id            String      @id @default(uuid(7)) @db.Uuid
-  proveedor     ProveedorIA
-  modelo        String
-  usdPorMTokIn  Decimal     @db.Decimal(12, 6)
-  usdPorMTokOut Decimal     @db.Decimal(12, 6)
-  vigenteDesde  DateTime
+  id                       String      @id @default(uuid(7)) @db.Uuid
+  proveedor                ProveedorIA
+  modelo                   String
+  usdPorMTokIn             Decimal     @db.Decimal(12, 6)
+  usdPorMTokOut            Decimal     @db.Decimal(12, 6)
+  /// Precio de los tokens leídos de la caché; sin él se cobran como entrada (tarea 5.5).
+  usdPorMTokCacheLectura   Decimal?    @db.Decimal(12, 6)
+  /// Precio de los tokens escritos en la caché; sin él se cobran como entrada.
+  usdPorMTokCacheEscritura Decimal?    @db.Decimal(12, 6)
+  vigenteDesde             DateTime
 
   @@unique([proveedor, modelo, vigenteDesde])
 }
 
 /// Fila única (id = 1, CHECK).
 model BudgetConfig {
-  id             Int        @id @default(1) @db.SmallInt
-  topeMensualUsd Decimal    @db.Decimal(12, 2)
+  id                 Int          @id @default(1) @db.SmallInt
+  topeMensualUsd     Decimal      @db.Decimal(12, 2)
   /// Porcentajes del tope que disparan alertas (docs/03: 50, 80 y 100).
-  alertasPct     Int[]
-  accionAlTope   AccionTope
-  updatedAt      DateTime   @updatedAt
+  alertasPct         Int[]
+  accionAlTope       AccionTope
+  /// Con `DEGRADAR`, el modelo que usan los agentes al llegar al tope: los dos o ninguno (CHECK).
+  /// Sin él, al tope la IA se detiene (tarea 5.5, ADR-020).
+  proveedorEconomico ProveedorIA?
+  modeloEconomico    String?
+  updatedAt          DateTime     @updatedAt
 }
 
 // ───────────────────────────────── Importación ─────────────────────────────────

@@ -38,6 +38,11 @@ export interface OpcionesOpenAI {
    * falla, se busca por palabras, sin volver a enviar el texto (docs/03 §24).
    */
   maxReintentos?: number;
+  /**
+   * Recibe los tokens que cobró cada llamada que respondió (tarea 5.5): la API los registra en
+   * `UsageEvent`. No se llama si OpenAI falla.
+   */
+  alMedir?: (tokens: number) => void;
   /** Solo para pruebas: reemplaza la llamada HTTP. */
   fetch?: typeof globalThis.fetch;
 }
@@ -79,8 +84,12 @@ export function crearGeneradorOpenAI(opciones: OpcionesOpenAI): GeneradorDeEmbed
         }
       }
       let embeddings: number[][];
+      let tokens: number;
       try {
-        ({ embeddings } = await embedMany({
+        ({
+          embeddings,
+          usage: { tokens },
+        } = await embedMany({
           model: modelo,
           values: [...textos],
           maxRetries: opciones.maxReintentos ?? 2,
@@ -93,6 +102,7 @@ export function crearGeneradorOpenAI(opciones: OpcionesOpenAI): GeneradorDeEmbed
       } catch (error) {
         throw new ErrorDeEmbeddings('OpenAI no devolvió los embeddings.', estadoHttpDe(error));
       }
+      opciones.alMedir?.(Number.isFinite(tokens) && tokens > 0 ? tokens : 0);
       if (embeddings.length !== textos.length) {
         throw new ErrorDeEmbeddings('OpenAI devolvió otra cantidad de embeddings.');
       }
