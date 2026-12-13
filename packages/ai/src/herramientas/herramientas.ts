@@ -42,7 +42,12 @@ export const NOMBRES_HERRAMIENTAS = [
 ] as const;
 export type NombreHerramienta = (typeof NOMBRES_HERRAMIENTAS)[number];
 
-export type CodigoErrorHerramienta = 'NO_ENCONTRADO' | 'ENTRADA_INVALIDA' | 'NO_DISPONIBLE';
+export type CodigoErrorHerramienta =
+  | 'NO_ENCONTRADO'
+  | 'ENTRADA_INVALIDA'
+  | 'NO_DISPONIBLE'
+  /** La sesión del cliente se cerró o cambió de lista durante la conversación. */
+  | 'SESION_VENCIDA';
 
 /** Lo que vuelve al modelo cuando una herramienta no puede responder. */
 export type ErrorParaModelo = {
@@ -72,9 +77,10 @@ export interface FallaDeHerramienta {
 
 export interface OpcionesHerramientas {
   /**
-   * Si el modelo ve el valor de los precios (docs/04 §4: «opcional y configurable»). Por defecto
-   * no: ve solo si el producto tiene precio, y la web muestra el valor desde el bloque
-   * estructurado. Así un precio no puede salir del texto del modelo (CLAUDE.md regla 4).
+   * Si el resultado de `precio_para_cliente` trae el valor (docs/04 §4: «opcional y
+   * configurable»). Por defecto no: trae solo si el ítem tiene precio, y la web pide el valor a
+   * `/api/cliente/precios` (con sus límites y su log, docs/03 §16). Así el valor no está en el
+   * resultado ni, por lo tanto, en un historial rearmado sin las herramientas (ADR-017).
    */
   preciosVisiblesAlModelo?: boolean;
   /** Para registrar la falla en el servidor (sin la entrada, que puede traer datos del cliente). */
@@ -89,8 +95,14 @@ function errorParaModelo(codigo: CodigoErrorHerramienta, mensaje: string): Error
   return { error: { codigo, mensaje } };
 }
 
+/** Lo que devuelve `precio_para_cliente` cuando el valor no debe estar en el resultado. */
+export type PreciosSinValor = {
+  precios: { id: string; tipo: PrecioDeHerramienta['tipo']; tienePrecio: boolean }[];
+  nota: string;
+};
+
 /** Lo que el modelo ve de los precios cuando no debe ver el valor. */
-export function preciosSinValor(precios: readonly PrecioDeHerramienta[]) {
+export function preciosSinValor(precios: readonly PrecioDeHerramienta[]): PreciosSinValor {
   return {
     precios: precios.map(({ id, tipo, precioSinIva }) => ({
       id,
@@ -107,7 +119,10 @@ export function preciosSinValor(precios: readonly PrecioDeHerramienta[]) {
 export type HerramientasAsesor = {
   buscar_productos: Tool<EntradaBuscarProductos, ResultadoBusqueda | ErrorParaModelo>;
   obtener_producto: Tool<EntradaObtenerProducto, FichaProducto | ErrorParaModelo>;
-  precio_para_cliente: Tool<EntradaPrecioParaCliente, PrecioDeHerramienta[] | ErrorParaModelo>;
+  precio_para_cliente: Tool<
+    EntradaPrecioParaCliente,
+    PrecioDeHerramienta[] | PreciosSinValor | ErrorParaModelo
+  >;
   disponibilidad: Tool<EntradaDisponibilidad, Disponibilidad[] | ErrorParaModelo>;
   compatibilidad_partes: Tool<
     EntradaCompatibilidadPartes,
@@ -164,13 +179,13 @@ export function crearHerramientas(
         'Precios de productos o paquetes en la lista del cliente de esta conversación (la pone ' +
         'el servidor). Llámala para mostrar el precio en la tarjeta; nunca escribas un precio.',
       inputSchema: entradaPrecioParaCliente,
-      execute: (entrada) => ejecutar('precio_para_cliente', () => impl.precioParaCliente(entrada)),
-      toModelOutput: ({ output }) => {
-        if (opciones.preciosVisiblesAlModelo || !Array.isArray(output)) {
-          return { type: 'json', value: output };
-        }
-        return { type: 'json', value: preciosSinValor(output) };
-      },
+      // Sin el valor en el resultado mismo (no solo en lo que ve el modelo): el resultado se
+      // guarda y viaja a la web, y un historial rearmado sin `tools` lo pasaría crudo al modelo.
+      execute: (entrada) =>
+        ejecutar('precio_para_cliente', async () => {
+          const precios = await impl.precioParaCliente(entrada);
+          return opciones.preciosVisiblesAlModelo ? precios : preciosSinValor(precios);
+        }),
     }),
 
     disponibilidad: tool({

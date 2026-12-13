@@ -1,5 +1,5 @@
 import type { LanguageModelV4CallOptions } from '@ai-sdk/provider';
-import { asSchema, generateText, isStepCount, type ToolSet } from 'ai';
+import { asSchema, convertToModelMessages, generateText, isStepCount, type ToolSet } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
 import type { ImplementacionHerramientas } from './esquemas.js';
@@ -152,11 +152,34 @@ describe('herramientas del asesor', () => {
       );
       expect(vioElModelo).not.toContain(String(PRECIO_SECRETO));
       expect(vioElModelo).toContain('tienePrecio');
-      // La web sí recibe el bloque estructurado con el valor.
-      expect(salida(resultado)).toEqual([
-        { id: ID_A, tipo: 'producto', precioSinIva: PRECIO_SECRETO },
-        { id: ID_B, tipo: 'paquete', precioSinIva: null },
+      // Tampoco el resultado (lo que se guarda y viaja a la web): la web pide el valor aparte.
+      expect(JSON.stringify(salida(resultado))).not.toContain(String(PRECIO_SECRETO));
+      expect(salida(resultado)).toMatchObject({
+        precios: [
+          { id: ID_A, tipo: 'producto', tienePrecio: true },
+          { id: ID_B, tipo: 'paquete', tienePrecio: false },
+        ],
+      });
+    });
+
+    it('un historial rearmado sin las herramientas tampoco trae el valor', async () => {
+      const { resultado } = await turno('precio_para_cliente', { ids: [ID_A] }, impl());
+      const mensajes = await convertToModelMessages([
+        {
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-precio_para_cliente',
+              toolCallId: 'llamada-1',
+              state: 'output-available',
+              input: { ids: [ID_A] },
+              output: salida(resultado),
+            },
+          ],
+        },
       ]);
+      expect(JSON.stringify(mensajes)).toContain('tienePrecio');
+      expect(JSON.stringify(mensajes)).not.toContain(String(PRECIO_SECRETO));
     });
 
     it('si se configura, el modelo ve el valor', async () => {

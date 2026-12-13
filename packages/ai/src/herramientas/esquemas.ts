@@ -41,20 +41,22 @@ export const LIMITES_HERRAMIENTAS = {
 const id = z.uuid({ error: 'Debe ser un id de la búsqueda (UUID).' });
 
 export const entradaBuscarProductos = z.strictObject({
+  // Sin `min(1)`: los modelos suelen mandar "" en un campo opcional; vacío es "sin filtro".
   texto: z
     .string()
     .trim()
-    .min(1)
     .max(LIMITES_HERRAMIENTAS.largoTexto)
     .optional()
     .describe('Lo que busca el cliente, en sus palabras o con código o referencia.'),
   categoria: z
     .string()
     .trim()
-    .min(1)
     .max(60)
     .optional()
-    .describe('Slug de la categoría, p. ej. "sillas-gerentes" o "rodachinas-y-deslizadores".'),
+    .describe(
+      'Slug de la categoría, p. ej. "sillas-gerentes" o "rodachinas-y-deslizadores". Si no ' +
+        'existe, el error trae las categorías válidas.',
+    ),
   tipo: z.enum(TIPOS_PRODUCTO).optional(),
   atributos: z
     .array(z.string().trim().min(2).max(LIMITES_HERRAMIENTAS.largoAtributo))
@@ -169,7 +171,7 @@ export interface FichaProducto extends Omit<ProductoResumen, 'imagen'> {
   paquetes: PaqueteDeProducto[];
 }
 
-/** Lo que ve la web: el precio de la lista de la sesión, en COP sin IVA. */
+/** El precio de la lista de la sesión, en COP sin IVA (lo lee la implementación). */
 export type PrecioDeHerramienta = {
   id: string;
   tipo: 'producto' | 'paquete';
@@ -205,9 +207,17 @@ export interface LineaCarrito {
   referencia: string;
   nombre: string;
   cantidad: number;
-  /** La cantidad pasa del inventario: comercial la confirma (no se dice cuánto hay). */
+  /** Comercial la confirma antes de cotizar (ver `motivo`). */
   sujetaAConfirmacion: boolean;
+  /**
+   * Por qué está sujeta: se agotó o pasó a próximamente después de entrar (no se cotiza:
+   * ofrezca una alternativa, context/09), o la cantidad pasa del inventario (no se dice cuánto
+   * hay). `null` si no está sujeta.
+   */
+  motivo: MotivoLineaSujeta | null;
 }
+
+export type MotivoLineaSujeta = 'AGOTADO' | 'PROXIMAMENTE' | 'SOBRE_STOCK';
 
 export type MotivoRechazoCarrito =
   'NO_EXISTE' | 'AGOTADO' | 'PROXIMAMENTE' | 'SIN_PRECIO' | 'CARRITO_LLENO';

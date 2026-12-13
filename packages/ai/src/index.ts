@@ -64,5 +64,6 @@ export {
   type HerramientasAsesor,
   type NombreHerramienta,
   type OpcionesHerramientas,
+  type PreciosSinValor,
 } from './herramientas/herramientas.js';
 export * from './herramientas/esquemas.js';
