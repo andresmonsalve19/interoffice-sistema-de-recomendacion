@@ -144,19 +144,30 @@ export const LIMITE_MAXIMO_BUSQUEDA = 50;
 export async function buscarProductosCercanos(
   prisma: ConsultasEmbeddings,
   vector: readonly number[],
-  opciones: { modelo: string; limite?: number },
+  opciones: {
+    modelo: string;
+    limite?: number;
+    /**
+     * Solo entre estos productos (los que ya pasaron los filtros de la búsqueda): con un filtro
+     * estrecho, los vecinos de todo el catálogo quedarían fuera.
+     */
+    soloIds?: readonly string[];
+  },
 ): Promise<ProductoCercano[]> {
   const limite = opciones.limite ?? 10;
   if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_MAXIMO_BUSQUEDA) {
     throw new RangeError(`El límite debe ser un entero entre 1 y ${LIMITE_MAXIMO_BUSQUEDA}.`);
   }
   const consulta = literalDeVector(vector);
+  if (opciones.soloIds?.length === 0) return [];
+  const soloIds = opciones.soloIds ? [...opciones.soloIds] : null;
   return prisma.$queryRaw<ProductoCercano[]>`
     SELECT p."id" AS "productId", p."codigo", p."referencia", p."nombre",
            (e."vector" <=> ${consulta}::vector)::float8 AS "distancia"
     FROM "ProductEmbedding" e
     JOIN "Product" p ON p."id" = e."productId"
     WHERE p."activo" AND e."modelo" = ${opciones.modelo}
+      AND (${soloIds}::uuid[] IS NULL OR p."id" = ANY(${soloIds}::uuid[]))
     ORDER BY e."vector" <=> ${consulta}::vector, p."id"
     LIMIT ${limite}`;
 }
