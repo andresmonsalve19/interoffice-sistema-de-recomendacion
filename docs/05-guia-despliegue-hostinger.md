@@ -120,6 +120,8 @@ GHCR_OWNER=<usuario u org GitHub>
 3. **Datos del piloto**: el seed ficticio (`pnpm db:semilla`) **no corre en el VPS**: solo acepta `NODE_ENV=development|test` y una base local. Cómo se cargan los datos del piloto (tarea 8.7) está por decidir con el usuario (ver [context/12](../context/12-pendientes-y-preguntas.md)).
 4. Crear la **cuenta del admin** (un solo rol; es la única forma de crear cuentas): `docker compose exec api node dist/auth-admin/cli.js crear --correo … --nombre "…"`. Muestra una contraseña al azar **una sola vez**; en el primer ingreso se configura la app autenticadora y se reciben 10 códigos de recuperación. Si alguien pierde el celular y los códigos: `… cli.js restablecer --correo …` ([docs/03 §11](03-seguridad.md)).
 5. Entrar al admin (pasando por Cloudflare Access), configurar el TOTP, cargar la **clave de IA**, el modelo por agente y el **tope de gasto**.
+   - **Prompts iniciales:** `docker compose exec api node dist/ia/cli.js prompts-iniciales --activar` crea y activa la versión 1 de cada agente que no tenga ninguna ([ADR-018](adr/018-agentes-y-set-dorado.md)). Repetirlo no cambia nada.
+   - **Set dorado** (opcional, gasta tokens): `docker compose exec api node dist/evaluacion/cli.js --concurrencia 4` corre los 30 casos con el modelo configurado y guarda el puntaje en `EvalRun`. Crea y borra sus propias sesiones de prueba.
 6. Probar el flujo completo con un cliente ficticio de lista 1 y con uno de lista 2 al que se le pone tu correo.
 
 ## 8. Backups

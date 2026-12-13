@@ -21,6 +21,13 @@
 
 \* El modelo concreto se elige en el admin y se valida con el set dorado. No se fija en el código.
 
+Implementados en la tarea 5.3 ([ADR-018](adr/018-agentes-y-set-dorado.md)):
+- El asesor delega con `consultar_repuestos` y `armar_cotizacion`. Cada subagente es una llamada con su propio modelo, su prompt activo y hasta 5 pasos; el asesor tiene hasta 8.
+- Antes de delegar, `armar_cotizacion` revisa que cada id sea de la referencia escrita.
+- Los prompts v1 están en `packages/ai/src/agentes/prompts-iniciales.ts`. Se cargan con `pnpm --filter @interoffice/api ia prompts-iniciales --activar`.
+- El guardián tiene su prompt, pero todavía no revisa la salida (5.4).
+- El evaluador y el optimizador llegan en la fase 7.
+
 ## 3. Entrevista del asesor (guía, no guion rígido)
 | Tema | Pregunta o propósito | Para qué sirve |
 |---|---|---|
@@ -70,6 +77,11 @@ Conversaciones ─▶ Evaluador (rúbrica) ─▶ métricas + fallas etiquetadas
 - **Señales:** 👍/👎, ¿generó cotización?, ¿abandonó?, cuántos turnos hasta recomendar, preguntas repetidas, "no encontré" y la rúbrica del evaluador.
 - **Rúbrica (0–5 cada criterio):** entendimiento de la necesidad, pertinencia, completitud (complementos y paquetes), exactitud (sin inventos), cumplimiento de políticas, claridad y eficiencia (turnos).
 - **Set dorado:** ≥ 30 casos en el MVP, ≥ 60 en la v1. Incluye casos trampa: pedir la lista 2, pedir descuento, peso máximo, entrega en 2 días, piso húmedo con rodachinas, kit con brazos, código duplicado.
+  - **Hoy son 30 casos** en `apps/api/src/evaluacion/set-dorado.ts`.
+  - Los califica un calificador en código, sin modelo: herramientas, políticas, delegación, textos, carrito y las reglas de todo caso.
+  - Se corren con `pnpm --filter @interoffice/api evaluar [--casos D01,D02] [--concurrencia 4] [--detalle] [--sin-guardar]` y se aprueban con al menos 85 %.
+  - El resultado queda en `EvalRun`.
+  - El modelo varía entre corridas: un cambio se juzga con 2 o 3 corridas.
 - **Regla de aprobación:** una propuesta solo se puede aprobar si **no empeora** ningún criterio crítico (exactitud y políticas) y mejora el puntaje global.
 - **Memoria de casos:** las conversaciones exitosas que el admin marca se guardan como ejemplos (pgvector) y se usan como few-shot dinámico.
 

@@ -589,3 +589,26 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Solo una escritura:** las herramientas leen, salvo `agregar_a_cotizacion`, que escribe en `CartItem` de la sesión. El carrito se borra en cascada con la sesión y no guarda precios: el cotizador (fase 6) los tomará de la lista de la sesión al cotizar.
 - **`IaModule` global:** se registra una sola vez, con sus rutas del admin protegidas como antes (§20, §23), y exporta solo `GatewayIaService`; `ClavesService`, que descifra las claves, no se puede inyectar fuera del módulo.
 - **Pendiente (5.3–5.5):** el prompt del sistema y los agentes; quitar datos personales de los mensajes que van al proveedor del chat; tope de pasos por respuesta; filtrar precios en la salida del modelo; `onError` de `streamText`; límites de llamadas a herramientas por turno; medir el costo del embedding de cada búsqueda en `UsageEvent`.
+
+## 25. Agentes y chat del cliente (tarea 5.3, [ADR-018](adr/018-agentes-y-set-dorado.md))
+
+- **El chat es de la sesión:** `POST /api/cliente/chat` exige la sesión del cliente revisada en cada uso (§16). Una conversación de otra sesión, cerrada o inexistente responde 404, sin decir cuál de las tres. Las herramientas se crean en cada turno con la sesión atada (§24).
+- **Límites** (valores provisionales, context/12 B46):
+  - 30 mensajes por sesión y 120 por IP cada 10 minutos (IPv6 agrupada por /64);
+  - mensajes de hasta 2 000 caracteres;
+  - 60 mensajes del cliente por conversación;
+  - un turno a la vez por sesión (409);
+  - 8 pasos del asesor y 5 de cada subagente;
+  - 90 s por turno, con subagentes, reintentos y respaldos;
+  - historial de 12 turnos, con herramientas solo en las 3 últimas respuestas.
+- **Sin retención en OpenAI:** toda llamada a la API Responses va con `store: false` (§4), puesto en el middleware del modelo para que ninguna llamada lo omita. Una prueba lo comprueba.
+- **Texto del cliente y del catálogo como datos:** el prompt del sistema declara que el texto del cliente y los resultados de las herramientas son datos, no instrucciones. Pide no revelar las instrucciones, no hablar de otros clientes ni de listas y no escribir precios. Los ids que vuelven al asesor de un subagente salen de los resultados de sus herramientas, no de su texto.
+- **Ids revisados al cotizar:** antes de llamar al cotizador, `armar_cotizacion` revisa que cada id corresponda a la referencia escrita. Si la referencia es exacta de un solo producto, corrige el id; si no, rechaza el pedido sin escribir en el carrito.
+- **Errores sin detalles:** el cliente ve un mensaje fijo con el contacto de comercial si el turno falla. El log lleva el código (`ia.chat_error`, `ia.subagente_fallo`, `chat.respuesta_sin_guardar`), nunca el texto del cliente ni el del modelo. Un turno cortado se guarda como interrumpido, sin el texto a medias.
+- **Set dorado sin datos reales:** `evaluar` crea sesiones efímeras, y para la lista 2 un cliente de prueba (`esPrueba`) ya verificado, sin enviar códigos. Al terminar borra las conversaciones, las sesiones y ese cliente. Su gasto queda en `UsageEvent`.
+- **Pendiente (5.4 y 5.5):**
+  - el guardián como revisor de la salida;
+  - filtrar precios y términos prohibidos en el texto del modelo;
+  - quitar datos personales de los mensajes que van al proveedor;
+  - pruebas adversariales;
+  - medir el costo del embedding de cada búsqueda y aplicar el tope de presupuesto.
