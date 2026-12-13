@@ -174,9 +174,13 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   expect(enviados[2]).toEqual({ mensaje: 'Otra pregunta' });
 
   // Salir con una conversación a la vista también pide confirmar.
-  await page.getByRole('button', { name: 'Salir' }).click();
+  const salirBoton = page.getByRole('button', { name: 'Salir' });
+  await salirBoton.click();
+  await expect(page.getByRole('group', { name: /se cierra la sesión/ })).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
+  // Al cancelar, el foco vuelve al botón que abrió la confirmación (no al <body>).
+  await expect(salirBoton).toBeFocused();
   await page.getByRole('button', { name: 'Salir' }).click();
   await page.getByRole('button', { name: 'Sí, salir' }).click();
   await expect(page).toHaveURL(/\/$/);

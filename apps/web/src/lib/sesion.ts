@@ -11,14 +11,17 @@ export type { EstadoIdentificacion, SesionCliente };
 /** Canal entre pestañas: al salir o identificarse en una, las demás vuelven al inicio. */
 export const CANAL_SESION = 'interoffice-sesion';
 
+/** El mensaje del canal cuando se sale a propósito: las otras pestañas no guardan lo escrito. */
+export const MENSAJE_SALIDA = 'salida';
+
 /**
  * Avisa a las otras pestañas que la sesión cambió (otra identificación o salida): la cookie es
  * una sola y lo que muestran (precios de una lista) puede ya no ser de la sesión.
  */
-export function avisarCambioSesion(): void {
+export function avisarCambioSesion(motivo: 'cambio' | typeof MENSAJE_SALIDA = 'cambio'): void {
   if (typeof BroadcastChannel !== 'function') return;
   const canal = new BroadcastChannel(CANAL_SESION);
-  canal.postMessage('cambio');
+  canal.postMessage(motivo);
   canal.close();
 }
 
@@ -38,7 +41,7 @@ function apiSinResponder(error: unknown): boolean {
  */
 export async function salir(): Promise<boolean> {
   const hecho = await salirSinAviso();
-  if (hecho) avisarCambioSesion();
+  if (hecho) avisarCambioSesion(MENSAJE_SALIDA);
   return hecho;
 }
 

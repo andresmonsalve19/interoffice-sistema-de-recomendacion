@@ -38,6 +38,7 @@ import {
   pasoInicial,
   pasoSiguiente,
 } from '../lib/pasos';
+import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion, salir } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
 
@@ -112,6 +113,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   /** Ya se entró: los botones quedan ocupados hasta que cargue el asesor. */
   const navegando = useRef(false);
   const idExplicacionCodigo = useId();
+  const idEsperaReenvio = useId();
 
   const [paso, setPaso] = useState<Paso>({ tipo: 'cargando' });
   /** Qué se está enviando, o `null`. */
@@ -142,17 +144,27 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     leerSesion(control.signal)
       .then((sesion) => {
         const accion = pasoInicial(sesion);
+        // Se lee siempre, aquí y si falla la lectura, para que no quede guardado y aparezca otro
+        // día. No antes de leer la sesión: en desarrollo el efecto corre dos veces.
+        const finSesion = tomarAvisoFinSesion();
         if (accion.tipo === 'entrar') {
+          // La sesión no se creó en esta pestaña después del aviso (otra persona pudo
+          // identificarse en otra): lo que se escribía antes no pasa a esta sesión.
+          olvidarFinSesion();
           navegando.current = true;
           router.replace(RUTA_ASESOR);
-        } else if (accion.tipo === 'ir') setPaso(accion.paso);
-        else {
+        } else if (accion.tipo === 'ir') {
+          setPaso(accion.paso);
+          // La sesión terminó mientras usaba el asesor: se dice por qué volvió aquí (WCAG 2.2.1).
+          if (finSesion) setMensaje({ texto: AVISO_FIN_SESION, tono: 'info' });
+        } else {
           setPaso({ tipo: 'identificar' });
           if (accion.tipo === 'mensaje') setMensaje(accion.mensaje);
         }
       })
       .catch((error: unknown) => {
         if (control.signal.aborted) return;
+        tomarAvisoFinSesion();
         // La región del mensaje ya está montada (también mientras carga): se anuncia.
         setPaso({ tipo: 'identificar' });
         setMensaje({ texto: mensajeDe(error), tono: 'error' });
@@ -369,6 +381,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
    */
   function usarOtroDocumento() {
     void conEnvio('salir', async () => {
+      // Quien sigue con otro documento puede ser otra persona: no le queda nada de antes.
+      olvidarFinSesion();
       await salir();
       setCodigo('');
       irA({ tipo: 'identificar' });
@@ -482,7 +496,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   );
 
   return (
-    <Tarjeta className="flex flex-col gap-5">
+    // Mientras carga, la tarjeta ya ocupa el alto del formulario de identificación (741 a 749 px
+    // medidos de 412 a 1280 px de ancho): así el pie no salta al llegar el formulario (CLS, 6.5).
+    <Tarjeta className={`flex flex-col gap-5 ${paso.tipo === 'cargando' ? 'min-h-[46rem]' : ''}`}>
       <div>
         {paso.tipo === 'cargando' ? (
           <p className="text-neutral-700">Cargando…</p>
@@ -520,13 +536,14 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           </p>
           {camposDocumento}
           {verificacion('identificar')}
-          <Boton type="submit" ancho ocupado={enviando} textoOcupado="Consultando…">
-            Continuar
-          </Boton>
-          {/* Aviso provisional: la política de tratamiento de datos la redacta Interoffice (context/12 B57). */}
+          {/* Antes del botón, para leerlo antes de actuar. Aviso provisional: la política de
+              tratamiento de datos la redacta Interoffice (context/12 B57). */}
           <p className="text-sm text-neutral-700">
             Usamos su documento para identificarlo y mostrarle los precios que le corresponden.
           </p>
+          <Boton type="submit" ancho ocupado={enviando} textoOcupado="Consultando…">
+            Continuar
+          </Boton>
         </form>
       ) : null}
 
@@ -636,15 +653,23 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             Verificar
           </Boton>
           <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-            <Boton
-              variante="enlace"
-              aria-disabled={enviando || esperaReenvio > 0 || undefined}
-              onClick={pedirOtroCodigo}
-            >
-              {esperaReenvio > 0
-                ? `Pedir otro código (en ${esperaReenvio} s)`
-                : 'Pedir otro código'}
-            </Boton>
+            {/* El nombre del botón no cambia cada segundo (el lector lo repetiría): la cuenta va
+                aparte, como descripción. */}
+            <span className="flex flex-wrap items-center gap-x-2">
+              <Boton
+                variante="enlace"
+                aria-disabled={enviando || esperaReenvio > 0 || undefined}
+                aria-describedby={esperaReenvio > 0 ? idEsperaReenvio : undefined}
+                onClick={pedirOtroCodigo}
+              >
+                Pedir otro código
+              </Boton>
+              {esperaReenvio > 0 ? (
+                <span id={idEsperaReenvio} className="text-sm text-neutral-700 tabular-nums">
+                  Disponible en {esperaReenvio} s
+                </span>
+              ) : null}
+            </span>
             <Boton
               variante="enlace"
               aria-disabled={enviando || undefined}

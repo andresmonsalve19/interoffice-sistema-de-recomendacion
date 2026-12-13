@@ -19,6 +19,8 @@ import { REGLAS } from './limitador.js';
 
 /** La huella de la sesión (ADR-022): 16 hexadecimales, sin datos del cliente. */
 const HUELLA: unknown = expect.stringMatching(/^[0-9a-f]{16}$/);
+/** La etiqueta del cliente (docs/03 §32): 16 hexadecimales, sin su id. */
+const ETIQUETA: unknown = expect.stringMatching(/^[0-9a-f]{16}$/);
 describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: TOPE_E2E }, () => {
   const prisma = clientePruebas();
   afterAll(() => prisma.$disconnect());
@@ -99,7 +101,23 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
 
         // Con solo el documento no se sabe de quién es: el nombre no sale (ADR-010).
         const estado = await web('GET', '/api/cliente/sesion', undefined, { galleta: galleta! });
-        expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null, huella: HUELLA });
+        expect(cuerpo(estado)).toEqual({
+          estado: 'ACCESO',
+          nombre: null,
+          huella: HUELLA,
+          etiqueta: ETIQUETA,
+        });
+
+        // Otra sesión del mismo cliente lleva la misma etiqueta; la de otro cliente, otra.
+        const otra = galletaCliente(await identificar(web, cliente.documento))!;
+        const etiqueta = (c: string) =>
+          web('GET', '/api/cliente/sesion', undefined, { galleta: c }).then(
+            (r) => cuerpo<{ etiqueta: string }>(r).etiqueta,
+          );
+        expect(await etiqueta(otra)).toBe(await etiqueta(galleta!));
+        const ajeno = await clienteEn(bd, 1);
+        const deAjeno = galletaCliente(await identificar(web, ajeno.documento))!;
+        expect(await etiqueta(deAjeno)).not.toBe(await etiqueta(galleta!));
       }));
 
     it('lista 2: código al correo enmascarado y sesión sin la lista hasta verificarlo', () =>
@@ -145,6 +163,7 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
           estado: 'ACCESO',
           nombre: 'Cliente de prueba',
           huella: HUELLA,
+          etiqueta: ETIQUETA,
         });
       }));
 

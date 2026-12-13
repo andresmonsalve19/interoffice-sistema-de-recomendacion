@@ -434,18 +434,20 @@ export class IdentificacionService {
     const huella = sha256(
       `huella-sesion:${sesion.id}:${sesion.priceListId}:${sesion.clienteVerificadoId ?? ''}`,
     ).slice(0, 16);
+    // El cliente de la sesión, con código o sin él: al visitante sin registro no le toca etiqueta.
+    const fila = await this.bd.clientSession.findUnique({
+      where: { id: sesion.id },
+      select: { clientId: true, client: { select: { nombre: true } } },
+    });
+    const etiqueta = fila?.clientId ? this.huellas.etiquetaCliente(fila.clientId) : null;
     if (sesion.clienteVerificadoId === null) {
       // Solo la sesión de un visitante tiene códigos: la que espera el de la lista 2.
       const pendiente = await this.bd.otpCode.count({ where: { clientSessionId: sesion.id } });
       return pendiente > 0
         ? { estado: 'CODIGO_PENDIENTE' }
-        : { estado: 'ACCESO', nombre: null, huella };
+        : { estado: 'ACCESO', nombre: null, huella, etiqueta };
     }
-    const cliente = await this.bd.client.findUnique({
-      where: { id: sesion.clienteVerificadoId },
-      select: { nombre: true },
-    });
-    return { estado: 'ACCESO', nombre: cliente?.nombre ?? null, huella };
+    return { estado: 'ACCESO', nombre: fila?.client?.nombre ?? null, huella, etiqueta };
   }
 
   /** La sesión del token, si está viva (ni cerrada ni vencida). */

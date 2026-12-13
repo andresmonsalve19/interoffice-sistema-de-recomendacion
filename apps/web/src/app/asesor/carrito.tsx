@@ -9,7 +9,7 @@ import {
   numeroVisible,
   TASA_IVA,
 } from '@interoffice/shared';
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../../componentes/contacto';
 import { Aviso, Boton, Campo, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
@@ -55,8 +55,12 @@ const esSinSesion = (e: unknown) =>
  *
  * Con `showModal()` todo lo de afuera queda inerte, también la región viva del asesor: por eso
  * el diálogo tiene la suya (WCAG 4.1.3).
+ *
+ * Con `memo`: escribir en el campo del asesor no lo vuelve a pintar (INP, tarea 6.5).
  */
-export function Carrito({
+export const Carrito = memo(PanelCarrito);
+
+function PanelCarrito({
   abierto,
   carrito,
   cargando,
@@ -305,7 +309,8 @@ export function Carrito({
                 {pesos(carrito.totales.total)}
               </dd>
             </dl>
-            {bloqueantes.length > 0 ? (
+            {/* Las agotadas con precio sí suman: el aviso es solo para las que no tienen. */}
+            {todas.some((l) => l.precioSinIva === null) ? (
               <p className="text-right text-sm text-neutral-700">
                 El subtotal no incluye las líneas sin precio.
               </p>
@@ -370,6 +375,7 @@ export function Carrito({
                 inputMode="email"
                 autoComplete="email"
                 maxLength={254}
+                aria-required
                 value={correo}
                 readOnly={enviando}
                 error={errorCorreo}
@@ -487,9 +493,9 @@ function Linea({
               <span className="sr-only">Valor de la línea: </span>
               {pesos(linea.precioSinIva * linea.cantidad)}
               <span aria-hidden="true" className="ml-1 text-sm font-medium text-neutral-700">
-                + IVA
+                + IVA {TASA_IVA} %
               </span>
-              <span className="sr-only"> más IVA</span>
+              <span className="sr-only"> más IVA del {TASA_IVA} %</span>
             </>
           )}
         </p>

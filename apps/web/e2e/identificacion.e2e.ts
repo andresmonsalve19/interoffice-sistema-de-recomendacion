@@ -71,7 +71,10 @@ test('lista 2: pide el código del correo, rechaza uno equivocado y entra con el
   await expect(titulo).toBeVisible();
   await expect(titulo).toBeFocused();
   await expect(page.getByText(/@example\.com/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /Pedir otro código \(en \d+ s\)/ })).toBeVisible();
+  // El nombre no cambia cada segundo: la espera va como descripción.
+  await expect(
+    page.getByRole('button', { name: 'Pedir otro código', exact: true }),
+  ).toHaveAccessibleDescription(/Disponible en \d+ s/);
   const codigo = await esperarCodigo(cliente.correo, desde);
 
   const campo = page.getByRole('textbox', { name: `Código de ${DIGITOS_CODIGO} dígitos` });

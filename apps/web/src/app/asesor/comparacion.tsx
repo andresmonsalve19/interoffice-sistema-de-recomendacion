@@ -1,5 +1,5 @@
 import type { TarjetaProducto } from '@interoffice/shared';
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, memo, useEffect, useId, useRef } from 'react';
 import { Boton, FOCO } from '../../componentes/ui';
 import { Foto } from './tarjeta-producto';
 import { Estado, Precio } from './precio';
@@ -23,8 +23,12 @@ const SIN_DATO = (
  * Comparación de hasta 3 productos en una tabla (filas: atributos; columnas: productos), en un
  * `dialog` modal nativo: atrapa el foco, cierra con Escape y devuelve el foco al botón. Al quitar
  * una columna, el foco pasa al «Quitar» de la que queda en su lugar, o a «Cerrar».
+ *
+ * Con `memo`: escribir en el campo del asesor no la vuelve a pintar (INP, tarea 6.5).
  */
-export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
+export const Comparacion = memo(TablaComparacion);
+
+function TablaComparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const cerrar = useRef<HTMLButtonElement>(null);
   const quitar = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -56,7 +60,11 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
 
   const fila = (titulo: string, celda: (t: TarjetaProducto) => ReactNode) => (
     <tr className="border-t border-neutral-200 align-top">
-      <th scope="row" className="py-2 pr-3 text-left text-sm font-medium whitespace-nowrap">
+      {/* Fijo al desplazar de lado: en el celular cada fila sigue diciendo qué compara. */}
+      <th
+        scope="row"
+        className="sticky left-0 bg-white py-2 pr-3 text-left text-sm font-medium whitespace-nowrap"
+      >
         {titulo}
       </th>
       {tarjetas.map((t) => (
@@ -95,7 +103,7 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
           </caption>
           <thead>
             <tr>
-              <td aria-hidden="true" />
+              <td aria-hidden="true" className="sticky left-0 bg-white" />
               {tarjetas.map((t) => (
                 <th key={t.id} scope="col" className="px-2 pb-2 text-left align-top">
                   <div className="flex flex-col gap-2">
@@ -129,7 +137,7 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
               ),
             )}
             <tr className="border-t border-neutral-200">
-              <td aria-hidden="true" />
+              <td aria-hidden="true" className="sticky left-0 bg-white" />
               {tarjetas.map((t, i) => (
                 <td key={t.id} className="px-2 py-2">
                   <Boton
