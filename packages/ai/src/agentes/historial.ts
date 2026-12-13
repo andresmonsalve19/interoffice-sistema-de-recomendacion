@@ -1,5 +1,6 @@
 import { modelMessageSchema, type ModelMessage } from 'ai';
 import { z } from 'zod';
+import { sinNotaDelGuardian } from '../guardarrailes/salida.js';
 
 /**
  * Rearma, desde la base, lo que el modelo ve de una conversación (tarea 5.3, ADR-018). Se guarda
@@ -97,8 +98,10 @@ export function rearmarHistorial(
     const completos = reciente ? mensajesValidos(mensaje.toolCalls) : null;
     if (completos) {
       salida.push(...completos);
-    } else if (mensaje.contenido.trim() !== '') {
-      salida.push({ role: 'assistant', content: mensaje.contenido });
+    } else {
+      // La nota del guardián es para el cliente: no vuelve al modelo (ADR-019).
+      const texto = sinNotaDelGuardian(mensaje.contenido);
+      if (texto.trim() !== '') salida.push({ role: 'assistant', content: texto });
     }
   }
   return salida;

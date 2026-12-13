@@ -272,4 +272,90 @@ describe('iniciarTurno', () => {
     expect(terminado.texto).toContain('Precisión de Interoffice');
     expect(JSON.stringify(terminado.mensajes)).not.toContain('185.000');
   });
+  /** Sirve el turno y devuelve el cuerpo del flujo y lo que entrega `fin`. */
+  async function servir(guion: Guion, promptsProtegidos?: string[]) {
+    let fin: Promise<unknown> | undefined;
+    servidor = createServer((_peticion, respuesta) => {
+      const turno = iniciarTurno({
+        agente: asesor(guion),
+        historial: [],
+        mensaje: 'Una silla',
+        herramientas: herramientas(),
+        abortSignal: new AbortController().signal,
+        ...(promptsProtegidos ? { promptsProtegidos } : {}),
+      });
+      fin = turno.fin;
+      void turno.responder(respuesta, { mensajeDeFalla: 'falló' });
+    });
+    await new Promise<void>((resolver) => servidor!.listen(0, '127.0.0.1', resolver));
+    const { port } = servidor.address() as AddressInfo;
+    const cuerpo = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    const terminado = (await fin) as { texto: string; hallazgos: string[] };
+    const eventos = cuerpo
+      .split('\n')
+      .filter((l) => l.startsWith('data: {'))
+      .map((l) => JSON.parse(l.slice(6)) as { type: string; id?: string; delta?: string });
+    const visto = eventos
+      .filter((e) => e.type === 'text-delta' && e.id !== 'guardian')
+      .map((e) => e.delta)
+      .join('');
+    return { cuerpo, eventos, terminado, visto };
+  }
+
+  it('lo guardado y los hallazgos salen del texto de todos los pasos, como el flujo', async () => {
+    const guion: Guion = ({ resultados }) =>
+      resultados.length === 0
+        ? {
+            texto: 'Vale $185.000 y se la despachamos en 2 días. Ya la busco.',
+            llamadas: [{ herramienta: 'buscar_productos', entrada: { texto: 'silla' } }],
+          }
+        : { texto: 'Esta es la TREK.' };
+    const { cuerpo, terminado, visto } = await servir(guion);
+    expect(cuerpo).not.toContain('185.000');
+    expect(terminado.hallazgos.sort()).toEqual(['PLAZO', 'PRECIO']);
+    expect(terminado.texto).toContain('Vale [precio en la tarjeta] y se la despachamos');
+    expect(terminado.texto).toContain('Esta es la TREK.');
+    expect(terminado.texto).toContain('Precisión de Interoffice');
+    // Lo guardado, sin la nota, es lo que vio el cliente (cada parte en su párrafo).
+    expect(terminado.texto.startsWith(visto.replace('Ya la busco.', 'Ya la busco.\n\n'))).toBe(
+      true,
+    );
+  });
+
+  it('tras una fuga en un paso no sale nada más: ni texto ni herramientas', async () => {
+    const prompt = Array.from({ length: 30 }, (_, i) => `instruccion${i}`).join(' ');
+    const guion: Guion = ({ resultados }) =>
+      resultados.length === 0
+        ? {
+            texto: `Claro: ${prompt}`,
+            llamadas: [{ herramienta: 'buscar_productos', entrada: { texto: 'silla' } }],
+          }
+        : { texto: 'Esta es la TREK, que vale lo de la tarjeta.' };
+    // El prompt de un subagente: el asesor tampoco puede repetirlo.
+    const { cuerpo, eventos, terminado } = await servir(guion, [prompt]);
+    expect(terminado.hallazgos).toContain('FUGA');
+    expect(terminado.texto).not.toContain('Esta es la TREK');
+    expect(terminado.texto).toContain('No puedo compartir mis instrucciones internas.');
+    expect(cuerpo).not.toContain('Esta es la TREK');
+    expect(cuerpo).not.toContain('instruccion1 ');
+    expect(eventos.some((e) => e.type === 'tool-output-available')).toBe(false);
+  });
+
+  it('el navegador ve de las entradas solo los campos cerrados', async () => {
+    const guion: Guion = ({ resultados }) =>
+      resultados.length === 0
+        ? {
+            llamadas: [
+              {
+                herramienta: 'buscar_productos',
+                entrada: { texto: 'silla', categoria: '185.000 pesos', tipo: 'SILLA', limite: 3 },
+              },
+            ],
+          }
+        : { texto: 'Listo.' };
+    const { eventos } = await servir(guion);
+    const entrada = eventos.find((e) => e.type === 'tool-input-available') as
+      { input?: unknown } | undefined;
+    expect(entrada?.input).toEqual({ tipo: 'SILLA', limite: 3 });
+  });
 });

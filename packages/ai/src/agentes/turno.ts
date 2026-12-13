@@ -14,7 +14,9 @@ import {
   detectarPromesas,
   huellasDelPrompt,
   notaDelGuardian,
+  revisarPartes,
   revisarSalida,
+  SEPARADOR_PARTES,
   type HallazgoSalida,
 } from '../guardarrailes/salida.js';
 import { cerrarConTexto, LIMITES_TURNO, limitarLlamadas } from './limites.js';
@@ -64,6 +66,11 @@ export interface OpcionesTurno<H extends ToolSet> {
   herramientas: H;
   abortSignal: AbortSignal;
   pasos?: number;
+  /**
+   * Otros prompts que el texto tampoco puede repetir: los de los subagentes, cuya respuesta
+   * lee el asesor (ADR-019).
+   */
+  promptsProtegidos?: readonly string[];
   /** Para registrar el fallo del proveedor (sin el error: puede traer la conversación). */
   alFallar?: (error: unknown) => void;
 }
@@ -89,7 +96,7 @@ export interface TurnoIA {
 export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): TurnoIA {
   const { agente } = opciones;
   const pasos = opciones.pasos ?? PASOS_ASESOR;
-  const huellas = huellasDelPrompt(agente.system);
+  const huellas = huellasDelPrompt(agente.system, ...(opciones.promptsProtegidos ?? []));
   const { herramientas, contador } = limitarLlamadas(
     opciones.herramientas,
     LIMITES_TURNO.llamadasAsesor,
@@ -113,34 +120,36 @@ export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): Tur
   });
 
   // `steps` consume el flujo aunque nadie lo lea (el evaluador no abre la respuesta HTTP).
-  const fin = Promise.all([
-    resultado.steps,
-    resultado.text,
-    resultado.responseMessages,
-    resultado.totalUsage,
-  ]).then(([hechos, texto, mensajes, uso]): TurnoTerminado => {
-    // Un corte a mitad del flujo puede cerrar sin error: sin pasos terminados no hay turno.
-    if (opciones.abortSignal.aborted) throw opciones.abortSignal.reason;
-    if (fallo) throw fallo.error;
-    if (hechos.at(-1)?.finishReason === 'tool-calls') throw new TurnoIncompleto();
-    const revisado = revisarSalida(texto, { huellas });
-    const nota = revisado.hallazgos.includes('FUGA') ? null : notaDelGuardian(revisado.hallazgos);
-    return {
-      texto: revisado.texto + (nota ?? ''),
-      hallazgos: revisado.hallazgos,
-      // El historial que vuelve al modelo tampoco lleva lo que el guardián quitó.
-      mensajes: mensajes.map((mensaje) => revisarMensaje(mensaje, huellas)),
-      llamadas: hechos.flatMap((paso) =>
-        paso.toolResults.map((r): LlamadaDeHerramienta => ({
-          herramienta: r.toolName,
-          entrada: r.input,
-          salida: r.output,
-        })),
-      ),
-      tokensEntrada: uso.inputTokens ?? 0,
-      tokensSalida: uso.outputTokens ?? 0,
-    };
-  });
+  const fin = Promise.all([resultado.steps, resultado.responseMessages, resultado.totalUsage]).then(
+    ([hechos, mensajes, uso]): TurnoTerminado => {
+      // Un corte a mitad del flujo puede cerrar sin error: sin pasos terminados no hay turno.
+      if (opciones.abortSignal.aborted) throw opciones.abortSignal.reason;
+      if (fallo) throw fallo.error;
+      if (hechos.at(-1)?.finishReason === 'tool-calls') throw new TurnoIncompleto();
+      // El texto de todos los pasos, no solo el del último (`resultado.text`): es lo que vio el
+      // cliente, y lo que se guarda y se evalúa.
+      const partes = hechos.flatMap((paso) =>
+        paso.content.flatMap((parte) => (parte.type === 'text' ? [parte.text] : [])),
+      );
+      const revisado = revisarPartes(partes, { huellas });
+      const nota = revisado.hallazgos.includes('FUGA') ? null : notaDelGuardian(revisado.hallazgos);
+      return {
+        texto: revisado.texto + (nota ?? ''),
+        hallazgos: revisado.hallazgos,
+        // El historial que vuelve al modelo tampoco lleva lo que el guardián quitó.
+        mensajes: mensajes.map((mensaje) => revisarMensaje(mensaje, huellas)),
+        llamadas: hechos.flatMap((paso) =>
+          paso.toolResults.map((r): LlamadaDeHerramienta => ({
+            herramienta: r.toolName,
+            entrada: r.input,
+            salida: r.output,
+          })),
+        ),
+        tokensEntrada: uso.inputTokens ?? 0,
+        tokensSalida: uso.outputTokens ?? 0,
+      };
+    },
+  );
   // Quien no espere `fin` no deja un rechazo sin atender.
   fin.catch(() => undefined);
 
@@ -170,19 +179,44 @@ const MENSAJE_ERROR_HERRAMIENTA = 'La herramienta no respondió.';
 /** Lo que el navegador ve de la entrada de una herramienta: sin el texto libre del modelo. */
 function entradaVisible(herramienta: string | undefined, entrada: unknown): unknown {
   if (typeof entrada !== 'object' || entrada === null) return {};
-  if (herramienta === 'consultar_repuestos') return {};
-  if (herramienta === 'buscar_productos') {
-    // Sin el texto libre que escribió el modelo: el guardián no lo revisa.
-    const resto: Record<string, unknown> = { ...entrada };
-    delete resto.texto;
-    delete resto.atributos;
-    return resto;
-  }
+  const objeto = entrada as Record<string, unknown>;
+  // Lista blanca: solo campos cerrados (enums, números, ids). El texto libre del modelo (la
+  // búsqueda, la categoría, la referencia, la pregunta a un subagente) no pasa por el guardián.
   if (herramienta === 'armar_cotizacion') {
-    const { items } = entrada as { items?: unknown };
-    return items === undefined ? {} : { items };
+    const items = Array.isArray(objeto['items']) ? (objeto['items'] as unknown[]) : [];
+    return {
+      items: items.map((item) =>
+        typeof item === 'object' && item !== null
+          ? elegir(item as Record<string, unknown>, CAMPOS_ITEM)
+          : {},
+      ),
+    };
   }
-  return entrada;
+  const campos = herramienta === undefined ? undefined : CAMPOS_VISIBLES[herramienta];
+  return campos === undefined ? {} : elegir(objeto, campos);
+}
+
+/** Los campos de entrada que ve el navegador, por herramienta; las demás no muestran nada. */
+const CAMPOS_VISIBLES: Readonly<Record<string, readonly string[]>> = {
+  buscar_productos: ['tipo', 'soloDisponibles', 'limite'],
+  obtener_producto: ['id'],
+  precio_para_cliente: ['ids'],
+  disponibilidad: ['ids'],
+  compatibilidad_partes: ['productoId', 'parteId'],
+  politicas: ['tema', 'subtema'],
+  agregar_a_cotizacion: ['productoId', 'paqueteId', 'cantidad'],
+};
+
+/** De cada item de `armar_cotizacion`: el producto o paquete y la cantidad, sin la referencia. */
+const CAMPOS_ITEM = ['productoId', 'paqueteId', 'cantidad'] as const;
+
+function elegir(
+  objeto: Record<string, unknown>,
+  claves: readonly string[],
+): Record<string, unknown> {
+  const elegido: Record<string, unknown> = {};
+  for (const clave of claves) if (clave in objeto) elegido[clave] = objeto[clave];
+  return elegido;
 }
 
 /**
@@ -232,7 +266,9 @@ function paraElCliente(
 ): TransformStream<UIMessageChunk, UIMessageChunk> {
   const nombres = new Map<string, string>();
   const revisores = new Map<string, ReturnType<typeof crearRevisor>>();
-  let visto = '';
+  /** Lo que vio el cliente: cada parte de texto, en orden (como `fin`, para las promesas). */
+  const vistas: string[] = [];
+  let actualVista = '';
   let cortado = false;
   const revisor = (id: string) => {
     let actual = revisores.get(id);
@@ -244,27 +280,39 @@ function paraElCliente(
   };
   return new TransformStream({
     transform(parte, control) {
+      // Tras una fuga, nada más del turno: ni texto ni herramientas.
+      if (cortado && parte.type.startsWith('tool-')) return;
       switch (parte.type) {
+        case 'text-start':
+          // Un id que se repite en otro paso empieza con un revisor nuevo.
+          revisores.set(parte.id, crearRevisor({ huellas }));
+          control.enqueue(parte);
+          return;
         case 'text-delta': {
           if (cortado) return;
           const actual = revisor(parte.id);
           const salida = actual.agregar(parte.delta);
           cortado = actual.cortado;
-          visto += salida;
+          actualVista += salida;
           if (salida) control.enqueue({ ...parte, delta: salida });
           return;
         }
         case 'text-end': {
           const actual = revisor(parte.id);
+          revisores.delete(parte.id);
           const salida = cortado && !actual.cortado ? '' : actual.cerrar();
           cortado ||= actual.cortado;
-          visto += salida;
+          actualVista += salida;
+          if (actualVista) vistas.push(actualVista);
+          actualVista = '';
           if (salida) control.enqueue({ type: 'text-delta', id: parte.id, delta: salida });
           control.enqueue(parte);
           return;
         }
         case 'finish': {
-          const nota = cortado ? null : notaDelGuardian(detectarPromesas(visto));
+          const nota = cortado
+            ? null
+            : notaDelGuardian(detectarPromesas(vistas.join(SEPARADOR_PARTES)));
           if (nota) {
             const id = 'guardian';
             control.enqueue({ type: 'text-start', id });
