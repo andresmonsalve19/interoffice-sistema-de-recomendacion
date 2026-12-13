@@ -552,4 +552,141 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
       });
     });
   });
+
+  describe('precios', () => {
+    interface Precio extends Fila {
+      modelo: string;
+      estado: string;
+      usdPorMTokIn: string;
+      usdPorMTokCacheLectura: string | null;
+      vigenteDesde: string;
+    }
+    interface Listado {
+      precios: Precio[];
+      sinPrecio: { proveedor: string; modelo: string; usos: { tipo: string; agente?: string }[] }[];
+    }
+
+    it('registra precios con reautenticación, solo hacia adelante, y avisa los modelos sin precio', async () => {
+      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        await bd.modelPricing.deleteMany();
+        await bd.agentConfig.deleteMany();
+        await bd.agentConfig.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba-precio',
+            temperatura: 0.2,
+            maxTokens: 500,
+            proveedorRespaldo: 'ANTHROPIC',
+            modeloRespaldo: 'claude-prueba-precio',
+          },
+        });
+        const ruta = '/admin-api/ia/precios';
+        const datos = {
+          proveedor: 'OPENAI',
+          modelo: 'gpt-prueba-precio',
+          usdPorMTokIn: 0.4,
+          usdPorMTokOut: 1.6,
+          usdPorMTokCacheLectura: 0.1,
+          usdPorMTokCacheEscritura: null,
+        };
+        const sinReauth = await enviar('POST', ruta, datos);
+        expect(sinReauth.statusCode).toBe(403);
+        await reautenticar();
+
+        const ahora = Date.now();
+        for (const invalido of [
+          { ...datos, usdPorMTokIn: -1 },
+          { ...datos, usdPorMTokOut: 10_001 },
+          { ...datos, usdPorMTokIn: 0.0000001 },
+          { ...datos, usdPorMTokCacheLectura: undefined },
+          { ...datos, modelo: 'con espacio' },
+          { ...datos, proveedor: 'OTRO' },
+          { ...datos, vigenteDesde: '2031-01-01' },
+          { ...datos, extra: 1 },
+        ]) {
+          const r = await enviar('POST', ruta, invalido);
+          expect(r.statusCode, JSON.stringify(invalido)).toBe(400);
+        }
+        const pasada = await enviar('POST', ruta, {
+          ...datos,
+          vigenteDesde: new Date(ahora - 10 * 60_000).toISOString(),
+        });
+        expect(pasada.statusCode).toBe(400);
+        expect(cuerpo(pasada)).toMatchObject({ error: 'vigencia_pasada' });
+        const lejana = await enviar('POST', ruta, {
+          ...datos,
+          vigenteDesde: new Date(ahora + 400 * 24 * 3600_000).toISOString(),
+        });
+        expect(cuerpo(lejana)).toMatchObject({ error: 'vigencia_lejana' });
+
+        const antes = cuerpo<Listado>(await enviar('GET', ruta));
+        expect(antes.precios).toEqual([]);
+        expect(antes.sinPrecio).toEqual(
+          expect.arrayContaining([
+            {
+              proveedor: 'OPENAI',
+              modelo: 'gpt-prueba-precio',
+              usos: [{ tipo: 'AGENTE', agente: 'ASESOR' }],
+            },
+            {
+              proveedor: 'ANTHROPIC',
+              modelo: 'claude-prueba-precio',
+              usos: [{ tipo: 'RESPALDO', agente: 'ASESOR' }],
+            },
+            {
+              proveedor: 'OPENAI',
+              modelo: 'text-embedding-3-small',
+              usos: [{ tipo: 'EMBEDDINGS' }],
+            },
+          ]),
+        );
+
+        const creado = await enviar('POST', ruta, datos);
+        expect(creado.statusCode).toBe(201);
+        const fila = cuerpo<Precio>(creado);
+        expect(fila).toMatchObject({
+          usdPorMTokIn: '0.4',
+          usdPorMTokOut: '1.6',
+          usdPorMTokCacheLectura: '0.1',
+          usdPorMTokCacheEscritura: null,
+        });
+        const programada = new Date(ahora + 7 * 24 * 3600_000).toISOString();
+        const futuro = await enviar('POST', ruta, {
+          ...datos,
+          usdPorMTokIn: 0.3,
+          vigenteDesde: programada,
+        });
+        expect(futuro.statusCode).toBe(201);
+        const repetido = await enviar('POST', ruta, { ...datos, vigenteDesde: programada });
+        expect(repetido.statusCode).toBe(409);
+
+        const despues = cuerpo<Listado>(await enviar('GET', ruta));
+        expect(despues.precios.map((p) => [p.usdPorMTokIn, p.estado])).toEqual([
+          ['0.3', 'PROGRAMADO'],
+          ['0.4', 'VIGENTE'],
+        ]);
+        expect(despues.sinPrecio.map((m) => m.modelo)).not.toContain('gpt-prueba-precio');
+        expect(despues.sinPrecio.map((m) => m.modelo)).toContain('claude-prueba-precio');
+
+        // El gateway cobra con el precio vigente, no con el programado.
+        const vigente = await bd.modelPricing.findFirst({
+          where: { modelo: 'gpt-prueba-precio', vigenteDesde: { lte: new Date() } },
+          orderBy: { vigenteDesde: 'desc' },
+        });
+        expect(vigente?.usdPorMTokIn.toString()).toBe('0.4');
+
+        const auditoria = await bd.auditLog.findMany({
+          where: { entidad: 'ModelPricing', entidadId: fila.id },
+        });
+        expect(auditoria).toHaveLength(1);
+        expect(auditoria[0]).toMatchObject({ accion: 'precio_modelo.creado', antes: null });
+        expect(auditoria[0]?.despues).toMatchObject({
+          modelo: 'gpt-prueba-precio',
+          usdPorMTokIn: '0.4',
+          usdPorMTokCacheLectura: '0.1',
+        });
+      });
+    });
+  });
 });

@@ -14,6 +14,7 @@ import {
 } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ValidacionZod } from '../comun/validacion.js';
+import { esquemaModelo } from '../ia/ia.controller.js';
 import { atenderFlujo, CupoFlujos } from './flujo.js';
 import { GastoService, OPCIONES_GASTO, type OpcionesGasto } from './gasto.service.js';
 
@@ -38,6 +39,11 @@ const esquemaPresupuesto = z.strictObject({
       message: 'No repita porcentajes.',
     }),
   accionAlTope: z.enum(AccionTope),
+  /**
+   * El modelo de `DEGRADAR` (tarea 5.5). `null` lo quita; si no viene, queda el que había. Sin
+   * él, al tope la IA se detiene aunque la acción sea `DEGRADAR`.
+   */
+  economico: esquemaModelo.nullable().optional(),
 });
 
 /** Tablero de gasto de la IA en vivo, con el presupuesto del mes (tarea 4.5). */

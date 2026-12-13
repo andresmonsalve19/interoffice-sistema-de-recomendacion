@@ -3,7 +3,13 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { AgentesService } from './agentes.service.js';
 import { ClavesService } from './claves.service.js';
 import { GatewayIaService, OPCIONES_GATEWAY, type OpcionesGateway } from './gateway.service.js';
-import { AgentesController, ClavesController, PromptsController } from './ia.controller.js';
+import {
+  AgentesController,
+  ClavesController,
+  PreciosController,
+  PromptsController,
+} from './ia.controller.js';
+import { PreciosService } from './precios.service.js';
 import {
   OPCIONES_PRESUPUESTO,
   OPCIONES_PRESUPUESTO_DEFECTO,
@@ -29,11 +35,12 @@ export class IaModule {
       module: IaModule,
       global: true,
       imports: [AuditoriaModule],
-      controllers: [ClavesController, AgentesController, PromptsController],
+      controllers: [ClavesController, AgentesController, PromptsController, PreciosController],
       providers: [
         ClavesService,
         AgentesService,
         PromptsService,
+        PreciosService,
         GatewayIaService,
         PresupuestoService,
         { provide: OPCIONES_GATEWAY, useValue: gateway },

@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type AccionTope, AgenteIA, type ClientePrisma, Prisma } from '@interoffice/db';
+import {
+  type AccionTope,
+  AgenteIA,
+  type ClientePrisma,
+  Prisma,
+  type ProveedorIA,
+} from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { Compartida } from '../comun/compartida.js';
@@ -53,7 +59,18 @@ export interface DatosPresupuesto {
   topeMensualUsd: number;
   alertasPct: number[];
   accionAlTope: AccionTope;
+  /** `undefined` deja el que había; `null` lo quita. */
+  economico?: { proveedor: ProveedorIA; modelo: string } | null | undefined;
 }
+
+/** El modelo económico guardado, o `null`. */
+const economicoDe = (fila: {
+  proveedorEconomico: ProveedorIA | null;
+  modeloEconomico: string | null;
+}) =>
+  fila.proveedorEconomico && fila.modeloEconomico
+    ? { proveedor: fila.proveedorEconomico, modelo: fila.modeloEconomico }
+    : null;
 
 const num = (valor: Prisma.Decimal | number | null | undefined) =>
   valor === null || valor === undefined ? 0 : redondearUsd(Number(valor));
@@ -203,6 +220,7 @@ export class GastoService {
             topeMensualUsd: num(presupuesto.topeMensualUsd),
             alertasPct: presupuesto.alertasPct,
             accionAlTope: presupuesto.accionAlTope,
+            economico: economicoDe(presupuesto),
             updatedAt: presupuesto.updatedAt,
             usadoPct: porcentajeUsado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
             alertasAlcanzadas: alertasAlcanzadas(
@@ -243,6 +261,13 @@ export class GastoService {
   /** Fija el tope del mes, sus alertas y qué hace el gateway al llegar (fase 5). */
   async guardarPresupuesto(datos: DatosPresupuesto, actor: Actor) {
     const alertasPct = [...new Set(datos.alertasPct)].sort((a, b) => a - b);
+    const economico =
+      datos.economico === undefined
+        ? {}
+        : {
+            proveedorEconomico: datos.economico?.proveedor ?? null,
+            modeloEconomico: datos.economico?.modelo ?? null,
+          };
     return this.bd.$transaction(async (tx) => {
       // Dos cambios a la vez se ordenan: cada auditoría lleva el «antes» que de verdad
       // sobrescribió, y la primera creación no choca con otra (P2002).
@@ -255,18 +280,24 @@ export class GastoService {
           topeMensualUsd: datos.topeMensualUsd,
           alertasPct,
           accionAlTope: datos.accionAlTope,
+          ...economico,
         },
         update: {
           topeMensualUsd: datos.topeMensualUsd,
           alertasPct,
           accionAlTope: datos.accionAlTope,
+          ...economico,
         },
       });
-      const foto = (fila: typeof guardado) => ({
-        topeMensualUsd: fila.topeMensualUsd.toString(),
-        alertasPct: fila.alertasPct.join(','),
-        accionAlTope: fila.accionAlTope,
-      });
+      const foto = (fila: typeof guardado) => {
+        const modelo = economicoDe(fila);
+        return {
+          topeMensualUsd: fila.topeMensualUsd.toString(),
+          alertasPct: fila.alertasPct.join(','),
+          accionAlTope: fila.accionAlTope,
+          economico: modelo ? `${modelo.proveedor}:${modelo.modelo}` : null,
+        };
+      };
       await this.auditoria.registrarCambio(
         {
           actorId: actor.actorId,
@@ -283,6 +314,7 @@ export class GastoService {
         topeMensualUsd: num(guardado.topeMensualUsd),
         alertasPct: guardado.alertasPct,
         accionAlTope: guardado.accionAlTope,
+        economico: economicoDe(guardado),
         updatedAt: guardado.updatedAt,
       };
     });
