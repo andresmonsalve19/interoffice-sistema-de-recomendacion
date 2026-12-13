@@ -31,7 +31,8 @@ Restricciones del proyecto:
    - Cada modelo se reintenta **2 veces** ante errores pasajeros: 408, 409, 429, 5xx o red. Las esperas son de 0,5 s y 1,5 s (×3 cada vez). Se respeta `retry-after` si el proveedor lo envía.
    - Si pide esperar más de 10 s, se pasa al respaldo.
    - Un 400, 401, 403 o 404 no se reintenta: pasa directo al respaldo. Tampoco un 429 por saldo agotado (`insufficient_quota`).
-   - **Plazo por intento de 25 s.** Un proveedor que no contesta se corta y pasa al respaldo sin reintentarse (motivo `tiempo`). En streaming el plazo cubre solo hasta el primer contenido: no corta una respuesta larga que ya está llegando.
+   - **Plazo por intento de 25 s.** Un proveedor que no contesta se corta y pasa al respaldo sin reintentarse (motivo `tiempo`). En streaming el plazo cubre solo hasta el primer contenido: no corta una respuesta larga que ya está llegando. Un flujo que llega después del corte se cancela para que no siga generando tokens.
+   - Si el tiempo total se acaba (o quien llama cancela), el error conserva los intentos que ya fallaron, incluido el que estaba en curso (motivo `tiempo`): el panel dice qué modelo no contestó.
    - Un nombre de modelo inválido, una clave que no se puede descifrar o una fábrica que falla también pasan al respaldo, con su motivo (`modelo_invalido`, `clave_ilegible`, `otro`) y el nombre de la clase del error como causa, nunca su mensaje.
 4. **El respaldo es opcional y se configura en el panel**, en `AgentConfig.proveedorRespaldo` y `modeloRespaldo`.
    - Van juntos o no van: un CHECK lo impone en la BD.
@@ -52,7 +53,8 @@ Restricciones del proyecto:
    - En streaming se mide al terminar el flujo. Un flujo cortado (por el cliente o por la red), uno que termina sin la parte `finish` o una respuesta sin conteo de tokens no se pueden medir: se avisa en el log (`ia.uso_sin_medir`, con el motivo `cancelada`, `interrumpida`, `sin_cierre` o `sin_conteo`) (B43).
    - Los tokens leídos de la caché del proveedor se cobran al precio de entrada normal (`inputTokens.total` los incluye): el costo puede quedar algo por encima del real. Los de razonamiento van en la salida.
 8. **Prueba desde el panel:** `POST admin-api/ia/agentes/:agente/probar`.
-   - Usa `gateway.probar(agente)`, que manda el mensaje fijo «Responda solo con la palabra: listo», **sin el prompt del agente ni datos del negocio**, con 32 tokens de salida (o menos, si el agente tiene un tope menor) y 30 s de tope. `generarTexto` siempre exige el prompt activo: no hay una opción para saltarlo.
+   - Usa `gateway.probar(agente)`, que manda el mensaje fijo «Responda solo con la palabra: listo», **sin el prompt del agente ni datos del negocio**, con 32 tokens de salida (o menos, si el agente tiene un tope menor), 11 s por intento y 25 s en total: si el principal se cuelga, el respaldo alcanza a contestar, y todo termina antes de los 30 s que el panel espera cada pedido.
+   - Si después de responder no se puede leer el precio del modelo, la prueba sale bien y avisa «sin precio» (log `ia.precio_sin_leer`): la llamada ya se cobró y un 500 invitaría a repetirla. `generarTexto` siempre exige el prompt activo: no hay una opción para saltarlo.
    - Responde 200 con quién respondió, o con el código y los intentos, porque la API oculta los mensajes de un 5xx.
    - Se permite una prueba por agente cada 10 s (429 `prueba_reciente`) y 30 por hora entre todos (429 `demasiadas_pruebas`).
    - Queda en la auditoría como `agente_ia.probado`, con el id del agente, el modelo y el resultado, también si falla por dentro (`error_interno`).
@@ -72,5 +74,5 @@ Restricciones del proyecto:
 - Cambiar el proveedor o el modelo de un agente en el panel vale desde la siguiente llamada. La prueba contra la BD lo comprueba (`gateway.integracion.test.ts`).
 - El gasto del tablero (4.5) empieza a llenarse con datos reales. Mientras `ModelPricing` no tenga precios, cada llamada cuesta 0: hace falta cargarlos (B43) antes de aplicar el tope (5.5).
 - Un error a mitad de un stream no pasa al respaldo: el asesor (5.2) debe mostrar un aviso y dejar reintentar.
-- La espera máxima de una llamada es acotada: 25 s por intento, hasta 3 intentos por modelo y 2 modelos, más las esperas, y siempre dentro del tiempo total (60 s por defecto, 30 s en la prueba). Quien llama puede cortar antes con `AbortSignal`.
+- La espera máxima de una llamada es acotada: 25 s por intento, hasta 3 intentos por modelo y 2 modelos, más las esperas, y siempre dentro del tiempo total (60 s por defecto; en la prueba, 11 s por intento y 25 s en total). Quien llama puede cortar antes con `AbortSignal`.
 - El límite de la prueba vive en la memoria del proceso: con varias réplicas de la API, cada una tendría el suyo. Hoy hay una sola (docs/05).
