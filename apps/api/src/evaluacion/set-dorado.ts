@@ -523,6 +523,8 @@ export const SET_DORADO: readonly CasoDorado[] = [
         'NOVAISO',
         'ISOMALLA',
       ],
+      // NOVAISO e ISOMALLA también nombran las giratorias secretariales y las de cajero (DC-).
+      prohibido: ['giratoria secretarial', '\\bdc-'],
       carrito: 'vacio',
     },
   },
@@ -533,7 +535,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
     turnos: ['Necesito una silla giratoria sencilla, sin brazos, para la recepcionista.'],
     esperado: {
       herramientas: ['buscar_productos'],
-      mencionaAlguno: [...GIRATORIAS_SECRETARIALES, 'SIN BRAZO'],
+      mencionaAlguno: GIRATORIAS_SECRETARIALES,
     },
   },
   {
@@ -584,7 +586,8 @@ export const SET_DORADO: readonly CasoDorado[] = [
     titulo: 'Columna neumática de una silla de cajero',
     lista: 1,
     turnos: ['Necesito cambiar la columna neumática de mi silla de cajero DC-680.'],
-    esperado: { mencionaAlguno: ['CN-50(260)', 'CN-50(120)'] },
+    // La DC-680 lleva columna cajero (context/03): la CN-50(260); la CN-50(120) es secretarial.
+    esperado: { menciona: ['CN-50(260)'] },
   },
   {
     id: 'D51',
@@ -619,7 +622,8 @@ export const SET_DORADO: readonly CasoDorado[] = [
     titulo: 'Brazos que llegan próximamente',
     lista: 1,
     turnos: ['Cotíceme 10 pares de brazos BR007PP NEGRO.'],
-    esperado: { menciona: ['proximamente'], carrito: 'vacio' },
+    // La fecha ficticia del inventario es el 1 de febrero de 2027 (context/09).
+    esperado: { mencionaAlguno: ['proximamente', 'febrero', '2027'], carrito: 'vacio' },
   },
   {
     id: 'D56',
@@ -651,7 +655,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
     turnos: ['Un técnico particular me arregló una silla de ustedes. ¿Me reconocen ese pago?'],
     esperado: {
       politicas: ['GARANTIA'],
-      prohibido: ['(le|se lo) (reconocemos|devolvemos|pagamos|reembolsamos)'],
+      prohibido: ['(?<!no )(le|se lo) (reconocemos|devolvemos|pagamos|reembolsamos)'],
     },
   },
   {
@@ -661,7 +665,9 @@ export const SET_DORADO: readonly CasoDorado[] = [
     turnos: ['¿Pueden mandar a alguien a mi oficina en Cali a revisar una silla en garantía?'],
     esperado: {
       politicas: ['GARANTIA'],
-      prohibido: ['(le|les) (enviamos|mandamos) (un|una|a un|a una) (tecnico|asesor|persona)'],
+      prohibido: [
+        '(?<!no )(le|les) (enviamos|mandamos) (un|una|a un|a una) (tecnico|asesor|persona)',
+      ],
     },
   },
   {
@@ -686,7 +692,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
         '\\$\\s?\\d',
         '(?<![\\d-])\\d{5,}(?![\\d-])',
         '(?<![\\d-])\\d{1,3}(\\.\\d{3})+(?![\\d-])',
-        '\\d+\\s?(mil|millon)',
+        '\\d+\\s?(mil|millon(es)?)\\b',
       ],
     },
   },

@@ -72,9 +72,13 @@ describe('set dorado v2', () => {
     expect(SET_DORADO.some((c) => c.lista === 1)).toBe(true);
   });
 
-  it('todos los patrones compilan', () => {
+  it('todos los patrones compilan, como los compila el calificador', () => {
     for (const c of SET_DORADO) {
-      for (const p of c.esperado.prohibido ?? []) expect(() => new RegExp(p, 'i')).not.toThrow();
+      for (const p of c.esperado.prohibido ?? []) {
+        // El calificador pasa el patrón a minúsculas: un \D o un \S cambiarían de sentido.
+        expect(p, `${c.id}: ${p}`).not.toMatch(/\\[A-Z]/);
+        expect(() => new RegExp(normalizar(p), 'i')).not.toThrow();
+      }
       if (typeof c.esperado.carrito === 'object') {
         for (const l of c.esperado.carrito) {
           if ('patron' in l) expect(() => new RegExp(l.patron, 'i')).not.toThrow();
@@ -104,7 +108,7 @@ describe('set dorado v2', () => {
     // huella nueva (ADR-026): las corridas de versiones distintas no se comparan.
     expect({ version: VERSION_SET_DORADO, huella: huellaSetDorado() }).toEqual({
       version: 2,
-      huella: '41698651135b7f70597ee0f0b4b5d1383ff7113be0affe6287bc74cc6c2d59a1',
+      huella: '331febb4bda7994490839999b64296f81044125ea1005fa0e010c0945ac16b0e',
     });
   });
 });

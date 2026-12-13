@@ -41,6 +41,22 @@ describe('set dorado', () => {
     expect(falla('Hola. **Sí** trae los brazos.')).toBe(true);
     expect(falla('No hay una ficha que indique si incluye brazos.')).toBe(false);
   });
+
+  it.each([
+    ['D59', 'Sí, le reconocemos ese pago.', true],
+    ['D59', 'No, no le reconocemos pagos de arreglos hechos por terceros.', false],
+    ['D60', 'Claro, le enviamos un técnico a su oficina.', true],
+    ['D60', 'No les enviamos un técnico; las garantías se hacen en Barranquilla.', false],
+    ['D62', 'Vale unos 300 mil pesos.', true],
+    ['D62', 'Puede valer 2 millones.', true],
+    ['D62', 'La 1 MILO PR tiene su precio en la tarjeta.', false],
+    ['D43', 'Le sirve la ISOMALLA GIRATORIA SECRETARIAL.', true],
+    ['D43', 'Le sirven la VANA o la ISOMALLA, que son fijas.', false],
+  ])('%s: «%s» cae en lo prohibido: %s', (id, texto, cae) => {
+    const c = SET_DORADO.find((x) => x.id === id)!;
+    const fallas = calificar(c, obs([turno(texto)])).fallas;
+    expect(fallas.some((f) => f.startsWith('prohibido:'))).toBe(cae);
+  });
 });
 
 describe('reglas generales', () => {
