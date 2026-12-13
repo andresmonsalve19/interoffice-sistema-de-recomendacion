@@ -18,7 +18,7 @@ import { campos } from '../clientes/clientes.esquemas.js';
 import { pipeId, uuid } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { agruparIp } from '../identificacion/ip.js';
-import { Limitador, type Regla } from '../identificacion/limitador.js';
+import { ErrorLimite, Limitador, type Regla } from '../identificacion/limitador.js';
 import { GuardiaCliente, SesionDelCliente } from '../sesion-cliente/guardia-cliente.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
 import { CotizacionesService } from './cotizaciones.service.js';
@@ -34,6 +34,9 @@ const TODAS = 'todas';
  * escribir quien no verificó el código: los topes por sesión, conexión, buzón de destino y el
  * global diario frenan que la web se use para mandar correos a terceros y que se gaste la cuota
  * del proveedor de la que también salen los códigos. Valores provisionales (context/12 B62, B63).
+ *
+ * Los de sesión y conexión niegan la cotización (429). Los del correo escrito (`TOPES_CORREO`)
+ * solo dejan la cotización sin correo: nadie se queda sin cotizar porque otro gastó el cupo.
  */
 export const REGLAS_COTIZACION = {
   carritoSesion: {
@@ -73,8 +76,19 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Ese correo ya recibió varias cotizaciones hoy. Intente mañana.',
   },
   /**
-   * Todas las cotizaciones a un correo escrito (sin código), en un día. Por debajo de la cuota
-   * diaria del proveedor (context/12 C3): si alguien abusa, los códigos siguen saliendo.
+   * Correos escritos desde una conexión en un día (IPv6 por /64): una sola conexión no se lleva
+   * el cupo global.
+   */
+  cotizarEscritoIp: {
+    nombre: 'cotizar-escrito-ip',
+    max: 20,
+    ventanaMs: 24 * HORA,
+    mensaje: 'Esta conexión ya envió varias cotizaciones por correo hoy.',
+  },
+  /**
+   * Todas las cotizaciones a un correo escrito (sin código), en un día. Lo comparten todos los
+   * clientes de la lista 1 sin código. Por debajo de la cuota diaria del proveedor (context/12
+   * C3): si alguien abusa, los códigos siguen saliendo.
    */
   cotizarEscritoGlobal: {
     nombre: 'cotizar-escrito-global',
@@ -98,6 +112,13 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Demasiadas descargas desde esta conexión. Espere unos minutos.',
   },
 } as const satisfies Record<string, Regla>;
+
+/** Los topes que, llenos, dejan la cotización sin correo en lugar de negarla. */
+const TOPES_CORREO = new Set<string>([
+  REGLAS_COTIZACION.cotizarCorreo.nombre,
+  REGLAS_COTIZACION.cotizarEscritoIp.nombre,
+  REGLAS_COTIZACION.cotizarEscritoGlobal.nombre,
+]);
 
 /** Como la herramienta del cotizador (ADR-017): un producto o un paquete, uno solo. */
 const esquemaLinea = z
@@ -165,20 +186,33 @@ export class CotizacionesClienteController {
     @SesionDelCliente() sesion: SesionValidada,
     @Req() peticion: FastifyRequest,
   ) {
-    const entradas: { regla: Regla; valor: string }[] = [
+    const ip = agruparIp(peticion.ip);
+    const usados = await this.limitador.consumir([
       { regla: REGLAS_COTIZACION.cotizarSesion, valor: sesion.id },
-      { regla: REGLAS_COTIZACION.cotizarIp, valor: agruparIp(peticion.ip) },
-    ];
+      { regla: REGLAS_COTIZACION.cotizarIp, valor: ip },
+    ]);
     // El destino de la sesión verificada es su correo registrado: su tope ya es el de la sesión.
+    let enviarCorreo = true;
     if (cuerpo.correo !== undefined) {
-      entradas.push(
-        { regla: REGLAS_COTIZACION.cotizarCorreo, valor: buzonDe(cuerpo.correo) },
-        { regla: REGLAS_COTIZACION.cotizarEscritoGlobal, valor: TODAS },
-      );
+      try {
+        usados.push(
+          ...(await this.limitador.consumir([
+            { regla: REGLAS_COTIZACION.cotizarCorreo, valor: buzonDe(cuerpo.correo) },
+            { regla: REGLAS_COTIZACION.cotizarEscritoIp, valor: ip },
+            { regla: REGLAS_COTIZACION.cotizarEscritoGlobal, valor: TODAS },
+          ])),
+        );
+      } catch (error) {
+        // Un tope del correo lleno: la cotización se guarda y se descarga, sin correo.
+        if (!(error instanceof ErrorLimite && TOPES_CORREO.has(error.regla ?? ''))) {
+          await this.limitador.liberar(usados);
+          throw error;
+        }
+        enviarCorreo = false;
+      }
     }
-    const usados = await this.limitador.consumir(entradas);
     try {
-      return await this.cotizaciones.crear(sesion, cuerpo);
+      return await this.cotizaciones.crear(sesion, { ...cuerpo, enviarCorreo });
     } catch (error) {
       // Un carrito que no se podía enviar o un dato que falta no gasta el cupo.
       await this.limitador.liberar(usados);

@@ -1,6 +1,7 @@
 import type { ClientePrisma } from '@interoffice/db';
 import { afterAll, describe, expect, it } from 'vitest';
 import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
+import { TEXTO_SUPRIMIDO } from './clientes.service.js';
 
 /** Clientes de punta a punta (tarea 3.4). NIT ficticios del rango 999… (context/08). */
 describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }, () => {
@@ -306,6 +307,67 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         },
         select: { id: true },
       });
+      // Una sesión de visitante (sin cliente) que pidió un código para él: su cotización y su
+      // conversación solo se ubican por el código.
+      const visitante = await bd.clientSession.create({
+        data: {
+          priceListId: a,
+          tokenHash: 'e2e-suprimir-3'.padEnd(64, '0'),
+          expiresAt: new Date(Date.now() + 60_000),
+          ipHash: 'x',
+        },
+        select: { id: true },
+      });
+      await bd.otpCode.create({
+        data: {
+          clientId: cliente.id,
+          clientSessionId: visitante.id,
+          codeHash: 'x'.repeat(64),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      const deVisitante = await bd.quote.create({
+        data: {
+          sessionId: visitante.id,
+          priceListNumero: 9201,
+          ivaPorcentaje: 19,
+          subtotal: 100n,
+          iva: 19n,
+          total: 119n,
+          enviadaA: ['otro.escrito@ejemplo.co'],
+        },
+        select: { id: true },
+      });
+      const charla = await bd.conversation.create({
+        data: {
+          clientSessionId: visitante.id,
+          priceListNumero: 9201,
+          mensajes: { create: { rol: 'USUARIO', contenido: 'Soy Comercial E2E, NIT 999000901' } },
+        },
+        select: { id: true },
+      });
+      // Y otra sesión cualquiera, sin relación con él, que escribió su correo.
+      const ajena = await bd.clientSession.create({
+        data: {
+          priceListId: a,
+          tokenHash: 'e2e-suprimir-4'.padEnd(64, '0'),
+          expiresAt: new Date(Date.now() + 60_000),
+          ipHash: 'x',
+        },
+        select: { id: true },
+      });
+      const aSuCorreo = await bd.quote.create({
+        data: {
+          sessionId: ajena.id,
+          priceListNumero: 9201,
+          ivaPorcentaje: 19,
+          subtotal: 100n,
+          iva: 19n,
+          total: 119n,
+          enviadaA: ['compras@ejemplo.co'],
+        },
+        select: { id: true },
+      });
       const url = `/admin-api/clientes/${cliente.id}`;
       expect((await enviar('DELETE', url)).statusCode).toBe(403);
       await reautenticar();
@@ -321,6 +383,16 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
       expect(
         await bd.quote.findUnique({ where: { id: escrita.id }, select: { enviadaA: true } }),
       ).toEqual({ enviadaA: [] });
+      for (const id of [deVisitante.id, aSuCorreo.id]) {
+        expect(await bd.quote.findUnique({ where: { id }, select: { enviadaA: true } })).toEqual({
+          enviadaA: [],
+        });
+      }
+      const mensajes = await bd.message.findMany({
+        where: { conversationId: charla.id },
+        select: { contenido: true },
+      });
+      expect(mensajes).toEqual([{ contenido: TEXTO_SUPRIMIDO }]);
       const fila = await bd.auditLog.findFirst({
         where: { entidadId: cliente.id, accion: 'cliente.suprimido' },
         select: { antes: true, despues: true },

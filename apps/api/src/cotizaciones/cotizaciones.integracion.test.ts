@@ -318,11 +318,12 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(r.statusCode).toBe(201);
       const creada = cuerpo<CotizacionCreada>(r);
       expect(creada.correoEnCamino).toBe(false);
+      expect(creada.sinCorreo).toBe('cola');
       const guardada = await contexto.bd.quote.findUniqueOrThrow({ where: { id: creada.id } });
       expect(guardada.envioEstado).toBe('FALLIDA');
     }));
 
-  it('limita las cotizaciones por correo de destino, sin gastar cupo en un rechazo', () =>
+  it('con el tope del correo lleno, la cotización se guarda sin correo y se descarga', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 1000, 900);
       const max = REGLAS_COTIZACION.cotizarCorreo.max;
@@ -340,17 +341,38 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       }
       const g = await sesionLista1(contexto, '203.0.113.200');
       await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
+      const encolados = contexto.encolados.length;
       const excedida = await cotizar(contexto.web, g, { correo });
-      expect(excedida.statusCode).toBe(429);
+      // Nadie se queda sin cotizar porque otro gastó el cupo: se guarda, sin correo.
+      expect(excedida.statusCode).toBe(201);
+      const sinCorreo = cuerpo<CotizacionCreada>(excedida);
+      expect(sinCorreo).toMatchObject({ correoEnCamino: false, sinCorreo: 'tope' });
+      expect(
+        await contexto.bd.quote.findUniqueOrThrow({
+          where: { id: sinCorreo.id },
+          select: { envioEstado: true },
+        }),
+      ).toEqual({ envioEstado: 'NO_ENVIADA' });
+      expect(contexto.encolados.length).toBe(encolados);
+      const pdf = await contexto.web(
+        'GET',
+        `/api/cliente/cotizaciones/${sinCorreo.id}/pdf`,
+        undefined,
+        { galleta: g },
+      );
+      expect(pdf.statusCode).toBe(200);
       // Una etiqueta +algo llega al mismo buzón: cuenta en el mismo tope.
       const conEtiqueta = await cotizar(contexto.web, g, { correo: 'destino.limite+2@ejemplo.co' });
-      expect(conEtiqueta.statusCode).toBe(429);
+      expect(cuerpo<CotizacionCreada>(conEtiqueta).sinCorreo).toBe('tope');
       // El mismo carrito a otro correo sí sale.
       const otro = await cotizar(contexto.web, g, { correo: 'otro.destino@ejemplo.co' });
       expect(otro.statusCode).toBe(201);
+      expect(cuerpo<CotizacionCreada>(otro).correoEnCamino).toBe(true);
     }));
 
-  it('una sesión revocada entre ver el carrito y cotizar no cotiza (401) ni deja cotización', () =>
+  // La guardia ya da el 401; la revisión dentro de la transacción cubre la revocación que llega
+  // después de la guardia, que esta prueba no alcanza a provocar.
+  it('una sesión revocada después de ver el carrito no cotiza (401) ni deja cotización', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 1000, 900);
       const g = await sesionLista1(contexto);

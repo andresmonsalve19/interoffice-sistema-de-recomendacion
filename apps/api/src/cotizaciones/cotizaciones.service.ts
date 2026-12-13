@@ -19,6 +19,11 @@ import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import { PreciosClienteService } from '../precios/precios-cliente.service.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
 
+interface PdfCotizacion {
+  nombre: string;
+  datos: Buffer;
+}
+
 /** Igual que la guardia: la web pide identificarse de nuevo. */
 function sesionVencida(): ErrorApi {
   return new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
@@ -35,20 +40,44 @@ function noCotizable(): ErrorApi {
 
 /** PDFs recientes en memoria: la cotización no cambia, así que su PDF tampoco. */
 const PDFS_EN_MEMORIA = 50;
+/**
+ * Cuánto se guarda un PDF: lleva datos personales (nombre, documento y correo), que no se
+ * retienen en memoria más de lo necesario (docs/03 §30).
+ */
+const VIDA_PDF_MS = 15 * 60_000;
 /** El PDF ocupa el hilo de la API mientras se arma: pocos a la vez, para no frenar el chat. */
 const PDFS_A_LA_VEZ = 2;
+/** Cuántos PDF pueden esperar turno; los demás reciben 503 en lugar de colgarse. */
+const PDFS_EN_ESPERA = 20;
 
-/** Deja pasar `maximo` tareas a la vez; las demás esperan en orden. */
+/** La API está ocupada armando PDF: la web pide intentar en un momento. */
+function pdfOcupado(): ErrorApi {
+  return new ErrorApi(
+    503,
+    'ocupado',
+    'Estamos generando muchos PDF a la vez. Intente en unos segundos.',
+  );
+}
+
+/**
+ * Deja pasar `maximo` tareas a la vez; las demás esperan en orden, hasta `enEspera`. Con la
+ * cola llena lanza lo que dé `lleno`.
+ */
 export class Semaforo {
   private libres: number;
   private readonly espera: (() => void)[] = [];
 
-  constructor(maximo: number) {
+  constructor(
+    maximo: number,
+    private readonly enEspera = Number.POSITIVE_INFINITY,
+    private readonly lleno: () => Error = () => new Error('Semáforo lleno'),
+  ) {
     this.libres = maximo;
   }
 
   async con<T>(tarea: () => Promise<T>): Promise<T> {
     if (this.libres > 0) this.libres -= 1;
+    else if (this.espera.length >= this.enEspera) throw this.lleno();
     else await new Promise<void>((seguir) => this.espera.push(seguir));
     try {
       return await tarea();
@@ -64,6 +93,11 @@ export interface PedidoCotizacion {
   /** Solo en la sesión sin código: la que tiene el código usa el correo registrado. */
   correo?: string | undefined;
   conversacionId?: string | undefined;
+  /**
+   * `false` si el destino o el total del día llegaron a su tope: la cotización se guarda igual
+   * (`NO_ENVIADA`) y se descarga, pero el correo no se encola.
+   */
+  enviarCorreo?: boolean;
 }
 
 /**
@@ -74,8 +108,9 @@ export interface PedidoCotizacion {
 @Injectable()
 export class CotizacionesService {
   private readonly registro = new Logger(CotizacionesService.name);
-  private readonly pdfs = new Map<string, { nombre: string; datos: Buffer }>();
-  private readonly armado = new Semaforo(PDFS_A_LA_VEZ);
+  /** Por id: el PDF listo (con su hora) o el que se está armando, que se comparte. */
+  private readonly pdfs = new Map<string, { pdf: Promise<PdfCotizacion>; hora: number }>();
+  private readonly armado = new Semaforo(PDFS_A_LA_VEZ, PDFS_EN_ESPERA, pdfOcupado);
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -141,6 +176,7 @@ export class CotizacionesService {
       ]);
     }
 
+    const enviarCorreo = pedido.enviarCorreo ?? true;
     const creada = await this.bd.$transaction(async (tx) => {
       // Como en el carrito (ADR-017): en fila con sus cambios, y solo si la sesión sigue viva y
       // con la misma lista (el admin pudo cerrarla o cambiarle la lista, ADR-011).
@@ -192,6 +228,7 @@ export class CotizacionesService {
           iva: BigInt(totales.iva),
           total: BigInt(totales.total),
           enviadaA: [correo],
+          ...(enviarCorreo ? {} : { envioEstado: 'NO_ENVIADA' as const }),
           items: {
             create: conPrecio.map((l, orden) => ({
               productId: l.tipo === 'producto' ? l.id : null,
@@ -215,12 +252,20 @@ export class CotizacionesService {
     this.registro.log(
       `Cotización ${creada.id} (sesión ${sesion.id}, ${creada.lineas} líneas) creada`,
     );
+    const respuesta = {
+      id: creada.id,
+      numero: creada.numero,
+      correo: enmascararCorreo(creada.correo),
+      totales: creada.totales,
+    };
+    if (!enviarCorreo) {
+      this.registro.warn(`Cotización ${creada.id} guardada sin correo: tope del día`);
+      return { ...respuesta, correoEnCamino: false, sinCorreo: 'tope' };
+    }
     const trabajo: TrabajoEnvioCotizacion = { cotizacionId: creada.id };
-    let correoEnCamino = true;
     try {
       await this.cola.enviar(COLA_ENVIAR_COTIZACION, trabajo);
     } catch (error) {
-      correoEnCamino = false;
       // Solo el tipo: el mensaje de la conexión podría traer el host o la URL.
       this.registro.error(
         `No se pudo encolar el correo de la cotización ${creada.id} (${tipoDeError(error)}).`,
@@ -231,42 +276,46 @@ export class CotizacionesService {
         where: { id: creada.id, envioEstado: 'PENDIENTE' },
         data: { envioEstado: 'FALLIDA' },
       });
+      return { ...respuesta, correoEnCamino: false, sinCorreo: 'cola' };
     }
-    return {
-      id: creada.id,
-      numero: creada.numero,
-      correo: enmascararCorreo(creada.correo),
-      totales: creada.totales,
-      correoEnCamino,
-    };
+    return { ...respuesta, correoEnCamino: true, sinCorreo: null };
   }
 
   /** El PDF de una cotización de esta sesión; la de otra sesión no existe para ella (404). */
-  async pdf(sesion: SesionValidada, id: string): Promise<{ nombre: string; datos: Buffer }> {
+  async pdf(sesion: SesionValidada, id: string): Promise<PdfCotizacion> {
     const propia = await this.bd.quote.findFirst({
       where: { id, sessionId: sesion.id },
       select: { id: true },
     });
     if (!propia) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa cotización.');
     this.registro.log(`PDF de la cotización ${id} (sesión ${sesion.id})`);
+    const ahora = this.reloj();
     const guardado = this.pdfs.get(id);
-    if (guardado) {
-      // El más reciente queda al final: sale el que hace más tiempo no se pide.
-      this.pdfs.delete(id);
+    this.pdfs.delete(id);
+    if (guardado && ahora - guardado.hora < VIDA_PDF_MS) {
+      // El más reciente queda al final: sale el que hace más tiempo no se pide. La hora no se
+      // renueva: a los 15 minutos de armado se vuelve a armar.
       this.pdfs.set(id, guardado);
-      return guardado;
+      return guardado.pdf;
     }
-    const pdf = await this.armado.con(async () => {
+    // Dos descargas a la vez de la misma cotización comparten el mismo armado.
+    const pdf = this.armado.con(async () => {
       const datos = await cargarCotizacion(this.bd, id);
       if (!datos) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa cotización.');
       return { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) };
     });
-    this.pdfs.set(id, pdf);
+    this.pdfs.set(id, { pdf, hora: ahora });
     if (this.pdfs.size > PDFS_EN_MEMORIA) {
       const viejo = this.pdfs.keys().next().value;
       if (viejo !== undefined) this.pdfs.delete(viejo);
     }
-    return pdf;
+    try {
+      return await pdf;
+    } catch (error) {
+      // Un armado que falló no se guarda: la próxima descarga lo intenta de nuevo.
+      if (this.pdfs.get(id)?.pdf === pdf) this.pdfs.delete(id);
+      throw error;
+    }
   }
 
   /** Las líneas del carrito con el precio de la lista de la sesión y el código del producto. */
