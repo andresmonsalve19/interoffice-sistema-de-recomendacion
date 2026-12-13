@@ -1,0 +1,163 @@
+import {
+  calcularDvNit,
+  DIGITOS_CODIGO,
+  esCorreoValido,
+  LARGO_MAXIMO_CORREO,
+  normalizarCorreo,
+  normalizarDocumento,
+} from '@interoffice/shared';
+import type { DetalleError } from './api';
+
+/**
+ * Reglas de la identificación del cliente en la web (tarea 6.1, context/08, ADR-010). La API
+ * vuelve a revisarlo todo: esto solo evita un envío que ella rechazaría y pone el error en su
+ * campo. Los mensajes son los mismos de la API (`clientes.esquemas.ts`).
+ */
+
+export type TipoCliente = 'PERSONA_NATURAL' | 'EMPRESA';
+export type TipoDocumento = 'CC' | 'CE' | 'NIT';
+
+export const NOMBRES_TIPO: Record<TipoCliente, string> = {
+  PERSONA_NATURAL: 'Persona natural',
+  EMPRESA: 'Empresa',
+};
+
+export const NOMBRES_DOCUMENTO: Record<TipoDocumento, string> = {
+  CC: 'Cédula de ciudadanía',
+  CE: 'Cédula de extranjería',
+  NIT: 'NIT',
+};
+
+/** Una empresa se identifica con NIT (context/12 B12); una persona, con cédula o NIT. */
+export const DOCUMENTOS_POR_TIPO: Record<TipoCliente, readonly TipoDocumento[]> = {
+  PERSONA_NATURAL: ['CC', 'CE', 'NIT'],
+  EMPRESA: ['NIT'],
+};
+
+/** Igual que la API (`texto(200)` del nombre). */
+export const LARGO_MAXIMO_NOMBRE = 200;
+
+export interface DatosDocumento {
+  tipo: TipoCliente;
+  tipoDoc: TipoDocumento;
+  documento: string;
+  /** Lo escrito en el campo del DV (solo NIT). */
+  dv: string;
+}
+
+export interface DatosRegistro extends DatosDocumento {
+  nombre: string;
+  correo: string;
+  autorizaDatos: boolean;
+}
+
+export type Errores = Partial<
+  Record<'documento' | 'dv' | 'nombre' | 'correo' | 'autorizaDatos' | 'codigo', string>
+>;
+
+/** El cuerpo de `POST identificar`, sin el token de Turnstile. */
+export interface Documento {
+  tipoDoc: TipoDocumento;
+  documento: string;
+  dv: number | null;
+}
+
+/** Caracteres invisibles o de control, que la API rechaza en el nombre. */
+const INVISIBLES = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+
+/**
+ * Revisa el documento y el DV. Devuelve el documento listo para enviar (sin separadores ni
+ * ceros a la izquierda) o los errores por campo.
+ */
+export function revisarDocumento(
+  datos: DatosDocumento,
+): { ok: true; documento: Documento } | { ok: false; errores: Errores } {
+  const errores: Errores = {};
+  const documento = normalizarDocumento(datos.documento);
+  if (!documento) {
+    errores.documento = datos.documento.trim()
+      ? 'Debe tener de 1 a 15 dígitos, sin letras ni guiones.'
+      : 'Escriba el número de documento.';
+  }
+  if (!DOCUMENTOS_POR_TIPO[datos.tipo].includes(datos.tipoDoc)) {
+    errores.documento = 'Una empresa se identifica con NIT.';
+  }
+  let dv: number | null = null;
+  if (datos.tipoDoc === 'NIT') {
+    const escrito = datos.dv.trim();
+    if (!/^\d$/.test(escrito)) {
+      errores.dv = escrito ? 'El DV es un solo dígito.' : 'Falta el DV del NIT.';
+    } else {
+      dv = Number(escrito);
+      if (documento && calcularDvNit(documento) !== dv) {
+        errores.dv = 'El DV no corresponde al NIT: revise el número o el DV.';
+      }
+    }
+  }
+  if (!documento || Object.keys(errores).length > 0) return { ok: false, errores };
+  return { ok: true, documento: { tipoDoc: datos.tipoDoc, documento, dv } };
+}
+
+/** El cuerpo de `POST registro`, sin el token de Turnstile. */
+export interface Registro extends Documento {
+  tipo: TipoCliente;
+  nombre: string;
+  correo: string;
+  autorizaDatos: true;
+}
+
+/** Revisa todo el registro: documento, nombre, correo y la autorización de datos. */
+export function revisarRegistro(
+  datos: DatosRegistro,
+): { ok: true; registro: Registro } | { ok: false; errores: Errores } {
+  const documento = revisarDocumento(datos);
+  const errores: Errores = documento.ok ? {} : { ...documento.errores };
+
+  const nombre = datos.nombre.trim();
+  if (!nombre) errores.nombre = 'Escriba el nombre o la razón social.';
+  else if (nombre.length > LARGO_MAXIMO_NOMBRE) {
+    errores.nombre = `Debe tener como máximo ${LARGO_MAXIMO_NOMBRE} caracteres.`;
+  } else if (INVISIBLES.test(nombre)) errores.nombre = 'Tiene caracteres no permitidos.';
+
+  const correo = normalizarCorreo(datos.correo);
+  if (!correo) errores.correo = 'Escriba su correo.';
+  else if (correo.length > LARGO_MAXIMO_CORREO || !esCorreoValido(correo)) {
+    errores.correo = 'El correo no es válido.';
+  }
+
+  if (!datos.autorizaDatos) errores.autorizaDatos = 'Debe autorizar el tratamiento de sus datos.';
+
+  if (!documento.ok || Object.keys(errores).length > 0) return { ok: false, errores };
+  return {
+    ok: true,
+    registro: { ...documento.documento, tipo: datos.tipo, nombre, correo, autorizaDatos: true },
+  };
+}
+
+/** Quita espacios y guiones de un código pegado ("123 456", "123-456"). */
+export function normalizarCodigo(texto: string): string {
+  return texto.replace(/[\s-]/g, '');
+}
+
+export function esCodigoValido(codigo: string): boolean {
+  return new RegExp(`^\\d{${DIGITOS_CODIGO}}$`).test(codigo);
+}
+
+const CAMPOS: readonly (keyof Errores)[] = [
+  'documento',
+  'dv',
+  'nombre',
+  'correo',
+  'autorizaDatos',
+  'codigo',
+];
+
+/** Los errores por campo que devolvió la API (400 con `detalles`). */
+export function erroresDeDetalles(detalles: readonly DetalleError[]): Errores {
+  const errores: Errores = {};
+  for (const { campo, mensaje } of detalles) {
+    const nombre = CAMPOS.find((conocido) => conocido === campo);
+    if (nombre && !errores[nombre]) errores[nombre] = mensaje;
+  }
+  return errores;
+}
