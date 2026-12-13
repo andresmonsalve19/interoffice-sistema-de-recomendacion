@@ -8,7 +8,7 @@ const error = (codigo: string, estado = 400, detalles: ErrorApi['detalles'] = []
 
 describe('pasoInicial', () => {
   it('con sesión entra, con código pendiente lo pide y sin sesión identifica', () => {
-    expect(pasoInicial({ estado: 'ACCESO', nombre: null, huella: 'h' })).toEqual({
+    expect(pasoInicial({ estado: 'ACCESO', nombre: null, huella: 'h', etiqueta: null })).toEqual({
       tipo: 'entrar',
     });
     expect(pasoInicial({ estado: 'CODIGO_PENDIENTE' })).toMatchObject({

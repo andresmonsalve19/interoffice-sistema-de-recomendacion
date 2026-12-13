@@ -38,7 +38,7 @@ import {
   pasoInicial,
   pasoSiguiente,
 } from '../lib/pasos';
-import { AVISO_FIN_SESION, tomarAvisoFinSesion } from '../lib/fin-sesion';
+import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion, salir } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
 
@@ -144,9 +144,13 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     leerSesion(control.signal)
       .then((sesion) => {
         const accion = pasoInicial(sesion);
-        // Se lee siempre, para que no quede guardado y aparezca otro día.
+        // Se lee siempre, aquí y si falla la lectura, para que no quede guardado y aparezca otro
+        // día. No antes de leer la sesión: en desarrollo el efecto corre dos veces.
         const finSesion = tomarAvisoFinSesion();
         if (accion.tipo === 'entrar') {
+          // La sesión no se creó en esta pestaña después del aviso (otra persona pudo
+          // identificarse en otra): lo que se escribía antes no pasa a esta sesión.
+          olvidarFinSesion();
           navegando.current = true;
           router.replace(RUTA_ASESOR);
         } else if (accion.tipo === 'ir') {
@@ -160,6 +164,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
       })
       .catch((error: unknown) => {
         if (control.signal.aborted) return;
+        tomarAvisoFinSesion();
         // La región del mensaje ya está montada (también mientras carga): se anuncia.
         setPaso({ tipo: 'identificar' });
         setMensaje({ texto: mensajeDe(error), tono: 'error' });
@@ -376,6 +381,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
    */
   function usarOtroDocumento() {
     void conEnvio('salir', async () => {
+      // Quien sigue con otro documento puede ser otra persona: no le queda nada de antes.
+      olvidarFinSesion();
       await salir();
       setCodigo('');
       irA({ tipo: 'identificar' });
@@ -489,8 +496,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   );
 
   return (
-    // Mientras carga, la tarjeta ya ocupa el alto del formulario de identificación (unos 740 px
-    // de 412 px de ancho para arriba): así el pie no salta al llegar el formulario (CLS, 6.5).
+    // Mientras carga, la tarjeta ya ocupa el alto del formulario de identificación (741 a 749 px
+    // medidos de 412 a 1280 px de ancho): así el pie no salta al llegar el formulario (CLS, 6.5).
     <Tarjeta className={`flex flex-col gap-5 ${paso.tipo === 'cargando' ? 'min-h-[46rem]' : ''}`}>
       <div>
         {paso.tipo === 'cargando' ? (

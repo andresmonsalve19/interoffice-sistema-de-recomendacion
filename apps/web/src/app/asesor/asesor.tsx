@@ -37,7 +37,7 @@ import {
 } from '../../lib/flujo';
 import { textoPlano } from '../../lib/formato';
 import { calificar } from '../../lib/retroalimentacion';
-import { CANAL_SESION, leerSesion, salir } from '../../lib/sesion';
+import { CANAL_SESION, leerSesion, MENSAJE_SALIDA, salir } from '../../lib/sesion';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
 import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
@@ -166,6 +166,12 @@ export function Asesor() {
   const [intento, setIntento] = useState(0);
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [borrador, setBorrador] = useState('');
+  // El borrador volvió de la sesión anterior: se dice, con un botón para borrarlo (docs/03 §32).
+  const [recuperado, setRecuperado] = useState(false);
+  // De quién es lo escrito (la etiqueta del cliente) y lo último que hizo la persona: el borrador
+  // guardado al terminar la sesión solo vuelve al mismo cliente y dentro de 10 minutos.
+  const etiqueta = useRef<string | null>(null);
+  const actividad = useRef(0);
   const [enCurso, setEnCurso] = useState(false);
   const [errorEnvio, setErrorEnvio] = useState<ErrorEnvio | null>(null);
   const [tarjetas, setTarjetas] = useState<Record<string, Datos>>({});
@@ -223,8 +229,15 @@ export function Asesor() {
    * 3.3.7); al cargar sin sesión no hay nada que avisar.
    */
   const alInicio = useCallback(
-    (terminada = true) => {
-      if (terminada) marcarFinSesion(campo.current?.value ?? '');
+    (terminada = true, enviado = '') => {
+      // Al salir a propósito no se guarda nada: el aviso de `salir` a las otras pestañas también
+      // llega al canal de esta.
+      if (terminada && !saliendoRef.current) {
+        // Lo que no llegó a enviarse vuelve también al campo, antes de lo escrito después.
+        const escrito = campo.current?.value ?? '';
+        const texto = [enviado, escrito].filter((t) => t.trim()).join('\n\n');
+        marcarFinSesion(texto, { etiqueta: etiqueta.current, actividad: actividad.current });
+      }
       olvidar();
       setTarjetas({});
       setCarrito(null);
@@ -244,10 +257,14 @@ export function Asesor() {
       .then((s) => {
         if (s.estado === 'ACCESO') {
           huella.current = s.huella;
+          etiqueta.current = s.etiqueta;
           setSesion({ tipo: 'listo', nombre: s.nombre });
-          // Lo que se estaba escribiendo cuando terminó la sesión anterior.
-          const guardado = tomarBorrador();
-          if (guardado) setBorrador(guardado);
+          // Lo que este mismo cliente escribía cuando terminó su sesión anterior.
+          const guardado = tomarBorrador(s.etiqueta);
+          if (guardado) {
+            setBorrador(guardado);
+            setRecuperado(true);
+          }
         } else alInicio(false);
       })
       .catch((e: unknown) => {
@@ -259,6 +276,11 @@ export function Asesor() {
   useEffect(() => {
     if (sesion.tipo === 'listo') titulo.current?.focus();
   }, [sesion.tipo]);
+
+  // Cada tecla y cada parte de una respuesta cuentan como actividad.
+  useEffect(() => {
+    actividad.current = Date.now();
+  }, [borrador, mensajes]);
 
   /** Lee el carrito de la API; quien la llama marca la carga (la primera viene marcada). */
   const leerCarritoApi = useCallback(() => {
@@ -315,7 +337,15 @@ export function Asesor() {
   useEffect(() => {
     const canal =
       typeof BroadcastChannel === 'function' ? new BroadcastChannel(CANAL_SESION) : null;
-    if (canal) canal.onmessage = () => alInicio();
+    if (canal) {
+      canal.onmessage = (evento: MessageEvent) => {
+        // Salir a propósito en otra pestaña: aquí tampoco queda nada de lo escrito.
+        if (evento.data === MENSAJE_SALIDA) {
+          olvidarFinSesion();
+          alInicio(false);
+        } else alInicio();
+      };
+    }
     const revisar = () => {
       if (huella.current === null) return;
       leerSesion()
@@ -368,7 +398,14 @@ export function Asesor() {
       if (seguir.current) final.current?.scrollIntoView({ block: 'end' });
     });
   }, [mensajes]);
-  useEffect(() => () => cancelAnimationFrame(cuadroSeguir.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(cuadroSeguir.current);
+      // En modo estricto el efecto se monta dos veces: sin esto, no se desplazaría más.
+      cuadroSeguir.current = 0;
+    },
+    [],
+  );
 
   // El alto del composer fijo, para que el desplazamiento (al tabular o al seguir la respuesta)
   // no deje lo enfocado debajo de él (WCAG 2.4.11): lo usa `scroll-padding-bottom` en globals.css.
@@ -440,6 +477,7 @@ export function Asesor() {
     setErrorEnvio(null);
     setErrorAgregar(null);
     setBorrador('');
+    setRecuperado(false);
     setEnCurso(true);
     setAnuncio('El asesor está respondiendo.');
     setMensajes((lista) => [
@@ -479,7 +517,7 @@ export function Asesor() {
       } else setAnuncio(anuncioFinal);
     } catch (e) {
       if (generacion.current !== gen) return;
-      if (esSinSesion(e)) return alInicio();
+      if (esSinSesion(e)) return alInicio(true, mensaje);
       // No llegó a empezar: se quita el mensaje y el texto vuelve al campo.
       setMensajes((lista) => lista.filter((m) => m.id !== idCliente && m.id !== idAsesor));
       setBorrador(mensaje);
@@ -506,7 +544,7 @@ export function Asesor() {
     });
   }, []);
 
-  function nuevaConversacion() {
+  function nuevaConversacion(evento: { detail: number }) {
     setConfirmar(null);
     origenConfirmar.current = null;
     olvidar();
@@ -519,9 +557,8 @@ export function Asesor() {
     setErrorAgregar(null);
     setBorrador('');
     setAnuncio('Nueva conversación.');
-    // En táctil, el foco en el campo abriría el teclado: va a la conversación.
-    if (tactil) enfocarSinDesplazar(seccion.current);
-    else campo.current?.focus();
+    // En táctil, el foco en el campo abriría el teclado: va a la conversación, salvo con teclado.
+    alQuitarControl(evento);
   }
 
   async function cerrar() {
@@ -745,11 +782,13 @@ export function Asesor() {
               : 'Se borra esta conversación y se cierra la sesión. ¿Salir?'
           }
           accion={confirmar === 'nueva' ? 'Sí, empezar otra' : 'Sí, salir'}
-          alConfirmar={() => (confirmar === 'nueva' ? nuevaConversacion() : void cerrar())}
+          alConfirmar={(e) => (confirmar === 'nueva' ? nuevaConversacion(e) : void cerrar())}
           alCancelar={() => {
             setConfirmar(null);
             const origen = origenConfirmar.current;
-            requestAnimationFrame(() => origen?.focus());
+            requestAnimationFrame(() => {
+              if (origen?.isConnected) origen.focus();
+            });
           }}
         />
       ) : null}
@@ -870,6 +909,22 @@ export function Asesor() {
           <label htmlFor={idComposer} className="text-sm font-medium">
             Escriba su mensaje
           </label>
+          {recuperado && borrador ? (
+            <div className="flex flex-wrap items-center gap-x-3 text-sm text-neutral-700">
+              <p id={`${idComposer}-recuperado`}>Recuperamos lo que estaba escribiendo.</p>
+              <Boton
+                type="button"
+                variante="enlace"
+                onClick={() => {
+                  setBorrador('');
+                  setRecuperado(false);
+                  campo.current?.focus();
+                }}
+              >
+                Borrarlo
+              </Boton>
+            </div>
+          ) : null}
           <div className="flex items-end gap-2">
             <textarea
               ref={campo}
@@ -877,7 +932,7 @@ export function Asesor() {
               value={borrador}
               rows={2}
               maxLength={LARGO_MAXIMO_MENSAJE_CHAT}
-              aria-describedby={`${idComposer}-ayuda`}
+              aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
               enterKeyHint={tactil ? 'enter' : 'send'}
               onChange={(e) => {
                 const texto = e.target.value;
@@ -976,7 +1031,7 @@ function Confirmacion({
 }: {
   texto: string;
   accion: string;
-  alConfirmar: () => void;
+  alConfirmar: (evento: { detail: number }) => void;
   alCancelar: () => void;
 }) {
   const boton = useRef<HTMLButtonElement>(null);
@@ -1115,23 +1170,35 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
 }, mismasProps);
 
 /**
+ * Cómo se compara cada prop de una respuesta. `satisfies` obliga a decidirlo para cada prop
+ * nueva: una que no se compare dejaría la respuesta sin actualizar.
+ */
+const COMO_COMPARAR = {
+  numero: 'referencia',
+  alReintentar: 'referencia',
+  mensaje: 'referencia',
+  alComparar: 'referencia',
+  alOtraOpcion: 'referencia',
+  alReintentarTarjetas: 'referencia',
+  alAgregar: 'referencia',
+  alSinSesion: 'referencia',
+  // Solo lo de los productos de la respuesta (y si la comparación está llena).
+  tarjetas: 'por producto',
+  comparar: 'por producto',
+  cantidades: 'por producto',
+} as const satisfies Record<keyof PropsRespuesta, 'referencia' | 'por producto'>;
+
+const PROPS_POR_REFERENCIA = (Object.keys(COMO_COMPARAR) as (keyof PropsRespuesta)[]).filter(
+  (k) => COMO_COMPARAR[k] === 'referencia',
+);
+
+/**
  * Una respuesta solo se vuelve a pintar si cambia lo suyo: elegir para comparar o agregar a la
  * cotización un producto de otra respuesta no repinta toda la conversación (INP, tarea 6.5).
  */
 function mismasProps(a: PropsRespuesta, b: PropsRespuesta): boolean {
-  if (
-    a.numero !== b.numero ||
-    a.alReintentar !== b.alReintentar ||
-    a.mensaje !== b.mensaje ||
-    a.alComparar !== b.alComparar ||
-    a.alOtraOpcion !== b.alOtraOpcion ||
-    a.alReintentarTarjetas !== b.alReintentarTarjetas ||
-    a.alAgregar !== b.alAgregar ||
-    a.alSinSesion !== b.alSinSesion ||
-    a.comparar.length >= MAX_COMPARAR !== b.comparar.length >= MAX_COMPARAR
-  ) {
-    return false;
-  }
+  if (PROPS_POR_REFERENCIA.some((k) => a[k] !== b[k])) return false;
+  if (a.comparar.length >= MAX_COMPARAR !== b.comparar.length >= MAX_COMPARAR) return false;
   return b.mensaje.ids.every(
     (id) =>
       a.tarjetas[id] === b.tarjetas[id] &&
@@ -1146,7 +1213,6 @@ const ERROR_COMENTARIO_VACIO = 'Escriba qué le faltó para enviar el comentario
  * 👍/👎 de una respuesta terminada (6.4, ADR-024). Votar otra vez reemplaza el voto; tras 👎
  * se puede dejar un comentario. El voto queda en la pantalla solo si la API lo guardó.
  */
-
 function Calificacion({
   numero,
   conversacionId,
