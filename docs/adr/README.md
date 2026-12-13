@@ -23,6 +23,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [017](017-herramientas-del-asesor.md) | Herramientas del asesor atadas a la sesión y precios fuera del modelo | Propuesta | 2026-12-13 |
 | [018](018-agentes-y-set-dorado.md) | Agentes del asesor, chat del cliente y set dorado | Propuesta | 2026-12-13 |
 | [019](019-guardarrailes-del-asesor.md) | Guardarraíles del asesor | Propuesta | 2026-12-13 |
+| [020](020-costos-y-tope-de-gasto.md) | Costos de la IA y tope de gasto | Propuesta | 2026-12-13 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

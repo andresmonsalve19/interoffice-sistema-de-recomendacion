@@ -157,7 +157,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 
 ## 10. API: errores, validación y logs (tarea 3.1)
 
-- **Formato único de error**: `{ error, mensaje, detalles? }`, con un código estable para el frontend y un mensaje en español. Solo `ErrorApi` (para 4xx) decide el mensaje; de cualquier otro error sale el genérico de su estado, nunca el texto del framework ni la causa. Un 5xx solo devuelve `solicitud` (el id para buscarla en el log). Pasan por el mismo formato los errores de Nest, los de Fastify (JSON mal formado, cuerpo grande, tipo no admitido), las rutas que no existen, los del router (URL mal formada, parámetro de más de 100 caracteres: `frameworkErrors`) y las solicitudes HTTP ilegibles (`clientErrorHandler`). Si el controlador ya respondió, el error solo va al log.
+- **Formato único de error**: `{ error, mensaje, detalles? }`, con un código estable para el frontend y un mensaje en español. Solo `ErrorApi` (para 4xx) decide el mensaje; de cualquier otro error sale el genérico de su estado, nunca el texto del framework ni la causa. Un 5xx solo devuelve `solicitud` (el id para buscarla en el log). La única excepción es `ErrorNoDisponible`: un 503 con un mensaje escrito por nosotros, que no va al log como error, como el asesor detenido por el tope de gasto (§27). Pasan por el mismo formato los errores de Nest, los de Fastify (JSON mal formado, cuerpo grande, tipo no admitido), las rutas que no existen, los del router (URL mal formada, parámetro de más de 100 caracteres: `frameworkErrors`) y las solicitudes HTTP ilegibles (`clientErrorHandler`). Si el controlador ya respondió, el error solo va al log.
 - **Estado**: solo se respeta el de un `HttpException` (entre 400 y 599) o el de un error de Fastify (`FST_…`). Un error de otra librería con `statusCode` es un 500 y va al log: el 401 de un proveedor de IA con la clave vencida no debe mandar al cliente a iniciar sesión ni pasar sin rastro (auditoría de la 3.1).
 - **Solo JSON**: Nest no registra sus parsers (`bodyParser: false`) y se quita el de `text/plain`. Un formulario o texto plano son envíos "simples" que cualquier página ajena dispara sin preflight de CORS (CSRF contra el OTP o el envío de cotizaciones); responden 415. El cuerpo tiene tope de 64 KB (`TOPE_CUERPO`); una ruta que necesite más, como una carga, lo sube solo para ella.
 - **Validación**: toda entrada pasa por `ValidacionZod` (`safeParseAsync`) con un esquema (de `@interoffice/shared` cuando lo comparte el frontend). Los detalles dan el campo y la regla en español (locale `es` de Zod), nunca el valor recibido; las claves también son datos: las desconocidas no se nombran y en la ruta del campo un segmento que no parece nombre de campo sale como `*`. Hasta 20 detalles y mensajes de 200 caracteres. Los esquemas de entrada son estrictos (`z.strictObject`), sin `looseObject`, `passthrough` ni `record` que dejen pasar campos que nadie revisó (asignación masiva hacia Prisma), y sus mensajes propios no citan el valor.
@@ -629,3 +629,24 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Límites conocidos:**
   - un número suelto sin moneda ni palabra de precio («185000») no se reconoce como precio. Lo cubren el prompt, que el modelo no conoce los precios (§24) y el caso D33;
   - la fuga se reconoce por copia literal: una paráfrasis pasa. Quedan pendientes una medida de solapamiento y una frase canario.
+
+## 27. Costos de la IA y tope de gasto (tarea 5.5, [ADR-020](adr/020-costos-y-tope-de-gasto.md))
+
+- **Medición:** cada llamada queda en `UsageEvent` con sus tokens de entrada, salida y caché, y su costo con el precio que regía en ese momento. El embedding de cada búsqueda del asesor también queda, a nombre del asesor y de su conversación. Sin precio vigente, el costo queda en cero y el log registra `ia.sin_precio` (solo proveedor y modelo).
+- **Precios** (`/admin-api/ia/precios`):
+  - registrar uno exige sesión, CSRF y reautenticación, y queda en la auditoría con sus valores;
+  - solo se agregan; no se editan ni se borran;
+  - la vigencia va de ahora (con un minuto de margen) a un año adelante. Así no se recalcula el gasto pasado;
+  - los valores van de 0 a 10 000 dólares por millón de tokens, con hasta 6 decimales, y el nombre del modelo sigue la regla de §20;
+  - el listado trae a lo sumo las 500 filas más recientes.
+- **Tope:** antes de cada llamada de un agente, el gateway compara el gasto del mes con el tope:
+  - con `BLOQUEAR`, rechaza la llamada (`PRESUPUESTO`);
+  - con `DEGRADAR`, la hace con el modelo económico del presupuesto, sin respaldo. Sin modelo económico, la rechaza. Elegir el modelo económico exige reautenticación, como el resto del presupuesto (§21), y queda en la auditoría;
+  - la búsqueda por significado se detiene igual;
+  - la prueba del panel (§23) no se detiene;
+  - cada decisión va al log como `ia.presupuesto`, con el agente y la acción, sin datos del cliente.
+- **Lo que ve el cliente:** con la IA detenida, el chat responde 503 `asesor_no_disponible` con el contacto de comercial. No crea la conversación ni llama al modelo.
+- **Límites conocidos:**
+  - la suma del mes se guarda 10 segundos en memoria, así que unas pocas llamadas concurrentes pueden pasar el tope;
+  - los embeddings del catálogo que calcula el worker no se cuentan;
+  - un modelo sin precio no cuenta para el tope. El panel avisa cuáles faltan.
