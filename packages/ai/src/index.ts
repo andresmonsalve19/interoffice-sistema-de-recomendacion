@@ -101,3 +101,18 @@ export {
   type OpcionesHistorial,
   type RolGuardado,
 } from './agentes/historial.js';
+export {
+  iniciarTurno,
+  PASOS_ASESOR,
+  type LlamadaDeHerramienta,
+  type OpcionesRespuesta,
+  type OpcionesTurno,
+  type TurnoIA,
+  type TurnoTerminado,
+} from './agentes/turno.js';
+export {
+  crearModeloGuionado,
+  type Guion,
+  type LlamadaVista,
+  type PasoGuion,
+} from './agentes/modelo-guionado.js';
