@@ -192,7 +192,8 @@ export interface DatosAgente {
   respaldo: { proveedor: Proveedor; modelo: string } | null;
 }
 
-function errorDeModelo(proveedor: string, modelo: string): string | null {
+/** El error del nombre de un modelo para el proveedor elegido, o `null`. */
+export function errorDeModelo(proveedor: string, modelo: string): string | null {
   if (!modelo) return 'Escriba el nombre del modelo.';
   // Sin proveedor elegido, la regla más estricta (sin barras).
   if (esModeloValido(esProveedor(proveedor) ? proveedor : 'OPENAI', modelo)) return null;

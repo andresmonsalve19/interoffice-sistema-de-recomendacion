@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accionEnFrase,
   esperaReconexion,
   LectorSse,
   nivelPresupuesto,
@@ -83,10 +84,28 @@ describe('validarPresupuesto', () => {
         topeMensualUsd: ' 150,5 ',
         alertasPct: '80, 50 %;100',
         accionAlTope: 'DEGRADAR',
+        proveedorEconomico: 'OPENAI',
+        modeloEconomico: ' gpt-economico ',
       }),
     ).toEqual({
-      datos: { topeMensualUsd: 150.5, alertasPct: [50, 80, 100], accionAlTope: 'DEGRADAR' },
+      datos: {
+        topeMensualUsd: 150.5,
+        alertasPct: [50, 80, 100],
+        accionAlTope: 'DEGRADAR',
+        economico: { proveedor: 'OPENAI', modelo: 'gpt-economico' },
+      },
     });
+  });
+
+  it('sin proveedor ni modelo, el modelo económico queda vacío', () => {
+    const resultado = validarPresupuesto({
+      topeMensualUsd: '10',
+      alertasPct: '80',
+      accionAlTope: 'BLOQUEAR',
+      proveedorEconomico: '',
+      modeloEconomico: '  ',
+    });
+    expect('datos' in resultado && resultado.datos.economico).toBeNull();
   });
 
   it.each([
@@ -101,14 +120,31 @@ describe('validarPresupuesto', () => {
     [{ alertasPct: '50, 50' }, 'alertasPct'],
     [{ alertasPct: '10, 20, 30, 40, 50, 60' }, 'alertasPct'],
     [{ accionAlTope: '' as const }, 'accionAlTope'],
+    [{ modeloEconomico: 'gpt-mini' }, 'proveedorEconomico'],
+    [{ proveedorEconomico: 'OTRO', modeloEconomico: 'gpt' }, 'proveedorEconomico'],
+    [{ proveedorEconomico: 'OPENAI', modeloEconomico: '' }, 'modeloEconomico'],
+    [{ proveedorEconomico: 'OPENAI', modeloEconomico: 'con espacio' }, 'modeloEconomico'],
   ])('rechaza %o', (cambio, campo) => {
     const resultado = validarPresupuesto({
       topeMensualUsd: '100',
       alertasPct: '50, 80, 100',
       accionAlTope: 'BLOQUEAR',
+      proveedorEconomico: '',
+      modeloEconomico: '',
       ...cambio,
     });
     expect(Object.keys('errores' in resultado ? resultado.errores : {})).toEqual([campo]);
+  });
+});
+
+describe('acción al tope', () => {
+  const economico = { proveedor: 'OPENAI' as const, modelo: 'gpt-economico' };
+  it('dice qué hace la IA, y avisa si a DEGRADAR le falta el modelo económico', () => {
+    expect(accionEnFrase({ accionAlTope: 'BLOQUEAR', economico })).toBe('detener la IA');
+    expect(accionEnFrase({ accionAlTope: 'DEGRADAR', economico })).toBe(
+      'seguir con el modelo económico gpt-economico',
+    );
+    expect(accionEnFrase({ accionAlTope: 'DEGRADAR', economico: null })).toMatch(/^detener la IA/);
   });
 });
 

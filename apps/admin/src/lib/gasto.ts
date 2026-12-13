@@ -1,4 +1,4 @@
-import type { Agente } from './ia';
+import { type Agente, errorDeModelo, esProveedor, type Proveedor } from './ia';
 
 /** Lo que responde `GET /admin-api/ia/gasto` (y cada `event: resumen` del flujo). */
 export interface Totales {
@@ -13,7 +13,7 @@ export const ACCIONES_TOPE: readonly AccionTope[] = ['DEGRADAR', 'BLOQUEAR'];
 
 /**
  * Qué hace la IA cuando el gasto del mes llega al tope: «modelo barato o bloqueo» (docs/03 §1).
- * Lo aplica el gateway de la fase 5 (tarea 5.5); el detalle queda en context/12 B41.
+ * Lo aplica el gateway (tarea 5.5, ADR-020): `DEGRADAR` sin modelo económico también la detiene.
  */
 export const NOMBRE_ACCION: Record<AccionTope, string> = {
   DEGRADAR: 'Seguir con un modelo más económico',
@@ -33,11 +33,28 @@ export const NOMBRE_ESTADO_CONVERSACION: Record<EstadoConversacion, string> = {
   ESCALADA: 'Escalada',
 };
 
+export interface ModeloEconomico {
+  proveedor: Proveedor;
+  modelo: string;
+}
+
 export interface Presupuesto {
   topeMensualUsd: number;
   alertasPct: number[];
   accionAlTope: AccionTope;
+  /** El modelo de `DEGRADAR`, o `null`. */
+  economico: ModeloEconomico | null;
   updatedAt: string;
+}
+
+/**
+ * Lo que hace la IA al tope, en medio de una frase, con el modelo económico si lo hay. Sin él,
+ * `DEGRADAR` también la detiene: el gateway no elige un modelo por su cuenta.
+ */
+export function accionEnFrase(presupuesto: Pick<Presupuesto, 'accionAlTope' | 'economico'>) {
+  if (presupuesto.accionAlTope === 'BLOQUEAR') return ACCION_EN_FRASE.BLOQUEAR;
+  if (!presupuesto.economico) return 'detener la IA, porque falta elegir el modelo económico';
+  return `seguir con el modelo económico ${presupuesto.economico.modelo}`;
 }
 
 export interface ResumenGasto {
@@ -157,6 +174,9 @@ export interface ValoresPresupuesto {
   topeMensualUsd: string;
   alertasPct: string;
   accionAlTope: AccionTope | '';
+  /** Vacío: sin modelo económico. */
+  proveedorEconomico: string;
+  modeloEconomico: string;
 }
 
 export type DatosPresupuesto = Omit<Presupuesto, 'updatedAt'>;
@@ -201,12 +221,27 @@ export function validarPresupuesto(
 
   if (valores.accionAlTope === '') errores.accionAlTope = 'Elija qué hace la IA al llegar al tope.';
 
+  const modeloEconomico = valores.modeloEconomico.trim();
+  if (valores.proveedorEconomico === '') {
+    if (modeloEconomico) {
+      errores.proveedorEconomico = 'Elija el proveedor del modelo económico, o borre el modelo.';
+    }
+  } else if (!esProveedor(valores.proveedorEconomico)) {
+    errores.proveedorEconomico = 'Elija el proveedor del modelo económico.';
+  } else {
+    const error = errorDeModelo(valores.proveedorEconomico, modeloEconomico);
+    if (error) errores.modeloEconomico = error;
+  }
+
   if (Object.keys(errores).length > 0 || valores.accionAlTope === '') return { errores };
   return {
     datos: {
       topeMensualUsd: tope,
       alertasPct: [...alertas].sort((a, b) => a - b),
       accionAlTope: valores.accionAlTope,
+      economico: esProveedor(valores.proveedorEconomico)
+        ? { proveedor: valores.proveedorEconomico, modelo: modeloEconomico }
+        : null,
     },
   };
 }

@@ -59,6 +59,11 @@ export default function PaginaIa() {
             Ver el gasto de la IA y su presupuesto
           </Link>
         </p>
+        <p className="mt-2">
+          <Link href="/ia/precios" className={ENLACE}>
+            Precios de los modelos
+          </Link>
+        </p>
       </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <Claves
