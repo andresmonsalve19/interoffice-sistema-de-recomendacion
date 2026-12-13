@@ -16,6 +16,8 @@ import { CotizacionesModule } from './cotizaciones/cotizaciones.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
 import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
+import { EvaluadorModule } from './evaluador/evaluador.module.js';
+import type { OpcionesEvaluador } from './evaluador/evaluador.service.js';
 import type { Encolador } from './cola/cola.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
@@ -84,6 +86,8 @@ export interface OpcionesApp {
   gasto?: Partial<OpcionesGasto>;
   /** Modelos y embeddings simulados y esperas cortas del gateway de IA. */
   ia?: OpcionesGateway & { presupuesto?: Partial<OpcionesPresupuesto> };
+  /** Tiempos y topes del evaluador asíncrono. */
+  evaluador?: Partial<OpcionesEvaluador>;
 }
 
 @Module({})
@@ -112,6 +116,7 @@ export class AppModule {
         AsesorModule,
         CotizacionesModule,
         EvaluacionModule,
+        EvaluadorModule.con(opciones.evaluador),
         GastoModule.con(opciones.gasto),
         ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),

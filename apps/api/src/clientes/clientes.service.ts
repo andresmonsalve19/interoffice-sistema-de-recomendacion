@@ -329,16 +329,24 @@ export const TEXTO_SUPRIMIDO = '[Suprimido a solicitud del titular]';
  * nombre, documento, teléfono o dirección. Devuelve sus ids.
  */
 async function anonimizarConversacionesDe(
-  tx: Pick<ClientePrisma, 'conversation' | 'message' | 'recommendation' | 'feedback'>,
+  tx: Pick<
+    ClientePrisma,
+    'conversation' | 'message' | 'recommendation' | 'feedback' | 'conversationEval' | '$queryRaw'
+  >,
   clientId: string,
 ): Promise<string[]> {
   // Las de sus sesiones y las de las sesiones que pidieron un código para él (como al cerrarlas).
   const filas = await tx.conversation.findMany({
     where: { sesion: { OR: [{ clientId }, { otps: { some: { clientId } } }] } },
     select: { id: true },
+    orderBy: { id: 'asc' },
   });
   const ids = filas.map((fila) => fila.id);
   if (ids.length === 0) return ids;
+  // Bloqueadas antes de borrar: el evaluador (7.1) bloquea la conversación para guardar su
+  // calificación y, si el texto cambió mientras calificaba, la descarta (docs/03 §33).
+  await tx.$queryRaw`
+    SELECT id FROM "Conversation" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
   const deEllas = { conversationId: { in: ids } };
   await tx.message.updateMany({
     where: deEllas,
@@ -349,6 +357,8 @@ async function anonimizarConversacionesDe(
     where: { ...deEllas, comentario: { not: null } },
     data: { comentario: TEXTO_SUPRIMIDO },
   });
+  // Los motivos del evaluador pueden citar lo que escribió el cliente; los puntajes no.
+  await tx.conversationEval.updateMany({ where: deEllas, data: { motivos: Prisma.DbNull } });
   await tx.conversation.updateMany({ where: { id: { in: ids } }, data: { resumen: null } });
   return ids;
 }

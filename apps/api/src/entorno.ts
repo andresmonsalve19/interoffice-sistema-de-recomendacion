@@ -127,6 +127,11 @@ const esquemaEntorno = z
     SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
     /** `si` deja usar SMTP sin TLS con Mailpit en producción (solo el Docker de desarrollo). */
     SMTP_SIN_TLS_LOCAL: z.literal('si').optional(),
+    /**
+     * `si` enciende el evaluador asíncrono (tarea 7.1, ADR-025): cada pocos minutos califica las
+     * conversaciones terminadas con el modelo del agente EVALUADOR, y eso gasta. Apagado si falta.
+     */
+    EVALUADOR_ACTIVO: z.enum(['si', 'no']).optional(),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
     CORREO_REMITENTE: z
       .string()
@@ -193,6 +198,7 @@ const esquemaEntorno = z
       SMTP_URL: entorno.SMTP_URL ?? SMTP_URL_DESARROLLO,
     }),
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
+    EVALUADOR_ACTIVO: entorno.EVALUADOR_ACTIVO === 'si',
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
   }))
