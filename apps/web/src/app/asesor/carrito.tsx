@@ -375,6 +375,7 @@ function PanelCarrito({
                 inputMode="email"
                 autoComplete="email"
                 maxLength={254}
+                aria-required
                 value={correo}
                 readOnly={enviando}
                 error={errorCorreo}
