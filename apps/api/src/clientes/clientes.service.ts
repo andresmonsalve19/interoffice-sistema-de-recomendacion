@@ -357,9 +357,17 @@ async function anonimizarConversacionesDe(
     where: { ...deEllas, comentario: { not: null } },
     data: { comentario: TEXTO_SUPRIMIDO },
   });
-  // Los motivos del evaluador pueden citar lo que escribió el cliente; los puntajes no.
+  // Los motivos del evaluador pueden citar lo que escribió el cliente; los puntajes no. Sus
+  // filas se bloquean en orden, como las conversaciones, para no cruzarse con una pasada.
+  await tx.$queryRaw`
+    SELECT id FROM "ConversationEval" WHERE "conversationId" = ANY(${ids}::uuid[])
+    ORDER BY "conversationId" FOR UPDATE`;
   await tx.conversationEval.updateMany({ where: deEllas, data: { motivos: Prisma.DbNull } });
-  await tx.conversation.updateMany({ where: { id: { in: ids } }, data: { resumen: null } });
+  // Marcada: el evaluador ya no la toma ni manda su texto (docs/03 §33).
+  await tx.conversation.updateMany({
+    where: { id: { in: ids } },
+    data: { resumen: null, suprimidaAt: new Date() },
+  });
   return ids;
 }
 

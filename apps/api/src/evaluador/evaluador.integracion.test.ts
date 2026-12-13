@@ -5,7 +5,6 @@ import {
   type LlamadaVista,
 } from '@interoffice/ai';
 import { afterAll, describe, expect, it } from 'vitest';
-import { TEXTO_SUPRIMIDO } from '../clientes/clientes.service.js';
 import {
   clientePruebas,
   conApp,
@@ -52,14 +51,38 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
     'eficiencia',
   ] as const;
 
-  function calificacion(puntajes: Partial<Record<(typeof CRITERIOS)[number], number>> = {}) {
+  function calificacion(
+    puntajes: Partial<Record<(typeof CRITERIOS)[number], number>> = {},
+    resumen = 'Buscaba una silla ergonómica y no cotizó.',
+  ) {
     return JSON.stringify({
       criterios: Object.fromEntries(
         CRITERIOS.map((c) => [c, { puntaje: puntajes[c] ?? 4, motivo: `Motivo de ${c}.` }]),
       ),
       senales: { preguntasRepetidas: false, abandono: true },
-      resumen: 'Buscaba una silla ergonómica y no cotizó.',
+      resumen,
     });
+  }
+
+  /** Espera a que el gateway corte la llamada (por tiempo o al apagar) y falla como el SDK. */
+  function colgado(): Guion {
+    return (llamada) =>
+      new Promise((_, falla) => {
+        const senal = llamada.opciones.abortSignal;
+        if (senal?.aborted) return falla(new Error('abortada'));
+        senal?.addEventListener('abort', () => falla(new Error('abortada')), { once: true });
+      });
+  }
+
+  /** Adelanta el reloj de los reintentos: la espera ya pasó. */
+  function vencerEspera(bd: ContextoE2e['bd'], id: string) {
+    return bd.$executeRaw`
+      UPDATE "ConversationEval" SET "proximoIntentoAt" = ${new Date(Date.now() - 60_000)}
+      WHERE "conversationId" = ${id}::uuid`;
+  }
+
+  function evaluacionDe(bd: ContextoE2e['bd'], id: string) {
+    return bd.conversationEval.findUniqueOrThrow({ where: { conversationId: id } });
   }
 
   async function configurar({ bd, enviar, reautenticar }: ContextoE2e) {
@@ -228,7 +251,7 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
         const [cupo] = await bd.$queryRaw<{ tokens: bigint | null }[]>`
           SELECT sum(u."tokensIn" + u."tokensOut") AS tokens FROM "UsageEvent" u
           WHERE u."conversationId" = ${id}::uuid
-            AND u.agente IN ('ASESOR', 'REPUESTOS', 'COTIZADOR', 'GUARDIAN')`;
+            AND u.agente NOT IN ('EVALUADOR', 'OPTIMIZADOR')`;
         expect(cupo?.tokens ?? null).toBeNull();
 
         // Sin mensajes nuevos, la siguiente pasada no la vuelve a calificar.
@@ -262,7 +285,9 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
             createdAt: fecha,
           },
         });
-        const suprimida = await conversacion(bd, { textoCliente: TEXTO_SUPRIMIDO });
+        const suprimida = await conversacion(bd);
+        await bd.$executeRaw`
+          UPDATE "Conversation" SET "suprimidaAt" = ${new Date()} WHERE id = ${suprimida}::uuid`;
 
         const resultado = await pasada(app, [reciente, vieja, sinRespuesta.id, suprimida]);
 
@@ -287,9 +312,14 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
           where: { activo: true, codigo: { not: null } },
           select: { codigo: true },
         });
-        guion = () => ({ texto: calificacion() });
+        // El modelo copia el correo en el resumen pese al prompt: no se guarda.
+        guion = () => ({ texto: calificacion({}, 'Lo pidió pepa@correo.co y no cotizó.') });
         const id = await conversacion(bd, {
           textoCliente: `Soy pepa@correo.co, cédula 1234567890, quiero el ${producto.codigo}`,
+        });
+        await bd.message.updateMany({
+          where: { conversationId: id, rol: 'ASISTENTE' },
+          data: { contenido: 'Le escribo a pepa@correo.co con la silla Atlas.' },
         });
 
         await pasada(app, [id]);
@@ -298,6 +328,12 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
         expect(vista?.ultimoUsuario).not.toContain('pepa@correo.co');
         expect(vista?.ultimoUsuario).not.toContain('1234567890');
         expect(vista?.ultimoUsuario).toContain(producto.codigo!);
+        expect(vista?.ultimoUsuario).toContain('Asesor: Le escribo a [correo]');
+        const conv = await bd.conversation.findUniqueOrThrow({
+          where: { id },
+          select: { resumen: true },
+        });
+        expect(conv.resumen).toBe('Lo pidió [correo] y no cotizó.');
       },
       opciones,
     );
@@ -325,14 +361,16 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
           puntaje: null,
         });
         expect(fallida.hastaMensajeAt).not.toBeNull();
+        // Una hora de espera.
+        const espera = fallida.proximoIntentoAt!.getTime() - Date.now();
+        expect(espera).toBeGreaterThan(55 * 60_000);
+        expect(espera).toBeLessThanOrEqual(60 * 60_000);
 
         // Antes de la espera no se reintenta.
         expect((await pasada(app, [id])).conversaciones).toEqual([]);
 
         // Pasada la espera, sí; y al calificar, la cuenta vuelve a cero.
-        await bd.$executeRaw`
-          UPDATE "ConversationEval" SET "updatedAt" = now() - interval '2 hours'
-          WHERE "conversationId" = ${id}::uuid`;
+        await vencerEspera(bd, id);
         guion = () => ({ texto: calificacion() });
         expect((await pasada(app, [id])).conversaciones).toEqual([
           { conversacionId: id, resultado: 'CALIFICADA' },
@@ -343,6 +381,226 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
             select: { estado: true, intentos: true },
           }),
         ).toEqual({ estado: 'CALIFICADA', intentos: 0 });
+        expect((await evaluacionDe(bd, id)).proximoIntentoAt).toBeNull();
+      },
+      opciones,
+    );
+  });
+
+  it('un fallo del proveedor cuenta un intento, espera y para en el tercero', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = () => {
+          throw new Error('Proveedor caído');
+        };
+        const id = await conversacion(bd);
+
+        for (let intento = 1; intento <= 3; intento++) {
+          expect((await pasada(app, [id])).conversaciones).toEqual([
+            { conversacionId: id, resultado: 'FALLIDA' },
+          ]);
+          const evaluacion = await evaluacionDe(bd, id);
+          expect(evaluacion).toMatchObject({
+            estado: 'FALLIDA',
+            error: 'PROVEEDOR',
+            intentos: intento,
+          });
+          if (intento < 3) {
+            expect(evaluacion.proximoIntentoAt!.getTime()).toBeGreaterThan(Date.now());
+            // Sin esperar no se reintenta: antes, un fallo del gateway se reintentaba en cada pasada.
+            expect((await pasada(app, [id])).conversaciones).toEqual([]);
+            await vencerEspera(bd, id);
+          } else {
+            expect(evaluacion.proximoIntentoAt).toBeNull();
+          }
+        }
+        expect((await pasada(app, [id])).conversaciones).toEqual([]);
+      },
+      opciones,
+    );
+  });
+
+  it('se acaba el tiempo: cuenta un intento con la espera', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = colgado();
+        const id = await conversacion(bd);
+
+        expect((await pasada(app, [id])).conversaciones).toEqual([
+          { conversacionId: id, resultado: 'FALLIDA' },
+        ]);
+        const evaluacion = await evaluacionDe(bd, id);
+        expect(evaluacion).toMatchObject({ error: 'TIEMPO', intentos: 1, tomadaAt: null });
+        expect(evaluacion.proximoIntentoAt!.getTime()).toBeGreaterThan(Date.now());
+        expect((await pasada(app, [id])).conversaciones).toEqual([]);
+      },
+      { ...opciones, evaluador: { ...evaluador, tiempoPorConversacionMs: 200 } },
+    );
+  });
+
+  it('al apagar, la calificación cortada se suelta sin contar el intento', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = () => {
+          throw new Error('Proveedor caído');
+        };
+        const id = await conversacion(bd);
+        await pasada(app, [id]);
+        await vencerEspera(bd, id);
+
+        guion = colgado();
+        llamadas.length = 0;
+        const servicio = app.get(EvaluadorService);
+        const enCurso = servicio.pasada();
+        while (llamadas.length === 0) await new Promise((listo) => setTimeout(listo, 20));
+        await servicio.beforeApplicationShutdown();
+
+        const resultado = await enCurso;
+        expect(resultado.conversaciones.filter((c) => c.conversacionId === id)).toEqual([
+          { conversacionId: id, resultado: 'SOLTADA' },
+        ]);
+        const evaluacion = await evaluacionDe(bd, id);
+        expect(evaluacion).toMatchObject({ estado: 'FALLIDA', error: 'CANCELADA', intentos: 1 });
+        // Lista para la siguiente pasada, sin esperar.
+        expect(evaluacion.proximoIntentoAt!.getTime()).toBeLessThanOrEqual(Date.now());
+      },
+      opciones,
+    );
+  });
+
+  it('el tope de gasto a mitad del lote suelta el resto sin contar intentos', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        await bd.budgetConfig.deleteMany();
+        const primera = await conversacion(bd, { dias: 403 });
+        const segunda = await conversacion(bd, { dias: 402 });
+        const tercera = await conversacion(bd, { dias: 401 });
+        guion = async () => {
+          // La primera calificación llega al tope.
+          await bd.usageEvent.create({
+            data: {
+              agente: 'ASESOR',
+              proveedor: 'OPENAI',
+              modelo: 'gpt-prueba',
+              tokensIn: 1,
+              tokensOut: 1,
+              costoUsd: 100,
+            },
+          });
+          await bd.budgetConfig.upsert({
+            where: { id: 1 },
+            create: { id: 1, topeMensualUsd: 3, alertasPct: [100], accionAlTope: 'BLOQUEAR' },
+            update: { topeMensualUsd: 3, accionAlTope: 'BLOQUEAR' },
+          });
+          return { texto: calificacion() };
+        };
+
+        const resultado = await pasada(app, [primera, segunda, tercera]);
+
+        expect(resultado.conversaciones).toEqual([
+          { conversacionId: primera, resultado: 'CALIFICADA' },
+          { conversacionId: segunda, resultado: 'SOLTADA' },
+          { conversacionId: tercera, resultado: 'SOLTADA' },
+        ]);
+        expect(await evaluacionDe(bd, segunda)).toMatchObject({
+          error: 'PRESUPUESTO',
+          intentos: 0,
+        });
+        expect(await evaluacionDe(bd, tercera)).toMatchObject({
+          error: 'PASADA_CORTADA',
+          intentos: 0,
+        });
+        // La siguiente pasada ni empieza: la IA está detenida.
+        expect((await app.get(EvaluadorService).pasada()).omitida).toBe('DETENIDA');
+      },
+      { ...opciones, ia: { ...opciones.ia, presupuesto: { vigenciaMs: 0 } } },
+    );
+  });
+
+  it('deja de calificar al 80 % del tope y al llegar a sus llamadas del día', async () => {
+    const gasto = (bd: ContextoE2e['bd'], agente: 'ASESOR' | 'EVALUADOR', costoUsd: number) =>
+      bd.usageEvent.create({
+        data: {
+          agente,
+          proveedor: 'OPENAI',
+          modelo: 'gpt-prueba',
+          tokensIn: 1,
+          tokensOut: 1,
+          costoUsd,
+        },
+      });
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = () => ({ texto: calificacion() });
+        const id = await conversacion(bd);
+        await bd.usageEvent.deleteMany();
+        await bd.budgetConfig.deleteMany();
+        await bd.budgetConfig.create({
+          data: { id: 1, topeMensualUsd: 10, alertasPct: [100], accionAlTope: 'BLOQUEAR' },
+        });
+        await gasto(bd, 'ASESOR', 8);
+        expect(await app.get(EvaluadorService).pasada()).toEqual({
+          omitida: 'CUPO',
+          conversaciones: [],
+        });
+        expect(await bd.conversationEval.count({ where: { conversationId: id } })).toBe(0);
+      },
+      { ...opciones, ia: { ...opciones.ia, presupuesto: { vigenciaMs: 0 } } },
+    );
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = () => ({ texto: calificacion() });
+        await conversacion(bd);
+        await bd.usageEvent.deleteMany();
+        await bd.budgetConfig.deleteMany();
+        await gasto(bd, 'EVALUADOR', 0);
+        await gasto(bd, 'EVALUADOR', 0);
+        expect((await app.get(EvaluadorService).pasada()).omitida).toBe('CUPO');
+      },
+      { ...opciones, evaluador: { ...evaluador, llamadasPorDia: 2 } },
+    );
+  });
+
+  it('retoma una toma vencida (la API se cayó a mitad), no una reciente', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = () => ({ texto: calificacion() });
+        const vencida = await conversacion(bd, { dias: 402 });
+        const reciente = await conversacion(bd, { dias: 401 });
+        const toma = (id: string, minutos: number) => {
+          const fecha = new Date(Date.now() - minutos * 60_000);
+          return bd.conversationEval.create({
+            data: { conversationId: id, estado: 'EN_CURSO', tomadaAt: fecha, updatedAt: fecha },
+          });
+        };
+        await toma(vencida, 20);
+        await toma(reciente, 5);
+
+        expect((await pasada(app, [vencida, reciente])).conversaciones).toEqual([
+          { conversacionId: vencida, resultado: 'CALIFICADA' },
+        ]);
+        expect((await evaluacionDe(bd, reciente)).estado).toBe('EN_CURSO');
       },
       opciones,
     );
@@ -356,12 +614,9 @@ describe.skipIf(!conBd)('Evaluador asíncrono', { timeout: TOPE_E2E }, () => {
         await configurar(contexto);
         guion = () => ({ texto: 'nada' });
         const id = await conversacion(bd);
-        const envejecer = () => bd.$executeRaw`
-          UPDATE "ConversationEval" SET "updatedAt" = now() - interval '2 hours'
-          WHERE "conversationId" = ${id}::uuid`;
         for (let i = 0; i < 3; i++) {
           expect((await pasada(app, [id])).conversaciones).toHaveLength(1);
-          await envejecer();
+          if (i < 2) await vencerEspera(bd, id);
         }
         expect((await pasada(app, [id])).conversaciones).toEqual([]);
         expect(

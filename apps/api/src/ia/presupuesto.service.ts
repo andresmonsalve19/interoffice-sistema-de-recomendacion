@@ -63,6 +63,20 @@ export class PresupuestoService {
     return estado.alcanzado && (estado.accion === 'BLOQUEAR' || !estado.economico);
   }
 
+  /**
+   * Qué parte del tope del mes va gastada (1 = el tope), o `null` sin tope. El evaluador (7.1)
+   * deja de calificar antes del tope para no quitarle presupuesto al chat.
+   */
+  async fraccionDelTope(): Promise<number | null> {
+    const config = await this.bd.budgetConfig.findUnique({
+      where: { id: 1 },
+      select: { topeMensualUsd: true },
+    });
+    const tope = config ? redondearUsd(config.topeMensualUsd.toNumber()) : 0;
+    if (tope <= 0) return null;
+    return (await this.gastoDelMes()) / tope;
+  }
+
   async estado(): Promise<EstadoPresupuesto> {
     const config = await this.bd.budgetConfig.findUnique({
       where: { id: 1 },

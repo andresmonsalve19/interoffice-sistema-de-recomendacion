@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import {
   Inject,
   Injectable,
+  type BeforeApplicationShutdown,
   Logger,
   type OnApplicationBootstrap,
-  type OnApplicationShutdown,
 } from '@nestjs/common';
 import {
   type CalificacionEvaluador,
@@ -21,10 +21,10 @@ import {
 } from '@interoffice/ai';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
-import { TEXTO_SUPRIMIDO } from '../clientes/clientes.service.js';
 import { uuid7 } from '../comun/uuid7.js';
 import { ENTORNO, PRISMA } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
+import { periodos } from '../gasto/periodos.js';
 import { GatewayIaService } from '../ia/gateway.service.js';
 
 /**
@@ -50,6 +50,13 @@ export interface OpcionesEvaluador {
   intervaloMs: number;
   /** Tiempo máximo de cada llamada al modelo, con reintentos y respaldo. */
   tiempoPorConversacionMs: number;
+  /**
+   * Deja de calificar cuando lo gastado en el mes pasa esta parte del tope (0,8 = el 80 %): lo
+   * que queda es para el chat. Sin tope en el panel no aplica.
+   */
+  fraccionMaximaDelTope: number;
+  /** Llamadas del evaluador al día (de Colombia), como máximo. */
+  llamadasPorDia: number;
 }
 
 export const OPCIONES_EVALUADOR = Symbol('OPCIONES_EVALUADOR');
@@ -66,6 +73,8 @@ export const OPCIONES_EVALUADOR_DEFECTO: OpcionesEvaluador = {
   plazoTomaMs: 15 * MINUTO,
   intervaloMs: 5 * MINUTO,
   tiempoPorConversacionMs: 90_000,
+  fraccionMaximaDelTope: 0.8,
+  llamadasPorDia: 300,
 };
 
 /** Espera al apagar a las calificaciones en curso antes de cortarlas. */
@@ -73,9 +82,15 @@ const ESPERA_APAGADO_MS = 5_000;
 
 /**
  * Errores que no son culpa de la conversación: se suelta sin contar un intento y el resto del
- * lote también se suelta (con el tope o sin configuración, las demás fallarían igual).
+ * lote también se suelta (con el tope, sin clave o sin configuración, las demás fallarían igual).
  */
-const CORTAN_LA_PASADA = new Set(['PRESUPUESTO', 'SIN_CONFIGURACION', 'SIN_PROMPT', 'CANCELADA']);
+const CORTAN_LA_PASADA = new Set([
+  'PRESUPUESTO',
+  'SIN_CONFIGURACION',
+  'SIN_PROMPT',
+  'SIN_CLAVE',
+  'CANCELADA',
+]);
 
 /** Lo que pasó con cada conversación de una pasada. */
 export type ResultadoCalificacion =
@@ -87,8 +102,11 @@ export type ResultadoCalificacion =
   | 'SOLTADA';
 
 export interface ResultadoPasada {
-  /** Por qué no se calificó nada, si no se pudo empezar. */
-  omitida: 'EN_CURSO' | 'DETENIDA' | 'SIN_CONFIGURACION' | null;
+  /**
+   * Por qué no se calificó nada, si no se pudo empezar. `CUPO`: el gasto del mes pasó la parte
+   * del tope que le toca al evaluador, o se acabaron sus llamadas del día.
+   */
+  omitida: 'EN_CURSO' | 'DETENIDA' | 'CUPO' | 'SIN_CONFIGURACION' | null;
   conversaciones: { conversacionId: string; resultado: ResultadoCalificacion }[];
 }
 
@@ -123,9 +141,12 @@ interface Toma {
   evaluacionId: string;
   conversacionId: string;
   tomadaAt: Date;
+  /** El último mensaje al tomarla (y, ya leída, el último leído): ata los intentos fallidos. */
+  ultimo: Date;
 }
 
-const NO_ENCONTRE = /\bno\s+(?:lo\s+|la\s+|los\s+|las\s+)?encontr[éeaá]/i;
+/** «No encontré» o «no encontramos» del asesor (no «no encontraba» ni «no encontró»). */
+const NO_ENCONTRE = /\bno\s+(?:lo\s+|la\s+|los\s+|las\s+)?encontr(?:é|e|amos)(?!\p{L})/iu;
 
 /** Resumen de lo leído: si cambia antes de guardar, la calificación ya no vale. */
 function huellaDe(mensajes: readonly { id: string; contenido: string }[]): string {
@@ -180,7 +201,7 @@ export function senalesDe(
  * `pasada()`. Varias instancias no se pisan: cada conversación se toma en la BD antes de leerla.
  */
 @Injectable()
-export class EvaluadorService implements OnApplicationBootstrap, OnApplicationShutdown {
+export class EvaluadorService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly registro = new Logger(EvaluadorService.name);
   private reloj: NodeJS.Timeout | undefined;
   private enCurso: Promise<ResultadoPasada> | undefined;
@@ -201,7 +222,8 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
     this.registro.log({ evento: 'evaluador.activo', cadaMs: this.opciones.intervaloMs });
   }
 
-  async onApplicationShutdown(): Promise<void> {
+  /** Antes de cerrar la BD (que se cierra en `onApplicationShutdown`): así alcanza a soltar. */
+  async beforeApplicationShutdown(): Promise<void> {
     clearInterval(this.reloj);
     const enCurso = this.enCurso;
     if (!enCurso) return;
@@ -240,6 +262,8 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
 
   private async correrPasada(): Promise<ResultadoPasada> {
     if (await this.ia.detenida()) return { omitida: 'DETENIDA', conversaciones: [] };
+    const disponibles = await this.llamadasDisponibles();
+    if (disponibles <= 0) return { omitida: 'CUPO', conversaciones: [] };
     const config = await this.ia.configuracion('EVALUADOR');
     if (!config?.prompt) {
       if (!this.avisoSinConfiguracion) {
@@ -250,18 +274,29 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
     }
     this.avisoSinConfiguracion = false;
 
-    const tomas = await this.tomar();
+    const tomas = await this.tomar(Math.min(this.opciones.lote, disponibles));
     const conversaciones: ResultadoPasada['conversaciones'] = [];
     let siguiente = 0;
     let cortada = false;
     const trabajar = async () => {
       while (siguiente < tomas.length) {
         const toma = tomas[siguiente++]!;
-        const [resultado, cortar] = cortada
-          ? [await this.soltar(toma, 'PASADA_CORTADA', false), false]
-          : await this.calificarSinErrores(toma);
-        if (cortar) cortada = true;
-        conversaciones.push({ conversacionId: toma.conversacionId, resultado });
+        try {
+          const [resultado, cortar] = cortada
+            ? [await this.soltar(toma, 'PASADA_CORTADA', false), false]
+            : await this.calificarSinErrores(toma);
+          if (cortar) cortada = true;
+          conversaciones.push({ conversacionId: toma.conversacionId, resultado });
+        } catch (error) {
+          // No se pudo ni soltar (la BD): queda EN_CURSO y otra pasada la retoma tras el plazo.
+          // Las demás tomas siguen.
+          this.registro.error({
+            evento: 'evaluador.soltar_fallo',
+            conversacion: toma.conversacionId,
+            error: error instanceof Error ? error.name : 'desconocido',
+          });
+          conversaciones.push({ conversacionId: toma.conversacionId, resultado: 'SOLTADA' });
+        }
       }
     };
     await Promise.all(
@@ -282,59 +317,87 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   /**
-   * Toma en una sola sentencia las conversaciones que tocan: terminadas, dentro de la ventana,
-   * con al menos un mensaje del cliente y una respuesta, sin texto suprimido, y sin calificación
-   * vigente. Otra pasada (u otra instancia) que llegue a la vez no toma las mismas.
+   * Cuántas llamadas puede hacer el evaluador ahora: 0 si el gasto del mes pasó su parte del
+   * tope o si ya hizo las del día. El chat conserva el resto del presupuesto.
    */
-  private async tomar(): Promise<Toma[]> {
+  private async llamadasDisponibles(): Promise<number> {
+    const fraccion = await this.ia.fraccionDelTope();
+    if (fraccion !== null && fraccion >= this.opciones.fraccionMaximaDelTope) {
+      this.registro.warn({ evento: 'evaluador.cupo', causa: 'TOPE' });
+      return 0;
+    }
+    const p = periodos(new Date());
+    const hechas = await this.bd.usageEvent.count({
+      where: { agente: 'EVALUADOR', createdAt: { gte: p.inicioHoy, lt: p.finHoy } },
+    });
+    const disponibles = this.opciones.llamadasPorDia - hechas;
+    if (disponibles <= 0) this.registro.warn({ evento: 'evaluador.cupo', causa: 'DIA' });
+    return disponibles;
+  }
+
+  /**
+   * Toma en una sola sentencia las conversaciones que tocan: terminadas, dentro de la ventana,
+   * con al menos un mensaje del cliente y una respuesta, sin suprimir, y sin calificación
+   * vigente. Una fallida se retoma cuando llega su `proximoIntentoAt` o un mensaje nuevo.
+   *
+   * Otra pasada (u otra instancia) que llegue a la vez no toma las mismas: la fila se toma solo
+   * si sigue como se leyó (mismo `updatedAt`), así que tampoco se retoma una que otra pasada
+   * acabó de calificar. El costo: un agregado por conversación de la ventana en cada pasada,
+   * con el índice de `Message (conversationId, createdAt)` (anotado en docs/03 §33).
+   */
+  private async tomar(lote: number): Promise<Toma[]> {
     const o = this.opciones;
     const ahora = new Date();
     const corte = new Date(ahora.getTime() - o.inactividadMs);
     const ventana = new Date(ahora.getTime() - o.ventanaMs);
     const plazo = new Date(ahora.getTime() - o.plazoTomaMs);
-    const reintento = new Date(ahora.getTime() - o.esperaReintentoMs);
-    const ids = Array.from({ length: o.lote }, () => uuid7());
-    const filas = await this.bd.$queryRaw<{ id: string; conversationId: string }[]>`
+    const ids = Array.from({ length: lote }, () => uuid7());
+    const filas = await this.bd.$queryRaw<{ id: string; conversationId: string; ultimo: Date }[]>`
       WITH candidatas AS (
-        SELECT c.id, row_number() OVER (ORDER BY u.ultimo, c.id) AS orden
+        SELECT c.id, u.ultimo, e."updatedAt" AS visto,
+               row_number() OVER (ORDER BY u.ultimo, c.id) AS orden
         FROM "Conversation" c
         JOIN LATERAL (
           SELECT max(m."createdAt") AS ultimo,
                  count(*) FILTER (WHERE m.rol = 'USUARIO') AS cliente,
-                 count(*) FILTER (WHERE m.rol = 'ASISTENTE') AS asesor,
-                 coalesce(bool_or(m.contenido = ${TEXTO_SUPRIMIDO}), false) AS suprimida
+                 count(*) FILTER (WHERE m.rol = 'ASISTENTE') AS asesor
           FROM "Message" m
-          WHERE m."conversationId" = c.id
+          WHERE m."conversationId" = c.id AND m.rol IN ('USUARIO', 'ASISTENTE')
         ) u ON true
         LEFT JOIN "ConversationEval" e ON e."conversationId" = c.id
-        WHERE c."updatedAt" >= ${ventana}
+        WHERE c."updatedAt" >= ${ventana} AND c."suprimidaAt" IS NULL
           AND u.ultimo >= ${ventana} AND u.ultimo < ${corte}
-          AND u.cliente > 0 AND u.asesor > 0 AND NOT u.suprimida
+          AND u.cliente > 0 AND u.asesor > 0
           AND (
             e.id IS NULL
             OR (e.estado = 'CALIFICADA' AND e."hastaMensajeAt" < u.ultimo)
             OR (e.estado = 'FALLIDA' AND (
-                  e."hastaMensajeAt" IS NULL OR e."hastaMensajeAt" < u.ultimo
-                  OR (e.intentos < ${o.intentosMaximos} AND e."updatedAt" < ${reintento})))
+                  e."proximoIntentoAt" <= ${ahora} OR e."hastaMensajeAt" < u.ultimo))
             OR (e.estado = 'EN_CURSO' AND e."tomadaAt" < ${plazo})
           )
         ORDER BY u.ultimo, c.id
-        LIMIT ${o.lote}
+        LIMIT ${lote}
       ),
       nuevos AS (
         SELECT id, orden FROM unnest(${ids}::uuid[]) WITH ORDINALITY AS t(id, orden)
+      ),
+      tomadas AS (
+        INSERT INTO "ConversationEval" (id, "conversationId", estado, "tomadaAt", "updatedAt")
+        SELECT nuevos.id, candidatas.id, 'EN_CURSO', ${ahora}, coalesce(candidatas.visto, ${ahora})
+        FROM candidatas JOIN nuevos USING (orden)
+        ON CONFLICT ("conversationId") DO UPDATE
+          SET estado = 'EN_CURSO', "tomadaAt" = EXCLUDED."tomadaAt", "updatedAt" = ${ahora}
+          WHERE "ConversationEval"."updatedAt" IS NOT DISTINCT FROM EXCLUDED."updatedAt"
+            AND ("ConversationEval".estado <> 'EN_CURSO' OR "ConversationEval"."tomadaAt" < ${plazo})
+        RETURNING id, "conversationId"
       )
-      INSERT INTO "ConversationEval" (id, "conversationId", estado, "tomadaAt", "updatedAt")
-      SELECT nuevos.id, candidatas.id, 'EN_CURSO', ${ahora}, ${ahora}
-      FROM candidatas JOIN nuevos USING (orden)
-      ON CONFLICT ("conversationId") DO UPDATE
-        SET estado = 'EN_CURSO', "tomadaAt" = EXCLUDED."tomadaAt", "updatedAt" = EXCLUDED."updatedAt"
-        WHERE "ConversationEval".estado <> 'EN_CURSO' OR "ConversationEval"."tomadaAt" < ${plazo}
-      RETURNING id, "conversationId"`;
+      SELECT t.id, t."conversationId", candidatas.ultimo
+      FROM tomadas t JOIN candidatas ON candidatas.id = t."conversationId"`;
     return filas.map((f) => ({
       evaluacionId: f.id,
       conversacionId: f.conversationId,
       tomadaAt: ahora,
+      ultimo: f.ultimo,
     }));
   }
 
@@ -348,14 +411,15 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
         : this.apagado.signal.aborted
           ? 'CANCELADA'
           : 'INTERNO';
-      if (codigo === 'INTERNO') {
-        this.registro.error({
-          evento: 'evaluador.error',
-          conversacion: toma.conversacionId,
-          error: error instanceof Error ? error.name : 'desconocido',
-        });
-      }
-      if (codigo === 'PRESUPUESTO') this.registro.warn({ evento: 'evaluador.tope_de_gasto' });
+      // Solo el código y el nombre del error: el mensaje podría traer datos de la conexión.
+      const evento = {
+        evento: 'evaluador.fallo',
+        conversacion: toma.conversacionId,
+        codigo,
+        error: error instanceof Error ? error.name : 'desconocido',
+      };
+      if (codigo === 'INTERNO') this.registro.error(evento);
+      else this.registro.warn(evento);
       const cortar = CORTAN_LA_PASADA.has(codigo);
       return [await this.soltar(toma, codigo, !cortar), cortar];
     }
@@ -377,27 +441,38 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
     return { mensajes, votos, cotizacion: cotizaciones > 0 };
   }
 
+  /** ¿Se suprimió mientras tanto? Entonces su texto ya no se lee ni se manda a nadie. */
+  private async suprimida(conversacionId: string): Promise<boolean> {
+    const conv = await this.bd.conversation.findUnique({
+      where: { id: conversacionId },
+      select: { suprimidaAt: true },
+    });
+    return !conv || conv.suprimidaAt !== null;
+  }
+
   private async calificar(toma: Toma): Promise<ResultadoCalificacion> {
     const { mensajes, votos, cotizacion } = await this.leer(toma.conversacionId);
-    const ultimo = mensajes.at(-1)?.createdAt ?? null;
-    if (!ultimo || mensajes.some((m) => m.contenido === TEXTO_SUPRIMIDO)) {
-      return this.soltar(toma, 'CAMBIO', false);
-    }
+    const ultimo = mensajes.at(-1)?.createdAt;
+    if (!ultimo) return this.soltar(toma, 'CAMBIO', false);
+    toma.ultimo = ultimo;
     const huella = huellaDe(mensajes);
 
-    // Al proveedor, lo del cliente va sin correos ni números largos (ADR-019).
-    const ocultar = await crearOcultador(
-      this.bd,
-      mensajes.filter((m) => m.rol === 'USUARIO').map((m) => m.contenido),
-    );
+    // Al proveedor no va un correo ni un número largo (ADR-019): ni del cliente ni del asesor,
+    // que pudo repetirlos. Primero los del cliente: son los que más importan si hay muchos.
+    const ocultar = await crearOcultador(this.bd, [
+      ...mensajes.filter((m) => m.rol === 'USUARIO').map((m) => m.contenido),
+      ...mensajes.filter((m) => m.rol === 'ASISTENTE').map((m) => m.contenido),
+    ]);
     const registros = new Map<number, RegistroDeRespuesta>();
     const paraEvaluar: MensajeParaEvaluar[] = mensajes.map((m, i) => {
       if (m.rol === 'USUARIO') return { rol: 'USUARIO', contenido: ocultar(m.contenido) };
       const registro = registroDeRespuesta(m.toolCalls);
       registros.set(i, registro);
-      return { rol: 'ASISTENTE', contenido: m.contenido, registro };
+      return { rol: 'ASISTENTE', contenido: ocultar(m.contenido), registro };
     });
 
+    // Justo antes de mandarla: si se suprimió mientras se leía, no sale.
+    if (await this.suprimida(toma.conversacionId)) return this.soltar(toma, 'CAMBIO', false);
     const respuesta = await this.ia.gateway.generarTexto('EVALUADOR', {
       conversacionId: toma.conversacionId,
       mensajes: [{ role: 'user', content: transcripcionParaEvaluar(paraEvaluar) }],
@@ -410,20 +485,26 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
         evento: 'evaluador.respuesta_invalida',
         conversacion: toma.conversacionId,
       });
-      return this.soltar(toma, 'RESPUESTA_INVALIDA', true, ultimo);
+      return this.soltar(toma, 'RESPUESTA_INVALIDA', true);
     }
     const senales: SenalesConversacion = {
       ...senalesDe(mensajes, registros, votos, cotizacion),
       ...calificacion.senales,
       fallas: fallasDe(calificacion.criterios),
     };
-    const config = await this.ia.configuracion('EVALUADOR');
+    // El modelo pudo copiar un dato personal pese al prompt: se oculta antes de guardarlo.
+    const criterios = Object.fromEntries(
+      CRITERIOS_EVALUADOR.map((c) => [
+        c,
+        { ...calificacion.criterios[c], motivo: ocultar(calificacion.criterios[c].motivo) },
+      ]),
+    ) as CalificacionEvaluador['criterios'];
     return this.guardar(toma, {
-      calificacion,
+      calificacion: { ...calificacion, criterios, resumen: ocultar(calificacion.resumen) },
       senales,
       huella,
       ultimo,
-      promptVersionId: config?.prompt?.id ?? null,
+      promptVersionId: respuesta.promptVersionId ?? null,
       proveedor: respuesta.respondio.proveedor,
       modelo: respuesta.respondio.modelo,
     });
@@ -467,6 +548,7 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
           estado: 'CALIFICADA',
           intentos: 0,
           tomadaAt: null,
+          proximoIntentoAt: null,
           error: null,
           hastaMensajeAt: datos.ultimo,
           ...Object.fromEntries(
@@ -482,7 +564,8 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
         },
       });
       if (count === 0) return 'CAMBIO' as const;
-      // Sin tocar `updatedAt`: en el panel es la última actividad del cliente.
+      // Con SQL directo para no mover `updatedAt` (Prisma lo pondría al día): la ventana de la
+      // pasada y el orden de la lista del panel lo usan como la última actividad.
       await tx.$executeRaw`
         UPDATE "Conversation"
         SET puntaje = ${new Prisma.Decimal(puntaje)}, resumen = ${calificacion.resumen || null}
@@ -501,26 +584,36 @@ export class EvaluadorService implements OnApplicationBootstrap, OnApplicationSh
 
   /**
    * Suelta la toma. Si `cuentaIntento`, suma un intento fallido (o empieza la cuenta, si la
-   * conversación siguió desde el anterior) y anota hasta qué mensaje se leyó, para no
-   * reintentarla antes de la espera. Si no, la deja para la siguiente pasada. Los puntajes de
-   * una calificación anterior se conservan, y también el de la conversación.
+   * conversación siguió desde el anterior), anota hasta qué mensaje se leyó y fija el próximo
+   * intento tras la espera; tras el último no hay próximo hasta que llegue otro mensaje. Si no,
+   * queda lista para la siguiente pasada sin tocar la cuenta. Los puntajes de una calificación
+   * anterior se conservan, y también el de la conversación.
    */
   private async soltar(
     toma: Toma,
     codigo: string,
     cuentaIntento: boolean,
-    ultimo: Date | null = null,
   ): Promise<ResultadoCalificacion> {
+    const o = this.opciones;
+    const ahora = new Date();
+    const espera = new Date(ahora.getTime() + o.esperaReintentoMs);
     await this.bd.$executeRaw`
-      UPDATE "ConversationEval"
-      SET estado = 'FALLIDA', "tomadaAt" = NULL, error = ${codigo}, "updatedAt" = now(),
-          intentos = CASE
-            WHEN NOT ${cuentaIntento} THEN intentos
-            WHEN "hastaMensajeAt" = ${ultimo} THEN intentos + 1
-            ELSE 1 END,
-          "hastaMensajeAt" = CASE WHEN ${cuentaIntento} THEN ${ultimo}::timestamp ELSE NULL END
-      WHERE id = ${toma.evaluacionId}::uuid AND estado = 'EN_CURSO'
-        AND "tomadaAt" = ${toma.tomadaAt}`;
+      UPDATE "ConversationEval" e
+      SET estado = 'FALLIDA', "tomadaAt" = NULL, error = ${codigo}, "updatedAt" = ${ahora},
+          intentos = n.intentos,
+          "hastaMensajeAt" = CASE WHEN ${cuentaIntento} THEN ${toma.ultimo}::timestamp ELSE e."hastaMensajeAt" END,
+          "proximoIntentoAt" = CASE
+            WHEN NOT ${cuentaIntento} THEN ${ahora}::timestamp
+            WHEN n.intentos < ${o.intentosMaximos} THEN ${espera}::timestamp
+            ELSE NULL END
+      FROM (
+        SELECT id, CASE
+                 WHEN NOT ${cuentaIntento} THEN intentos
+                 WHEN "hastaMensajeAt" IS NOT DISTINCT FROM ${toma.ultimo}::timestamp THEN intentos + 1
+                 ELSE 1 END AS intentos
+        FROM "ConversationEval" WHERE id = ${toma.evaluacionId}::uuid
+      ) n
+      WHERE e.id = n.id AND e.estado = 'EN_CURSO' AND e."tomadaAt" = ${toma.tomadaAt}`;
     if (codigo === 'CAMBIO') return 'CAMBIO';
     return cuentaIntento ? 'FALLIDA' : 'SOLTADA';
   }

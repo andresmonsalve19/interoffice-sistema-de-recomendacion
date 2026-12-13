@@ -325,8 +325,8 @@ export class ChatService implements BeforeApplicationShutdown {
    * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
    * cliente verificado o, si la sesión no lo tiene, de las sesiones de la misma IP. No se cuenta
    * por el documento sin verificar: otro podría escribirlo y agotarle el cupo al cliente.
-   * Solo cuentan los agentes que conversan: lo que gasta el evaluador al calificar la
-   * conversación (7.1) no es del cliente.
+   * Cuenta todo menos lo que gastan el evaluador al calificar la conversación (7.1) y el
+   * optimizador: no es del cliente. Un agente nuevo que converse cuenta sin tocar esto.
    */
   private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
     const p = periodos(new Date());
@@ -339,7 +339,7 @@ export class ChatService implements BeforeApplicationShutdown {
       JOIN "Conversation" c ON c.id = u."conversationId"
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
       WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}
-        AND u.agente IN ('ASESOR', 'REPUESTOS', 'COTIZADOR', 'GUARDIAN')`;
+        AND u.agente NOT IN ('EVALUADOR', 'OPTIMIZADOR')`;
     if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
     this.registro.warn({
       evento: 'chat.cupo_diario',

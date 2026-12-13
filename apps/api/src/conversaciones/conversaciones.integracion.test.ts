@@ -306,6 +306,7 @@ describe.skipIf(!conBd)(
             puntaje: 68.57,
             motivos: { entendimiento: 'Preguntó el uso', exactitud: 7 },
             senales: { abandono: false },
+            proveedor: 'OPENAI',
             modelo: 'modelo-evaluador',
             calificadaAt: new Date('2032-03-05T13:00:00Z'),
           },
@@ -324,7 +325,13 @@ describe.skipIf(!conBd)(
             }[];
           };
         }>(r);
-        expect(evaluacion).toMatchObject({ estado: 'CALIFICADA', modelo: 'modelo-evaluador' });
+        expect(evaluacion).toMatchObject({
+          estado: 'CALIFICADA',
+          proveedor: 'OPENAI',
+          modelo: 'modelo-evaluador',
+          proximoIntentoAt: null,
+          motivosSuprimidos: false,
+        });
         expect(evaluacion).not.toHaveProperty('senales');
         expect(evaluacion.criterios.map((c) => c.criterio)).toEqual([
           'entendimiento',
@@ -350,16 +357,22 @@ describe.skipIf(!conBd)(
         });
         expect(evaluacion.criterios[4]?.critico).toBe(true);
 
-        // Tras suprimir, los motivos quedan en null y el detalle sigue respondiendo.
+        // Tras suprimir, los motivos quedan en null, el detalle lo dice y sigue respondiendo.
         await bd.conversationEval.update({
           where: { conversationId: s.conCliente },
           data: { motivos: Prisma.DbNull },
         });
+        await bd.conversation.update({
+          where: { id: s.conCliente },
+          data: { suprimidaAt: new Date('2032-03-06T09:00:00Z') },
+        });
         const despues = await enviar('GET', `/admin-api/conversaciones/${s.conCliente}`);
-        const sinMotivos = cuerpo<{ evaluacion: { criterios: { motivo: string | null }[] } }>(
-          despues,
-        );
+        const sinMotivos = cuerpo<{
+          evaluacion: { motivosSuprimidos: boolean; criterios: { motivo: string | null }[] };
+        }>(despues);
+        expect(sinMotivos.evaluacion.motivosSuprimidos).toBe(true);
         expect(sinMotivos.evaluacion.criterios.every((c) => c.motivo === null)).toBe(true);
+        expect(cuerpo(despues)).not.toHaveProperty('suprimidaAt');
       });
     });
 

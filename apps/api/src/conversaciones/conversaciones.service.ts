@@ -5,6 +5,7 @@ import type {
   EstadoEnvioCotizacion,
   EstadoEvaluacion,
   Prisma,
+  ProveedorIA,
 } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -135,6 +136,7 @@ export class ConversacionesService {
         priceListNumero: true,
         resumen: true,
         puntaje: true,
+        suprimidaAt: true,
         sesion: SESION_CLIENTE,
         // La calificación del evaluador (7.1): los criterios y su porqué; el error es un código.
         evaluacion: {
@@ -142,7 +144,9 @@ export class ConversacionesService {
             estado: true,
             intentos: true,
             error: true,
+            proximoIntentoAt: true,
             calificadaAt: true,
+            proveedor: true,
             modelo: true,
             motivos: true,
             entendimiento: true,
@@ -217,7 +221,8 @@ export class ConversacionesService {
       }),
     ]);
     const mensajes = recientes.reverse();
-    const { sesion, _count, puntaje, priceListNumero, evaluacion, ...resto } = conversacion;
+    const { sesion, _count, puntaje, priceListNumero, evaluacion, suprimidaAt, ...resto } =
+      conversacion;
     const porAgente = usos.map((uso) => ({
       agente: uso.agente,
       llamadas: uso._count._all,
@@ -230,7 +235,7 @@ export class ConversacionesService {
       lista: priceListNumero,
       puntaje: puntaje === null ? null : Number(puntaje),
       cliente: sesion?.client ?? null,
-      evaluacion: evaluacionDe(evaluacion),
+      evaluacion: evaluacionDe(evaluacion, suprimidaAt !== null),
       mensajes,
       mensajesOmitidos: Math.max(0, _count.mensajes - mensajes.length),
       // Lo que pasó del tope de cada parte, para que el panel lo diga.
@@ -457,16 +462,19 @@ type FilaEvaluacion = {
   estado: EstadoEvaluacion;
   intentos: number;
   error: string | null;
+  proximoIntentoAt: Date | null;
   calificadaAt: Date | null;
+  proveedor: ProveedorIA | null;
   modelo: string | null;
   motivos: Prisma.JsonValue;
 } & Record<CriterioEvaluador, number | null>;
 
 /**
  * La calificación del evaluador para el panel: cada criterio con su puntaje y su porqué. Los
- * motivos son texto del modelo: se devuelven solo si son cadenas (al suprimir quedan en null).
+ * motivos son texto del modelo: se devuelven solo si son cadenas (al suprimir quedan en null, y
+ * `motivosSuprimidos` lo dice para que el panel no lo muestre como un fallo).
  */
-function evaluacionDe(fila: FilaEvaluacion | null) {
+function evaluacionDe(fila: FilaEvaluacion | null, suprimida: boolean) {
   if (!fila) return null;
   const motivos =
     fila.motivos && typeof fila.motivos === 'object' && !Array.isArray(fila.motivos)
@@ -476,8 +484,11 @@ function evaluacionDe(fila: FilaEvaluacion | null) {
     estado: fila.estado,
     intentos: fila.intentos,
     error: fila.error,
+    proximoIntentoAt: fila.proximoIntentoAt,
     calificadaAt: fila.calificadaAt,
+    proveedor: fila.proveedor,
     modelo: fila.modelo,
+    motivosSuprimidos: suprimida && fila.motivos === null,
     criterios: CRITERIOS_EVALUADOR.map((criterio) => {
       const motivo = motivos[criterio];
       return {
