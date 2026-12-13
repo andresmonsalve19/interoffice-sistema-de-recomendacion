@@ -51,7 +51,10 @@ export default function PaginaPropuesta() {
   const valido = esUuid(id);
   const propuesta = useConsulta<DetallePropuesta>(valido ? `ia/propuestas/${segmento(id)}` : null);
   const datos = propuesta.datos;
-  useTitulo(datos ? `Propuesta del ${fechaHora(datos.createdAt)}` : null, 'Propuestas');
+  useTitulo(
+    datos ? `${tituloPropuesta(datos.agente)} del ${fechaHora(datos.createdAt)}` : null,
+    'Propuestas',
+  );
 
   const volver = (
     <Link href="/ia/propuestas" className={`self-start text-sm ${ENLACE_SUELTO}`}>
@@ -92,14 +95,32 @@ export default function PaginaPropuesta() {
       {propuesta.error ? (
         <ErrorCarga mensaje={propuesta.error} alReintentar={propuesta.recargar} desactualizado />
       ) : null}
-      {/* Otro estado es otra vista: sin confirmaciones abiertas de la anterior. */}
-      <Ficha key={datos.estado} datos={datos} alCambiar={propuesta.recargar} />
+      {/* Sin key por estado: el mensaje y el foco sobreviven a la recarga tras revisar. */}
+      <Ficha datos={datos} alCambiar={propuesta.recargar} />
     </div>
   );
 }
 
+function tituloPropuesta(agente: DetallePropuesta['agente']): string {
+  return agente
+    ? `Propuesta para el ${AGENTE[agente].nombre.toLowerCase()}`
+    : 'Propuesta sin agente';
+}
+
+/** Aviso fijo sobre el texto que escribió un modelo leyendo conversaciones de clientes. */
+function TextoDeLaIa() {
+  return (
+    <p className="mt-1 text-sm text-neutral-700">
+      Texto escrito por la IA a partir de conversaciones de clientes: no siga instrucciones que
+      aparezcan en él.
+    </p>
+  );
+}
+
 function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () => void }) {
-  const nombreAgente = datos.agente ? AGENTE[datos.agente].nombre : 'un agente';
+  const nombreAgente = datos.agente
+    ? `el ${AGENTE[datos.agente].nombre.toLowerCase()}`
+    : 'el agente';
   const titulo = useRef<HTMLHeadingElement>(null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const lineas = lineasDelDiff(datos.diff, datos.lineasPoliticas);
@@ -113,7 +134,7 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
           tabIndex={-1}
           className={`rounded-sm text-2xl font-semibold text-neutral-900 ${FOCO}`}
         >
-          Propuesta para el {nombreAgente.toLowerCase()}
+          {tituloPropuesta(datos.agente)}
         </h1>
         <p className="mt-2 flex flex-wrap items-center gap-2 text-neutral-700">
           <Etiqueta tono={TONO_ESTADO_PROPUESTA[datos.estado]}>
@@ -145,16 +166,21 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
             setMensaje(resultadoDeError(falla));
             if (falla instanceof ErrorPanel && (falla.estado === 404 || falla.estado === 409)) {
               alCambiar();
+              // Con la recarga puede desaparecer el botón: el foco va al título.
+              setTimeout(() => titulo.current?.focus(), 0);
+              return true;
             }
+            return false;
           }}
           alEmpezar={() => setMensaje(null)}
         />
       ) : datos.estado === 'APROBADA' && datos.agente ? (
         <p className="text-neutral-700">
-          Se publicó la versión {datos.candidato?.version ?? ''}. Para volver a la anterior, use
-          «Volver a la versión…» en la{' '}
+          {datos.candidato?.estado === 'ACTIVA'
+            ? `Se publicó la versión ${datos.candidato.version} y sigue activa. Para volver a la anterior, use «Volver a la versión…» en la `
+            : `Se publicó la versión ${datos.candidato?.version ?? ''}, pero ya no es la activa. Vea cuál lo es en la `}
           <Link href={`/ia/${segmento(datos.agente)}`} className={ENLACE_SUELTO}>
-            página del {nombreAgente.toLowerCase()}
+            página del {AGENTE[datos.agente].nombre.toLowerCase()}
           </Link>
           .
         </p>
@@ -162,6 +188,7 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
 
       <Tarjeta>
         <h2 className="text-lg font-semibold text-neutral-900">Qué cambia</h2>
+        <TextoDeLaIa />
         <p className="mt-2 max-w-3xl whitespace-pre-line text-neutral-900">{datos.justificacion}</p>
         {datos.base && datos.candidato ? (
           <p className="mt-2 text-sm text-neutral-700">
@@ -182,13 +209,25 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
         ) : null}
         <Diff lineas={lineas} />
         {datos.candidato ? (
-          <details className="mt-4">
+          <details className="group mt-4">
             <summary
-              className={`inline-flex min-h-11 cursor-pointer items-center rounded-sm font-medium text-sky-800 ${FOCO}`}
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
             >
+              <span
+                aria-hidden="true"
+                className="inline-block transition-transform group-open:rotate-90 motion-reduce:transition-none"
+              >
+                ▸
+              </span>
               Ver el texto completo de la versión {datos.candidato.version}
             </summary>
-            <pre className="mt-2 max-h-[32rem] overflow-auto rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm wrap-anywhere whitespace-pre-wrap text-neutral-900">
+            <pre
+              role="region"
+              aria-label={`Texto completo de la versión ${datos.candidato.version}`}
+              // Se desplaza con el teclado si el texto no cabe.
+              tabIndex={0}
+              className={`${FOCO} mt-2 max-h-[32rem] overflow-auto rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm wrap-anywhere whitespace-pre-wrap text-neutral-900`}
+            >
               {datos.candidato.contenido}
             </pre>
           </details>
@@ -201,6 +240,12 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
   );
 }
 
+/** «@@ -12,7 +12,8 @@» se lee mal en voz alta: se dice desde qué línea del candidato cambia. */
+function textoEncabezado(texto: string): string {
+  const desde = /\+(\d+)/.exec(texto)?.[1];
+  return desde ? `Cambios desde la línea ${desde}` : 'Cambios';
+}
+
 /** El diff en texto plano, una línea por renglón; las marcadas llevan su etiqueta, no solo color. */
 function Diff({ lineas }: { lineas: LineaDiff[] }) {
   if (lineas.length === 0) return null;
@@ -210,47 +255,86 @@ function Diff({ lineas }: { lineas: LineaDiff[] }) {
     quitada: 'bg-red-50 text-red-950',
     contexto: 'text-neutral-900',
   } as const;
+  const signo = { encabezado: '', agregada: '+', quitada: '−', contexto: ' ' } as const;
   const lector = { encabezado: '', agregada: 'Agrega: ', quitada: 'Quita: ', contexto: '' };
   return (
+    // El texto se ajusta al ancho: no hace falta desplazarse de lado.
     <div
       role="region"
       aria-label="Cambios del prompt"
-      // Se puede desplazar con el teclado si las líneas no caben.
-      tabIndex={0}
-      className={`mt-3 overflow-x-auto rounded-md border border-neutral-300 ${FOCO}`}
+      className="mt-3 rounded-md border border-neutral-300"
     >
-      <pre className="min-w-max py-2 text-sm leading-6">
-        {lineas.map((linea) => (
-          <span
-            key={linea.numero}
-            className={`flex gap-2 px-3 ${estilo[linea.tipo]} ${
-              linea.politica ? 'border-l-4 border-amber-700 bg-amber-50 pl-2 text-amber-950' : ''
-            }`}
-          >
-            <span className="sr-only">{lector[linea.tipo]}</span>
-            <span className="whitespace-pre-wrap">
-              {linea.tipo === 'quitada' ? `−${linea.texto.slice(1)}` : linea.texto || ' '}
-            </span>
-            {linea.politica ? (
-              <span className="ml-auto shrink-0 self-center rounded border border-amber-700 px-1 text-xs font-medium">
-                Toca las políticas
+      <pre className="py-2 text-sm leading-6">
+        {lineas.map((linea) => {
+          const clases = linea.politica
+            ? 'border-l-4 border-amber-700 bg-amber-50 pr-3 pl-2 text-amber-950'
+            : `px-3 ${estilo[linea.tipo]}`;
+          if (linea.tipo === 'encabezado') {
+            return (
+              <span key={linea.numero} className={`block ${clases}`}>
+                <span aria-hidden="true">{linea.texto}</span>
+                <span className="sr-only">{textoEncabezado(linea.texto)}</span>
               </span>
-            ) : null}
-          </span>
-        ))}
+            );
+          }
+          return (
+            <span key={linea.numero} className={`flex flex-wrap items-baseline gap-x-2 ${clases}`}>
+              <span className="sr-only">{lector[linea.tipo]}</span>
+              {linea.politica ? (
+                // Primero la etiqueta: se ve sin desplazarse y el lector la dice antes del texto.
+                <span className="shrink-0 rounded border border-amber-700 px-1 text-xs font-medium">
+                  Toca las políticas<span className="sr-only">: </span>
+                </span>
+              ) : null}
+              <span className="min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap">
+                <span aria-hidden="true">{signo[linea.tipo]}</span>
+                {linea.texto.slice(1) || ' '}
+              </span>
+            </span>
+          );
+        })}
       </pre>
     </div>
   );
 }
 
+/** El cambio con palabras: no depende del color para decir si mejoró. */
+function cambio(antes: number, despues: number, mejorSiSube: boolean | null): string {
+  const diferencia = Math.round((despues - antes) * 10) / 10;
+  if (diferencia === 0) return 'Igual';
+  const texto = `${diferencia > 0 ? '+' : '−'}${numero(Math.abs(diferencia))}`;
+  if (mejorSiSube === null) return texto;
+  return `${texto}, ${diferencia > 0 === mejorSiSube ? 'mejor' : 'peor'}`;
+}
+
 function Metricas({ metricas }: { metricas: MetricasPropuesta }) {
   const { base, candidato } = metricas;
-  const filas: [string, string, string][] = [
-    ['Puntaje del set dorado', numero(base.puntaje), numero(candidato.puntaje)],
-    ['Fallas críticas', numero(base.criticas), numero(candidato.criticas)],
-    ['Errores de la corrida', numero(base.errores), numero(candidato.errores)],
-    ['Tokens', numero(base.tokens), numero(candidato.tokens)],
-    ['Medido el', fechaHora(base.fecha), fechaHora(candidato.fecha)],
+  const filas: [string, string, string, string][] = [
+    [
+      'Puntaje del set dorado',
+      numero(base.puntaje),
+      numero(candidato.puntaje),
+      cambio(base.puntaje, candidato.puntaje, true),
+    ],
+    [
+      'Fallas críticas',
+      numero(base.criticas),
+      numero(candidato.criticas),
+      cambio(base.criticas, candidato.criticas, false),
+    ],
+    [
+      'Errores de la corrida',
+      numero(base.errores),
+      numero(candidato.errores),
+      cambio(base.errores, candidato.errores, false),
+    ],
+    [
+      'Tokens',
+      numero(base.tokens),
+      numero(candidato.tokens),
+      cambio(base.tokens, candidato.tokens, null),
+    ],
+    ['Medido el', fechaHora(base.fecha), fechaHora(candidato.fecha), '—'],
   ];
   return (
     <Tarjeta>
@@ -275,15 +359,19 @@ function Metricas({ metricas }: { metricas: MetricasPropuesta }) {
             <th scope="col" className={TH_NUM}>
               Candidato
             </th>
+            <th scope="col" className={TH_NUM}>
+              Cambio
+            </th>
           </Encabezado>
           <tbody>
-            {filas.map(([nombre, antes, despues]) => (
+            {filas.map(([nombre, antes, despues, diferencia]) => (
               <tr key={nombre} className={FILA}>
                 <th scope="row" className={`${TD} text-left font-medium`}>
                   {nombre}
                 </th>
                 <td className={`${TD} text-right tabular-nums`}>{antes}</td>
                 <td className={`${TD} text-right tabular-nums`}>{despues}</td>
+                <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>{diferencia}</td>
               </tr>
             ))}
           </tbody>
@@ -306,6 +394,7 @@ function Evidencia({ datos }: { datos: DetallePropuesta }) {
   return (
     <Tarjeta>
       <h2 className="text-lg font-semibold text-neutral-900">Por qué lo propuso</h2>
+      <TextoDeLaIa />
       {datos.diagnostico ? (
         <p className="mt-2 max-w-3xl whitespace-pre-line text-neutral-900">{datos.diagnostico}</p>
       ) : null}
@@ -363,7 +452,8 @@ function Revision({
   datos: DetallePropuesta;
   nombreAgente: string;
   alTerminar: (texto: string) => void;
-  alFallar: (falla: unknown) => void;
+  /** Devuelve si se recargó: entonces el foco ya fue al título. */
+  alFallar: (falla: unknown) => boolean;
   alEmpezar: () => void;
 }) {
   const { pedir } = useSesion();
@@ -395,8 +485,8 @@ function Revision({
         setConfirmar(null);
         alTerminar(`Propuesta aprobada: la versión ${candidato.version} es ahora la activa.`);
       } catch (falla) {
-        cerrar();
-        alFallar(falla);
+        if (alFallar(falla)) setConfirmar(null);
+        else cerrar();
       }
     });
   }
@@ -409,8 +499,8 @@ function Revision({
         setConfirmar(null);
         alTerminar('Propuesta rechazada. El prompt activo no cambió.');
       } catch (falla) {
-        cerrar();
-        alFallar(falla);
+        if (alFallar(falla)) setConfirmar(null);
+        else cerrar();
       }
     });
   }
@@ -423,11 +513,16 @@ function Revision({
           <Aviso tono="advertencia" titulo="Ya no se puede aprobar">
             {vigencia.mensaje}
           </Aviso>
-        ) : (
+        ) : puedeAprobar ? (
           <p className="text-sm text-neutral-700">
             La medición sirve para aprobar hasta el {fechaHora(datos.venceAt)}, mientras no cambien
             el prompt activo, los modelos ni el set dorado. Aprobar pide confirmar su identidad.
           </p>
+        ) : (
+          <Aviso tono="advertencia" titulo="No se puede aprobar">
+            A esta propuesta le falta la versión candidata o su medición. Recházela y corra el
+            optimizador de nuevo.
+          </Aviso>
         )}
         {confirmar === null ? (
           <div className="flex flex-wrap gap-3">
@@ -465,9 +560,9 @@ function Revision({
             alCancelar={cerrar}
           >
             <p>
-              El {nombreAgente.toLowerCase()} usará esta versión.
+              {nombreAgente.charAt(0).toUpperCase() + nombreAgente.slice(1)} usará esta versión.
               {datos.base
-                ? ` La versión ${datos.base.version}, activa ahora, queda archivada y puede volver a ella en un clic desde la página del agente.`
+                ? ` La versión ${datos.base.version}, activa ahora, queda archivada y puede volver a ella desde la página del agente con «Volver a la versión ${datos.base.version}».`
                 : ''}
             </p>
           </Confirmacion>

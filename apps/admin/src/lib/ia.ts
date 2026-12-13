@@ -109,6 +109,8 @@ export interface VersionPrompt {
   estado: EstadoPrompt;
   autor: 'HUMANO' | 'OPTIMIZADOR';
   createdAt: string;
+  /** Cuándo dejó de ser la activa; nula si nunca lo fue o si se archivó antes de guardarlo. */
+  archivadaAt: string | null;
 }
 
 export interface DetallePrompt extends VersionPrompt {

@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import {
   BarraFiltros,
-  ENLACE,
   ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
@@ -15,6 +14,7 @@ import {
   SinDato,
   TD,
   TH,
+  TH_NUM,
   Tabla,
   valorDe,
 } from '../../../../componentes/tabla';
@@ -54,7 +54,7 @@ function Propuestas() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href="/ia" className={`text-sm ${ENLACE}`}>
+      <Link href="/ia" className={`self-start text-sm ${ENLACE_SUELTO}`}>
         Volver a inteligencia artificial
       </Link>
       <div>
@@ -120,8 +120,8 @@ function Propuestas() {
               <th scope="col" className={TH}>
                 Estado
               </th>
-              <th scope="col" className={TH}>
-                Puntaje
+              <th scope="col" className={TH_NUM}>
+                Cambio de puntaje
               </th>
               <th scope="col" className={TH}>
                 Versiones
@@ -155,14 +155,27 @@ function Propuestas() {
                     </Etiqueta>
                     {fila.revisadoAt ? (
                       <span className="mt-1 block text-xs text-neutral-700">
-                        {fechaHora(fila.revisadoAt)}
+                        Revisada el {fechaHora(fila.revisadoAt)}
                       </span>
                     ) : null}
                   </td>
-                  <td className={`${TD} whitespace-nowrap`}>{textoDelta(fila.deltaPuntaje)}</td>
+                  <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
+                    {textoDelta(fila.deltaPuntaje)}
+                  </td>
                   <td className={`${TD} whitespace-nowrap`}>
                     {fila.version !== null ? (
-                      `${fila.versionBase !== null ? `${fila.versionBase} → ` : ''}${fila.version}`
+                      fila.versionBase !== null ? (
+                        <>
+                          <span aria-hidden="true">
+                            {fila.versionBase} → {fila.version}
+                          </span>
+                          <span className="sr-only">
+                            de la versión {fila.versionBase} a la {fila.version}
+                          </span>
+                        </>
+                      ) : (
+                        fila.version
+                      )
                     ) : (
                       <SinDato texto="Sin versión" />
                     )}

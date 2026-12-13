@@ -438,9 +438,9 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
   }
 
   /** Cambiar lo que está en pantalla; no si se perdería texto sin guardar. */
-  function puedeSalir(): boolean {
+  function puedeSalir(aviso: string = AVISO_SIN_GUARDAR): boolean {
     if (!sucio) return true;
-    setMensaje({ texto: AVISO_SIN_GUARDAR, tono: 'error' });
+    setMensaje({ texto: aviso, tono: 'error' });
     return false;
   }
 
@@ -520,7 +520,11 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
               if (falla instanceof ErrorPanel && (falla.estado === 404 || falla.estado === 409)) {
                 versiones.recargar();
                 detalle.recargar();
+                // El botón puede desaparecer con la recarga: el foco va a la vista.
+                enfocarVista();
+                return true;
               }
+              return false;
             }}
           />
         ) : null}
@@ -653,10 +657,11 @@ function VolverAtras({
   agente: Agente;
   activa: VersionPrompt;
   anterior: VersionPrompt;
-  puedeSalir: () => boolean;
+  puedeSalir: (aviso?: string) => boolean;
   alEmpezar: () => void;
   alVolver: () => void;
-  alFallar: (falla: unknown) => void;
+  /** Devuelve si se recargó: entonces el foco ya fue a otra parte. */
+  alFallar: (falla: unknown) => boolean;
 }) {
   const { pedir } = useSesion();
   const { ocupado, ejecutar } = useEnvio();
@@ -680,11 +685,16 @@ function VolverAtras({
         setConfirmar(false);
         alVolver();
       } catch (falla) {
-        cerrar();
-        alFallar(falla);
+        if (alFallar(falla)) setConfirmar(false);
+        else cerrar();
       }
     });
   }
+
+  const retirada = anterior.archivadaAt ? ` y se retiró el ${fechaHora(anterior.archivadaAt)}` : '';
+  const origenAnterior = `La versión ${anterior.version} la escribió ${
+    anterior.autor === 'OPTIMIZADOR' ? 'el optimizador (la IA)' : 'un administrador'
+  }${retirada}.`;
 
   if (confirmar) {
     return (
@@ -701,6 +711,13 @@ function VolverAtras({
           El agente usará otra vez la versión {anterior.version}. La versión {activa.version},
           activa ahora, queda archivada: puede volver a ella de la misma forma.
         </p>
+        <p>{origenAnterior}</p>
+        {anterior.autor === 'OPTIMIZADOR' ? (
+          <Aviso tono="advertencia" titulo="Esta versión la escribió la IA">
+            Se aprobó desde una propuesta y después se retiró. Antes de volver a ella, lea su texto
+            en la tabla de versiones y confirme que todavía la quiere.
+          </Aviso>
+        ) : null}
       </Confirmacion>
     );
   }
@@ -710,7 +727,12 @@ function VolverAtras({
         ref={boton}
         variante="secundario"
         onClick={() => {
-          if (!puedeSalir()) return;
+          if (
+            !puedeSalir(
+              `Guarde o descarte los cambios antes de volver a la versión ${anterior.version}.`,
+            )
+          )
+            return;
           alEmpezar();
           setConfirmar(true);
         }}
