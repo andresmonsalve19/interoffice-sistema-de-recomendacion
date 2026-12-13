@@ -2,7 +2,8 @@
 # proveedor): levanta una BD desechable con el seed ficticio, guarda cifrada la clave del
 # secreto IA_CLAVE_<PROVEEDOR> (y la de IA_CLAVE_OPENAI para los embeddings de las búsquedas),
 # corre los casos y sube el reporte (JSON y markdown) como artefacto. Nada de producción entra
-# ni sale: ni la BD, ni los clientes, ni la MASTER_KEY.
+# ni sale: ni la BD, ni los clientes, ni la MASTER_KEY. Los secretos viven en el environment
+# `evaluaciones`, con revisores obligatorios y solo para dev y main (context/12 B69).
 name: Evaluaciones (set dorado)
 
 on:
@@ -33,6 +34,10 @@ on:
         description: Casos a la vez (1 a 10)
         type: string
         default: '3'
+      tope_tokens:
+        description: Tope de tokens de la corrida; al pasarlo no empiezan más casos
+        type: string
+        default: '3000000'
       base_run_id:
         description: Id de una corrida anterior de este flujo para comparar (vacío = sin base)
         type: string
@@ -57,6 +62,8 @@ jobs:
     name: Set dorado (${{ inputs.proveedor }} ${{ inputs.modelo }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # Los IA_CLAVE_* solo se entregan tras la aprobación de un revisor del environment.
+    environment: evaluaciones
     services:
       postgres:
         image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
@@ -72,8 +79,9 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://ci_app:ci_app@localhost:5432/interoffice
-      # `ia preparar-evaluacion` se niega en producción.
+      # `ia preparar-evaluacion` corre solo con estas dos: la BD de este job es desechable.
       NODE_ENV: test
+      EVALUACION_BD_DESECHABLE: si
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,11 +91,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - name: Clave maestra efímera (cada corrida genera la suya)
-        run: |
-          CLAVE="$(openssl rand -base64 32)"
-          echo "::add-mask::${CLAVE}"
-          echo "MASTER_KEY=${CLAVE}" >> "$GITHUB_ENV"
       - name: Crea el rol de aplicación (mismo script que Docker)
         env:
           PGHOST: localhost
@@ -105,11 +108,21 @@ jobs:
           pnpm db:deploy
           pnpm db:semilla
       - run: pnpm turbo run build --filter=@interoffice/api... --filter=@interoffice/worker...
+      # Después de instalar y compilar: las dependencias no alcanzan a ver la clave.
+      - name: Clave maestra efímera (cada corrida genera la suya)
+        run: |
+          CLAVE="$(openssl rand -base64 32)"
+          echo "::add-mask::${CLAVE}"
+          echo "MASTER_KEY=${CLAVE}" >> "$GITHUB_ENV"
       - name: Prompts iniciales activos
         run: node apps/api/dist/ia/cli.js prompts-iniciales --activar
       - name: Clave y modelo de los agentes del chat (cifrada con la clave maestra efímera)
         env:
-          IA_CLAVE_EVALUACION: ${{ secrets[format('IA_CLAVE_{0}', inputs.proveedor)] }}
+          # Cada secreto por su nombre: `secrets[format(...)]` le pasa al runner todos los secretos.
+          IA_CLAVE_EVALUACION: >-
+            ${{ inputs.proveedor == 'OPENAI' && secrets.IA_CLAVE_OPENAI
+            || inputs.proveedor == 'ANTHROPIC' && secrets.IA_CLAVE_ANTHROPIC
+            || inputs.proveedor == 'GOOGLE' && secrets.IA_CLAVE_GOOGLE || '' }}
           IA_CLAVE_EMBEDDINGS: ${{ secrets.IA_CLAVE_OPENAI }}
           PROVEEDOR: ${{ inputs.proveedor }}
           MODELO: ${{ inputs.modelo }}
@@ -122,6 +135,37 @@ jobs:
           fi
           node apps/api/dist/ia/cli.js preparar-evaluacion --proveedor "${PROVEEDOR}" \
             --modelo "${MODELO}" --max-tokens "${MAX_TOKENS}" --temperatura "${TEMPERATURA}"
+      # Antes de gastar en embeddings: una base inválida corta aquí. Solo se acepta un artefacto de
+      # este mismo flujo, lanzado a mano desde dev o main; el reporte lo valida además la consola.
+      - name: Revisa la corrida base
+        if: inputs.base_run_id != ''
+        env:
+          BASE_RUN_ID: ${{ inputs.base_run_id }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORIO: ${{ github.repository }}
+        run: |
+          if ! [[ "${BASE_RUN_ID}" =~ ^[0-9]+$ ]]; then
+            echo "base_run_id debe ser el número de una corrida." >&2
+            exit 1
+          fi
+          CORRIDA="$(gh api "repos/${REPOSITORIO}/actions/runs/${BASE_RUN_ID}")"
+          RUTA="$(jq -r '.path' <<< "${CORRIDA}")"
+          EVENTO="$(jq -r '.event' <<< "${CORRIDA}")"
+          RAMA="$(jq -r '.head_branch' <<< "${CORRIDA}")"
+          if [ "${RUTA}" != ".github/workflows/evaluaciones.yml" ] \
+            || [ "${EVENTO}" != "workflow_dispatch" ] \
+            || { [ "${RAMA}" != "dev" ] && [ "${RAMA}" != "main" ]; }; then
+            echo "La base no es una corrida manual de este flujo desde dev o main." >&2
+            exit 1
+          fi
+      - name: Reporte base de otra corrida
+        if: inputs.base_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: set-dorado
+          path: ${{ runner.temp }}/base
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ github.token }}
       - name: Embeddings del catálogo ficticio (con la clave de OpenAI, si está)
         env:
           OPENAI_API_KEY: ${{ secrets.IA_CLAVE_OPENAI }}
@@ -132,22 +176,16 @@ jobs:
             exit 0
           fi
           node apps/worker/dist/embeddings/cli.js productos
-      - name: Reporte base de otra corrida
-        if: inputs.base_run_id != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: set-dorado
-          path: base
-          run-id: ${{ inputs.base_run_id }}
-          github-token: ${{ github.token }}
       - name: Corre el set dorado
         env:
           CASOS: ${{ inputs.casos }}
           CONCURRENCIA: ${{ inputs.concurrencia }}
+          TOPE_TOKENS: ${{ inputs.tope_tokens }}
+          BASE: ${{ runner.temp }}/base/reporte.json
         run: |
-          ARGS=(--concurrencia "${CONCURRENCIA}" --reporte reporte)
+          ARGS=(--concurrencia "${CONCURRENCIA}" --tope-tokens "${TOPE_TOKENS}" --reporte reporte)
           if [ -n "${CASOS}" ]; then ARGS+=(--casos "${CASOS}"); fi
-          if [ -f base/reporte.json ]; then ARGS+=(--base base/reporte.json); fi
+          if [ -f "${BASE}" ]; then ARGS+=(--base "${BASE}"); fi
           node apps/api/dist/evaluacion/cli.js "${ARGS[@]}"
       - name: Sube el reporte
         if: always()
