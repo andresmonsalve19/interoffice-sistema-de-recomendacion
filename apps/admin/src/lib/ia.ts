@@ -115,10 +115,14 @@ export interface DetallePrompt extends VersionPrompt {
   contenido: string;
 }
 
-/** Las versiones de un agente, la más nueva primero, y la activa aparte (puede no estar en `filas`). */
+/**
+ * Las versiones de un agente, la más nueva primero, y aparte la activa y la anterior (pueden no
+ * estar en `filas`). La anterior es la archivada más reciente: a la que vuelve «Volver atrás».
+ */
 export interface ListadoPrompts {
   filas: VersionPrompt[];
   activa: VersionPrompt | null;
+  anterior: VersionPrompt | null;
 }
 
 /** Como `CLAVE_API` de la API: ASCII visible, sin espacios, de 20 a 300 caracteres. */
@@ -422,4 +426,151 @@ export function describirPrueba(
         lineas,
       };
   }
+}
+
+// --- Propuestas del optimizador (tarea 7.4, ADR-028) ---
+
+export const ESTADOS_PROPUESTA = ['PENDIENTE', 'APROBADA', 'RECHAZADA'] as const;
+export type EstadoPropuesta = (typeof ESTADOS_PROPUESTA)[number];
+export const NOMBRE_ESTADO_PROPUESTA: Record<EstadoPropuesta, string> = {
+  PENDIENTE: 'Pendiente',
+  APROBADA: 'Aprobada',
+  RECHAZADA: 'Rechazada',
+};
+export const TONO_ESTADO_PROPUESTA: Record<EstadoPropuesta, 'alerta' | 'bien' | 'apagado'> = {
+  PENDIENTE: 'alerta',
+  APROBADA: 'bien',
+  RECHAZADA: 'apagado',
+};
+
+export type TipoPropuesta = 'PROMPT' | 'REGLA' | 'FAQ' | 'EJEMPLO';
+export const NOMBRE_TIPO_PROPUESTA: Record<TipoPropuesta, string> = {
+  PROMPT: 'Cambio del prompt',
+  REGLA: 'Regla nueva',
+  FAQ: 'Pregunta frecuente',
+  EJEMPLO: 'Ejemplo',
+};
+
+export interface FilaPropuesta {
+  id: string;
+  tipo: TipoPropuesta;
+  agente: Agente | null;
+  estado: EstadoPropuesta;
+  createdAt: string;
+  revisadoAt: string | null;
+  /** Cuánto subió el puntaje del set dorado con el candidato; `null` si no se guardó. */
+  deltaPuntaje: number | null;
+  version: number | null;
+  versionBase: number | null;
+}
+
+export interface ListadoPropuestas {
+  filas: FilaPropuesta[];
+  total: number;
+  /** Las pendientes de todas las páginas, para el aviso. */
+  pendientes: number;
+  porPagina: number;
+}
+
+/** Si la propuesta se puede aprobar hoy (la API lo revisa de nuevo al aprobar). */
+export type VigenciaPropuesta =
+  | { vigente: true }
+  | { vigente: false; codigo: 'base_cambio' | 'medicion_vencida'; mensaje: string };
+
+export interface MetricasCorrida {
+  puntaje: number;
+  entera: boolean;
+  criticas: number;
+  errores: number;
+  tokens: number;
+  fecha: string;
+}
+
+/** Las métricas que guardó el optimizador al medir el candidato contra el prompt activo. */
+export interface MetricasPropuesta {
+  base: MetricasCorrida;
+  candidato: MetricasCorrida;
+  deltaPuntaje: number;
+  mejoraron: string[];
+  empeoraron: string[];
+  criticasNuevas: string[];
+}
+
+export interface GrupoPropuesta {
+  patron: string;
+  agente: string;
+  criterios: string[];
+  casos: number;
+}
+
+export interface FuentesPropuesta {
+  ventanaDias: number;
+  calificadas: number;
+  negativos: number;
+  positivos: number;
+  comentarios: number;
+}
+
+export interface DetallePropuesta {
+  id: string;
+  tipo: TipoPropuesta;
+  agente: Agente | null;
+  estado: EstadoPropuesta;
+  diff: string;
+  /** Índices (de 0, en `diff.split('\n')`) de las líneas agregadas que tocan las políticas. */
+  lineasPoliticas: number[];
+  justificacion: string;
+  diagnostico: string | null;
+  grupos: GrupoPropuesta[];
+  metricas: MetricasPropuesta | null;
+  fuentes: FuentesPropuesta | null;
+  createdAt: string;
+  revisadoAt: string | null;
+  revisadoPor: string | null;
+  candidato: {
+    id: string;
+    version: number;
+    estado: EstadoPrompt;
+    contenido: string;
+    huella: string;
+  } | null;
+  base: { id: string; version: number; estado: EstadoPrompt } | null;
+  /** Solo de una pendiente; `null` en las demás. */
+  vigencia: VigenciaPropuesta | null;
+  /** Desde cuándo la medición ya no sirve para aprobar. */
+  venceAt: string;
+}
+
+export type TipoLineaDiff = 'encabezado' | 'agregada' | 'quitada' | 'contexto';
+
+export interface LineaDiff {
+  numero: number;
+  texto: string;
+  tipo: TipoLineaDiff;
+  /** Agregada y toca condiciones, garantía o advertencias: se lee con más cuidado. */
+  politica: boolean;
+}
+
+/** Las líneas del diff unificado, con su tipo y si la API las marcó por tocar las políticas. */
+export function lineasDelDiff(diff: string, lineasPoliticas: readonly number[]): LineaDiff[] {
+  if (diff === '') return [];
+  const marcadas = new Set(lineasPoliticas);
+  return diff.split('\n').map((texto, numero) => {
+    const tipo: TipoLineaDiff = texto.startsWith('@@')
+      ? 'encabezado'
+      : texto.startsWith('+')
+        ? 'agregada'
+        : texto.startsWith('-')
+          ? 'quitada'
+          : 'contexto';
+    return { numero, texto, tipo, politica: tipo === 'agregada' && marcadas.has(numero) };
+  });
+}
+
+/** «+6,5 puntos», con signo, para el cambio de puntaje del set dorado. */
+export function textoDelta(delta: number | null): string {
+  if (delta === null || !Number.isFinite(delta)) return 'Sin dato';
+  const signo = delta > 0 ? '+' : delta < 0 ? '−' : '';
+  const valor = Math.abs(delta).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  return `${signo}${valor} ${Math.abs(delta) === 1 ? 'punto' : 'puntos'}`;
 }
