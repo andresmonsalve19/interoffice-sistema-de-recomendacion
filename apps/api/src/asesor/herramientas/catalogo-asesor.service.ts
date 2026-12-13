@@ -54,11 +54,6 @@ export const LIMITES_CATALOGO_ASESOR = {
   largoCodigo: 3,
 } as const;
 
-/**
- * Pesos de la búsqueda por palabras y de la fusión (ADR-017). La fusión por rangos (RRF) suma
- * `1 / (RRF + puesto)` de cada lista; los extras ordenan por encima lo que es seguro: el código
- * exacto, luego un código dentro de la consulta y luego todas las palabras.
- */
 /** Va en la respuesta cuando ningún producto tiene todos los atributos pedidos. */
 export const AVISO_SIN_ATRIBUTOS =
   'Ningún producto tiene todas esas características escritas así; estos resultados se buscaron ' +
@@ -69,6 +64,11 @@ export const AVISO_MISMO_CODIGO =
   'Varios productos tienen exactamente ese código o referencia. No cotice ninguno: nómbrelos ' +
   'y pregunte al cliente cuál necesita.';
 
+/**
+ * Pesos de la búsqueda por palabras y de la fusión (ADR-017). La fusión por rangos (RRF) suma
+ * `1 / (RRF + puesto)` de cada lista; los extras ordenan por encima lo que es seguro: el código
+ * exacto, luego un código dentro de la consulta y luego todas las palabras.
+ */
 export const PESOS_BUSQUEDA = {
   /** Suaviza la diferencia entre los primeros puestos. */
   rrf: 60,
@@ -497,7 +497,9 @@ export class CatalogoAsesorService {
         OR: limpias.map((r) => ({ referencia: { equals: r, mode: 'insensitive' as const } })),
       },
       select: { id: true, referencia: true, codigo: true },
-      take: LIMITES_CATALOGO_ASESOR.variantes,
+      // Orden fijo: con el tope, las mismas referencias traen siempre los mismos productos.
+      orderBy: [{ referencia: 'asc' }, { id: 'asc' }],
+      take: limpias.length * LIMITES_CATALOGO_ASESOR.variantes,
     });
     return filas.map((f) => ({ id: f.id, referencia: limpio(f.referencia), codigo: f.codigo }));
   }

@@ -33,11 +33,6 @@ export class HerramientasAsesorService {
     @Inject(SesionClienteService) private readonly sesiones: SesionClienteService,
   ) {}
 
-  /**
-   * Lo que ejecuta cada herramienta, con la sesión atada. Antes de leer precios o escribir en
-   * el carrito vuelve a revisar la sesión en la BD (ADR-011): el admin pudo cerrarla o cambiarle
-   * la lista mientras el modelo respondía.
-   */
   /** Para que `armar_cotizacion` revise que cada id sea de la referencia que nombra. */
   productosPorId(ids: readonly string[]) {
     return this.catalogo.identificar(ids.map(minusculas));
@@ -48,6 +43,11 @@ export class HerramientasAsesorService {
     return this.catalogo.porReferencia(referencias);
   }
 
+  /**
+   * Lo que ejecuta cada herramienta, con la sesión atada. Antes de leer precios o escribir en
+   * el carrito vuelve a revisar la sesión en la BD (ADR-011): el admin pudo cerrarla o cambiarle
+   * la lista mientras el modelo respondía.
+   */
   implementacion(sesion: SesionValidada): ImplementacionHerramientas {
     const vigente = async () => {
       const actual = await this.sesiones.sigueVigente(sesion);
