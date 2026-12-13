@@ -480,6 +480,8 @@ model Conversation {
   resumen         String?
   /// Puntaje del evaluador asíncrono (docs/04).
   puntaje         Decimal?           @db.Decimal(5, 2)
+  /// Cuándo se borró su texto por la supresión del cliente: el evaluador ya no la lee.
+  suprimidaAt     DateTime?
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
@@ -507,36 +509,38 @@ enum EstadoEvaluacion {
 /// conversación terminada, con la rúbrica de 0 a 5 por criterio. Si la conversación sigue
 /// después, se califica de nuevo.
 model ConversationEval {
-  id              String           @id @default(uuid(7)) @db.Uuid
-  conversationId  String           @unique @db.Uuid
-  estado          EstadoEvaluacion
+  id               String           @id @default(uuid(7)) @db.Uuid
+  conversationId   String           @unique @db.Uuid
+  estado           EstadoEvaluacion
   /// Intentos fallidos seguidos de la calificación en curso.
-  intentos        Int              @default(0) @db.SmallInt
+  intentos         Int              @default(0) @db.SmallInt
   /// Cuándo la tomó la pasada en curso (plazo para retomarla).
-  tomadaAt        DateTime?
+  tomadaAt         DateTime?
   /// Fecha del último mensaje que se leyó: un mensaje posterior pide calificarla de nuevo.
-  hastaMensajeAt  DateTime?
+  hastaMensajeAt   DateTime?
+  /// Desde cuándo se puede reintentar una FALLIDA; nulo tras el último intento (hasta otro mensaje).
+  proximoIntentoAt DateTime?
   /// Código del último fallo (`RESPUESTA_INVALIDA`, `TIEMPO`…), nunca un texto del modelo.
-  error           String?
-  entendimiento   Int?             @db.SmallInt
-  pertinencia     Int?             @db.SmallInt
-  completitud     Int?             @db.SmallInt
-  exactitud       Int?             @db.SmallInt
-  politicas       Int?             @db.SmallInt
-  claridad        Int?             @db.SmallInt
-  eficiencia      Int?             @db.SmallInt
+  error            String?
+  entendimiento    Int?             @db.SmallInt
+  pertinencia      Int?             @db.SmallInt
+  completitud      Int?             @db.SmallInt
+  exactitud        Int?             @db.SmallInt
+  politicas        Int?             @db.SmallInt
+  claridad         Int?             @db.SmallInt
+  eficiencia       Int?             @db.SmallInt
   /// Promedio de los criterios llevado a 0–100; el mismo de `Conversation.puntaje`.
-  puntaje         Decimal?         @db.Decimal(5, 2)
+  puntaje          Decimal?         @db.Decimal(5, 2)
   /// El porqué de cada criterio en pocas palabras (texto del modelo: se borra al suprimir).
-  motivos         Json?
+  motivos          Json?
   /// Señales de docs/04 §6: las medidas en código y las que juzga el modelo.
-  senales         Json?
-  promptVersionId String?          @db.Uuid
-  proveedor       ProveedorIA?
-  modelo          String?
-  calificadaAt    DateTime?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  senales          Json?
+  promptVersionId  String?          @db.Uuid
+  proveedor        ProveedorIA?
+  modelo           String?
+  calificadaAt     DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   conversacion  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
