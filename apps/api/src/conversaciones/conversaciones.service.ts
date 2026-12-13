@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ClientePrisma, Prisma } from '@interoffice/db';
+import type { ClientePrisma, EstadoEnvioCotizacion, Prisma } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
@@ -250,6 +250,8 @@ export class ConversacionesService {
         iva: true,
         total: true,
         enviadaA: true,
+        envioEstado: true,
+        enviadaAt: true,
         cliente: CLIENTE,
         _count: { select: { items: true } },
       },
@@ -257,7 +259,16 @@ export class ConversacionesService {
     const total = await this.bd.quote.count({ where });
     return {
       filas: filas.map(
-        ({ conversationId, priceListNumero, enviadaA, _count, subtotal, iva, ...fila }) => ({
+        ({
+          conversationId,
+          priceListNumero,
+          enviadaA,
+          envioEstado,
+          _count,
+          subtotal,
+          iva,
+          ...fila
+        }) => ({
           ...fila,
           conversacionId: conversationId,
           lista: priceListNumero,
@@ -265,8 +276,9 @@ export class ConversacionesService {
           iva: pesos(iva),
           total: pesos(fila.total),
           items: _count.items,
-          // El listado no repite los correos: dice si se envió y a cuántos.
-          envios: enviadaA.length,
+          // El listado no repite los correos: dice a cuántos y cómo va el envío.
+          destinatarios: enviadaA.length,
+          envioEstado: estadoDelEnvio(enviadaA, envioEstado),
         }),
       ),
       total,
@@ -292,11 +304,12 @@ export class ConversacionesService {
         subtotal: true,
         iva: true,
         total: true,
-        pdfPath: true,
         enviadaA: true,
+        envioEstado: true,
+        enviadaAt: true,
         cliente: CLIENTE,
         items: {
-          orderBy: { id: 'asc' },
+          orderBy: [{ orden: 'asc' }, { id: 'asc' }],
           select: {
             id: true,
             codigo: true,
@@ -306,6 +319,7 @@ export class ConversacionesService {
             precioUnit: true,
             productId: true,
             bundleId: true,
+            motivoConfirmacion: true,
           },
         },
       },
@@ -320,14 +334,13 @@ export class ConversacionesService {
       despues: null,
       ip: actor.ip,
     });
-    const { conversationId, priceListNumero, pdfPath, subtotal, iva, total, items, ...resto } =
+    const { conversationId, priceListNumero, envioEstado, subtotal, iva, total, items, ...resto } =
       cotizacion;
     return {
       ...resto,
       conversacionId: conversationId,
       lista: priceListNumero,
-      // La ruta del PDF es interna: se dice solo si existe (la descarga llega con la fase 6).
-      tienePdf: pdfPath !== null,
+      envioEstado: estadoDelEnvio(resto.enviadaA, envioEstado),
       subtotal: pesos(subtotal),
       iva: pesos(iva),
       total: pesos(total),
@@ -405,4 +418,12 @@ export class ConversacionesService {
       resumen: { positivas: de('UP'), negativas: de('DOWN') },
     };
   }
+}
+
+/**
+ * Cómo va el correo de la cotización: `null` si no tiene destinatarios (las de antes de la 6.3,
+ * o las de un cliente suprimido), que entonces no se enviaron ni se van a enviar.
+ */
+function estadoDelEnvio(enviadaA: readonly string[], estado: EstadoEnvioCotizacion) {
+  return enviadaA.length === 0 ? null : estado;
 }

@@ -338,7 +338,9 @@ describe.skipIf(!conBd)(
           iva: 38_000,
           total: 238_000,
           items: 1,
-          envios: 1,
+          destinatarios: 1,
+          envioEstado: 'PENDIENTE',
+          enviadaAt: null,
         });
         expect(lista.filas[0]).not.toHaveProperty('enviadaA');
         const porNumero = cuerpo<Pagina<{ id: string }>>(
@@ -351,7 +353,8 @@ describe.skipIf(!conBd)(
         );
         expect(detalle).toMatchObject({
           ivaPorcentaje: 19,
-          tienePdf: true,
+          envioEstado: 'PENDIENTE',
+          enviadaAt: null,
           enviadaA: ['conversaciones-e2e@ejemplo.invalid'],
           items: [
             {
@@ -361,9 +364,11 @@ describe.skipIf(!conBd)(
               totalLinea: 200_000,
               productoId: null,
               paqueteId: null,
+              motivoConfirmacion: null,
             },
           ],
         });
+        expect(detalle).not.toHaveProperty('tienePdf');
         expect(JSON.stringify(detalle)).not.toContain('interno.pdf');
         // El detalle trae los correos: abrirlo queda en la auditoría; el listado no.
         expect(

@@ -16,7 +16,7 @@ import {
   productoEnBd,
   TOPE_E2E,
 } from '../pruebas/app-bd.prueba.js';
-import { textoDelPdf } from '../pruebas/texto-pdf.prueba.js';
+import { textoDelPdf } from '@interoffice/cotizacion/pruebas';
 import { REGLAS_COTIZACION } from './cotizaciones.controller.js';
 
 type Bd = ContextoE2e['bd'];
@@ -342,8 +342,63 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
       const excedida = await cotizar(contexto.web, g, { correo });
       expect(excedida.statusCode).toBe(429);
+      // Una etiqueta +algo llega al mismo buzón: cuenta en el mismo tope.
+      const conEtiqueta = await cotizar(contexto.web, g, { correo: 'destino.limite+2@ejemplo.co' });
+      expect(conEtiqueta.statusCode).toBe(429);
       // El mismo carrito a otro correo sí sale.
       const otro = await cotizar(contexto.web, g, { correo: 'otro.destino@ejemplo.co' });
       expect(otro.statusCode).toBe(201);
     }));
+
+  it('una sesión revocada entre ver el carrito y cotizar no cotiza (401) ni deja cotización', () =>
+    conApp(prisma, async (contexto) => {
+      const p = await producto(contexto.bd, 1000, 900);
+      const g = await sesionLista1(contexto);
+      await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
+      const antes = await contexto.bd.quote.count();
+      // Como cuando el admin le cambia la lista al cliente (ADR-011).
+      await contexto.bd.clientSession.updateMany({
+        where: { revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      const r = await cotizar(contexto.web, g, { correo: 'compras@ejemplo.co' });
+      expect(r.statusCode).toBe(401);
+      expect(await contexto.bd.quote.count()).toBe(antes);
+    }));
+
+  it('cotiza un paquete con el precio del paquete en la lista de la sesión', () =>
+    conApp(prisma, async (contexto) => {
+      const { l1 } = await listas(contexto.bd);
+      const a = await producto(contexto.bd, 1000, 900);
+      const b = await producto(contexto.bd, 2000, 1800);
+      const paquete = await contexto.bd.productBundle.create({
+        data: {
+          clave: `PAQ:C63-${randomInt(0, 1e9)}`,
+          nombre: 'Juego de prueba',
+          items: { create: [{ productId: a.id }, { productId: b.id, orden: 1 }] },
+          precios: { create: [{ priceListId: l1, precio: 2500 }] },
+        },
+        select: { id: true },
+      });
+      const g = await sesionLista1(contexto);
+      const r1 = await fijar(contexto.web, g, { paqueteId: paquete.id, cantidad: 2 });
+      expect(r1.statusCode).toBe(200);
+      expect(cuerpo<CarritoCliente>(r1).totales.subtotal).toBe(5000);
+      const r = await cotizar(contexto.web, g, { correo: 'compras@ejemplo.co' });
+      expect(r.statusCode).toBe(201);
+      const items = await contexto.bd.quoteItem.findMany({
+        where: { quoteId: cuerpo<CotizacionCreada>(r).id },
+        select: { bundleId: true, productId: true, codigo: true, cantidad: true, precioUnit: true },
+      });
+      expect(items).toEqual([
+        { bundleId: paquete.id, productId: null, codigo: null, cantidad: 2, precioUnit: 2500 },
+      ]);
+    }));
+
+  it('el carrito y el PDF tienen tope por conexión, además del de la sesión', () => {
+    expect(REGLAS_COTIZACION.carritoIp.max).toBeGreaterThan(REGLAS_COTIZACION.carritoSesion.max);
+    expect(REGLAS_COTIZACION.pdfIp.max).toBeGreaterThan(REGLAS_COTIZACION.pdfSesion.max);
+    // El global queda por debajo de la cuota diaria del proveedor de correo (context/12 C3).
+    expect(REGLAS_COTIZACION.cotizarEscritoGlobal.max).toBeLessThan(300);
+  });
 });

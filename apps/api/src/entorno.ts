@@ -53,6 +53,22 @@ function esSmtpLocal(url: string): boolean {
 }
 
 /**
+ * SMTP sin TLS: solo con un servidor local y, en producción (el Docker de desarrollo corre así),
+ * solo si además se pide con `SMTP_SIN_TLS_LOCAL=si`. Un host que se llame `mailpit` en un
+ * servidor real no basta (auditoría de la 6.3).
+ */
+function permiteSmtpSinTls(entorno: {
+  NODE_ENV: string;
+  SMTP_URL: string;
+  SMTP_SIN_TLS_LOCAL?: 'si' | undefined;
+}): boolean {
+  return (
+    esSmtpLocal(entorno.SMTP_URL) &&
+    (entorno.NODE_ENV !== 'production' || entorno.SMTP_SIN_TLS_LOCAL === 'si')
+  );
+}
+
+/**
  * Origen del panel admin (`https://admin.ejemplo.com`), sin ruta ni barra final: los cambios
  * del admin solo se aceptan con esa cabecera `Origin` (CSRF, docs/03 §12). HTTPS salvo en
  * una máquina local.
@@ -109,6 +125,8 @@ const esquemaEntorno = z
      * fuera de una máquina local). Obligatorio en producción (context/12 C3: Brevo).
      */
     SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
+    /** `si` deja usar SMTP sin TLS con Mailpit en producción (solo el Docker de desarrollo). */
+    SMTP_SIN_TLS_LOCAL: z.literal('si').optional(),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
     CORREO_REMITENTE: z
       .string()
@@ -168,9 +186,12 @@ const esquemaEntorno = z
     TURNSTILE_SECRET: entorno.TURNSTILE_SECRET ?? TURNSTILE_SECRETO_PRUEBA,
     SMTP_URL: entorno.SMTP_URL ?? SMTP_URL_DESARROLLO,
     CORREO_REMITENTE: entorno.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
-    // El código del cliente no viaja en claro: STARTTLS obligatorio salvo con la web local
-    // (Mailpit en desarrollo). `smtps://` ya va cifrado desde el inicio.
-    SMTP_EXIGE_TLS: !esSmtpLocal(entorno.SMTP_URL ?? SMTP_URL_DESARROLLO),
+    // El código del cliente no viaja en claro: STARTTLS obligatorio salvo con Mailpit en
+    // desarrollo. `smtps://` ya va cifrado desde el inicio.
+    SMTP_EXIGE_TLS: !permiteSmtpSinTls({
+      ...entorno,
+      SMTP_URL: entorno.SMTP_URL ?? SMTP_URL_DESARROLLO,
+    }),
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),

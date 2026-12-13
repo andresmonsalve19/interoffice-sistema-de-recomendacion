@@ -33,6 +33,33 @@ function noCotizable(): ErrorApi {
   );
 }
 
+/** PDFs recientes en memoria: la cotización no cambia, así que su PDF tampoco. */
+const PDFS_EN_MEMORIA = 50;
+/** El PDF ocupa el hilo de la API mientras se arma: pocos a la vez, para no frenar el chat. */
+const PDFS_A_LA_VEZ = 2;
+
+/** Deja pasar `maximo` tareas a la vez; las demás esperan en orden. */
+export class Semaforo {
+  private libres: number;
+  private readonly espera: (() => void)[] = [];
+
+  constructor(maximo: number) {
+    this.libres = maximo;
+  }
+
+  async con<T>(tarea: () => Promise<T>): Promise<T> {
+    if (this.libres > 0) this.libres -= 1;
+    else await new Promise<void>((seguir) => this.espera.push(seguir));
+    try {
+      return await tarea();
+    } finally {
+      const siguiente = this.espera.shift();
+      if (siguiente) siguiente();
+      else this.libres += 1;
+    }
+  }
+}
+
 export interface PedidoCotizacion {
   /** Solo en la sesión sin código: la que tiene el código usa el correo registrado. */
   correo?: string | undefined;
@@ -47,6 +74,8 @@ export interface PedidoCotizacion {
 @Injectable()
 export class CotizacionesService {
   private readonly registro = new Logger(CotizacionesService.name);
+  private readonly pdfs = new Map<string, { nombre: string; datos: Buffer }>();
+  private readonly armado = new Semaforo(PDFS_A_LA_VEZ);
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -145,7 +174,9 @@ export class CotizacionesService {
         if (!propia) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa conversación.');
       }
 
-      const lineas = await this.lineasConPrecio(sesion);
+      // Con la sesión bloqueada y en la misma conexión: el carrito y los precios que se copian
+      // son los de este momento, y la transacción no pide otras conexiones al pool.
+      const lineas = await this.lineasConPrecio(sesion, tx);
       if (!esCotizable(lineas)) throw noCotizable();
       const conPrecio = lineas.map((l) => ({ ...l, precioSinIva: l.precioSinIva ?? 0 }));
       const totales = totalesDe(conPrecio);
@@ -190,11 +221,14 @@ export class CotizacionesService {
       await this.cola.enviar(COLA_ENVIAR_COTIZACION, trabajo);
     } catch (error) {
       correoEnCamino = false;
+      // Solo el tipo: el mensaje de la conexión podría traer el host o la URL.
       this.registro.error(
-        `No se pudo encolar el correo de la cotización ${creada.id}: ${String(error)}`,
+        `No se pudo encolar el correo de la cotización ${creada.id} (${tipoDeError(error)}).`,
       );
-      await this.bd.quote.update({
-        where: { id: creada.id },
+      // Si la cola respondió tarde pero sí tomó el trabajo, el worker pudo enviarla ya: solo se
+      // marca si sigue pendiente (el worker también envía las FALLIDA y las deja ENVIADA).
+      await this.bd.quote.updateMany({
+        where: { id: creada.id, envioEstado: 'PENDIENTE' },
         data: { envioEstado: 'FALLIDA' },
       });
     }
@@ -213,24 +247,41 @@ export class CotizacionesService {
       where: { id, sessionId: sesion.id },
       select: { id: true },
     });
-    const datos = propia ? await cargarCotizacion(this.bd, propia.id) : null;
-    if (!datos) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa cotización.');
+    if (!propia) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa cotización.');
     this.registro.log(`PDF de la cotización ${id} (sesión ${sesion.id})`);
-    return { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) };
+    const guardado = this.pdfs.get(id);
+    if (guardado) {
+      // El más reciente queda al final: sale el que hace más tiempo no se pide.
+      this.pdfs.delete(id);
+      this.pdfs.set(id, guardado);
+      return guardado;
+    }
+    const pdf = await this.armado.con(async () => {
+      const datos = await cargarCotizacion(this.bd, id);
+      if (!datos) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa cotización.');
+      return { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) };
+    });
+    this.pdfs.set(id, pdf);
+    if (this.pdfs.size > PDFS_EN_MEMORIA) {
+      const viejo = this.pdfs.keys().next().value;
+      if (viejo !== undefined) this.pdfs.delete(viejo);
+    }
+    return pdf;
   }
 
   /** Las líneas del carrito con el precio de la lista de la sesión y el código del producto. */
-  private async lineasConPrecio(sesion: SesionValidada): Promise<LineaCarritoCliente[]> {
-    const lineas = await this.carritos.lineas(sesion.id);
+  private async lineasConPrecio(
+    sesion: SesionValidada,
+    bd: Pick<ClientePrisma, 'cartItem' | 'product' | 'productBundle'> = this.bd,
+  ): Promise<LineaCarritoCliente[]> {
+    const lineas = await this.carritos.lineas(sesion.id, bd);
     if (lineas.length === 0) return [];
     const ids = lineas.map((l) => l.id);
-    const [precios, codigos] = await Promise.all([
-      this.precios.paraSesion(sesion, ids),
-      this.bd.product.findMany({
-        where: { id: { in: lineas.filter((l) => l.tipo === 'producto').map((l) => l.id) } },
-        select: { id: true, codigo: true },
-      }),
-    ]);
+    const precios = await this.precios.paraSesion(sesion, ids, bd);
+    const codigos = await bd.product.findMany({
+      where: { id: { in: lineas.filter((l) => l.tipo === 'producto').map((l) => l.id) } },
+      select: { id: true, codigo: true },
+    });
     const precioDe = new Map(precios.map((p) => [p.id, p.precioSinIva]));
     const codigoDe = new Map(codigos.map((c) => [c.id, c.codigo]));
     return lineas.map((l) => ({
@@ -248,13 +299,21 @@ export class CotizacionesService {
 
   private async destino(sesion: SesionValidada): Promise<CarritoCliente['destino']> {
     if (sesion.clienteVerificadoId === null) return { tipo: 'escribir' };
-    const cliente = await this.bd.client.findUnique({
-      where: { id: sesion.clienteVerificadoId },
+    // Como al cotizar: un cliente desactivado ya no tiene a dónde enviarle.
+    const cliente = await this.bd.client.findFirst({
+      where: { id: sesion.clienteVerificadoId, activo: true },
       select: { email: true },
     });
     if (!cliente) throw sesionVencida();
     return { tipo: 'registrado', correo: enmascararCorreo(cliente.email) };
   }
+}
+
+/** Solo el tipo y el código del error, como en la cola: el mensaje puede traer datos. */
+function tipoDeError(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const codigo = (error as { code?: unknown }).code;
+  return typeof codigo === 'string' ? `${error.name} ${codigo}` : error.name;
 }
 
 /** Hay líneas, todas con precio y ninguna agotada o próximamente (context/12 B62). */

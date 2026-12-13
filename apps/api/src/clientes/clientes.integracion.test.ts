@@ -283,6 +283,29 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         },
         select: { id: true },
       });
+      // Una sesión suya sin código cotizó a un correo escrito: la cotización no lleva su id.
+      const sinCodigo = await bd.clientSession.create({
+        data: {
+          clientId: cliente.id,
+          priceListId: a,
+          tokenHash: 'e2e-suprimir-2'.padEnd(64, '0'),
+          expiresAt: new Date(Date.now() + 60_000),
+          ipHash: 'x',
+        },
+        select: { id: true },
+      });
+      const escrita = await bd.quote.create({
+        data: {
+          sessionId: sinCodigo.id,
+          priceListNumero: 9201,
+          ivaPorcentaje: 19,
+          subtotal: 100n,
+          iva: 19n,
+          total: 119n,
+          enviadaA: ['escrito@ejemplo.co'],
+        },
+        select: { id: true },
+      });
       const url = `/admin-api/clientes/${cliente.id}`;
       expect((await enviar('DELETE', url)).statusCode).toBe(403);
       await reautenticar();
@@ -295,6 +318,9 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
           select: { clientId: true, enviadaA: true },
         }),
       ).toEqual({ clientId: null, enviadaA: [] });
+      expect(
+        await bd.quote.findUnique({ where: { id: escrita.id }, select: { enviadaA: true } }),
+      ).toEqual({ enviadaA: [] });
       const fila = await bd.auditLog.findFirst({
         where: { entidadId: cliente.id, accion: 'cliente.suprimido' },
         select: { antes: true, despues: true },
