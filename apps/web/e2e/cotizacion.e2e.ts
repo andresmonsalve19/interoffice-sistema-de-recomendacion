@@ -169,6 +169,7 @@ async function simular(pagina: Page) {
         correo: 'p*****@example.com',
         totales: carrito.estado().totales,
         correoEnCamino: true,
+        sinCorreo: null,
       },
     });
   });

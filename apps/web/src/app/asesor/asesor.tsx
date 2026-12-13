@@ -560,9 +560,11 @@ export function Asesor() {
     },
     [alInicio, aplicarCambio, setAnuncio],
   );
+  // La cantidad que se pide sale del carrito que tiene la página: mientras el asesor responde
+  // (su herramienta puede cambiar el carrito) o se lee de nuevo, no se agrega, para no pisarlo.
   const alAgregar = useMemo(
-    () => (agregando ? null : (t: Datos) => void agregar(t)),
-    [agregando, agregar],
+    () => (agregando || enCurso || cargandoCarrito ? null : (t: Datos) => void agregar(t)),
+    [agregando, enCurso, cargandoCarrito, agregar],
   );
   const alReintentarTarjetas = useCallback((id: string, ids: string[]) => {
     void ultimas.current.cargarTarjetas(id, ids);

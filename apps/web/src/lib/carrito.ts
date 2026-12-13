@@ -59,7 +59,9 @@ export function pedirCotizacion(pedido: {
 
 /** El enlace de descarga del PDF (solo lo abre la sesión que pidió la cotización). */
 export function rutaPdf(id: string): string {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error('Id de cotización inválido');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new Error('Id de cotización inválido');
+  }
   return rutaApi(`cotizaciones/${id}/pdf`);
 }
 

@@ -16,8 +16,6 @@ import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
 import { pesos } from '../../lib/formato';
 
-/** Lo que dice el PDF de una línea marcada (packages/cotizacion). */
-
 const MINIMO_UNA = 'Lleva una unidad. Para quitarlo use «Quitar».';
 
 const CANTIDAD_INVALIDA = `Escriba una cantidad de 1 a ${MAX_UNIDADES_LINEA.toLocaleString('es-CO')}. Para quitarlo use «Quitar».`;
@@ -108,13 +106,12 @@ export function Carrito({
     if (!abierto && d.open) d.close();
   }, [abierto]);
 
-  // Al cerrar se olvida el resultado y los errores: al abrir otra vez se ve el carrito actual.
+  // Al cerrar se olvidan los errores. La última cotización se queda mientras dure la página:
+  // al abrir otra vez se puede descargar sin enviar otra (y sin gastar cupo).
   const cerrar = () => {
     setError(null);
     setErrorCorreo(null);
-    setCreada(null);
     setErrorPdf(null);
-    setDesactualizada(false);
     setAnuncioCrudo('');
     alCerrar();
   };
@@ -333,7 +330,9 @@ export function Carrito({
               <p>
                 {creada.correoEnCamino
                   ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
-                  : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
+                  : creada.sinCorreo === 'tope'
+                    ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
+                    : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
               </p>
               {desactualizada ? (
                 <p className="mt-2 font-medium">
