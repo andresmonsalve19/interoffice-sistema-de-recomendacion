@@ -48,7 +48,7 @@ test.describe('en un celular', () => {
     await expect(page).toHaveURL(/\/asesor$/);
     await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeVisible();
     const sesion = await page.request.get('/api/cliente/sesion');
-    expect(await sesion.json()).toEqual({ estado: 'ACCESO', nombre: null });
+    expect(await sesion.json()).toMatchObject({ estado: 'ACCESO', nombre: null });
     await salir(page);
   });
 });

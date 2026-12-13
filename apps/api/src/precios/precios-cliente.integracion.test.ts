@@ -242,7 +242,7 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
     conApp(prisma, async (contexto) => {
       const { galleta } = await sesionLista1(contexto);
       const estado = await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
-      expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null });
+      expect(cuerpo(estado)).toMatchObject({ estado: 'ACCESO', nombre: null });
     }));
 
   it('solo productos activos y paquetes con todos sus productos activos, sin repetir', () =>

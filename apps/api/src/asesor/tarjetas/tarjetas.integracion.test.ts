@@ -8,9 +8,13 @@ import {
   type ContextoE2e,
   cuerpo,
   galletaCliente,
+  IP_CLIENTE,
   productoEnBd,
   TOPE_E2E,
 } from '../../pruebas/app-bd.prueba.js';
+import type { Huellas } from '../../identificacion/huellas.js';
+import { agruparIp } from '../../identificacion/ip.js';
+import { HUELLAS } from '../../identificacion/tokens.js';
 import { REGLAS_TARJETAS } from './tarjetas.controller.js';
 
 type Bd = ContextoE2e['bd'];
@@ -240,5 +244,106 @@ describe.skipIf(!conBd)('Tarjetas de producto del cliente', { timeout: TOPE_E2E 
         expect((await tarjetas(contexto.web, galleta, [id])).statusCode).toBe(200);
       }
       expect((await tarjetas(contexto.web, galleta, [id])).statusCode).toBe(429);
+    }));
+
+  it('lista 2 sin el código del correo ve la lista 1', () =>
+    conApp(prisma, async (contexto) => {
+      const id = await productoCompleto(contexto.bd);
+      const { l2 } = await listas(contexto.bd);
+      const cliente = await clienteEn(contexto.bd, l2);
+      const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
+      if (!pendiente) throw new Error('Sin cookie');
+      const respuesta = await tarjetas(contexto.web, pendiente, [id]);
+      expect(respuesta.statusCode).toBe(200);
+      expect(leer(respuesta)[0]?.precioSinIva).toBe(1000);
+    }));
+
+  it('un paquete con un producto inactivo no aparece', () =>
+    conApp(prisma, async (contexto) => {
+      const { bd, web } = contexto;
+      const { l1 } = await listas(bd);
+      const a = await productoCompleto(bd);
+      const b = await productoCompleto(bd);
+      await bd.product.update({ where: { id: b }, data: { activo: false } });
+      const paquete = await bd.productBundle.create({
+        data: {
+          clave: `t62-${randomInt(0, 1e9)}`,
+          nombre: 'Paquete con inactivo',
+          items: {
+            create: [
+              { productId: a, orden: 0 },
+              { productId: b, orden: 1 },
+            ],
+          },
+        },
+        select: { id: true },
+      });
+      await bd.priceListItem.create({
+        data: { priceListId: l1, bundleId: paquete.id, precio: 5000 },
+      });
+      const respuesta = await tarjetas(web, await sesionLista1(contexto), [paquete.id, a]);
+      expect(leer(respuesta).map((t) => t.id)).toEqual([a]);
+    }));
+
+  it('rechaza otro origen y otro sitio', () =>
+    conApp(prisma, async (contexto) => {
+      const id = await productoCompleto(contexto.bd);
+      const galleta = await sesionLista1(contexto);
+      const ajeno = await contexto.web(
+        'POST',
+        RUTA,
+        { ids: [id] },
+        { galleta, cabeceras: { origin: 'https://otro.ejemplo' } },
+      );
+      expect(ajeno.statusCode).toBe(403);
+      const otroSitio = await contexto.web(
+        'POST',
+        RUTA,
+        { ids: [id] },
+        { galleta, cabeceras: { 'sec-fetch-site': 'cross-site' } },
+      );
+      expect(otroSitio.statusCode).toBe(403);
+    }));
+
+  it('comparte el cupo con /api/cliente/precios', () =>
+    conApp(prisma, async (contexto) => {
+      const id = await productoCompleto(contexto.bd);
+      const galleta = await sesionLista1(contexto);
+      const mitad = REGLAS_TARJETAS.sesion.max / 2;
+      for (let i = 0; i < mitad; i++) {
+        const precios = await contexto.web(
+          'POST',
+          '/api/cliente/precios',
+          { ids: [id] },
+          { galleta },
+        );
+        expect(precios.statusCode).toBe(200);
+      }
+      for (let i = 0; i < REGLAS_TARJETAS.sesion.max - mitad; i++) {
+        expect((await tarjetas(contexto.web, galleta, [id])).statusCode).toBe(200);
+      }
+      expect((await tarjetas(contexto.web, galleta, [id])).statusCode).toBe(429);
+    }));
+
+  it('limita las consultas por conexión aunque cambie la sesión', () =>
+    conApp(prisma, async (contexto) => {
+      const id = await productoCompleto(contexto.bd);
+      const galleta = await sesionLista1(contexto);
+      // Llena el cupo de la IP sin 300 solicitudes: las mismas filas que dejaría el limitador.
+      const huellas = contexto.app.get<Huellas>(HUELLAS);
+      const clave = huellas.limite(REGLAS_TARJETAS.ip.nombre, agruparIp(IP_CLIENTE));
+      await contexto.bd.rateLimitHit.createMany({
+        data: Array.from({ length: REGLAS_TARJETAS.ip.max }, () => ({ clave })),
+      });
+      const pasada = await tarjetas(contexto.web, galleta, [id]);
+      expect(pasada.statusCode).toBe(429);
+      expect(cuerpo(pasada)).toMatchObject({ error: 'demasiados_intentos' });
+      const otraIp = await contexto.web(
+        'POST',
+        RUTA,
+        { ids: [id] },
+        { galleta, ip: '203.0.113.9' },
+      );
+      expect(otraIp.statusCode).toBe(200);
     }));
 });

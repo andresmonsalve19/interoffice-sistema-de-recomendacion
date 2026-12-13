@@ -16,6 +16,9 @@ import { REGLAS } from './limitador.js';
  * Identificación del cliente (tarea 3.6): documento → lista, registro y código al correo.
  * Pruebas de enumeración y de fuerza bruta (docs/01, docs/03 §15).
  */
+
+/** La huella de la sesión (ADR-022): 16 hexadecimales, sin datos del cliente. */
+const HUELLA: unknown = expect.stringMatching(/^[0-9a-f]{16}$/);
 describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: TOPE_E2E }, () => {
   const prisma = clientePruebas();
   afterAll(() => prisma.$disconnect());
@@ -96,7 +99,7 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
 
         // Con solo el documento no se sabe de quién es: el nombre no sale (ADR-010).
         const estado = await web('GET', '/api/cliente/sesion', undefined, { galleta: galleta! });
-        expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null });
+        expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null, huella: HUELLA });
       }));
 
     it('lista 2: código al correo enmascarado y sesión sin la lista hasta verificarlo', () =>
@@ -138,7 +141,11 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect((await sesionDe(bd, nueva))?.otpVerificadoAt).toBeInstanceOf(Date);
         // Verificado el código, la web ya puede saludarlo por su nombre.
         const verificada = await web('GET', '/api/cliente/sesion', undefined, { galleta: nueva });
-        expect(cuerpo(verificada)).toEqual({ estado: 'ACCESO', nombre: 'Cliente de prueba' });
+        expect(cuerpo(verificada)).toEqual({
+          estado: 'ACCESO',
+          nombre: 'Cliente de prueba',
+          huella: HUELLA,
+        });
       }));
 
     it('identificarse otra vez con el código vigente no envía otro', () =>

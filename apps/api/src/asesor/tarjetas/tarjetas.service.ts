@@ -43,14 +43,14 @@ function deProducto(fila: Fila, ahora: Date): Omit<TarjetaProducto, 'precioSinIv
     tipo: 'producto',
     referencia: texto(fila.referencia),
     nombre: texto(fila.nombre),
-    codigo: fila.codigo,
+    codigo: fila.codigo === null ? null : texto(fila.codigo),
     categoria: texto(fila.categoria.nombre),
     estado: fila.estado,
     disponibleDesde: fechaVisible(fila.estado, fila.disponibleDesde, ahora),
     caracteristicas: atributos.caracteristicas.slice(0, CARACTERISTICAS_POR_TARJETA).map(texto),
     mecanismo: atributos.mecanismo === null ? null : texto(atributos.mecanismo),
     brazo: atributos.brazo === null ? null : texto(atributos.brazo),
-    imagen: imagen ? { ruta: imagen.path, alt: texto(imagen.alt) } : null,
+    imagen: imagen ? { ruta: texto(imagen.path), alt: texto(imagen.alt) } : null,
     items: [],
   };
 }

@@ -5,8 +5,11 @@
  *
  * Uso:  pnpm db:imagenes [carpeta]   (por defecto IMAGENES_DIR o apps/api/uploads/imagenes)
  *
- * Con Docker: docker compose -f infra/compose.dev.yml cp context/catalogo/imagenes
- *             api:/data/uploads/imagenes/catalogo
+ * Con Docker, primero la carpeta de destino (si `catalogo` no existe, `docker cp` copiaría
+ * el contenido de `imagenes` en ella y las rutas quedarían sin el tramo `imagenes`):
+ *   docker compose -f infra/compose.dev.yml exec api mkdir -p /data/uploads/imagenes/catalogo
+ *   docker compose -f infra/compose.dev.yml cp context/catalogo/imagenes \
+ *     api:/data/uploads/imagenes/catalogo/
  */
 import { cp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
