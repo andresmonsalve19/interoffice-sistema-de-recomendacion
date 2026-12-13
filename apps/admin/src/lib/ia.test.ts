@@ -135,6 +135,7 @@ describe('configuración de IA en el panel', () => {
         tokensEntrada: 10,
         tokensSalida: 2,
         duracionMs: 1234,
+        sinPrecio: false,
       }),
     ).toEqual({
       tono: 'exito',
@@ -148,6 +149,7 @@ describe('configuración de IA en el panel', () => {
         tokensEntrada: 10,
         tokensSalida: 2,
         duracionMs: 800,
+        sinPrecio: false,
       }).tono,
     ).toBe('advertencia');
     const fallo = describirPrueba({
@@ -172,6 +174,36 @@ describe('configuración de IA en el panel', () => {
       'OpenAI · gpt-x: el proveedor tuvo una falla (HTTP 503), tras 3 intentos.',
       'Anthropic · claude-x: el proveedor rechazó la clave (HTTP 401).',
       expect.stringMatching(/^Google · gemini-x: no hay una clave guardada/),
+    ]);
+  });
+
+  it('advierte si el modelo no tiene precio y explica plazos, claves ilegibles y modelos inválidos', () => {
+    const sinPrecio = describirPrueba({
+      ok: true,
+      respondio: { proveedor: 'OPENAI', modelo: 'gpt-x', respaldo: false },
+      tokensEntrada: 10,
+      tokensSalida: 2,
+      duracionMs: 500,
+      sinPrecio: true,
+    });
+    expect(sinPrecio.tono).toBe('advertencia');
+    expect(sinPrecio.lineas[1]).toMatch(/no tiene precio/);
+    const tiempo = describirPrueba({
+      ok: false,
+      codigo: 'TIEMPO',
+      mensaje: 'x',
+      duracionMs: 50_000,
+      intentos: [
+        { proveedor: 'OPENAI', modelo: 'gpt-x', motivo: 'tiempo', llamadas: 1 },
+        { proveedor: 'GOOGLE', modelo: 'models/x', motivo: 'modelo_invalido', llamadas: 0 },
+        { proveedor: 'ANTHROPIC', modelo: 'claude-x', motivo: 'clave_ilegible', llamadas: 0 },
+      ],
+    });
+    expect(tiempo.titulo).toBe('Ningún modelo contestó a tiempo');
+    expect(tiempo.lineas).toEqual([
+      'OpenAI · gpt-x: el proveedor no contestó a tiempo.',
+      'Google · models/x: el nombre del modelo no es válido: corríjalo y guarde.',
+      'Anthropic · claude-x: la clave guardada no se puede leer: regístrela de nuevo.',
     ]);
   });
 
