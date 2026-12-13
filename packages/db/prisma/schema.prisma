@@ -860,7 +860,8 @@ model SuccessCase {
   id             String                       @id @default(uuid(7)) @db.Uuid
   /// El agente que lo recibe como ejemplo; hoy solo el asesor.
   agente         AgenteIA                     @default(ASESOR)
-  /// La conversación de donde salió. Si el cliente pide la supresión, el caso se borra.
+  /// La conversación de donde salió. Si el cliente pide la supresión o se borra la conversación,
+  /// el caso se borra con ella.
   conversationId String?                      @db.Uuid
   /// Lo que necesitaba el cliente, en pocas líneas (es también el texto del vector).
   consulta       String
@@ -875,7 +876,7 @@ model SuccessCase {
   vector         Unsupported("vector(1536)")?
   createdAt      DateTime                     @default(now())
 
-  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   creadoPor    AdminUser?    @relation("CasoCreadoPor", fields: [creadoPorId], references: [id], onDelete: SetNull)
   retiradoPor  AdminUser?    @relation("CasoRetiradoPor", fields: [retiradoPorId], references: [id], onDelete: SetNull)
 
