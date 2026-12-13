@@ -3,9 +3,11 @@ import {
   type AgenteIA,
   type ConfiguracionAgente,
   crearGateway,
+  crearGeneradorOpenAI,
   ErrorDeIA,
   type FabricaDeModelos,
   type GatewayIA,
+  type GeneradorDeEmbeddings,
   type IntentoFallido,
   type Respondio,
   type ProveedorIA,
@@ -21,6 +23,20 @@ export interface OpcionesGateway {
   fabrica?: FabricaDeModelos;
   esperaBaseMs?: number;
   tiempoPorIntentoMs?: number;
+  /** Otro generador de embeddings para las búsquedas del asesor (sin llamar a OpenAI). */
+  fabricaEmbeddings?: FabricaEmbeddings;
+}
+
+/** Crea el generador de embeddings con la clave de OpenAI del panel. */
+export type FabricaEmbeddings = (clave: string) => GeneradorDeEmbeddings;
+
+/** Tiempo máximo del embedding de una búsqueda: si tarda más, se busca solo por palabras. */
+const TIEMPO_EMBEDDING_CONSULTA_MS = 4_000;
+
+/** El vector de una consulta y el modelo que lo hizo (para compararlo con los del catálogo). */
+export interface EmbeddingDeConsulta {
+  vector: number[];
+  modelo: string;
 }
 
 /**
@@ -76,12 +92,23 @@ export function costoDeLlamada(
 export class GatewayIaService {
   private readonly registro = new Logger(GatewayIaService.name);
   readonly gateway: GatewayIA;
+  private readonly fabricaEmbeddings: FabricaEmbeddings;
+  /** Para avisar una sola vez que falta la clave de OpenAI (no en cada búsqueda). */
+  private avisoSinClave = false;
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(ClavesService) private readonly claves: ClavesService,
     @Inject(OPCIONES_GATEWAY) opciones: OpcionesGateway,
   ) {
+    this.fabricaEmbeddings =
+      opciones.fabricaEmbeddings ??
+      ((clave) =>
+        crearGeneradorOpenAI({
+          clave,
+          tiempoMaximoMs: TIEMPO_EMBEDDING_CONSULTA_MS,
+          maxReintentos: 0,
+        }));
     this.gateway = crearGateway({
       configuracion: (agente) => this.configuracion(agente),
       clave: (proveedor) => this.claves.claveActiva(proveedor),
@@ -229,5 +256,26 @@ export class GatewayIaService {
         duracionMs: duracion(),
       };
     }
+  }
+
+  /**
+   * El embedding de una búsqueda del asesor (tarea 5.2, docs/03 §24), o `null` sin la clave de
+   * OpenAI. Pasa por aquí para que solo el gateway descifre claves (docs/03 §20). Sin
+   * reintentos y con 4 s: si falla, lanza y el asesor busca por palabras. El texto ya llega sin
+   * datos personales. Su costo aún no va a `UsageEvent` (tarea 5.5).
+   */
+  async embeddingDeConsulta(texto: string): Promise<EmbeddingDeConsulta | null> {
+    const clave = await this.claves.claveActiva('OPENAI');
+    if (!clave) {
+      if (!this.avisoSinClave) {
+        this.avisoSinClave = true;
+        this.registro.warn({ evento: 'ia.embeddings_sin_clave' });
+      }
+      return null;
+    }
+    this.avisoSinClave = false;
+    const generador = this.fabricaEmbeddings(clave);
+    const [vector] = await generador.generar([texto]);
+    return vector ? { vector, modelo: generador.modelo } : null;
   }
 }

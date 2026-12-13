@@ -53,3 +53,17 @@ export {
   type PuertosGateway,
   type TextoGenerado,
 } from './gateway/gateway.js';
+export {
+  crearHerramientas,
+  ErrorDeHerramienta,
+  NOMBRES_HERRAMIENTAS,
+  preciosSinValor,
+  type CodigoErrorHerramienta,
+  type ErrorParaModelo,
+  type FallaDeHerramienta,
+  type HerramientasAsesor,
+  type NombreHerramienta,
+  type OpcionesHerramientas,
+  type PreciosSinValor,
+} from './herramientas/herramientas.js';
+export * from './herramientas/esquemas.js';

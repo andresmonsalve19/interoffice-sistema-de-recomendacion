@@ -42,9 +42,26 @@ export class SesionClienteService {
    */
   async sesionValidada(token: string | null): Promise<SesionValidada | null> {
     if (!token) return null;
+    return this.revisar({ tokenHash: sha256(token) });
+  }
+
+  /**
+   * Vuelve a revisar una sesión ya validada antes de usar su lista o escribir en ella: las
+   * herramientas del asesor la reciben al empezar la respuesta, y una respuesta de varios pasos
+   * puede durar más que un cambio del admin (ADR-011, ADR-017). `null` si se cerró, venció,
+   * quedó incoherente o cambió de lista.
+   */
+  async sigueVigente(sesion: SesionValidada): Promise<SesionValidada | null> {
+    const actual = await this.revisar({ id: sesion.id });
+    return actual?.priceListId === sesion.priceListId ? actual : null;
+  }
+
+  private async revisar(
+    donde: { tokenHash: string } | { id: string },
+  ): Promise<SesionValidada | null> {
     const sesion = await this.bd.clientSession.findFirst({
       where: {
-        tokenHash: sha256(token),
+        ...donde,
         revokedAt: null,
         expiresAt: { gt: new Date(this.reloj()) },
       },

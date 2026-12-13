@@ -213,6 +213,7 @@ model ClientSession {
   priceList      PriceList      @relation(fields: [priceListId], references: [id], onDelete: Restrict)
   otps           OtpCode[]
   conversaciones Conversation[]
+  carrito        CartItem[]
 
   @@index([clientId])
   @@index([priceListId])
@@ -299,6 +300,7 @@ model Product {
   movimientos       StockMovement[]
   recomendaciones   Recommendation[]
   itemsCotizados    QuoteItem[]
+  enCarritos        CartItem[]
   embedding         ProductEmbedding?
 
   @@unique([codigo, referencia])
@@ -366,6 +368,7 @@ model ProductBundle {
   items          BundleItem[]
   precios        PriceListItem[]
   itemsCotizados QuoteItem[]
+  enCarritos     CartItem[]
 }
 
 model BundleItem {
@@ -520,6 +523,29 @@ model Recommendation {
 
   @@index([conversationId])
   @@index([productId])
+}
+
+/// Carrito de cotización de una sesión (tarea 5.2, ADR-017): lo llena la herramienta
+/// `agregar_a_cotizacion` y, en la fase 6, la web. Sin precios: se leen de la lista de la sesión
+/// al mostrarlo y al cotizar. Producto o paquete, uno solo (CHECK).
+model CartItem {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  sessionId String   @db.Uuid
+  productId String?  @db.Uuid
+  bundleId  String?  @db.Uuid
+  /// 1..9999 (CHECK).
+  cantidad  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sesion   ClientSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  producto Product?       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  paquete  ProductBundle? @relation(fields: [bundleId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, productId])
+  @@unique([sessionId, bundleId])
+  @@index([productId])
+  @@index([bundleId])
 }
 
 /// Se consulta SIEMPRE por `id` y comprobando que pertenece a la sesión; `numero` solo se muestra.

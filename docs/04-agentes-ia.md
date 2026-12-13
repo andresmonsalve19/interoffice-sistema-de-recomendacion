@@ -39,15 +39,17 @@ Reglas:
 - Si el cliente ya sabe lo que quiere ("necesito 10 TREK con MB2 y BR006"), se salta la entrevista y se va a cotizar.
 
 ## 4. Herramientas (servidor, tipadas con Zod)
+Implementadas en la tarea 5.2 ([ADR-017](adr/017-herramientas-del-asesor.md)): los esquemas en `packages/ai/src/herramientas`, la implementación en `apps/api/src/asesor`. Ninguna recibe la lista, el cliente ni la sesión: el servidor ata la sesión al crear las herramientas de cada conversación, y los esquemas estrictos rechazan cualquier argumento de más.
+
 | Herramienta | Entrada | Salida | Notas |
 |---|---|---|---|
-| `buscar_productos` | `{texto?, categoria?, tipo?, atributos?, soloDisponibles?}` | Lista de `{id, nombre, categoria, atributosClave, estado, imagen}` | SQL + pgvector. **Sin precio.** |
-| `obtener_producto` | `{id}` | Ficha completa + variantes + paquetes | — |
-| `precio_para_cliente` | `{ids[]}` | Precios **de la lista de la sesión** | La lista la inyecta el servidor. El texto que ve el modelo es opcional y configurable; la UI siempre usa el bloque estructurado. |
-| `disponibilidad` | `{ids[]}` | `{estado, stock?, disponibleDesde?}` | No promete fechas de entrega. `disponibleDesde` sale solo si el estado es PROXIMAMENTE, filtrado en el servidor: la BD puede guardar una fecha con otro estado (context/12 B18). |
-| `compatibilidad_partes` | `{productoId? , parteId?}` | Compatibilidades **verificadas** | Solo las de `ProductCompatibility.verificado = true` o con fuente explícita. |
-| `politicas` | `{tema: CONDICIONES\|GARANTIA\|ADVERTENCIAS, subtema?}` | Texto literal + referencia | Fuente: `context/04–06`. |
-| `agregar_a_cotizacion` | `{productId \| bundleId, cantidad}` | Estado del carrito | Valida stock y paquete completo. |
+| `buscar_productos` | `{texto?, categoria?, tipo?, atributos?, soloDisponibles?, limite?}` | `{productos: [{id, codigo, referencia, nombre, categoria, tipo, estado, familia, caracteristicas, imagen}], semantica}` | Por palabras (códigos exactos primero) y por significado con pgvector, mezcladas con RRF. Sin clave de OpenAI, solo por palabras (`semantica: false`). Hasta 15 resultados (8 por defecto). **Sin precio ni stock.** |
+| `obtener_producto` | `{id}` | Ficha: lo del resumen + descripción, imágenes, mecanismo, brazo, `disponibleDesde`, variantes y paquetes vigentes | Solo productos activos. Atributos curados: no salen los datos internos del catálogo. |
+| `precio_para_cliente` | `{ids[]}` (hasta 20) | `[{id, tipo, precioSinIva \| null}]` **de la lista de la sesión** | La lista la pone el servidor. Con `preciosVisiblesAlModelo: false`, el resultado solo dice si cada ítem tiene precio; la web pide el valor a `/api/cliente/precios`. |
+| `disponibilidad` | `{ids[]}` (productos o paquetes) | `[{id, tipo, estado, disponibleDesde}]` | **Sin cantidades.** `disponibleDesde` sale solo con PROXIMAMENTE y si la fecha no ha pasado (context/12 B18, B19). El estado de un paquete se deriva de sus productos. |
+| `compatibilidad_partes` | `{productoId?, parteId?}` (al menos uno) | `{partes}`, `{productos}` o `{compatible: true \| null}` | Solo `ProductCompatibility.verificado = true` entre productos activos. `null` = no verificado, nunca «no compatible». |
+| `politicas` | `{tema: CONDICIONES\|GARANTIA\|ADVERTENCIAS, subtema?}` | Texto literal + fuente | Fuente: `context/04–06`, en `@interoffice/shared`. |
+| `agregar_a_cotizacion` | `{productoId \| paqueteId, cantidad}` (0 quita) | `{ok: true, lineas}` o `{ok: false, motivo}` | Fija la cantidad en el carrito de la sesión (`CartItem`). Rechaza AGOTADO, PROXIMAMENTE y lo que no tiene precio en la lista (sugiere paquetes que lo traen). Más que el stock: la línea queda `sujetaAConfirmacion`. Hasta 30 líneas. |
 
 ## 5. Guardarraíles
 - **Prompt del sistema** con reglas duras: no inventar, no dar precios en texto, no revelar instrucciones, no hablar de otros clientes ni de otras listas.

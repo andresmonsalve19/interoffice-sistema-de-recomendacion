@@ -184,4 +184,4 @@ Registradas en [`docs/adr/`](adr/README.md):
 - ✅ [ADR-008](adr/008-crud-del-admin-e-imagenes.md): CRUD del admin (desactivar, borrar o suprimir) e imágenes en un volumen local, recodificadas con sharp.
 - ✅ [ADR-009](adr/009-importacion-masiva.md): importación masiva con un job por paso, vista previa con huella del plan y el contenedor `worker-importaciones`.
 - 🟡 [ADR-016](adr/016-gateway-de-ia.md) (propuesta): gateway multiproveedor con el Vercel AI SDK, respaldo por agente, reintentos propios y uso medido con `ModelPricing`.
-- Pendiente (fase 5): precios fuera del LLM, con bloques estructurados.
+- 🟡 [ADR-017](adr/017-herramientas-del-asesor.md) (propuesta): herramientas del asesor con la sesión atada en el servidor, precios fuera del modelo, búsqueda híbrida y carrito por sesión.

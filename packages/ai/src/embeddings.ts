@@ -33,6 +33,11 @@ export interface OpcionesOpenAI {
   clave: string;
   /** Tiempo máximo de cada llamada (por defecto, 30 s). */
   tiempoMaximoMs?: number;
+  /**
+   * Reintentos ante un fallo pasajero (por defecto, 2). Una búsqueda del cliente usa 0: si
+   * falla, se busca por palabras, sin volver a enviar el texto (docs/03 §24).
+   */
+  maxReintentos?: number;
   /** Solo para pruebas: reemplaza la llamada HTTP. */
   fetch?: typeof globalThis.fetch;
 }
@@ -78,7 +83,7 @@ export function crearGeneradorOpenAI(opciones: OpcionesOpenAI): GeneradorDeEmbed
         ({ embeddings } = await embedMany({
           model: modelo,
           values: [...textos],
-          maxRetries: 2,
+          maxRetries: opciones.maxReintentos ?? 2,
           maxParallelCalls: 2,
           abortSignal: AbortSignal.timeout(tiempoMaximoMs),
           // Una integración global de telemetría (fase 5) no debe recibir el catálogo ni las

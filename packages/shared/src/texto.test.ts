@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tieneInvisibles } from './texto.js';
+import { quitarInvisibles, tieneInvisibles } from './texto.js';
 
 const de = (...puntos: number[]) => String.fromCodePoint(...puntos);
 
@@ -37,5 +37,13 @@ describe('tieneInvisibles', () => {
     expect(tieneInvisibles('una\nlínea\tmás')).toBe(true);
     expect(tieneInvisibles('una\nlínea\tmás', { saltos: true })).toBe(false);
     expect(tieneInvisibles(`una\n${de(0x200b)}`, { saltos: true })).toBe(true);
+  });
+});
+
+describe('quitarInvisibles', () => {
+  it('quita los invisibles y deja los saltos y las tildes', () => {
+    expect(quitarInvisibles('Sil​la‮ ergonómica\n\tcon\u{E0041} malla')).toBe(
+      'Silla ergonómica\n\tcon malla',
+    );
   });
 });
