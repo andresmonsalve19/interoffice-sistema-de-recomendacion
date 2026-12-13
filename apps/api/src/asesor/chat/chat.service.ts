@@ -230,8 +230,9 @@ export class ChatService implements BeforeApplicationShutdown {
       entrada.mensaje,
       ...guardados.filter((m) => m.rol === 'USUARIO').map((m) => m.contenido),
     ]);
+    // Copia: `guardados` sigue del más nuevo al más viejo (la memoria busca el anterior).
     const historial = rearmarHistorial(
-      guardados
+      [...guardados]
         .reverse()
         .map((m) => (m.rol === 'USUARIO' ? { ...m, contenido: ocultar(m.contenido) } : m)),
     );
@@ -275,6 +276,7 @@ export class ChatService implements BeforeApplicationShutdown {
 
     // La memoria de casos (7.5) busca con lo que escribió el cliente, ya sin datos personales:
     // el mensaje y el anterior, que suele decir qué busca cuando el último solo lo precisa.
+    // `guardados` va del más nuevo al más viejo: el primero del cliente es su mensaje anterior.
     const anterior = guardados.find((m) => m.rol === 'USUARIO')?.contenido;
     const [configs, ejemplos] = await Promise.all([
       Promise.all(
