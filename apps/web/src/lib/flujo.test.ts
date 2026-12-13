@@ -33,9 +33,9 @@ async function todos(cuerpo: ReadableStream<Uint8Array>, esperaMs = 1_000) {
 }
 
 describe('aplicarTrozo', () => {
-  it('arma el texto por deltas y toma la conversación del inicio', () => {
+  it('arma el texto por deltas y toma la conversación y el id de la respuesta del inicio', () => {
     const r = aplicar([
-      { type: 'start', messageMetadata: { conversacionId: 'c-1' } },
+      { type: 'start', messageMetadata: { conversacionId: 'c-1', mensajeId: 'm-1' } },
       { type: 'start-step' },
       { type: 'text-start', id: 't1' },
       { type: 'text-delta', id: 't1', delta: 'Hola, ' },
@@ -45,6 +45,7 @@ describe('aplicarTrozo', () => {
       { type: 'finish' },
     ]);
     expect(r.conversacionId).toBe('c-1');
+    expect(r.mensajeId).toBe('m-1');
     expect(r.fin).toBe('terminada');
     expect(textos(r.partes).map((p) => p.texto)).toEqual(['Hola, le ayudo.']);
   });

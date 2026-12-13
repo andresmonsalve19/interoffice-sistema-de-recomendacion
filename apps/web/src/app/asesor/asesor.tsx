@@ -3,8 +3,10 @@
 import {
   type CarritoCliente,
   CORREO_COMERCIAL,
+  LARGO_MAXIMO_COMENTARIO,
   LARGO_MAXIMO_MENSAJE_CHAT,
   type TarjetaProducto as Datos,
+  type ValorRetroalimentacion,
 } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import {
@@ -33,6 +35,7 @@ import {
   textos,
 } from '../../lib/flujo';
 import { textoPlano } from '../../lib/formato';
+import { calificar } from '../../lib/retroalimentacion';
 import { CANAL_SESION, leerSesion, salir } from '../../lib/sesion';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
@@ -174,6 +177,8 @@ export function Asesor() {
   const controlCarrito = useRef<AbortController | null>(null);
   // Confirmación antes de descartar la conversación (empezar otra o salir).
   const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
+  const [contactoAbierto, setContactoAbierto] = useState(false);
+  const idContacto = useId();
   const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
 
   // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
@@ -624,6 +629,14 @@ export function Asesor() {
         <div className="flex flex-wrap gap-2">
           <Boton
             variante="secundario"
+            aria-expanded={contactoAbierto}
+            aria-controls={idContacto}
+            onClick={() => setContactoAbierto((abierto) => !abierto)}
+          >
+            Hablar con un asesor
+          </Boton>
+          <Boton
+            variante="secundario"
             aria-haspopup="dialog"
             onClick={() => {
               recargarCarrito();
@@ -661,6 +674,14 @@ export function Asesor() {
             Salir
           </Boton>
         </div>
+      </div>
+      <div id={idContacto} hidden={!contactoAbierto}>
+        {contactoAbierto ? (
+          <div className="rounded-lg border border-neutral-300 bg-white p-4">
+            <h2 className="font-medium">Hablar con una persona del equipo comercial</h2>
+            <Contacto className="mt-1" />
+          </div>
+        ) : null}
       </div>
       {confirmar ? (
         <Confirmacion
@@ -725,6 +746,7 @@ export function Asesor() {
               alReintentarTarjetas={alReintentarTarjetas}
               cantidades={cantidades}
               alAgregar={alAgregar}
+              alSinSesion={alInicio}
             />
           ),
         )}
@@ -912,6 +934,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   alReintentarTarjetas,
   cantidades,
   alAgregar,
+  alSinSesion,
 }: {
   numero: number;
   /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
@@ -925,6 +948,8 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   /** Unidades de cada producto en la cotización, por id. */
   cantidades: Record<string, number>;
   alAgregar: ((t: Datos) => void) | null;
+  /** La sesión se perdió al calificar: vuelve al inicio. */
+  alSinSesion: () => void;
 }) {
   const { respuesta } = mensaje;
   const partes = textos(respuesta.partes);
@@ -1003,6 +1028,148 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
           ))}
         </ul>
       ) : null}
+      {respuesta.fin === 'terminada' && respuesta.conversacionId && respuesta.mensajeId ? (
+        <Calificacion
+          numero={numero}
+          conversacionId={respuesta.conversacionId}
+          mensajeId={respuesta.mensajeId}
+          alSinSesion={alSinSesion}
+        />
+      ) : null}
     </article>
   );
 });
+
+/**
+ * 👍/👎 de una respuesta terminada (6.4, ADR-024). Votar otra vez reemplaza el voto; tras 👎
+ * se puede dejar un comentario. El voto queda en la pantalla solo si la API lo guardó.
+ */
+function Calificacion({
+  numero,
+  conversacionId,
+  mensajeId,
+  alSinSesion,
+}: {
+  numero: number;
+  conversacionId: string;
+  mensajeId: string;
+  alSinSesion: () => void;
+}) {
+  const [voto, setVoto] = useState<ValorRetroalimentacion | null>(null);
+  const [enviando, setEnviando] = useState<ValorRetroalimentacion | 'comentario' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [gracias, setGracias] = useState('');
+  const [comentario, setComentario] = useState('');
+  const [comentado, setComentado] = useState(false);
+  const idComentario = useId();
+
+  const mandar = async (valor: ValorRetroalimentacion, texto?: string): Promise<boolean> => {
+    setError(null);
+    try {
+      await calificar({
+        conversacionId,
+        mensajeId,
+        valor,
+        ...(texto ? { comentario: texto } : {}),
+      });
+      return true;
+    } catch (e) {
+      if (esSinSesion(e)) alSinSesion();
+      else setError(mensajeDe(e));
+      return false;
+    }
+  };
+
+  const votar = async (valor: ValorRetroalimentacion) => {
+    if (enviando || valor === voto) return;
+    setEnviando(valor);
+    const guardado = await mandar(valor);
+    setEnviando(null);
+    if (!guardado) return;
+    setVoto(valor);
+    setComentado(false);
+    setComentario('');
+    setGracias(
+      valor === 'UP'
+        ? 'Gracias por su opinión.'
+        : 'Gracias por su opinión. Si quiere, cuéntenos qué le faltó.',
+    );
+  };
+
+  const comentar = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    const texto = comentario.trim();
+    if (enviando || !texto) return;
+    setEnviando('comentario');
+    const guardado = await mandar('DOWN', texto);
+    setEnviando(null);
+    if (!guardado) return;
+    setComentado(true);
+    setGracias('Gracias, recibimos su comentario.');
+  };
+
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <div
+        role="group"
+        aria-label={`¿Le sirvió la respuesta ${numero}?`}
+        className="flex flex-wrap items-center gap-x-2 gap-y-1"
+      >
+        <span aria-hidden="true" className="text-neutral-700">
+          ¿Le sirvió esta respuesta?
+        </span>
+        {(
+          [
+            ['UP', '👍', 'Me sirvió'],
+            ['DOWN', '👎', 'No me sirvió'],
+          ] as const
+        ).map(([valor, icono, etiqueta]) => (
+          <Boton
+            key={valor}
+            variante="secundario"
+            aria-pressed={voto === valor}
+            ocupado={enviando === valor}
+            onClick={() => void votar(valor)}
+          >
+            <span aria-hidden="true">{icono}</span>
+            {etiqueta}
+          </Boton>
+        ))}
+      </div>
+      <p role="status" className="text-neutral-700">
+        {gracias}
+      </p>
+      <RegionMensaje mensaje={error} />
+      {voto === 'DOWN' && !comentado ? (
+        <form onSubmit={(e) => void comentar(e)} className="flex flex-col gap-2">
+          <label htmlFor={idComentario} className="font-medium">
+            ¿Qué le faltó? (opcional)
+          </label>
+          <textarea
+            id={idComentario}
+            value={comentario}
+            maxLength={LARGO_MAXIMO_COMENTARIO}
+            rows={3}
+            onChange={(e) => setComentario(e.target.value)}
+            aria-describedby={`${idComentario}-largo`}
+            className={`w-full rounded-md border border-neutral-500 bg-white px-3 py-2 text-base ${FOCO}`}
+          />
+          <p id={`${idComentario}-largo`} className="text-neutral-700 tabular-nums">
+            {comentario.length} de {LARGO_MAXIMO_COMENTARIO} caracteres
+          </p>
+          <div>
+            <Boton
+              type="submit"
+              variante="secundario"
+              ocupado={enviando === 'comentario'}
+              textoOcupado="Enviando…"
+              aria-disabled={!comentario.trim() || undefined}
+            >
+              Enviar comentario
+            </Boton>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+}

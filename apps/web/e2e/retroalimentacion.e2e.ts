@@ -1,0 +1,152 @@
+import { type CarritoCliente, totalesDe } from '@interoffice/shared';
+import { expect, type Page, test } from '@playwright/test';
+
+/**
+ * Tarea 6.4: calificar una respuesta (👍/👎 con comentario) y «Hablar con un asesor». La sesión,
+ * el asesor y la calificación se simulan: la identificación real ya la prueban los otros e2e, y
+ * sumarla aquí pasaría el tope de identificaciones por conexión (10 cada 10 min). Que el voto
+ * quede uno por respuesta y solo para la sesión dueña lo prueba la integración de la API
+ * (chat.integracion.test.ts).
+ */
+
+const CONVERSACION = '0190a000-0000-7000-8000-0000000000e1';
+const MENSAJE = '0190a000-0000-7000-8000-0000000000f1';
+
+const RESPUESTA = [
+  { type: 'start', messageMetadata: { conversacionId: CONVERSACION, mensajeId: MENSAJE } },
+  { type: 'start-step' },
+  { type: 'text-start', id: 'x1' },
+  { type: 'text-delta', id: 'x1', delta: '¿Para cuántas horas al día necesita la silla?' },
+  { type: 'text-end', id: 'x1' },
+  { type: 'finish-step' },
+  { type: 'finish' },
+]
+  .map((t) => `data: ${JSON.stringify(t)}\n\n`)
+  .concat('data: [DONE]\n\n')
+  .join('');
+
+const CARRITO: CarritoCliente = {
+  lineas: [],
+  totales: totalesDe([]),
+  cotizable: false,
+  destino: { tipo: 'escribir' },
+};
+
+type Respuesta = { status: number; json?: unknown };
+
+async function simular(pagina: Page, respuestas: Respuesta[] = []) {
+  const votos: unknown[] = [];
+  let conSesion = true;
+  await pagina.route('**/api/cliente/sesion', (ruta) =>
+    ruta.fulfill({
+      status: 200,
+      json: conSesion
+        ? { estado: 'ACCESO', nombre: 'DANIEL CASTRO', huella: 'h1' }
+        : { estado: 'SIN_SESION' },
+    }),
+  );
+  await pagina.route('**/api/cliente/chat', (ruta) =>
+    ruta.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+      body: RESPUESTA,
+    }),
+  );
+  await pagina.route('**/api/cliente/carrito', (ruta) =>
+    ruta.fulfill({ status: 200, json: CARRITO }),
+  );
+  await pagina.route('**/api/cliente/retroalimentacion', async (ruta) => {
+    votos.push(ruta.request().postDataJSON());
+    const siguiente = respuestas.shift() ?? { status: 204 };
+    if (siguiente.status === 401) conSesion = false;
+    await ruta.fulfill(siguiente);
+  });
+  return { votos };
+}
+
+async function entrarYPreguntar(pagina: Page) {
+  await pagina.goto('/asesor');
+  await expect(pagina.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await pagina.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
+  await pagina.getByRole('button', { name: 'Enviar' }).click();
+  return pagina.getByRole('group', { name: '¿Le sirvió la respuesta 1?' });
+}
+
+test.beforeEach(async ({ context }) => {
+  await context.clearCookies();
+});
+
+test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page }) => {
+  const { votos } = await simular(page, [
+    { status: 204 },
+    {
+      status: 429,
+      json: { error: 'demasiados_intentos', mensaje: 'Demasiados intentos. Espere un poco.' },
+    },
+  ]);
+  const grupo = await entrarYPreguntar(page);
+  const si = grupo.getByRole('button', { name: 'Me sirvió', exact: true });
+  const no = grupo.getByRole('button', { name: 'No me sirvió', exact: true });
+  await expect(si).toHaveAttribute('aria-pressed', 'false');
+
+  await no.click();
+  await expect(no).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'cuéntenos qué le faltó' }),
+  ).toBeVisible();
+
+  const campo = page.getByRole('textbox', { name: '¿Qué le faltó? (opcional)' });
+  await expect(campo).toHaveAttribute('maxlength', '500');
+  const enviar = page.getByRole('button', { name: 'Enviar comentario' });
+  // Vacío no se manda.
+  await enviar.click({ force: true });
+  expect(votos).toHaveLength(1);
+
+  // El tope de la API se muestra y el comentario sigue escrito para reintentar.
+  await campo.fill('  Quería ver sillas con cabecero.  ');
+  await enviar.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Demasiados intentos' })).toBeVisible();
+  await expect(campo).toHaveValue('  Quería ver sillas con cabecero.  ');
+
+  await enviar.click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'recibimos su comentario' }),
+  ).toBeVisible();
+  await expect(campo).toHaveCount(0);
+
+  await si.click();
+  await expect(si).toHaveAttribute('aria-pressed', 'true');
+  await expect(no).toHaveAttribute('aria-pressed', 'false');
+
+  const base = { conversacionId: CONVERSACION, mensajeId: MENSAJE };
+  expect(votos).toEqual([
+    { ...base, valor: 'DOWN' },
+    { ...base, valor: 'DOWN', comentario: 'Quería ver sillas con cabecero.' },
+    { ...base, valor: 'DOWN', comentario: 'Quería ver sillas con cabecero.' },
+    { ...base, valor: 'UP' },
+  ]);
+});
+
+test('sin sesión al calificar vuelve al inicio', async ({ page }) => {
+  await simular(page, [
+    { status: 401, json: { error: 'sin_sesion', mensaje: 'Identifíquese de nuevo.' } },
+  ]);
+  const grupo = await entrarYPreguntar(page);
+  await grupo.getByRole('button', { name: 'Me sirvió', exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial', async ({ page }) => {
+  await simular(page);
+  await entrarYPreguntar(page);
+  const boton = page.getByRole('button', { name: 'Hablar con un asesor' });
+  await expect(boton).toHaveAttribute('aria-expanded', 'false');
+  await boton.click();
+  await expect(boton).toHaveAttribute('aria-expanded', 'true');
+  const panel = page.getByRole('heading', { name: 'Hablar con una persona del equipo comercial' });
+  await expect(panel).toBeVisible();
+  await expect(page.locator('a[href^="tel:"]').first()).toBeVisible();
+  await expect(page.locator('a[href^="mailto:"]').first()).toBeVisible();
+  await boton.click();
+  await expect(panel).toHaveCount(0);
+});
