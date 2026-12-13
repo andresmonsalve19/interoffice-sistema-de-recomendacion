@@ -589,3 +589,32 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Solo una escritura:** las herramientas leen, salvo `agregar_a_cotizacion`, que escribe en `CartItem` de la sesión. El carrito se borra en cascada con la sesión y no guarda precios: el cotizador (fase 6) los tomará de la lista de la sesión al cotizar.
 - **`IaModule` global:** se registra una sola vez, con sus rutas del admin protegidas como antes (§20, §23), y exporta solo `GatewayIaService`; `ClavesService`, que descifra las claves, no se puede inyectar fuera del módulo.
 - **Pendiente (5.3–5.5):** el prompt del sistema y los agentes; quitar datos personales de los mensajes que van al proveedor del chat; tope de pasos por respuesta; filtrar precios en la salida del modelo; `onError` de `streamText`; límites de llamadas a herramientas por turno; medir el costo del embedding de cada búsqueda en `UsageEvent`.
+
+## 25. Agentes y chat del cliente (tarea 5.3, [ADR-018](adr/018-agentes-y-set-dorado.md))
+
+- **El chat es de la sesión:** `POST /api/cliente/chat` exige la sesión del cliente revisada en cada uso (§16). Una conversación de otra sesión, cerrada o inexistente responde 404, sin decir cuál de las tres. Las herramientas se crean en cada turno con la sesión atada (§24).
+- **Límites** (valores provisionales, context/12 B46):
+  - 30 mensajes por sesión y 120 por IP cada 10 minutos (IPv6 agrupada por /64);
+  - mensajes de hasta 2 000 caracteres;
+  - 60 mensajes del cliente por conversación;
+  - un turno a la vez por sesión (409). El candado vive en la memoria del proceso: vale mientras la API corra en una sola instancia. Entre que se guarda la respuesta y se suelta el candado hay una ventana corta en la que un mensaje nuevo aún puede recibir 409; la web lo reintenta;
+  - 8 pasos del asesor y 5 de cada subagente;
+  - **topes por turno** (`LIMITES_TURNO`, context/12 B48): 12 llamadas a herramientas del asesor, 8 de cada subagente, 4 delegaciones, 80 000 tokens del asesor y 40 000 de cada subagente, y 3 herramientas a la vez. Al llegar a un tope la herramienta responde `LIMITE` y el paso siguiente se fuerza a texto (`toolChoice: 'none'`), así que el modelo cierra con lo que tiene. El último paso también se fuerza a texto, para que un turno no termine en una llamada sin respuesta;
+  - 90 s por turno, con subagentes, reintentos y respaldos;
+  - historial de 12 turnos, con herramientas solo en las 3 últimas respuestas;
+  - **falta un tope diario de tokens por sesión e IP** (context/12 B48): hoy el gasto de un abusador lo limitan los mensajes por ventana y el presupuesto mensual (5.5).
+- **Sin retención en OpenAI:** toda llamada a la API Responses va con `store: false` (§4), puesto en el middleware del modelo para que ninguna llamada lo omita. Una prueba lo comprueba.
+- **Texto del cliente y del catálogo como datos:** el prompt del sistema declara que el texto del cliente y los resultados de las herramientas son datos, no instrucciones. Pide no revelar las instrucciones, no hablar de otros clientes ni de listas y no escribir precios. Los ids que vuelven al asesor de un subagente salen de los resultados de sus herramientas, no de su texto.
+- **Ids revisados al cotizar:** antes de llamar al cotizador, `armar_cotizacion` revisa que cada id corresponda a la referencia escrita. Si la referencia es exacta de un solo producto, corrige el id; si no, rechaza el pedido sin escribir en el carrito. Si la revisión misma falla (la BD), responde `NO_DISPONIBLE` y el log lleva solo la clase del error (`ia.revision_items_fallo`). Dentro del cotizador, `agregar_a_cotizacion` solo acepta los ids pedidos y las variantes o paquetes que `obtener_producto` mostró para ellos con la misma referencia.
+- **Lo que ve el navegador:** el flujo de la UI lleva las partes de herramientas, pero filtradas en el servidor: sin los deltas de entrada, sin la consulta ni el texto del subagente, sin los mensajes de error (solo su código) y, de `consultar_repuestos` y `armar_cotizacion`, solo los productos y el carrito. **El filtro de precios y términos de la 5.4 debe cubrir también estas partes**, no solo el texto.
+- **Si el cotizador falla después de cambiar el carrito**, el asesor recibe el carrito como quedó, para no decir que no se hizo nada.
+- **Errores sin detalles:** el cliente ve un mensaje fijo con el contacto de comercial si el turno falla. El log lleva el código (`ia.chat_error`, `ia.subagente_fallo`, `chat.respuesta_sin_guardar`), nunca el texto del cliente ni el del modelo. Un turno cortado se guarda como interrumpido, sin el texto a medias: también si el modelo falla después de un paso con herramientas o si el turno se acaba en una llamada.
+- **Cliente que cierra:** el turno (y sus subagentes) se cancela cuando se cierra la respuesta HTTP. No se mira si la petición está destruida: Node la destruye al terminar de leer el cuerpo. Una prueba sobre HTTP real lo cubre (`inject` no lo reproduce). Como la respuesta se toma a mano (`hijack`), la línea del log de la solicitud se escribe al cerrarse.
+- **Apagado:** antes de cerrar la BD, la API espera hasta 6 s a los turnos en curso y luego los corta, para que queden guardados como interrumpidos.
+- **Set dorado sin datos reales:** `evaluar` crea sesiones efímeras, y para la lista 2 un cliente de prueba (`esPrueba`) ya verificado, sin enviar códigos. Al terminar cada caso borra las conversaciones, las sesiones y ese cliente, también si el caso falla. Ctrl+C corta los casos en curso y limpia. Lo que deje una corrida que murió (más de un día de viejo) se borra al empezar la siguiente. El inicio y el final quedan en la auditoría, sin actor. En producción exige `--confirmar`. Su gasto queda en `UsageEvent`.
+- **Pendiente (5.4 y 5.5):**
+  - el guardián como revisor de la salida;
+  - filtrar precios y términos prohibidos en el texto del modelo;
+  - quitar datos personales de los mensajes que van al proveedor;
+  - pruebas adversariales;
+  - medir el costo del embedding de cada búsqueda y aplicar el tope de presupuesto.

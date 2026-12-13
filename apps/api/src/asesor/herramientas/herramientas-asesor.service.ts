@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   crearHerramientas,
   ErrorDeHerramienta,
@@ -27,11 +27,21 @@ export class HerramientasAsesorService {
   private readonly registro = new Logger(HerramientasAsesorService.name);
 
   constructor(
-    private readonly catalogo: CatalogoAsesorService,
-    private readonly precios: PreciosClienteService,
-    private readonly carrito: CarritoService,
-    private readonly sesiones: SesionClienteService,
+    @Inject(CatalogoAsesorService) private readonly catalogo: CatalogoAsesorService,
+    @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
+    @Inject(CarritoService) private readonly carrito: CarritoService,
+    @Inject(SesionClienteService) private readonly sesiones: SesionClienteService,
   ) {}
+
+  /** Para que `armar_cotizacion` revise que cada id sea de la referencia que nombra. */
+  productosPorId(ids: readonly string[]) {
+    return this.catalogo.identificar(ids.map(minusculas));
+  }
+
+  /** Para que `armar_cotizacion` corrija un id por el del producto con esa referencia exacta. */
+  productosPorReferencia(referencias: readonly string[]) {
+    return this.catalogo.porReferencia(referencias);
+  }
 
   /**
    * Lo que ejecuta cada herramienta, con la sesión atada. Antes de leer precios o escribir en

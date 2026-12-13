@@ -67,3 +67,57 @@ export {
   type PreciosSinValor,
 } from './herramientas/herramientas.js';
 export * from './herramientas/esquemas.js';
+export {
+  AGENTES_CONVERSACIONALES,
+  CONTACTO_COMERCIAL,
+  PROMPTS_INICIALES,
+  type AgenteConversacional,
+} from './agentes/prompts-iniciales.js';
+export {
+  crearDelegacion,
+  entradaArmarCotizacion,
+  entradaConsultarRepuestos,
+  HERRAMIENTAS_DE_AGENTE,
+  herramientasDe,
+  PASOS_SUBAGENTE,
+  productosMencionados,
+  referenciaCoincide,
+  type EntradaArmarCotizacion,
+  type EntradaConsultarRepuestos,
+  type FallaConCarrito,
+  type HerramientasDelegacion,
+  type LlamadaDeSubagente,
+  type ProductoIdentificado,
+  type ProductoMencionado,
+  type PuertosDelegacion,
+  type RegistroDelegacion,
+  type RespuestaDeCotizacion,
+  type RespuestaDeRepuestos,
+  type Subagente,
+} from './agentes/delegacion.js';
+export {
+  LARGO_MAXIMO_HERRAMIENTAS,
+  rearmarHistorial,
+  TURNOS_CON_HERRAMIENTAS,
+  TURNOS_HISTORIAL,
+  type MensajeGuardado,
+  type OpcionesHistorial,
+  type RolGuardado,
+} from './agentes/historial.js';
+export { LIMITE_ALCANZADO, LIMITES_TURNO } from './agentes/limites.js';
+export {
+  iniciarTurno,
+  PASOS_ASESOR,
+  TurnoIncompleto,
+  type LlamadaDeHerramienta,
+  type OpcionesRespuesta,
+  type OpcionesTurno,
+  type TurnoIA,
+  type TurnoTerminado,
+} from './agentes/turno.js';
+export {
+  crearModeloGuionado,
+  type Guion,
+  type LlamadaVista,
+  type PasoGuion,
+} from './agentes/modelo-guionado.js';

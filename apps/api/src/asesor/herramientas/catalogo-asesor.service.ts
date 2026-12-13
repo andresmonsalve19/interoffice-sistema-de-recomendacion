@@ -10,6 +10,7 @@ import {
   LIMITES_HERRAMIENTAS,
   type PaqueteDeProducto,
   type ProductoBreve,
+  type ProductoIdentificado,
   type ProductoResumen,
   type ResultadoBusqueda,
   type ResultadoCompatibilidad,
@@ -44,6 +45,7 @@ export const LIMITES_CATALOGO_ASESOR = {
   imagenesEnFicha: 5,
   variantes: 20,
   paquetesEnFicha: 10,
+  paquetesEnResumen: 3,
   compatibles: 30,
   /** Largo de los textos del catálogo que llegan al modelo (tokens e inyección, docs/03 §24). */
   largoDescripcion: 1_500,
@@ -51,6 +53,16 @@ export const LIMITES_CATALOGO_ASESOR = {
   /** Largo mínimo de un código para compararlo con un tramo de la consulta. */
   largoCodigo: 3,
 } as const;
+
+/** Va en la respuesta cuando ningún producto tiene todos los atributos pedidos. */
+export const AVISO_SIN_ATRIBUTOS =
+  'Ningún producto tiene todas esas características escritas así; estos resultados se buscaron ' +
+  'sin ese filtro. Revise sus características antes de recomendarlos.';
+
+/** Va en la respuesta cuando un código o una referencia trae varios productos (context/07). */
+export const AVISO_MISMO_CODIGO =
+  'Varios productos tienen exactamente ese código o referencia. No cotice ninguno: nómbrelos ' +
+  'y pregunte al cliente cuál necesita.';
 
 /**
  * Pesos de la búsqueda por palabras y de la fusión (ADR-017). La fusión por rangos (RRF) suma
@@ -229,6 +241,8 @@ interface Candidato {
  * `codigoExacto` si la consulta entera es un código, `codigoEnConsulta` si unas palabras seguidas
  * lo son, y si no la fracción del peso de las palabras halladas: una palabra rara ("zafiro") pesa
  * más que una que está en medio catálogo ("silla"). Vale con la mitad de las palabras o más.
+ * Las palabras que no están en ningún candidato ("mesón", "consultorio") no cuentan: son la
+ * forma de hablar del cliente, y si contaran una consulta larga no hallaría nada.
  */
 export function puntajesPorPalabras(
   texto: string,
@@ -236,12 +250,12 @@ export function puntajesPorPalabras(
 ): { id: string; puntaje: number }[] {
   const consulta = compactar(texto);
   const tramos = tramosDeConsulta(texto);
-  const terminos = terminosDeConsulta(texto);
-  const minimo = Math.max(1, Math.ceil(terminos.length / 2));
-  const pesos = terminos.map((t) => {
+  const terminos = terminosDeConsulta(texto).flatMap((t) => {
     const conTermino = candidatos.filter((c) => contieneTermino(c.indice.palabras, t)).length;
-    return Math.log(1 + candidatos.length / Math.max(1, conTermino));
+    return conTermino > 0 ? [{ t, peso: Math.log(1 + candidatos.length / conTermino) }] : [];
   });
+  const minimo = Math.max(1, Math.ceil(terminos.length / 2));
+  const pesos = terminos.map((x) => x.peso);
   const pesoTotal = pesos.reduce((a, b) => a + b, 0);
   return candidatos
     .map((c) => {
@@ -249,7 +263,7 @@ export function puntajesPorPalabras(
       const enConsulta = c.indice.codigos.some(
         (k) => k.length >= LIMITES_CATALOGO_ASESOR.largoCodigo && tramos.has(k),
       );
-      const halladas = terminos.map((t) => contieneTermino(c.indice.palabras, t));
+      const halladas = terminos.map(({ t }) => contieneTermino(c.indice.palabras, t));
       const cuantas = halladas.filter(Boolean).length;
       const peso = halladas.reduce((suma, si, i) => suma + (si ? (pesos[i] ?? 0) : 0), 0);
       const puntaje = exacto
@@ -296,27 +310,44 @@ export class CatalogoAsesorService {
     const texto = entrada.texto?.trim() || undefined;
     const categoria = entrada.categoria?.trim() || undefined;
     if (categoria) await this.revisarCategoria(categoria);
+    // Todo el catálogo activo: los filtros se aplican aquí para que un código exacto los salte.
     const filas = await this.bd.product.findMany({
-      where: {
-        activo: true,
-        ...(categoria ? { categoria: { slug: categoria } } : {}),
-        ...(entrada.tipo ? { tipo: entrada.tipo } : {}),
-        ...(entrada.soloDisponibles ? { estado: { in: [...COTIZABLES] } } : {}),
-      },
+      where: { activo: true },
       select: SELECCION_RESUMEN,
       orderBy: [{ categoria: { orden: 'asc' } }, { referencia: 'asc' }, { id: 'asc' }],
     });
+    const catalogo = filas.map((fila) => {
+      const atributos = leerAtributos(fila.atributos);
+      return { fila, atributos, indice: indice(fila, atributos) };
+    });
+    const todos = catalogo.filter(
+      ({ fila }) =>
+        (!categoria || fila.categoria.slug === categoria) &&
+        (!entrada.tipo || fila.tipo === entrada.tipo) &&
+        (!entrada.soloDisponibles || COTIZABLES.includes(fila.estado)),
+    );
     const frases = entrada.atributos ?? [];
-    const candidatos = filas
-      .map((fila) => {
-        const atributos = leerAtributos(fila.atributos);
-        return { fila, atributos, indice: indice(fila, atributos) };
-      })
-      .filter((c) => frases.every((f) => contieneFrase(c.indice.caracteristicas, f)));
+    const filtrados = todos.filter((c) =>
+      frases.every((f) => contieneFrase(c.indice.caracteristicas, f)),
+    );
+    // Los modelos inventan frases ("fácil limpieza"): sin ninguno con todas, se busca sin ellas.
+    const sinAtributos = filtrados.length === 0 && frases.length > 0 && todos.length > 0;
+    // El producto cuyo código o referencia es exactamente el texto entra aunque los filtros lo
+    // dejen fuera: el modelo pudo elegir mal el tipo o la categoría de lo que el cliente nombró.
+    const consulta = texto ? compactar(texto) : null;
+    const elegidos = new Set(sinAtributos ? todos : filtrados);
+    const candidatos = catalogo.filter(
+      (c) => elegidos.has(c) || (consulta !== null && c.indice.codigos.includes(consulta)),
+    );
+    const aviso = sinAtributos ? { sinAtributos: AVISO_SIN_ATRIBUTOS } : {};
     const aResumen = (c: (typeof candidatos)[number]) => resumen(c.fila, c.atributos);
 
     if (!texto) {
-      return { productos: candidatos.slice(0, limite).map(aResumen), semantica: false };
+      return {
+        productos: await this.conPaquetes(candidatos.slice(0, limite).map(aResumen)),
+        semantica: false,
+        ...aviso,
+      };
     }
 
     const lexicos = puntajesPorPalabras(texto, candidatos);
@@ -345,14 +376,66 @@ export class CatalogoAsesorService {
       .filter((id) => porId.has(id))
       .forEach((id, i) => fusion.set(id, (fusion.get(id) ?? 0) + 1 / (PESOS_BUSQUEDA.rrf + i)));
 
-    const productos = [...fusion.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limite)
-      .flatMap(([id]) => {
-        const c = porId.get(id);
-        return c ? [aResumen(c)] : [];
-      });
-    return { productos, semantica: semanticos !== null };
+    const productos = await this.conPaquetes(
+      [...fusion.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, limite)
+        .flatMap(([id]) => {
+          const c = porId.get(id);
+          return c ? [aResumen(c)] : [];
+        }),
+    );
+    const exactos = lexicos.filter((l) => l.puntaje >= PESOS_BUSQUEDA.codigoExacto);
+    const duplicados = exactos.length > 1 && !(await this.enUnPaquete(exactos.map((l) => l.id)));
+    const unico = exactos.length === 1 ? porId.get(exactos[0]!.id) : undefined;
+    return {
+      productos,
+      semantica: semanticos !== null,
+      ...(unico
+        ? { exacto: { id: unico.fila.id, referencia: limpio(unico.fila.referencia) } }
+        : {}),
+      ...aviso,
+      ...(duplicados
+        ? { mismoCodigo: { ids: exactos.map((l) => l.id), aviso: AVISO_MISMO_CODIGO } }
+        : {}),
+    };
+  }
+
+  /**
+   * Si un paquete vigente trae todos esos productos (el par BR002PP DER + IZQ): entonces no son
+   * un código duplicado sino las piezas de un juego, que se cotiza con el paquete.
+   */
+  private async enUnPaquete(ids: readonly string[]): Promise<boolean> {
+    const paquete = await this.bd.productBundle.findFirst({
+      where: { ...PAQUETE_VIGENTE, AND: ids.map((id) => ({ items: { some: { productId: id } } })) },
+      select: { id: true },
+    });
+    return paquete !== null;
+  }
+
+  /**
+   * A cada resultado le pone los paquetes vigentes que lo traen (una sola consulta): así el
+   * modelo sabe que el par de brazos o el kit se cotiza como paquete sin abrir cada ficha.
+   */
+  private async conPaquetes(productos: ProductoResumen[]): Promise<ProductoResumen[]> {
+    if (productos.length === 0) return productos;
+    const items = await this.bd.bundleItem.findMany({
+      where: { productId: { in: productos.map((p) => p.id) }, paquete: PAQUETE_VIGENTE },
+      select: { productId: true, paquete: { select: { id: true, nombre: true } } },
+      orderBy: [{ paquete: { nombre: 'asc' } }, { bundleId: 'asc' }],
+    });
+    const porProducto = new Map<string, { id: string; nombre: string }[]>();
+    for (const { productId, paquete } of items) {
+      const lista = porProducto.get(productId) ?? [];
+      if (lista.length < LIMITES_CATALOGO_ASESOR.paquetesEnResumen) {
+        lista.push({ id: paquete.id, nombre: limpio(paquete.nombre) });
+      }
+      porProducto.set(productId, lista);
+    }
+    return productos.map((p) => {
+      const paquetes = porProducto.get(p.id);
+      return paquetes ? { ...p, paquetes } : p;
+    });
   }
 
   /** Una categoría que no existe es un error con las válidas: el modelo puede corregirse. */
@@ -392,6 +475,33 @@ export class CatalogoAsesorService {
       });
       return null;
     }
+  }
+
+  /** La referencia y el código de los productos activos con esos ids (los demás no vienen). */
+  async identificar(ids: readonly string[]): Promise<ProductoIdentificado[]> {
+    if (ids.length === 0) return [];
+    const filas = await this.bd.product.findMany({
+      where: { id: { in: [...new Set(ids)] }, activo: true },
+      select: { id: true, referencia: true, codigo: true },
+    });
+    return filas.map((f) => ({ id: f.id, referencia: limpio(f.referencia), codigo: f.codigo }));
+  }
+
+  /** Los productos activos con exactamente esas referencias, sin distinguir mayúsculas. */
+  async porReferencia(referencias: readonly string[]): Promise<ProductoIdentificado[]> {
+    const limpias = [...new Set(referencias.map((r) => r.trim()).filter((r) => r !== ''))];
+    if (limpias.length === 0) return [];
+    const filas = await this.bd.product.findMany({
+      where: {
+        activo: true,
+        OR: limpias.map((r) => ({ referencia: { equals: r, mode: 'insensitive' as const } })),
+      },
+      select: { id: true, referencia: true, codigo: true },
+      // Orden fijo: con el tope, las mismas referencias traen siempre los mismos productos.
+      orderBy: [{ referencia: 'asc' }, { id: 'asc' }],
+      take: limpias.length * LIMITES_CATALOGO_ASESOR.variantes,
+    });
+    return filas.map((f) => ({ id: f.id, referencia: limpio(f.referencia), codigo: f.codigo }));
   }
 
   /** La ficha de un producto activo, o `null`. */

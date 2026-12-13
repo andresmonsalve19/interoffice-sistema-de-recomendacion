@@ -13,6 +13,7 @@ import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
+import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
 import type { Encolador } from './importaciones/cola.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
@@ -41,9 +42,10 @@ class CierreDeBaseDeDatos implements OnApplicationShutdown {
   }
 }
 
+/** PRISMA, ENTORNO, RELOJ y la comprobación de la BD, globales (también para los comandos). */
 @Global()
 @Module({})
-class ConfiguracionModule {
+export class ConfiguracionModule {
   static con(entorno: Entorno, prisma?: ClientePrisma): DynamicModule {
     const comprobar: ComprobarBaseDeDatos = () => comprobarBaseDeDatos(entorno.DATABASE_URL);
     const reloj: Reloj = () => Date.now();
@@ -104,6 +106,7 @@ export class AppModule {
         ImportacionesModule.con(opciones.encolador),
         IaModule.con(opciones.ia),
         AsesorModule,
+        EvaluacionModule,
         GastoModule.con(opciones.gasto),
         ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),
