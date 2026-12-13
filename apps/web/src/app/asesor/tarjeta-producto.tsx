@@ -17,12 +17,25 @@ interface Props {
   alOtraOpcion: ((tarjeta: Datos) => void) | null;
 }
 
-/** Foto del producto o, sin ella, un recuadro neutro con el texto. */
-export function Foto({ tarjeta, tamano }: { tarjeta: Datos; tamano: number }) {
+/**
+ * Foto del producto o, sin ella, un recuadro neutro (decorativo: el nombre está al lado). El
+ * texto alternativo es el que escribió el admin; sin él, la foto es decorativa por la misma razón.
+ * `decorativa` la oculta siempre (encabezado de la comparación, donde el nombre va debajo).
+ */
+export function Foto({
+  tarjeta,
+  tamano,
+  decorativa = false,
+}: {
+  tarjeta: Datos;
+  tamano: number;
+  decorativa?: boolean;
+}) {
   const url = tarjeta.imagen ? urlImagen(tarjeta.imagen.ruta) : null;
   if (!url || !tarjeta.imagen) {
     return (
       <div
+        aria-hidden="true"
         style={{ width: tamano, height: tamano }}
         className="flex shrink-0 items-center justify-center rounded-md bg-neutral-100 p-2 text-center text-xs text-neutral-700"
       >
@@ -33,7 +46,7 @@ export function Foto({ tarjeta, tamano }: { tarjeta: Datos; tamano: number }) {
   return (
     <Image
       src={url}
-      alt={tarjeta.imagen.alt || tarjeta.nombre}
+      alt={decorativa ? '' : tarjeta.imagen.alt}
       width={tamano}
       height={tamano}
       // Las sirve la API ya en su tamaño; el optimizador de Next no hace falta.
@@ -70,12 +83,13 @@ export function TarjetaProducto({
             {tarjeta.nombre}
           </h3>
           <p className="text-sm break-words text-neutral-700">
-            {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Ref. '}
+            {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
             {tarjeta.referencia}
             {tarjeta.codigo ? (
               <>
                 {' '}
-                <span aria-hidden="true">·</span> Código {tarjeta.codigo}
+                <span aria-hidden="true">·</span> Código{' '}
+                <span className="whitespace-nowrap">{tarjeta.codigo}</span>
               </>
             ) : null}
           </p>
@@ -99,8 +113,8 @@ export function TarjetaProducto({
 
       {tarjeta.caracteristicas.length > 0 ? (
         <ul className="list-disc pl-5 text-sm text-neutral-800">
-          {tarjeta.caracteristicas.slice(0, 3).map((c) => (
-            <li key={c}>{c}</li>
+          {tarjeta.caracteristicas.slice(0, 3).map((c, i) => (
+            <li key={i}>{c}</li>
           ))}
         </ul>
       ) : null}
@@ -109,7 +123,7 @@ export function TarjetaProducto({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <label
-          className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-neutral-700' : ''}`}
+          className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-neutral-600' : ''}`}
         >
           <input
             type="checkbox"
@@ -120,15 +134,15 @@ export function TarjetaProducto({
               if (sinCupo) return;
               alComparar(tarjeta.id, e.target.checked);
             }}
-            className={`size-5 accent-neutral-900 ${FOCO}`}
+            className={`size-5 accent-neutral-900 ${sinCupo ? 'opacity-50' : ''} ${FOCO}`}
           />
           <span>
             Comparar<span className="sr-only"> {tarjeta.nombre}</span>
           </span>
         </label>
         {sinCupo ? (
-          <span id={`${id}-lleno`} className="sr-only">
-            Ya eligió {MAX_COMPARAR} productos para comparar.
+          <span id={`${id}-lleno`} className="text-xs text-neutral-700">
+            Ya eligió {MAX_COMPARAR} para comparar.
           </span>
         ) : null}
         <Boton

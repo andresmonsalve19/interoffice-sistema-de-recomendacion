@@ -7,9 +7,12 @@ const PESOS = new Intl.NumberFormat('es-CO', {
   minimumFractionDigits: 0,
 });
 
-/** Un valor en pesos, sin centavos: «$ 410.000». */
+/**
+ * Un valor en pesos, sin centavos: «$ 410.000», con espacio duro para que el signo no quede en
+ * otra línea que la cifra (Intl usa espacios distintos según el motor).
+ */
 export function pesos(valor: number): string {
-  return PESOS.format(valor).replace(/\s/g, ' ');
+  return PESOS.format(valor).replace(/\s/g, '\u00a0');
 }
 
 const MESES = [
@@ -97,4 +100,22 @@ export function bloques(texto: string): Bloque[] {
   }
   cerrar();
   return salida;
+}
+
+/**
+ * El texto del asesor sin marcas, para el lector de pantalla: cada línea o viñeta seguida, con
+ * punto si no termina en signo de puntuación (así no se leen pegadas).
+ */
+export function textoPlano(texto: string): string {
+  const lineas = bloques(texto).flatMap((b) => (b.tipo === 'parrafo' ? b.lineas : b.items));
+  return lineas
+    .map((l) =>
+      l
+        .map((t) => t.texto)
+        .join('')
+        .trim(),
+    )
+    .filter(Boolean)
+    .map((l, i, todas) => (i < todas.length - 1 && !/[.:;,!?…]$/.test(l) ? `${l}.` : l))
+    .join(' ');
 }

@@ -171,6 +171,9 @@ export function aplicarTrozo(respuesta: Respuesta, trozo: unknown): Respuesta {
   }
 }
 
+/** Un uuid como los de la API (con sus guiones en su lugar). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Los productos y paquetes que el asesor recomendó en la respuesta: los ids con los que pidió
  * `precio_para_cliente` (el prompt se lo exige para mostrar la tarjeta), en orden y sin repetir.
@@ -185,7 +188,7 @@ export function idsRecomendados(partes: readonly Parte[]): string[] {
     const lista = (entrada as Trozo)['ids'];
     if (!Array.isArray(lista)) continue;
     for (const id of lista) {
-      if (typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) ids.add(id.toLowerCase());
+      if (typeof id === 'string' && UUID.test(id)) ids.add(id.toLowerCase());
     }
   }
   return [...ids].slice(0, MAX_IDS_TARJETAS);
@@ -243,8 +246,9 @@ export async function* leerEventos(
       } finally {
         clearTimeout(reloj);
       }
-      if (leido.done) break;
-      pendiente += decodificador.decode(leido.value, { stream: true });
+      // Al cerrar, lo que quedó sin línea vacía final también es un evento.
+      if (leido.done) pendiente += `${decodificador.decode()}\n\n`;
+      else pendiente += decodificador.decode(leido.value, { stream: true });
       // Un evento termina en una línea vacía; se aceptan \n y \r\n.
       const eventos = pendiente.split(/\r?\n\r?\n/);
       pendiente = eventos.pop() ?? '';
@@ -262,6 +266,7 @@ export async function* leerEventos(
           // Un evento roto no tumba la respuesta.
         }
       }
+      if (leido.done) break;
     }
   } finally {
     lector.cancel().catch(() => undefined);

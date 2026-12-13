@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorApi } from './api';
-import { enviarMensaje, urlImagen } from './chat';
+import { enviarMensaje, pedirTarjetas, SILENCIO_MAXIMO_MS, urlImagen } from './chat';
 import type { Respuesta } from './flujo';
 
 afterEach(() => {
@@ -143,6 +143,50 @@ describe('enviarMensaje', () => {
       alCambiar: () => control.abort(),
     });
     expect((await envio).fin).toBe('detenida');
+  });
+
+  it('corta si la API no manda ni las cabeceras en el plazo de los latidos', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (_: string, opciones: RequestInit) =>
+            new Promise<Response>((_resolver, rechazar) => {
+              opciones.signal?.addEventListener('abort', () =>
+                rechazar(new DOMException('Abortado', 'AbortError')),
+              );
+            }),
+        ),
+      );
+      const envio = enviarMensaje({
+        conversacionId: null,
+        mensaje: 'x',
+        senal: new AbortController().signal,
+        alCambiar: () => undefined,
+      });
+      const esperado = expect(envio).rejects.toMatchObject({ codigo: 'sin_conexion' });
+      await vi.advanceTimersByTimeAsync(SILENCIO_MAXIMO_MS);
+      await esperado;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('pedirTarjetas', () => {
+  it('pide solo los ids (la lista la pone la sesión en el servidor) y devuelve las tarjetas', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ tarjetas: [{ id: 'a' }] }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    await expect(pedirTarjetas(['a'])).resolves.toEqual([{ id: 'a' }]);
+    const [url, opciones] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/api\/cliente\/tarjetas$/);
+    expect(opciones.method).toBe('POST');
+    expect(JSON.parse(opciones.body as string)).toEqual({ ids: ['a'] });
   });
 });
 

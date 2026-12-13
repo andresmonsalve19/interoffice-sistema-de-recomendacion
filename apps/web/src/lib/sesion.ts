@@ -8,6 +8,20 @@ export function leerSesion(senal?: AbortSignal): Promise<SesionCliente> {
 
 export type { EstadoIdentificacion, SesionCliente };
 
+/** Canal entre pestañas: al salir o identificarse en una, las demás vuelven al inicio. */
+export const CANAL_SESION = 'interoffice-sesion';
+
+/**
+ * Avisa a las otras pestañas que la sesión cambió (otra identificación o salida): la cookie es
+ * una sola y lo que muestran (precios de una lista) puede ya no ser de la sesión.
+ */
+export function avisarCambioSesion(): void {
+  if (typeof BroadcastChannel !== 'function') return;
+  const canal = new BroadcastChannel(CANAL_SESION);
+  canal.postMessage('cambio');
+  canal.close();
+}
+
 /**
  * ¿La API no respondió (sin red, sin respuesta a tiempo o el proxy sin la API)? Solo entonces
  * se usa la salida de respaldo: ante un rechazo (un 403 por el origen, por ejemplo) borrar la
@@ -23,6 +37,12 @@ function apiSinResponder(error: unknown): boolean {
  * este navegador; la sesión del servidor vence sola. Devuelve `false` si no se pudo salir.
  */
 export async function salir(): Promise<boolean> {
+  const hecho = await salirSinAviso();
+  if (hecho) avisarCambioSesion();
+  return hecho;
+}
+
+async function salirSinAviso(): Promise<boolean> {
   try {
     await pedirApi('salir', { metodo: 'POST' });
     return true;

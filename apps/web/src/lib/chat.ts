@@ -32,6 +32,13 @@ export interface EnvioChat {
  * límites). Si quien llama cancela, la respuesta queda `detenida` con lo que alcanzó a llegar.
  */
 export async function enviarMensaje(envio: EnvioChat): Promise<Respuesta> {
+  // Hasta que llegan las cabeceras no hay latidos: si la API no contesta en el mismo plazo, se
+  // corta. Señal aparte, porque la de `fetch` también cortaría el cuerpo de una respuesta larga.
+  const corte = new AbortController();
+  const reloj = setTimeout(() => corte.abort(), SILENCIO_MAXIMO_MS);
+  const detener = () => corte.abort();
+  envio.senal.addEventListener('abort', detener, { once: true });
+  if (envio.senal.aborted) corte.abort();
   let respuesta: Response;
   try {
     respuesta = await fetch(rutaApi('chat'), {
@@ -39,15 +46,18 @@ export async function enviarMensaje(envio: EnvioChat): Promise<Respuesta> {
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       cache: 'no-store',
-      signal: envio.senal,
+      signal: corte.signal,
       body: JSON.stringify({
         ...(envio.conversacionId ? { conversacionId: envio.conversacionId } : {}),
         mensaje: envio.mensaje,
       }),
     });
   } catch {
+    envio.senal.removeEventListener('abort', detener);
     if (envio.senal.aborted) return { ...RESPUESTA_VACIA, fin: 'detenida' };
     throw new ErrorApi(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);
+  } finally {
+    clearTimeout(reloj);
   }
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (!respuesta.body) throw new ErrorApi(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);

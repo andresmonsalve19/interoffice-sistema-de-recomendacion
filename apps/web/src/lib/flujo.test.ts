@@ -116,7 +116,7 @@ describe('idsRecomendados', () => {
         type: 'tool-input-available',
         toolCallId: '2',
         toolName: 'precio_para_cliente',
-        input: { ids: [ID_B, ID_A.toUpperCase(), 'no-es-id', 7] },
+        input: { ids: [ID_B, ID_A.toUpperCase(), 'no-es-id', '-'.repeat(36), 7] },
       },
       {
         type: 'tool-input-available',
@@ -166,6 +166,13 @@ describe('leerEventos', () => {
         'data: [DONE]\n\n',
         'data: {"type":"despues"}\n\n',
       ]),
+    );
+    expect(eventos).toEqual([{ type: 'start' }, { type: 'finish' }]);
+  });
+
+  it('no pierde el último evento si el flujo cierra sin línea vacía', async () => {
+    const eventos = await todos(
+      cuerpoDe(['data: {"type":"start"}\n\n', 'data: {"type":"finish"}']),
     );
     expect(eventos).toEqual([{ type: 'start' }, { type: 'finish' }]);
   });

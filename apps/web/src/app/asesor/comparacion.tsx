@@ -1,6 +1,6 @@
 import type { TarjetaProducto } from '@interoffice/shared';
 import { type ReactNode, useEffect, useId, useRef } from 'react';
-import { Boton } from '../../componentes/ui';
+import { Boton, FOCO } from '../../componentes/ui';
 import { Foto } from './tarjeta-producto';
 import { Estado, Precio } from './precio';
 
@@ -11,12 +11,25 @@ interface Props {
   alQuitar: (id: string) => void;
 }
 
+/** Sin dato: la raya se ve, el lector de pantalla dice «No aplica». */
+const SIN_DATO = (
+  <>
+    <span aria-hidden="true">—</span>
+    <span className="sr-only">No aplica</span>
+  </>
+);
+
 /**
  * Comparación de hasta 3 productos en una tabla (filas: atributos; columnas: productos), en un
- * `dialog` modal nativo: atrapa el foco, cierra con Escape y devuelve el foco al botón.
+ * `dialog` modal nativo: atrapa el foco, cierra con Escape y devuelve el foco al botón. Al quitar
+ * una columna, el foco pasa al «Quitar» de la que queda en su lugar, o a «Cerrar».
  */
 export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
+  const cerrar = useRef<HTMLButtonElement>(null);
+  const quitar = useRef<Map<string, HTMLButtonElement>>(new Map());
+  // La posición de la columna quitada, para enfocar la que queda en su lugar.
+  const quitada = useRef<number | null>(null);
   const id = useId();
 
   useEffect(() => {
@@ -27,8 +40,19 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
   }, [abierta]);
 
   useEffect(() => {
-    if (abierta && tarjetas.length === 0) alCerrar();
+    // Con menos de 2 no hay qué comparar («Elija al menos 2»).
+    if (abierta && tarjetas.length < 2) alCerrar();
   }, [abierta, tarjetas.length, alCerrar]);
+
+  useEffect(() => {
+    const posicion = quitada.current;
+    if (posicion === null || tarjetas.length < 2) return;
+    quitada.current = null;
+    const siguiente = tarjetas[Math.min(posicion, tarjetas.length - 1)];
+    const boton = siguiente ? quitar.current.get(siguiente.id) : undefined;
+    if (boton) boton.focus();
+    else cerrar.current?.focus();
+  }, [tarjetas]);
 
   const fila = (titulo: string, celda: (t: TarjetaProducto) => ReactNode) => (
     <tr className="border-t border-neutral-200 align-top">
@@ -54,22 +78,28 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
         <h2 id={`${id}-titulo`} className="text-lg font-semibold">
           Comparar productos
         </h2>
-        <Boton variante="secundario" onClick={alCerrar}>
+        <Boton ref={cerrar} variante="secundario" onClick={alCerrar}>
           Cerrar
         </Boton>
       </div>
-      <div className="max-h-[75vh] overflow-auto px-4 py-3">
+      {/* Enfocable: en pantallas angostas la tabla se desplaza de lado con el teclado. */}
+      <div
+        role="region"
+        aria-label="Tabla de comparación"
+        tabIndex={0}
+        className={`max-h-[75dvh] overflow-auto px-4 py-3 ${FOCO}`}
+      >
         <table className="w-full min-w-[32rem] border-collapse">
           <caption className="sr-only">
             Comparación de {tarjetas.length} productos con el precio de su lista
           </caption>
           <thead>
             <tr>
-              <td />
+              <td aria-hidden="true" />
               {tarjetas.map((t) => (
                 <th key={t.id} scope="col" className="px-2 pb-2 text-left align-top">
                   <div className="flex flex-col gap-2">
-                    <Foto tarjeta={t} tamano={80} />
+                    <Foto tarjeta={t} tamano={80} decorativa />
                     <span className="font-semibold text-balance">{t.nombre}</span>
                   </div>
                 </th>
@@ -79,30 +109,40 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
           <tbody>
             {fila('Referencia', (t) => t.referencia)}
             {fila('Categoría', (t) => t.categoria)}
-            {fila('Estado', (t) => (t.estado === 'NO_APLICA' ? '—' : <Estado tarjeta={t} />))}
+            {fila('Estado', (t) => (t.estado === 'NO_APLICA' ? SIN_DATO : <Estado tarjeta={t} />))}
             {fila('Precio', (t) => (
               <Precio tarjeta={t} compacto />
             ))}
-            {fila('Mecanismo', (t) => t.mecanismo ?? '—')}
-            {fila('Brazo', (t) => t.brazo ?? '—')}
+            {fila('Mecanismo', (t) => t.mecanismo ?? SIN_DATO)}
+            {fila('Brazo', (t) => t.brazo ?? SIN_DATO)}
             {fila('Características', (t) =>
               t.caracteristicas.length > 0 ? (
                 <ul className="list-disc pl-4">
-                  {t.caracteristicas.map((c) => (
-                    <li key={c}>{c}</li>
+                  {t.caracteristicas.map((c, i) => (
+                    <li key={i}>{c}</li>
                   ))}
                 </ul>
               ) : t.items.length > 0 ? (
                 t.items.map((i) => i.nombre).join(' + ')
               ) : (
-                '—'
+                SIN_DATO
               ),
             )}
             <tr className="border-t border-neutral-200">
-              <td />
-              {tarjetas.map((t) => (
+              <td aria-hidden="true" />
+              {tarjetas.map((t, i) => (
                 <td key={t.id} className="px-2 py-2">
-                  <Boton variante="enlace" onClick={() => alQuitar(t.id)}>
+                  <Boton
+                    ref={(boton: HTMLButtonElement | null) => {
+                      if (boton) quitar.current.set(t.id, boton);
+                      else quitar.current.delete(t.id);
+                    }}
+                    variante="enlace"
+                    onClick={() => {
+                      quitada.current = i;
+                      alQuitar(t.id);
+                    }}
+                  >
                     Quitar<span className="sr-only"> {t.nombre} de la comparación</span>
                   </Boton>
                 </td>

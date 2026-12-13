@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useMemo } from 'react';
 import { bloques, type Tramo } from '../lib/formato';
 
 function Linea({ tramos }: { tramos: Tramo[] }) {
@@ -18,9 +18,11 @@ function Linea({ tramos }: { tramos: Tramo[] }) {
  * React escapa todo lo que escribe el modelo.
  */
 export function TextoAsesor({ texto }: { texto: string }) {
+  // Mientras llega la respuesta solo cambia el último texto: los demás no se vuelven a analizar.
+  const lista = useMemo(() => bloques(texto), [texto]);
   return (
     <div className="flex flex-col gap-3 break-words">
-      {bloques(texto).map((bloque, i) => {
+      {lista.map((bloque, i) => {
         if (bloque.tipo === 'parrafo') {
           return (
             <p key={i}>

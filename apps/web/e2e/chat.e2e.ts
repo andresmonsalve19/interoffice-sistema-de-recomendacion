@@ -92,40 +92,66 @@ test.beforeEach(async ({ context }) => {
   await context.clearCookies();
 });
 
-test('lista 1: pregunta, ve las tarjetas con IVA, compara y pide otra opción', async ({ page }) => {
+test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza de nuevo', async ({
+  page,
+}) => {
   const enviados = await simularAsesor(page);
 
   await entrar(page);
   await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeFocused();
 
-  // Enter envía el mensaje escrito.
+  // En pantalla táctil Enter hace un salto de línea; se envía con el botón.
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
   await campo.fill('Busco una silla para gerencia');
-  await campo.press('Enter');
+  await expect(page.getByText('Envíe con el botón Enviar.')).toBeVisible();
+  const enviar = page.getByRole('button', { name: 'Enviar' });
+  await enviar.click();
 
   await expect(page.getByText('Busco una silla para gerencia')).toBeVisible();
   await expect(page.getByText('dos opciones')).toBeVisible();
-  const productos = page.getByRole('region', { name: 'Productos recomendados' });
+  const productos = page.getByRole('list', { name: 'Productos recomendados' });
+  await expect(productos.locator(':scope > li')).toHaveCount(2);
   const a = productos.getByRole('article', { name: 'SILLA PRUEBA A' });
-  await expect(a.getByText('$ 410.000')).toBeVisible();
-  await expect(a.getByText('$ 487.900 con IVA (19 %)')).toBeVisible();
+  await expect(a.getByText(/^\$\s410\.000/)).toBeVisible();
+  // El IVA se calcula solo en la cotización (6.3).
+  await expect(a.getByText(/con IVA/)).toHaveCount(0);
   const b = productos.getByRole('article', { name: 'SILLA PRUEBA B' });
-  await expect(b.getByText('Precio a consultar con un asesor')).toBeVisible();
+  await expect(b.getByText('Precio a consultar con comercial')).toBeVisible();
   expect(enviados[0]).toEqual({ mensaje: 'Busco una silla para gerencia' });
+  // El mismo botón pasa a Enviar otra vez y no pierde el foco.
+  await expect(enviar).toBeVisible();
 
   await page.screenshot({
     path: test.info().outputPath('chat-celular.png'),
     fullPage: true,
   });
 
-  // Comparar exige 2; el diálogo muestra los dos y Escape lo cierra.
+  // Lo enfocado con el teclado no queda debajo del composer fijo (WCAG 2.4.11).
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await b.getByRole('checkbox', { name: /Comparar/ }).focus();
+  await page.keyboard.press('Tab');
+  const otra = b.getByRole('button', { name: /Ver otra opción/ });
+  await expect(otra).toBeFocused();
+  const abajoDelBoton = await otra.evaluate((el) => el.getBoundingClientRect().bottom);
+  const arribaDelComposer = await campo.evaluate(
+    (el) => el.closest('.sticky')?.getBoundingClientRect().top ?? Infinity,
+  );
+  expect(abajoDelBoton).toBeLessThanOrEqual(arribaDelComposer);
+
+  // Comparar exige 2; quitar uno en el diálogo lo cierra; Escape también.
   await a.getByRole('checkbox', { name: /Comparar/ }).check();
   await expect(page.getByText('Elija al menos 2.')).toBeVisible();
   await b.getByRole('checkbox', { name: /Comparar/ }).check();
-  await page.getByRole('button', { name: 'Comparar', exact: true }).click();
+  const comparar = page.getByRole('button', { name: 'Comparar', exact: true });
+  await comparar.click();
   const dialogo = page.getByRole('dialog', { name: 'Comparar productos' });
   await expect(dialogo.getByRole('columnheader', { name: /SILLA PRUEBA A/ })).toBeVisible();
   await expect(dialogo.getByRole('columnheader', { name: /SILLA PRUEBA B/ })).toBeVisible();
+  await dialogo.getByRole('button', { name: /Quitar SILLA PRUEBA A/ }).click();
+  await expect(dialogo).toBeHidden();
+  await a.getByRole('checkbox', { name: /Comparar/ }).check();
+  await comparar.click();
+  await expect(dialogo).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialogo).toBeHidden();
 
@@ -136,12 +162,70 @@ test('lista 1: pregunta, ve las tarjetas con IVA, compara y pide otra opción', 
     conversacionId: CONVERSACION,
     mensaje: 'Muéstreme otra opción parecida a SILLA PRUEBA A (SILLA PRUEBA A).',
   });
+  await expect(page.getByRole('heading', { name: 'Respuesta 2 del asesor' })).toBeAttached();
 
-  // Nueva conversación limpia el historial y no manda el id anterior.
+  // Nueva conversación pide confirmar, limpia el historial y no manda el id anterior.
   await page.getByRole('button', { name: 'Nueva conversación' }).click();
+  await page.getByRole('button', { name: 'Sí, empezar otra' }).click();
   await expect(page.getByText('Puede empezar con una de estas preguntas:')).toBeVisible();
+  await campo.fill('Otra pregunta');
+  await enviar.click();
+  await expect.poll(() => enviados.length).toBe(3);
+  expect(enviados[2]).toEqual({ mensaje: 'Otra pregunta' });
+
+  // Salir con una conversación a la vista también pide confirmar.
+  await page.getByRole('button', { name: 'Salir' }).click();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page).toHaveURL(/\/asesor$/);
+  await page.getByRole('button', { name: 'Salir' }).click();
+  await page.getByRole('button', { name: 'Sí, salir' }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('al salir en una pestaña, la otra vuelve al inicio', async ({ page, context }) => {
+  await entrar(page);
+  const otra = await context.newPage();
+  await otra.goto('/asesor');
+  await expect(otra.getByRole('textbox', { name: 'Escriba su mensaje' })).toBeVisible();
+
   await page.getByRole('button', { name: 'Salir' }).click();
   await expect(page).toHaveURL(/\/$/);
+  await expect(otra).toHaveURL(/\/$/);
+});
+
+test('una respuesta que llega después de «Nueva conversación» no aparece', async ({ page }) => {
+  let soltar: () => void = () => undefined;
+  const espera = new Promise<void>((resolver) => {
+    soltar = resolver;
+  });
+  await page.route('**/api/cliente/chat', async (ruta) => {
+    await espera;
+    await ruta
+      .fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+        body: RESPUESTA,
+      })
+      .catch(() => undefined); // La página ya canceló la solicitud.
+  });
+  await page.route('**/api/cliente/tarjetas', (ruta) =>
+    ruta.fulfill({ status: 200, json: { tarjetas: TARJETAS } }),
+  );
+  await entrar(page);
+
+  const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
+  await campo.fill('Busco una silla');
+  await page.getByRole('button', { name: 'Enviar' }).click();
+  await expect(page.getByRole('button', { name: 'Detener' })).toBeVisible();
+  await page.getByRole('button', { name: 'Nueva conversación' }).click();
+  await page.getByRole('button', { name: 'Sí, empezar otra' }).click();
+  await expect(page.getByText('Puede empezar con una de estas preguntas:')).toBeVisible();
+  soltar();
+  // Sin la guarda de generación, la respuesta vieja se pintaría aquí.
+  await page.waitForTimeout(500);
+  await expect(page.getByText('dos opciones')).toHaveCount(0);
+  await expect(page.getByText('Busco una silla', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Productos recomendados' })).toHaveCount(0);
 });
 
 test('si el asesor no está disponible, el mensaje vuelve al campo con el aviso', async ({

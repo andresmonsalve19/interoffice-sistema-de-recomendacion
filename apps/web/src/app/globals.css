@@ -1,1 +1,9 @@
 @import 'tailwindcss';
+
+/*
+ * El composer del chat queda fijo abajo: al tabular o al seguir la respuesta, lo enfocado no debe
+ * quedar debajo de él (WCAG 2.4.11). El chat publica su alto en --alto-composer.
+ */
+html {
+  scroll-padding-bottom: calc(var(--alto-composer, 0px) + 1rem);
+}
