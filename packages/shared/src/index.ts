@@ -51,3 +51,12 @@ export {
   type TemaPolitica,
 } from './politicas.js';
 export { CORREO_COMERCIAL, enlaceTelefono, TELEFONOS_COMERCIAL } from './contacto.js';
+export {
+  conIva,
+  ivaDe,
+  LARGO_MAXIMO_MENSAJE_CHAT,
+  MAX_IDS_TARJETAS,
+  TASA_IVA,
+  type EstadoProducto,
+  type TarjetaProducto,
+} from './asesor.js';
