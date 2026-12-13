@@ -1,4 +1,10 @@
-import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  type BeforeApplicationShutdown,
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import {
   crearDelegacion,
   ErrorDeIA,
@@ -36,6 +42,8 @@ export const LIMITES_CHAT = {
   pasosAsesor: PASOS_ASESOR,
   /** Tiempo máximo de un turno, con subagentes, reintentos y respaldos. */
   tiempoTurnoMs: 90_000,
+  /** Al apagar, lo que se espera a los turnos en curso antes de cortarlos (Docker da 10 s). */
+  esperaAlApagarMs: 6_000,
 } as const;
 
 export interface EntradaTurno {
@@ -79,12 +87,17 @@ const MENSAJE_OCUPADO =
   'El asesor todavía está respondiendo su mensaje anterior. Espere un momento.';
 
 @Injectable()
-export class ChatService {
+export class ChatService implements BeforeApplicationShutdown {
   private readonly registro = new Logger(ChatService.name);
-  /** Sesiones con un turno en curso: uno a la vez por sesión. */
+  /**
+   * Sesiones con un turno en curso: uno a la vez por sesión. Vive en la memoria del proceso:
+   * vale mientras la API corra en una sola instancia (docs/03 §25).
+   */
   private readonly ocupadas = new Set<string>();
   /** Los guardados pendientes (para las pruebas y el apagado). */
   private readonly pendientes = new Set<Promise<ResumenTurno>>();
+  /** Corta los turnos en curso al apagar, para que se guarden como interrumpidos. */
+  private readonly apagado = new AbortController();
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -95,6 +108,22 @@ export class ChatService {
   /** Espera a que se guarden las respuestas en curso. */
   async enCurso(): Promise<void> {
     await Promise.all([...this.pendientes]);
+  }
+
+  /**
+   * Antes de cerrar la BD (`onApplicationShutdown`): deja terminar los turnos en curso un rato
+   * y luego los corta, para que cada uno quede guardado (interrumpido) y no a medias.
+   */
+  async beforeApplicationShutdown(): Promise<void> {
+    if (this.pendientes.size === 0) return;
+    let reloj: NodeJS.Timeout | undefined;
+    const espera = new Promise<void>((resolver) => {
+      reloj = setTimeout(resolver, LIMITES_CHAT.esperaAlApagarMs);
+    });
+    await Promise.race([this.enCurso(), espera]);
+    clearTimeout(reloj);
+    this.apagado.abort(new Error('La API se está apagando.'));
+    await this.enCurso();
   }
 
   /**
@@ -154,6 +183,13 @@ export class ChatService {
         herramientas: deSesion,
         productosPorId: (ids) => this.herramientas.productosPorId(ids),
         productosPorReferencia: (refs) => this.herramientas.productosPorReferencia(refs),
+        // Solo la clase del error: el de Prisma trae la consulta.
+        alFallarRevision: (error) => {
+          this.registro.warn({
+            evento: 'ia.revision_items_fallo',
+            error: error instanceof Error ? error.name : 'desconocido',
+          });
+        },
         alDelegar: (registro) => {
           subagentes.push(registro);
           if (registro.error) {
@@ -173,7 +209,11 @@ export class ChatService {
       mensaje: entrada.mensaje,
       herramientas,
       pasos: LIMITES_CHAT.pasosAsesor,
-      abortSignal: AbortSignal.any([senal, AbortSignal.timeout(LIMITES_CHAT.tiempoTurnoMs)]),
+      abortSignal: AbortSignal.any([
+        senal,
+        this.apagado.signal,
+        AbortSignal.timeout(LIMITES_CHAT.tiempoTurnoMs),
+      ]),
       // Sin el error: puede traer el cuerpo enviado al proveedor (la conversación).
       alFallar: (error) => {
         this.registro.warn({

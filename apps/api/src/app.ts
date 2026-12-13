@@ -13,6 +13,7 @@ import { ErrorApi } from './comun/error-api.js';
 import { RUTA_SUBIDA_IMPORTACION, TIPO_XLSX } from './importaciones/importaciones.controller.js';
 import { leerCuerpo, solicitudIncompleta } from './comun/leer-cuerpo.js';
 import { FiltroErrores, responderError } from './comun/errores.js';
+import { registrarSolicitud } from './comun/registro-solicitud.js';
 import { type DestinoDeRegistro, opcionesDeRegistro, RegistroNest } from './comun/registro.js';
 import type { Entorno } from './entorno.js';
 
@@ -77,25 +78,6 @@ function ponerCabeceras(peticion: FastifyRequest, respuesta: FastifyReply) {
   respuesta.header('x-request-id', peticion.id);
   // Las respuestas llevan precios y datos de clientes: nadie las guarda en caché.
   respuesta.header('cache-control', 'no-store');
-}
-
-/**
- * Una línea por solicitud, con el patrón de la ruta (`/api/clientes/:id`) y no la URL
- * recibida: así no entra al log un dato del path ni el texto que mande un escáner.
- */
-function registrarSolicitud(peticion: FastifyRequest, respuesta: FastifyReply) {
-  const ruta = peticion.routeOptions.url ?? '(sin ruta)';
-  // El healthcheck corre cada pocos segundos: solo se registra cuando falla.
-  if (ruta === '/api/health' && respuesta.statusCode < 400) return;
-  peticion.log.info(
-    {
-      metodo: peticion.method,
-      ruta,
-      estado: respuesta.statusCode,
-      ms: Math.round(respuesta.elapsedTime),
-    },
-    'Solicitud atendida',
-  );
 }
 
 /** Respuesta a una solicitud HTTP que ni siquiera se pudo leer (cabeceras rotas, etc.). */

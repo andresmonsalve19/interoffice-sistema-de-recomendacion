@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
 import {
   crearModeloGuionado,
   type AgenteIA,
@@ -16,6 +17,8 @@ import {
   TOPE_E2E,
   type ContextoE2e,
 } from '../../pruebas/app-bd.prueba.js';
+import { GALLETA_CLIENTE } from '../../auth-admin/galleta.js';
+import { ENTORNO_PRUEBA } from '../../entorno.prueba.js';
 import { MENSAJE_FALLA_CHAT, REGLAS_CHAT } from './chat.controller.js';
 import { ChatService, LIMITES_CHAT } from './chat.service.js';
 
@@ -393,6 +396,181 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         });
         expect(guardado.contenido).toBe('');
         expect(guardado.toolCalls).toMatchObject({ interrumpido: true });
+      },
+      opciones,
+    );
+  });
+
+  /** Una promesa que la prueba cumple cuando quiere, y otra que avisa que el modelo ya habló. */
+  function pausa() {
+    let soltar!: () => void;
+    let avisar!: () => void;
+    const suelta = new Promise<void>((r) => (soltar = r));
+    const llamado = new Promise<void>((r) => (avisar = r));
+    return { soltar, llamado, avisar, suelta };
+  }
+
+  it('si el modelo falla después de una herramienta, queda un turno interrumpido', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const silla = await producto(contexto.bd);
+        guiones.set('modelo-asesor', ({ resultados }) =>
+          resultados.length === 0
+            ? { llamadas: [{ herramienta: 'precio_para_cliente', entrada: { ids: [silla.id] } }] }
+            : Promise.reject(new Error('caído en el paso 2')),
+        );
+        const galleta = await sesionLista1(contexto);
+        const respuesta = await chatear(contexto, galleta, 'Hola');
+        expect(respuesta.statusCode).toBe(200);
+        expect(respuesta.body).toContain(JSON.stringify(MENSAJE_FALLA_CHAT).slice(1, -1));
+        expect(respuesta.body).not.toContain('caído');
+        const id = eventos(respuesta.body)[0]?.messageMetadata?.conversacionId;
+        const guardado = await contexto.bd.message.findFirstOrThrow({
+          where: { conversationId: id!, rol: 'ASISTENTE' },
+        });
+        expect(guardado.contenido).toBe('');
+        expect(guardado.toolCalls).toMatchObject({ interrumpido: true });
+      },
+      opciones,
+    );
+  });
+
+  it('un turno a la vez por sesión: el segundo mensaje responde 409', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const { soltar, llamado, avisar, suelta } = pausa();
+        guiones.set('modelo-asesor', async () => {
+          avisar();
+          await suelta;
+          return { texto: 'Listo.' };
+        });
+        const galleta = await sesionLista1(contexto);
+        const primero = contexto.web('POST', RUTA, { mensaje: 'Hola' }, { galleta });
+        await llamado;
+        const segundo = await contexto.web('POST', RUTA, { mensaje: 'Otra' }, { galleta });
+        expect(segundo.statusCode).toBe(409);
+        expect(cuerpo(segundo)).toMatchObject({ error: 'turno_en_curso' });
+        soltar();
+        expect((await primero).statusCode).toBe(200);
+        await contexto.app.get(ChatService).enCurso();
+        // Ya terminó: el siguiente pasa.
+        expect((await chatear(contexto, galleta, 'Otra')).statusCode).toBe(200);
+      },
+      opciones,
+    );
+  });
+
+  it('una conversación llena pide abrir otra', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        guiones.set('modelo-asesor', () => ({ texto: 'Hola' }));
+        const galleta = await sesionLista1(contexto);
+        const primera = await chatear(contexto, galleta, 'Hola');
+        const id = eventos(primera.body)[0]?.messageMetadata?.conversacionId;
+        await contexto.bd.message.createMany({
+          data: Array.from({ length: LIMITES_CHAT.mensajesPorConversacion - 1 }, (_, i) => ({
+            conversationId: id!,
+            rol: 'USUARIO' as const,
+            contenido: `Mensaje ${i}`,
+          })),
+        });
+        const llena = await chatear(contexto, galleta, 'Uno más', id);
+        expect(llena.statusCode).toBe(409);
+        expect(cuerpo(llena)).toMatchObject({ error: 'conversacion_llena' });
+      },
+      opciones,
+    );
+  });
+
+  it('limita los mensajes por IP aunque cambie la sesión', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        guiones.set('modelo-asesor', () => ({ texto: 'Hola' }));
+        const ip = '203.0.113.77';
+        // En serie: la transacción de la prueba no admite consultas en paralelo.
+        const sesiones: string[] = [];
+        while (sesiones.length * REGLAS_CHAT.sesion.max <= REGLAS_CHAT.ip.max) {
+          sesiones.push(await sesionLista1(contexto));
+        }
+        const estados: number[] = [];
+        for (let i = 0; i <= REGLAS_CHAT.ip.max; i++) {
+          const galleta = sesiones[Math.floor(i / REGLAS_CHAT.sesion.max)]!;
+          const r = await contexto.web('POST', RUTA, { mensaje: `Hola ${i}` }, { galleta, ip });
+          await contexto.app.get(ChatService).enCurso();
+          estados.push(r.statusCode);
+        }
+        expect(estados.slice(0, -1).every((e) => e === 200)).toBe(true);
+        expect(estados.at(-1)).toBe(429);
+      },
+      opciones,
+    );
+  });
+
+  /**
+   * Con `inject` la petición nunca se destruye; sobre HTTP real, Node la destruye al leer el
+   * cuerpo. El turno debe seguir hasta el final, y cortarse solo si el cliente cierra.
+   */
+  it('sobre HTTP real responde completo y se corta si el cliente cierra', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const galleta = await sesionLista1(contexto);
+        await contexto.app.listen(0, '127.0.0.1');
+        const { port } = contexto.app.getHttpServer().address() as AddressInfo;
+        const enviar = (mensaje: string, senal?: AbortSignal) =>
+          fetch(`http://127.0.0.1:${port}${RUTA}`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              origin: ENTORNO_PRUEBA.WEB_ORIGEN,
+              cookie: `${GALLETA_CLIENTE}=${galleta}`,
+            },
+            body: JSON.stringify({ mensaje }),
+            ...(senal ? { signal: senal } : {}),
+          });
+
+        guiones.set('modelo-asesor', () => ({ texto: 'Respuesta completa.' }));
+        const completa = await enviar('Hola');
+        expect(completa.status).toBe(200);
+        expect(await completa.text()).toContain('Respuesta completa.');
+        await contexto.app.get(ChatService).enCurso();
+        const guardada = await contexto.bd.message.findFirstOrThrow({
+          where: { rol: 'ASISTENTE', contenido: 'Respuesta completa.' },
+        });
+        expect(guardada.toolCalls).not.toMatchObject({ interrumpido: true });
+
+        const { soltar, llamado, avisar, suelta } = pausa();
+        guiones.set('modelo-asesor', async () => {
+          avisar();
+          await suelta;
+          return { texto: 'Nadie lee esto.' };
+        });
+        const control = new AbortController();
+        const cortada = enviar('Otra', control.signal).then((r) => r.text());
+        await llamado;
+        control.abort();
+        await expect(cortada).rejects.toThrow();
+        // Que el servidor vea el cierre antes de soltar al modelo.
+        await new Promise((r) => setTimeout(r, 100));
+        soltar();
+        await contexto.app.get(ChatService).enCurso();
+        expect(await contexto.bd.message.count({ where: { contenido: 'Nadie lee esto.' } })).toBe(
+          0,
+        );
+        const ultima = await contexto.bd.message.findFirstOrThrow({
+          where: { rol: 'ASISTENTE' },
+          orderBy: { createdAt: 'desc' },
+        });
+        expect(ultima.toolCalls).toMatchObject({ interrumpido: true });
       },
       opciones,
     );

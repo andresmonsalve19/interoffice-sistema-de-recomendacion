@@ -3,6 +3,7 @@ import { CONTACTO_COMERCIAL } from '@interoffice/ai';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { uuid } from '../../comun/esquemas.js';
+import { registrarSolicitud } from '../../comun/registro-solicitud.js';
 import { ValidacionZod } from '../../comun/validacion.js';
 import { agruparIp } from '../../identificacion/ip.js';
 import { Limitador, type Regla } from '../../identificacion/limitador.js';
@@ -67,12 +68,16 @@ export class ChatController {
     ]);
 
     // Si el cliente cierra, se cancela el turno (y los subagentes) para no pagar lo que nadie lee.
+    // No sirve `peticion.raw.destroyed`: Node destruye la petición al terminar de leer el cuerpo,
+    // y Fastify ya lo leyó (con `inject` no pasa, por eso hay una prueba sobre HTTP real).
     const control = new AbortController();
     const salida = respuesta.raw;
     salida.on('close', () => {
       if (!salida.writableFinished) control.abort();
+      // Con `hijack` no corre el hook `onResponse`: la línea del log se escribe aquí.
+      registrarSolicitud(peticion, respuesta);
     });
-    if (salida.destroyed || peticion.raw.destroyed) control.abort();
+    if (salida.destroyed || peticion.raw.socket?.destroyed) control.abort();
 
     const turno = await this.chat.iniciar(sesion, cuerpo, control.signal);
     const inicio = Date.now();
