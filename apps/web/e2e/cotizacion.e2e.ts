@@ -235,6 +235,8 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   await enviar.click({ force: true });
   const quitarC = lineaC.getByRole('button', { name: 'Quitar SILLA PRUEBA C' });
   await expect(quitarC).toBeFocused();
+  // El motivo se lee con el botón, sin depender de una región viva.
+  await expect(quitarC).toHaveAccessibleDescription(/Agotado/);
   await quitarC.click();
   await expect(lineaC).toHaveCount(0);
   await expect(enviar).not.toHaveAttribute('aria-disabled');

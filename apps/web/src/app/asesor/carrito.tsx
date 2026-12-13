@@ -18,6 +18,8 @@ import { pesos } from '../../lib/formato';
 
 /** Lo que dice el PDF de una línea marcada (packages/cotizacion). */
 
+const MINIMO_UNA = 'Lleva una unidad. Para quitarlo use «Quitar».';
+
 const CANTIDAD_INVALIDA = `Escriba una cantidad de 1 a ${MAX_UNIDADES_LINEA.toLocaleString('es-CO')}. Para quitarlo use «Quitar».`;
 
 /** Solo la línea que pasa del stock lleva el asterisco y la nota del PDF; las que bloquean, no. */
@@ -172,8 +174,8 @@ export function Carrito({
       // El botón no está deshabilitado (no pierde el foco): se lleva al «Quitar» que falta.
       const primera = carrito.lineas.find(bloquea);
       if (primera) {
+        // El motivo lo lee el lector con el botón (aria-describedby a la nota de la línea).
         botonesQuitar.current.get(primera.id)?.focus();
-        anunciar(`${primera.nombre}: ${textoLinea(primera) ?? ''}`);
       }
       return;
     }
@@ -252,11 +254,13 @@ export function Carrito({
         {anuncio}
       </div>
 
-      <div
-        aria-busy={cargando || undefined}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4"
-      >
-        <RegionMensaje mensaje={error ?? errorCarga} />
+      {/* Fuera de la zona con aria-busy y con su línea reservada: se anuncia y no mueve la lista. */}
+      <div role="status" className="min-h-5 px-4 pt-2 text-sm text-neutral-700">
+        {cargando ? (carrito ? 'Actualizando…' : 'Cargando…') : null}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-2 pb-4">
+        <RegionMensaje mensaje={errorCarga} />
         {errorCarga ? (
           <div>
             <Boton variante="secundario" onClick={alRecargar} ocupado={cargando}>
@@ -264,9 +268,6 @@ export function Carrito({
             </Boton>
           </div>
         ) : null}
-        <div role="status" className="text-sm text-neutral-700 empty:hidden">
-          {cargando ? (carrito ? 'Actualizando…' : 'Cargando…') : null}
-        </div>
 
         {carrito && todas.length === 0 ? (
           <p ref={vacio} tabIndex={-1} className={`rounded-sm text-neutral-800 ${FOCO}`}>
@@ -379,6 +380,8 @@ export function Carrito({
                 onChange={(e) => setCorreo(e.target.value)}
               />
             )}
+            {/* El error del envío, junto al botón: en un celular, arriba no se vería. */}
+            <RegionMensaje mensaje={error} />
             {!carrito.cotizable ? (
               <p id={`${id}-bloqueo`} className="text-sm font-medium text-red-800">
                 {bloqueantes.length > 0
@@ -430,6 +433,7 @@ function Linea({
   if (vista !== linea.cantidad) {
     setVista(linea.cantidad);
     setBorrador(String(linea.cantidad));
+    setErrorLinea(null);
   }
   const nota = textoLinea(linea);
   const bloquear = bloquea(linea);
@@ -481,8 +485,12 @@ function Linea({
             <span className="text-sm font-medium text-neutral-800">Precio a consultar</span>
           ) : (
             <>
-              <span className="sr-only">Valor de la línea, más IVA: </span>
+              <span className="sr-only">Valor de la línea: </span>
               {pesos(linea.precioSinIva * linea.cantidad)}
+              <span aria-hidden="true" className="ml-1 text-sm font-medium text-neutral-700">
+                + IVA
+              </span>
+              <span className="sr-only"> más IVA</span>
             </>
           )}
         </p>
@@ -509,7 +517,10 @@ function Linea({
         )}
       </p>
       {nota ? (
-        <p className={`text-sm font-medium ${bloquear ? 'text-red-800' : 'text-amber-950'}`}>
+        <p
+          id={`${id}-nota`}
+          className={`text-sm font-medium ${bloquear ? 'text-red-800' : 'text-amber-950'}`}
+        >
           <span className="sr-only">Nota: </span>
           {nota}
         </p>
@@ -517,14 +528,23 @@ function Linea({
       <div className="flex flex-wrap items-center gap-2">
         <Boton
           variante="secundario"
+          icono
           aria-disabled={sinAccion ?? (linea.cantidad <= 1 || undefined)}
           aria-label={`Restar una unidad de ${linea.nombre}`}
+          aria-describedby={linea.cantidad <= 1 ? `${id}-minimo` : undefined}
           onClick={() => {
-            if (!bloqueada && linea.cantidad > 1) void pedir(linea.cantidad - 1);
+            if (bloqueada) return;
+            if (linea.cantidad > 1) void pedir(linea.cantidad - 1);
+            else anunciar(MINIMO_UNA);
           }}
         >
           <span aria-hidden="true">−</span>
         </Boton>
+        {linea.cantidad <= 1 ? (
+          <span id={`${id}-minimo`} hidden>
+            {MINIMO_UNA}
+          </span>
+        ) : null}
         <label htmlFor={`${id}-cantidad`} className="sr-only">
           Cantidad de {linea.nombre}
         </label>
@@ -551,6 +571,7 @@ function Linea({
         />
         <Boton
           variante="secundario"
+          icono
           aria-disabled={sinAccion ?? (linea.cantidad >= MAX_UNIDADES_LINEA || undefined)}
           aria-label={`Agregar una unidad de ${linea.nombre}`}
           onClick={() => {
@@ -563,6 +584,7 @@ function Linea({
           ref={refQuitar}
           variante="enlace"
           aria-disabled={sinAccion}
+          aria-describedby={nota ? `${id}-nota` : undefined}
           onClick={() => {
             if (!bloqueada) void pedir(0);
           }}

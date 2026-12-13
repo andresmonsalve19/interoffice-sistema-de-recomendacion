@@ -258,6 +258,8 @@ export function Asesor() {
   /** Vuelve a leer el carrito (tras cada respuesta del asesor y al abrir el diálogo). */
   const recargarCarrito = useCallback(() => {
     setCargandoCarrito(true);
+    // Sin el error anterior: si vuelve a fallar, el aviso aparece de nuevo y se anuncia.
+    setErrorCarrito(null);
     leerCarritoApi();
   }, [leerCarritoApi]);
 
