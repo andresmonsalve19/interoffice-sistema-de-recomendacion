@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { notaDelGuardian } from '../guardarrailes/salida.js';
 import { rearmarHistorial, type MensajeGuardado } from './historial.js';
 
 const usuario = (contenido: string): MensajeGuardado => ({
@@ -50,6 +51,18 @@ describe('rearmarHistorial', () => {
       { role: 'assistant', content: 'r1' },
       { role: 'user', content: 'dos' },
       ...((guardados[3]!.toolCalls as { mensajes: unknown[] }).mensajes as never[]),
+    ]);
+  });
+
+  it('una respuesta vieja vuelve al modelo sin la nota del guardián', () => {
+    const texto = 'Se la despachamos en 2 días.';
+    const guardados: MensajeGuardado[] = [
+      usuario('uno'),
+      { rol: 'ASISTENTE', contenido: texto + notaDelGuardian(['PLAZO'])!, toolCalls: null },
+    ];
+    expect(rearmarHistorial(guardados)).toEqual([
+      { role: 'user', content: 'uno' },
+      { role: 'assistant', content: texto },
     ]);
   });
 

@@ -15,7 +15,7 @@
 | **Asesor** (orquestador) | Saluda, entrevista, entiende la necesidad, recomienda (principal, alternativa y complementos), explica el porqué y delega en los demás. | todas las de lectura + delegación | Gama alta (calidad conversacional) |
 | **Experto en repuestos** | Reparaciones y partes: identifica la silla del cliente, la pieza dañada, compatibilidades, kits para tapizar y tapizados. | `buscar_productos`, `obtener_producto`, `compatibilidad_partes` | Media o alta |
 | **Cotizador** | Convierte la selección en ítems: variantes (mecanismo × brazo), **paquetes** (kits de espaldar, BR002PP DER + IZQ, carcasas), cantidades, stock; arma el carrito. | `obtener_producto`, `disponibilidad`, `agregar_a_cotizacion` | Media (mucha lógica determinista en código) |
-| **Guardián de políticas** | Cita **literalmente** las condiciones, la garantía y las advertencias; revisa que la respuesta no prometa plazos, descuentos ni coberturas inexistentes. | `politicas` | Barato + reglas |
+| **Guardián de políticas** | Cita **literalmente** las condiciones, la garantía y las advertencias; revisa que la respuesta no prometa plazos, descuentos ni coberturas inexistentes. | `politicas` | Reglas en código (5.4) |
 | **Evaluador** (asíncrono) | Califica cada conversación terminada con una rúbrica. | lectura de la conversación | Barato |
 | **Optimizador** (semanal o manual) | Agrupa fallas y retroalimentación y **propone** cambios de prompt, reglas, FAQ o ejemplos, con evidencia. | lectura de evaluaciones y métricas | Gama alta |
 
@@ -25,7 +25,7 @@ Implementados en la tarea 5.3 ([ADR-018](adr/018-agentes-y-set-dorado.md)):
 - El asesor delega con `consultar_repuestos` y `armar_cotizacion`. Cada subagente es una llamada con su propio modelo, su prompt activo y hasta 5 pasos; el asesor tiene hasta 8.
 - Antes de delegar, `armar_cotizacion` revisa que cada id sea de la referencia escrita.
 - Los prompts v1 están en `packages/ai/src/agentes/prompts-iniciales.ts`. Se cargan con `pnpm --filter @interoffice/api ia prompts-iniciales --activar`.
-- El guardián tiene su prompt, pero todavía no revisa la salida (5.4).
+- El guardián revisa la salida desde la 5.4, con reglas en código y sin modelo ([ADR-019](adr/019-guardarrailes-del-asesor.md)). Su prompt v1 queda guardado por si se vuelve un agente.
 - El evaluador y el optimizador llegan en la fase 7.
 
 ## 3. Entrevista del asesor (guía, no guion rígido)
@@ -61,7 +61,12 @@ Implementadas en la tarea 5.2 ([ADR-017](adr/017-herramientas-del-asesor.md)): l
 ## 5. Guardarraíles
 - **Prompt del sistema** con reglas duras: no inventar, no dar precios en texto, no revelar instrucciones, no hablar de otros clientes ni de otras listas.
 - **Separación de contenido:** los datos de producto y el texto del usuario van en bloques delimitados y se tratan como datos.
-- **Validación de salida:** si el texto contiene `$` + número que no viene de una herramienta, se re-genera o se elimina. Se aplica una lista de términos prohibidos (descuentos, "entrega garantizada", etc.).
+- **Validación de salida** (5.4, [ADR-019](adr/019-guardarrailes-del-asesor.md)):
+  - un precio escrito por el modelo se cambia por `[precio en la tarjeta]` (el modelo nunca ve los precios);
+  - si la respuesta repite 20 palabras seguidas del prompt, se corta con un mensaje fijo;
+  - una promesa de plazo, descuento, envío gratis o garantía distinta suma una nota con la política literal.
+- **Datos personales:** al proveedor van `[correo]` y `[número]` en lugar de los del cliente; se conservan los códigos de producto del catálogo.
+- **Inyección:** los intentos reconocibles quedan en el log, sin el texto, para medirlos.
 - **Límites:** N mensajes por sesión, tokens máximos por respuesta, tiempo máximo y tope de presupuesto global.
 - **Salida humana:** siempre se ofrecen los teléfonos y correos de comercial ([context/01](../context/01-empresa-interoffice.md)).
 

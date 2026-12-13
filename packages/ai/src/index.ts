@@ -121,3 +121,20 @@ export {
   type LlamadaVista,
   type PasoGuion,
 } from './agentes/modelo-guionado.js';
+export {
+  crearRevisor,
+  detectarPromesas,
+  huellasDelPrompt,
+  MARCA_PRECIO,
+  MENSAJE_FUGA,
+  notaDelGuardian,
+  PALABRAS_FUGA,
+  PALABRAS_RETENIDAS,
+  revisarSalida,
+  type FuenteHuellas,
+  type HallazgoSalida,
+  type OpcionesRevisor,
+  type RevisorSalida,
+  type SalidaRevisada,
+} from './guardarrailes/salida.js';
+export { pareceInyeccion } from './guardarrailes/entrada.js';

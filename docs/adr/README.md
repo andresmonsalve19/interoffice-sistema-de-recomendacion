@@ -22,6 +22,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [016](016-gateway-de-ia.md) | Gateway de IA multiproveedor con respaldo por agente y uso medido | Propuesta | 2026-12-12 |
 | [017](017-herramientas-del-asesor.md) | Herramientas del asesor atadas a la sesión y precios fuera del modelo | Propuesta | 2026-12-13 |
 | [018](018-agentes-y-set-dorado.md) | Agentes del asesor, chat del cliente y set dorado | Propuesta | 2026-12-13 |
+| [019](019-guardarrailes-del-asesor.md) | Guardarraíles del asesor | Propuesta | 2026-12-13 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

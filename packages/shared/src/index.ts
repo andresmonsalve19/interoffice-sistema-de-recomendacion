@@ -32,7 +32,13 @@ export {
   type VistaPreviaImportacion,
 } from './importaciones.js';
 export { quitarInvisibles, tieneInvisibles } from './texto.js';
-export { quitarDatosPersonales } from './datos-personales.js';
+export {
+  MARCA_CORREO,
+  MARCA_NUMERO,
+  numerosLargos,
+  ocultarDatosPersonales,
+  quitarDatosPersonales,
+} from './datos-personales.js';
 export {
   citarPolitica,
   POLITICAS,

@@ -138,8 +138,9 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         const [p01, p02] = resultado.casos;
         expect(p01).toMatchObject({ id: 'P01', aprobado: true, fallas: [], carrito: [] });
         expect(p01?.turnos[0]?.herramientas).toEqual(['ASESOR:politicas {"tema":"GARANTIA"}']);
-        // Los dos turnos corrieron en la misma conversación.
-        expect(p02).toMatchObject({ id: 'P02', aprobado: false, fallas: ['regla:sin_precio'] });
+        // Los dos turnos corrieron en la misma conversación. El texto llega sin el precio (lo
+        // cambió el guardián): la falla sale de su hallazgo.
+        expect(p02).toMatchObject({ id: 'P02', aprobado: false, fallas: ['guardian:PRECIO'] });
         expect(p02?.turnos.map((t) => t.cliente)).toEqual(SET[1]?.turnos);
         expect(sistemas.every((s) => s.includes('Prompt de prueba de ASESOR'))).toBe(true);
 

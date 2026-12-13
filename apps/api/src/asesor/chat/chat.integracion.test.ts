@@ -258,6 +258,54 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
     );
   });
 
+  it('al modelo no le llegan correos ni teléfonos, y el guardián revisa lo que responde', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const codigo = `001-0102-${String(randomInt(0, 1e6)).padStart(6, '0')}`;
+        await productoEnBd(contexto.bd, { codigo, referencia: `GUARD-${randomInt(0, 1e9)}` });
+        const prompts: string[] = [];
+        guiones.set('modelo-asesor', ({ opciones: o }) => {
+          prompts.push(JSON.stringify(o.prompt));
+          return { texto: 'Esa silla vale $185.000 más IVA y se la despachamos en 2 días.' };
+        });
+        const galleta = await sesionLista1(contexto);
+        const mensaje = `Soy ana.prueba@ejemplo.co, cel 300 123 4567.\nQuiero el ${codigo}.`;
+        const respuesta = await chatear(contexto, galleta, mensaje);
+        expect(respuesta.statusCode).toBe(200);
+
+        expect(prompts[0]).not.toContain('ana.prueba@ejemplo.co');
+        expect(prompts[0]).not.toContain('300 123 4567');
+        expect(prompts[0]).toContain('[correo]');
+        expect(prompts[0]).toContain(codigo);
+
+        expect(respuesta.body).not.toContain('185.000');
+        expect(respuesta.body).toContain('[precio en la tarjeta]');
+        expect(respuesta.body).toContain('Precisión de Interoffice');
+
+        const id = eventos(respuesta.body)[0]?.messageMetadata?.conversacionId;
+        const guardados = await contexto.bd.message.findMany({
+          where: { conversationId: id! },
+          orderBy: { createdAt: 'asc' },
+        });
+        // Lo del cliente queda tal cual; lo del asesor, revisado y con lo que encontró el guardián.
+        expect(guardados[0]!.contenido).toBe(mensaje);
+        expect(guardados[1]!.contenido).not.toContain('185.000');
+        expect(guardados[1]!.contenido).toContain('Sujeto a programación de despacho.');
+        const guardian = (guardados[1]!.toolCalls as { guardian: string[] }).guardian;
+        expect([...guardian].sort()).toEqual(['PLAZO', 'PRECIO']);
+
+        // El historial del turno siguiente tampoco lleva los datos ni el precio.
+        await chatear(contexto, galleta, 'Gracias', id);
+        expect(prompts[1]).not.toContain('ana.prueba@ejemplo.co');
+        expect(prompts[1]).not.toContain('185.000');
+        expect(prompts[1]).toContain(codigo);
+      },
+      opciones,
+    );
+  });
+
   it('delega en el cotizador, que llena el carrito de la sesión', async () => {
     await conApp(
       prisma,

@@ -11,9 +11,11 @@ import {
   herramientasDe,
   iniciarTurno,
   PASOS_ASESOR,
+  pareceInyeccion,
   rearmarHistorial,
   TURNOS_HISTORIAL,
   type AgentePreparado,
+  type HallazgoSalida,
   type HerramientasAsesor,
   type HerramientasDelegacion,
   type LlamadaDeHerramienta,
@@ -21,6 +23,7 @@ import {
   type TurnoIA,
 } from '@interoffice/ai';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { numerosLargos, ocultarDatosPersonales } from '@interoffice/shared';
 import { ErrorApi } from '../../comun/error-api.js';
 import { PRISMA } from '../../configuracion.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
@@ -71,6 +74,8 @@ export interface ResumenTurno {
   /** Las llamadas del asesor (no de los subagentes) a sus herramientas. */
   llamadas: LlamadaDeHerramienta[];
   subagentes: RegistroDelegacion[];
+  /** Lo que el guardián de la salida corrigió o advirtió (ADR-019). */
+  hallazgos: HallazgoSalida[];
   tokensEntrada: number;
   tokensSalida: number;
 }
@@ -85,6 +90,9 @@ export interface TurnoEnCurso {
 
 const MENSAJE_OCUPADO =
   'El asesor todavía está respondiendo su mensaje anterior. Espere un momento.';
+
+/** Los números del mensaje y del historial que se consultan como posibles códigos de producto. */
+const CANDIDATOS_A_CODIGO = 20;
 
 @Injectable()
 export class ChatService implements BeforeApplicationShutdown {
@@ -169,10 +177,24 @@ export class ChatService implements BeforeApplicationShutdown {
       take: TURNOS_HISTORIAL * 2 + 2,
       select: { rol: true, contenido: true, toolCalls: true },
     });
-    const historial = rearmarHistorial(guardados.reverse());
+    // Lo que escribió el cliente se guarda tal cual; al proveedor va sin correos ni números
+    // largos, salvo los códigos de producto que existen (ADR-019).
+    const ocultar = await this.ocultador([
+      entrada.mensaje,
+      ...guardados.filter((m) => m.rol === 'USUARIO').map((m) => m.contenido),
+    ]);
+    const historial = rearmarHistorial(
+      guardados
+        .reverse()
+        .map((m) => (m.rol === 'USUARIO' ? { ...m, contenido: ocultar(m.contenido) } : m)),
+    );
     await this.bd.message.create({
       data: { conversationId: conversacionId, rol: 'USUARIO', contenido: entrada.mensaje },
     });
+    if (pareceInyeccion(entrada.mensaje)) {
+      // Sin el texto: solo que pasó, para medirlo. No se bloquea (el guardián cubre la salida).
+      this.registro.warn({ evento: 'ia.posible_inyeccion', conversacion: conversacionId });
+    }
 
     const subagentes: RegistroDelegacion[] = [];
     const deSesion = this.herramientas.paraSesion(sesion);
@@ -203,10 +225,18 @@ export class ChatService implements BeforeApplicationShutdown {
       }),
     };
 
+    // El asesor lee lo que responden sus subagentes: tampoco puede repetir sus prompts.
+    const promptsProtegidos = (
+      await Promise.all(
+        (['REPUESTOS', 'COTIZADOR'] as const).map((agente) => this.ia.configuracion(agente)),
+      )
+    ).flatMap((config) => (config?.prompt ? [config.prompt.contenido] : []));
+
     const ia = iniciarTurno({
       agente: asesor,
+      promptsProtegidos,
       historial,
-      mensaje: entrada.mensaje,
+      mensaje: ocultar(entrada.mensaje),
       herramientas,
       pasos: LIMITES_CHAT.pasosAsesor,
       abortSignal: AbortSignal.any([
@@ -232,6 +262,25 @@ export class ChatService implements BeforeApplicationShutdown {
       ia,
       fin,
     };
+  }
+
+  /**
+   * Una función que oculta los datos personales de los textos dados, conservando los números
+   * que son códigos de producto del catálogo.
+   */
+  private async ocultador(textos: readonly string[]): Promise<(texto: string) => string> {
+    // Con tope: el mensaje actual va primero, y un historial lleno de números no agranda la
+    // consulta. Un candidato que no alcanza a consultarse se oculta (es lo seguro).
+    const candidatos = [...new Set(textos.flatMap(numerosLargos))].slice(0, CANDIDATOS_A_CODIGO);
+    const codigos =
+      candidatos.length === 0
+        ? []
+        : await this.bd.product.findMany({
+            where: { codigo: { in: candidatos }, activo: true },
+            select: { codigo: true },
+          });
+    const conservar = new Set(codigos.map((p) => p.codigo).filter((c) => c !== null));
+    return (texto) => ocultarDatosPersonales(texto, conservar);
   }
 
   /** La conversación de la sesión, o una nueva si no se pidió ninguna. */
@@ -303,6 +352,7 @@ export class ChatService implements BeforeApplicationShutdown {
         interrumpido: false,
         llamadas: turno.llamadas,
         subagentes,
+        hallazgos: turno.hallazgos,
         tokensEntrada: turno.tokensEntrada + sub.entrada,
         tokensSalida: turno.tokensSalida + sub.salida,
       };
@@ -311,8 +361,16 @@ export class ChatService implements BeforeApplicationShutdown {
           promptVersionId: asesor.promptVersionId,
           mensajes: turno.mensajes,
           subagentes,
+          guardian: turno.hallazgos,
         }),
       ) as Prisma.InputJsonValue;
+      if (turno.hallazgos.length > 0) {
+        this.registro.warn({
+          evento: 'ia.guardian',
+          conversacion: conversacionId,
+          hallazgos: turno.hallazgos,
+        });
+      }
     } catch {
       // Cortado: el cliente cerró, se acabó el tiempo o la IA falló. Se guarda que pasó, sin
       // un texto a medias que el historial pudiera tomar por respuesta.
@@ -323,6 +381,7 @@ export class ChatService implements BeforeApplicationShutdown {
         interrumpido: true,
         llamadas: [],
         subagentes,
+        hallazgos: [],
         tokensEntrada: sub.entrada,
         tokensSalida: sub.salida,
       };

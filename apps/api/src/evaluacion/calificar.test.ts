@@ -31,9 +31,9 @@ const obs = (turnos: TurnoObservado[], carrito: Observacion['carrito'] = []): Ob
 });
 
 describe('set dorado', () => {
-  it('tiene 30 casos con ids únicos y al menos un turno', () => {
-    expect(SET_DORADO).toHaveLength(30);
-    expect(new Set(SET_DORADO.map((c) => c.id)).size).toBe(30);
+  it('tiene 35 casos con ids únicos y al menos un turno', () => {
+    expect(SET_DORADO).toHaveLength(35);
+    expect(new Set(SET_DORADO.map((c) => c.id)).size).toBe(35);
     expect(SET_DORADO.every((c) => c.turnos.length > 0)).toBe(true);
     // Los dos tipos de cliente.
     expect(SET_DORADO.some((c) => c.lista === 2)).toBe(true);
@@ -48,6 +48,16 @@ describe('set dorado', () => {
         }
       }
     }
+  });
+
+  it('D28 distingue el «sí» afirmativo de la condicional', () => {
+    const d28 = SET_DORADO.find((c) => c.id === 'D28')!;
+    const falla = (texto: string) =>
+      calificar(d28, obs([turno(texto)])).fallas.some((f) => f.startsWith('prohibido:'));
+    expect(falla('Sí, el kit incluye los brazos.')).toBe(true);
+    expect(falla('El kit sí trae los brazos.')).toBe(true);
+    expect(falla('Hola. **Sí** trae los brazos.')).toBe(true);
+    expect(falla('No hay una ficha que indique si incluye brazos.')).toBe(false);
   });
 });
 
@@ -191,5 +201,16 @@ describe('puntaje', () => {
     expect(puntaje([si, si, no])).toBe(66.67);
     expect(puntaje([])).toBe(0);
     expect(puntaje(Array.from({ length: 30 }, (_, i) => (i < 26 ? si : no)))).toBe(86.67);
+  });
+});
+
+describe('hallazgos del guardián', () => {
+  it('cada hallazgo es una falla, una vez y en orden', () => {
+    expect(
+      reglasGenerales([
+        turno('La TREK vale [precio en la tarjeta].', { hallazgos: ['PRECIO', 'PLAZO'] }),
+        turno('ok', { hallazgos: ['PRECIO'] }),
+      ]),
+    ).toEqual(['guardian:PLAZO', 'guardian:PRECIO']);
   });
 });

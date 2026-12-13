@@ -711,10 +711,11 @@ describe('streaming', () => {
       (llamada) => {
         senal = llamada.abortSignal;
         return Promise.resolve({
-          stream: simulateReadableStream({ chunks: TEXTO, chunkDelayInMs: 25 }),
+          // El primer trozo llega con holgura antes del plazo y el flujo entero, después.
+          stream: simulateReadableStream({ chunks: TEXTO, chunkDelayInMs: 60 }),
         });
       },
-      { tiempoPorIntentoMs: 40 },
+      { tiempoPorIntentoMs: 150 },
     );
     const preparado = await gateway.preparar('ASESOR');
     const resultado = streamText({
