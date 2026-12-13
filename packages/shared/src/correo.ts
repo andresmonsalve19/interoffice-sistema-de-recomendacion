@@ -22,6 +22,32 @@ export function normalizarCorreo(texto: string): string {
     .replace(/[A-Z]/g, (letra) => letra.toLowerCase());
 }
 
+/** Dominios que ignoran los puntos de la parte local (y el segundo es alias del primero). */
+const SIN_PUNTOS: Readonly<Record<string, string>> = {
+  'gmail.com': 'gmail.com',
+  'googlemail.com': 'gmail.com',
+};
+
+/**
+ * El buzón al que llega un correo ya normalizado, para contar los envíos por destino: sin la
+ * etiqueta `+algo` y, en Gmail, sin puntos. Así `ana+1@…` y `a.na@gmail.com` cuentan como el
+ * mismo buzón (docs/03 §30). No sirve para enviar: solo es la clave de un tope.
+ */
+export function buzonDe(correo: string): string {
+  const arroba = correo.lastIndexOf('@');
+  if (arroba < 1) return correo;
+  let local = correo.slice(0, arroba);
+  let dominio = correo.slice(arroba + 1);
+  const mas = local.indexOf('+');
+  if (mas > 0) local = local.slice(0, mas);
+  const canonico = SIN_PUNTOS[dominio];
+  if (canonico) {
+    dominio = canonico;
+    local = local.replaceAll('.', '');
+  }
+  return `${local}@${dominio}`;
+}
+
 /** Valida un correo ya normalizado. */
 export function esCorreoValido(correo: string): boolean {
   if (correo.length > LARGO_MAXIMO_CORREO) return false;

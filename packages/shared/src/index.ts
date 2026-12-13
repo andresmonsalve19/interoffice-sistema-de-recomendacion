@@ -1,5 +1,5 @@
 export { LARGO_MAXIMO_NOTA_STOCK, PRECIO_MAXIMO, STOCK_MAXIMO } from './catalogo.js';
-export { esCorreoValido, LARGO_MAXIMO_CORREO, normalizarCorreo } from './correo.js';
+export { buzonDe, esCorreoValido, LARGO_MAXIMO_CORREO, normalizarCorreo } from './correo.js';
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
 export {
@@ -62,9 +62,11 @@ export {
   COLA_ENVIAR_COTIZACION,
   DIGITOS_NUMERO_COTIZACION,
   MAX_UNIDADES_LINEA,
+  NOTA_CONFIRMACION,
   numeroVisible,
   OPCIONES_COLA_COTIZACION,
   pesos,
+  TEXTO_SOBRE_STOCK,
   totalesDe,
   type CarritoCliente,
   type CotizacionCreada,

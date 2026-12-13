@@ -93,6 +93,13 @@ export interface CotizacionCreada {
   correoEnCamino: boolean;
 }
 
+/** Lo que se dice de una línea por encima del stock, sin decir cuánto hay (context/12 B45). */
+export const TEXTO_SOBRE_STOCK = 'Comercial confirma la cantidad disponible.';
+
+/** La nota de las líneas marcadas con asterisco, en la web y en el PDF. */
+export const NOTA_CONFIRMACION =
+  '* Línea sujeta a confirmación de comercial antes de la orden de compra.';
+
 /** El número de la cotización como se muestra: «000123». */
 export function numeroVisible(numero: number): string {
   return String(numero).padStart(DIGITOS_NUMERO_COTIZACION, '0');
@@ -111,7 +118,7 @@ const PESOS = new Intl.NumberFormat('es-CO', {
  * espacio duro común).
  */
 export function pesos(valor: number): string {
-  return PESOS.format(valor).replace(/\s/g, ' ');
+  return PESOS.format(valor).replace(/\s/g, '\u00a0');
 }
 
 /** Cola del worker que envía la cotización por correo. Datos: `TrabajoEnvioCotizacion`. */
@@ -122,8 +129,9 @@ export interface TrabajoEnvioCotizacion {
 }
 
 /**
- * Reintentos con espera creciente (1, 2, 4 y 8 minutos): un servidor de correo caído suele
- * volver pronto. El worker no reenvía una que ya salió.
+ * Reintentos con espera creciente, de aproximadamente 1, 2, 4 y 8 minutos (pg-boss agrega algo
+ * de azar a cada espera): un servidor de correo caído suele volver pronto. El worker no reenvía
+ * una que ya salió.
  */
 export const OPCIONES_COLA_COTIZACION = {
   retryLimit: 4,
