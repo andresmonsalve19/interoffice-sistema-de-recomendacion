@@ -297,6 +297,129 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
     );
   });
 
+  it('el panel prueba el modelo económico sin respaldo, y sin uno guardado lo dice', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { enviar, bd } = contexto;
+        const { configurar } = await preparar(contexto);
+        await configurar({
+          proveedor: 'OPENAI',
+          modelo: 'gpt-prueba-gateway',
+          respaldo: { proveedor: 'GOOGLE', modelo: 'gemini-respaldo' },
+        });
+        const URL = '/admin-api/ia/agentes/GUARDIAN/probar?modelo=economico';
+        await bd.budgetConfig.deleteMany();
+        const sinEconomico = await enviar('POST', URL);
+        expect(sinEconomico.statusCode).toBe(200);
+        expect(cuerpo<ResultadoPrueba>(sinEconomico)).toMatchObject({
+          ok: false,
+          codigo: 'SIN_CONFIGURACION',
+        });
+        expect(usadas).toEqual([]);
+        esperarPrueba();
+
+        await bd.budgetConfig.create({
+          data: {
+            id: 1,
+            topeMensualUsd: new Prisma.Decimal('5'),
+            alertasPct: [100],
+            accionAlTope: 'DEGRADAR',
+            proveedorEconomico: 'OPENAI',
+            modeloEconomico: 'gpt-economico',
+          },
+        });
+        // Si el económico falla, no pasa al respaldo del agente: se prueba ese modelo solo.
+        falla.add('gpt-economico');
+        const fallida = await enviar('POST', URL);
+        expect(cuerpo<ResultadoPrueba>(fallida)).toMatchObject({ ok: false });
+        expect(usadas).toEqual(['OPENAI:gpt-economico:OP01']);
+        esperarPrueba();
+
+        falla.clear();
+        const buena = await enviar('POST', URL);
+        expect(cuerpo<ResultadoPrueba>(buena)).toMatchObject({
+          ok: true,
+          respondio: { proveedor: 'OPENAI', modelo: 'gpt-economico', respaldo: false },
+        });
+        const auditoria = await bd.auditLog.findFirstOrThrow({
+          where: { accion: 'agente_ia.probado' },
+          orderBy: { createdAt: 'desc' },
+        });
+        expect(auditoria.despues).toMatchObject({ economico: true });
+
+        // Otro valor de `modelo` no se acepta.
+        esperarPrueba();
+        const rara = await enviar('POST', '/admin-api/ia/agentes/GUARDIAN/probar?modelo=otro');
+        expect(rara.statusCode).toBe(400);
+      },
+      opciones,
+    );
+  });
+
+  it('con DEGRADAR, sobre el techo de 2 veces el tope la IA se detiene', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { app, bd } = contexto;
+        const { configurar } = await preparar(contexto);
+        await configurar({ proveedor: 'OPENAI', modelo: 'gpt-prueba-gateway', respaldo: null });
+        const servicio = app.get(GatewayIaService);
+        await bd.budgetConfig.deleteMany();
+        await bd.budgetConfig.create({
+          data: {
+            id: 1,
+            topeMensualUsd: new Prisma.Decimal('5'),
+            alertasPct: [100],
+            accionAlTope: 'DEGRADAR',
+            proveedorEconomico: 'GOOGLE',
+            modeloEconomico: 'gemini-economico',
+          },
+        });
+        await gastoDelMes(bd, '9.99');
+        expect(await servicio.detenida()).toBe(false);
+        expect(
+          (await servicio.configuracionConTope('GUARDIAN', 'AGENTE'))?.principal,
+        ).toMatchObject({ modelo: 'gemini-economico' });
+        await gastoDelMes(bd, '10');
+        expect(await servicio.detenida()).toBe(true);
+        await expect(servicio.configuracionConTope('GUARDIAN', 'AGENTE')).rejects.toMatchObject({
+          codigo: 'PRESUPUESTO',
+        });
+      },
+      conTopeAlDia,
+    );
+  });
+
+  it('registra el embedding aunque falle después de medir', async () => {
+    const fabricaEmbeddings: FabricaEmbeddings = (_clave, alMedir) => ({
+      modelo: NOMBRE_MODELO_EMBEDDINGS,
+      dimensiones: MODELO_EMBEDDINGS.dimensiones,
+      generar: () => {
+        alMedir(1_000);
+        return Promise.reject(new Error('vector inválido'));
+      },
+    });
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { app, bd } = contexto;
+        await preparar(contexto);
+        await bd.budgetConfig.deleteMany();
+        await bd.usageEvent.deleteMany({ where: { modelo: MODELO_EMBEDDINGS.id } });
+        await expect(
+          app
+            .get(GatewayIaService)
+            .embeddingDeConsulta('silla', { agente: 'ASESOR', conversacionId: null }),
+        ).rejects.toThrow('vector inválido');
+        expect(
+          await bd.usageEvent.findFirstOrThrow({ where: { modelo: MODELO_EMBEDDINGS.id } }),
+        ).toMatchObject({ agente: 'ASESOR', tokensIn: 1_000 });
+      },
+      { ia: { ...conTopeAlDia.ia, fabricaEmbeddings } },
+    );
+  });
+
   it('registra el embedding de una búsqueda a nombre del asesor y no lo pide con la IA detenida', async () => {
     const pedidos: string[][] = [];
     const fabricaEmbeddings: FabricaEmbeddings = (_clave, alMedir) => ({

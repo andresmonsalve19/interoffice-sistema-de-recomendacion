@@ -197,7 +197,10 @@ describe('base de la API', () => {
   );
 
   it('un 503 propio lleva su código y su mensaje, sin el id de la solicitud', async () => {
+    lineas.length = 0;
     const r = await app.inject({ method: 'GET', url: '/api/prueba/no-disponible' });
+    // Es un estado que la persona debe conocer (el tope de gasto), no una falla: no va como error.
+    expect(registros().filter((l) => (l['level'] as number) >= 50)).toEqual([]);
     expect(r.statusCode).toBe(503);
     expect(r.json()).toEqual({
       error: 'asesor_no_disponible',
@@ -208,6 +211,7 @@ describe('base de la API', () => {
     expect(otro.statusCode).toBe(503);
     expect(otro.json()).toMatchObject({ error: 'no_disponible' });
     expect(otro.body).not.toMatch(/Detalle/);
+    expect(registros().filter((l) => (l['level'] as number) >= 50)).toHaveLength(1);
   });
 
   it('responde 404 en español en una ruta que no existe', async () => {

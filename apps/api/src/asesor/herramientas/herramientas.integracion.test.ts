@@ -7,6 +7,7 @@ import {
 import { guardarEmbedding } from '@interoffice/db';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { ClavesService } from '../../ia/claves.service.js';
+import { SIN_CONVERSACION } from '../../ia/gateway.service.js';
 import {
   clientePruebas,
   conApp,
@@ -166,9 +167,12 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const ref = `${unico()}-MS`;
         const buscado = await producto(c.bd, cat.id, { referencia: ref });
         await producto(c.bd, cat.id, { nombre: `Otra silla ${ref}` });
-        const { productos, semantica } = await servicios(c).catalogo.buscar({
-          texto: ref.toLowerCase().replace('-', ' '),
-        });
+        const { productos, semantica } = await servicios(c).catalogo.buscar(
+          {
+            texto: ref.toLowerCase().replace('-', ' '),
+          },
+          SIN_CONVERSACION,
+        );
         expect(semantica).toBe(false);
         expect(productos[0]?.id).toBe(buscado.id);
       }));
@@ -181,14 +185,19 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const a = await producto(c.bd, cat.id, { codigo });
         const b = await producto(c.bd, cat.id, { codigo });
         const { catalogo } = servicios(c);
-        const { productos, mismoCodigo, exacto } = await catalogo.buscar({ texto: codigo });
+        const { productos, mismoCodigo, exacto } = await catalogo.buscar(
+          { texto: codigo },
+          SIN_CONVERSACION,
+        );
         expect(exacto).toBeUndefined();
         expect(new Set(mismoCodigo?.ids)).toEqual(new Set([a.id, b.id]));
         expect(mismoCodigo?.aviso).toBe(AVISO_MISMO_CODIGO);
         expect(productos.slice(0, 2).map((p) => p.id)).toEqual(
           expect.arrayContaining([a.id, b.id]),
         );
-        expect(await catalogo.buscar({ texto: a.referencia })).not.toHaveProperty('mismoCodigo');
+        expect(await catalogo.buscar({ texto: a.referencia }, SIN_CONVERSACION)).not.toHaveProperty(
+          'mismoCodigo',
+        );
 
         // Si un paquete los trae a los dos, son las piezas de un juego: no se pregunta cuál.
         await c.bd.productBundle.create({
@@ -198,7 +207,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
             items: { create: [{ productId: a.id }, { productId: b.id, orden: 1 }] },
           },
         });
-        expect(await catalogo.buscar({ texto: codigo })).not.toHaveProperty('mismoCodigo');
+        expect(await catalogo.buscar({ texto: codigo }, SIN_CONVERSACION)).not.toHaveProperty(
+          'mismoCodigo',
+        );
       }));
 
     it('un código exacto aparece aunque el tipo, la categoría o soloDisponibles no le sirvan', () =>
@@ -212,16 +223,22 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           tipo: 'PARTE',
           estado: 'AGOTADO',
         });
-        const { productos } = await servicios(c).catalogo.buscar({
-          texto: codigo,
-          tipo: 'ADICIONAL',
-          categoria: otra.slug,
-          soloDisponibles: true,
-        });
+        const { productos } = await servicios(c).catalogo.buscar(
+          {
+            texto: codigo,
+            tipo: 'ADICIONAL',
+            categoria: otra.slug,
+            soloDisponibles: true,
+          },
+          SIN_CONVERSACION,
+        );
         expect(productos[0]?.id).toBe(brazo.id);
-        const { exacto } = await servicios(c).catalogo.buscar({ texto: codigo });
+        const { exacto } = await servicios(c).catalogo.buscar({ texto: codigo }, SIN_CONVERSACION);
         expect(exacto).toEqual({ id: brazo.id, referencia: brazo.referencia });
-        const otraBusqueda = await servicios(c).catalogo.buscar({ texto: 'silla', limite: 1 });
+        const otraBusqueda = await servicios(c).catalogo.buscar(
+          { texto: 'silla', limite: 1 },
+          SIN_CONVERSACION,
+        );
         expect(otraBusqueda).not.toHaveProperty('exacto');
       }));
 
@@ -235,9 +252,15 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           atributos: { caracteristicas: ['Piel integral'] },
         });
         const { catalogo } = servicios(c);
-        const con = await catalogo.buscar({ texto: palabra, atributos: ['piel integral'] });
+        const con = await catalogo.buscar(
+          { texto: palabra, atributos: ['piel integral'] },
+          SIN_CONVERSACION,
+        );
         expect(con).not.toHaveProperty('sinAtributos');
-        const sin = await catalogo.buscar({ texto: palabra, atributos: ['fácil limpieza'] });
+        const sin = await catalogo.buscar(
+          { texto: palabra, atributos: ['fácil limpieza'] },
+          SIN_CONVERSACION,
+        );
         expect(sin.sinAtributos).toBe(AVISO_SIN_ATRIBUTOS);
         expect(sin.productos.map((p) => p.id)).toContain(silla.id);
       }));
@@ -248,10 +271,13 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const cat = await categoria(c.bd);
         const [uno, dos] = [palabraUnica(), palabraUnica()];
         const silla = await producto(c.bd, cat.id, { nombre: `Silla ${uno} ${dos}` });
-        const { productos } = await servicios(c).catalogo.buscar({
-          texto: `${uno} ${dos} ${palabraUnica()} ${palabraUnica()} ${palabraUnica()}`,
-          categoria: cat.slug,
-        });
+        const { productos } = await servicios(c).catalogo.buscar(
+          {
+            texto: `${uno} ${dos} ${palabraUnica()} ${palabraUnica()} ${palabraUnica()}`,
+            categoria: cat.slug,
+          },
+          SIN_CONVERSACION,
+        );
         expect(productos.map((p) => p.id)).toEqual([silla.id]);
       }));
 
@@ -295,10 +321,13 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
             items: { create: [{ productId: der.id }, { productId: inactivo.id, orden: 1 }] },
           },
         });
-        const { productos } = await servicios(c).catalogo.buscar({
-          categoria: cat.slug,
-          limite: 10,
-        });
+        const { productos } = await servicios(c).catalogo.buscar(
+          {
+            categoria: cat.slug,
+            limite: 10,
+          },
+          SIN_CONVERSACION,
+        );
         const porId = new Map(productos.map((p) => [p.id, p]));
         expect(porId.get(der.id)?.paquetes).toEqual([par]);
         expect(porId.get(izq.id)?.paquetes).toEqual([par]);
@@ -333,7 +362,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         });
         const { catalogo } = servicios(c);
         const ids = async (entrada: Parameters<typeof catalogo.buscar>[0]) =>
-          (await catalogo.buscar({ limite: 15, ...entrada })).productos.map((p) => p.id);
+          (await catalogo.buscar({ limite: 15, ...entrada }, SIN_CONVERSACION)).productos.map(
+            (p) => p.id,
+          );
 
         const todas = await ids({ texto: `sillas ${palabra}s ERGONÓMICAS` });
         expect(todas[0]).toBe(disponible.id);
@@ -366,14 +397,17 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
 
         const clave = conClave(c);
         consultas.length = 0;
-        const conSemantica = await catalogo.buscar({ texto, categoria: cat.slug });
+        const conSemantica = await catalogo.buscar(
+          { texto, categoria: cat.slug },
+          SIN_CONVERSACION,
+        );
         expect(conSemantica).toMatchObject({ semantica: true });
         expect(conSemantica.productos.map((p) => p.id)).toEqual([cercano.id]);
         expect(consultas).toEqual([texto]);
 
         generadorFalla = true;
         try {
-          const caida = await catalogo.buscar({ texto, categoria: cat.slug });
+          const caida = await catalogo.buscar({ texto, categoria: cat.slug }, SIN_CONVERSACION);
           expect(caida).toEqual({ productos: [], semantica: false });
         } finally {
           generadorFalla = false;
@@ -381,25 +415,33 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
 
         // Al proveedor no van correos ni teléfonos; si solo había eso, no se le envía nada.
         consultas.length = 0;
-        await catalogo.buscar({
-          texto: `${texto}, soy ana@correo.com y mi celular es +57 300 123 4567`,
-          categoria: cat.slug,
-        });
+        await catalogo.buscar(
+          {
+            texto: `${texto}, soy ana@correo.com y mi celular es +57 300 123 4567`,
+            categoria: cat.slug,
+          },
+          SIN_CONVERSACION,
+        );
         expect(consultas).toEqual([`${texto}, soy y mi celular es`]);
         consultas.length = 0;
-        expect(await catalogo.buscar({ texto: '300 123 4567', categoria: cat.slug })).toMatchObject(
-          { semantica: false },
-        );
+        expect(
+          await catalogo.buscar({ texto: '300 123 4567', categoria: cat.slug }, SIN_CONVERSACION),
+        ).toMatchObject({ semantica: false });
         expect(consultas).toEqual([]);
 
         // Con el código exacto no hace falta el significado.
         expect(
-          await catalogo.buscar({ texto: cercano.referencia, categoria: cat.slug }),
+          await catalogo.buscar(
+            { texto: cercano.referencia, categoria: cat.slug },
+            SIN_CONVERSACION,
+          ),
         ).toMatchObject({ semantica: false, productos: [{ id: cercano.id }] });
         expect(consultas).toEqual([]);
 
         clave.mockResolvedValue(null);
-        expect(await catalogo.buscar({ texto: 'taburete', categoria: cat.slug })).toMatchObject({
+        expect(
+          await catalogo.buscar({ texto: 'taburete', categoria: cat.slug }, SIN_CONVERSACION),
+        ).toMatchObject({
           semantica: false,
           productos: [{ id: cercano.id }],
         });
@@ -418,7 +460,10 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         });
         await producto(c.bd, cat.id);
         expect(
-          await servicios(c).catalogo.buscar({ texto: 'algo para la barra', categoria: cat.slug }),
+          await servicios(c).catalogo.buscar(
+            { texto: 'algo para la barra', categoria: cat.slug },
+            SIN_CONVERSACION,
+          ),
         ).toEqual({ productos: [], semantica: true });
       }));
 
@@ -436,7 +481,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         });
         const { catalogo } = servicios(c);
         const ids = async (texto: string) =>
-          (await catalogo.buscar({ texto, categoria: cat.slug })).productos.map((p) => p.id);
+          (await catalogo.buscar({ texto, categoria: cat.slug }, SIN_CONVERSACION)).productos.map(
+            (p) => p.id,
+          );
         // "zafir-t" va dentro de la consulta, separado: es el código.
         expect((await ids(`quiero el ${palabra.slice(0, 5)} t para mi silla`))[0]).toBe(codigo.id);
         // La palabra entera empieza por las letras del código, pero no es el código.
@@ -449,14 +496,17 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const cat = await categoria(c.bd);
         const p = await producto(c.bd, cat.id);
         const { catalogo } = servicios(c);
-        expect(await catalogo.buscar({ texto: '', categoria: cat.slug, limite: 5 })).toMatchObject({
+        expect(
+          await catalogo.buscar({ texto: '', categoria: cat.slug, limite: 5 }, SIN_CONVERSACION),
+        ).toMatchObject({
           productos: [{ id: p.id }],
         });
         expect(
-          (await catalogo.buscar({ texto: p.referencia, categoria: '' })).productos[0]?.id,
+          (await catalogo.buscar({ texto: p.referencia, categoria: '' }, SIN_CONVERSACION))
+            .productos[0]?.id,
         ).toBe(p.id);
         const error = await catalogo
-          .buscar({ texto: 'silla', categoria: 'no-existe' })
+          .buscar({ texto: 'silla', categoria: 'no-existe' }, SIN_CONVERSACION)
           .catch((e: unknown) => e);
         expect(error).toMatchObject({ codigo: 'NO_ENCONTRADO' });
         expect((error as Error).message).toContain(cat.slug);
@@ -470,7 +520,10 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           nombre: 'Silla\u200b oculta\u202e',
           atributos: { caracteristicas: ['Malla\u2066 negra'] },
         });
-        const { productos } = await servicios(c).catalogo.buscar({ texto: p.referencia });
+        const { productos } = await servicios(c).catalogo.buscar(
+          { texto: p.referencia },
+          SIN_CONVERSACION,
+        );
         expect(productos[0]).toMatchObject({
           nombre: 'Silla oculta',
           caracteristicas: ['Malla negra'],
@@ -484,7 +537,10 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const p = await producto(c.bd, cat.id, {
           atributos: { catalogo: { pagina: '3' }, caracteristicas: ['Base nylon'] },
         });
-        const { productos } = await servicios(c).catalogo.buscar({ texto: p.referencia });
+        const { productos } = await servicios(c).catalogo.buscar(
+          { texto: p.referencia },
+          SIN_CONVERSACION,
+        );
         expect(Object.keys(productos[0] ?? {}).sort()).toEqual(
           [
             'caracteristicas',
@@ -785,7 +841,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         await expect(
           carrito.fijar(cerrada, { productoId: silla.id, cantidad: 1 }),
         ).rejects.toMatchObject({ codigo: 'SESION_VENCIDA' });
-        const h = herramientas.paraSesion(cerrada);
+        const h = herramientas.paraSesion(cerrada, SIN_CONVERSACION);
         expect(
           await h.agregar_a_cotizacion.execute?.({ productoId: silla.id, cantidad: 1 }, opciones),
         ).toMatchObject({ error: { codigo: 'SESION_VENCIDA' } });
@@ -810,7 +866,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const silla = await producto(c.bd, cat.id);
         await conPrecio(c.bd, { productId: silla.id });
         const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
-        const impl = servicios(c).herramientas.implementacion(sesion);
+        const impl = servicios(c).herramientas.implementacion(sesion, SIN_CONVERSACION);
         const id = silla.id.toUpperCase();
         expect(await impl.obtenerProducto({ id })).toMatchObject({ id: silla.id });
         expect(await impl.agregarACotizacion({ productoId: id, cantidad: 1 })).toMatchObject({
@@ -880,10 +936,10 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const precioCon = async (sesion: SesionValidada) => {
           const opciones = { toolCallId: 'llamada-1', messages: [], context: {} };
           const alModelo = await herramientas
-            .paraSesion(sesion)
+            .paraSesion(sesion, SIN_CONVERSACION)
             .precio_para_cliente.execute?.({ ids: [silla.id] }, opciones);
           const valores = await herramientas
-            .implementacion(sesion)
+            .implementacion(sesion, SIN_CONVERSACION)
             .precioParaCliente({ ids: [silla.id] });
           return { alModelo, valores };
         };
@@ -901,7 +957,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         vi.spyOn(catalogo, 'disponibilidad').mockRejectedValue(new Error('detalle secreto de BD'));
         const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
         const salida = await herramientas
-          .paraSesion(sesion)
+          .paraSesion(sesion, SIN_CONVERSACION)
           .disponibilidad.execute?.(
             { ids: [sesion.id] },
             { toolCallId: 'x', messages: [], context: {} },
