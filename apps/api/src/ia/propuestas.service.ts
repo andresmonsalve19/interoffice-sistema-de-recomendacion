@@ -13,8 +13,9 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
-import { firmaModelos, firmaPrompts } from '../evaluacion/firmas.js';
+import { firmaMemoria, firmaModelos, firmaPrompts } from '../evaluacion/firmas.js';
 import { huellaSetDorado, SET_DORADO, VERSION_SET_DORADO } from '../evaluacion/set-dorado.js';
+import { huellaMemoria } from '../memoria/huella.js';
 import { bloquearAgente } from './candado.js';
 import { huellaPrompt, PromptsService } from './prompts.service.js';
 
@@ -392,7 +393,7 @@ export class PropuestasService {
    * como sustituto); y no pasó `VIGENCIA_MEDICION_DIAS` desde la medición más vieja.
    */
   private async vigencia(
-    bd: Pick<Prisma.TransactionClient, 'promptVersion' | 'agentConfig' | 'evalRun'>,
+    bd: Pick<Prisma.TransactionClient, 'promptVersion' | 'agentConfig' | 'evalRun' | '$queryRaw'>,
     propuesta: {
       agente: AgenteIA | null;
       createdAt: Date;
@@ -484,17 +485,30 @@ export class PropuestasService {
         'Un modelo o el prompt de otro agente cambió desde que se midió esta propuesta. Recházela y corra el optimizador de nuevo.',
       );
     }
+    // Los casos de la memoria (7.5) también cambian lo que responde el asesor.
+    if ((await huellaMemoria(bd)) !== firmaMemoria(medidos.memoria)) {
+      return vencida(
+        'La memoria de casos cambió desde que se midió esta propuesta. Recházela y corra el optimizador de nuevo.',
+      );
+    }
     return { vigente: true };
   }
 }
 
-/** Los modelos y los prompts con que corrió el candidato, o `null` si la corrida no los trae. */
+/**
+ * Los modelos, los prompts y la huella de la memoria con que corrió el candidato, o `null` si la
+ * corrida no los trae bien. Sin huella (de antes de la 7.5), la memoria estaba vacía.
+ */
 function leerConfiguracion(resultados: Record<string, unknown>): {
   modelos: { agente: string; proveedor: string; modelo: string }[];
   prompts: { agente: string; promptVersionId: string }[];
+  memoria: string | undefined;
 } | null {
-  const { modelos, prompts } = resultados;
+  const { modelos, prompts, memoria } = resultados;
   if (!Array.isArray(modelos) || !Array.isArray(prompts)) return null;
+  if (memoria !== undefined && (typeof memoria !== 'string' || !/^[0-9a-f]{64}$/.test(memoria))) {
+    return null;
+  }
   const texto = (v: unknown): v is string => typeof v === 'string';
   const filasModelos = modelos.map(objeto);
   const filasPrompts = prompts.map(objeto);
@@ -514,5 +528,6 @@ function leerConfiguracion(resultados: Record<string, unknown>): {
       agente: p['agente'] as string,
       promptVersionId: p['promptVersionId'] as string,
     })),
+    memoria,
   };
 }

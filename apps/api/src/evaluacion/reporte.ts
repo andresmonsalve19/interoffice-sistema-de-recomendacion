@@ -48,6 +48,14 @@ export const esquemaReporte = z.object({
     .array(z.object({ agente: z.enum(AGENTES_CONVERSACIONALES), promptVersionId: z.uuid() }))
     .max(10)
     .optional(),
+  /**
+   * La huella de los casos activos de la memoria al empezar (7.5): los ejemplos cambian lo que
+   * responde el asesor. Las corridas de antes no la tienen: su memoria estaba vacía.
+   */
+  memoria: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   casos: z.array(esquemaCasoReporte).max(500),
 });
 

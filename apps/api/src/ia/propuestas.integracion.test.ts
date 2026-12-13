@@ -52,6 +52,8 @@ describe.skipIf(!conBd)(
     /** Los agentes del chat con su prompt activo y una propuesta PENDIENTE para el asesor. */
     async function preparar({ bd }: ContextoE2e): Promise<Preparada> {
       await bd.improvementProposal.deleteMany();
+      // La medición corrió sin memoria de casos (7.5): sin huella en la corrida, vacía.
+      await bd.successCase.deleteMany();
       const activos: Partial<Record<AgenteIA, { id: string; contenido: string }>> = {};
       for (const agente of AGENTES) {
         await bd.agentConfig.deleteMany({ where: { agente } });
@@ -449,6 +451,16 @@ describe.skipIf(!conBd)(
           where: { id: p.evalRunId },
           data: { resultados: resultados as never },
         });
+
+        // Un caso nuevo en la memoria (7.5): el asesor ya no responde como se midió.
+        const vector = `[${new Array<number>(1536).fill(0.1).join(',')}]`;
+        await bd.$executeRaw`
+          INSERT INTO "SuccessCase" (id, consulta, respuesta, estado, modelo, vector)
+          VALUES (gen_random_uuid(), 'Consulta de prueba', 'Respuesta de prueba de la memoria',
+                  'ACTIVO', 'modelo-de-prueba', ${vector}::vector)`;
+        await esperaVencida('medicion_vencida');
+        await bd.successCase.deleteMany();
+        expect(await vigencia()).toEqual({ vigente: true });
 
         // Una medición vieja.
         const creada = await bd.improvementProposal.findUniqueOrThrow({
