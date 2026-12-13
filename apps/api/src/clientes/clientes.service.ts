@@ -261,9 +261,9 @@ export class ClientesService {
   }
 
   /**
-   * Supresión (Ley 1581): borra al cliente con sus códigos y sesiones. Sus cotizaciones quedan
-   * sin cliente y sin destinatarios: se vacían todos, porque el correo pudo cambiar después de
-   * enviarlas (auditorías de la 3.4). Sus conversaciones quedan sin sesión y sin texto: se
+   * Supresión (Ley 1581): borra al cliente con sus códigos y sesiones. Sus cotizaciones (las
+   * suyas y las de sus sesiones sin código) quedan sin cliente y sin destinatarios: se vacían
+   * todos, porque el correo pudo cambiar después de enviarlas (auditorías de la 3.4 y la 6.3). Sus conversaciones quedan sin sesión y sin texto: se
    * borra lo escrito (mensajes, resumen, motivos y comentarios) y quedan los conteos, el uso y
    * las calificaciones, para las métricas (`conversacion.anonimizada`, docs/03 §22).
    * La auditoría guarda solo campos sin datos personales (`@interoffice/db/auditoria`).
@@ -276,10 +276,17 @@ export class ClientesService {
       const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
       // Antes de borrar sus sesiones: después, sus conversaciones ya no se pueden ubicar.
       const conversaciones = await anonimizarConversacionesDe(tx, id);
+      // También las cotizaciones de sus sesiones sin código (sin `clientId`): llevan el correo
+      // que se escribió. Antes de cerrar las sesiones, que después ya no se pueden ubicar. Y las
+      // que se mandaron a su correo desde cualquier otra sesión (un visitante que lo escribió).
+      await tx.$executeRaw`
+        UPDATE "Quote" SET "enviadaA" = '{}'
+        WHERE "clientId" = ${id}::uuid
+           OR "sessionId" IN (SELECT id FROM "ClientSession" WHERE "clientId" = ${id}::uuid)
+           OR "sessionId" IN (SELECT "clientSessionId" FROM "OtpCode" WHERE "clientId" = ${id}::uuid)
+           OR ${antes.email.toLowerCase()} = ANY("enviadaA")`;
       // Las sesiones a la espera de su código no son del cliente: se cierran aparte.
       await cerrarSesionesDe(tx, id);
-      await tx.$executeRaw`
-        UPDATE "Quote" SET "enviadaA" = '{}' WHERE "clientId" = ${id}::uuid`;
       await tx.client.delete({ where: { id } });
       await this.auditoria.registrarCambios(
         [
@@ -317,8 +324,9 @@ async function anonimizarConversacionesDe(
   tx: Pick<ClientePrisma, 'conversation' | 'message' | 'recommendation' | 'feedback'>,
   clientId: string,
 ): Promise<string[]> {
+  // Las de sus sesiones y las de las sesiones que pidieron un código para él (como al cerrarlas).
   const filas = await tx.conversation.findMany({
-    where: { sesion: { clientId } },
+    where: { sesion: { OR: [{ clientId }, { otps: { some: { clientId } } }] } },
     select: { id: true },
   });
   const ids = filas.map((fila) => fila.id);

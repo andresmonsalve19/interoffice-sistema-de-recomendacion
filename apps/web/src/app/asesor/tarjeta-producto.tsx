@@ -15,6 +15,19 @@ interface Props {
   alComparar: (id: string, elegido: boolean) => void;
   /** Pide al asesor otra opción parecida; sin ella (respondiendo), el botón no actúa. */
   alOtraOpcion: ((tarjeta: Datos) => void) | null;
+  /** Unidades de este producto en la cotización. */
+  enCotizacion: number;
+  /** Suma una unidad a la cotización; sin ella (guardando otro cambio), el botón no actúa. */
+  alAgregar: ((tarjeta: Datos) => void) | null;
+}
+
+/** Se cotiza en línea: tiene precio en la lista y no está agotado ni por llegar (context/12 B62). */
+export function esCotizable(tarjeta: Datos): boolean {
+  return (
+    tarjeta.precioSinIva !== null &&
+    tarjeta.estado !== 'AGOTADO' &&
+    tarjeta.estado !== 'PROXIMAMENTE'
+  );
 }
 
 /**
@@ -68,6 +81,8 @@ export function TarjetaProducto({
   compararLleno,
   alComparar,
   alOtraOpcion,
+  enCotizacion,
+  alAgregar,
 }: Props) {
   const id = useId();
   const sinCupo = compararLleno && !comparando;
@@ -120,6 +135,27 @@ export function TarjetaProducto({
       ) : null}
 
       <Precio tarjeta={tarjeta} />
+
+      {esCotizable(tarjeta) ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Boton
+            variante="secundario"
+            aria-disabled={alAgregar ? undefined : true}
+            aria-describedby={enCotizacion > 0 ? `${id}-en-cotizacion` : undefined}
+            onClick={() => alAgregar?.(tarjeta)}
+          >
+            {enCotizacion > 0 ? 'Agregar otra unidad' : 'Agregar a la cotización'}
+            <span className="sr-only">
+              {enCotizacion > 0 ? ` de ${tarjeta.nombre}` : ` ${tarjeta.nombre}`}
+            </span>
+          </Boton>
+          {enCotizacion > 0 ? (
+            <span id={`${id}-en-cotizacion`} className="text-sm text-neutral-800">
+              {enCotizacion === 1 ? '1 en la cotización' : `${enCotizacion} en la cotización`}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <label

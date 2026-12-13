@@ -1,5 +1,9 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
-import { OPCIONES_COLA_IMPORTACION } from '@interoffice/shared';
+import {
+  COLA_ENVIAR_COTIZACION,
+  OPCIONES_COLA_COTIZACION,
+  OPCIONES_COLA_IMPORTACION,
+} from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
@@ -12,11 +16,19 @@ export interface Encolador {
 
 export const ENCOLADOR = Symbol('ENCOLADOR');
 
+/**
+ * Opciones con que se crea cada cola si el worker aún no lo hizo (él las pone al día al
+ * arrancar). Las de la importación son las de defecto.
+ */
+const OPCIONES_COLA: Readonly<Record<string, object>> = {
+  [COLA_ENVIAR_COTIZACION]: OPCIONES_COLA_COTIZACION,
+};
+
 /** Tiempo máximo para encolar: si pg-boss no responde, la subida falla con 503. */
 const TIEMPO_ENVIO_MS = 10_000;
 
 /**
- * Encola con pg-boss (ADR-009). Solo envía: no atiende colas, no programa nada ni mantiene el
+ * Encola con pg-boss (ADR-009; desde la 6.3 también el envío de la cotización, ADR-023). Solo envía: no atiende colas, no programa nada ni mantiene el
  * esquema (eso lo hacen los workers). Arranca con el primer envío, así la API sube aunque la
  * cola no esté lista, y crea la cola si el worker aún no lo hizo.
  */
@@ -73,7 +85,8 @@ export class EncoladorPgBoss implements Encolador, OnApplicationShutdown {
       // createQueue no es idempotente en pg-boss 12; si el worker la crea a la vez, falla y se
       // vuelve a mirar.
       if (!(await boss.getQueue(cola))) {
-        await boss.createQueue(cola, OPCIONES_COLA_IMPORTACION).catch(async (error: unknown) => {
+        const opciones = OPCIONES_COLA[cola] ?? OPCIONES_COLA_IMPORTACION;
+        await boss.createQueue(cola, opciones).catch(async (error: unknown) => {
           if (!(await boss.getQueue(cola))) throw error;
         });
       }

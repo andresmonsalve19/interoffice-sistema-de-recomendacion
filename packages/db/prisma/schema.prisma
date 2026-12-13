@@ -214,6 +214,7 @@ model ClientSession {
   otps           OtpCode[]
   conversaciones Conversation[]
   carrito        CartItem[]
+  cotizaciones   Quote[]
 
   @@index([clientId])
   @@index([priceListId])
@@ -550,43 +551,55 @@ model CartItem {
 
 /// Se consulta SIEMPRE por `id` y comprobando que pertenece a la sesión; `numero` solo se muestra.
 model Quote {
-  id              String   @id @default(uuid(7)) @db.Uuid
+  id              String                @id @default(uuid(7)) @db.Uuid
   /// Consecutivo visible para el cliente.
-  numero          Int      @unique @default(autoincrement())
-  conversationId  String?  @db.Uuid
-  clientId        String?  @db.Uuid
+  numero          Int                   @unique @default(autoincrement())
+  conversationId  String?               @db.Uuid
+  /// El cliente, solo si la sesión verificó el código del correo (ADR-010): su bloque va en el PDF.
+  clientId        String?               @db.Uuid
+  /// La sesión que la pidió: solo ella descarga el PDF (tarea 6.3, ADR-023).
+  sessionId       String?               @db.Uuid
   /// Lista con la que se calcularon los precios (copiada de la sesión).
-  priceListNumero Int      @db.SmallInt
+  priceListNumero Int                   @db.SmallInt
   /// Tasa de IVA aplicada, en porcentaje (copiada al cotizar).
-  ivaPorcentaje   Int      @db.SmallInt
+  ivaPorcentaje   Int                   @db.SmallInt
   subtotal        BigInt
   iva             BigInt
   total           BigInt
   pdfPath         String?
+  /// Destinatarios del correo (se fijan al cotizar; el worker los usa).
   enviadaA        String[]
-  createdAt       DateTime @default(now())
+  envioEstado     EstadoEnvioCotizacion @default(PENDIENTE)
+  enviadaAt       DateTime?
+  createdAt       DateTime              @default(now())
 
-  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  cliente      Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  conversacion Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  cliente      Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  sesion       ClientSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   items        QuoteItem[]
 
   @@index([conversationId])
   @@index([clientId])
+  @@index([sessionId])
   @@index([createdAt])
 }
 
 /// Copia código, referencia, descripción y precio del momento: la cotización no cambia si
 /// cambia o se borra el producto.
 model QuoteItem {
-  id          String  @id @default(uuid(7)) @db.Uuid
-  quoteId     String  @db.Uuid
-  productId   String? @db.Uuid
-  bundleId    String? @db.Uuid
-  codigo      String?
-  referencia  String
-  descripcion String
-  cantidad    Int
-  precioUnit  Int
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  quoteId            String              @db.Uuid
+  productId          String?             @db.Uuid
+  bundleId           String?             @db.Uuid
+  codigo             String?
+  referencia         String
+  descripcion        String
+  cantidad           Int
+  precioUnit         Int
+  /// Comercial confirma la línea (context/12 B44, B45 y B62); `null` si no hace falta.
+  motivoConfirmacion MotivoConfirmacion?
+  /// Posición en la cotización: el orden en que entraron al carrito.
+  orden              Int                 @default(0) @db.SmallInt
 
   cotizacion Quote          @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   producto   Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
@@ -595,6 +608,22 @@ model QuoteItem {
   @@index([quoteId])
   @@index([productId])
   @@index([bundleId])
+}
+
+/// Estado del correo de la cotización (lo lleva el worker, cola `cotizacion.enviar`).
+enum EstadoEnvioCotizacion {
+  PENDIENTE
+  ENVIADA
+  FALLIDA
+  /// Guardada sin correo: el destino o el total del día llegaron a su tope. No se encola.
+  NO_ENVIADA
+}
+
+/// Por qué comercial confirma una línea. Nunca dice cuánto stock hay.
+enum MotivoConfirmacion {
+  AGOTADO
+  PROXIMAMENTE
+  SOBRE_STOCK
 }
 
 model Feedback {

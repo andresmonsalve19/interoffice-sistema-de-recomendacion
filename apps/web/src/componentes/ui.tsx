@@ -176,6 +176,8 @@ type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
   ocupado?: boolean;
   textoOcupado?: string;
   ancho?: boolean;
+  /** Solo un símbolo (− o +): al menos 44 × 44 px. */
+  icono?: boolean;
 };
 
 const VARIANTES = {
@@ -195,19 +197,24 @@ export function Boton({
   ocupado = false,
   textoOcupado,
   ancho = false,
+  icono = false,
   disabled,
   children,
   type = 'button',
   onClick,
+  'aria-disabled': ariaDisabled,
   ...props
 }: PropsBoton) {
   const forma =
-    variante === 'enlace' ? 'min-h-11 px-1' : 'min-h-11 rounded-md px-4 py-2 font-medium';
+    variante === 'enlace'
+      ? 'min-h-11 px-1'
+      : `min-h-11 rounded-md py-2 font-medium ${icono ? 'min-w-11 px-3' : 'px-4'}`;
   return (
     <button
       type={type}
       disabled={disabled}
-      aria-disabled={ocupado || undefined}
+      // Ocupado o marcado por quien lo usa: un valor no borra al otro.
+      aria-disabled={ocupado || ariaDisabled || undefined}
       aria-busy={ocupado || undefined}
       onClick={(evento) => {
         // También evita el envío del formulario si es de tipo submit.

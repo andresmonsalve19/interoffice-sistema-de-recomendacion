@@ -100,8 +100,8 @@ export async function errorDeRespuesta(respuesta: Response): Promise<ErrorApi> {
 export interface OpcionesPedido {
   /** Cuerpo JSON; con él, el pedido es `POST`. */
   cuerpo?: unknown;
-  /** `POST` sin cuerpo (salir, pedir otro código). */
-  metodo?: 'GET' | 'POST';
+  /** `POST` sin cuerpo (salir, pedir otro código) o `PUT` con cuerpo (el carrito). */
+  metodo?: 'GET' | 'POST' | 'PUT';
   senal?: AbortSignal;
 }
 

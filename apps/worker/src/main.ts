@@ -1,12 +1,16 @@
+import { crearClientePrisma } from '@interoffice/db';
 import { PgBoss } from 'pg-boss';
-import { leerEntorno } from './entorno.js';
+import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
+import { crearTransporte } from './correos/transporte.js';
+import { leerEntornoCorreo } from './entorno.js';
 
 /**
- * Worker de trabajos en segundo plano. En la fase 1 solo arranca pg-boss
- * (crea su esquema en PostgreSQL) y queda a la espera; las colas reales
- * (correo, importación Excel, evaluación) llegan en las fases 3, 5 y 7.
+ * Worker de trabajos en segundo plano: por ahora, el envío de las cotizaciones por correo
+ * (tarea 6.3). La importación de Excel corre aparte (`importaciones.ts`, ADR-009).
  */
-const entorno = leerEntorno();
+const entorno = leerEntornoCorreo();
+const bd = crearClientePrisma(entorno.DATABASE_URL, { maxConexiones: 3 });
+const transporte = crearTransporte(entorno);
 const boss = new PgBoss({
   connectionString: entorno.DATABASE_URL,
   // El esquema lo crea infra/postgres/init/02-roles.sh, propiedad del rol de aplicación,
@@ -16,16 +20,27 @@ const boss = new PgBoss({
 });
 
 boss.on('error', (error: Error) => {
-  console.error('[worker] error de pg-boss:', error.message);
+  console.error('[worker] error de pg-boss:', mensaje(error));
 });
 
-/** Solo el mensaje: el stack o la configuración podrían incluir la URL con credenciales. */
+/**
+ * Solo el tipo y el código: el mensaje de la BD o del SMTP puede traer la URL con credenciales
+ * o el correo de un cliente.
+ */
 function mensaje(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) return typeof error;
+  const codigo = (error as { code?: unknown }).code;
+  return typeof codigo === 'string' ? `${error.name} ${codigo}` : error.name;
 }
 
 try {
   await boss.start();
+  await iniciarColaCotizaciones(
+    boss,
+    bd,
+    enviadorSmtp(transporte, entorno.CORREO_REMITENTE),
+    (texto) => console.info(texto),
+  );
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));
@@ -38,7 +53,10 @@ async function detener(senal: string): Promise<void> {
   deteniendo = true;
   console.info(`[worker] ${senal} recibida; deteniendo con gracia…`);
   try {
-    await boss.stop({ graceful: true, timeout: 10_000 });
+    // Un envío en curso (PDF y SMTP, con topes de 30 s) termina antes de salir.
+    await boss.stop({ graceful: true, timeout: 45_000 });
+    transporte.close();
+    await bd.$disconnect();
     process.exit(0);
   } catch (error) {
     console.error('[worker] error al detener pg-boss:', mensaje(error));

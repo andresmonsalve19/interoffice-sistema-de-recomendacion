@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { esCorreoValido, normalizarCorreo } from './correo.js';
+import { buzonDe, esCorreoValido, normalizarCorreo } from './correo.js';
 
 describe('normalizarCorreo', () => {
   it('recorta, quita mailto: y pasa a minúsculas solo ASCII', () => {
@@ -52,5 +52,21 @@ describe('esCorreoValido', () => {
     esCorreoValido(`a@${'a'.repeat(61)}.${'a-'.repeat(90)}!`);
     // Holgado para un runner de CI cargado; un retroceso exponencial tardaría segundos.
     expect(performance.now() - inicio).toBeLessThan(500);
+  });
+});
+
+describe('buzonDe', () => {
+  it('quita la etiqueta +algo y, en Gmail, los puntos y el alias googlemail', () => {
+    expect(buzonDe('ana+cotiza1@ejemplo.co')).toBe('ana@ejemplo.co');
+    expect(buzonDe('a.na+x@gmail.com')).toBe('ana@gmail.com');
+    expect(buzonDe('a.n.a@googlemail.com')).toBe('ana@gmail.com');
+  });
+
+  it('en otros dominios deja los puntos: pueden ser buzones distintos', () => {
+    expect(buzonDe('a.na@ejemplo.co')).toBe('a.na@ejemplo.co');
+  });
+
+  it('no deja vacía la parte local si empieza con +', () => {
+    expect(buzonDe('+ana@ejemplo.co')).toBe('+ana@ejemplo.co');
   });
 });

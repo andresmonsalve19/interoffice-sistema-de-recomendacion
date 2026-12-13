@@ -17,10 +17,17 @@ import {
 import { Dato, Tarjeta } from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
 import { fechaHora, numero, pesos } from '../../../../lib/catalogo';
-import type { CotizacionDetalle } from '../../../../lib/conversaciones';
+import { type CotizacionDetalle, envioVisible } from '../../../../lib/conversaciones';
 import { useConsulta } from '../../../../lib/datos';
 import { esUuid } from '../../../../lib/filtros';
 import { useTitulo } from '../../../../lib/titulo';
+
+/** Por qué comercial confirma la línea (context/12 B44, B45 y B62). */
+const MOTIVO = {
+  SOBRE_STOCK: 'Confirmar cantidad',
+  AGOTADO: 'Agotado al cotizar',
+  PROXIMAMENTE: 'Próximamente al cotizar',
+} as const;
 
 export default function PaginaCotizacion() {
   const { id } = useParams<{ id: string }>();
@@ -99,10 +106,9 @@ export default function PaginaCotizacion() {
               'Ya no existe'
             )}
           </Dato>
-          <Dato termino="Enviada a">
-            {datos.enviadaA.length === 0 ? (
-              'Sin enviar'
-            ) : (
+          {/* Sin destinatarios lo dice la etiqueta de «Envío» («Sin correo»). */}
+          {datos.enviadaA.length === 0 ? null : (
+            <Dato termino="Destino">
               <ul>
                 {datos.enviadaA.map((correo, i) => (
                   <li key={`${i}-${correo}`} className="wrap-anywhere">
@@ -110,12 +116,13 @@ export default function PaginaCotizacion() {
                   </li>
                 ))}
               </ul>
-            )}
-          </Dato>
-          <Dato termino="PDF">
-            {datos.tienePdf
-              ? 'Generado. La descarga desde el panel aún no está disponible.'
-              : 'Sin generar'}
+            </Dato>
+          )}
+          <Dato termino="Envío">
+            <Etiqueta tono={envioVisible(datos.envioEstado).tono}>
+              {envioVisible(datos.envioEstado).texto}
+            </Etiqueta>
+            {datos.enviadaAt ? <> el {fechaHora(datos.enviadaAt)}</> : null}
           </Dato>
         </dl>
       </Tarjeta>
@@ -152,6 +159,11 @@ export default function PaginaCotizacion() {
                 {item.paqueteId ? (
                   <span className="mt-1 block">
                     <Etiqueta tono="neutro">Paquete</Etiqueta>
+                  </span>
+                ) : null}
+                {item.motivoConfirmacion ? (
+                  <span className="mt-1 block">
+                    <Etiqueta tono="alerta">{MOTIVO[item.motivoConfirmacion]}</Etiqueta>
                   </span>
                 ) : null}
               </th>

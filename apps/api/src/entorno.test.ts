@@ -180,8 +180,18 @@ describe('leerEntorno', () => {
         ADMIN_ORIGEN: 'http://localhost:3002',
         TURNSTILE_SECRET: TURNSTILE_SECRETO_PRUEBA,
         SMTP_URL: 'smtp://mailpit:1025',
+        SMTP_SIN_TLS_LOCAL: 'si',
       });
       expect(entorno.SMTP_EXIGE_TLS).toBe(false);
+    });
+
+    it('en producción, un host «mailpit» sin SMTP_SIN_TLS_LOCAL=si sigue exigiendo TLS', () => {
+      expect(leerEntorno({ ...produccion, SMTP_URL: 'smtp://mailpit:1025' }).SMTP_EXIGE_TLS).toBe(
+        true,
+      );
+      expect(() => leerEntorno({ ...produccion, SMTP_SIN_TLS_LOCAL: 'true' })).toThrow(
+        /SMTP_SIN_TLS_LOCAL/,
+      );
     });
 
     it('rechaza la clave de prueba de Turnstile si el panel es real, aunque la web sea local', () => {

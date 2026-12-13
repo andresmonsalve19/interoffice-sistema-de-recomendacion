@@ -66,6 +66,7 @@ services:
       WEB_ORIGEN: http://localhost:3000
       TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
       SMTP_URL: smtp://mailpit:1025
+      SMTP_SIN_TLS_LOCAL: 'si' # Mailpit no tiene TLS; nunca en el despliegue
       CORREO_REMITENTE: Interoffice (desarrollo) <no-responder@interoffice.localhost>
     # Endurecimiento (docs/03 §2): sistema de archivos de solo lectura salvo el volumen de las
     # imágenes y /tmp en memoria, sin capacidades de Linux ni escalada de privilegios.
@@ -101,8 +102,20 @@ services:
     environment:
       NODE_ENV: production # igual que en el despliegue
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Envía las cotizaciones por correo (tarea 6.3); en desarrollo, a Mailpit.
+      SMTP_URL: smtp://mailpit:1025
+      SMTP_SIN_TLS_LOCAL: 'si' # Mailpit no tiene TLS; nunca en el despliegue
+      CORREO_REMITENTE: Interoffice (desarrollo) <no-responder@interoffice.localhost>
     depends_on:
       postgres: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    # Como el de importaciones: sin escribir en la imagen, sin capacidades ni escalar privilegios.
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    tmpfs: ['/tmp:size=32m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
 
   worker-importaciones:
     # Analiza y aplica las importaciones por Excel (ADR-009), aparte del worker de correos: un

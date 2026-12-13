@@ -184,10 +184,16 @@ export class CarritoService {
     return null;
   }
 
-  /** Las líneas vigentes de la sesión, en el orden en que entraron. Sin precios ni stock. */
-  async lineas(sesionId: string): Promise<LineaCarrito[]> {
+  /**
+   * Las líneas vigentes de la sesión, en el orden en que entraron. Sin precios ni stock. `bd` es
+   * la transacción de quien llama (la cotización lee dentro de la suya, ADR-023).
+   */
+  async lineas(
+    sesionId: string,
+    bd: Pick<ClientePrisma, 'cartItem'> = this.bd,
+  ): Promise<LineaCarrito[]> {
     const conStock = { select: { activo: true, estado: true, stock: true } } as const;
-    const filas = await this.bd.cartItem.findMany({
+    const filas = await bd.cartItem.findMany({
       where: { sessionId: sesionId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: {

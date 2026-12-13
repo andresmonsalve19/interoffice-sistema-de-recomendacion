@@ -11,7 +11,7 @@ import { CABECERA_CSRF, tokenCsrf } from '../auth-admin/csrf.js';
 import { GALLETA_CLIENTE, NOMBRE_GALLETA } from '../auth-admin/galleta.js';
 import type { Entorno } from '../entorno.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
-import type { Encolador } from '../importaciones/cola.js';
+import type { Encolador } from '../cola/cola.js';
 
 /** IP de las solicitudes de la web en las pruebas (TEST-NET-2, RFC 5737). */
 export const IP_CLIENTE = '198.51.100.7';
@@ -102,7 +102,7 @@ export interface ContextoE2e {
    * da, el token de su cookie. Sin la sesión del admin.
    */
   web: (
-    metodo: 'GET' | 'POST',
+    metodo: 'GET' | 'POST' | 'PUT',
     url: string,
     cuerpo?: object,
     opciones?: { galleta?: string | null; ip?: string; cabeceras?: Record<string, string> },
