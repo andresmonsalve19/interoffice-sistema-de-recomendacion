@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type DynamicModule, Logger, Module } from '@nestjs/common';
@@ -31,20 +31,27 @@ import { PUNTAJE_MINIMO } from './set-dorado.js';
  * Con `--reporte <carpeta>` escribe `reporte.json` y `reporte.md` (tarea 7.2, ADR-026): el
  * markdown compara con `--base <reporte.json>` o, sin ella, con la corrida anterior de la misma
  * versión del set guardada en la BD. En GitHub Actions el markdown va también al resumen.
+ * `--tope-tokens <n>` deja de empezar casos al pasar n tokens (la corrida queda parcial).
  */
 const USO = `Uso:
   evaluar [--casos D01,D02] [--concurrencia 3] [--sin-guardar] [--detalle] [--confirmar]
-          [--reporte <carpeta>] [--base <reporte.json>]`;
+          [--reporte <carpeta>] [--base <reporte.json>] [--tope-tokens <n>]`;
+
+/** Lo más que pesa un reporte: 62 casos ocupan unos 30 KB. */
+const PESO_MAXIMO_BASE = 2_000_000;
 
 /** Un reporte anterior (artefacto de otra corrida): se valida, no se confía en él. */
 async function leerBase(ruta: string): Promise<Reporte | string> {
   let texto: string;
   try {
+    // El tamaño antes de leer: un artefacto enorme no se carga en memoria.
+    const info = await stat(ruta);
+    if (!info.isFile()) return `La base ${ruta} no es un archivo.`;
+    if (info.size > PESO_MAXIMO_BASE) return 'La base pesa demasiado para ser un reporte.';
     texto = await readFile(ruta, 'utf8');
   } catch {
     return `No se pudo leer la base ${ruta}.`;
   }
-  if (texto.length > 2_000_000) return 'La base pesa demasiado para ser un reporte.';
   try {
     const leido = esquemaReporte.safeParse(JSON.parse(texto));
     return leido.success ? leido.data : 'La base no es un reporte del set dorado.';
@@ -84,6 +91,7 @@ async function main(argumentos: string[]): Promise<number> {
         confirmar: { type: 'boolean', default: false },
         reporte: { type: 'string' },
         base: { type: 'string' },
+        'tope-tokens': { type: 'string' },
       },
     });
   } catch {
@@ -94,6 +102,15 @@ async function main(argumentos: string[]): Promise<number> {
   const concurrencia = Number(values.concurrencia);
   if (!Number.isInteger(concurrencia) || concurrencia < 1 || concurrencia > 10) {
     console.error('--concurrencia va de 1 a 10.');
+    return 2;
+  }
+  const topeTokens =
+    values['tope-tokens'] === undefined ? undefined : Number(values['tope-tokens']);
+  if (
+    topeTokens !== undefined &&
+    (!Number.isSafeInteger(topeTokens) || topeTokens < 1_000 || topeTokens > 100_000_000)
+  ) {
+    console.error('--tope-tokens va de 1.000 a 100.000.000.');
     return 2;
   }
   if (process.env['NODE_ENV'] === 'production' && !values.confirmar) {
@@ -135,6 +152,7 @@ async function main(argumentos: string[]): Promise<number> {
     const resultado = await servicio.evaluar({
       ...(casos ? { casos } : {}),
       concurrencia,
+      ...(topeTokens === undefined ? {} : { topeTokens }),
       sinGuardar: values['sin-guardar'],
       alTerminarCaso: (r) => {
         console.info(linea(r));
@@ -149,6 +167,9 @@ async function main(argumentos: string[]): Promise<number> {
         }
       },
     });
+    if (!resultado.reporte.completa && topeTokens !== undefined && !casos) {
+      console.warn(`Se alcanzó el tope de ${topeTokens} tokens: la corrida quedó parcial.`);
+    }
     const aprobados = resultado.casos.filter((c) => c.aprobado).length;
     const tokens = resultado.casos.reduce((s, c) => s + c.tokensEntrada + c.tokensSalida, 0);
     console.info(

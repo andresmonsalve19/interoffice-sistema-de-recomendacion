@@ -26,6 +26,7 @@ const reporte = (casos: CasoReporte[], extra: Partial<Reporte> = {}): Reporte =>
   minimo: 85,
   aprobado: false,
   promptVersionId: null,
+  completa: true,
   modelos: [{ agente: 'ASESOR', proveedor: 'OPENAI', modelo: 'modelo-a' }],
   casos,
   ...extra,
@@ -50,6 +51,19 @@ describe('compararCorridas', () => {
     const c = compararCorridas(actual, base);
     expect(c.soloEnActual).toEqual(['D40']);
     expect(c.soloEnBase).toEqual(['D01']);
+    expect(c.casosDistintos).toBe(true);
+    expect(compararCorridas(base, base).casosDistintos).toBe(false);
+  });
+
+  it('nota el cambio del prompt del asesor', () => {
+    const base = reporte([caso('D01', true)], {
+      promptVersionId: '0193b6a0-0000-7000-8000-000000000001',
+    });
+    const actual = reporte([caso('D01', true)], {
+      promptVersionId: '0193b6a0-0000-7000-8000-000000000002',
+    });
+    expect(compararCorridas(actual, base).promptCambio).toBe(true);
+    expect(compararCorridas(base, base).promptCambio).toBe(false);
   });
 
   it('no compara caso a caso entre versiones o huellas distintas del set', () => {
@@ -98,6 +112,31 @@ describe('reporteMarkdown', () => {
     expect(md).toContain('| D02 | Caso D02 | carrito |');
   });
 
+  it('lista los que siguen fallando y avisa si el prompt o los casos cambiaron', () => {
+    const base = reporte([caso('D01', false), caso('D02', true)], {
+      promptVersionId: '0193b6a0-0000-7000-8000-000000000001',
+    });
+    const actual = reporte([caso('D01', false), caso('D03', true)], { completa: false });
+    const md = reporteMarkdown(actual, base);
+    expect(md).toContain('#### Siguen fallando (1)');
+    expect(md).toContain('El prompt del asesor no es el mismo de la base.');
+    expect(md).toContain('la diferencia de puntaje no dice si mejoró');
+    expect(md).toContain('Corrida parcial');
+    expect(md).toContain('Casos solo en esta corrida: D03. Solo en la base: D02.');
+  });
+
+  it('escapa el markdown y el HTML que traiga un reporte', () => {
+    const md = reporteMarkdown(
+      reporte([
+        { ...caso('D01', false), titulo: '[clic](https://ejemplo.com) <img src=x> **ya**' },
+      ]),
+    );
+    expect(md).toContain('\\[clic\\]\\(https://ejemplo.com\\) \\<img src=x\\> \\*\\*ya\\*\\*');
+    // `\<` y `\]` se muestran tal cual: ya no abren una etiqueta ni un enlace.
+    expect(md).not.toMatch(/(?<!\\)<img/);
+    expect(md).not.toMatch(/(?<!\\)\]\(/);
+  });
+
   it('con una base de otro set, lo dice en vez de comparar caso a caso', () => {
     const md = reporteMarkdown(
       reporte([caso('D01', true)]),
@@ -114,5 +153,20 @@ describe('esquemaReporte', () => {
     expect(esquemaReporte.safeParse(bueno).success).toBe(true);
     expect(esquemaReporte.safeParse({ ...bueno, huellaSet: 'x' }).success).toBe(false);
     expect(esquemaReporte.safeParse({ ...bueno, puntaje: 101 }).success).toBe(false);
+  });
+
+  it('rechaza ids, agentes, proveedores y modelos que no existen', () => {
+    const bueno = reporte([caso('D01', true)]);
+    const con = (cambio: Record<string, unknown>) =>
+      esquemaReporte.safeParse({ ...bueno, ...cambio }).success;
+    expect(con({ casos: [{ ...caso('D01', true), id: '<b>D01</b>' }] })).toBe(false);
+    const modelo = (m: Record<string, unknown>) => ({
+      modelos: [{ agente: 'ASESOR', proveedor: 'OPENAI', modelo: 'gpt-5.4-mini', ...m }],
+    });
+    expect(con(modelo({}))).toBe(true);
+    expect(con(modelo({ agente: 'EVALUADOR' }))).toBe(false);
+    expect(con(modelo({ proveedor: 'OTRO' }))).toBe(false);
+    expect(con(modelo({ modelo: '[x](https://ejemplo.com)' }))).toBe(false);
+    expect(con({ completa: undefined })).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import {
   puntaje,
   type TurnoObservado,
 } from './calificar.js';
-import { AGENTES_CONVERSACIONALES } from '@interoffice/ai';
+import { AGENTES_CONVERSACIONALES, type AgenteConversacional } from '@interoffice/ai';
 import { esquemaReporte, type ModeloReporte, type Reporte } from './reporte.js';
 import {
   type CasoDorado,
@@ -68,6 +68,11 @@ export interface OpcionesEvaluacion {
   concurrencia?: number;
   /** No guardar el `EvalRun` (para probar casos sueltos). */
   sinGuardar?: boolean;
+  /**
+   * Tope de tokens de la corrida: al pasarlo no se empiezan más casos (los que van terminan). La
+   * BD desechable del flujo de CI no tiene precios ni tope de gasto (docs/03 §34).
+   */
+  topeTokens?: number;
   /** Se llama al terminar cada caso. */
   alTerminarCaso?: (resultado: ResultadoCaso) => void;
 }
@@ -105,13 +110,20 @@ export class EvaluacionService {
     // En el orden del set, no en el de terminación.
     const resultados: (ResultadoCaso & { promptVersionId: string | null })[] = [];
     let siguiente = 0;
+    let gastados = 0;
+    let detenidaPorTope = false;
     const concurrencia = Math.max(1, Math.min(opciones.concurrencia ?? 3, 10));
     // allSettled: si un trabajador falla, los otros terminan (y limpian) antes de seguir.
     const trabajadores = await Promise.allSettled(
       Array.from({ length: Math.min(concurrencia, casos.length) }, async () => {
         for (let i = siguiente++; i < casos.length; i = siguiente++) {
           if (this.cancelacion.signal.aborted) return;
+          if (opciones.topeTokens !== undefined && gastados >= opciones.topeTokens) {
+            detenidaPorTope = true;
+            return;
+          }
           const resultado = await this.correrCaso(casos[i] as CasoDorado, listas);
+          gastados += resultado.tokensEntrada + resultado.tokensSalida;
           resultados[i] = resultado;
           opciones.alTerminarCaso?.(resultado);
         }
@@ -131,13 +143,25 @@ export class EvaluacionService {
       throw new EvaluacionCancelada();
     }
 
-    const valor = puntaje(resultados);
-    const promptVersionId = resultados.find((r) => r.promptVersionId)?.promptVersionId ?? null;
-    const sinVersion = resultados.map(({ promptVersionId: _, ...resto }) => resto);
-    // La huella es la del set entero, también con `--casos`: los casos que no se corrieron
-    // salen en la comparación como «solo en la base».
+    // Sin huecos: con el tope, los casos que no alcanzaron a empezar no están.
+    const corridos = resultados.filter(Boolean);
+    if (detenidaPorTope) {
+      this.registro.warn({
+        evento: 'evaluacion.tope_tokens',
+        corridos: corridos.length,
+        casos: casos.length,
+      });
+    }
+    const valor = puntaje(corridos);
+    const promptVersionId = corridos.find((r) => r.promptVersionId)?.promptVersionId ?? null;
+    const sinVersion = corridos.map(({ promptVersionId: _, ...resto }) => resto);
+    // Solo una corrida del set entero sirve de base por defecto (`ultimoReporte`). La huella es
+    // la del set entero, también con `--casos`: los casos que no se corrieron salen en la
+    // comparación como «solo en la base».
+    const completa = set === SET_DORADO && sinVersion.length === set.length;
     const reporte: Reporte = {
       versionSet: VERSION_SET_DORADO,
+      completa,
       huellaSet: huellaSetDorado(set),
       fecha: new Date().toISOString(),
       puntaje: valor,
@@ -161,10 +185,13 @@ export class EvaluacionService {
         data: {
           promptVersionId,
           puntaje: valor,
-          versionSet: VERSION_SET_DORADO,
+          // Un set propio (las pruebas) no es ninguna versión del set dorado.
+          versionSet: set === SET_DORADO ? VERSION_SET_DORADO : null,
           resultados: JSON.parse(
             JSON.stringify({
               total: sinVersion.length,
+              completa,
+              ...(detenidaPorTope ? { detenidaPorTope } : {}),
               versionSet: VERSION_SET_DORADO,
               huellaSet: reporte.huellaSet,
               modelos,
@@ -180,6 +207,7 @@ export class EvaluacionService {
       casos: sinVersion.length,
       puntaje: valor,
       evalRunId,
+      ...(detenidaPorTope ? { detenidaPorTope } : {}),
     });
     return {
       evalRunId,
@@ -192,12 +220,17 @@ export class EvaluacionService {
   }
 
   /**
-   * La corrida guardada más reciente de esta versión del set, como reporte, para comparar
-   * (la base por defecto de `evaluar --reporte`). Sin ella, o si no se lee, `null`.
+   * La corrida completa guardada más reciente de esta versión del set, como reporte, para
+   * comparar (la base por defecto de `evaluar --reporte`): una corrida con `--casos` no sirve de
+   * base. Sin ella, o si no se lee, `null`.
    */
   async ultimoReporte(excluir?: string | null): Promise<Reporte | null> {
     const fila = await this.bd.evalRun.findFirst({
-      where: { versionSet: VERSION_SET_DORADO, ...(excluir ? { id: { not: excluir } } : {}) },
+      where: {
+        versionSet: VERSION_SET_DORADO,
+        resultados: { path: ['completa'], equals: true },
+        ...(excluir ? { id: { not: excluir } } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       select: { puntaje: true, promptVersionId: true, resultados: true, createdAt: true },
     });
@@ -216,6 +249,7 @@ export class EvaluacionService {
       minimo: PUNTAJE_MINIMO,
       aprobado: puntaje >= PUNTAJE_MINIMO,
       promptVersionId: fila.promptVersionId,
+      completa: true,
       modelos: guardado?.modelos,
       casos: Array.isArray(guardado?.casos)
         ? guardado.casos.map((c: Record<string, unknown>) => ({
@@ -239,7 +273,12 @@ export class EvaluacionService {
       select: { agente: true, proveedor: true, modelo: true },
       orderBy: { agente: 'asc' },
     });
-    return filas.map((f) => ({ agente: f.agente, proveedor: f.proveedor, modelo: f.modelo }));
+    const conversacionales: readonly string[] = AGENTES_CONVERSACIONALES;
+    return filas.flatMap((f) =>
+      conversacionales.includes(f.agente)
+        ? [{ agente: f.agente as AgenteConversacional, proveedor: f.proveedor, modelo: f.modelo }]
+        : [],
+    );
   }
 
   /**

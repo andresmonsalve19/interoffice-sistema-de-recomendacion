@@ -149,10 +149,11 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         });
         expect(fila.promptVersionId).toBe(asesor);
         expect(Number(fila.puntaje)).toBe(50);
-        expect(fila.resultados).toMatchObject({ total: 2, versionSet: VERSION_SET_DORADO });
-        // La versión del set y los modelos, para comparar corridas (tarea 7.2).
-        expect(fila.versionSet).toBe(VERSION_SET_DORADO);
+        // Un set propio no es ninguna versión del set dorado ni una corrida completa (tarea 7.2).
+        expect(fila.resultados).toMatchObject({ total: 2, completa: false });
+        expect(fila.versionSet).toBeNull();
         expect(resultado.reporte).toMatchObject({
+          completa: false,
           versionSet: VERSION_SET_DORADO,
           huellaSet: huellaSetDorado(SET),
           puntaje: 50,
@@ -164,14 +165,24 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         ]);
         // Sin los textos de la conversación.
         expect(JSON.stringify(resultado.reporte)).not.toContain('la de la política');
-        // La última corrida de la versión se lee como base; excluyéndola, no hay otra.
+        // Solo una corrida completa de la versión sirve de base: esta no, hasta marcarla.
         const servicio = app.get(EvaluacionService);
         await bd.evalRun.updateMany({
-          where: { versionSet: VERSION_SET_DORADO, id: { not: fila.id } },
+          where: { versionSet: VERSION_SET_DORADO },
           data: { versionSet: null },
+        });
+        await bd.evalRun.update({
+          where: { id: fila.id },
+          data: { versionSet: VERSION_SET_DORADO },
+        });
+        expect(await servicio.ultimoReporte()).toBeNull();
+        await bd.evalRun.update({
+          where: { id: fila.id },
+          data: { resultados: { ...(fila.resultados as object), completa: true } },
         });
         expect(await servicio.ultimoReporte()).toEqual({
           ...resultado.reporte,
+          completa: true,
           fecha: fila.createdAt.toISOString(),
         });
         expect(await servicio.ultimoReporte(fila.id)).toBeNull();
@@ -209,6 +220,14 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         );
         expect(resultado).toMatchObject({ evalRunId: null, puntaje: 100, aprobado: true });
         expect(await contexto.bd.evalRun.count()).toBe(corridas);
+
+        // Con el tope de tokens pasado tras el primer caso, el segundo no empieza.
+        const conTope = await servicio.evaluar(
+          { topeTokens: 1, sinGuardar: true, concurrencia: 1 },
+          SET,
+        );
+        expect(conTope.casos.map((c) => c.id)).toEqual(['P01']);
+        expect(conTope.reporte.completa).toBe(false);
       },
       { ia: { fabrica, esperaBaseMs: 1 } },
     );

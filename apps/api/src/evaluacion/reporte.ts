@@ -1,3 +1,4 @@
+import { AGENTES_CONVERSACIONALES, esModeloValido, PROVEEDORES_IA } from '@interoffice/ai';
 import { z } from 'zod';
 
 /**
@@ -5,10 +6,13 @@ import { z } from 'zod';
  * lo que sube el flujo `evaluaciones.yml` como artefacto y lo que se guarda en
  * `EvalRun.resultados`. No lleva los textos de las conversaciones (son del catálogo ficticio,
  * pero pesan y no hacen falta para comparar): para revisarlos está `evaluar --detalle`.
+ *
+ * Un reporte base puede venir de un artefacto que no hicimos nosotros (`--base`): el esquema
+ * restringe los ids, los agentes, los proveedores y los modelos, y el markdown escapa lo demás.
  */
 
 const esquemaCasoReporte = z.object({
-  id: z.string().max(10),
+  id: z.string().regex(/^[A-Z]\d{2,3}$/),
   titulo: z.string().max(200),
   aprobado: z.boolean(),
   fallas: z.array(z.string().max(200)).max(50),
@@ -17,11 +21,13 @@ const esquemaCasoReporte = z.object({
   error: z.string().max(100).optional(),
 });
 
-const esquemaModeloReporte = z.object({
-  agente: z.string().max(20),
-  proveedor: z.string().max(20),
-  modelo: z.string().max(100),
-});
+const esquemaModeloReporte = z
+  .object({
+    agente: z.enum(AGENTES_CONVERSACIONALES),
+    proveedor: z.enum(PROVEEDORES_IA),
+    modelo: z.string().max(100),
+  })
+  .refine((m) => esModeloValido(m.proveedor, m.modelo), { path: ['modelo'] });
 
 export const esquemaReporte = z.object({
   versionSet: z.number().int().min(1),
@@ -30,7 +36,9 @@ export const esquemaReporte = z.object({
   puntaje: z.number().min(0).max(100),
   minimo: z.number().min(0).max(100),
   aprobado: z.boolean(),
-  promptVersionId: z.string().max(40).nullable(),
+  promptVersionId: z.uuid().nullable(),
+  /** Si se corrieron todos los casos del set (sin `--casos` ni tope de tokens). */
+  completa: z.boolean(),
   modelos: z.array(esquemaModeloReporte).max(10),
   casos: z.array(esquemaCasoReporte).max(500),
 });
@@ -53,6 +61,10 @@ export interface Comparacion {
   /** Están en una corrida y no en la otra (una corrida con `--casos`). */
   soloEnActual: string[];
   soloEnBase: string[];
+  /** Los puntajes salen de casos distintos: su diferencia no dice si mejoró. */
+  casosDistintos: boolean;
+  /** El prompt del asesor no es el mismo de la base. */
+  promptCambio: boolean;
   tokensActual: number;
   tokensBase: number;
   modelosCambiaron: boolean;
@@ -74,6 +86,7 @@ export function compararCorridas(actual: Reporte, base: Reporte): Comparacion {
     tokensActual: tokens(actual),
     tokensBase: tokens(base),
     modelosCambiaron: firmaModelos(actual) !== firmaModelos(base),
+    promptCambio: actual.promptVersionId !== base.promptVersionId,
   };
   if (actual.versionSet !== base.versionSet || actual.huellaSet !== base.huellaSet) {
     return {
@@ -88,6 +101,7 @@ export function compararCorridas(actual: Reporte, base: Reporte): Comparacion {
       siguenFallando: [],
       soloEnActual: [],
       soloEnBase: [],
+      casosDistintos: true,
     };
   }
   const enBase = new Map(base.casos.map((c) => [c.id, c]));
@@ -103,6 +117,7 @@ export function compararCorridas(actual: Reporte, base: Reporte): Comparacion {
     else if (!anterior.aprobado && caso.aprobado) mejoraron.push(caso);
     else if (!caso.aprobado) siguenFallando.push(caso);
   }
+  const soloEnBase = base.casos.filter((c) => !enActual.has(c.id)).map((c) => c.id);
   return {
     ...comunes,
     comparable: true,
@@ -111,12 +126,22 @@ export function compararCorridas(actual: Reporte, base: Reporte): Comparacion {
     mejoraron,
     siguenFallando,
     soloEnActual,
-    soloEnBase: base.casos.filter((c) => !enActual.has(c.id)).map((c) => c.id),
+    soloEnBase,
+    casosDistintos: soloEnActual.length > 0 || soloEnBase.length > 0,
   };
 }
 
-/** Para una tabla de markdown: sin barras ni saltos que la rompan. */
-const celda = (texto: string) => texto.replaceAll('|', '\\|').replace(/\s+/g, ' ').trim();
+/**
+ * Texto para el markdown: en una línea y con los signos de markdown y de HTML escapados, para que
+ * un reporte base hecho a mano no meta enlaces, imágenes ni etiquetas en el resumen.
+ */
+const celda = (texto: string) =>
+  texto
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\\`*_[\]()<>!#|~]/g, (signo) => `\\${signo}`);
+
+const ids = (lista: readonly string[]) => celda(lista.join(', ')) || 'ninguno';
 
 const numero = (n: number) => n.toLocaleString('es-CO');
 
@@ -126,13 +151,13 @@ function tablaCasos(casos: readonly CasoReporte[]): string[] {
   return [
     '| Caso | Título | Fallas |',
     '|---|---|---|',
-    ...casos.map((c) => `| ${c.id} | ${celda(c.titulo)} | ${celda(c.fallas.join(', '))} |`),
+    ...casos.map((c) => `| ${celda(c.id)} | ${celda(c.titulo)} | ${celda(c.fallas.join(', '))} |`),
   ];
 }
 
 function modelos(r: Reporte): string {
   if (r.modelos.length === 0) return 'sin configurar';
-  return r.modelos.map((m) => `${m.agente}: ${m.proveedor} ${m.modelo}`).join(' · ');
+  return r.modelos.map((m) => `${m.agente}: ${m.proveedor} ${m.modelo}`).join(' / ');
 }
 
 /** El reporte en markdown, con la comparación si la hay (para el resumen del flujo de CI). */
@@ -146,6 +171,9 @@ export function reporteMarkdown(actual: Reporte, base?: Reporte): string {
     `- Modelos: ${celda(modelos(actual))}`,
     `- Huella del set: \`${actual.huellaSet.slice(0, 12)}\``,
   ];
+  if (!actual.completa) {
+    lineas.push('- Corrida parcial: no se corrieron todos los casos del set.');
+  }
   if (base) {
     const c = compararCorridas(actual, base);
     lineas.push(
@@ -156,6 +184,12 @@ export function reporteMarkdown(actual: Reporte, base?: Reporte): string {
       `- Tokens: ${numero(c.tokensBase)} → ${numero(c.tokensActual)} (${signo(c.tokensActual - c.tokensBase)})`,
     );
     if (c.modelosCambiaron) lineas.push(`- Modelos de la base: ${celda(modelos(base))}`);
+    if (c.promptCambio) lineas.push('- El prompt del asesor no es el mismo de la base.');
+    if (c.comparable && c.casosDistintos) {
+      lineas.push(
+        '- Las corridas tienen casos distintos: la diferencia de puntaje no dice si mejoró.',
+      );
+    }
     if (!c.comparable) {
       lineas.push('', `Los casos no se comparan uno a uno: ${c.motivo ?? ''}`);
     } else {
@@ -169,7 +203,15 @@ export function reporteMarkdown(actual: Reporte, base?: Reporte): string {
       }
       if (c.mejoraron.length > 0) {
         lineas.push('', `#### Mejoraron (${c.mejoraron.length})`, '');
-        lineas.push(...c.mejoraron.map((m) => `- ${m.id} ${celda(m.titulo)}`));
+        lineas.push(...c.mejoraron.map((m) => `- ${celda(m.id)} ${celda(m.titulo)}`));
+      }
+      if (c.siguenFallando.length > 0) {
+        lineas.push(
+          '',
+          `#### Siguen fallando (${c.siguenFallando.length})`,
+          '',
+          ids(c.siguenFallando.map((m) => m.id)),
+        );
       }
       if (c.empeoraron.length === 0 && c.mejoraron.length === 0) {
         lineas.push('', 'Ningún caso cambió de resultado.');
@@ -177,8 +219,8 @@ export function reporteMarkdown(actual: Reporte, base?: Reporte): string {
       if (c.soloEnActual.length > 0 || c.soloEnBase.length > 0) {
         lineas.push(
           '',
-          `Casos solo en esta corrida: ${c.soloEnActual.join(', ') || 'ninguno'}. ` +
-            `Solo en la base: ${c.soloEnBase.join(', ') || 'ninguno'}.`,
+          `Casos solo en esta corrida: ${ids(c.soloEnActual)}. ` +
+            `Solo en la base: ${ids(c.soloEnBase)}.`,
         );
       }
     }
