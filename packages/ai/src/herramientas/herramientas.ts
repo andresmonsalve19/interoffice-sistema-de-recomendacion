@@ -47,7 +47,9 @@ export type CodigoErrorHerramienta =
   | 'ENTRADA_INVALIDA'
   | 'NO_DISPONIBLE'
   /** La sesión del cliente se cerró o cambió de lista durante la conversación. */
-  | 'SESION_VENCIDA';
+  | 'SESION_VENCIDA'
+  /** El turno ya usó todas las llamadas a herramientas o delegaciones que admite. */
+  | 'LIMITE';
 
 /** Lo que vuelve al modelo cuando una herramienta no puede responder. */
 export type ErrorParaModelo = {

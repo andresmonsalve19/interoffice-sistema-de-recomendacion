@@ -92,6 +92,12 @@ const fin = (paso: PasoGuion) => ({
   raw: undefined,
 });
 
+/** Como el proveedor: con `toolChoice: none` el paso no trae llamadas (el AI SDK las rechaza). */
+function respetarToolChoice(paso: PasoGuion, opciones: LanguageModelV4CallOptions): PasoGuion {
+  if (opciones.toolChoice?.type !== 'none' || !paso.llamadas?.length) return paso;
+  return { texto: paso.texto ?? '' };
+}
+
 export function crearModeloGuionado(guion: Guion, modelId = 'guion'): LanguageModelV4 {
   return {
     specificationVersion: 'v4',
@@ -100,12 +106,12 @@ export function crearModeloGuionado(guion: Guion, modelId = 'guion'): LanguageMo
     supportedUrls: {},
     doGenerate: async (opciones) => {
       opciones.abortSignal?.throwIfAborted();
-      const paso = await guion(ver(opciones));
+      const paso = respetarToolChoice(await guion(ver(opciones)), opciones);
       return { content: contenido(paso), finishReason: fin(paso), usage: USO_GUION, warnings: [] };
     },
     doStream: async (opciones) => {
       opciones.abortSignal?.throwIfAborted();
-      const paso = await guion(ver(opciones));
+      const paso = respetarToolChoice(await guion(ver(opciones)), opciones);
       const partes: LanguageModelV4StreamPart[] = [{ type: 'stream-start', warnings: [] }];
       for (const parte of contenido(paso)) {
         if (parte.type === 'text') {

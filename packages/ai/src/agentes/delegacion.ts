@@ -7,7 +7,14 @@ import type {
   HerramientasAsesor,
   NombreHerramienta,
 } from '../herramientas/herramientas.js';
-import { LIMITES_HERRAMIENTAS, type LineaCarrito } from '../herramientas/esquemas.js';
+import {
+  LIMITES_HERRAMIENTAS,
+  type EntradaAgregarACotizacion,
+  type EntradaObtenerProducto,
+  type FichaProducto,
+  type LineaCarrito,
+} from '../herramientas/esquemas.js';
+import { cerrarConTexto, LIMITE_ALCANZADO, LIMITES_TURNO, limitarLlamadas } from './limites.js';
 import type { AgenteConversacional } from './prompts-iniciales.js';
 
 /**
@@ -113,6 +120,10 @@ export interface PuertosDelegacion {
   productosPorReferencia?: (referencias: readonly string[]) => Promise<ProductoIdentificado[]>;
   /** Por defecto, `PASOS_SUBAGENTE`. */
   pasosMaximos?: number;
+  /** Por defecto, `LIMITES_TURNO.delegaciones`. Es por turno: la delegación se crea en cada uno. */
+  delegacionesMaximas?: number;
+  /** Para el log del servidor si falla la revisión de los ítems (la BD, no el modelo). */
+  alFallarRevision?: (error: unknown) => void;
 }
 
 export const entradaConsultarRepuestos = z.strictObject({
@@ -147,9 +158,15 @@ export const entradaArmarCotizacion = z.strictObject({
 });
 export type EntradaArmarCotizacion = z.infer<typeof entradaArmarCotizacion>;
 
+/** El cotizador falló, pero antes dejó el carrito así. */
+export type FallaConCarrito = ErrorParaModelo & { carrito: LineaCarrito[] };
+
 export type HerramientasDelegacion = {
   consultar_repuestos: Tool<EntradaConsultarRepuestos, RespuestaDeRepuestos | ErrorParaModelo>;
-  armar_cotizacion: Tool<EntradaArmarCotizacion, RespuestaDeCotizacion | ErrorParaModelo>;
+  armar_cotizacion: Tool<
+    EntradaArmarCotizacion,
+    RespuestaDeCotizacion | FallaConCarrito | ErrorParaModelo
+  >;
 };
 
 const NO_DISPONIBLE: ErrorParaModelo = {
@@ -195,12 +212,32 @@ export function productosMencionados(
   for (const { salida } of llamadas) {
     for (const producto of productosDe(salida)) {
       if (vistos.has(producto.id)) continue;
-      if (texto.includes(producto.referencia.toLocaleUpperCase('es-CO'))) {
+      if (nombra(texto, producto.referencia.toLocaleUpperCase('es-CO'))) {
         vistos.set(producto.id, producto);
       }
     }
   }
   return [...vistos.values()];
+}
+
+/**
+ * Si el texto trae la referencia como palabra completa: "PL-MS" no nombra al "MS". Un guion, un
+ * punto o una barra entre letras o números une la palabra; al final de una frase, no.
+ */
+function nombra(texto: string, referencia: string): boolean {
+  if (referencia.trim() === '') return false;
+  const escapada = referencia.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const antes = '(?<![A-Z0-9]|[A-Z0-9][-./_])';
+  const despues = '(?![A-Z0-9]|[-./_][A-Z0-9])';
+  return new RegExp(`${antes}${escapada}${despues}`, 'u').test(texto);
+}
+
+/** La referencia en mayúsculas y sin espacios ni signos, para compararla exacta. */
+function compacta(texto: string): string {
+  return texto
+    .toLocaleUpperCase('es-CO')
+    .normalize('NFD')
+    .replace(/[^A-Z0-9]/g, '');
 }
 
 /** Las palabras de una referencia o un código, en mayúsculas y sin signos. */
@@ -219,6 +256,8 @@ function palabras(texto: string): string[] {
  * coincide. Así "TREK EJ-281.B2 BR006PP" no pasa por la BR002PP y "silla trek" sí pasa.
  */
 export function referenciaCoincide(escrita: string, producto: ProductoIdentificado): boolean {
+  // Las referencias cortas ("MS", "MO-A-5") no dejan palabras de 3 letras: se comparan enteras.
+  if (compacta(escrita) !== '' && compacta(escrita) === compacta(producto.referencia)) return true;
   const delProducto = new Set(palabras(`${producto.referencia} ${producto.codigo ?? ''}`));
   const suyas = palabras(escrita);
   return (
@@ -226,13 +265,6 @@ export function referenciaCoincide(escrita: string, producto: ProductoIdentifica
     suyas.filter((p) => /\d/.test(p)).every((p) => delProducto.has(p))
   );
 }
-
-/** La referencia en mayúsculas y sin espacios ni signos, para compararla exacta. */
-const compacta = (texto: string) =>
-  texto
-    .toLocaleUpperCase('es-CO')
-    .normalize('NFD')
-    .replace(/[^A-Z0-9]/g, '');
 
 type Items = EntradaArmarCotizacion['items'];
 
@@ -306,16 +338,81 @@ function ultimoCarrito(llamadas: readonly LlamadaDeSubagente[]): LineaCarrito[] 
   return null;
 }
 
+/**
+ * Las herramientas del cotizador, con su `agregar_a_cotizacion` revisado: solo acepta los ids
+ * que pidió el asesor, los paquetes de esos productos y las variantes que `obtener_producto`
+ * devolvió para ellos, si su referencia es la del ítem pedido. Las variantes de un modelo tienen
+ * ids casi iguales y el cotizador puede copiar la vecina (ADR-018 §7).
+ */
+function herramientasDelCotizador(todas: HerramientasAsesor, items: Items): ToolSet {
+  const base = herramientasDe('COTIZADOR', todas);
+  const pedidos = new Map<string, Items[number]>();
+  for (const item of items) {
+    const id = item.productoId ?? item.paqueteId;
+    if (id) pedidos.set(id.toLowerCase(), item);
+  }
+  const permitidos = new Set(pedidos.keys());
+
+  const obtener = base.obtener_producto;
+  const agregar = base.agregar_a_cotizacion;
+  return {
+    ...base,
+    obtener_producto: {
+      ...obtener,
+      execute: async (
+        entrada: EntradaObtenerProducto,
+        opciones: Parameters<NonNullable<typeof obtener.execute>>[1],
+      ) => {
+        const salida = await obtener.execute!(entrada, opciones);
+        const ficha = salida as Partial<FichaProducto>;
+        const pedido = typeof ficha.id === 'string' ? pedidos.get(ficha.id.toLowerCase()) : null;
+        if (pedido) {
+          for (const paquete of ficha.paquetes ?? []) permitidos.add(paquete.id.toLowerCase());
+          for (const variante of ficha.variantes ?? []) {
+            const producto = { id: variante.id, referencia: variante.referencia, codigo: null };
+            if (referenciaCoincide(pedido.referencia, producto)) {
+              permitidos.add(variante.id.toLowerCase());
+            }
+          }
+        }
+        return salida;
+      },
+    },
+    agregar_a_cotizacion: {
+      ...agregar,
+      execute: (entrada: EntradaAgregarACotizacion, opciones) => {
+        const id = (entrada.productoId ?? entrada.paqueteId ?? '').toLowerCase();
+        if (!permitidos.has(id)) {
+          return {
+            error: {
+              codigo: 'ENTRADA_INVALIDA' as const,
+              mensaje:
+                'Ese id no es de los ítems que pidió el asesor ni de una variante suya con la ' +
+                'misma referencia. Usa el id exacto del ítem pedido.',
+            },
+          };
+        }
+        return agregar.execute!(entrada, opciones);
+      },
+    },
+  };
+}
+
+const TOKENS_VACIOS = { inputTokens: 0, outputTokens: 0 };
+
 export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegacion {
   const pasos = puertos.pasosMaximos ?? PASOS_SUBAGENTE;
+  const maximas = puertos.delegacionesMaximas ?? LIMITES_TURNO.delegaciones;
+  let delegaciones = 0;
 
+  /** Corre el subagente. `respuesta` es null si falló; las llamadas que alcanzó a hacer quedan. */
   async function ejecutarSubagente(
     agente: Subagente,
     entrada: unknown,
     mensaje: string,
-    herramientas: ToolSet,
+    todas: ToolSet,
     abortSignal: AbortSignal | undefined,
-  ): Promise<{ respuesta: string; llamadas: LlamadaDeSubagente[] } | null> {
+  ): Promise<{ respuesta: string | null; llamadas: LlamadaDeSubagente[] }> {
     const registro: RegistroDelegacion = {
       agente,
       entrada,
@@ -328,6 +425,7 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
     try {
       abortSignal?.throwIfAborted();
       const prep = await puertos.preparar(agente);
+      const { herramientas, contador } = limitarLlamadas(todas, LIMITES_TURNO.llamadasSubagente);
       const resultado = await generateText({
         model: prep.modelo,
         system: prep.system,
@@ -335,21 +433,31 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
         tools: herramientas,
         ...prep.ajustes,
         stopWhen: isStepCount(pasos),
+        prepareStep: cerrarConTexto({
+          pasos,
+          tokensMaximos: LIMITES_TURNO.tokensSubagente,
+          contador,
+        }),
+        toolCallConcurrency: LIMITES_TURNO.concurrencia,
+        // Paso a paso: si falla un paso posterior, las llamadas hechas (y el carrito) no se pierden.
+        onStepFinish: (paso) => {
+          const uso = paso.usage ?? TOKENS_VACIOS;
+          registro.tokensEntrada += uso.inputTokens ?? 0;
+          registro.tokensSalida += uso.outputTokens ?? 0;
+          registro.llamadas.push(
+            ...paso.toolResults.map((r): LlamadaDeSubagente => ({
+              herramienta: r.toolName,
+              entrada: r.input as unknown,
+              salida: r.output as unknown,
+            })),
+          );
+        },
         ...(abortSignal ? { abortSignal } : {}),
       });
-      registro.llamadas = resultado.steps.flatMap((paso) =>
-        paso.toolResults.map((r): LlamadaDeSubagente => ({
-          herramienta: r.toolName,
-          entrada: r.input as unknown,
-          salida: r.output as unknown,
-        })),
-      );
-      registro.tokensEntrada = resultado.totalUsage.inputTokens ?? 0;
-      registro.tokensSalida = resultado.totalUsage.outputTokens ?? 0;
       const respuesta = resultado.text.trim();
       if (respuesta === '') {
         registro.error = 'SIN_RESPUESTA';
-        return null;
+        return { respuesta: null, llamadas: registro.llamadas };
       }
       registro.respuesta = respuesta;
       return { respuesta, llamadas: registro.llamadas };
@@ -357,11 +465,17 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
       // La cancelación del cliente sube: el asesor también se detiene.
       if (abortSignal?.aborted) throw error;
       registro.error = ErrorDeIA.esInstancia(error) ? error.codigo : 'PROVEEDOR';
-      return null;
+      return { respuesta: null, llamadas: registro.llamadas };
     } finally {
       puertos.alDelegar?.(registro);
     }
   }
+
+  /** Cuenta la delegación; false si el turno ya usó todas. */
+  const otraDelegacion = () => {
+    delegaciones += 1;
+    return delegaciones <= maximas;
+  };
 
   return {
     consultar_repuestos: tool({
@@ -370,6 +484,7 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
         'partes, kits para tapizar y tapizados. Devuelve su respuesta y los productos que nombra.',
       inputSchema: entradaConsultarRepuestos,
       execute: async (entrada, { abortSignal }) => {
+        if (!otraDelegacion()) return LIMITE_ALCANZADO;
         const hecho = await ejecutarSubagente(
           'REPUESTOS',
           entrada,
@@ -377,7 +492,7 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
           herramientasDe('REPUESTOS', puertos.herramientas),
           abortSignal,
         );
-        if (!hecho) return NO_DISPONIBLE;
+        if (hecho.respuesta === null) return NO_DISPONIBLE;
         return {
           respuesta: hecho.respuesta,
           productos: productosMencionados(hecho.respuesta, hecho.llamadas),
@@ -393,16 +508,24 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
       execute: async (entrada, { abortSignal }) => {
         let correcciones: string[] = [];
         if (puertos.productosPorId) {
-          const revision = await revisarItems(entrada.items, {
-            productosPorId: puertos.productosPorId,
-            ...(puertos.productosPorReferencia
-              ? { productosPorReferencia: puertos.productosPorReferencia }
-              : {}),
-          });
+          let revision: Awaited<ReturnType<typeof revisarItems>>;
+          try {
+            revision = await revisarItems(entrada.items, {
+              productosPorId: puertos.productosPorId,
+              ...(puertos.productosPorReferencia
+                ? { productosPorReferencia: puertos.productosPorReferencia }
+                : {}),
+            });
+          } catch (error) {
+            // Un error de la BD no llega al modelo: puede traer la consulta.
+            puertos.alFallarRevision?.(error);
+            return NO_DISPONIBLE;
+          }
           if ('error' in revision) return revision;
           entrada = { ...entrada, items: revision.items };
           correcciones = revision.correcciones;
         }
+        if (!otraDelegacion()) return LIMITE_ALCANZADO;
         // El cotizador recibe los ítems en JSON: así no se pierden los ids en una paráfrasis.
         const mensaje =
           `Ítems que el cliente quiere cotizar:\n${JSON.stringify(entrada.items)}` +
@@ -411,14 +534,26 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
           'COTIZADOR',
           entrada,
           mensaje,
-          herramientasDe('COTIZADOR', puertos.herramientas),
+          herramientasDelCotizador(puertos.herramientas, entrada.items),
           abortSignal,
         );
-        if (!hecho) return NO_DISPONIBLE;
+        const carrito = ultimoCarrito(hecho.llamadas);
+        if (hecho.respuesta === null) {
+          if (!carrito) return NO_DISPONIBLE;
+          return {
+            error: {
+              codigo: 'NO_DISPONIBLE',
+              mensaje:
+                'El cotizador falló después de cambiar el carrito; así quedó. Dile al cliente qué ' +
+                'quedó en su carrito según este dato, sin inventar lo demás.',
+            },
+            carrito,
+          };
+        }
         return {
           respuesta: hecho.respuesta,
           productos: productosMencionados(hecho.respuesta, hecho.llamadas),
-          carrito: ultimoCarrito(hecho.llamadas),
+          carrito,
           ...(correcciones.length > 0 ? { correcciones } : {}),
         };
       },

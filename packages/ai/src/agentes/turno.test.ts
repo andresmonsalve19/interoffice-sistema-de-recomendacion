@@ -1,12 +1,15 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tool } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import type { AgentePreparado } from '../gateway/gateway.js';
 import type { ModeloConRespaldo } from '../gateway/modelo-con-respaldo.js';
 import { crearHerramientas } from '../herramientas/herramientas.js';
 import type { ImplementacionHerramientas } from '../herramientas/esquemas.js';
 import { herramientasDe } from './delegacion.js';
 import { crearModeloGuionado, type Guion } from './modelo-guionado.js';
+import { LIMITES_TURNO } from './limites.js';
 import { iniciarTurno } from './turno.js';
 
 const ID = '00000000-0000-7000-8000-000000000001';
@@ -79,10 +82,15 @@ describe('iniciarTurno', () => {
     expect(fin.tokensSalida).toBe(10);
   });
 
-  it('respeta el tope de pasos', async () => {
-    const siempreBusca: Guion = () => ({
-      llamadas: [{ herramienta: 'buscar_productos', entrada: { texto: 'x' } }],
-    });
+  it('respeta el tope de pasos y en el último pide responder sin herramientas', async () => {
+    const elecciones: unknown[] = [];
+    const siempreBusca: Guion = ({ opciones }) => {
+      elecciones.push(opciones.toolChoice?.type);
+      return {
+        texto: 'Le cuento lo que encontré.',
+        llamadas: [{ herramienta: 'buscar_productos', entrada: { texto: 'x' } }],
+      };
+    };
     const turno = iniciarTurno({
       agente: asesor(siempreBusca),
       historial: [],
@@ -91,7 +99,55 @@ describe('iniciarTurno', () => {
       abortSignal: new AbortController().signal,
       pasos: 3,
     });
-    expect((await turno.fin).llamadas).toHaveLength(3);
+    const fin = await turno.fin;
+    expect(fin.llamadas).toHaveLength(2);
+    expect(elecciones).toEqual(['auto', 'auto', 'none']);
+  });
+
+  it('no deja pasar más llamadas a herramientas de las que admite el turno', async () => {
+    const muchas = Array.from({ length: LIMITES_TURNO.llamadasAsesor + 3 }, (_, i) => ({
+      herramienta: 'buscar_productos',
+      entrada: { texto: `x${i}` },
+    }));
+    const guion: Guion = ({ resultados }) =>
+      resultados.length === 0 ? { llamadas: muchas } : { texto: 'Listo.' };
+    const h = herramientas();
+    const turno = iniciarTurno({
+      agente: asesor(guion),
+      historial: [],
+      mensaje: 'x',
+      herramientas: h,
+      abortSignal: new AbortController().signal,
+    });
+    const fin = await turno.fin;
+    const limitadas = fin.llamadas.filter(
+      (l) => (l.salida as { error?: { codigo?: string } }).error?.codigo === 'LIMITE',
+    );
+    expect(limitadas).toHaveLength(3);
+    expect(fin.texto).toBe('Listo.');
+  });
+
+  it('falla `fin` si el modelo falla después de un paso con herramientas', async () => {
+    const guion: Guion = ({ resultados }) => {
+      if (resultados.length === 0) {
+        return {
+          texto: 'Voy a buscar.',
+          llamadas: [{ herramienta: 'buscar_productos', entrada: { texto: 'silla' } }],
+        };
+      }
+      throw new Error('500 del proveedor');
+    };
+    const alFallar = vi.fn();
+    const turno = iniciarTurno({
+      agente: asesor(guion),
+      historial: [],
+      mensaje: 'x',
+      herramientas: herramientas(),
+      abortSignal: new AbortController().signal,
+      alFallar,
+    });
+    await expect(turno.fin).rejects.toThrow('500 del proveedor');
+    expect(alFallar).toHaveBeenCalledOnce();
   });
 
   it('falla `fin` si se cancela', async () => {
@@ -137,5 +193,47 @@ describe('iniciarTurno', () => {
     expect(eventos.map((e) => e.type)).toContain('tool-output-available');
     expect(cuerpo).toContain('Le recomiendo la TREK.');
     expect(cuerpo).not.toContain('falló');
+  });
+  it('al navegador no le llegan el texto de los subagentes ni los mensajes de error', async () => {
+    const guion: Guion = ({ resultados }) =>
+      resultados.length === 0
+        ? {
+            llamadas: [
+              { herramienta: 'consultar_repuestos', entrada: { consulta: 'consulta-privada' } },
+              { herramienta: 'obtener_producto', entrada: { id: ID } },
+            ],
+          }
+        : { texto: 'Esta es la rueda.' };
+    const conDelegacion = {
+      ...herramientas(),
+      consultar_repuestos: tool({
+        inputSchema: z.object({ consulta: z.string() }),
+        execute: () =>
+          Promise.resolve({
+            respuesta: 'texto-del-subagente',
+            productos: [{ id: ID, referencia: 'RUEDA' }],
+          }),
+      }),
+    };
+    servidor = createServer((_peticion, respuesta) => {
+      const turno = iniciarTurno({
+        agente: asesor(guion),
+        historial: [],
+        mensaje: 'Una rueda',
+        herramientas: conDelegacion,
+        abortSignal: new AbortController().signal,
+      });
+      void turno.responder(respuesta, { mensajeDeFalla: 'falló' });
+    });
+    await new Promise<void>((resolver) => servidor!.listen(0, '127.0.0.1', resolver));
+    const { port } = servidor.address() as AddressInfo;
+    const cuerpo = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    expect(cuerpo).toContain('Esta es la rueda.');
+    expect(cuerpo).toContain('RUEDA');
+    expect(cuerpo).not.toContain('texto-del-subagente');
+    expect(cuerpo).not.toContain('consulta-privada');
+    // obtener_producto da NO_ENCONTRADO: llega el código, no la instrucción para el modelo.
+    expect(cuerpo).toContain('NO_ENCONTRADO');
+    expect(cuerpo).not.toContain('No hay un producto con ese id');
   });
 });

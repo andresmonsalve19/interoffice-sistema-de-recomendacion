@@ -140,6 +140,24 @@ describe('productosMencionados', () => {
     ]);
   });
 
+  it('compara la referencia como palabra completa: PL-MS no nombra al MS', () => {
+    const llamadas = [
+      {
+        herramienta: 'buscar_productos',
+        entrada: {},
+        salida: {
+          productos: [
+            { id: ID_RUEDA, referencia: 'MS' },
+            { id: ID_OTRA, referencia: 'PL-MS' },
+          ],
+        },
+      },
+    ];
+    expect(productosMencionados('El plato PL-MS sirve.', llamadas)).toEqual([
+      { id: ID_OTRA, referencia: 'PL-MS' },
+    ]);
+  });
+
   it('no toma ids de una salida con error ni de texto suelto', () => {
     const llamadas = [{ herramienta: 'x', entrada: {}, salida: { error: { codigo: 'X' } } }];
     expect(productosMencionados(`Use ${ID_RUEDA}`, llamadas)).toEqual([]);
@@ -376,6 +394,124 @@ describe('crearDelegacion', () => {
     expect(referenciaCoincide('TREK EJ-281.B2 BR006PP', br002)).toBe(false);
     expect(referenciaCoincide('silla trek', br002)).toBe(true);
     expect(referenciaCoincide('TREK EJ-281.B2 BR002PP', br002)).toBe(true);
+  });
+
+  it('referenciaCoincide acepta la referencia corta exacta y no la de otro producto', () => {
+    expect(referenciaCoincide('ms', { id: ID_TREK, referencia: 'MS', codigo: null })).toBe(true);
+    expect(referenciaCoincide('MO-A-5', { id: ID_TREK, referencia: 'MO-A-6', codigo: null })).toBe(
+      false,
+    );
+  });
+
+  it('no pasa de las delegaciones que admite el turno', async () => {
+    const modelo = modeloConPasos([[{ type: 'text', text: 'La R-50NY.' }]]);
+    const preparar = vi.fn((agente: Subagente) => Promise.resolve(preparado(agente, modelo)));
+    const delegacion = crearDelegacion({
+      preparar,
+      herramientas: crearHerramientas(impl()),
+      delegacionesMaximas: 1,
+    });
+    await delegacion.consultar_repuestos.execute!({ consulta: 'rueda' }, opcionesTool());
+    const segunda = await delegacion.consultar_repuestos.execute!(
+      { consulta: 'otra' },
+      opcionesTool(),
+    );
+    expect(segunda).toMatchObject({ error: { codigo: 'LIMITE' } });
+    expect(preparar).toHaveBeenCalledOnce();
+  });
+
+  it('si la revisión de los ítems falla, el asesor recibe NO_DISPONIBLE sin el error', async () => {
+    const alFallarRevision = vi.fn();
+    const preparar = vi.fn();
+    const delegacion = crearDelegacion({
+      preparar,
+      herramientas: crearHerramientas(impl()),
+      productosPorId: () => Promise.reject(new Error('select * from producto')),
+      alFallarRevision,
+    });
+    const salida = await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'TREK', cantidad: 1 }] },
+      opcionesTool(),
+    );
+    expect(salida).toMatchObject({ error: { codigo: 'NO_DISPONIBLE' } });
+    expect(JSON.stringify(salida)).not.toContain('select');
+    expect(alFallarRevision).toHaveBeenCalledOnce();
+    expect(preparar).not.toHaveBeenCalled();
+  });
+
+  it('si el cotizador falla después de cambiar el carrito, el asesor recibe el carrito', async () => {
+    let llamadas = 0;
+    const modelo = new MockLanguageModelV4({
+      doGenerate: () => {
+        llamadas += 1;
+        if (llamadas > 1) return Promise.reject(new Error('503'));
+        return Promise.resolve({
+          content: llamada('agregar_a_cotizacion', { productoId: ID_TREK, cantidad: 10 }),
+          finishReason: { unified: 'tool-calls' as const, raw: undefined },
+          usage: USO,
+          warnings: [],
+        });
+      },
+    });
+    const registros: RegistroDelegacion[] = [];
+    const delegacion = crearDelegacion({
+      preparar: (agente) => Promise.resolve(preparado(agente, modelo)),
+      herramientas: crearHerramientas(impl()),
+      alDelegar: (r) => registros.push(r),
+    });
+    const salida = await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'TREK', cantidad: 10 }] },
+      opcionesTool(),
+    );
+    expect(salida).toMatchObject({
+      error: { codigo: 'NO_DISPONIBLE' },
+      carrito: [{ id: ID_TREK, cantidad: 10 }],
+    });
+    expect(registros[0]).toMatchObject({ error: 'PROVEEDOR', tokensEntrada: 10 });
+    expect(registros[0]!.llamadas).toHaveLength(1);
+  });
+
+  it('el cotizador solo escribe en el carrito los ids pedidos o sus variantes de la misma referencia', async () => {
+    const modelo = modeloConPasos([
+      llamada('obtener_producto', { id: ID_TREK }, 'l-1'),
+      llamada('agregar_a_cotizacion', { productoId: ID_RUEDA, cantidad: 1 }, 'l-2'),
+      llamada('agregar_a_cotizacion', { productoId: ID_OTRA, cantidad: 1 }, 'l-3'),
+      [{ type: 'text', text: 'Listo.' }],
+    ]);
+    const implementacion = impl({
+      obtenerProducto: vi.fn().mockResolvedValue({
+        id: ID_TREK,
+        referencia: 'TREK EJ-281.B2 BR002PP',
+        variantes: [
+          {
+            id: ID_OTRA,
+            referencia: 'TREK EJ-281.B2 BR006PP',
+            nombre: 'Silla',
+            estado: 'DISPONIBLE',
+          },
+          { id: ID_RUEDA, referencia: 'R-50NY', nombre: 'Rodachina', estado: 'DISPONIBLE' },
+        ],
+        paquetes: [],
+      }),
+    });
+    const registros: RegistroDelegacion[] = [];
+    const delegacion = crearDelegacion({
+      preparar: (agente) => Promise.resolve(preparado(agente, modelo)),
+      herramientas: crearHerramientas(implementacion),
+      alDelegar: (r) => registros.push(r),
+    });
+    await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'silla trek', cantidad: 1 }] },
+      opcionesTool(),
+    );
+    expect(implementacion.agregarACotizacion).toHaveBeenCalledOnce();
+    expect(implementacion.agregarACotizacion).toHaveBeenCalledWith({
+      productoId: ID_OTRA,
+      cantidad: 1,
+    });
+    expect(registros[0]!.llamadas[1]).toMatchObject({
+      salida: { error: { codigo: 'ENTRADA_INVALIDA' } },
+    });
   });
 
   it('los esquemas rechazan ítems sin id o con los dos ids', () => {

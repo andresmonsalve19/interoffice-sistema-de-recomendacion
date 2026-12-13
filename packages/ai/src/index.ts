@@ -84,6 +84,7 @@ export {
   referenciaCoincide,
   type EntradaArmarCotizacion,
   type EntradaConsultarRepuestos,
+  type FallaConCarrito,
   type HerramientasDelegacion,
   type LlamadaDeSubagente,
   type ProductoIdentificado,
@@ -103,9 +104,11 @@ export {
   type OpcionesHistorial,
   type RolGuardado,
 } from './agentes/historial.js';
+export { LIMITE_ALCANZADO, LIMITES_TURNO } from './agentes/limites.js';
 export {
   iniciarTurno,
   PASOS_ASESOR,
+  TurnoIncompleto,
   type LlamadaDeHerramienta,
   type OpcionesRespuesta,
   type OpcionesTurno,
