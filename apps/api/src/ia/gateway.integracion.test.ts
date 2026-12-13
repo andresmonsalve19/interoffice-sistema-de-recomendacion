@@ -62,6 +62,8 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
     lento.clear();
     usadas.length = 0;
     await reautenticar();
+    // La BD de desarrollo puede tener al guardián configurado; la transacción lo devuelve.
+    await bd.agentConfig.deleteMany({ where: { agente: 'GUARDIAN' } });
     await bd.modelPricing.create({
       data: {
         proveedor: 'OPENAI',

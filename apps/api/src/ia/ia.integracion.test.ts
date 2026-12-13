@@ -255,8 +255,14 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           }),
         ).toBeGreaterThan(0);
 
+        // Solo las de esta prueba: la BD de desarrollo puede traer otras de antes.
         const auditoria = await bd.auditLog.findMany({
-          where: { entidad: 'AgentConfig', accion: 'agente_ia.configurado' },
+          where: {
+            entidad: 'AgentConfig',
+            accion: 'agente_ia.configurado',
+            despues: { path: ['agente'], equals: 'REPUESTOS' },
+          },
+          orderBy: { createdAt: 'desc' },
         });
         expect(auditoria[0]?.despues).toMatchObject({
           agente: 'REPUESTOS',
