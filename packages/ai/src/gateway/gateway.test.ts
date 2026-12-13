@@ -787,10 +787,10 @@ describe('streaming', () => {
               }),
             });
             // Margen amplio frente al plazo: con todas las pruebas del repo en paralelo, los
-            // temporizadores se atrasan.
-          }, 300),
+            // temporizadores se atrasan, y el respaldo también necesita tiempo para responder.
+          }, 1200),
         ),
-      { tiempoPorIntentoMs: 20 },
+      { tiempoPorIntentoMs: 150 },
     );
     const preparado = await gateway.preparar('ASESOR');
     const resultado = streamText({
