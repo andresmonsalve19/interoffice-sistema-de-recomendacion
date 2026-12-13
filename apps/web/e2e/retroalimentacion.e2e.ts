@@ -61,7 +61,7 @@ async function simular(pagina: Page, respuestas: Respuesta[] = []) {
     if (siguiente.status === 401) conSesion = false;
     await ruta.fulfill(siguiente);
   });
-  return { votos };
+  return { votos, conSesion: (valor: boolean) => (conSesion = valor) };
 }
 
 async function entrarYPreguntar(pagina: Page) {
@@ -95,12 +95,16 @@ test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page
     page.getByRole('status').filter({ hasText: 'cuéntenos qué le faltó' }),
   ).toBeVisible();
 
-  const campo = page.getByRole('textbox', { name: '¿Qué le faltó? (opcional)' });
+  const campo = page.getByRole('textbox', { name: '¿Qué le faltó?', exact: true });
   await expect(campo).toHaveAttribute('maxlength', '500');
+  await expect(campo).toHaveAccessibleDescription(/Opcional: su voto ya quedó guardado/);
   const enviar = page.getByRole('button', { name: 'Enviar comentario' });
-  // Vacío no se manda: se explica por qué.
+  // Vacío no se manda: se explica por qué, el error queda atado al campo y el foco va a él.
   await enviar.click();
   await expect(page.getByRole('alert').filter({ hasText: 'Escriba qué le faltó' })).toBeVisible();
+  await expect(campo).toBeFocused();
+  await expect(campo).toHaveAttribute('aria-invalid', 'true');
+  await expect(campo).toHaveAccessibleDescription(/Escriba qué le faltó/);
   expect(votos).toHaveLength(1);
 
   // El tope de la API se muestra y el comentario sigue escrito para reintentar.
@@ -134,13 +138,33 @@ test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page
   ]);
 });
 
-test('sin sesión al calificar vuelve al inicio', async ({ page }) => {
-  await simular(page, [
+test('sin sesión al calificar vuelve al inicio con un aviso y conserva lo escrito', async ({
+  page,
+}) => {
+  const { conSesion } = await simular(page, [
     { status: 401, json: { error: 'sin_sesion', mensaje: 'Identifíquese de nuevo.' } },
   ]);
   const grupo = await entrarYPreguntar(page);
+  await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Y de color negro');
   await grupo.getByRole('button', { name: 'Me sirvió', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
+  // WCAG 2.2.1: se dice por qué volvió al inicio.
+  await expect(
+    page.getByText('Su sesión terminó. Identifíquese de nuevo para seguir.'),
+  ).toBeVisible();
+
+  // Al entrar de nuevo, lo escrito sigue en el campo (WCAG 3.3.7) y el aviso no se repite.
+  conSesion(true);
+  await page.goto('/asesor');
+  await expect(page.getByRole('textbox', { name: 'Escriba su mensaje' })).toHaveValue(
+    'Y de color negro',
+  );
+  conSesion(false);
+  await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
+  ).toBeVisible();
+  await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 });
 
 test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial', async ({ page }) => {

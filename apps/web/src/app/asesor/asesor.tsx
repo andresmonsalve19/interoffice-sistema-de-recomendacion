@@ -27,6 +27,7 @@ import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { cantidadesDe, fijarLinea, leerCarrito, unidades } from '../../lib/carrito';
 import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
+import { marcarFinSesion, olvidarFinSesion, tomarBorrador } from '../../lib/fin-sesion';
 import {
   actividad,
   idsRecomendados,
@@ -93,6 +94,11 @@ const suscribirPuntero = (avisar: () => void) => {
 /** La activación vino del teclado (un clic de ratón o un toque tiene `detail` mayor que 0). */
 const conTeclado = (evento: { detail: number }) => evento.detail === 0;
 
+/** Sin desplazar la página: el foco solo no debe caer al <body>. */
+function enfocarSinDesplazar(destino: HTMLElement | null) {
+  destino?.focus({ preventScroll: true });
+}
+
 /** El texto de una respuesta para el lector de pantalla, sin Markdown y con tope. */
 function paraAnunciar(respuesta: Respuesta): string {
   const dicho = textos(respuesta.partes)
@@ -137,6 +143,9 @@ export function Asesor() {
   const idComposer = useId();
   const titulo = useRef<HTMLHeadingElement>(null);
   const campo = useRef<HTMLTextAreaElement>(null);
+  const seccion = useRef<HTMLElement>(null);
+  // El botón que abrió la confirmación: al cancelar, el foco vuelve a él (WCAG 2.4.3).
+  const origenConfirmar = useRef<HTMLElement | null>(null);
   const final = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLDivElement>(null);
   const control = useRef<AbortController | null>(null);
@@ -204,12 +213,22 @@ export function Asesor() {
     cargadas.current = {};
   }, []);
 
-  const alInicio = useCallback(() => {
-    olvidar();
-    setTarjetas({});
-    setCarrito(null);
-    router.replace('/');
-  }, [olvidar, router]);
+  /**
+   * Vuelve al inicio. Si la sesión terminó mientras se usaba (vence, otra pestaña sale o se
+   * identifica otra persona), el inicio lo avisa y lo escrito se recupera al volver (WCAG 2.2.1 y
+   * 3.3.7); al cargar sin sesión no hay nada que avisar.
+   */
+  const alInicio = useCallback(
+    (terminada = true) => {
+      if (terminada) marcarFinSesion(campo.current?.value ?? '');
+      olvidar();
+      setTarjetas({});
+      setCarrito(null);
+      router.replace('/');
+    },
+    [olvidar, router],
+  );
+  const alSinSesion = useCallback(() => alInicio(), [alInicio]);
 
   // La huella de la sesión con la que se cargó la página: si cambia (otra identificación en otra
   // pestaña), los precios a la vista ya no son de la lista de la sesión.
@@ -222,7 +241,10 @@ export function Asesor() {
         if (s.estado === 'ACCESO') {
           huella.current = s.huella;
           setSesion({ tipo: 'listo', nombre: s.nombre });
-        } else alInicio();
+          // Lo que se estaba escribiendo cuando terminó la sesión anterior.
+          const guardado = tomarBorrador();
+          if (guardado) setBorrador(guardado);
+        } else alInicio(false);
       })
       .catch((e: unknown) => {
         if (!c.signal.aborted) setSesion({ tipo: 'error', mensaje: mensajeDe(e) });
@@ -475,6 +497,7 @@ export function Asesor() {
 
   function nuevaConversacion() {
     setConfirmar(null);
+    origenConfirmar.current = null;
     olvidar();
     conversacion.current = null;
     setUltimoMensaje(null);
@@ -485,7 +508,9 @@ export function Asesor() {
     setErrorAgregar(null);
     setBorrador('');
     setAnuncio('Nueva conversación.');
-    campo.current?.focus();
+    // En táctil, el foco en el campo abriría el teclado: va a la conversación.
+    if (tactil) enfocarSinDesplazar(seccion.current);
+    else campo.current?.focus();
   }
 
   async function cerrar() {
@@ -495,6 +520,7 @@ export function Asesor() {
     setSaliendo(true);
     setErrorSalir(null);
     olvidar();
+    olvidarFinSesion();
     // `salir` avisa a las otras pestañas.
     if (await salir()) {
       setMensajes([]);
@@ -577,9 +603,13 @@ export function Asesor() {
 
   const alReintentar = enCurso || !ultimoMensaje ? null : () => void enviar(ultimoMensaje);
 
-  /** Tras quitar el control enfocado, el foco va al campo (solo con teclado: no abre el teclado). */
-  const alCampoSiTeclado = (evento: { detail: number }) => {
-    if (conTeclado(evento)) campo.current?.focus();
+  /**
+   * Tras quitar el control enfocado, el foco no cae al <body> (WCAG 2.4.3): va al campo, salvo
+   * con un toque en táctil, donde abriría el teclado; ahí va a la conversación.
+   */
+  const alQuitarControl = (evento: { detail: number }) => {
+    if (conTeclado(evento) || !tactil) campo.current?.focus();
+    else enfocarSinDesplazar(seccion.current);
   };
 
   const vacio = !borrador.trim();
@@ -656,7 +686,10 @@ export function Asesor() {
             <Boton
               variante="secundario"
               aria-expanded={confirmar === 'nueva'}
-              onClick={() => setConfirmar(confirmar === 'nueva' ? null : 'nueva')}
+              onClick={(e) => {
+                origenConfirmar.current = e.currentTarget;
+                setConfirmar(confirmar === 'nueva' ? null : 'nueva');
+              }}
             >
               Nueva conversación
             </Boton>
@@ -666,7 +699,8 @@ export function Asesor() {
             ocupado={saliendo}
             textoOcupado="Saliendo…"
             aria-expanded={mensajes.length > 0 ? confirmar === 'salir' : undefined}
-            onClick={() => {
+            onClick={(e) => {
+              origenConfirmar.current = e.currentTarget;
               if (mensajes.length === 0) void cerrar();
               else setConfirmar(confirmar === 'salir' ? null : 'salir');
             }}
@@ -692,7 +726,11 @@ export function Asesor() {
           }
           accion={confirmar === 'nueva' ? 'Sí, empezar otra' : 'Sí, salir'}
           alConfirmar={() => (confirmar === 'nueva' ? nuevaConversacion() : void cerrar())}
-          alCancelar={() => setConfirmar(null)}
+          alCancelar={() => {
+            setConfirmar(null);
+            const origen = origenConfirmar.current;
+            requestAnimationFrame(() => origen?.focus());
+          }}
         />
       ) : null}
       <RegionMensaje mensaje={errorSalir} />
@@ -702,7 +740,12 @@ export function Asesor() {
         {anuncio}
       </div>
 
-      <section aria-label="Conversación" className="flex flex-1 flex-col gap-4">
+      <section
+        ref={seccion}
+        tabIndex={-1}
+        aria-label="Conversación"
+        className="flex flex-1 flex-col gap-4 outline-none"
+      >
         {mensajes.length === 0 ? (
           <div className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-400 p-4">
             <p className="font-medium">Puede empezar con una de estas preguntas:</p>
@@ -713,7 +756,7 @@ export function Asesor() {
                     variante="secundario"
                     ancho
                     onClick={(e) => {
-                      alCampoSiTeclado(e);
+                      alQuitarControl(e);
                       void enviar(ejemplo);
                     }}
                   >
@@ -746,7 +789,7 @@ export function Asesor() {
               alReintentarTarjetas={alReintentarTarjetas}
               cantidades={cantidades}
               alAgregar={alAgregar}
-              alSinSesion={alInicio}
+              alSinSesion={alSinSesion}
             />
           ),
         )}
@@ -789,7 +832,7 @@ export function Asesor() {
             <Boton
               variante="enlace"
               onClick={(e) => {
-                alCampoSiTeclado(e);
+                alQuitarControl(e);
                 setComparar([]);
               }}
             >
@@ -870,7 +913,7 @@ export function Asesor() {
         alCerrar={() => setCarritoAbierto(false)}
         alCambiar={aplicarCambio}
         alRecargar={recargarCarrito}
-        alSinSesion={alInicio}
+        alSinSesion={alSinSesion}
       />
 
       <Comparacion
@@ -900,19 +943,24 @@ function Confirmacion({
   alCancelar: () => void;
 }) {
   const boton = useRef<HTMLButtonElement>(null);
+  const idTexto = useId();
   useEffect(() => boton.current?.focus(), []);
+  // El texto nombra el grupo y describe la acción: el foco llega directo al botón y sin esto el
+  // lector no diría qué se borra (WCAG 1.3.1).
   return (
     <div
       role="group"
-      aria-label="Confirmar"
+      aria-labelledby={idTexto}
       onKeyDown={(e) => {
         if (e.key === 'Escape') alCancelar();
       }}
       className="flex flex-wrap items-center gap-3 rounded-md border border-amber-700 bg-amber-50 px-3 py-2 text-amber-950"
     >
-      <p className="text-sm">{texto}</p>
+      <p id={idTexto} className="text-sm">
+        {texto}
+      </p>
       <div className="flex gap-2">
-        <Boton ref={boton} variante="principal" onClick={alConfirmar}>
+        <Boton ref={boton} variante="principal" aria-describedby={idTexto} onClick={alConfirmar}>
           {accion}
         </Boton>
         <Boton variante="secundario" onClick={alCancelar}>
@@ -1048,6 +1096,8 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
  * 👍/👎 de una respuesta terminada (6.4, ADR-024). Votar otra vez reemplaza el voto; tras 👎
  * se puede dejar un comentario. El voto queda en la pantalla solo si la API lo guardó.
  */
+const ERROR_COMENTARIO_VACIO = 'Escriba qué le faltó para enviar el comentario.';
+
 function Calificacion({
   numero,
   conversacionId,
@@ -1067,6 +1117,7 @@ function Calificacion({
   const [comentado, setComentado] = useState(false);
   const idComentario = useId();
   const agradecimiento = useRef<HTMLParagraphElement>(null);
+  const campoComentario = useRef<HTMLTextAreaElement>(null);
   const formulario = useRef<HTMLFormElement>(null);
 
   // Tras 👎, el formulario puede quedar bajo el campo de mensaje fijo (en el celular): se
@@ -1121,7 +1172,8 @@ function Calificacion({
     const texto = comentario.trim();
     if (!texto) {
       setGracias('');
-      setError('Escriba qué le faltó para enviar el comentario.');
+      setError(ERROR_COMENTARIO_VACIO);
+      campoComentario.current?.focus();
       return;
     }
     setEnviando('comentario');
@@ -1134,6 +1186,9 @@ function Calificacion({
     setComentado(true);
     setGracias('Gracias, recibimos su comentario.');
   };
+
+  // El error del comentario vacío queda atado al campo (WCAG 3.3.1).
+  const vacioInvalido = error === ERROR_COMENTARIO_VACIO;
 
   return (
     <div className="flex flex-col text-sm">
@@ -1174,12 +1229,16 @@ function Calificacion({
         tabIndex={-1}
         role="status"
         aria-atomic="true"
-        className="text-neutral-700 outline-none [&:not(:empty)]:mt-2"
+        className={`w-fit rounded-sm text-neutral-700 [&:not(:empty)]:mt-2 ${FOCO}`}
       >
         {gracias}
       </p>
       <div role="alert" aria-atomic="true" className="[&:not(:empty)]:mt-2">
-        {error ? <Aviso tono="error">{error}</Aviso> : null}
+        {error ? (
+          <Aviso tono="error">
+            <span id={`${idComentario}-error`}>{error}</span>
+          </Aviso>
+        ) : null}
       </div>
       {voto === 'DOWN' && !comentado ? (
         <form
@@ -1188,16 +1247,24 @@ function Calificacion({
           className="mt-2 flex scroll-mb-44 flex-col gap-2"
         >
           <label htmlFor={idComentario} className="font-medium">
-            ¿Qué le faltó? (opcional)
+            ¿Qué le faltó?
           </label>
+          <p id={`${idComentario}-ayuda`} className="text-neutral-700">
+            Opcional: su voto ya quedó guardado.
+          </p>
           <textarea
+            ref={campoComentario}
             id={idComentario}
             value={comentario}
             maxLength={LARGO_MAXIMO_COMENTARIO}
             rows={3}
-            onChange={(e) => setComentario(e.target.value)}
-            aria-describedby={`${idComentario}-largo`}
-            className={`w-full rounded-md border border-neutral-500 bg-white px-3 py-2 text-base ${FOCO}`}
+            onChange={(e) => {
+              setComentario(e.target.value);
+              if (vacioInvalido) setError(null);
+            }}
+            aria-invalid={vacioInvalido || undefined}
+            aria-describedby={`${vacioInvalido ? `${idComentario}-error ` : ''}${idComentario}-ayuda ${idComentario}-largo`}
+            className={`w-full rounded-md border bg-white px-3 py-2 text-base ${vacioInvalido ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
           />
           <p id={`${idComentario}-largo`} className="text-neutral-700 tabular-nums">
             {comentario.length} de {LARGO_MAXIMO_COMENTARIO} caracteres
