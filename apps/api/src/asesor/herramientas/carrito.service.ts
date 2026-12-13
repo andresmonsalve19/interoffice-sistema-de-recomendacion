@@ -70,7 +70,7 @@ export class CarritoService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(RELOJ) private readonly reloj: Reloj,
-    private readonly precios: PreciosClienteService,
+    @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
   ) {}
 
   /**

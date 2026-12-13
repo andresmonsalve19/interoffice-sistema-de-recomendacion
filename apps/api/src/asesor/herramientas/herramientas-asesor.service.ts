@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   crearHerramientas,
   ErrorDeHerramienta,
@@ -27,10 +27,10 @@ export class HerramientasAsesorService {
   private readonly registro = new Logger(HerramientasAsesorService.name);
 
   constructor(
-    private readonly catalogo: CatalogoAsesorService,
-    private readonly precios: PreciosClienteService,
-    private readonly carrito: CarritoService,
-    private readonly sesiones: SesionClienteService,
+    @Inject(CatalogoAsesorService) private readonly catalogo: CatalogoAsesorService,
+    @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
+    @Inject(CarritoService) private readonly carrito: CarritoService,
+    @Inject(SesionClienteService) private readonly sesiones: SesionClienteService,
   ) {}
 
   /**
