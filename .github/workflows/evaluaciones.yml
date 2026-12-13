@@ -1,0 +1,159 @@
+# Set dorado contra un modelo de verdad (tarea 7.2, ADR-026). Solo a mano (gasta en el
+# proveedor): levanta una BD desechable con el seed ficticio, guarda cifrada la clave del
+# secreto IA_CLAVE_<PROVEEDOR> (y la de IA_CLAVE_OPENAI para los embeddings de las búsquedas),
+# corre los casos y sube el reporte (JSON y markdown) como artefacto. Nada de producción entra
+# ni sale: ni la BD, ni los clientes, ni la MASTER_KEY.
+name: Evaluaciones (set dorado)
+
+on:
+  workflow_dispatch:
+    inputs:
+      proveedor:
+        description: Proveedor de los agentes del chat
+        type: choice
+        options: [OPENAI, ANTHROPIC, GOOGLE]
+        required: true
+      modelo:
+        description: Modelo, como lo nombra el proveedor (el mismo que se quiere probar)
+        type: string
+        required: true
+      max_tokens:
+        description: Tope de tokens de salida por respuesta
+        type: string
+        required: true
+      temperatura:
+        description: Temperatura (0 a 2; algunos modelos la ignoran)
+        type: string
+        default: '0.3'
+      casos:
+        description: Solo estos casos, separados por coma (vacío = todos)
+        type: string
+        default: ''
+      concurrencia:
+        description: Casos a la vez (1 a 10)
+        type: string
+        default: '3'
+      base_run_id:
+        description: Id de una corrida anterior de este flujo para comparar (vacío = sin base)
+        type: string
+        default: ''
+
+# El token solo lee el código y, para la base, los artefactos de este repositorio.
+permissions:
+  contents: read
+  actions: read
+
+# Una corrida a la vez: cada una gasta en el proveedor.
+concurrency:
+  group: evaluaciones
+  cancel-in-progress: false
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+
+jobs:
+  set-dorado:
+    name: Set dorado (${{ inputs.proveedor }} ${{ inputs.modelo }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+        env:
+          # Credenciales efímeras (contenedor desechable, solo con el seed ficticio).
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: interoffice
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d interoffice"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://ci_app:ci_app@localhost:5432/interoffice
+      # `ia preparar-evaluacion` se niega en producción.
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Clave maestra efímera (cada corrida genera la suya)
+        run: |
+          CLAVE="$(openssl rand -base64 32)"
+          echo "::add-mask::${CLAVE}"
+          echo "MASTER_KEY=${CLAVE}" >> "$GITHUB_ENV"
+      - name: Crea el rol de aplicación (mismo script que Docker)
+        env:
+          PGHOST: localhost
+          PGPASSWORD: ci
+          POSTGRES_USER: ci
+          POSTGRES_DB: interoffice
+          APP_DB_USER: ci_app
+          APP_DB_PASSWORD: ci_app
+        run: bash infra/postgres/init/02-roles.sh
+      - run: pnpm install --frozen-lockfile
+      - name: Migraciones y seed ficticio
+        env:
+          MIGRATION_DATABASE_URL: postgresql://ci:ci@localhost:5432/interoffice
+        run: |
+          pnpm db:deploy
+          pnpm db:semilla
+      - run: pnpm turbo run build --filter=@interoffice/api... --filter=@interoffice/worker...
+      - name: Prompts iniciales activos
+        run: node apps/api/dist/ia/cli.js prompts-iniciales --activar
+      - name: Clave y modelo de los agentes del chat (cifrada con la clave maestra efímera)
+        env:
+          IA_CLAVE_EVALUACION: ${{ secrets[format('IA_CLAVE_{0}', inputs.proveedor)] }}
+          IA_CLAVE_EMBEDDINGS: ${{ secrets.IA_CLAVE_OPENAI }}
+          PROVEEDOR: ${{ inputs.proveedor }}
+          MODELO: ${{ inputs.modelo }}
+          MAX_TOKENS: ${{ inputs.max_tokens }}
+          TEMPERATURA: ${{ inputs.temperatura }}
+        run: |
+          if [ -z "${IA_CLAVE_EVALUACION}" ]; then
+            echo "Falta el secreto IA_CLAVE_${PROVEEDOR} (context/12 B69)." >&2
+            exit 1
+          fi
+          node apps/api/dist/ia/cli.js preparar-evaluacion --proveedor "${PROVEEDOR}" \
+            --modelo "${MODELO}" --max-tokens "${MAX_TOKENS}" --temperatura "${TEMPERATURA}"
+      - name: Embeddings del catálogo ficticio (con la clave de OpenAI, si está)
+        env:
+          OPENAI_API_KEY: ${{ secrets.IA_CLAVE_OPENAI }}
+        run: |
+          if [ -z "${OPENAI_API_KEY}" ]; then
+            echo "> Sin el secreto IA_CLAVE_OPENAI: el asesor buscó solo por palabras." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          node apps/worker/dist/embeddings/cli.js productos
+      - name: Reporte base de otra corrida
+        if: inputs.base_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: set-dorado
+          path: base
+          run-id: ${{ inputs.base_run_id }}
+          github-token: ${{ github.token }}
+      - name: Corre el set dorado
+        env:
+          CASOS: ${{ inputs.casos }}
+          CONCURRENCIA: ${{ inputs.concurrencia }}
+        run: |
+          ARGS=(--concurrencia "${CONCURRENCIA}" --reporte reporte)
+          if [ -n "${CASOS}" ]; then ARGS+=(--casos "${CASOS}"); fi
+          if [ -f base/reporte.json ]; then ARGS+=(--base base/reporte.json); fi
+          node apps/api/dist/evaluacion/cli.js "${ARGS[@]}"
+      - name: Sube el reporte
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: set-dorado
+          path: reporte/
+          if-no-files-found: ignore
+          retention-days: 90
