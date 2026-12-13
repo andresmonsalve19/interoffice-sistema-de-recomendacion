@@ -1,9 +1,11 @@
 import {
   CORREO_COMERCIAL,
   type MotivoConfirmacion,
+  NOTA_CONFIRMACION,
   numeroVisible,
   pesos,
   TELEFONOS_COMERCIAL,
+  TEXTO_SOBRE_STOCK,
 } from '@interoffice/shared';
 import type { DatosCotizacion } from './datos.js';
 
@@ -21,7 +23,7 @@ export function fechaCotizacion(fecha: Date): string {
 
 /** Sin decir cuánto stock hay (context/12 B45). */
 const MOTIVOS: Record<MotivoConfirmacion, string> = {
-  SOBRE_STOCK: 'Comercial confirma la cantidad disponible.',
+  SOBRE_STOCK: TEXTO_SOBRE_STOCK,
   AGOTADO: 'Agotado: comercial confirma la disponibilidad.',
   PROXIMAMENTE: 'Próximamente: comercial confirma la disponibilidad.',
 };
@@ -30,8 +32,7 @@ export function textoMotivo(motivo: MotivoConfirmacion): string {
   return MOTIVOS[motivo];
 }
 
-export const NOTA_CONFIRMACION =
-  '* Línea sujeta a confirmación de comercial antes de la orden de compra.';
+export { NOTA_CONFIRMACION };
 
 /** Nombre del adjunto: «cotizacion-000123.pdf». */
 export function nombreArchivo(numero: number): string {

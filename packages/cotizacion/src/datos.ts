@@ -54,6 +54,7 @@ export async function cargarCotizacion(
       subtotal: true,
       iva: true,
       total: true,
+      enviadaA: true,
       cliente: {
         select: { nombre: true, tipoDoc: true, documento: true, dv: true, email: true },
       },
@@ -84,7 +85,8 @@ export async function cargarCotizacion(
             fila.cliente.documento,
             fila.cliente.dv,
           ),
-          correo: fila.cliente.email,
+          // El correo al que se envió, no el de hoy: el cliente pudo cambiarlo después.
+          correo: fila.enviadaA[0] ?? fila.cliente.email,
         }
       : null,
     lineas: fila.items.map((i) => ({

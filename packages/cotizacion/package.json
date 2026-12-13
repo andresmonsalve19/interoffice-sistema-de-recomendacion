@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./pruebas": {
+      "types": "./src/texto-pdf.prueba.ts",
+      "default": "./src/texto-pdf.prueba.ts"
     }
   },
   "files": [
