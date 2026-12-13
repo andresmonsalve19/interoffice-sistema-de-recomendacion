@@ -63,7 +63,13 @@ export const entradaBuscarProductos = z.strictObject({
     .max(LIMITES_HERRAMIENTAS.atributos)
     .optional()
     .describe('Palabras que deben estar en las características, p. ej. ["malla", "brazos fijos"].'),
-  soloDisponibles: z.boolean().optional().describe('Sin agotados ni próximos a llegar.'),
+  soloDisponibles: z
+    .boolean()
+    .optional()
+    .describe(
+      'Sin agotados ni próximos a llegar. Solo para buscar alternativas; no lo use cuando el ' +
+        'cliente nombra una referencia o un código: debe saber si está agotado o por llegar.',
+    ),
   limite: z.int().min(1).max(LIMITES_HERRAMIENTAS.resultadosMaximos).optional(),
 });
 export type EntradaBuscarProductos = z.infer<typeof entradaBuscarProductos>;
@@ -144,12 +150,26 @@ export interface ProductoResumen {
   /** Las primeras características del catálogo. */
   caracteristicas: string[];
   imagen: Imagen | null;
+  /**
+   * Solo en la búsqueda: los paquetes vigentes que lo traen (p. ej. el par DER + IZQ). Lo que
+   * se vende como paquete se cotiza con su id.
+   */
+  paquetes?: { id: string; nombre: string }[];
 }
 
 export interface ResultadoBusqueda {
   productos: ProductoResumen[];
   /** `false` si no se buscó por significado: sin texto o sin el servicio (solo palabras o filtros). */
   semantica: boolean;
+  /**
+   * Solo si el texto es exactamente el código o la referencia de varios productos: el cliente
+   * elige uno antes de cotizar (los códigos duplicados de context/07).
+   */
+  mismoCodigo?: { ids: string[]; aviso: string };
+  /** El único producto cuyo código o referencia es exactamente el texto buscado. */
+  exacto?: { id: string; referencia: string };
+  /** Si ningún producto tenía todos los atributos pedidos: se buscó sin ellos. */
+  sinAtributos?: string;
 }
 
 export interface PaqueteDeProducto {

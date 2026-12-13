@@ -16,7 +16,11 @@ import {
 } from '../../pruebas/app-bd.prueba.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { CarritoService, LIMITES_CARRITO } from './carrito.service.js';
-import { CatalogoAsesorService } from './catalogo-asesor.service.js';
+import {
+  AVISO_MISMO_CODIGO,
+  AVISO_SIN_ATRIBUTOS,
+  CatalogoAsesorService,
+} from './catalogo-asesor.service.js';
 import { HerramientasAsesorService } from './herramientas-asesor.service.js';
 
 type Bd = ContextoE2e['bd'];
@@ -69,6 +73,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
     bd: Bd,
     categoryId: string,
     datos: {
+      codigo?: string | null;
       referencia?: string;
       nombre?: string;
       familia?: string | null;
@@ -84,7 +89,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
     const stockPorDefecto = estado === 'DISPONIBLE' ? 10 : estado === 'NO_APLICA' ? null : 0;
     return bd.product.create({
       data: {
-        codigo: null,
+        codigo: datos.codigo ?? null,
         referencia: datos.referencia ?? unico(),
         nombre: datos.nombre ?? 'Producto del asesor',
         familia: datos.familia ?? null,
@@ -166,6 +171,138 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         });
         expect(semantica).toBe(false);
         expect(productos[0]?.id).toBe(buscado.id);
+      }));
+
+    it('un código que tienen varios productos trae el aviso para preguntar cuál', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const codigo = `600-${String(randomInt(0, 1e9)).padStart(9, '0')}`;
+        const a = await producto(c.bd, cat.id, { codigo });
+        const b = await producto(c.bd, cat.id, { codigo });
+        const { catalogo } = servicios(c);
+        const { productos, mismoCodigo, exacto } = await catalogo.buscar({ texto: codigo });
+        expect(exacto).toBeUndefined();
+        expect(new Set(mismoCodigo?.ids)).toEqual(new Set([a.id, b.id]));
+        expect(mismoCodigo?.aviso).toBe(AVISO_MISMO_CODIGO);
+        expect(productos.slice(0, 2).map((p) => p.id)).toEqual(
+          expect.arrayContaining([a.id, b.id]),
+        );
+        expect(await catalogo.buscar({ texto: a.referencia })).not.toHaveProperty('mismoCodigo');
+
+        // Si un paquete los trae a los dos, son las piezas de un juego: no se pregunta cuál.
+        await c.bd.productBundle.create({
+          data: {
+            clave: `PAQ:${unico()}`,
+            nombre: 'Par',
+            items: { create: [{ productId: a.id }, { productId: b.id, orden: 1 }] },
+          },
+        });
+        expect(await catalogo.buscar({ texto: codigo })).not.toHaveProperty('mismoCodigo');
+      }));
+
+    it('un código exacto aparece aunque el tipo, la categoría o soloDisponibles no le sirvan', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const otra = await categoria(c.bd);
+        const codigo = `800-${unico()}`;
+        const brazo = await producto(c.bd, cat.id, {
+          codigo,
+          tipo: 'PARTE',
+          estado: 'AGOTADO',
+        });
+        const { productos } = await servicios(c).catalogo.buscar({
+          texto: codigo,
+          tipo: 'ADICIONAL',
+          categoria: otra.slug,
+          soloDisponibles: true,
+        });
+        expect(productos[0]?.id).toBe(brazo.id);
+        const { exacto } = await servicios(c).catalogo.buscar({ texto: codigo });
+        expect(exacto).toEqual({ id: brazo.id, referencia: brazo.referencia });
+        const otraBusqueda = await servicios(c).catalogo.buscar({ texto: 'silla', limite: 1 });
+        expect(otraBusqueda).not.toHaveProperty('exacto');
+      }));
+
+    it('sin productos con todos los atributos, busca sin ellos y lo avisa', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const palabra = palabraUnica();
+        const silla = await producto(c.bd, cat.id, {
+          nombre: `Silla ${palabra}`,
+          atributos: { caracteristicas: ['Piel integral'] },
+        });
+        const { catalogo } = servicios(c);
+        const con = await catalogo.buscar({ texto: palabra, atributos: ['piel integral'] });
+        expect(con).not.toHaveProperty('sinAtributos');
+        const sin = await catalogo.buscar({ texto: palabra, atributos: ['fácil limpieza'] });
+        expect(sin.sinAtributos).toBe(AVISO_SIN_ATRIBUTOS);
+        expect(sin.productos.map((p) => p.id)).toContain(silla.id);
+      }));
+
+    it('las palabras que no están en el catálogo no impiden hallar por las demás', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const [uno, dos] = [palabraUnica(), palabraUnica()];
+        const silla = await producto(c.bd, cat.id, { nombre: `Silla ${uno} ${dos}` });
+        const { productos } = await servicios(c).catalogo.buscar({
+          texto: `${uno} ${dos} ${palabraUnica()} ${palabraUnica()} ${palabraUnica()}`,
+          categoria: cat.slug,
+        });
+        expect(productos.map((p) => p.id)).toEqual([silla.id]);
+      }));
+
+    it('identificar da la referencia y el código solo de los productos activos', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const codigo = `700-${unico()}`;
+        const activo = await producto(c.bd, cat.id, { codigo });
+        const inactivo = await producto(c.bd, cat.id, { activo: false });
+        const filas = await servicios(c).catalogo.identificar([activo.id, activo.id, inactivo.id]);
+        expect(filas).toEqual([{ id: activo.id, referencia: activo.referencia, codigo }]);
+        const porReferencia = await servicios(c).catalogo.porReferencia([
+          ` ${activo.referencia.toLowerCase()} `,
+          inactivo.referencia,
+        ]);
+        expect(porReferencia).toEqual([{ id: activo.id, referencia: activo.referencia, codigo }]);
+      }));
+
+    it('cada resultado trae los paquetes vigentes que lo incluyen', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const familia = unico();
+        const der = await producto(c.bd, cat.id, { referencia: `${familia} DER`, tipo: 'PARTE' });
+        const izq = await producto(c.bd, cat.id, { referencia: `${familia} IZQ`, tipo: 'PARTE' });
+        const suelto = await producto(c.bd, cat.id, { referencia: `${familia} X`, tipo: 'PARTE' });
+        const inactivo = await producto(c.bd, cat.id, { activo: false });
+        const par = await c.bd.productBundle.create({
+          data: {
+            clave: `PAQ:${unico()}`,
+            nombre: `${familia} DER + ${familia} IZQ`,
+            items: { create: [{ productId: der.id }, { productId: izq.id, orden: 1 }] },
+          },
+          select: { id: true, nombre: true },
+        });
+        // Un paquete con un producto inactivo no está vigente: no se ofrece.
+        await c.bd.productBundle.create({
+          data: {
+            clave: `PAQ:${unico()}`,
+            nombre: 'Paquete no vigente',
+            items: { create: [{ productId: der.id }, { productId: inactivo.id, orden: 1 }] },
+          },
+        });
+        const { productos } = await servicios(c).catalogo.buscar({
+          categoria: cat.slug,
+          limite: 10,
+        });
+        const porId = new Map(productos.map((p) => [p.id, p]));
+        expect(porId.get(der.id)?.paquetes).toEqual([par]);
+        expect(porId.get(izq.id)?.paquetes).toEqual([par]);
+        expect(porId.get(suelto.id)).not.toHaveProperty('paquetes');
       }));
 
     it('por palabras sin tildes y en plural, con los filtros', () =>
