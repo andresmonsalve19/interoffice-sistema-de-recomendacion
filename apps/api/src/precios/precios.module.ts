@@ -14,7 +14,8 @@ import { PreciosService } from './precios.service.js';
 
 /**
  * Listas de precios y sus ítems (tarea 3.4) y los precios para el cliente con la lista de su
- * sesión (3.7), con sus límites. Requiere `PRISMA`, `ENTORNO` y `RELOJ` globales.
+ * sesión (3.7), con sus límites. Exporta `PreciosClienteService` para las herramientas del
+ * asesor (5.2). Requiere `PRISMA`, `ENTORNO` y `RELOJ` globales.
  */
 @Module({
   imports: [AuditoriaModule, SesionClienteModule],
@@ -30,5 +31,6 @@ import { PreciosService } from './precios.service.js';
       inject: [ENTORNO],
     },
   ],
+  exports: [PreciosClienteService],
 })
 export class PreciosModule {}

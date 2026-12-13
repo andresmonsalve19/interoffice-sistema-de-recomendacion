@@ -1,0 +1,559 @@
+import { randomBytes, randomInt } from 'node:crypto';
+import {
+  MODELO_EMBEDDINGS,
+  NOMBRE_MODELO_EMBEDDINGS,
+  type ResultadoCarrito,
+} from '@interoffice/ai';
+import { guardarEmbedding } from '@interoffice/db';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { ClavesService } from '../../ia/claves.service.js';
+import {
+  clientePruebas,
+  conApp,
+  conBd,
+  type ContextoE2e,
+  TOPE_E2E,
+} from '../../pruebas/app-bd.prueba.js';
+import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
+import { CarritoService, LIMITES_CARRITO } from './carrito.service.js';
+import { CatalogoAsesorService } from './catalogo-asesor.service.js';
+import { HerramientasAsesorService } from './herramientas-asesor.service.js';
+
+type Bd = ContextoE2e['bd'];
+type Estado = 'DISPONIBLE' | 'AGOTADO' | 'PROXIMAMENTE' | 'NO_APLICA';
+
+/** Un vector que apunta a un solo eje: el más cercano a sí mismo y lejos de los reales. */
+const vectorEje = (eje: number) =>
+  Array.from({ length: MODELO_EMBEDDINGS.dimensiones }, (_, i) => (i === eje ? 1 : 0));
+
+/** Lo que el generador simulado recibió (para ver que solo llega el texto de la búsqueda). */
+const consultas: string[] = [];
+let generadorFalla = false;
+const opcionesAsesor = {
+  fabricaEmbeddings: () => ({
+    modelo: NOMBRE_MODELO_EMBEDDINGS,
+    dimensiones: MODELO_EMBEDDINGS.dimensiones,
+    generar: (textos: readonly string[]) => {
+      consultas.push(...textos);
+      if (generadorFalla) return Promise.reject(new Error('OpenAI caído: texto del cliente'));
+      return Promise.resolve(textos.map(() => vectorEje(7)));
+    },
+  }),
+};
+
+/**
+ * Herramientas del asesor contra la BD (tarea 5.2, ADR-017). Criterio de docs/01: ninguna
+ * herramienta acepta la lista; sale de la sesión.
+ */
+describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => {
+  const prisma = clientePruebas();
+  afterAll(() => prisma.$disconnect());
+
+  const prueba = (cuerpo: (c: ContextoE2e) => Promise<void>) =>
+    conApp(prisma, cuerpo, { asesor: opcionesAsesor });
+
+  const unico = () => `ZQ${randomInt(0, 1e9)}`;
+  /** Una palabra inventada, sin números (para buscarla por palabras). */
+  const palabraUnica = () =>
+    `zafir${Array.from({ length: 6 }, () => String.fromCharCode(97 + randomInt(0, 26))).join('')}`;
+
+  async function categoria(bd: Bd) {
+    const slug = `asesor-${unico().toLowerCase()}`;
+    return bd.category.create({
+      data: { slug, nombre: 'Sillas de prueba del asesor', orden: 998 },
+      select: { id: true, slug: true },
+    });
+  }
+
+  async function producto(
+    bd: Bd,
+    categoryId: string,
+    datos: {
+      referencia?: string;
+      nombre?: string;
+      familia?: string | null;
+      tipo?: 'SILLA' | 'PARTE';
+      estado?: Estado;
+      stock?: number | null;
+      disponibleDesde?: Date | null;
+      activo?: boolean;
+      atributos?: object;
+    } = {},
+  ) {
+    const estado = datos.estado ?? 'DISPONIBLE';
+    const stockPorDefecto = estado === 'DISPONIBLE' ? 10 : estado === 'NO_APLICA' ? null : 0;
+    return bd.product.create({
+      data: {
+        codigo: null,
+        referencia: datos.referencia ?? unico(),
+        nombre: datos.nombre ?? 'Producto del asesor',
+        familia: datos.familia ?? null,
+        tipo: datos.tipo ?? 'SILLA',
+        categoryId,
+        descripcion: 'Descripción de prueba',
+        estado,
+        stock: datos.stock === undefined ? stockPorDefecto : datos.stock,
+        disponibleDesde: datos.disponibleDesde ?? null,
+        activo: datos.activo ?? true,
+        atributos: datos.atributos ?? {},
+        esPrueba: true,
+      },
+      select: { id: true, referencia: true },
+    });
+  }
+
+  async function listas(bd: Bd) {
+    const [l1, l2] = await Promise.all([
+      bd.priceList.findFirstOrThrow({ where: { esDefault: true }, select: { id: true } }),
+      bd.priceList.findFirstOrThrow({ where: { requiereOtp: true }, select: { id: true } }),
+    ]);
+    return { l1: l1.id, l2: l2.id };
+  }
+
+  async function sesionEn(bd: Bd, priceListId: string): Promise<SesionValidada> {
+    const fila = await bd.clientSession.create({
+      data: {
+        priceListId,
+        tokenHash: randomBytes(32).toString('hex'),
+        expiresAt: new Date(Date.now() + 60 * 60_000),
+        ipHash: 'ip-de-prueba',
+      },
+      select: { id: true, priceListId: true },
+    });
+    return { ...fila, clienteVerificadoId: null };
+  }
+
+  const servicios = (c: ContextoE2e) => ({
+    catalogo: c.app.get(CatalogoAsesorService),
+    carrito: c.app.get(CarritoService),
+    herramientas: c.app.get(HerramientasAsesorService),
+  });
+
+  const conClave = (c: ContextoE2e, clave: string | null = 'clave-de-prueba') =>
+    vi.spyOn(c.app.get(ClavesService), 'claveActiva').mockResolvedValue(clave);
+
+  describe('buscar_productos', () => {
+    it('el código o la referencia exactos van primero, sin importar signos ni mayúsculas', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const ref = `${unico()}-MS`;
+        const buscado = await producto(c.bd, cat.id, { referencia: ref });
+        await producto(c.bd, cat.id, { nombre: `Otra silla ${ref}` });
+        const { productos, semantica } = await servicios(c).catalogo.buscar({
+          texto: ref.toLowerCase().replace('-', ' '),
+        });
+        expect(semantica).toBe(false);
+        expect(productos[0]?.id).toBe(buscado.id);
+      }));
+
+    it('por palabras sin tildes y en plural, con los filtros', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const palabra = palabraUnica();
+        const atributos = { caracteristicas: ['Brazos fijos en polipropileno', 'Malla'] };
+        const disponible = await producto(c.bd, cat.id, {
+          nombre: `Silla ${palabra} ergonómica`,
+          atributos,
+        });
+        const agotada = await producto(c.bd, cat.id, {
+          nombre: `Silla ${palabra}`,
+          estado: 'AGOTADO',
+          atributos,
+        });
+        const sinBrazos = await producto(c.bd, cat.id, { nombre: `Silla ${palabra}` });
+        const parte = await producto(c.bd, cat.id, {
+          nombre: `Brazo ${palabra}`,
+          tipo: 'PARTE',
+          atributos,
+        });
+        const inactiva = await producto(c.bd, cat.id, {
+          nombre: `Silla ${palabra}`,
+          activo: false,
+          atributos,
+        });
+        const { catalogo } = servicios(c);
+        const ids = async (entrada: Parameters<typeof catalogo.buscar>[0]) =>
+          (await catalogo.buscar({ limite: 15, ...entrada })).productos.map((p) => p.id);
+
+        const todas = await ids({ texto: `sillas ${palabra}s ERGONÓMICAS` });
+        expect(todas[0]).toBe(disponible.id);
+        expect(todas).toEqual(expect.arrayContaining([agotada.id, sinBrazos.id]));
+        expect(todas).not.toContain(inactiva.id);
+
+        expect(await ids({ texto: palabra, soloDisponibles: true })).not.toContain(agotada.id);
+        expect(await ids({ texto: palabra, tipo: 'PARTE' })).toEqual([parte.id]);
+        expect(
+          new Set(await ids({ texto: palabra, categoria: cat.slug, atributos: ['brazo fijo'] })),
+        ).toEqual(new Set([disponible.id, agotada.id, parte.id]));
+        // Sin texto: solo filtros, en el orden del catálogo.
+        expect(new Set(await ids({ categoria: cat.slug }))).toEqual(
+          new Set([disponible.id, agotada.id, sinBrazos.id, parte.id]),
+        );
+      }));
+
+    it('por significado con la clave del panel; sin ella o si falla, solo por palabras', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const cercano = await producto(c.bd, cat.id, { nombre: 'Taburete alto' });
+        await guardarEmbedding(c.bd, {
+          productId: cercano.id,
+          modelo: NOMBRE_MODELO_EMBEDDINGS,
+          hash: 'a'.repeat(64),
+          vector: vectorEje(7),
+        });
+        const { catalogo } = servicios(c);
+        const texto = 'algo para sentarme en la barra de la cocina';
+
+        const clave = conClave(c);
+        consultas.length = 0;
+        const conSemantica = await catalogo.buscar({ texto, categoria: cat.slug });
+        expect(conSemantica).toMatchObject({ semantica: true });
+        expect(conSemantica.productos.map((p) => p.id)).toEqual([cercano.id]);
+        expect(consultas).toEqual([texto]);
+
+        generadorFalla = true;
+        try {
+          const caida = await catalogo.buscar({ texto, categoria: cat.slug });
+          expect(caida).toEqual({ productos: [], semantica: false });
+        } finally {
+          generadorFalla = false;
+        }
+
+        clave.mockResolvedValue(null);
+        expect(await catalogo.buscar({ texto: 'taburete', categoria: cat.slug })).toMatchObject({
+          semantica: false,
+          productos: [{ id: cercano.id }],
+        });
+      }));
+
+    it('no expone precio, stock ni datos internos', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const p = await producto(c.bd, cat.id, {
+          atributos: { catalogo: { pagina: '3' }, caracteristicas: ['Base nylon'] },
+        });
+        const { productos } = await servicios(c).catalogo.buscar({ texto: p.referencia });
+        expect(Object.keys(productos[0] ?? {}).sort()).toEqual(
+          [
+            'caracteristicas',
+            'categoria',
+            'codigo',
+            'estado',
+            'familia',
+            'id',
+            'imagen',
+            'nombre',
+            'referencia',
+            'tipo',
+          ].sort(),
+        );
+        expect(JSON.stringify(productos)).not.toMatch(/stock|precio|pagina/i);
+      }));
+  });
+
+  describe('obtener_producto y disponibilidad', () => {
+    it('ficha con atributos curados, variantes y paquetes; la fecha solo si está por llegar', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const familia = unico();
+        const futura = new Date(Date.now() + 20 * 24 * 60 * 60_000);
+        const silla = await producto(c.bd, cat.id, {
+          familia,
+          estado: 'PROXIMAMENTE',
+          disponibleDesde: futura,
+          atributos: {
+            catalogo: { pagina: '9' },
+            caracteristicas: ['Espaldar en malla'],
+            mecanismo: 'MS',
+            brazo: 'BR-T',
+            mecanismosDelModelo: ['MS', 'MB2'],
+          },
+        });
+        const variante = await producto(c.bd, cat.id, { familia });
+        await producto(c.bd, cat.id, { familia, activo: false });
+        const otra = await producto(c.bd, cat.id);
+        const paquete = await c.bd.productBundle.create({
+          data: {
+            clave: `PAQ:${unico()}`,
+            nombre: 'Paquete de prueba',
+            items: { create: [{ productId: silla.id }, { productId: otra.id, orden: 1 }] },
+          },
+          select: { id: true },
+        });
+        const { catalogo } = servicios(c);
+        const ficha = await catalogo.ficha(silla.id);
+        expect(ficha).toMatchObject({
+          id: silla.id,
+          estado: 'PROXIMAMENTE',
+          disponibleDesde: futura.toISOString().slice(0, 10),
+          caracteristicas: ['Espaldar en malla'],
+          mecanismo: 'MS',
+          brazo: 'BR-T',
+          variantes: [{ id: variante.id }],
+          paquetes: [{ id: paquete.id, items: [{ id: silla.id }, { id: otra.id }] }],
+        });
+        expect(JSON.stringify(ficha)).not.toMatch(/pagina|mecanismosDelModelo|stock/);
+
+        await c.bd.product.update({
+          where: { id: silla.id },
+          data: { disponibleDesde: new Date('2020-01-01') },
+        });
+        expect((await catalogo.ficha(silla.id))?.disponibleDesde).toBeNull();
+        await c.bd.product.update({ where: { id: otra.id }, data: { activo: false } });
+        expect((await catalogo.ficha(silla.id))?.paquetes).toEqual([]);
+        expect(await catalogo.ficha(otra.id)).toBeNull();
+      }));
+
+    it('disponibilidad de productos y paquetes, sin cantidades', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const [disponible, agotado, accesorio, inactivo] = await Promise.all([
+          producto(c.bd, cat.id),
+          producto(c.bd, cat.id, { estado: 'AGOTADO' }),
+          producto(c.bd, cat.id, { estado: 'NO_APLICA' }),
+          producto(c.bd, cat.id, { activo: false }),
+        ]);
+        const paquete = await c.bd.productBundle.create({
+          data: {
+            clave: `PAQ:${unico()}`,
+            nombre: 'Paquete',
+            items: { create: [{ productId: disponible.id }, { productId: agotado.id }] },
+          },
+          select: { id: true },
+        });
+        const estados = await servicios(c).catalogo.disponibilidad([
+          agotado.id,
+          disponible.id,
+          paquete.id,
+          accesorio.id,
+          inactivo.id,
+          disponible.id,
+        ]);
+        expect(estados).toEqual([
+          { id: agotado.id, tipo: 'producto', estado: 'AGOTADO', disponibleDesde: null },
+          { id: disponible.id, tipo: 'producto', estado: 'DISPONIBLE', disponibleDesde: null },
+          { id: paquete.id, tipo: 'paquete', estado: 'AGOTADO', disponibleDesde: null },
+          { id: accesorio.id, tipo: 'producto', estado: 'NO_APLICA', disponibleDesde: null },
+        ]);
+      }));
+  });
+
+  describe('compatibilidad_partes', () => {
+    it('solo las verificadas y entre productos activos; con los dos ids nunca dice que no', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const silla = await producto(c.bd, cat.id);
+        const [verificada, sinVerificar, inactiva] = await Promise.all([
+          producto(c.bd, cat.id, { tipo: 'PARTE' }),
+          producto(c.bd, cat.id, { tipo: 'PARTE' }),
+          producto(c.bd, cat.id, { tipo: 'PARTE', activo: false }),
+        ]);
+        await c.bd.productCompatibility.createMany({
+          data: [
+            { productoId: silla.id, parteId: verificada.id, fuente: 'prueba', verificado: true },
+            { productoId: silla.id, parteId: sinVerificar.id, fuente: 'prueba', verificado: false },
+            { productoId: silla.id, parteId: inactiva.id, fuente: 'prueba', verificado: true },
+          ],
+        });
+        const { catalogo } = servicios(c);
+        const partes = await catalogo.compatibilidad({ productoId: silla.id });
+        expect(partes.partes?.map((p) => p.id)).toEqual([verificada.id]);
+        expect(JSON.stringify(partes)).not.toContain('fuente');
+        expect(await catalogo.compatibilidad({ parteId: verificada.id })).toMatchObject({
+          productos: [{ id: silla.id }],
+        });
+        expect(
+          await catalogo.compatibilidad({ productoId: silla.id, parteId: verificada.id }),
+        ).toEqual({ compatible: true });
+        expect(
+          await catalogo.compatibilidad({ productoId: silla.id, parteId: sinVerificar.id }),
+        ).toEqual({ compatible: null });
+        await expect(catalogo.compatibilidad({ parteId: inactiva.id })).rejects.toMatchObject({
+          codigo: 'NO_ENCONTRADO',
+        });
+      }));
+  });
+
+  describe('agregar_a_cotizacion', () => {
+    async function conPrecio(bd: Bd, ids: { productId?: string; bundleId?: string }) {
+      const { l1, l2 } = await listas(bd);
+      await bd.priceListItem.createMany({
+        data: [
+          { priceListId: l1, ...ids, precio: 1000 },
+          { priceListId: l2, ...ids, precio: 800 },
+        ],
+      });
+    }
+
+    it('deja, reemplaza y quita líneas; más del stock queda sujeto a confirmación', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const silla = await producto(c.bd, cat.id, { stock: 5 });
+        await conPrecio(c.bd, { productId: silla.id });
+        const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
+        const { carrito } = servicios(c);
+
+        expect(await carrito.fijar(sesion, { productoId: silla.id, cantidad: 2 })).toEqual({
+          ok: true,
+          lineas: [
+            {
+              id: silla.id,
+              tipo: 'producto',
+              referencia: silla.referencia,
+              nombre: 'Producto del asesor',
+              cantidad: 2,
+              sujetaAConfirmacion: false,
+            },
+          ],
+        });
+        const mas = await carrito.fijar(sesion, { productoId: silla.id, cantidad: 6 });
+        expect(mas).toMatchObject({
+          ok: true,
+          lineas: [{ cantidad: 6, sujetaAConfirmacion: true }],
+        });
+        expect(JSON.stringify(mas)).not.toMatch(/stock|precio|"5"/);
+        expect(await carrito.fijar(sesion, { productoId: silla.id, cantidad: 0 })).toEqual({
+          ok: true,
+          lineas: [],
+        });
+        expect(await c.bd.cartItem.count({ where: { sessionId: sesion.id } })).toBe(0);
+      }));
+
+    it('rechaza lo agotado, lo que está por llegar, lo inactivo y lo que no tiene precio', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const futura = new Date(Date.now() + 10 * 24 * 60 * 60_000);
+        const [agotado, proximo, inactivo, sinPrecio, otra] = await Promise.all([
+          producto(c.bd, cat.id, { estado: 'AGOTADO' }),
+          producto(c.bd, cat.id, { estado: 'PROXIMAMENTE', disponibleDesde: futura }),
+          producto(c.bd, cat.id, { activo: false }),
+          producto(c.bd, cat.id, { tipo: 'PARTE' }),
+          producto(c.bd, cat.id, { tipo: 'PARTE' }),
+        ]);
+        const paquete = await c.bd.productBundle.create({
+          data: {
+            clave: `PAQ:${unico()}`,
+            nombre: 'Juego de prueba',
+            items: { create: [{ productId: sinPrecio.id }, { productId: otra.id }] },
+          },
+          select: { id: true },
+        });
+        await conPrecio(c.bd, { bundleId: paquete.id });
+        const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
+        const { carrito } = servicios(c);
+        const fijar = (productoId: string) => carrito.fijar(sesion, { productoId, cantidad: 1 });
+
+        expect(await fijar(agotado.id)).toEqual({ ok: false, motivo: 'AGOTADO' });
+        expect(await fijar(proximo.id)).toEqual({
+          ok: false,
+          motivo: 'PROXIMAMENTE',
+          disponibleDesde: futura.toISOString().slice(0, 10),
+        });
+        expect(await fijar(inactivo.id)).toEqual({ ok: false, motivo: 'NO_EXISTE' });
+        expect(await fijar(sinPrecio.id)).toEqual({
+          ok: false,
+          motivo: 'SIN_PRECIO',
+          paquetes: [{ id: paquete.id, nombre: 'Juego de prueba' }],
+        });
+        expect(await carrito.fijar(sesion, { paqueteId: paquete.id, cantidad: 3 })).toMatchObject({
+          ok: true,
+          lineas: [{ id: paquete.id, tipo: 'paquete', cantidad: 3, sujetaAConfirmacion: false }],
+        });
+        // Si uno de sus productos se agota, el paquete ya no entra.
+        await c.bd.product.update({
+          where: { id: otra.id },
+          data: { estado: 'AGOTADO', stock: 0 },
+        });
+        expect(await carrito.fijar(sesion, { paqueteId: paquete.id, cantidad: 4 })).toEqual({
+          ok: false,
+          motivo: 'AGOTADO',
+        });
+        // Y la línea que ya estaba queda sujeta a confirmación.
+        expect(await carrito.lineas(sesion.id)).toMatchObject([{ sujetaAConfirmacion: true }]);
+      }));
+
+    it(`tope de ${LIMITES_CARRITO.lineas} líneas por sesión; cada sesión tiene su carrito`, () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const productos = await Promise.all(
+          Array.from({ length: LIMITES_CARRITO.lineas + 1 }, () => producto(c.bd, cat.id)),
+        );
+        const { l1 } = await listas(c.bd);
+        await c.bd.priceListItem.createMany({
+          data: productos.map((p) => ({ priceListId: l1, productId: p.id, precio: 1000 })),
+        });
+        const sesion = await sesionEn(c.bd, l1);
+        const otra = await sesionEn(c.bd, l1);
+        const { carrito } = servicios(c);
+        let ultimo: ResultadoCarrito | undefined;
+        for (const p of productos.slice(0, LIMITES_CARRITO.lineas)) {
+          ultimo = await carrito.fijar(sesion, { productoId: p.id, cantidad: 1 });
+        }
+        expect(ultimo).toMatchObject({ ok: true });
+        const extra = productos.at(-1)?.id ?? '';
+        expect(await carrito.fijar(sesion, { productoId: extra, cantidad: 1 })).toEqual({
+          ok: false,
+          motivo: 'CARRITO_LLENO',
+        });
+        // Cambiar la cantidad de una línea que ya está sí se puede.
+        expect(
+          await carrito.fijar(sesion, { productoId: productos[0]?.id ?? '', cantidad: 2 }),
+        ).toMatchObject({ ok: true });
+        expect(await carrito.fijar(otra, { productoId: extra, cantidad: 1 })).toMatchObject({
+          ok: true,
+          lineas: [{ id: extra }],
+        });
+      }));
+  });
+
+  describe('la lista sale de la sesión', () => {
+    it('el mismo producto vale según la lista de cada sesión y el modelo no ve el valor', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const silla = await producto(c.bd, cat.id);
+        const { l1, l2 } = await listas(c.bd);
+        await c.bd.priceListItem.createMany({
+          data: [
+            { priceListId: l1, productId: silla.id, precio: 1000 },
+            { priceListId: l2, productId: silla.id, precio: 800 },
+          ],
+        });
+        const { herramientas } = servicios(c);
+        const precioCon = async (sesion: SesionValidada) => {
+          const h = herramientas.paraSesion(sesion);
+          const opciones = { toolCallId: 'llamada-1', messages: [], context: {} };
+          const salida = await h.precio_para_cliente.execute?.({ ids: [silla.id] }, opciones);
+          const alModelo = await h.precio_para_cliente.toModelOutput?.({
+            toolCallId: 'llamada-1',
+            input: { ids: [silla.id] },
+            output: salida as never,
+          });
+          return { salida, alModelo };
+        };
+        const uno = await precioCon(await sesionEn(c.bd, l1));
+        const dos = await precioCon(await sesionEn(c.bd, l2));
+        expect(uno.salida).toEqual([{ id: silla.id, tipo: 'producto', precioSinIva: 1000 }]);
+        expect(dos.salida).toEqual([{ id: silla.id, tipo: 'producto', precioSinIva: 800 }]);
+        expect(JSON.stringify(uno.alModelo)).not.toMatch(/precioSinIva|:(1000|800)\b/);
+        expect(JSON.stringify(uno.alModelo)).toContain('"tienePrecio":true');
+      }));
+
+    it('una falla interna llega al modelo sin detalles', () =>
+      prueba(async (c) => {
+        const { herramientas, catalogo } = servicios(c);
+        vi.spyOn(catalogo, 'disponibilidad').mockRejectedValue(new Error('detalle secreto de BD'));
+        const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
+        const salida = await herramientas
+          .paraSesion(sesion)
+          .disponibilidad.execute?.(
+            { ids: [sesion.id] },
+            { toolCallId: 'x', messages: [], context: {} },
+          );
+        expect(salida).toMatchObject({ error: { codigo: 'NO_DISPONIBLE' } });
+        expect(JSON.stringify(salida)).not.toContain('secreto');
+      }));
+  });
+});
