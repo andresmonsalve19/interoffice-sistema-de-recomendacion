@@ -4,8 +4,8 @@ import {
   type EntradaBuscarProductos,
   type EntradaCompatibilidadPartes,
   type EstadoProducto,
+  type TipoProducto,
   type FichaProducto,
-  type GeneradorDeEmbeddings,
   type Imagen,
   LIMITES_HERRAMIENTAS,
   type PaqueteDeProducto,
@@ -15,9 +15,16 @@ import {
   type ResultadoCompatibilidad,
   ErrorDeHerramienta,
 } from '@interoffice/ai';
-import { buscarProductosCercanos, type ClientePrisma, type Prisma } from '@interoffice/db';
+import {
+  buscarProductosCercanos,
+  type ClientePrisma,
+  type EstadoProducto as EstadoProductoBd,
+  type Prisma,
+  type TipoProducto as TipoProductoBd,
+} from '@interoffice/db';
+import { quitarDatosPersonales, quitarInvisibles } from '@interoffice/shared';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
-import { ClavesService } from '../../ia/claves.service.js';
+import { GatewayIaService } from '../../ia/gateway.service.js';
 import {
   compactar,
   contieneFrase,
@@ -25,11 +32,8 @@ import {
   fechaVisible,
   palabras,
   terminosDeConsulta,
+  tramosDeConsulta,
 } from './texto.js';
-
-/** Crea el generador de embeddings con la clave de OpenAI del panel (las pruebas lo simulan). */
-export type FabricaEmbeddings = (clave: string) => GeneradorDeEmbeddings;
-export const FABRICA_EMBEDDINGS = Symbol('FABRICA_EMBEDDINGS');
 
 /** Topes propios del catálogo del asesor (ADR-017). */
 export const LIMITES_CATALOGO_ASESOR = {
@@ -41,10 +45,45 @@ export const LIMITES_CATALOGO_ASESOR = {
   variantes: 20,
   paquetesEnFicha: 10,
   compatibles: 30,
+  /** Largo de los textos del catálogo que llegan al modelo (tokens e inyección, docs/03 §24). */
+  largoDescripcion: 1_500,
+  largoTexto: 200,
+  /** Largo mínimo de un código para compararlo con un tramo de la consulta. */
+  largoCodigo: 3,
 } as const;
 
-/** Constante de la fusión por rangos (RRF): suaviza la diferencia entre los primeros puestos. */
-const RRF = 60;
+/**
+ * Pesos de la búsqueda por palabras y de la fusión (ADR-017). La fusión por rangos (RRF) suma
+ * `1 / (RRF + puesto)` de cada lista; los extras ordenan por encima lo que es seguro: el código
+ * exacto, luego un código dentro de la consulta y luego todas las palabras.
+ */
+export const PESOS_BUSQUEDA = {
+  /** Suaviza la diferencia entre los primeros puestos. */
+  rrf: 60,
+  /** La consulta entera es el código o la referencia. */
+  codigoExacto: 3,
+  /** Unas palabras seguidas de la consulta son un código. */
+  codigoEnConsulta: 2,
+  extraCodigoExacto: 10,
+  extraCodigoEnConsulta: 5,
+  /** Todas las palabras: apenas por encima de lo que solo trae el significado. */
+  extraTodasLasPalabras: 0.02,
+  /** Margen de redondeo de "todas las palabras" (la suma de pesos sobre el total). */
+  todasLasPalabras: 0.999,
+} as const;
+
+/** Los enums de las herramientas son los de la BD: si el esquema cambia, esto no compila. */
+type Iguales<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const ENUMS_AL_DIA: [
+  Iguales<TipoProducto, TipoProductoBd>,
+  Iguales<EstadoProducto, EstadoProductoBd>,
+] = [true, true];
+void ENUMS_AL_DIA;
+
+/** Un texto del catálogo para el modelo: sin invisibles y recortado (defensa en profundidad). */
+function limpio(texto: string, largo: number = LIMITES_CATALOGO_ASESOR.largoTexto): string {
+  return quitarInvisibles(texto).slice(0, largo);
+}
 
 /** Estados que se pueden cotizar (context/09). */
 export const COTIZABLES: readonly EstadoProducto[] = ['DISPONIBLE', 'NO_APLICA'];
@@ -102,38 +141,39 @@ export function leerAtributos(json: Prisma.JsonValue): Atributos {
 
 const imagen = (fila: { path: string; alt: string }): Imagen => ({
   ruta: fila.path,
-  alt: fila.alt,
+  alt: limpio(fila.alt),
 });
 
-function resumen(fila: FilaResumen): ProductoResumen {
-  const { caracteristicas } = leerAtributos(fila.atributos);
+function resumen(fila: FilaResumen, atributos = leerAtributos(fila.atributos)): ProductoResumen {
   const primera = fila.imagenes[0];
   return {
     id: fila.id,
     codigo: fila.codigo,
-    referencia: fila.referencia,
-    nombre: fila.nombre,
+    referencia: limpio(fila.referencia),
+    nombre: limpio(fila.nombre),
     tipo: fila.tipo,
     categoria: fila.categoria.slug,
     familia: fila.familia,
     estado: fila.estado,
-    caracteristicas: caracteristicas.slice(0, LIMITES_CATALOGO_ASESOR.caracteristicasEnResumen),
+    caracteristicas: atributos.caracteristicas
+      .slice(0, LIMITES_CATALOGO_ASESOR.caracteristicasEnResumen)
+      .map((c) => limpio(c)),
     imagen: primera ? imagen(primera) : null,
   };
 }
 
 const breve = (fila: FilaBreve): ProductoBreve => ({
   id: fila.id,
-  referencia: fila.referencia,
-  nombre: fila.nombre,
+  referencia: limpio(fila.referencia),
+  nombre: limpio(fila.nombre),
   tipo: fila.tipo,
   categoria: fila.categoria.slug,
   estado: fila.estado,
 });
 
 /** Lo que se compara por palabras y por código de un producto. */
-function indice(fila: FilaResumen) {
-  const { caracteristicas, mecanismo, brazo } = leerAtributos(fila.atributos);
+function indice(fila: FilaResumen, atributos: Atributos) {
+  const { caracteristicas, mecanismo, brazo } = atributos;
   const texto = [
     fila.codigo,
     fila.referencia,
@@ -154,7 +194,7 @@ function indice(fila: FilaResumen) {
   return {
     palabras: palabras(texto),
     codigos,
-    caracteristicas: [mecanismo, brazo, ...caracteristicas].filter(Boolean).join(' · '),
+    caracteristicas: [mecanismo, brazo, ...caracteristicas].filter((v): v is string => !!v),
   };
 }
 
@@ -179,6 +219,53 @@ export function estadoDePaquete(
   };
 }
 
+interface Candidato {
+  fila: { id: string };
+  indice: { palabras: string[]; codigos: string[] };
+}
+
+/**
+ * Los candidatos que coinciden por palabras o por código, del mejor al peor. El puntaje es
+ * `codigoExacto` si la consulta entera es un código, `codigoEnConsulta` si unas palabras seguidas
+ * lo son, y si no la fracción del peso de las palabras halladas: una palabra rara ("zafiro") pesa
+ * más que una que está en medio catálogo ("silla"). Vale con la mitad de las palabras o más.
+ */
+export function puntajesPorPalabras(
+  texto: string,
+  candidatos: readonly Candidato[],
+): { id: string; puntaje: number }[] {
+  const consulta = compactar(texto);
+  const tramos = tramosDeConsulta(texto);
+  const terminos = terminosDeConsulta(texto);
+  const minimo = Math.max(1, Math.ceil(terminos.length / 2));
+  const pesos = terminos.map((t) => {
+    const conTermino = candidatos.filter((c) => contieneTermino(c.indice.palabras, t)).length;
+    return Math.log(1 + candidatos.length / Math.max(1, conTermino));
+  });
+  const pesoTotal = pesos.reduce((a, b) => a + b, 0);
+  return candidatos
+    .map((c) => {
+      const exacto = c.indice.codigos.includes(consulta);
+      const enConsulta = c.indice.codigos.some(
+        (k) => k.length >= LIMITES_CATALOGO_ASESOR.largoCodigo && tramos.has(k),
+      );
+      const halladas = terminos.map((t) => contieneTermino(c.indice.palabras, t));
+      const cuantas = halladas.filter(Boolean).length;
+      const peso = halladas.reduce((suma, si, i) => suma + (si ? (pesos[i] ?? 0) : 0), 0);
+      const puntaje = exacto
+        ? PESOS_BUSQUEDA.codigoExacto
+        : enConsulta
+          ? PESOS_BUSQUEDA.codigoEnConsulta
+          : pesoTotal > 0
+            ? peso / pesoTotal
+            : 0;
+      return { id: c.fila.id, puntaje, vale: exacto || enConsulta || cuantas >= minimo };
+    })
+    .filter((l) => l.vale)
+    .sort((a, b) => b.puntaje - a.puntaje)
+    .map(({ id, puntaje }) => ({ id, puntaje }));
+}
+
 /** Paquetes con al menos un producto y todos activos (los mismos que tienen precio, 3.7). */
 export const PAQUETE_VIGENTE = {
   items: { some: {}, every: { producto: { activo: true } } },
@@ -195,97 +282,106 @@ export class CatalogoAsesorService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(RELOJ) private readonly reloj: Reloj,
-    @Inject(FABRICA_EMBEDDINGS) private readonly fabricaEmbeddings: FabricaEmbeddings,
-    private readonly claves: ClavesService,
+    @Inject(GatewayIaService) private readonly gateway: GatewayIaService,
   ) {}
 
   /**
    * Por palabras y por significado, fusionados por rangos. Un código o referencia exactos van
-   * primero. Sin la clave de OpenAI o si el embedding falla, solo por palabras
-   * (`semantica: false`).
+   * primero. Sin la clave de OpenAI, si el embedding falla o si el código ya coincide exacto,
+   * solo por palabras (`semantica: false`).
    */
   async buscar(entrada: EntradaBuscarProductos): Promise<ResultadoBusqueda> {
     const limite = entrada.limite ?? LIMITES_HERRAMIENTAS.resultadosPorDefecto;
+    // "" es "sin filtro": los modelos lo mandan en los campos opcionales.
+    const texto = entrada.texto?.trim() || undefined;
+    const categoria = entrada.categoria?.trim() || undefined;
+    if (categoria) await this.revisarCategoria(categoria);
     const filas = await this.bd.product.findMany({
       where: {
         activo: true,
-        ...(entrada.categoria ? { categoria: { slug: entrada.categoria } } : {}),
+        ...(categoria ? { categoria: { slug: categoria } } : {}),
         ...(entrada.tipo ? { tipo: entrada.tipo } : {}),
         ...(entrada.soloDisponibles ? { estado: { in: [...COTIZABLES] } } : {}),
       },
       select: SELECCION_RESUMEN,
       orderBy: [{ categoria: { orden: 'asc' } }, { referencia: 'asc' }, { id: 'asc' }],
     });
-    const atributos = entrada.atributos ?? [];
+    const frases = entrada.atributos ?? [];
     const candidatos = filas
-      .map((fila) => ({ fila, indice: indice(fila) }))
-      .filter((c) => atributos.every((a) => contieneFrase(c.indice.caracteristicas, a)));
+      .map((fila) => {
+        const atributos = leerAtributos(fila.atributos);
+        return { fila, atributos, indice: indice(fila, atributos) };
+      })
+      .filter((c) => frases.every((f) => contieneFrase(c.indice.caracteristicas, f)));
+    const aResumen = (c: (typeof candidatos)[number]) => resumen(c.fila, c.atributos);
 
-    if (!entrada.texto) {
-      return {
-        productos: candidatos.slice(0, limite).map((c) => resumen(c.fila)),
-        semantica: false,
-      };
+    if (!texto) {
+      return { productos: candidatos.slice(0, limite).map(aResumen), semantica: false };
     }
 
-    const consulta = compactar(entrada.texto);
-    const terminos = terminosDeConsulta(entrada.texto);
-    const minimo = Math.max(1, Math.ceil(terminos.length / 2));
-    // Una palabra rara ("zafiro") pesa más que una que está en medio catálogo ("silla").
-    const pesos = terminos.map((t) => {
-      const conTermino = candidatos.filter((c) => contieneTermino(c.indice.palabras, t)).length;
-      return Math.log(1 + candidatos.length / Math.max(1, conTermino));
-    });
-    const pesoTotal = pesos.reduce((a, b) => a + b, 0);
-    const lexicos = candidatos
-      .map((c) => {
-        const exacto = c.indice.codigos.includes(consulta);
-        const contenido = c.indice.codigos.some((k) => k.length >= 4 && consulta.includes(k));
-        const halladas = terminos.map((t) => contieneTermino(c.indice.palabras, t));
-        const cuantas = halladas.filter(Boolean).length;
-        const peso = halladas.reduce((suma, si, i) => suma + (si ? (pesos[i] ?? 0) : 0), 0);
-        const puntaje = exacto ? 3 : contenido ? 2 : pesoTotal > 0 ? peso / pesoTotal : 0;
-        return { id: c.fila.id, puntaje, vale: exacto || contenido || cuantas >= minimo };
-      })
-      .filter((l) => l.vale)
-      .sort((a, b) => b.puntaje - a.puntaje);
+    const lexicos = puntajesPorPalabras(texto, candidatos);
+    const hayCodigoExacto = lexicos.some((l) => l.puntaje >= PESOS_BUSQUEDA.codigoExacto);
+    const semanticos = hayCodigoExacto
+      ? null
+      : await this.cercanos(
+          texto,
+          candidatos.map((c) => c.fila.id),
+        );
 
-    const semanticos = await this.cercanos(entrada.texto);
-    const porId = new Map(candidatos.map((c) => [c.fila.id, c.fila]));
+    const porId = new Map(candidatos.map((c) => [c.fila.id, c]));
     const fusion = new Map<string, number>();
     lexicos.forEach((l, i) => {
-      // Todas las palabras: por encima de lo que solo trae la búsqueda por significado.
-      const extra = l.puntaje >= 3 ? 10 : l.puntaje >= 2 ? 5 : l.puntaje >= 0.999 ? 0.02 : 0;
-      fusion.set(l.id, 1 / (RRF + i) + extra);
+      const extra =
+        l.puntaje >= PESOS_BUSQUEDA.codigoExacto
+          ? PESOS_BUSQUEDA.extraCodigoExacto
+          : l.puntaje >= PESOS_BUSQUEDA.codigoEnConsulta
+            ? PESOS_BUSQUEDA.extraCodigoEnConsulta
+            : l.puntaje >= PESOS_BUSQUEDA.todasLasPalabras
+              ? PESOS_BUSQUEDA.extraTodasLasPalabras
+              : 0;
+      fusion.set(l.id, 1 / (PESOS_BUSQUEDA.rrf + i) + extra);
     });
     (semanticos ?? [])
       .filter((id) => porId.has(id))
-      .forEach((id, i) => fusion.set(id, (fusion.get(id) ?? 0) + 1 / (RRF + i)));
+      .forEach((id, i) => fusion.set(id, (fusion.get(id) ?? 0) + 1 / (PESOS_BUSQUEDA.rrf + i)));
 
     const productos = [...fusion.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, limite)
       .flatMap(([id]) => {
-        const fila = porId.get(id);
-        return fila ? [resumen(fila)] : [];
+        const c = porId.get(id);
+        return c ? [aResumen(c)] : [];
       });
     return { productos, semantica: semanticos !== null };
   }
 
-  /** Ids de los productos activos más cercanos por significado, o `null` si no se pudo. */
-  private async cercanos(texto: string): Promise<string[] | null> {
+  /** Una categoría que no existe es un error con las válidas: el modelo puede corregirse. */
+  private async revisarCategoria(slug: string): Promise<void> {
+    const categorias = await this.bd.category.findMany({
+      select: { slug: true },
+      orderBy: [{ orden: 'asc' }, { slug: 'asc' }],
+    });
+    if (categorias.some((c) => c.slug === slug)) return;
+    throw new ErrorDeHerramienta(
+      'NO_ENCONTRADO',
+      `No existe esa categoría. Use una de: ${categorias.map((c) => c.slug).join(', ')}.`,
+    );
+  }
+
+  /**
+   * Ids de los candidatos más cercanos por significado, o `null` si no se pudo. Al proveedor va
+   * el texto sin correos ni números largos (docs/03 §4 y §24); si no queda nada, no se envía.
+   */
+  private async cercanos(texto: string, candidatos: readonly string[]): Promise<string[] | null> {
+    const sinDatos = quitarDatosPersonales(texto);
+    if (!sinDatos || candidatos.length === 0) return null;
     try {
-      const clave = await this.claves.claveActiva('OPENAI');
-      if (!clave) {
-        this.registro.warn({ evento: 'asesor.busqueda_sin_semantica', motivo: 'sin_clave' });
-        return null;
-      }
-      const generador = this.fabricaEmbeddings(clave);
-      const [vector] = await generador.generar([texto]);
-      if (!vector) return null;
-      const filas = await buscarProductosCercanos(this.bd, vector, {
-        modelo: generador.modelo,
+      const embedding = await this.gateway.embeddingDeConsulta(sinDatos);
+      if (!embedding) return null;
+      const filas = await buscarProductosCercanos(this.bd, embedding.vector, {
+        modelo: embedding.modelo,
         limite: LIMITES_CATALOGO_ASESOR.vecinos,
+        soloIds: candidatos,
       });
       return filas.map((f) => f.productId);
     } catch (error) {
@@ -342,10 +438,14 @@ export class CatalogoAsesorService {
     const { caracteristicas, mecanismo, brazo } = leerAtributos(fila.atributos);
     const paquetes: PaqueteDeProducto[] = fila.paquetes.map(({ paquete }) => ({
       id: paquete.id,
-      nombre: paquete.nombre,
-      items: paquete.items.map(({ producto }) => producto),
+      nombre: limpio(paquete.nombre),
+      items: paquete.items.map(({ producto }) => ({
+        id: producto.id,
+        referencia: limpio(producto.referencia),
+        nombre: limpio(producto.nombre),
+      })),
     }));
-    const base = resumen(fila);
+    const base = resumen(fila, { caracteristicas, mecanismo, brazo });
     return {
       id: base.id,
       codigo: base.codigo,
@@ -355,13 +455,19 @@ export class CatalogoAsesorService {
       categoria: base.categoria,
       familia: base.familia,
       estado: base.estado,
-      caracteristicas: caracteristicas.slice(0, LIMITES_CATALOGO_ASESOR.caracteristicasEnFicha),
-      descripcion: fila.descripcion,
-      mecanismo,
-      brazo,
+      caracteristicas: caracteristicas
+        .slice(0, LIMITES_CATALOGO_ASESOR.caracteristicasEnFicha)
+        .map((c) => limpio(c)),
+      descripcion: limpio(fila.descripcion, LIMITES_CATALOGO_ASESOR.largoDescripcion),
+      mecanismo: mecanismo && limpio(mecanismo),
+      brazo: brazo && limpio(brazo),
       disponibleDesde: fechaVisible(fila.estado, fila.disponibleDesde, new Date(this.reloj())),
       imagenes: fila.imagenes.map(imagen),
-      variantes,
+      variantes: variantes.map((v) => ({
+        ...v,
+        referencia: limpio(v.referencia),
+        nombre: limpio(v.nombre),
+      })),
       paquetes,
     };
   }

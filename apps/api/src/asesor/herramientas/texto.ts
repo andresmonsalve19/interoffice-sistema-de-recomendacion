@@ -1,4 +1,5 @@
-import { periodos } from '../../gasto/periodos.js';
+import type { EstadoProducto } from '@interoffice/ai';
+import { diaEnColombia } from '../../comun/fecha-colombia.js';
 
 /**
  * Búsqueda por palabras del asesor (tarea 5.2, ADR-017): sin tildes, sin mayúsculas y con el
@@ -62,9 +63,33 @@ export function singular(palabra: string): string {
     : palabra;
 }
 
+/** Las palabras normalizadas y en singular, en orden y con las repetidas (para frases). */
+export function tokens(texto: string): string[] {
+  return normalizar(texto).split(' ').filter(Boolean).map(singular);
+}
+
 /** Las palabras normalizadas y en singular, sin repetir. */
 export function palabras(texto: string): string[] {
-  return [...new Set(normalizar(texto).split(' ').filter(Boolean).map(singular))];
+  return [...new Set(tokens(texto))];
+}
+
+/** Palabras seguidas de la consulta que se comparan con un código compactado ("br t" → "brt"). */
+const PALABRAS_POR_CODIGO = 4;
+
+/**
+ * Los tramos de 1 a 4 palabras seguidas de la consulta, compactados: un código se compara con
+ * ellos y no con la consulta entera, que pegaría palabras distintas ("silla amarilla" contiene
+ * "amari", y "renovar" contiene "enova").
+ */
+export function tramosDeConsulta(texto: string): Set<string> {
+  const lista = normalizar(texto).split(' ').filter(Boolean);
+  const tramos = new Set<string>();
+  for (let i = 0; i < lista.length; i++) {
+    for (let n = 1; n <= PALABRAS_POR_CODIGO && i + n <= lista.length; n++) {
+      tramos.add(lista.slice(i, i + n).join(''));
+    }
+  }
+  return tramos;
 }
 
 /** Las palabras de una consulta que sirven para buscar (sin vacías ni letras sueltas). */
@@ -83,13 +108,14 @@ export function contieneTermino(palabrasProducto: readonly string[], termino: st
 }
 
 /**
- * Una frase de característica ("brazos fijos") está en el texto si sus palabras aparecen
- * seguidas, comparadas en singular.
+ * Una frase ("brazos fijos") está en alguna de las características si sus palabras aparecen
+ * seguidas en ella, comparadas en singular. Cada característica por separado: una frase no se
+ * arma con el final de una y el comienzo de otra.
  */
-export function contieneFrase(textoProducto: string, frase: string): boolean {
-  const buscada = palabras(frase).join(' ');
+export function contieneFrase(caracteristicas: readonly string[], frase: string): boolean {
+  const buscada = tokens(frase).join(' ');
   if (!buscada) return false;
-  return ` ${palabras(textoProducto).join(' ')} `.includes(` ${buscada} `);
+  return caracteristicas.some((c) => ` ${tokens(c).join(' ')} `.includes(` ${buscada} `));
 }
 
 /**
@@ -97,8 +123,12 @@ export function contieneFrase(textoProducto: string, frase: string): boolean {
  * es hoy o después, en la hora de Colombia (context/12 B18 y B19). Si no, `null`: el asesor dice
  * que comercial confirma.
  */
-export function fechaVisible(estado: string, fecha: Date | null, ahora: Date): string | null {
+export function fechaVisible(
+  estado: EstadoProducto,
+  fecha: Date | null,
+  ahora: Date,
+): string | null {
   if (estado !== 'PROXIMAMENTE' || !fecha) return null;
   const dia = fecha.toISOString().slice(0, 10);
-  return dia >= periodos(ahora).hoy ? dia : null;
+  return dia >= diaEnColombia(ahora) ? dia : null;
 }

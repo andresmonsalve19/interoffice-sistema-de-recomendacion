@@ -7,7 +7,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@interoffice/db';
-import { AsesorModule, type OpcionesAsesor } from './asesor/asesor.module.js';
+import { AsesorModule } from './asesor/asesor.module.js';
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
@@ -77,10 +77,8 @@ export interface OpcionesApp {
   authAdmin?: OpcionesAuthAdmin;
   /** Tiempos y hora del tablero de gasto. */
   gasto?: Partial<OpcionesGasto>;
-  /** Fábrica de modelos simulados y esperas cortas del gateway de IA. */
+  /** Modelos y embeddings simulados y esperas cortas del gateway de IA. */
   ia?: OpcionesGateway;
-  /** Embeddings simulados para las búsquedas del asesor. */
-  asesor?: OpcionesAsesor;
 }
 
 @Module({})
@@ -105,7 +103,7 @@ export class AppModule {
         ClientesModule,
         ImportacionesModule.con(opciones.encolador),
         IaModule.con(opciones.ia),
-        AsesorModule.con(opciones.asesor),
+        AsesorModule,
         GastoModule.con(opciones.gasto),
         ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),

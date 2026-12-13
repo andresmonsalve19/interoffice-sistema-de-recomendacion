@@ -8,6 +8,7 @@ import {
   normalizar,
   palabras,
   terminosDeConsulta,
+  tramosDeConsulta,
 } from './texto.js';
 
 describe('texto de la búsqueda del asesor', () => {
@@ -37,11 +38,36 @@ describe('texto de la búsqueda del asesor', () => {
   });
 
   it('la frase de característica va seguida y en singular', () => {
-    const texto = 'Brazos fijos en polipropileno · Espaldar en malla';
-    expect(contieneFrase(texto, 'brazo fijo')).toBe(true);
-    expect(contieneFrase(texto, 'MALLA')).toBe(true);
-    expect(contieneFrase(texto, 'fijos brazos')).toBe(false);
-    expect(contieneFrase(texto, '¿?')).toBe(false);
+    const caracteristicas = ['Brazos fijos en polipropileno', 'Espaldar en malla'];
+    expect(contieneFrase(caracteristicas, 'brazo fijo')).toBe(true);
+    expect(contieneFrase(caracteristicas, 'MALLA')).toBe(true);
+    expect(contieneFrase(caracteristicas, 'fijos brazos')).toBe(false);
+    expect(contieneFrase(caracteristicas, '¿?')).toBe(false);
+  });
+
+  it('una frase con palabras repetidas en el producto se encuentra', () => {
+    // MILO PR del catálogo: "ajustable" y "en" se repiten entre características.
+    const milo = [
+      'Cabecero ajustable',
+      'Brazos ajustables 3D',
+      'Base en nylon',
+      'Rodachinas en nylon',
+    ];
+    expect(contieneFrase(milo, 'brazos ajustables 3D')).toBe(true);
+    expect(contieneFrase(milo, 'rodachinas en nylon')).toBe(true);
+  });
+
+  it('una frase no se arma entre dos características', () => {
+    expect(contieneFrase(['Rodachinas en nylon', 'Mecanismo MS'], 'nylon mecanismo')).toBe(false);
+  });
+
+  it('el código se compara con palabras seguidas de la consulta, no con la consulta pegada', () => {
+    const tramos = tramosDeConsulta('silla amarilla BR-T');
+    expect(tramos.has('brt')).toBe(true);
+    expect(tramos.has('sillaamarilla')).toBe(true);
+    // "amari" (familia AMARI) está dentro de "amarilla", pero no es un tramo.
+    expect([...tramos].some((t) => t === 'amari')).toBe(false);
+    expect(tramosDeConsulta('necesito renovar las sillas').has('enova')).toBe(false);
   });
 });
 

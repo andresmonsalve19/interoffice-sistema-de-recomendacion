@@ -29,7 +29,7 @@ const vectorEje = (eje: number) =>
 /** Lo que el generador simulado recibió (para ver que solo llega el texto de la búsqueda). */
 const consultas: string[] = [];
 let generadorFalla = false;
-const opcionesAsesor = {
+const opcionesIa = {
   fabricaEmbeddings: () => ({
     modelo: NOMBRE_MODELO_EMBEDDINGS,
     dimensiones: MODELO_EMBEDDINGS.dimensiones,
@@ -50,7 +50,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
   afterAll(() => prisma.$disconnect());
 
   const prueba = (cuerpo: (c: ContextoE2e) => Promise<void>) =>
-    conApp(prisma, cuerpo, { asesor: opcionesAsesor });
+    conApp(prisma, cuerpo, { ia: opcionesIa });
 
   const unico = () => `ZQ${randomInt(0, 1e9)}`;
   /** Una palabra inventada, sin números (para buscarla por palabras). */
@@ -110,17 +110,38 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
     return { l1: l1.id, l2: l2.id };
   }
 
+  /** Una sesión anónima en la lista 1, o de un cliente verificado en la lista 2 (ADR-011). */
   async function sesionEn(bd: Bd, priceListId: string): Promise<SesionValidada> {
+    const lista = await bd.priceList.findUniqueOrThrow({
+      where: { id: priceListId },
+      select: { requiereOtp: true },
+    });
+    const cliente = lista.requiereOtp
+      ? await bd.client.create({
+          data: {
+            tipo: 'PERSONA_NATURAL',
+            tipoDoc: 'CC',
+            documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
+            nombre: 'Cliente de prueba',
+            email: 'cliente.prueba@ejemplo.co',
+            priceListId,
+            origen: 'ADMIN',
+            esPrueba: true,
+          },
+          select: { id: true },
+        })
+      : null;
     const fila = await bd.clientSession.create({
       data: {
         priceListId,
+        ...(cliente ? { clientId: cliente.id, otpVerificadoAt: new Date() } : {}),
         tokenHash: randomBytes(32).toString('hex'),
         expiresAt: new Date(Date.now() + 60 * 60_000),
         ipHash: 'ip-de-prueba',
       },
       select: { id: true, priceListId: true },
     });
-    return { ...fila, clienteVerificadoId: null };
+    return { ...fila, clienteVerificadoId: cliente?.id ?? null };
   }
 
   const servicios = (c: ContextoE2e) => ({
@@ -221,10 +242,101 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           generadorFalla = false;
         }
 
+        // Al proveedor no van correos ni teléfonos; si solo había eso, no se le envía nada.
+        consultas.length = 0;
+        await catalogo.buscar({
+          texto: `${texto}, soy ana@correo.com y mi celular es +57 300 123 4567`,
+          categoria: cat.slug,
+        });
+        expect(consultas).toEqual([`${texto}, soy y mi celular es`]);
+        consultas.length = 0;
+        expect(await catalogo.buscar({ texto: '300 123 4567', categoria: cat.slug })).toMatchObject(
+          { semantica: false },
+        );
+        expect(consultas).toEqual([]);
+
+        // Con el código exacto no hace falta el significado.
+        expect(
+          await catalogo.buscar({ texto: cercano.referencia, categoria: cat.slug }),
+        ).toMatchObject({ semantica: false, productos: [{ id: cercano.id }] });
+        expect(consultas).toEqual([]);
+
         clave.mockResolvedValue(null);
         expect(await catalogo.buscar({ texto: 'taburete', categoria: cat.slug })).toMatchObject({
           semantica: false,
           productos: [{ id: cercano.id }],
+        });
+      }));
+
+    it('la búsqueda por significado solo mira los candidatos de los filtros', () =>
+      prueba(async (c) => {
+        conClave(c);
+        const [cat, otraCat] = await Promise.all([categoria(c.bd), categoria(c.bd)]);
+        const afuera = await producto(c.bd, otraCat.id, { nombre: 'Taburete de otra categoría' });
+        await guardarEmbedding(c.bd, {
+          productId: afuera.id,
+          modelo: NOMBRE_MODELO_EMBEDDINGS,
+          hash: 'b'.repeat(64),
+          vector: vectorEje(7),
+        });
+        await producto(c.bd, cat.id);
+        expect(
+          await servicios(c).catalogo.buscar({ texto: 'algo para la barra', categoria: cat.slug }),
+        ).toEqual({ productos: [], semantica: true });
+      }));
+
+    it('un código dentro de la frase cuenta; una palabra que lo contiene, no', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const palabra = palabraUnica();
+        const codigo = await producto(c.bd, cat.id, {
+          referencia: `${palabra.slice(0, 5).toUpperCase()}-T`,
+          nombre: 'Brazo con código',
+        });
+        const nombrada = await producto(c.bd, cat.id, {
+          nombre: `Silla ${palabra.slice(0, 5)}tura`,
+        });
+        const { catalogo } = servicios(c);
+        const ids = async (texto: string) =>
+          (await catalogo.buscar({ texto, categoria: cat.slug })).productos.map((p) => p.id);
+        // "zafir-t" va dentro de la consulta, separado: es el código.
+        expect((await ids(`quiero el ${palabra.slice(0, 5)} t para mi silla`))[0]).toBe(codigo.id);
+        // La palabra entera empieza por las letras del código, pero no es el código.
+        expect(await ids(`${palabra.slice(0, 5)}tura`)).toEqual([nombrada.id]);
+      }));
+
+    it('"" es sin filtro; una categoría que no existe trae las válidas', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const p = await producto(c.bd, cat.id);
+        const { catalogo } = servicios(c);
+        expect(await catalogo.buscar({ texto: '', categoria: cat.slug, limite: 5 })).toMatchObject({
+          productos: [{ id: p.id }],
+        });
+        expect(
+          (await catalogo.buscar({ texto: p.referencia, categoria: '' })).productos[0]?.id,
+        ).toBe(p.id);
+        const error = await catalogo
+          .buscar({ texto: 'silla', categoria: 'no-existe' })
+          .catch((e: unknown) => e);
+        expect(error).toMatchObject({ codigo: 'NO_ENCONTRADO' });
+        expect((error as Error).message).toContain(cat.slug);
+      }));
+
+    it('el texto del catálogo llega sin caracteres invisibles', () =>
+      prueba(async (c) => {
+        conClave(c, null);
+        const cat = await categoria(c.bd);
+        const p = await producto(c.bd, cat.id, {
+          nombre: 'Silla\u200b oculta\u202e',
+          atributos: { caracteristicas: ['Malla\u2066 negra'] },
+        });
+        const { productos } = await servicios(c).catalogo.buscar({ texto: p.referencia });
+        expect(productos[0]).toMatchObject({
+          nombre: 'Silla oculta',
+          caracteristicas: ['Malla negra'],
         });
       }));
 
@@ -406,15 +518,24 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
               nombre: 'Producto del asesor',
               cantidad: 2,
               sujetaAConfirmacion: false,
+              motivo: null,
             },
           ],
         });
         const mas = await carrito.fijar(sesion, { productoId: silla.id, cantidad: 6 });
         expect(mas).toMatchObject({
           ok: true,
-          lineas: [{ cantidad: 6, sujetaAConfirmacion: true }],
+          lineas: [{ cantidad: 6, sujetaAConfirmacion: true, motivo: 'SOBRE_STOCK' }],
         });
         expect(JSON.stringify(mas)).not.toMatch(/stock|precio|"5"/);
+        // Si se agota después de agregarla, la línea dice por qué.
+        await c.bd.product.update({
+          where: { id: silla.id },
+          data: { estado: 'AGOTADO', stock: 0 },
+        });
+        expect(await carrito.lineas(sesion.id)).toMatchObject([
+          { sujetaAConfirmacion: true, motivo: 'AGOTADO' },
+        ]);
         expect(await carrito.fijar(sesion, { productoId: silla.id, cantidad: 0 })).toEqual({
           ok: true,
           lineas: [],
@@ -472,7 +593,93 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           motivo: 'AGOTADO',
         });
         // Y la línea que ya estaba queda sujeta a confirmación.
-        expect(await carrito.lineas(sesion.id)).toMatchObject([{ sujetaAConfirmacion: true }]);
+        expect(await carrito.lineas(sesion.id)).toMatchObject([
+          { sujetaAConfirmacion: true, motivo: 'AGOTADO' },
+        ]);
+      }));
+
+    it('solo sugiere paquetes que se pueden cotizar hoy', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const [parte, buena, agotada] = await Promise.all([
+          producto(c.bd, cat.id, { tipo: 'PARTE' }),
+          producto(c.bd, cat.id, { tipo: 'PARTE' }),
+          producto(c.bd, cat.id, { tipo: 'PARTE', estado: 'AGOTADO' }),
+        ]);
+        const paquete = (nombre: string, otra: string) =>
+          c.bd.productBundle.create({
+            data: {
+              clave: `PAQ:${unico()}`,
+              nombre,
+              items: { create: [{ productId: parte.id }, { productId: otra, orden: 1 }] },
+            },
+            select: { id: true },
+          });
+        const [vigente, conAgotada] = await Promise.all([
+          paquete('Juego vigente', buena.id),
+          paquete('Juego con agotada', agotada.id),
+        ]);
+        await conPrecio(c.bd, { bundleId: vigente.id });
+        await conPrecio(c.bd, { bundleId: conAgotada.id });
+        const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
+        expect(
+          await servicios(c).carrito.fijar(sesion, { productoId: parte.id, cantidad: 1 }),
+        ).toEqual({
+          ok: false,
+          motivo: 'SIN_PRECIO',
+          paquetes: [{ id: vigente.id, nombre: 'Juego vigente' }],
+        });
+      }));
+
+    it('una sesión cerrada o con otra lista no escribe en el carrito', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const silla = await producto(c.bd, cat.id);
+        await conPrecio(c.bd, { productId: silla.id });
+        const { l1, l2 } = await listas(c.bd);
+        const { carrito, herramientas } = servicios(c);
+        const opciones = { toolCallId: 'x', messages: [], context: {} };
+
+        const cerrada = await sesionEn(c.bd, l1);
+        await c.bd.clientSession.update({
+          where: { id: cerrada.id },
+          data: { revokedAt: new Date() },
+        });
+        await expect(
+          carrito.fijar(cerrada, { productoId: silla.id, cantidad: 1 }),
+        ).rejects.toMatchObject({ codigo: 'SESION_VENCIDA' });
+        const h = herramientas.paraSesion(cerrada);
+        expect(
+          await h.agregar_a_cotizacion.execute?.({ productoId: silla.id, cantidad: 1 }, opciones),
+        ).toMatchObject({ error: { codigo: 'SESION_VENCIDA' } });
+        expect(await h.precio_para_cliente.execute?.({ ids: [silla.id] }, opciones)).toMatchObject({
+          error: { codigo: 'SESION_VENCIDA' },
+        });
+
+        // La guardia validó la lista 2, pero el admin le cambió la lista a la sesión.
+        const cambiada = await sesionEn(c.bd, l2);
+        await c.bd.clientSession.update({ where: { id: cambiada.id }, data: { priceListId: l1 } });
+        await expect(
+          carrito.fijar(cambiada, { productoId: silla.id, cantidad: 1 }),
+        ).rejects.toMatchObject({ codigo: 'SESION_VENCIDA' });
+        expect(
+          await c.bd.cartItem.count({ where: { sessionId: { in: [cerrada.id, cambiada.id] } } }),
+        ).toBe(0);
+      }));
+
+    it('los ids en mayúsculas sirven igual', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        const silla = await producto(c.bd, cat.id);
+        await conPrecio(c.bd, { productId: silla.id });
+        const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
+        const impl = servicios(c).herramientas.implementacion(sesion);
+        const id = silla.id.toUpperCase();
+        expect(await impl.obtenerProducto({ id })).toMatchObject({ id: silla.id });
+        expect(await impl.agregarACotizacion({ productoId: id, cantidad: 1 })).toMatchObject({
+          ok: true,
+          lineas: [{ id: silla.id }],
+        });
       }));
 
     it(`tope de ${LIMITES_CARRITO.lineas} líneas por sesión; cada sesión tiene su carrito`, () =>
@@ -506,6 +713,17 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           ok: true,
           lineas: [{ id: extra }],
         });
+        // Una línea que ya no se ve (producto desactivado) no ocupa cupo.
+        await c.bd.product.update({
+          where: { id: productos[1]?.id ?? '' },
+          data: { activo: false },
+        });
+        expect(await carrito.fijar(sesion, { productoId: extra, cantidad: 1 })).toMatchObject({
+          ok: true,
+        });
+        expect(await c.bd.cartItem.count({ where: { sessionId: sesion.id } })).toBe(
+          LIMITES_CARRITO.lineas,
+        );
       }));
   });
 
@@ -523,21 +741,20 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         });
         const { herramientas } = servicios(c);
         const precioCon = async (sesion: SesionValidada) => {
-          const h = herramientas.paraSesion(sesion);
           const opciones = { toolCallId: 'llamada-1', messages: [], context: {} };
-          const salida = await h.precio_para_cliente.execute?.({ ids: [silla.id] }, opciones);
-          const alModelo = await h.precio_para_cliente.toModelOutput?.({
-            toolCallId: 'llamada-1',
-            input: { ids: [silla.id] },
-            output: salida as never,
-          });
-          return { salida, alModelo };
+          const alModelo = await herramientas
+            .paraSesion(sesion)
+            .precio_para_cliente.execute?.({ ids: [silla.id] }, opciones);
+          const valores = await herramientas
+            .implementacion(sesion)
+            .precioParaCliente({ ids: [silla.id] });
+          return { alModelo, valores };
         };
         const uno = await precioCon(await sesionEn(c.bd, l1));
         const dos = await precioCon(await sesionEn(c.bd, l2));
-        expect(uno.salida).toEqual([{ id: silla.id, tipo: 'producto', precioSinIva: 1000 }]);
-        expect(dos.salida).toEqual([{ id: silla.id, tipo: 'producto', precioSinIva: 800 }]);
-        expect(JSON.stringify(uno.alModelo)).not.toMatch(/precioSinIva|:(1000|800)\b/);
+        expect(uno.valores).toEqual([{ id: silla.id, tipo: 'producto', precioSinIva: 1000 }]);
+        expect(dos.valores).toEqual([{ id: silla.id, tipo: 'producto', precioSinIva: 800 }]);
+        expect(JSON.stringify(uno.alModelo)).not.toMatch(/precioSinIva|1000|800/);
         expect(JSON.stringify(uno.alModelo)).toContain('"tienePrecio":true');
       }));
 

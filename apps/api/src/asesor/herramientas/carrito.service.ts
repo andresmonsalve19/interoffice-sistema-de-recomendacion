@@ -1,16 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-  EntradaAgregarACotizacion,
-  EstadoProducto,
-  LineaCarrito,
-  ResultadoCarrito,
+import {
+  type EntradaAgregarACotizacion,
+  ErrorDeHerramienta,
+  type EstadoProducto,
+  type LineaCarrito,
+  type MotivoLineaSujeta,
+  type ResultadoCarrito,
 } from '@interoffice/ai';
+import type { Prisma } from '@interoffice/db';
 import type { ClientePrisma } from '@interoffice/db';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
 import { PreciosClienteService } from '../../precios/precios-cliente.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { COTIZABLES, estadoDePaquete, PAQUETE_VIGENTE } from './catalogo-asesor.service.js';
 import { fechaVisible } from './texto.js';
+
+export const MENSAJE_SESION_VENCIDA =
+  'La sesión del cliente terminó o cambió. Pídale que se identifique de nuevo; no muestre ' +
+  'precios ni agregue nada hasta entonces.';
 
 /** Topes del carrito de una sesión (context/12 🟡, ADR-017). */
 export const LIMITES_CARRITO = {
@@ -25,10 +32,34 @@ interface ItemConStock {
   stock: number | null;
 }
 
-/** Comercial confirma si ya no se puede cotizar o si pide más de lo que hay (sin decir cuánto). */
-function sujeta(item: ItemConStock, cantidad: number): boolean {
-  return !COTIZABLES.includes(item.estado) || (item.stock !== null && cantidad > item.stock);
+/** Del más grave al más leve: el de un paquete es el más grave de sus productos. */
+const GRAVEDAD: readonly MotivoLineaSujeta[] = ['AGOTADO', 'PROXIMAMENTE', 'SOBRE_STOCK'];
+
+/**
+ * Por qué comercial confirma la línea: ya no se puede cotizar, o pide más de lo que hay (sin
+ * decir cuánto). `null` si no hace falta.
+ */
+function motivoDe(item: ItemConStock, cantidad: number): MotivoLineaSujeta | null {
+  if (item.estado === 'AGOTADO' || item.estado === 'PROXIMAMENTE') return item.estado;
+  if (!COTIZABLES.includes(item.estado)) return 'AGOTADO';
+  return item.stock !== null && cantidad > item.stock ? 'SOBRE_STOCK' : null;
 }
+
+function masGrave(motivos: readonly (MotivoLineaSujeta | null)[]): MotivoLineaSujeta | null {
+  return GRAVEDAD.find((m) => motivos.includes(m)) ?? null;
+}
+
+/**
+ * Líneas que ya no se muestran (producto desactivado, paquete sin productos o con uno
+ * desactivado): se borran antes de contar el tope, para que no ocupen cupo sin verse.
+ */
+const LINEA_OCULTA = {
+  OR: [
+    { producto: { activo: false } },
+    { paquete: { items: { none: {} } } },
+    { paquete: { items: { some: { producto: { activo: false } } } } },
+  ],
+} satisfies Prisma.CartItemWhereInput;
 
 /**
  * El carrito de cotización de la sesión (tarea 5.2, ADR-017). Guarda qué y cuántas unidades,
@@ -70,7 +101,11 @@ export class CarritoService {
         ? await this.bd.productBundle.findMany({
             where: {
               ...PAQUETE_VIGENTE,
-              AND: { items: { some: { productId: entrada.productoId } } },
+              AND: [
+                { items: { some: { productId: entrada.productoId } } },
+                // Solo los que se pueden cotizar hoy: sugerir uno agotado lo haría rechazar.
+                { items: { none: { producto: { estado: { in: ['AGOTADO', 'PROXIMAMENTE'] } } } } },
+              ],
               precios: { some: { priceListId: sesion.priceListId } },
             },
             select: { id: true, nombre: true },
@@ -83,7 +118,13 @@ export class CarritoService {
 
     const lleno = await this.bd.$transaction(async (tx) => {
       // Los cambios del carrito de una sesión van en fila: así el tope no se pasa en paralelo.
-      await tx.$queryRaw`SELECT 1 FROM "ClientSession" WHERE "id" = ${sesion.id}::uuid FOR UPDATE`;
+      // Y solo si la sesión sigue viva y con la misma lista (ADR-011): el admin pudo cerrarla.
+      const viva = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "ClientSession"
+        WHERE "id" = ${sesion.id}::uuid AND "revokedAt" IS NULL
+          AND "expiresAt" > ${new Date(this.reloj())} AND "priceListId" = ${sesion.priceListId}::uuid
+        FOR UPDATE`;
+      if (viva.length === 0) throw new ErrorDeHerramienta('SESION_VENCIDA', MENSAJE_SESION_VENCIDA);
       const existente = await tx.cartItem.findFirst({
         where: { sessionId: sesion.id, ...articulo },
         select: { id: true },
@@ -95,6 +136,7 @@ export class CarritoService {
         });
         return false;
       }
+      await tx.cartItem.deleteMany({ where: { sessionId: sesion.id, ...LINEA_OCULTA } });
       const lineas = await tx.cartItem.count({ where: { sessionId: sesion.id } });
       if (lineas >= LIMITES_CARRITO.lineas) return true;
       await tx.cartItem.create({
@@ -175,6 +217,7 @@ export class CarritoService {
       if (producto) {
         // Un producto que el admin desactivó sale del carrito (no se puede cotizar).
         if (!producto.activo) return [];
+        const motivo = motivoDe(producto, cantidad);
         return [
           {
             id: producto.id,
@@ -182,12 +225,14 @@ export class CarritoService {
             referencia: producto.referencia,
             nombre: producto.nombre,
             cantidad,
-            sujetaAConfirmacion: sujeta(producto, cantidad),
+            sujetaAConfirmacion: motivo !== null,
+            motivo,
           },
         ];
       }
       if (!paquete || paquete.items.length === 0) return [];
       if (paquete.items.some((i) => !i.producto.activo)) return [];
+      const motivo = masGrave(paquete.items.map((i) => motivoDe(i.producto, cantidad)));
       return [
         {
           id: paquete.id,
@@ -195,7 +240,8 @@ export class CarritoService {
           referencia: paquete.clave,
           nombre: paquete.nombre,
           cantidad,
-          sujetaAConfirmacion: paquete.items.some((i) => sujeta(i.producto, cantidad)),
+          sujetaAConfirmacion: motivo !== null,
+          motivo,
         },
       ];
     });

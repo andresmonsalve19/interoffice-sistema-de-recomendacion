@@ -1,10 +1,8 @@
-/**
- * Días y meses del tablero de gasto (4.5) en la hora de Colombia. Bogotá está en UTC−5 todo el
- * año (no hay horario de verano desde 1993): el desfase fijo evita depender de la zona del
- * servidor, que en Docker es UTC.
- */
-export const DESFASE_COLOMBIA_MS = 5 * 60 * 60_000;
-export const ZONA_HORARIA = 'America/Bogota';
+import { DESFASE_COLOMBIA_MS } from '../comun/fecha-colombia.js';
+
+export { DESFASE_COLOMBIA_MS, ZONA_HORARIA } from '../comun/fecha-colombia.js';
+
+/** Días y meses del tablero de gasto (4.5) en la hora de Colombia (`comun/fecha-colombia`). */
 const DIA_MS = 24 * 60 * 60_000;
 
 export interface Periodos {
