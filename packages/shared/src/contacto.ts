@@ -10,3 +10,8 @@ export const CORREO_COMERCIAL = 'comercial@interoffice.com.co';
 export function enlaceTelefono(telefono: string): string {
   return `tel:+57${telefono.replace(/\s/g, '')}`;
 }
+
+/** Razón social, bodega y sitio web, como en la ficha de context/01 (para la cotización en PDF). */
+export const RAZON_SOCIAL = 'COMERCIALIZADORA INTEROFFICE S.A.S.';
+export const DIRECCION_BODEGA = 'Calle 77 #73-20, Barranquilla';
+export const SITIO_WEB = 'www.interoffice.com.co';

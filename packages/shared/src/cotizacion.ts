@@ -1,0 +1,130 @@
+/**
+ * Lo que comparten la API, el worker y la web sobre el carrito y la cotización del cliente
+ * (tarea 6.3, ADR-023). Los precios salen siempre de la lista de la sesión en el servidor
+ * (CLAUDE.md regla 4): aquí solo se suman.
+ */
+import { ivaDe } from './asesor.js';
+
+/** Unidades por línea del carrito (igual que el CHECK de `CartItem.cantidad`). */
+export const MAX_UNIDADES_LINEA = 9999;
+
+/** Largo del número que se muestra: «N.º 000123». */
+export const DIGITOS_NUMERO_COTIZACION = 6;
+
+/** Por qué comercial confirma una línea (context/12 B44 y B45). Nunca dice cuánto stock hay. */
+export type MotivoConfirmacion = 'AGOTADO' | 'PROXIMAMENTE' | 'SOBRE_STOCK';
+
+/** Una línea del carrito con el precio de la lista de la sesión. */
+export interface LineaCarritoCliente {
+  id: string;
+  tipo: 'producto' | 'paquete';
+  referencia: string;
+  nombre: string;
+  /** El código del producto (un paquete no tiene). */
+  codigo: string | null;
+  cantidad: number;
+  /** COP sin IVA por unidad, o `null` si la lista de la sesión no lo tiene. */
+  precioSinIva: number | null;
+  /** Comercial confirma la línea: pide más de lo que hay, o ya no se puede cotizar. */
+  sujetaAConfirmacion: boolean;
+  motivo: MotivoConfirmacion | null;
+}
+
+export interface TotalesCotizacion {
+  /** Suma de precio × cantidad, sin IVA. */
+  subtotal: number;
+  /** El IVA de cada unidad, redondeado al peso, por la cantidad (context/12 B58). */
+  iva: number;
+  total: number;
+}
+
+/**
+ * Los totales de unas líneas con precio. El IVA de cada unidad se redondea al peso y se
+ * multiplica por la cantidad (context/12 B58): así el PDF, el correo y la web suman lo mismo.
+ */
+export function totalesDe(
+  lineas: readonly { precioSinIva: number; cantidad: number }[],
+): TotalesCotizacion {
+  let subtotal = 0;
+  let iva = 0;
+  for (const { precioSinIva, cantidad } of lineas) {
+    subtotal += precioSinIva * cantidad;
+    iva += ivaDe(precioSinIva) * cantidad;
+  }
+  return { subtotal, iva, total: subtotal + iva };
+}
+
+/** A dónde va la cotización (context/12 B62). */
+export type DestinoCotizacion =
+  /** Sesión con el código del correo verificado: al correo registrado, enmascarado. */
+  | { tipo: 'registrado'; correo: string }
+  /** Sesión sin código (lista por defecto): el cliente escribe el correo. */
+  | { tipo: 'escribir' };
+
+/** `GET /api/cliente/carrito` y la respuesta de cada cambio. */
+export interface CarritoCliente {
+  lineas: LineaCarritoCliente[];
+  /** Solo de las líneas con precio. */
+  totales: TotalesCotizacion;
+  /**
+   * Se puede enviar: hay líneas, todas tienen precio y ninguna está agotada o próximamente.
+   * Las de «sobre stock» se cotizan y van marcadas.
+   */
+  cotizable: boolean;
+  destino: DestinoCotizacion;
+}
+
+/** Por qué no se pudo cambiar el carrito (409 `carrito_rechazado`). */
+export type MotivoRechazoCarrito =
+  'NO_EXISTE' | 'AGOTADO' | 'PROXIMAMENTE' | 'SIN_PRECIO' | 'CARRITO_LLENO';
+
+/** `POST /api/cliente/cotizaciones`. */
+export interface CotizacionCreada {
+  id: string;
+  /** Para mostrar: `numeroVisible(numero)`. */
+  numero: number;
+  /** El correo de destino, enmascarado. */
+  correo: string;
+  totales: TotalesCotizacion;
+}
+
+/** El número de la cotización como se muestra: «000123». */
+export function numeroVisible(numero: number): string {
+  return String(numero).padStart(DIGITOS_NUMERO_COTIZACION, '0');
+}
+
+const PESOS = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  maximumFractionDigits: 0,
+  minimumFractionDigits: 0,
+});
+
+/**
+ * Un valor en pesos, sin centavos: «$ 410.000», con espacio duro para que el signo no quede en
+ * otra línea que la cifra (Intl usa espacios distintos según el motor; el PDF solo conoce el
+ * espacio duro común).
+ */
+export function pesos(valor: number): string {
+  return PESOS.format(valor).replace(/\s/g, ' ');
+}
+
+/** Cola del worker que envía la cotización por correo. Datos: `TrabajoEnvioCotizacion`. */
+export const COLA_ENVIAR_COTIZACION = 'cotizacion.enviar';
+
+export interface TrabajoEnvioCotizacion {
+  cotizacionId: string;
+}
+
+/**
+ * Reintentos con espera creciente (1, 2, 4 y 8 minutos): un servidor de correo caído suele
+ * volver pronto. El worker no reenvía una que ya salió.
+ */
+export const OPCIONES_COLA_COTIZACION = {
+  retryLimit: 4,
+  retryDelay: 60,
+  retryBackoff: true,
+  expireInSeconds: 5 * 60,
+  retentionSeconds: 24 * 60 * 60,
+  deleteAfterSeconds: 7 * 24 * 60 * 60,
+} as const;

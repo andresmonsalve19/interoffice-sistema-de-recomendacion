@@ -50,7 +50,31 @@ export {
   type SubtemaPolitica,
   type TemaPolitica,
 } from './politicas.js';
-export { CORREO_COMERCIAL, enlaceTelefono, TELEFONOS_COMERCIAL } from './contacto.js';
+export {
+  CORREO_COMERCIAL,
+  DIRECCION_BODEGA,
+  enlaceTelefono,
+  RAZON_SOCIAL,
+  SITIO_WEB,
+  TELEFONOS_COMERCIAL,
+} from './contacto.js';
+export {
+  COLA_ENVIAR_COTIZACION,
+  DIGITOS_NUMERO_COTIZACION,
+  MAX_UNIDADES_LINEA,
+  numeroVisible,
+  OPCIONES_COLA_COTIZACION,
+  pesos,
+  totalesDe,
+  type CarritoCliente,
+  type CotizacionCreada,
+  type DestinoCotizacion,
+  type LineaCarritoCliente,
+  type MotivoConfirmacion,
+  type MotivoRechazoCarrito,
+  type TotalesCotizacion,
+  type TrabajoEnvioCotizacion,
+} from './cotizacion.js';
 export {
   conIva,
   ivaDe,
