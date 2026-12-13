@@ -2,6 +2,8 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModelV4 } from '@ai-sdk/provider';
+import { wrapLanguageModel } from 'ai';
+import { middlewareOpenAI } from './middleware-openai.js';
 
 /**
  * Proveedores de IA soportados (agnóstico): el admin elige proveedor y modelo por agente y
@@ -81,7 +83,11 @@ export const crearModeloDeProveedor: FabricaDeModelos = (proveedor, modelo, clav
   const opciones = { apiKey: clave, baseURL: URL_PROVEEDOR[proveedor] };
   switch (proveedor) {
     case 'OPENAI':
-      return createOpenAI(opciones)(modelo);
+      // Sin retención y una sola respuesta por paso (middleware-openai.ts).
+      return wrapLanguageModel({
+        model: createOpenAI(opciones)(modelo),
+        middleware: middlewareOpenAI,
+      });
     case 'ANTHROPIC':
       return createAnthropic(opciones)(modelo);
     case 'GOOGLE':
