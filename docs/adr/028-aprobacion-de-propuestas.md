@@ -24,12 +24,13 @@ Hay tres riesgos:
 2. **Aprobar publica el candidato con las mismas reglas que activar a mano** (`PromptsService.activarEn`): bloquea la fila, exige la huella, archiva la activa y apunta el `AgentConfig` al candidato, todo en una transacción. Activar a mano un prompt PROPUESTA sigue prohibido (409 `es_propuesta`); solo la aprobación lo puede publicar. Un prompt DESCARTADO nunca se activa.
 3. **Solo se aprueba una medición vigente.** Al mostrar el detalle y otra vez al aprobar (dentro de la transacción) se comprueba que:
    - la base sigue siendo la versión ACTIVA del agente y la de su `AgentConfig` (si no, `base_cambio`);
-   - la propuesta no tiene más de 30 días (`VIGENCIA_MEDICION_DIAS`, provisional, B71);
-   - la corrida del candidato existe y es de la versión y la huella del set dorado de hoy;
+   - la medición más vieja (la de la base, que con `--sin-base` puede ser anterior, o la propuesta) no tiene más de 30 días (`VIGENCIA_MEDICION_DIAS`, provisional, B71);
+   - el candidato es del agente de la propuesta y lo escribió el optimizador;
+   - la corrida del candidato existe, es de ese prompt y de ese agente, cubre el set dorado entero sin cortarse por el tope de gasto y es de la versión y la huella del set de hoy;
    - los modelos y los prompts de todos los agentes del chat son los mismos con que se midió (las firmas de `evaluacion/firmas.ts`, compartidas con el optimizador).
 
    Si algo falla, la respuesta es 409 `medicion_vencida` o `base_cambio` con un mensaje que dice qué hacer: rechazarla y correr el optimizador de nuevo. **No se vuelve a medir desde el panel**: medir cuesta dos corridas del set y es trabajo de la consola (B71).
-4. **Los mismos candados que el optimizador.** Aprobar y rechazar toman el candado `optimizador` y luego los de todos los agentes del chat en orden fijo, igual que la transacción final del optimizador (ADR-027). Así nadie cambia un prompt o un modelo mientras se revisa la vigencia, y no hay bloqueos cruzados.
+4. **Los mismos candados que el optimizador.** Aprobar toma el candado `optimizador` y luego los de todos los agentes del chat en orden fijo, igual que la transacción final del optimizador (ADR-027): así nadie cambia un prompt o un modelo mientras se revisa la vigencia, y no hay bloqueos cruzados. Rechazar no revisa la vigencia: toma `optimizador` y solo el candado de su agente. Activar a mano también toma el candado del agente, de modo que no corre a la vez que una aprobación.
 5. **Rechazar deja la propuesta RECHAZADA y su prompt DESCARTADO.** El texto se conserva (se puede copiar a un borrador desde la página del agente), pero no se puede activar. Una propuesta solo se revisa una vez (409 `ya_revisada`).
 6. **Volver atrás en un clic.** `PromptVersion.archivadaAt` guarda cuándo se archivó cada versión; la «anterior» de un agente es la ARCHIVADA más reciente. `GET ia/prompts` la devuelve junto con la activa. `POST ia/prompts/volver-atras` recibe el agente y los ids de la activa y la anterior que ve el admin: si cualquiera ya no coincide, responde 409 `version_cambio` y no hace nada. Volver atrás es una activación más, con reautenticación y con la huella del contenido de la versión anterior, así que la que estaba activa queda archivada y se vuelve la nueva «anterior»: un segundo clic deshace el primero.
 7. **El panel muestra la evidencia y no decide por el admin.**
@@ -38,7 +39,8 @@ Hay tres riesgos:
    - Se ven las métricas del prompt activo y del candidato, los casos que mejoraron y empeoraron, los patrones y de dónde salió la evidencia.
    - Aprobar y rechazar piden confirmación; si la medición no está vigente, el botón de aprobar no aparece y se explica por qué.
    - La página del agente tiene «Volver a la versión N», con confirmación.
-8. **Auditoría.** Aprobar deja `prompt.archivado`, `prompt.activado`, `agente_ia.prompt_cambiado` y `propuesta.aprobada`. Rechazar deja `prompt.descartado` y `propuesta.rechazada`. Volver atrás deja las tres de la activación y `prompt.vuelto_atras`, con las dos versiones. `ImprovementProposal` entra en `CAMPOS_AUDITABLES` solo con su agente, su estado y sus versiones: el diff y la justificación no se copian a la auditoría.
+8. **La evidencia se valida al leerla.** Los patrones, las métricas y las fuentes que guardó el optimizador pasan por esquemas Zod antes de salir al panel: solo salen los campos esperados, y si la evidencia no tiene la forma esperada, el detalle la muestra vacía en vez de fallar. El panel marca la justificación y el diagnóstico como «texto escrito por la IA».
+9. **Auditoría.** Aprobar deja `prompt.archivado`, `prompt.activado`, `agente_ia.prompt_cambiado` y `propuesta.aprobada`. Rechazar deja `prompt.descartado` y `propuesta.rechazada`. Volver atrás deja las tres de la activación y `prompt.vuelto_atras` sobre la versión a la que se vuelve, con su estado antes y después. `ImprovementProposal` entra en `CAMPOS_AUDITABLES` solo con su agente, su estado y sus versiones: el diff y la justificación no se copian a la auditoría.
 
 ## Alternativas consideradas
 
@@ -52,3 +54,6 @@ Hay tres riesgos:
 - Volver atrás no necesita saber de propuestas: sirve también para deshacer una activación manual.
 - Una propuesta vieja o sobre una base que cambió no se puede «refrescar»: se rechaza y el optimizador propone de nuevo. Es más caro, pero no deja aprobar con números de otra configuración.
 - La ventana de 30 días y la semántica de volver atrás (alternar entre las dos últimas, no recorrer el historial) quedan por confirmar con el uso (B71). Para ir a una versión más vieja sigue el botón «Volver a esta versión» de cada archivada.
+- Alternar puede volver a publicar un prompt del optimizador que ya se había retirado. Se acepta: la confirmación dice quién escribió la versión y cuándo se retiró, y avisa si la escribió la IA.
+- La firma de la configuración compara proveedor y modelo de cada agente, pero no la temperatura, el máximo de tokens ni el modelo de respaldo (B71).
+- Las versiones archivadas antes de la columna `archivadaAt` la toman de la auditoría (`prompt.archivado`) con una migración de relleno; las que no aparecen ahí quedan sin fecha y no cuentan como «anterior».
