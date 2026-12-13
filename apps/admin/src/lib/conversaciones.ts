@@ -114,7 +114,7 @@ export interface CotizacionFila {
 }
 
 /** Cómo va el correo de la cotización; `null` si no tiene destinatarios. */
-export type EstadoEnvio = 'PENDIENTE' | 'ENVIADA' | 'FALLIDA';
+export type EstadoEnvio = 'PENDIENTE' | 'ENVIADA' | 'FALLIDA' | 'NO_ENVIADA';
 
 /** El estado del correo en palabras, con el tono de su etiqueta. */
 export function envioVisible(estado: EstadoEnvio | null): {
@@ -128,6 +128,9 @@ export function envioVisible(estado: EstadoEnvio | null): {
       return { texto: 'En cola', tono: 'neutro' };
     case 'FALLIDA':
       return { texto: 'No se pudo enviar', tono: 'alerta' };
+    // El destino o el total del día llegaron a su tope: el cliente solo la descargó.
+    case 'NO_ENVIADA':
+      return { texto: 'Sin enviar: tope del día', tono: 'alerta' };
     default:
       return { texto: 'Sin correo', tono: 'apagado' };
   }

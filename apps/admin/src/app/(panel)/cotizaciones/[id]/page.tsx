@@ -108,7 +108,7 @@ export default function PaginaCotizacion() {
           </Dato>
           {/* Sin destinatarios lo dice la etiqueta de «Envío» («Sin correo»). */}
           {datos.enviadaA.length === 0 ? null : (
-            <Dato termino="Enviada a">
+            <Dato termino="Destino">
               <ul>
                 {datos.enviadaA.map((correo, i) => (
                   <li key={`${i}-${correo}`} className="wrap-anywhere">
