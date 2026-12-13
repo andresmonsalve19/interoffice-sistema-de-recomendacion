@@ -505,7 +505,7 @@ model Message {
   createdAt      DateTime   @default(now())
 
   conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  feedback     Feedback[]
+  feedback     Feedback?
 
   @@index([conversationId, createdAt])
 }
@@ -629,7 +629,8 @@ enum MotivoConfirmacion {
 model Feedback {
   id             String        @id @default(uuid(7)) @db.Uuid
   conversationId String        @db.Uuid
-  messageId      String?       @db.Uuid
+  /// Un voto por mensaje: votar otra vez lo cambia (6.4).
+  messageId      String?       @unique @db.Uuid
   valor          ValorFeedback
   comentario     String?
   createdAt      DateTime      @default(now())
@@ -638,7 +639,6 @@ model Feedback {
   mensaje      Message?     @relation(fields: [messageId], references: [id], onDelete: SetNull)
 
   @@index([conversationId])
-  @@index([messageId])
   /// El listado del panel ordena y filtra por fecha (4.6).
   @@index([createdAt])
 }

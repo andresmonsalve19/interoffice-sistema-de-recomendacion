@@ -30,6 +30,8 @@ export type Parte = ParteTexto | ParteHerramienta;
 
 export interface Respuesta {
   conversacionId: string | null;
+  /** El id con que la API guarda esta respuesta, para calificarla (6.4). */
+  mensajeId: string | null;
   partes: Parte[];
   /** Dónde empieza el paso en curso: `reset-step` quita lo agregado desde ahí. */
   inicioPaso: number;
@@ -39,6 +41,7 @@ export interface Respuesta {
 
 export const RESPUESTA_VACIA: Respuesta = {
   conversacionId: null,
+  mensajeId: null,
   partes: [],
   inicioPaso: 0,
   fin: 'abierta',
@@ -86,11 +89,15 @@ export function aplicarTrozo(respuesta: Respuesta, trozo: unknown): Respuesta {
     case 'start':
     case 'message-metadata': {
       const metadatos = t['messageMetadata'];
-      const conversacion =
-        typeof metadatos === 'object' && metadatos !== null
-          ? texto((metadatos as Trozo)['conversacionId'])
-          : null;
-      return conversacion ? { ...respuesta, conversacionId: conversacion } : respuesta;
+      if (typeof metadatos !== 'object' || metadatos === null) return respuesta;
+      const conversacion = texto((metadatos as Trozo)['conversacionId']);
+      const mensaje = texto((metadatos as Trozo)['mensajeId']);
+      if (!conversacion && !mensaje) return respuesta;
+      return {
+        ...respuesta,
+        ...(conversacion ? { conversacionId: conversacion } : {}),
+        ...(mensaje ? { mensajeId: mensaje } : {}),
+      };
     }
     case 'start-step':
       return { ...respuesta, inicioPaso: respuesta.partes.length };

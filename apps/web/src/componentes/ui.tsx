@@ -184,8 +184,9 @@ const VARIANTES = {
   // Ocupado (aria-disabled) conserva el contraste del texto: solo cambia el fondo y el cursor.
   principal:
     'bg-neutral-900 text-white hover:bg-neutral-700 disabled:bg-neutral-500 aria-disabled:bg-neutral-700',
+  // Marcado (aria-pressed): relleno oscuro, que se distingue del borde a la vista (WCAG 1.4.11).
   secundario:
-    'border border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-500 aria-disabled:bg-neutral-100',
+    'border border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-500 aria-disabled:bg-neutral-100 aria-pressed:border-neutral-900 aria-pressed:bg-neutral-900 aria-pressed:text-white aria-pressed:hover:bg-neutral-700',
   peligro: 'bg-red-800 text-white hover:bg-red-700 disabled:bg-red-400 aria-disabled:bg-red-700',
   // Sin acción (aria-disabled): sin subrayado y en gris oscuro (7:1), así no parece un enlace.
   enlace:

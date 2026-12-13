@@ -43,7 +43,8 @@ const esquemaChat = z.strictObject({
 /**
  * El chat del cliente (tarea 5.3, ADR-018). Responde con el flujo de mensajes de UI del AI SDK
  * (SSE): texto, llamadas y resultados de herramientas (sin precios: la web los pide a
- * `/api/cliente/precios`) y, al empezar, el id de la conversación en la metadata.
+ * `/api/cliente/precios`) y, al empezar, el id de la conversación y el de la respuesta en la
+ * metadata (este último, para calificarla: 6.4).
  */
 @Controller('api/cliente/chat')
 @UseGuards(GuardiaCliente)
@@ -92,7 +93,7 @@ export class ChatController {
     }
     turno.ia
       .responder(salida, {
-        metadataInicial: { conversacionId: turno.conversacionId },
+        metadataInicial: { conversacionId: turno.conversacionId, mensajeId: turno.mensajeId },
         mensajeDeFalla: MENSAJE_FALLA_CHAT,
         keepAliveMs: 15_000,
       })

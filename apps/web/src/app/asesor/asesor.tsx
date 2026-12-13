@@ -3,8 +3,10 @@
 import {
   type CarritoCliente,
   CORREO_COMERCIAL,
+  LARGO_MAXIMO_COMENTARIO,
   LARGO_MAXIMO_MENSAJE_CHAT,
   type TarjetaProducto as Datos,
+  type ValorRetroalimentacion,
 } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import {
@@ -33,6 +35,7 @@ import {
   textos,
 } from '../../lib/flujo';
 import { textoPlano } from '../../lib/formato';
+import { calificar } from '../../lib/retroalimentacion';
 import { CANAL_SESION, leerSesion, salir } from '../../lib/sesion';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
@@ -174,6 +177,8 @@ export function Asesor() {
   const controlCarrito = useRef<AbortController | null>(null);
   // Confirmación antes de descartar la conversación (empezar otra o salir).
   const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
+  const [contactoAbierto, setContactoAbierto] = useState(false);
+  const idContacto = useId();
   const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
 
   // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
@@ -624,6 +629,14 @@ export function Asesor() {
         <div className="flex flex-wrap gap-2">
           <Boton
             variante="secundario"
+            aria-expanded={contactoAbierto}
+            aria-controls={idContacto}
+            onClick={() => setContactoAbierto((abierto) => !abierto)}
+          >
+            Hablar con un asesor
+          </Boton>
+          <Boton
+            variante="secundario"
             aria-haspopup="dialog"
             onClick={() => {
               recargarCarrito();
@@ -661,6 +674,14 @@ export function Asesor() {
             Salir
           </Boton>
         </div>
+      </div>
+      <div id={idContacto} hidden={!contactoAbierto}>
+        {contactoAbierto ? (
+          <div className="rounded-lg border border-neutral-300 bg-white p-4">
+            <h2 className="font-medium">Hablar con una persona del equipo comercial</h2>
+            <Contacto className="mt-1" />
+          </div>
+        ) : null}
       </div>
       {confirmar ? (
         <Confirmacion
@@ -725,6 +746,7 @@ export function Asesor() {
               alReintentarTarjetas={alReintentarTarjetas}
               cantidades={cantidades}
               alAgregar={alAgregar}
+              alSinSesion={alInicio}
             />
           ),
         )}
@@ -912,6 +934,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   alReintentarTarjetas,
   cantidades,
   alAgregar,
+  alSinSesion,
 }: {
   numero: number;
   /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
@@ -925,6 +948,8 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   /** Unidades de cada producto en la cotización, por id. */
   cantidades: Record<string, number>;
   alAgregar: ((t: Datos) => void) | null;
+  /** La sesión se perdió al calificar: vuelve al inicio. */
+  alSinSesion: () => void;
 }) {
   const { respuesta } = mensaje;
   const partes = textos(respuesta.partes);
@@ -1003,6 +1028,192 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
           ))}
         </ul>
       ) : null}
+      {/* Una respuesta sin texto queda guardada vacía y no se puede calificar. */}
+      {respuesta.fin === 'terminada' &&
+      respuesta.conversacionId &&
+      respuesta.mensajeId &&
+      partes.some((p) => p.texto.trim()) ? (
+        <Calificacion
+          numero={numero}
+          conversacionId={respuesta.conversacionId}
+          mensajeId={respuesta.mensajeId}
+          alSinSesion={alSinSesion}
+        />
+      ) : null}
     </article>
   );
 });
+
+/**
+ * 👍/👎 de una respuesta terminada (6.4, ADR-024). Votar otra vez reemplaza el voto; tras 👎
+ * se puede dejar un comentario. El voto queda en la pantalla solo si la API lo guardó.
+ */
+function Calificacion({
+  numero,
+  conversacionId,
+  mensajeId,
+  alSinSesion,
+}: {
+  numero: number;
+  conversacionId: string;
+  mensajeId: string;
+  alSinSesion: () => void;
+}) {
+  const [voto, setVoto] = useState<ValorRetroalimentacion | null>(null);
+  const [enviando, setEnviando] = useState<ValorRetroalimentacion | 'comentario' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [gracias, setGracias] = useState('');
+  const [comentario, setComentario] = useState('');
+  const [comentado, setComentado] = useState(false);
+  const idComentario = useId();
+  const agradecimiento = useRef<HTMLParagraphElement>(null);
+  const formulario = useRef<HTMLFormElement>(null);
+
+  // Tras 👎, el formulario puede quedar bajo el campo de mensaje fijo (en el celular): se
+  // desplaza hasta él, sin animación y sin enfocarlo (no abre el teclado).
+  useEffect(() => {
+    if (voto === 'DOWN' && !comentado) formulario.current?.scrollIntoView({ block: 'nearest' });
+  }, [voto, comentado]);
+
+  const mandar = async (valor: ValorRetroalimentacion, texto?: string): Promise<boolean> => {
+    setError(null);
+    try {
+      await calificar({
+        conversacionId,
+        mensajeId,
+        valor,
+        ...(texto ? { comentario: texto } : {}),
+      });
+      return true;
+    } catch (e) {
+      // El agradecimiento anterior contradiría el error: se quita.
+      setGracias('');
+      if (esSinSesion(e)) alSinSesion();
+      else setError(mensajeDe(e));
+      return false;
+    }
+  };
+
+  const votar = async (valor: ValorRetroalimentacion) => {
+    if (enviando) return;
+    if (valor === voto) {
+      setError(null);
+      setGracias('Ya calificó esta respuesta. Puede cambiar su voto con el otro botón.');
+      return;
+    }
+    setEnviando(valor);
+    const guardado = await mandar(valor);
+    setEnviando(null);
+    if (!guardado) return;
+    setVoto(valor);
+    setComentado(false);
+    setComentario('');
+    setGracias(
+      valor === 'UP'
+        ? 'Gracias por su opinión.'
+        : 'Gracias por su opinión. Si quiere, cuéntenos qué le faltó.',
+    );
+  };
+
+  const comentar = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    if (enviando) return;
+    const texto = comentario.trim();
+    if (!texto) {
+      setGracias('');
+      setError('Escriba qué le faltó para enviar el comentario.');
+      return;
+    }
+    setEnviando('comentario');
+    const guardado = await mandar('DOWN', texto);
+    setEnviando(null);
+    if (!guardado) return;
+    // El formulario desaparece con el botón enfocado: el foco pasa al agradecimiento, que se
+    // queda, y no cae al <body> (WCAG 2.4.3).
+    agradecimiento.current?.focus();
+    setComentado(true);
+    setGracias('Gracias, recibimos su comentario.');
+  };
+
+  return (
+    <div className="flex flex-col text-sm">
+      <div
+        role="group"
+        aria-label={`¿Le sirvió la respuesta ${numero}?`}
+        className="flex flex-col gap-1"
+      >
+        <span aria-hidden="true" className="text-neutral-700">
+          ¿Le sirvió esta respuesta?
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['UP', '👍', 'Me sirvió'],
+              ['DOWN', '👎', 'No me sirvió'],
+            ] as const
+          ).map(([valor, icono, etiqueta]) => (
+            <Boton
+              key={valor}
+              variante="secundario"
+              aria-pressed={voto === valor}
+              ocupado={enviando === valor}
+              textoOcupado="Enviando…"
+              onClick={() => void votar(valor)}
+            >
+              <span aria-hidden="true">{icono}</span>
+              {etiqueta}
+              {/* El voto elegido se ve también sin el color (WCAG 1.4.1). */}
+              {voto === valor ? <span aria-hidden="true">✓</span> : null}
+            </Boton>
+          ))}
+        </div>
+      </div>
+      {/* Una región para el agradecimiento y otra para el error; vacías no ocupan lugar. */}
+      <p
+        ref={agradecimiento}
+        tabIndex={-1}
+        role="status"
+        aria-atomic="true"
+        className="text-neutral-700 outline-none [&:not(:empty)]:mt-2"
+      >
+        {gracias}
+      </p>
+      <div role="alert" aria-atomic="true" className="[&:not(:empty)]:mt-2">
+        {error ? <Aviso tono="error">{error}</Aviso> : null}
+      </div>
+      {voto === 'DOWN' && !comentado ? (
+        <form
+          ref={formulario}
+          onSubmit={(e) => void comentar(e)}
+          className="mt-2 flex scroll-mb-44 flex-col gap-2"
+        >
+          <label htmlFor={idComentario} className="font-medium">
+            ¿Qué le faltó? (opcional)
+          </label>
+          <textarea
+            id={idComentario}
+            value={comentario}
+            maxLength={LARGO_MAXIMO_COMENTARIO}
+            rows={3}
+            onChange={(e) => setComentario(e.target.value)}
+            aria-describedby={`${idComentario}-largo`}
+            className={`w-full rounded-md border border-neutral-500 bg-white px-3 py-2 text-base ${FOCO}`}
+          />
+          <p id={`${idComentario}-largo`} className="text-neutral-700 tabular-nums">
+            {comentario.length} de {LARGO_MAXIMO_COMENTARIO} caracteres
+          </p>
+          <div>
+            <Boton
+              type="submit"
+              variante="secundario"
+              ocupado={enviando === 'comentario'}
+              textoOcupado="Enviando…"
+            >
+              Enviar comentario
+            </Boton>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+}

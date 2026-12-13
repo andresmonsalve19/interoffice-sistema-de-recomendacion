@@ -274,6 +274,14 @@ export class ClientesService {
         SELECT id FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
       if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);
       const antes = await tx.client.findUniqueOrThrow({ where: { id }, select: CAMPOS });
+      // Sus sesiones, también las que esperan su código, en fila: una calificación en curso
+      // (que también las pone en fila) termina antes de borrar los comentarios, o después ve
+      // la sesión cerrada y no guarda nada (docs/03 §31).
+      await tx.$queryRaw`
+        SELECT id FROM "ClientSession"
+        WHERE "clientId" = ${id}::uuid
+           OR id IN (SELECT "clientSessionId" FROM "OtpCode" WHERE "clientId" = ${id}::uuid)
+        FOR UPDATE`;
       // Antes de borrar sus sesiones: después, sus conversaciones ya no se pueden ubicar.
       const conversaciones = await anonimizarConversacionesDe(tx, id);
       // También las cotizaciones de sus sesiones sin código (sin `clientId`): llevan el correo
