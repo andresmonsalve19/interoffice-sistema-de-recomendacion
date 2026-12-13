@@ -29,6 +29,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [023](023-carrito-y-cotizacion.md) | Carrito y cotización del cliente: precios copiados de la BD, PDF desde la copia y correo por el worker | Propuesta | 2026-12-13 |
 | [024](024-retroalimentacion-y-contacto.md) | Retroalimentación del cliente (👍/👎) y «Hablar con un asesor» | Propuesta | 2026-12-13 |
 | [025](025-evaluador-asincrono.md) | Evaluador asíncrono de las conversaciones | Propuesta | 2026-12-13 |
+| [026](026-set-dorado-v2-y-evaluaciones-en-ci.md) | Set dorado v2 y evaluaciones en GitHub Actions | Propuesta | 2026-12-13 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 
