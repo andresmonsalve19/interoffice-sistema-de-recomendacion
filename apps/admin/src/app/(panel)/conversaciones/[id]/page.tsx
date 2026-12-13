@@ -23,18 +23,21 @@ import {
   type Calificacion,
   type ConversacionDetalle,
   type EvaluacionConversacion,
+  MAXIMO_INTENTOS_EVALUACION,
   type Mensaje,
   NOMBRE_CRITERIO,
   NOMBRE_ESTADO_EVALUACION,
   NOMBRE_RETRO,
   NOMBRE_ROL,
   nombreAgente,
+  nombreErrorEvaluacion,
   PUNTAJE_MAXIMO_CRITERIO,
   UMBRAL_FALLA,
 } from '../../../../lib/conversaciones';
 import { useConsulta } from '../../../../lib/datos';
 import { esUuid } from '../../../../lib/filtros';
 import { NOMBRE_ESTADO_CONVERSACION, usd } from '../../../../lib/gasto';
+import { NOMBRE_PROVEEDOR } from '../../../../lib/ia';
 import { useTitulo } from '../../../../lib/titulo';
 
 export default function PaginaConversacion() {
@@ -123,10 +126,10 @@ export default function PaginaConversacion() {
           <Dato termino="Puntaje del evaluador">
             {datos.puntaje === null
               ? 'Sin evaluar'
-              : datos.puntaje.toLocaleString('es-CO', {
+              : `${datos.puntaje.toLocaleString('es-CO', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
-                })}
+                })} de 100`}
           </Dato>
           <Dato termino="Costo de la IA">
             {usd(datos.uso.costoUsd)} en {numero(datos.uso.llamadas)}{' '}
@@ -141,7 +144,7 @@ export default function PaginaConversacion() {
         ) : null}
       </Tarjeta>
 
-      {datos.evaluacion ? <Rubrica evaluacion={datos.evaluacion} /> : null}
+      <Rubrica evaluacion={datos.evaluacion} />
 
       <section aria-labelledby="titulo-mensajes" className="flex flex-col gap-3">
         <h2 id="titulo-mensajes" className="text-lg font-semibold text-neutral-900">
@@ -395,69 +398,141 @@ function ListaCalificaciones({ calificaciones }: { calificaciones: Calificacion[
   );
 }
 
-/** La calificación del evaluador por criterio (docs/04 §6): puntaje de 0 a 5 y su porqué. */
-function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion }) {
-  const calificada = evaluacion.criterios.some((c) => c.puntaje !== null);
+/** Qué sigue con una calificación fallida: reintento con fecha, la próxima pasada o un mensaje. */
+function queSigue(evaluacion: EvaluacionConversacion): string {
+  const { proximoIntentoAt } = evaluacion;
+  if (proximoIntentoAt === null) {
+    return evaluacion.intentos >= MAXIMO_INTENTOS_EVALUACION
+      ? 'Se agotaron los intentos: se vuelve a calificar cuando el cliente escriba de nuevo.'
+      : 'Se vuelve a calificar cuando el cliente escriba de nuevo.';
+  }
+  return new Date(proximoIntentoAt).getTime() <= Date.now()
+    ? 'Se vuelve a intentar en la próxima pasada del evaluador.'
+    : `Se vuelve a intentar desde ${fechaHora(proximoIntentoAt)}.`;
+}
+
+/**
+ * La calificación del evaluador por criterio (docs/04 §6): puntaje de 0 a 5 y su motivo. Se
+ * muestra siempre, también sin calificación, para que se sepa que la conversación no se evaluó.
+ */
+function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) {
+  const conPuntajes = evaluacion?.criterios.some((c) => c.puntaje !== null) ?? false;
+  const quien =
+    evaluacion?.modelo && evaluacion.proveedor
+      ? `${NOMBRE_PROVEEDOR[evaluacion.proveedor]} · ${evaluacion.modelo}`
+      : (evaluacion?.modelo ?? null);
   return (
     <section aria-labelledby="titulo-rubrica" className="flex flex-col gap-3">
       <h2 id="titulo-rubrica" className="text-lg font-semibold text-neutral-900">
         Rúbrica del evaluador
       </h2>
-      <p className="text-sm text-neutral-700">
-        {NOMBRE_ESTADO_EVALUACION[evaluacion.estado]}
-        {evaluacion.calificadaAt ? ` · ${fechaHora(evaluacion.calificadaAt)}` : ''}
-        {evaluacion.modelo ? ` · ${evaluacion.modelo}` : ''}
-        {evaluacion.estado === 'FALLIDA' && evaluacion.error
-          ? ` · ${evaluacion.error} (${numero(evaluacion.intentos)} ${
-              evaluacion.intentos === 1 ? 'intento' : 'intentos'
-            })`
-          : ''}
-      </p>
-      {calificada ? (
-        <Tabla titulo="Puntaje por criterio">
-          <Encabezado>
-            <th scope="col" className={TH}>
-              Criterio
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Puntaje
-            </th>
-            <th scope="col" className={TH}>
-              Porqué
-            </th>
-          </Encabezado>
-          <tbody>
-            {evaluacion.criterios.map((c) => (
-              <tr key={c.criterio} className={FILA}>
-                <th scope="row" className={`${TD} text-left font-normal`}>
-                  {NOMBRE_CRITERIO[c.criterio] ?? c.criterio}
-                  {c.critico ? (
-                    <span className="block text-xs text-neutral-700">Crítico</span>
-                  ) : null}
-                </th>
-                <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
-                  {c.puntaje === null ? (
-                    <SinDato texto="Sin puntaje" />
-                  ) : (
-                    <>
-                      {numero(c.puntaje)} de {PUNTAJE_MAXIMO_CRITERIO}
-                      {c.puntaje <= UMBRAL_FALLA ? (
-                        <>
-                          {' '}
-                          <Etiqueta tono="alerta">Falla</Etiqueta>
-                        </>
-                      ) : null}
-                    </>
-                  )}
-                </td>
-                <td className={`${TD} whitespace-pre-line`}>
-                  {c.motivo ?? <SinDato texto="Sin motivo" />}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
-      ) : null}
+      {evaluacion === null ? (
+        <p className="text-sm text-neutral-700">
+          Esta conversación aún no tiene evaluación. El evaluador califica las conversaciones
+          terminadas cuando está activo.
+        </p>
+      ) : (
+        <>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            <Dato termino="Estado">
+              <Etiqueta tono={evaluacion.estado === 'FALLIDA' ? 'alerta' : 'neutro'}>
+                {NOMBRE_ESTADO_EVALUACION[evaluacion.estado]}
+              </Etiqueta>
+            </Dato>
+            <Dato termino="Última calificación">
+              {evaluacion.calificadaAt
+                ? `${fechaHora(evaluacion.calificadaAt)}${quien ? ` con ${quien}` : ''}`
+                : 'Ninguna todavía'}
+            </Dato>
+            {evaluacion.estado === 'FALLIDA' ? (
+              <Dato termino="Por qué no se calificó">
+                <span className="break-words">
+                  {evaluacion.error ? nombreErrorEvaluacion(evaluacion.error) : 'Sin detalle'}
+                  {evaluacion.intentos > 0
+                    ? ` (${numero(evaluacion.intentos)} de ${MAXIMO_INTENTOS_EVALUACION} ${
+                        evaluacion.intentos === 1 ? 'intento' : 'intentos'
+                      })`
+                    : ''}
+                  . {queSigue(evaluacion)}
+                </span>
+              </Dato>
+            ) : null}
+          </dl>
+          {conPuntajes && evaluacion.estado !== 'CALIFICADA' ? (
+            <p className="text-sm text-neutral-700">
+              Los puntajes de abajo son de la calificación anterior: la conversación siguió y la
+              nueva calificación aún no termina.
+            </p>
+          ) : null}
+          {conPuntajes ? (
+            <>
+              <p className="text-sm text-neutral-700">
+                Cada criterio va de 0 a {PUNTAJE_MAXIMO_CRITERIO}. Un puntaje de {UMBRAL_FALLA} o
+                menos es una falla. Los marcados como «Criterio crítico» son los que una propuesta
+                de mejora nunca puede empeorar.
+              </p>
+              {evaluacion.motivosSuprimidos ? (
+                <p className="text-sm text-neutral-700">
+                  Los motivos se borraron al suprimir los datos del cliente a su solicitud; los
+                  puntajes se conservan porque no contienen datos personales.
+                </p>
+              ) : null}
+              <Tabla titulo="Puntaje por criterio">
+                <Encabezado>
+                  <th scope="col" className={TH}>
+                    Criterio
+                  </th>
+                  <th scope="col" className={TH}>
+                    Puntaje
+                  </th>
+                  <th scope="col" className={TH}>
+                    Motivo
+                  </th>
+                </Encabezado>
+                <tbody>
+                  {evaluacion.criterios.map((c) => (
+                    <tr key={c.criterio} className={FILA}>
+                      <th scope="row" className={`${TD} text-left font-normal`}>
+                        {NOMBRE_CRITERIO[c.criterio] ?? c.criterio}
+                        {c.critico ? (
+                          <span className="block text-xs text-neutral-700">Criterio crítico</span>
+                        ) : null}
+                      </th>
+                      <td className={`${TD} whitespace-nowrap tabular-nums`}>
+                        {c.puntaje === null ? (
+                          <SinDato texto="Sin puntaje" />
+                        ) : (
+                          <>
+                            {numero(c.puntaje)} de {PUNTAJE_MAXIMO_CRITERIO}
+                            {c.puntaje <= UMBRAL_FALLA ? (
+                              <>
+                                {' '}
+                                <Etiqueta tono="alerta">Falla</Etiqueta>
+                              </>
+                            ) : null}
+                          </>
+                        )}
+                      </td>
+                      <td className={`${TD} break-words whitespace-pre-line`}>
+                        {c.motivo ??
+                          (evaluacion.motivosSuprimidos ? (
+                            <SinDato texto="Suprimido" />
+                          ) : (
+                            <SinDato texto="Sin motivo" />
+                          ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabla>
+            </>
+          ) : evaluacion.estado === 'EN_CURSO' ? (
+            <p className="text-sm text-neutral-700">
+              El evaluador la está calificando; los puntajes aparecen al terminar.
+            </p>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }
