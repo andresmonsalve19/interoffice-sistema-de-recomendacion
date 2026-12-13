@@ -236,4 +236,40 @@ describe('iniciarTurno', () => {
     expect(cuerpo).toContain('NO_ENCONTRADO');
     expect(cuerpo).not.toContain('No hay un producto con ese id');
   });
+
+  it('el guardián cambia el precio en el flujo, en el texto y en el historial, y suma la nota', async () => {
+    const guion: Guion = ({ resultados }) =>
+      resultados.length === 0
+        ? { llamadas: [{ herramienta: 'buscar_productos', entrada: { texto: 'texto-libre' } }] }
+        : { texto: 'La TREK vale $185.000 más IVA y se la despachamos en 2 días.' };
+    let fin: Promise<unknown> | undefined;
+    servidor = createServer((_peticion, respuesta) => {
+      const turno = iniciarTurno({
+        agente: asesor(guion),
+        historial: [],
+        mensaje: 'Una silla',
+        herramientas: herramientas(),
+        abortSignal: new AbortController().signal,
+      });
+      fin = turno.fin;
+      void turno.responder(respuesta, { mensajeDeFalla: 'falló' });
+    });
+    await new Promise<void>((resolver) => servidor!.listen(0, '127.0.0.1', resolver));
+    const { port } = servidor.address() as AddressInfo;
+    const cuerpo = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+    expect(cuerpo).not.toContain('185.000');
+    expect(cuerpo).not.toContain('texto-libre');
+    expect(cuerpo).toContain('[precio en la tarjeta]');
+    expect(cuerpo).toContain('"id":"guardian"');
+    expect(cuerpo).toContain('Sujeto a programación de despacho.');
+    const terminado = (await fin) as {
+      texto: string;
+      hallazgos: string[];
+      mensajes: { role: string; content: unknown }[];
+    };
+    expect(terminado.hallazgos.sort()).toEqual(['PLAZO', 'PRECIO']);
+    expect(terminado.texto).toContain('[precio en la tarjeta]');
+    expect(terminado.texto).toContain('Precisión de Interoffice');
+    expect(JSON.stringify(terminado.mensajes)).not.toContain('185.000');
+  });
 });

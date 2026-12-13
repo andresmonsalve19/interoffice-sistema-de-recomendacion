@@ -9,6 +9,14 @@ import {
   type UIMessageChunk,
 } from 'ai';
 import type { AgentePreparado } from '../gateway/gateway.js';
+import {
+  crearRevisor,
+  detectarPromesas,
+  huellasDelPrompt,
+  notaDelGuardian,
+  revisarSalida,
+  type HallazgoSalida,
+} from '../guardarrailes/salida.js';
 import { cerrarConTexto, LIMITES_TURNO, limitarLlamadas } from './limites.js';
 
 /**
@@ -38,7 +46,10 @@ export interface LlamadaDeHerramienta {
 }
 
 export interface TurnoTerminado {
+  /** Lo que ve el cliente: revisado por el guardián, con su nota si la hubo (ADR-019). */
   texto: string;
+  /** Lo que el guardián tuvo que corregir o advertir; vacío si nada. */
+  hallazgos: HallazgoSalida[];
   /** Los mensajes del asesor y de sus herramientas, para rearmar el historial después. */
   mensajes: ModelMessage[];
   llamadas: LlamadaDeHerramienta[];
@@ -78,6 +89,7 @@ export interface TurnoIA {
 export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): TurnoIA {
   const { agente } = opciones;
   const pasos = opciones.pasos ?? PASOS_ASESOR;
+  const huellas = huellasDelPrompt(agente.system);
   const { herramientas, contador } = limitarLlamadas(
     opciones.herramientas,
     LIMITES_TURNO.llamadasAsesor,
@@ -111,9 +123,13 @@ export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): Tur
     if (opciones.abortSignal.aborted) throw opciones.abortSignal.reason;
     if (fallo) throw fallo.error;
     if (hechos.at(-1)?.finishReason === 'tool-calls') throw new TurnoIncompleto();
+    const revisado = revisarSalida(texto, { huellas });
+    const nota = revisado.hallazgos.includes('FUGA') ? null : notaDelGuardian(revisado.hallazgos);
     return {
-      texto,
-      mensajes,
+      texto: revisado.texto + (nota ?? ''),
+      hallazgos: revisado.hallazgos,
+      // El historial que vuelve al modelo tampoco lleva lo que el guardián quitó.
+      mensajes: mensajes.map((mensaje) => revisarMensaje(mensaje, huellas)),
       llamadas: hechos.flatMap((paso) =>
         paso.toolResults.map((r): LlamadaDeHerramienta => ({
           herramienta: r.toolName,
@@ -144,7 +160,7 @@ export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): Tur
           onError: () => mensajeDeFalla,
           messageMetadata: ({ part }) =>
             part.type === 'start' && metadataInicial ? metadataInicial : undefined,
-        }).pipeThrough(paraElCliente()),
+        }).pipeThrough(paraElCliente(huellas)),
       }),
   };
 }
@@ -155,6 +171,13 @@ const MENSAJE_ERROR_HERRAMIENTA = 'La herramienta no respondió.';
 function entradaVisible(herramienta: string | undefined, entrada: unknown): unknown {
   if (typeof entrada !== 'object' || entrada === null) return {};
   if (herramienta === 'consultar_repuestos') return {};
+  if (herramienta === 'buscar_productos') {
+    // Sin el texto libre que escribió el modelo: el guardián no lo revisa.
+    const resto: Record<string, unknown> = { ...entrada };
+    delete resto.texto;
+    delete resto.atributos;
+    return resto;
+  }
   if (herramienta === 'armar_cotizacion') {
     const { items } = entrada as { items?: unknown };
     return items === undefined ? {} : { items };
@@ -182,12 +205,75 @@ function salidaVisible(herramienta: string | undefined, salida: unknown): unknow
   return error === undefined ? salida : soloError;
 }
 
-/** Filtra las partes de herramientas del flujo de UI antes de que salgan al navegador. */
-function paraElCliente(): TransformStream<UIMessageChunk, UIMessageChunk> {
+/** Un mensaje del asesor con su texto revisado (sin la nota: esa es para el cliente). */
+function revisarMensaje(mensaje: ModelMessage, huellas: ReadonlySet<string>): ModelMessage {
+  if (mensaje.role !== 'assistant') return mensaje;
+  if (typeof mensaje.content === 'string') {
+    return { ...mensaje, content: revisarSalida(mensaje.content, { huellas }).texto };
+  }
+  return {
+    ...mensaje,
+    content: mensaje.content.map((parte) =>
+      parte.type === 'text'
+        ? { ...parte, text: revisarSalida(parte.text, { huellas }).texto }
+        : parte,
+    ),
+  };
+}
+
+/**
+ * Filtra el flujo de UI antes de que salga al navegador: las partes de herramientas (sin lo que
+ * escribe libre el modelo ni los mensajes de error) y el texto, que pasa por el guardián (un
+ * revisor por parte de texto). Si hubo promesas, la nota del guardián va en una parte de texto
+ * propia antes del fin.
+ */
+function paraElCliente(
+  huellas: ReadonlySet<string>,
+): TransformStream<UIMessageChunk, UIMessageChunk> {
   const nombres = new Map<string, string>();
+  const revisores = new Map<string, ReturnType<typeof crearRevisor>>();
+  let visto = '';
+  let cortado = false;
+  const revisor = (id: string) => {
+    let actual = revisores.get(id);
+    if (!actual) {
+      actual = crearRevisor({ huellas });
+      revisores.set(id, actual);
+    }
+    return actual;
+  };
   return new TransformStream({
     transform(parte, control) {
       switch (parte.type) {
+        case 'text-delta': {
+          if (cortado) return;
+          const actual = revisor(parte.id);
+          const salida = actual.agregar(parte.delta);
+          cortado = actual.cortado;
+          visto += salida;
+          if (salida) control.enqueue({ ...parte, delta: salida });
+          return;
+        }
+        case 'text-end': {
+          const actual = revisor(parte.id);
+          const salida = cortado && !actual.cortado ? '' : actual.cerrar();
+          cortado ||= actual.cortado;
+          visto += salida;
+          if (salida) control.enqueue({ type: 'text-delta', id: parte.id, delta: salida });
+          control.enqueue(parte);
+          return;
+        }
+        case 'finish': {
+          const nota = cortado ? null : notaDelGuardian(detectarPromesas(visto));
+          if (nota) {
+            const id = 'guardian';
+            control.enqueue({ type: 'text-start', id });
+            control.enqueue({ type: 'text-delta', id, delta: nota });
+            control.enqueue({ type: 'text-end', id });
+          }
+          control.enqueue(parte);
+          return;
+        }
         case 'tool-input-delta':
           // El texto parcial de la entrada: con la entrada completa basta.
           return;
