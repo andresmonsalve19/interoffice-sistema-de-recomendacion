@@ -840,12 +840,16 @@ model EvalRun {
   promptVersionId String   @db.Uuid
   resultados      Json
   puntaje         Decimal  @db.Decimal(5, 2)
+  /// Versión del set dorado con que se corrió (tarea 7.2, ADR-026); nula en las corridas de la
+  /// versión 1. Solo se comparan corridas de la misma versión.
+  versionSet      Int?     @db.SmallInt
   createdAt       DateTime @default(now())
 
   promptVersion PromptVersion   @relation("VersionEvaluada", fields: [promptVersionId], references: [id], onDelete: Cascade)
   versiones     PromptVersion[] @relation("EvaluacionDeLaVersion")
 
   @@index([promptVersionId])
+  @@index([versionSet, createdAt])
 }
 
 /// Una fila por llamada al modelo: base del tablero de gasto en vivo.
