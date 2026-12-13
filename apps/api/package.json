@@ -17,6 +17,7 @@
     "admin": "tsx --env-file-if-exists=../../.env src/auth-admin/cli.ts",
     "ia": "tsx --env-file-if-exists=../../.env src/ia/cli.ts",
     "evaluar": "tsx --env-file-if-exists=../../.env src/evaluacion/cli.ts",
+    "optimizar": "tsx --env-file-if-exists=../../.env src/optimizador/cli.ts",
     "calificar": "tsx --env-file-if-exists=../../.env src/evaluador/cli.ts"
   },
   "dependencies": {
