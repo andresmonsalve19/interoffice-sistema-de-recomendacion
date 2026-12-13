@@ -13,7 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { esModeloValido } from '@interoffice/ai';
-import { AgenteIA } from '@interoffice/db';
+import { AgenteIA, EstadoPropuesta } from '@interoffice/db';
 import { z } from 'zod';
 import {
   type Actor,
@@ -30,6 +30,7 @@ import { ClavesService } from './claves.service.js';
 import { CLAVE_API, esquemaModelo, MENSAJE_MODELO, proveedor } from './esquemas.js';
 import { GatewayIaService, type ResultadoPrueba } from './gateway.service.js';
 import { PreciosService } from './precios.service.js';
+import { PropuestasService } from './propuestas.service.js';
 import { PromptsService } from './prompts.service.js';
 
 /** Espera entre dos pruebas del mismo agente desde el panel. */
@@ -118,6 +119,12 @@ const esquemaPromptEdicion = z.strictObject({ contenido: contenidoPrompt });
 /** La huella del texto que vio quien activa: si el borrador cambió después, no se activa. */
 const esquemaActivar = z.strictObject({ huella: z.string().regex(/^[0-9a-f]{64}$/) });
 const esquemaFiltroPrompts = z.strictObject({ agente });
+/** Las dos versiones que vio quien vuelve atrás: si otra activación pasó, no se vuelve. */
+const esquemaVolverAtras = z.strictObject({ agente, activaId: z.uuid(), anteriorId: z.uuid() });
+const esquemaFiltroPropuestas = z.strictObject({
+  estado: z.enum(EstadoPropuesta).optional(),
+  pagina: z.coerce.number().int().min(1).max(10_000).default(1),
+});
 
 /** Claves de los proveedores de IA (tarea 4.4). Ninguna respuesta trae la clave. */
 @Controller('admin-api/ia/claves')
@@ -306,6 +313,20 @@ export class PromptsController {
     return this.prompts.listar(filtro.agente);
   }
 
+  /**
+   * Vuelve a la versión anterior del agente en un clic (tarea 7.4): cambia lo que la IA dice a
+   * los clientes, como activar. Exige reautenticación.
+   */
+  @Post('volver-atras')
+  @HttpCode(200)
+  @Reautenticacion()
+  volverAtras(
+    @Body(new ValidacionZod(esquemaVolverAtras)) cuerpo: z.output<typeof esquemaVolverAtras>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.prompts.volverAtras(cuerpo.agente, cuerpo.activaId, cuerpo.anteriorId, actor);
+  }
+
   @Get(':id')
   detalle(@Param('id', pipeId) id: string) {
     return this.prompts.detalle(id);
@@ -347,5 +368,46 @@ export class PromptsController {
     @ActorAdmin() actor: Actor,
   ) {
     return this.prompts.activar(id, cuerpo.huella, actor);
+  }
+}
+
+/**
+ * Propuestas del optimizador (tarea 7.4, ADR-028): el admin las lee con su evidencia y las
+ * aprueba (publica el prompt) o las rechaza. Ninguna ruta corre el optimizador.
+ */
+@Controller('admin-api/ia/propuestas')
+export class PropuestasController {
+  constructor(@Inject(PropuestasService) private readonly propuestas: PropuestasService) {}
+
+  @Get()
+  listar(
+    @Query(new ValidacionZod(esquemaFiltroPropuestas))
+    filtro: z.output<typeof esquemaFiltroPropuestas>,
+  ) {
+    return this.propuestas.listar(filtro);
+  }
+
+  @Get(':id')
+  detalle(@Param('id', pipeId) id: string) {
+    return this.propuestas.detalle(id);
+  }
+
+  /** Publica el prompt propuesto: como activar, exige reautenticación (docs/03 §4). */
+  @Post(':id/aprobar')
+  @HttpCode(200)
+  @Reautenticacion()
+  aprobar(
+    @Param('id', pipeId) id: string,
+    @Body(new ValidacionZod(esquemaActivar)) cuerpo: z.output<typeof esquemaActivar>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.propuestas.aprobar(id, cuerpo.huella, actor);
+  }
+
+  /** Rechazar no cambia lo que la IA dice: no exige reautenticación. */
+  @Post(':id/rechazar')
+  @HttpCode(200)
+  rechazar(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor) {
+    return this.propuestas.rechazar(id, actor);
   }
 }

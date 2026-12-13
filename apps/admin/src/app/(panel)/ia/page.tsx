@@ -66,6 +66,11 @@ export default function PaginaIa() {
               Ver y registrar los precios de los modelos
             </Link>
           </li>
+          <li>
+            <Link href="/ia/propuestas" className={ENLACE_SUELTO}>
+              Revisar las propuestas del optimizador
+            </Link>
+          </li>
         </ul>
       </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />

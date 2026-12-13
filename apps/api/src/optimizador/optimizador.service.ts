@@ -31,6 +31,7 @@ import {
   type OpcionesEvaluacion,
   type ResultadoCaso,
 } from '../evaluacion/evaluacion.service.js';
+import { firmaModelos, firmaPrompts } from '../evaluacion/firmas.js';
 import { compararCorridas, type Reporte } from '../evaluacion/reporte.js';
 import { type CasoDorado, SET_DORADO } from '../evaluacion/set-dorado.js';
 import { bloquearAgente } from '../ia/candado.js';
@@ -103,20 +104,6 @@ export function criticasNuevas(base: Reporte, candidato: Reporte): string[] {
     return caso.fallas.filter(esFallaCritica).some((f) => !antes.has(f)) ? [caso.id] : [];
   });
 }
-
-/** Los modelos o los prompts de los agentes como texto ordenado, para comparar configuraciones. */
-const firmaModelos = (filas: readonly { agente: string; proveedor: string; modelo: string }[]) =>
-  filas
-    .map((f) => `${f.agente}:${f.proveedor}:${f.modelo}`)
-    .sort()
-    .join('|');
-const firmaPrompts = (filas?: readonly { agente: string; promptVersionId: string }[]) =>
-  filas === undefined
-    ? null
-    : filas
-        .map((f) => `${f.agente}:${f.promptVersionId}`)
-        .sort()
-        .join('|');
 
 export interface OpcionesOptimizador {
   /** Días de conversaciones calificadas y votos que se leen. Por defecto 30. */

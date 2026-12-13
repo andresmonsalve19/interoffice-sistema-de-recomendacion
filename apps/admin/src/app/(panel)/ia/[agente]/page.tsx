@@ -403,6 +403,7 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
   const versiones = useConsulta<ListadoPrompts>(`ia/prompts?agente=${encodeURIComponent(agente)}`);
   const filas = versiones.datos?.filas ?? null;
   const activa = versiones.datos?.activa ?? null;
+  const anterior = versiones.datos?.anterior ?? null;
   const [elegida, setElegida] = useState<string | null>(null);
   /** El borrador nuevo: su texto de partida y de qué versión sale (`null`: no se crea uno). */
   const [nuevo, setNuevo] = useState<{ texto: string; desde: number | null } | null>(null);
@@ -437,9 +438,9 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
   }
 
   /** Cambiar lo que está en pantalla; no si se perdería texto sin guardar. */
-  function puedeSalir(): boolean {
+  function puedeSalir(aviso: string = AVISO_SIN_GUARDAR): boolean {
     if (!sucio) return true;
-    setMensaje({ texto: AVISO_SIN_GUARDAR, tono: 'error' });
+    setMensaje({ texto: aviso, tono: 'error' });
     return false;
   }
 
@@ -498,6 +499,35 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
       </p>
       <div className="mt-4 flex flex-col gap-4">
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
+        {activa && anterior && nuevo === null ? (
+          <VolverAtras
+            // Otra pareja (alguien activó otra versión) es otra confirmación.
+            key={`${activa.id}:${anterior.id}`}
+            agente={agente}
+            activa={activa}
+            anterior={anterior}
+            puedeSalir={puedeSalir}
+            alEmpezar={() => setMensaje(null)}
+            alVolver={() => {
+              alActivar();
+              alCambiar(
+                `Se volvió a la versión ${anterior.version}: es ahora la activa.`,
+                anterior.id,
+              );
+            }}
+            alFallar={(falla) => {
+              setMensaje(resultadoDeError(falla));
+              if (falla instanceof ErrorPanel && (falla.estado === 404 || falla.estado === 409)) {
+                versiones.recargar();
+                detalle.recargar();
+                // El botón puede desaparecer con la recarga: el foco va a la vista.
+                enfocarVista();
+                return true;
+              }
+              return false;
+            }}
+          />
+        ) : null}
         {versiones.error ? (
           <ErrorCarga
             mensaje={versiones.error}
@@ -608,6 +638,111 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
         ) : null}
       </div>
     </Tarjeta>
+  );
+}
+
+/**
+ * Volver atrás en un clic (tarea 7.4): activa la versión archivada más reciente. Lleva los ids
+ * de la activa y la anterior que se ven: si otro admin cambió el prompt, la API no hace nada.
+ */
+function VolverAtras({
+  agente,
+  activa,
+  anterior,
+  puedeSalir,
+  alEmpezar,
+  alVolver,
+  alFallar,
+}: {
+  agente: Agente;
+  activa: VersionPrompt;
+  anterior: VersionPrompt;
+  puedeSalir: (aviso?: string) => boolean;
+  alEmpezar: () => void;
+  alVolver: () => void;
+  /** Devuelve si se recargó: entonces el foco ya fue a otra parte. */
+  alFallar: (falla: unknown) => boolean;
+}) {
+  const { pedir } = useSesion();
+  const { ocupado, ejecutar } = useEnvio();
+  const [confirmar, setConfirmar] = useState(false);
+  const boton = useRef<HTMLButtonElement>(null);
+
+  function cerrar() {
+    setConfirmar(false);
+    setTimeout(() => boton.current?.focus(), 0);
+  }
+
+  function volver() {
+    void ejecutar(async () => {
+      alEmpezar();
+      try {
+        await pedir('ia/prompts/volver-atras', {
+          metodo: 'POST',
+          cuerpo: { agente, activaId: activa.id, anteriorId: anterior.id },
+          accion: `volver a la versión ${anterior.version} del prompt`,
+        });
+        setConfirmar(false);
+        alVolver();
+      } catch (falla) {
+        if (alFallar(falla)) setConfirmar(false);
+        else cerrar();
+      }
+    });
+  }
+
+  const retirada = anterior.archivadaAt ? ` y se retiró el ${fechaHora(anterior.archivadaAt)}` : '';
+  const origenAnterior = `La versión ${anterior.version} la escribió ${
+    anterior.autor === 'OPTIMIZADOR' ? 'el optimizador (la IA)' : 'un administrador'
+  }${retirada}.`;
+
+  if (confirmar) {
+    return (
+      <Confirmacion
+        titulo={`¿Volver a la versión ${anterior.version}?`}
+        textoConfirmar={`Volver a la versión ${anterior.version}`}
+        textoOcupado="Volviendo…"
+        ocupado={ocupado}
+        peligro={false}
+        alConfirmar={volver}
+        alCancelar={cerrar}
+      >
+        <p>
+          El agente usará otra vez la versión {anterior.version}. La versión {activa.version},
+          activa ahora, queda archivada: puede volver a ella de la misma forma.
+        </p>
+        <p>{origenAnterior}</p>
+        {anterior.autor === 'OPTIMIZADOR' ? (
+          <Aviso tono="advertencia" titulo="Esta versión la escribió la IA">
+            Se aprobó desde una propuesta y después se retiró. Antes de volver a ella, lea su texto
+            en la tabla de versiones y confirme que todavía la quiere.
+          </Aviso>
+        ) : null}
+      </Confirmacion>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Boton
+        ref={boton}
+        variante="secundario"
+        onClick={() => {
+          if (
+            !puedeSalir(
+              `Guarde o descarte los cambios antes de volver a la versión ${anterior.version}.`,
+            )
+          )
+            return;
+          alEmpezar();
+          setConfirmar(true);
+        }}
+      >
+        Volver a la versión {anterior.version}
+      </Boton>
+      <span className="text-sm text-neutral-700">
+        La activa es la versión {activa.version}; la {anterior.version} es la anterior.
+      </span>
+    </div>
   );
 }
 
@@ -898,8 +1033,11 @@ function VistaVersion({
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
       {version.estado === 'PROPUESTA' ? (
         <Aviso tono="info">
-          Es una propuesta del optimizador: se aprueba con su evaluación, no desde aquí. Puede
-          copiarla a un borrador.
+          Es una propuesta del optimizador: se aprueba o se rechaza con su medición en{' '}
+          <Link href="/ia/propuestas?estado=PENDIENTE" className={ENLACE}>
+            las propuestas pendientes
+          </Link>
+          , no desde aquí. Puede copiarla a un borrador.
         </Aviso>
       ) : null}
       <form onSubmit={guardar} noValidate className="flex flex-col gap-3">

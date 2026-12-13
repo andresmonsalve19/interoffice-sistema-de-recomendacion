@@ -8,6 +8,8 @@ import {
   esModeloValido,
   huellaDe,
   limpiarClave,
+  lineasDelDiff,
+  textoDelta,
   MAX_PROMPT,
   textoTemperatura,
   describirPrueba,
@@ -263,5 +265,29 @@ describe('configuración de IA en el panel', () => {
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
     expect(await huellaDe('ñ')).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('propuestas del optimizador en el panel', () => {
+  it('clasifica las líneas del diff y resalta solo las agregadas que marcó la API', () => {
+    const diff = '@@ -1,2 +1,2 @@\n contexto\n-quitada\n+agregada de la garantía\n+otra';
+    const lineas = lineasDelDiff(diff, [2, 3]);
+    expect(lineas.map((l) => l.tipo)).toEqual([
+      'encabezado',
+      'contexto',
+      'quitada',
+      'agregada',
+      'agregada',
+    ]);
+    // La 2 es quitada: aunque venga marcada, no se resalta.
+    expect(lineas.filter((l) => l.politica).map((l) => l.numero)).toEqual([3]);
+    expect(lineasDelDiff('', [0])).toEqual([]);
+  });
+
+  it('escribe el cambio de puntaje con su signo', () => {
+    expect(textoDelta(6.5)).toBe('+6,5 puntos');
+    expect(textoDelta(-1)).toBe('−1 punto');
+    expect(textoDelta(0)).toBe('0 puntos');
+    expect(textoDelta(null)).toBe('Sin dato');
   });
 });

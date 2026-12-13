@@ -790,14 +790,17 @@ model AgentConfig {
 }
 
 model PromptVersion {
-  id        String       @id @default(uuid(7)) @db.Uuid
-  agente    AgenteIA
-  version   Int
-  contenido String
-  estado    EstadoPrompt @default(BORRADOR)
-  autor     AutorPrompt
-  evalRunId String?      @db.Uuid
-  createdAt DateTime     @default(now())
+  id          String       @id @default(uuid(7)) @db.Uuid
+  agente      AgenteIA
+  version     Int
+  contenido   String
+  estado      EstadoPrompt @default(BORRADOR)
+  autor       AutorPrompt
+  evalRunId   String?      @db.Uuid
+  createdAt   DateTime     @default(now())
+  /// Cuándo dejó de ser la activa (tarea 7.4): «volver atrás» activa la archivada más reciente.
+  /// Nula en las archivadas de antes de la 7.4: esas se ordenan por versión.
+  archivadaAt DateTime?
 
   evalRun        EvalRun?              @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
   agentes        AgentConfig[]
