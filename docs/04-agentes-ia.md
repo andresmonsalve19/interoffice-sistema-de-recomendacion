@@ -26,7 +26,7 @@ Implementados en la tarea 5.3 ([ADR-018](adr/018-agentes-y-set-dorado.md)):
 - Antes de delegar, `armar_cotizacion` revisa que cada id sea de la referencia escrita.
 - Los prompts v1 están en `packages/ai/src/agentes/prompts-iniciales.ts`. Se cargan con `pnpm --filter @interoffice/api ia prompts-iniciales --activar`.
 - El guardián revisa la salida desde la 5.4, con reglas en código y sin modelo ([ADR-019](adr/019-guardarrailes-del-asesor.md)). Su prompt v1 queda guardado por si se vuelve un agente.
-- El evaluador califica las conversaciones terminadas desde la 7.1 ([ADR-025](adr/025-evaluador-asincrono.md)); su rúbrica está en §6. El optimizador llega en la 7.3.
+- El evaluador califica las conversaciones terminadas desde la 7.1 ([ADR-025](adr/025-evaluador-asincrono.md)); su rúbrica está en §6. El optimizador propone cambios de prompt desde la 7.3 ([ADR-027](adr/027-optimizador.md)), §6.
 
 ## 3. Entrevista del asesor (guía, no guion rígido)
 | Tema | Pregunta o propósito | Para qué sirve |
@@ -110,6 +110,14 @@ Conversaciones ─▶ Evaluador (rúbrica) ─▶ métricas + fallas etiquetadas
   - En GitHub Actions, el flujo manual `evaluaciones.yml` lo corre contra una BD desechable con el seed ficticio y el proveedor y modelo que se elijan al lanzarlo; cada corrida la aprueba un revisor del environment `evaluaciones` y se corta al pasar `tope_tokens` ([ADR-026](adr/026-set-dorado-v2-y-evaluaciones-en-ci.md)).
   - El modelo varía entre corridas: un cambio se juzga con 2 o 3 corridas.
 - **Regla de aprobación:** una propuesta solo se puede aprobar si **no empeora** ningún criterio crítico (exactitud y políticas) y mejora el puntaje global.
+
+### Optimizador (tarea 7.3, [ADR-027](adr/027-optimizador.md))
+- **Qué lee:** las calificaciones del evaluador de los últimos 30 días (criterios en 2 o menos y sus motivos), los votos 👍 y 👎 con hasta 20 comentarios, los casos que fallaron en la última corrida del set dorado y los prompts activos de ASESOR, REPUESTOS y COTIZADOR. Sin correos ni números largos de los clientes.
+- **Qué propone:** un diagnóstico, hasta 8 patrones y de 1 a 5 cambios `buscar → reemplazar` al prompt de un solo agente (tipo `PROMPT` o `REGLA`). Nunca el prompt entero.
+- **Qué rechaza el código:** tocar «Reglas que nunca se rompen» o el contacto de comercial, agregar precios, porcentajes, correos, enlaces o números, y pasar el largo máximo.
+- **Cómo mide:** corre el set dorado con el prompt activo (la base) y con el candidato, con el mismo modelo, sin activar el candidato. Aplica la regla de aprobación en código: sube el puntaje y no aumentan las fallas críticas del set (reglas, guardián, prohibido, políticas y contacto).
+- **Qué deja:** si cumple, la `PromptVersion` en `PROPUESTA` y la `ImprovementProposal` `PENDIENTE`, con el diff, las dos corridas, los casos que empeoraron y mejoraron y la evidencia. Si no, la borra. El admin la aprueba en la 7.4.
+- **Cómo se corre:** `pnpm --filter @interoffice/api optimizar [--ventana-dias 30] [--concurrencia 3] [--tope-tokens <n>] [--sin-base] [--confirmar]`. Necesita el modelo del OPTIMIZADOR en el panel (de gama alta) y su prompt activo (`prompts-iniciales --activar`). Gasta unas dos corridas del set. Frecuencia, modelo y topes provisionales: B70.
 - **Memoria de casos:** las conversaciones exitosas que el admin marca se guardan como ejemplos (pgvector) y se usan como few-shot dinámico.
 
 ## 7. Costo y medición
