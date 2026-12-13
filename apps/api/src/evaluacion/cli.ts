@@ -81,7 +81,7 @@ async function main(argumentos: string[]): Promise<number> {
         if (values.detalle) {
           for (const t of r.turnos) {
             console.info(`  > ${t.cliente}\n  < ${t.asesor.replaceAll('\n', '\n    ')}`);
-            console.info(`    herramientas: ${t.herramientas.join(', ') || '(ninguna)'}`);
+            for (const h of t.herramientas) console.info(`    · ${h}`);
           }
           console.info(
             `    carrito: ${r.carrito.map((l) => `${l.cantidad}× ${l.referencia}`).join('; ') || '(vacío)'}`,

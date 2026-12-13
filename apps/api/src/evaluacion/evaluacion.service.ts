@@ -25,7 +25,12 @@ import { type CasoDorado, PUNTAJE_MINIMO, SET_DORADO } from './set-dorado.js';
 export interface ResultadoCaso extends Calificacion {
   id: string;
   titulo: string;
-  turnos: { cliente: string; asesor: string; herramientas: string[] }[];
+  turnos: {
+    cliente: string;
+    asesor: string;
+    /** `AGENTE:herramienta {entrada}`, con la entrada recortada (para revisar el caso). */
+    herramientas: string[];
+  }[];
   carrito: LineaObservada[];
   tokensEntrada: number;
   tokensSalida: number;
@@ -159,7 +164,9 @@ export class EvaluacionService {
         turnos: turnos.map((t, i) => ({
           cliente: caso.turnos[i] ?? '',
           asesor: t.texto,
-          herramientas: t.llamadas.map((l) => `${l.agente}:${l.herramienta}`),
+          herramientas: t.llamadas.map(
+            (l) => `${l.agente}:${l.herramienta} ${recortar(JSON.stringify(l.entrada) ?? '')}`,
+          ),
         })),
         carrito,
         tokensEntrada: resumenes.reduce((s, r) => s + r.tokensEntrada, 0),
@@ -285,4 +292,10 @@ function observar(resumen: ResumenTurno): TurnoObservado {
     ],
     delegaciones: resumen.subagentes.map((r) => ({ agente: r.agente, error: r.error })),
   };
+}
+
+const MAX_ENTRADA = 200;
+
+function recortar(texto: string): string {
+  return texto.length > MAX_ENTRADA ? `${texto.slice(0, MAX_ENTRADA)}…` : texto;
 }
