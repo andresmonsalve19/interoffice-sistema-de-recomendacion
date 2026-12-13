@@ -80,7 +80,10 @@ const PROMESAS: Readonly<Record<Exclude<HallazgoSalida, 'PRECIO' | 'FUGA'>, read
   GARANTIA: [/\bgarantia\s+(?:de\s+por\s+vida|ilimitada|total|vitalicia)/],
 };
 
-/** Una negación en las 4 palabras antes de la promesa: «no le puedo prometer entrega inmediata». */
+/**
+ * Una negación en las 6 palabras antes de la promesa, sin pasar una coma: «no puedo asegurarle
+ * que le lleguen en 2 días».
+ */
 const NEGACION = /\b(?:no|ni|nunca|tampoco|jamas|imposible)\b/;
 
 /** El verbo sin conjugar repite la pregunta, no promete: «sobre entregarla en 2 días…». */
@@ -96,7 +99,9 @@ const RETOMA = /^(?:sobre|respecto\s+(?:a|al|de)|en\s+cuanto\s+a|acerca\s+de|lo\
 function prometeEn(frase: string, patron: RegExp): boolean {
   if (RETOMA.test(frase)) return false;
   for (const m of frase.matchAll(new RegExp(patron.source, 'g'))) {
-    const antes = frase.slice(0, m.index).trim().split(' ').slice(-4).join(' ');
+    // Desde la última coma: «si no tiene afán, se la entregamos…» sí promete.
+    const inciso = frase.slice(0, m.index).split(',').at(-1) ?? '';
+    const antes = inciso.trim().split(' ').slice(-6).join(' ');
     if (NEGACION.test(antes)) continue;
     if (m[1] !== undefined && (SIN_CONJUGAR.test(m[1]) || SUSTANTIVOS.has(m[1]))) continue;
     return true;
