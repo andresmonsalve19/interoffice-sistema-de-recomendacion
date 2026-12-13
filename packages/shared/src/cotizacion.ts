@@ -87,10 +87,15 @@ export interface CotizacionCreada {
   correo: string;
   totales: TotalesCotizacion;
   /**
-   * El correo quedó en la cola del worker. `false` si la cola no respondió: la cotización quedó
-   * guardada y se descarga, pero el correo no sale (la web lo dice).
+   * El correo quedó en la cola del worker. `false` si no: la cotización quedó guardada y se
+   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`.
    */
   correoEnCamino: boolean;
+  /**
+   * Por qué no salió el correo: `tope` si el destino o el total del día llegaron a su límite
+   * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió.
+   */
+  sinCorreo: 'tope' | 'cola' | null;
 }
 
 /** Lo que se dice de una línea por encima del stock, sin decir cuánto hay (context/12 B45). */
