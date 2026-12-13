@@ -23,3 +23,13 @@ const INVISIBLES_SALVO_SALTOS = new RegExp(String.raw`(?![\n\t])${CLASE}`, 'u');
 export function tieneInvisibles(texto: string, opciones: { saltos?: boolean } = {}): boolean {
   return (opciones.saltos ? INVISIBLES_SALVO_SALTOS : INVISIBLES).test(texto);
 }
+
+const INVISIBLES_GLOBAL_SALVO_SALTOS = new RegExp(String.raw`(?![\n\t])${CLASE}`, 'gu');
+
+/**
+ * El texto sin caracteres invisibles (deja `\n` y `\t`). Para lo que llega al contexto de la IA
+ * desde la BD: el CRUD ya los rechaza, pero esto cubre una fila escrita por otro camino.
+ */
+export function quitarInvisibles(texto: string): string {
+  return texto.replace(INVISIBLES_GLOBAL_SALVO_SALTOS, '');
+}

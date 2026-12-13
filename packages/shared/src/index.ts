@@ -31,7 +31,8 @@ export {
   type TrabajoAplicacion,
   type VistaPreviaImportacion,
 } from './importaciones.js';
-export { tieneInvisibles } from './texto.js';
+export { quitarInvisibles, tieneInvisibles } from './texto.js';
+export { quitarDatosPersonales } from './datos-personales.js';
 export {
   citarPolitica,
   POLITICAS,
