@@ -5,6 +5,7 @@ export { calcularDvNit, esNitValido } from './documentos/nit.js';
 export {
   DIGITOS_CODIGO,
   MAX_INTENTOS_CODIGO,
+  TEXTO_HABEAS_DATA,
   VERSION_HABEAS_DATA,
   VIGENCIA_CODIGO_MS,
   type EstadoIdentificacion,
@@ -49,3 +50,4 @@ export {
   type SubtemaPolitica,
   type TemaPolitica,
 } from './politicas.js';
+export { CORREO_COMERCIAL, enlaceTelefono, TELEFONOS_COMERCIAL } from './contacto.js';
