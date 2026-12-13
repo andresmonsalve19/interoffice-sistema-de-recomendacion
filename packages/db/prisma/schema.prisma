@@ -721,6 +721,8 @@ enum EstadoPrompt {
   PROPUESTA
   ACTIVA
   ARCHIVADA
+  /// Un candidato del optimizador que no quedó (7.3): se conserva con su evaluación, nunca se activa.
+  DESCARTADA
 }
 
 enum AutorPrompt {
@@ -797,10 +799,12 @@ model PromptVersion {
   evalRunId String?      @db.Uuid
   createdAt DateTime     @default(now())
 
-  evalRun        EvalRun?           @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
+  evalRun        EvalRun?              @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
   agentes        AgentConfig[]
-  evaluaciones   EvalRun[]          @relation("VersionEvaluada")
+  evaluaciones   EvalRun[]             @relation("VersionEvaluada")
   calificaciones ConversationEval[]
+  propuestas     ImprovementProposal[] @relation("PropuestaCandidato")
+  propuestasBase ImprovementProposal[] @relation("PropuestaBase")
 
   @@unique([agente, version])
   /// Una sola versión ACTIVA por agente.
@@ -809,19 +813,29 @@ model PromptVersion {
 }
 
 model ImprovementProposal {
-  id            String          @id @default(uuid(7)) @db.Uuid
-  tipo          TipoPropuesta
-  diff          String
-  justificacion String
-  evidencia     Json
-  estado        EstadoPropuesta @default(PENDIENTE)
-  revisadoPorId String?         @db.Uuid
-  revisadoAt    DateTime?
-  createdAt     DateTime        @default(now())
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  tipo                TipoPropuesta
+  /// El agente cuyo prompt cambia (tarea 7.3, ADR-027).
+  agente              AgenteIA?
+  diff                String
+  justificacion       String
+  evidencia           Json
+  estado              EstadoPropuesta @default(PENDIENTE)
+  /// El prompt candidato (PROPUESTA, autor OPTIMIZADOR) que se publica al aprobarla (7.4).
+  promptVersionId     String?         @db.Uuid
+  /// El prompt activo sobre el que se hizo el cambio: la 7.4 no la aprueba si el activo ya es otro.
+  basePromptVersionId String?         @db.Uuid
+  revisadoPorId       String?         @db.Uuid
+  revisadoAt          DateTime?
+  createdAt           DateTime        @default(now())
 
-  revisadoPor AdminUser? @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
+  promptVersion     PromptVersion? @relation("PropuestaCandidato", fields: [promptVersionId], references: [id], onDelete: SetNull)
+  basePromptVersion PromptVersion? @relation("PropuestaBase", fields: [basePromptVersionId], references: [id], onDelete: SetNull)
+  revisadoPor       AdminUser?     @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
 
   @@index([estado, createdAt])
+  @@index([promptVersionId])
+  @@index([basePromptVersionId])
   @@index([revisadoPorId])
 }
 

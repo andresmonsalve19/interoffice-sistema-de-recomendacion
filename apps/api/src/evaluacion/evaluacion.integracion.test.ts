@@ -233,6 +233,88 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
     );
   });
 
+  it('con un candidato corre su prompt, guarda a su nombre y no sirve de base', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        const asesor = await configurar(contexto);
+        const sistemas: string[] = [];
+        guion = (llamada) => {
+          sistemas.push(llamada.system);
+          return { texto: 'Con gusto.' };
+        };
+        const ultima = await bd.promptVersion.findFirstOrThrow({
+          where: { agente: 'ASESOR' },
+          orderBy: { version: 'desc' },
+          select: { version: true },
+        });
+        const candidato = await bd.promptVersion.create({
+          data: {
+            agente: 'ASESOR',
+            version: ultima.version + 1,
+            contenido: 'Prompt candidato del asesor',
+            estado: 'PROPUESTA',
+            autor: 'OPTIMIZADOR',
+          },
+          select: { id: true, contenido: true },
+        });
+        const servicio = app.get(EvaluacionService);
+        const resultado = await servicio.evaluar(
+          {
+            concurrencia: 1,
+            candidato: {
+              agente: 'ASESOR',
+              promptVersionId: candidato.id,
+              contenido: candidato.contenido,
+            },
+          },
+          SET,
+        );
+        expect(sistemas.length).toBeGreaterThan(0);
+        expect(sistemas.every((s) => s.includes('Prompt candidato del asesor'))).toBe(true);
+        expect(resultado.promptVersionId).toBe(candidato.id);
+        const fila = await bd.evalRun.findUniqueOrThrow({
+          where: { id: resultado.evalRunId ?? '' },
+        });
+        expect(fila.promptVersionId).toBe(candidato.id);
+        expect(fila.resultados).toMatchObject({ completa: false, candidato: { agente: 'ASESOR' } });
+
+        // Fuera de la corrida, el chat vuelve al prompt activo.
+        sistemas.length = 0;
+        const normal = await servicio.evaluar({ concurrencia: 1, sinGuardar: true }, SET);
+        expect(normal.promptVersionId).toBe(asesor);
+        expect(sistemas.every((s) => s.includes('Prompt de prueba de ASESOR'))).toBe(true);
+
+        // Un candidato de otro agente: la corrida es del candidato, no del prompt del asesor.
+        const repuestos = await bd.promptVersion.findFirstOrThrow({
+          where: { agente: 'REPUESTOS', estado: 'ACTIVA' },
+          select: { id: true, contenido: true },
+        });
+        const otro = await servicio.evaluar(
+          {
+            concurrencia: 1,
+            sinGuardar: true,
+            candidato: {
+              agente: 'REPUESTOS',
+              promptVersionId: repuestos.id,
+              contenido: repuestos.contenido,
+            },
+          },
+          SET,
+        );
+        expect(otro.promptVersionId).toBe(repuestos.id);
+        const auditoria = await bd.auditLog.findFirstOrThrow({
+          where: { accion: 'evaluacion.iniciada' },
+          orderBy: { createdAt: 'desc' },
+          select: { despues: true },
+        });
+        expect(auditoria.despues).toMatchObject({ candidato: { agente: 'REPUESTOS' } });
+      },
+      { ia: { fabrica, esperaBaseMs: 1 } },
+    );
+  });
+
   it('borra lo que dejó una corrida muerta, limpia si el modelo falla y audita', async () => {
     await conApp(
       prisma,

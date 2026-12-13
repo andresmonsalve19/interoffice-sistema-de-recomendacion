@@ -160,6 +160,40 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
     );
   });
 
+  it('un prompt sustituto solo vale dentro de su contexto, también en sus promesas', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { app } = contexto;
+        const { configurar } = await preparar(contexto);
+        await configurar({ proveedor: 'OPENAI', modelo: 'gpt-prueba-gateway', respaldo: null });
+        const servicio = app.get(GatewayIaService);
+        const prompt = () => servicio.configuracion('GUARDIAN').then((c) => c?.prompt ?? null);
+        const antes = await prompt();
+        const sustituto = { id: '00000000-0000-7000-8000-000000000001', contenido: 'Candidato' };
+        const dentro = await servicio.conPromptsSustitutos(
+          new Map([['GUARDIAN', sustituto]]),
+          async () => {
+            await new Promise((resolver) => setTimeout(resolver, 5));
+            // Otro agente no cambia.
+            const asesor = await servicio.configuracion('ASESOR');
+            return { guardian: await prompt(), asesor: asesor?.prompt?.id ?? null };
+          },
+        );
+        expect(dentro.guardian).toEqual(sustituto);
+        expect(dentro.asesor).not.toBe(sustituto.id);
+        // Afuera, y a la vez que otro contexto, sigue el activo.
+        const [fuera, paralelo] = await Promise.all([
+          prompt(),
+          servicio.conPromptsSustitutos(new Map([['GUARDIAN', sustituto]]), prompt),
+        ]);
+        expect(fuera).toEqual(antes);
+        expect(paralelo).toEqual(sustituto);
+      },
+      opciones,
+    );
+  });
+
   it('pasa al respaldo si el principal falla, y sin precio el costo queda en 0', async () => {
     await conApp(
       prisma,

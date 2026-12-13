@@ -64,6 +64,7 @@ const TONO_ESTADO: Record<EstadoPrompt, 'bien' | 'neutro' | 'alerta' | 'apagado'
   BORRADOR: 'neutro',
   PROPUESTA: 'alerta',
   ARCHIVADA: 'apagado',
+  DESCARTADA: 'apagado',
 };
 
 export default function PaginaAgente() {

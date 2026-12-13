@@ -40,6 +40,14 @@ export const esquemaReporte = z.object({
   /** Si se corrieron todos los casos del set (sin `--casos` ni tope de tokens). */
   completa: z.boolean(),
   modelos: z.array(esquemaModeloReporte).max(10),
+  /**
+   * El prompt activo de cada agente del chat al empezar (7.3): el optimizador solo compara
+   * corridas con los mismos prompts, salvo el del candidato. Las corridas viejas no lo tienen.
+   */
+  prompts: z
+    .array(z.object({ agente: z.enum(AGENTES_CONVERSACIONALES), promptVersionId: z.uuid() }))
+    .max(10)
+    .optional(),
   casos: z.array(esquemaCasoReporte).max(500),
 });
 

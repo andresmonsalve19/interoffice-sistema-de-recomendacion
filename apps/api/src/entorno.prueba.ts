@@ -17,4 +17,5 @@ export const ENTORNO_PRUEBA: Entorno = {
   SMTP_EXIGE_TLS: true,
   CORREO_REMITENTE: 'no-responder@prueba.co',
   EVALUADOR_ACTIVO: false,
+  OPTIMIZADOR_COMENTARIOS: false,
 };

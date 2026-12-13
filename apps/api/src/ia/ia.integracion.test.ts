@@ -493,6 +493,16 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
         });
         expect(respuesta.statusCode).toBe(409);
         expect(cuerpo(respuesta)).toMatchObject({ error: 'es_propuesta' });
+        // Una descartada (no mejoró el set dorado) tampoco.
+        await bd.promptVersion.update({
+          where: { id: propuesta.id },
+          data: { estado: 'DESCARTADA' },
+        });
+        const descartada = await enviar('POST', `/admin-api/ia/prompts/${propuesta.id}/activar`, {
+          huella: huellaPrompt('Propuesta'),
+        });
+        expect(descartada.statusCode).toBe(409);
+        expect(cuerpo(descartada)).toMatchObject({ error: 'descartada' });
         expect(
           (
             await enviar('POST', `/admin-api/ia/prompts/${NO_EXISTE}/activar`, {

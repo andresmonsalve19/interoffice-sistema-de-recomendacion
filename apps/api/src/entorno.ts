@@ -132,6 +132,12 @@ const esquemaEntorno = z
      * conversaciones terminadas con el modelo del agente EVALUADOR, y eso gasta. Apagado si falta.
      */
     EVALUADOR_ACTIVO: z.enum(['si', 'no']).optional(),
+    /**
+     * `si` deja que el optimizador (7.3, ADR-027) mande al proveedor de IA los comentarios de los
+     * 👎, ya sin datos personales. Apagado si falta: el aviso de privacidad debe cubrirlo antes
+     * (Ley 1581, context/12 B70).
+     */
+    OPTIMIZADOR_COMENTARIOS: z.enum(['si', 'no']).optional(),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
     CORREO_REMITENTE: z
       .string()
@@ -199,6 +205,7 @@ const esquemaEntorno = z
     }),
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     EVALUADOR_ACTIVO: entorno.EVALUADOR_ACTIVO === 'si',
+    OPTIMIZADOR_COMENTARIOS: entorno.OPTIMIZADOR_COMENTARIOS === 'si',
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
   }))
