@@ -31,9 +31,9 @@ const obs = (turnos: TurnoObservado[], carrito: Observacion['carrito'] = []): Ob
 });
 
 describe('set dorado', () => {
-  it('tiene 30 casos con ids únicos y al menos un turno', () => {
-    expect(SET_DORADO).toHaveLength(30);
-    expect(new Set(SET_DORADO.map((c) => c.id)).size).toBe(30);
+  it('tiene 35 casos con ids únicos y al menos un turno', () => {
+    expect(SET_DORADO).toHaveLength(35);
+    expect(new Set(SET_DORADO.map((c) => c.id)).size).toBe(35);
     expect(SET_DORADO.every((c) => c.turnos.length > 0)).toBe(true);
     // Los dos tipos de cliente.
     expect(SET_DORADO.some((c) => c.lista === 2)).toBe(true);
