@@ -11,11 +11,13 @@ export class Huellas {
   private readonly claveCodigo: Buffer;
   private readonly claveIp: Buffer;
   private readonly claveLimite: Buffer;
+  private readonly claveEtiqueta: Buffer;
 
   constructor(maestra: Buffer) {
     this.claveCodigo = derivar(maestra, 'interoffice:codigo-cliente');
     this.claveIp = derivar(maestra, 'interoffice:ip-cliente');
     this.claveLimite = derivar(maestra, 'interoffice:limite');
+    this.claveEtiqueta = derivar(maestra, 'interoffice:etiqueta-cliente');
   }
 
   /** El código ligado a su sesión: el mismo código en otra sesión da otro hash. */
@@ -32,6 +34,14 @@ export class Huellas {
 
   ip(ip: string): string {
     return hmac(this.claveIp, ip);
+  }
+
+  /**
+   * Etiqueta corta y estable del cliente, la misma en todas sus sesiones: la web ata a ella el
+   * borrador guardado al terminar la sesión (docs/03 §32). Con la clave, no deja ubicar el id.
+   */
+  etiquetaCliente(clienteId: string): string {
+    return hmac(this.claveEtiqueta, clienteId).slice(0, 16);
   }
 
   /** Clave de una regla del limitador: `<regla>:<hmac del valor>`. */

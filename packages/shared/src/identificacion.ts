@@ -43,5 +43,7 @@ export type SesionCliente =
   /**
    * `huella`: cambia si cambia la sesión (otra identificación en otra pestaña). La web la compara
    * para no dejar a la vista precios de otra lista; no sirve para nada más.
+   * `etiqueta`: la misma en todas las sesiones del cliente (nula sin cliente registrado). La web
+   * recupera el borrador guardado al terminar la sesión solo para la misma etiqueta (docs/03 §32).
    */
-  | { estado: 'ACCESO'; nombre: string | null; huella: string };
+  | { estado: 'ACCESO'; nombre: string | null; huella: string; etiqueta: string | null };
