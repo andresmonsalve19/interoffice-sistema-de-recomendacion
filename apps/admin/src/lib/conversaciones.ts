@@ -136,6 +136,8 @@ export interface ConversacionDetalle {
   resumen: string | null;
   puntaje: number | null;
   cliente: ClienteBreve | null;
+  /** El cliente pidió suprimir sus datos: ya no tiene texto ni puede ser un caso de la memoria. */
+  suprimida: boolean;
   evaluacion: EvaluacionConversacion | null;
   /** Los más recientes, hasta 500: `mensajesOmitidos` son los primeros que no se cargaron. */
   mensajes: Mensaje[];
