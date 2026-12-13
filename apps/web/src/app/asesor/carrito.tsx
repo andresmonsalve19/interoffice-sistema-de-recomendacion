@@ -9,7 +9,7 @@ import {
   numeroVisible,
   TASA_IVA,
 } from '@interoffice/shared';
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../../componentes/contacto';
 import { Aviso, Boton, Campo, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
@@ -55,8 +55,12 @@ const esSinSesion = (e: unknown) =>
  *
  * Con `showModal()` todo lo de afuera queda inerte, también la región viva del asesor: por eso
  * el diálogo tiene la suya (WCAG 4.1.3).
+ *
+ * Con `memo`: escribir en el campo del asesor no lo vuelve a pintar (INP, tarea 6.5).
  */
-export function Carrito({
+export const Carrito = memo(PanelCarrito);
+
+function PanelCarrito({
   abierto,
   carrito,
   cargando,

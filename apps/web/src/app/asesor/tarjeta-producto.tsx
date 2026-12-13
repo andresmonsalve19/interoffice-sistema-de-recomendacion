@@ -1,6 +1,6 @@
 import type { TarjetaProducto as Datos } from '@interoffice/shared';
 import Image from 'next/image';
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { Boton, FOCO } from '../../componentes/ui';
 import { urlImagen } from '../../lib/chat';
 import { Estado, Precio } from './precio';
@@ -75,7 +75,8 @@ export function Foto({
  * Tarjeta de un producto o paquete recomendado (RF-C6): foto, características, estado y el
  * precio de la lista del cliente. Es un `article` con su nombre como título.
  */
-export function TarjetaProducto({
+/** Con `memo`: elegir otra tarjeta para comparar no repinta esta (INP, tarea 6.5). */
+export const TarjetaProducto = memo(function TarjetaProducto({
   tarjeta,
   comparando,
   compararLleno,
@@ -191,4 +192,4 @@ export function TarjetaProducto({
       </div>
     </article>
   );
-}
+});

@@ -1,5 +1,5 @@
 import type { TarjetaProducto } from '@interoffice/shared';
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, memo, useEffect, useId, useRef } from 'react';
 import { Boton, FOCO } from '../../componentes/ui';
 import { Foto } from './tarjeta-producto';
 import { Estado, Precio } from './precio';
@@ -23,8 +23,12 @@ const SIN_DATO = (
  * Comparación de hasta 3 productos en una tabla (filas: atributos; columnas: productos), en un
  * `dialog` modal nativo: atrapa el foco, cierra con Escape y devuelve el foco al botón. Al quitar
  * una columna, el foco pasa al «Quitar» de la que queda en su lugar, o a «Cerrar».
+ *
+ * Con `memo`: escribir en el campo del asesor no la vuelve a pintar (INP, tarea 6.5).
  */
-export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
+export const Comparacion = memo(TablaComparacion);
+
+function TablaComparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const cerrar = useRef<HTMLButtonElement>(null);
   const quitar = useRef<Map<string, HTMLButtonElement>>(new Map());

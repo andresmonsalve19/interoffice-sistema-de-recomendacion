@@ -489,7 +489,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   );
 
   return (
-    <Tarjeta className="flex flex-col gap-5">
+    // Mientras carga, la tarjeta ya ocupa el alto del formulario de identificación (unos 740 px
+    // de 412 px de ancho para arriba): así el pie no salta al llegar el formulario (CLS, 6.5).
+    <Tarjeta className={`flex flex-col gap-5 ${paso.tipo === 'cargando' ? 'min-h-[46rem]' : ''}`}>
       <div>
         {paso.tipo === 'cargando' ? (
           <p className="text-neutral-700">Cargando…</p>
