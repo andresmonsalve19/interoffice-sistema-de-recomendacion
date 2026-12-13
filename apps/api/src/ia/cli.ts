@@ -3,11 +3,7 @@ import { crearClientePrisma } from '@interoffice/db';
 import { z } from 'zod';
 import { esModeloValido } from '@interoffice/ai';
 import { CLAVE_API, proveedor } from './esquemas.js';
-import {
-  exigirBdDesechable,
-  PreparacionRechazada,
-  prepararEvaluacion,
-} from './preparar-evaluacion.js';
+import { PreparacionRechazada, prepararEvaluacion } from './preparar-evaluacion.js';
 import { cargarPromptsIniciales } from './prompts-iniciales.js';
 
 /**
@@ -26,21 +22,27 @@ import { cargarPromptsIniciales } from './prompts-iniciales.js';
  * Solo para la BD desechable del flujo `evaluaciones.yml` (tarea 7.2, ADR-026): guarda cifrada
  * la clave de `IA_CLAVE_EVALUACION` y ata el modelo a los agentes del chat. Con otro proveedor
  * que OpenAI, `IA_CLAVE_EMBEDDINGS` (opcional) guarda también la de OpenAI para los embeddings
- * de las búsquedas. Se niega con `NODE_ENV=production` y en una BD con cuentas de admin.
- * Necesita MASTER_KEY.
+ * de las búsquedas. Solo corre con `NODE_ENV=test` y `EVALUACION_BD_DESECHABLE=si` (los pone
+ * el flujo), y se niega en una BD con cuentas de admin o clientes reales. Necesita MASTER_KEY.
+ * `--max-tokens` va hasta 16.000: es el tope de cada respuesta y, con él, del gasto.
  */
 const USO = `Uso:
   ia prompts-iniciales [--activar]
   ia preparar-evaluacion --proveedor <OPENAI|ANTHROPIC|GOOGLE> --modelo <id> --max-tokens <n>
-    [--temperatura <0 a 2>]   (clave en IA_CLAVE_EVALUACION; nunca en producción)
+    [--temperatura <0 a 2>]   (clave en IA_CLAVE_EVALUACION; solo en la BD desechable,
+    con NODE_ENV=test y EVALUACION_BD_DESECHABLE=si)
     (opcional IA_CLAVE_EMBEDDINGS: clave de OpenAI para los embeddings de las búsquedas)`;
 
 const esquemaPreparacion = z
   .object({
     proveedor,
     modelo: z.string().max(100),
-    maxTokens: z.coerce.number().int().min(1).max(128_000),
-    temperatura: z.coerce.number().min(0).max(2),
+    maxTokens: z.coerce.number().int().min(1).max(16_000),
+    // Vacía (un input del flujo borrado) no es 0: se rechaza.
+    temperatura: z.preprocess(
+      (valor) => (typeof valor === 'string' && valor.trim() === '' ? undefined : valor),
+      z.coerce.number().min(0).max(2),
+    ),
     clave: z.string().regex(CLAVE_API),
     // Un secreto de GitHub que no existe llega como texto vacío: cuenta como ausente.
     claveEmbeddings: z.preprocess(
@@ -82,8 +84,26 @@ async function main(argumentos: string[]): Promise<number> {
     console.error(USO);
     return 2;
   }
-  if (comando === 'preparar-evaluacion' && process.env['NODE_ENV'] === 'production') {
-    console.error('preparar-evaluacion no corre en producción.');
+  // Afirmativa: no basta con que falte `production`; el flujo declara que la BD es desechable.
+  if (
+    comando === 'preparar-evaluacion' &&
+    (process.env['NODE_ENV'] !== 'test' || process.env['EVALUACION_BD_DESECHABLE'] !== 'si')
+  ) {
+    console.error(
+      'preparar-evaluacion corre solo con NODE_ENV=test y EVALUACION_BD_DESECHABLE=si ' +
+        '(la BD desechable del flujo evaluaciones.yml).',
+    );
+    return 2;
+  }
+  if (
+    comando === 'prompts-iniciales' &&
+    (values.proveedor || values.modelo || values['max-tokens'])
+  ) {
+    console.error(USO);
+    return 2;
+  }
+  if (comando === 'preparar-evaluacion' && values.activar) {
+    console.error(USO);
     return 2;
   }
   const url = z.url({ protocol: /^postgres(ql)?$/ }).safeParse(process.env['DATABASE_URL']);
@@ -110,7 +130,6 @@ async function main(argumentos: string[]): Promise<number> {
     }
     const prisma = crearClientePrisma(url.data, { maxConexiones: 1 });
     try {
-      await exigirBdDesechable(prisma);
       const { agentes, embeddings } = await prepararEvaluacion(prisma, datos.data);
       console.info(
         `Listo: ${agentes.join(', ')} con ${datos.data.proveedor} ${datos.data.modelo}.`,

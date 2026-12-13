@@ -38,22 +38,38 @@ export class PreparacionRechazada extends Error {
   override readonly name = 'PreparacionRechazada';
 }
 
+/** Lo que mira `exigirBdDesechable`: así se prueba sin una BD vacía de admins. */
+export type BdRevisable = Pick<ClientePrisma, 'adminUser' | 'client'>;
+
+export interface OpcionesPreparacion {
+  /** Solo para las pruebas, que corren dentro de una BD con admins: por defecto, la guarda. */
+  comprobarBd?: (bd: BdRevisable) => Promise<void>;
+}
+
 /**
- * La BD del flujo de CI sale del seed ficticio y no tiene cuentas de admin. Una BD con admins
- * (la de desarrollo, la de producción) no es de evaluación: no se le cambia la clave ni los
- * modelos. La consola lo revisa antes de `prepararEvaluacion`.
+ * La BD del flujo de CI sale del seed ficticio: no tiene cuentas de admin (salvo la de la
+ * evaluación) ni clientes reales. Una BD con admins o clientes reales (la de desarrollo, la de
+ * producción) no es de evaluación: no se le cambia la clave ni los modelos. La consola exige
+ * además `NODE_ENV=test` y `EVALUACION_BD_DESECHABLE=si`; esta guarda corre otra vez dentro de
+ * `prepararEvaluacion`, en la misma transacción que escribe.
  */
-export async function exigirBdDesechable(bd: ClientePrisma): Promise<void> {
-  const reales = await bd.adminUser.count({ where: { email: { not: CORREO_ADMIN_EVALUACION } } });
-  if (reales > 0) {
+export async function exigirBdDesechable(bd: BdRevisable): Promise<void> {
+  const admins = await bd.adminUser.count({ where: { email: { not: CORREO_ADMIN_EVALUACION } } });
+  if (admins > 0) {
     throw new PreparacionRechazada('La BD tiene cuentas de admin: no es una BD de evaluación.');
+  }
+  const clientes = await bd.client.count({ where: { esPrueba: false } });
+  if (clientes > 0) {
+    throw new PreparacionRechazada('La BD tiene clientes reales: no es una BD de evaluación.');
   }
 }
 
 export async function prepararEvaluacion(
   bd: ClientePrisma,
   datos: DatosPreparacion,
+  { comprobarBd = exigirBdDesechable }: OpcionesPreparacion = {},
 ): Promise<{ agentes: string[]; embeddings: boolean }> {
+  await comprobarBd(bd);
   const activos = await bd.promptVersion.findMany({
     where: { agente: { in: [...AGENTES_CONVERSACIONALES] }, estado: 'ACTIVA' },
     select: { id: true, agente: true },
@@ -81,6 +97,8 @@ export async function prepararEvaluacion(
   const temperatura = new Prisma.Decimal(datos.temperatura).toDecimalPlaces(2);
 
   await bd.$transaction(async (tx) => {
+    // Otra vez, ya en la transacción: entre la primera revisión y esta pudo entrar un admin.
+    await comprobarBd(tx);
     const admin = await tx.adminUser.upsert({
       where: { email: CORREO_ADMIN_EVALUACION },
       create: {

@@ -18,18 +18,14 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
   afterAll(() => prisma.$disconnect());
   const claveMaestra = randomBytes(32);
   const clave = `sk-prueba-${'x'.repeat(30)}abcd`;
+  // conApp corre en una BD con admins: aquí se prueba lo que escribe, no la guarda.
+  const sinGuarda = { comprobarBd: () => Promise.resolve() };
 
   it('se niega en una BD con cuentas de admin', async () => {
     // conApp crea un admin con sesión: es lo que tiene una BD de desarrollo o producción.
     await conApp(prisma, async ({ bd }) => {
       await expect(exigirBdDesechable(bd)).rejects.toBeInstanceOf(PreparacionRechazada);
-    });
-  });
-
-  it('guarda la clave cifrada y ata el modelo al prompt activo de cada agente del chat', async () => {
-    await conApp(prisma, async ({ bd }) => {
-      await bd.agentConfig.deleteMany();
-      await bd.promptVersion.deleteMany();
+      // Y la guarda va dentro de prepararEvaluacion: no hace falta acordarse de llamarla.
       await expect(
         prepararEvaluacion(bd, {
           proveedor: 'OPENAI',
@@ -40,6 +36,28 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
           claveMaestra,
           versionClaveMaestra: 1,
         }),
+      ).rejects.toBeInstanceOf(PreparacionRechazada);
+    });
+  });
+
+  it('guarda la clave cifrada y ata el modelo al prompt activo de cada agente del chat', async () => {
+    await conApp(prisma, async ({ bd }) => {
+      await bd.agentConfig.deleteMany();
+      await bd.promptVersion.deleteMany();
+      await expect(
+        prepararEvaluacion(
+          bd,
+          {
+            proveedor: 'OPENAI',
+            modelo: 'modelo-prueba',
+            temperatura: 0.3,
+            maxTokens: 400,
+            clave,
+            claveMaestra,
+            versionClaveMaestra: 1,
+          },
+          sinGuarda,
+        ),
       ).rejects.toThrow(/Sin prompt activo/);
 
       await cargarPromptsIniciales(bd, { activar: true });
@@ -53,10 +71,14 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
         versionClaveMaestra: 1,
       };
       // Con OpenAI la clave de embeddings sobra: es la misma del proveedor.
-      const { agentes, embeddings } = await prepararEvaluacion(bd, {
-        ...datos,
-        claveEmbeddings: `sk-otra-${'y'.repeat(30)}wxyz`,
-      });
+      const { agentes, embeddings } = await prepararEvaluacion(
+        bd,
+        {
+          ...datos,
+          claveEmbeddings: `sk-otra-${'y'.repeat(30)}wxyz`,
+        },
+        sinGuarda,
+      );
       expect([...agentes].sort()).toEqual([...AGENTES_CONVERSACIONALES].sort());
       expect(embeddings).toBe(true);
 
@@ -82,7 +104,7 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
       expect(fila.creadaPor).toMatchObject({ email: CORREO_ADMIN_EVALUACION, activo: false });
 
       // Repetirla reemplaza la clave (la vieja queda vacía) y no duplica la cuenta.
-      await prepararEvaluacion(bd, { ...datos, modelo: 'otro-modelo' });
+      await prepararEvaluacion(bd, { ...datos, modelo: 'otro-modelo' }, sinGuarda);
       const vieja = await bd.aIProviderConfig.findUniqueOrThrow({
         where: { id: fila.id },
         select: { activo: true, apiKeyEnc: true },
@@ -111,13 +133,15 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
         versionClaveMaestra: 1,
       };
       await bd.aIProviderConfig.updateMany({ data: { activo: false } });
-      expect((await prepararEvaluacion(bd, datos)).embeddings).toBe(false);
+      expect((await prepararEvaluacion(bd, datos, sinGuarda)).embeddings).toBe(false);
       expect(
         await bd.aIProviderConfig.count({ where: { proveedor: 'OPENAI', activo: true } }),
       ).toBe(0);
 
       const claveEmbeddings = `sk-otra-${'y'.repeat(30)}wxyz`;
-      expect((await prepararEvaluacion(bd, { ...datos, claveEmbeddings })).embeddings).toBe(true);
+      expect(
+        (await prepararEvaluacion(bd, { ...datos, claveEmbeddings }, sinGuarda)).embeddings,
+      ).toBe(true);
       const activas = await bd.aIProviderConfig.findMany({
         where: { activo: true },
         select: { id: true, proveedor: true, apiKeyEnc: true, last4: true },
