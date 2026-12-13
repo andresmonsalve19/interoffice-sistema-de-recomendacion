@@ -42,6 +42,14 @@ A la web le tocaba decidir:
 - **Guardar el paso en `sessionStorage`.** `GET sesion` ya dice si hay un código pendiente, y así no queda nada del cliente en el navegador.
 - **Correr el e2e en CI.** Hace falta PostgreSQL con la semilla, Mailpit y la API compilada. Además, los límites de intentos viven en la BD y se cruzan entre corridas. Se corre a mano (`apps/web/e2e/README.md`).
 
+## Enmienda (tarea 6.5): borrador al terminar la sesión
+
+Se descartó `sessionStorage` para el paso de la identificación, y eso sigue igual. La 6.5 lo usa para otra cosa: si la sesión termina mientras se usa el asesor, el inicio lo avisa y lo que se estaba escribiendo vuelve al campo (WCAG 2.2.1 y 3.3.7). Pedirlo de nuevo a la API no sirve, porque el texto nunca llegó a ella.
+
+- El borrador va atado a la `etiqueta` del cliente que da `GET /api/cliente/sesion` (un HMAC de su id) y solo vuelve a una sesión del mismo cliente. Un visitante sin registro no tiene etiqueta, así que no se le guarda.
+- Vale 10 minutos desde la última actividad, se lee una vez, se anuncia con un botón para borrarlo y se descarta al salir (en cualquier pestaña), al seguir con otro documento y cuando el inicio encuentra una sesión ajena a la pestaña.
+- Riesgo aceptado: la restauración de pestañas del navegador lo puede devolver dentro de esos 10 minutos. El detalle está en [docs/03 §32](../03-seguridad.md).
+
 ## Consecuencias
 
 - **El texto de la autorización de datos es un borrador** (context/12 B5). Va en `@interoffice/shared` con la versión `borrador-2026-12`, y esa versión queda guardada con cada registro. Cuando llegue el texto aprobado, cambian el texto, la versión y la huella de la prueba, y los registros viejos conservan la suya. El aviso de privacidad completo (responsable, derechos, canal, encargados en el exterior) también espera a Interoffice (B57).
