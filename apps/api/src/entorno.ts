@@ -138,6 +138,13 @@ const esquemaEntorno = z
      * (Ley 1581, context/12 B70).
      */
     OPTIMIZADOR_COMENTARIOS: z.enum(['si', 'no']).optional(),
+    /**
+     * `si` deja que el panel guarde un caso de la memoria (7.5, ADR-029) a partir de una
+     * conversación: lo que escribió un cliente pasa a ser un ejemplo que va al proveedor en
+     * otras conversaciones. Apagado si falta: es otra finalidad y el aviso de privacidad debe
+     * cubrirla antes (Ley 1581, context/12 B72). Escribir un caso a mano no depende de esto.
+     */
+    MEMORIA_DESDE_CONVERSACION: z.enum(['si', 'no']).optional(),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
     CORREO_REMITENTE: z
       .string()
@@ -206,6 +213,7 @@ const esquemaEntorno = z
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
     EVALUADOR_ACTIVO: entorno.EVALUADOR_ACTIVO === 'si',
     OPTIMIZADOR_COMENTARIOS: entorno.OPTIMIZADOR_COMENTARIOS === 'si',
+    MEMORIA_DESDE_CONVERSACION: entorno.MEMORIA_DESDE_CONVERSACION === 'si',
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
   }))

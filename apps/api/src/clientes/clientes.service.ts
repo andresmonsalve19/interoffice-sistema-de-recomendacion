@@ -7,6 +7,7 @@ import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { rango } from '../comun/paginacion.js';
 import { PRISMA } from '../configuracion.js';
+import { bloquearAgente } from '../ia/candado.js';
 import {
   type ClienteEdicion,
   type ClienteNuevo,
@@ -271,6 +272,9 @@ export class ClientesService {
    */
   async suprimir(id: string, actor: Actor) {
     await this.bd.$transaction(async (tx) => {
+      // Primero, como al crear un caso o aprobar una propuesta: borrar casos cambia la huella de
+      // la memoria, y una aprobación la ve antes o después, no a mitad (docs/03 §37).
+      await bloquearAgente(tx, 'ASESOR');
       const bloqueado = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
       if (bloqueado.length === 0) throw noEncontrado(NO_EXISTE);

@@ -71,6 +71,7 @@ services:
       # Evaluador asíncrono (7.1, ADR-025): apagado salvo que .env diga `si` (context/12 B68).
       EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-no}
       OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-no}
+      MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-no}
     # Endurecimiento (docs/03 §2): sistema de archivos de solo lectura salvo el volumen de las
     # imágenes y /tmp en memoria, sin capacidades de Linux ni escalada de privilegios.
     read_only: true

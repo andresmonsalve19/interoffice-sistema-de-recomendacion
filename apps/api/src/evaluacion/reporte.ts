@@ -1,5 +1,6 @@
 import { AGENTES_CONVERSACIONALES, esModeloValido, PROVEEDORES_IA } from '@interoffice/ai';
 import { z } from 'zod';
+import { MEMORIA_VACIA } from '../memoria/huella.js';
 
 /**
  * El reporte de una corrida del set dorado y su comparación con otra (tarea 7.2, ADR-026). Es
@@ -81,6 +82,8 @@ export interface Comparacion {
   casosDistintos: boolean;
   /** El prompt del asesor no es el mismo de la base. */
   promptCambio: boolean;
+  /** Los casos activos de la memoria no son los mismos de la base (7.5). */
+  memoriaCambio: boolean;
   tokensActual: number;
   tokensBase: number;
   modelosCambiaron: boolean;
@@ -103,6 +106,7 @@ export function compararCorridas(actual: Reporte, base: Reporte): Comparacion {
     tokensBase: tokens(base),
     modelosCambiaron: firmaModelos(actual) !== firmaModelos(base),
     promptCambio: actual.promptVersionId !== base.promptVersionId,
+    memoriaCambio: (actual.memoria ?? MEMORIA_VACIA) !== (base.memoria ?? MEMORIA_VACIA),
   };
   if (actual.versionSet !== base.versionSet || actual.huellaSet !== base.huellaSet) {
     return {
@@ -201,6 +205,9 @@ export function reporteMarkdown(actual: Reporte, base?: Reporte): string {
     );
     if (c.modelosCambiaron) lineas.push(`- Modelos de la base: ${celda(modelos(base))}`);
     if (c.promptCambio) lineas.push('- El prompt del asesor no es el mismo de la base.');
+    if (c.memoriaCambio) {
+      lineas.push('- Los casos de la memoria del asesor no son los mismos de la base.');
+    }
     if (c.comparable && c.casosDistintos) {
       lineas.push(
         '- Las corridas tienen casos distintos: la diferencia de puntaje no dice si mejoró.',

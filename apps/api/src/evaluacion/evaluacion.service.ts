@@ -106,7 +106,8 @@ const VIGENCIA_SESION_MS = 60 * 60 * 1000;
 /** Lo que deja una corrida que murió se reconoce por esto (y por ser más viejo que un día). */
 const NOMBRE_CLIENTE = 'Evaluación del set dorado';
 const CORREO_CLIENTE = 'set-dorado@evaluacion.invalid';
-const PREFIJO_SESION = 'evaluacion:';
+/** Las sesiones de la evaluación se reconocen por él (la memoria no acepta sus conversaciones). */
+export const PREFIJO_SESION = 'evaluacion:';
 const EDAD_HUERFANO_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()

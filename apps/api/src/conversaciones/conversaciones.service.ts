@@ -12,7 +12,8 @@ import { OPCIONES_EVALUADOR_DEFECTO } from '../evaluador/evaluador.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
 import { rango } from '../comun/paginacion.js';
-import { PRISMA } from '../configuracion.js';
+import { ENTORNO, PRISMA } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
 import { redondearUsd } from '../gasto/periodos.js';
 import {
   type FiltroConversaciones,
@@ -64,6 +65,7 @@ export class ConversacionesService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+    @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>,
   ) {}
 
   async listarConversaciones(filtro: FiltroConversaciones) {
@@ -238,6 +240,8 @@ export class ConversacionesService {
       cliente: sesion?.client ?? null,
       // Suprimida, no da casos para la memoria (7.5): el panel no ofrece guardarla.
       suprimida: suprimidaAt !== null,
+      // Con la compuerta apagada tampoco (MEMORIA_DESDE_CONVERSACION, context/12 B72).
+      memoriaDesdeConversacion: this.entorno.MEMORIA_DESDE_CONVERSACION,
       evaluacion: evaluacionDe(evaluacion, suprimidaAt !== null),
       mensajes,
       mensajesOmitidos: Math.max(0, _count.mensajes - mensajes.length),

@@ -1,5 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { pareceInyeccion, revisarSalida } from '@interoffice/ai';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { pareceInyeccion, revisarSalida, sinNotaDelGuardian } from '@interoffice/ai';
 import { type ClientePrisma, type EstadoCaso, insertarCaso } from '@interoffice/db';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -7,9 +7,12 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
 import { ErrorApi, ErrorNoDisponible } from '../comun/error-api.js';
 import { uuid7 } from '../comun/uuid7.js';
-import { PRISMA } from '../configuracion.js';
+import { ENTORNO, PRISMA } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
+import { PREFIJO_SESION } from '../evaluacion/evaluacion.service.js';
 import { bloquearAgente } from '../ia/candado.js';
 import { GatewayIaService } from '../ia/gateway.service.js';
+import { MENSAJES_FORMA, problemaDeForma, textoDeCaso } from './texto-caso.js';
 
 /** Valores provisionales (context/12 B72). */
 export const LIMITES_CASOS = {
@@ -18,17 +21,32 @@ export const LIMITES_CASOS = {
   /** Casos activos a la vez: cada uno se compara en cada turno. */
   activos: 200,
   porPagina: 25,
+  /** Mensajes del final de la conversación que entran al borrador (los demás no se leen). */
+  mensajesBorrador: 8,
 } as const;
 
 const NO_EXISTE = 'El caso no existe.';
 const NO_EXISTE_CONVERSACION = 'La conversación no existe o el cliente pidió suprimir sus datos.';
 
-/** Espacios repetidos fuera: el ocultador los deja al quitar un dato, y no es un cambio. */
-const compacto = (texto: string) =>
-  texto
-    .replace(/[^\S\n]+/g, ' ')
-    .replace(/ *\n */g, '\n')
-    .trim();
+/**
+ * Los mensajes más recientes de un rol que caben en `maximo`, en orden. Si el último solo ya no
+ * cabe, va cortado. `cortado` dice si quedó algo por fuera.
+ */
+function delFinal(textos: readonly string[], maximo: number) {
+  const elegidos: string[] = [];
+  let largo = 0;
+  for (let i = textos.length - 1; i >= 0; i--) {
+    const texto = textos[i] ?? '';
+    const suma = largo + texto.length + (elegidos.length > 0 ? 1 : 0);
+    if (suma > maximo) break;
+    elegidos.unshift(texto);
+    largo = suma;
+  }
+  if (elegidos.length === 0 && textos.length > 0) {
+    return { texto: (textos.at(-1) ?? '').slice(0, maximo).trim(), cortado: true };
+  }
+  return { texto: elegidos.join('\n'), cortado: elegidos.length < textos.length };
+}
 
 export interface CasoEntrada {
   conversacionId?: string | undefined;
@@ -43,10 +61,13 @@ export interface CasoEntrada {
  */
 @Injectable()
 export class CasosService {
+  private readonly registro = new Logger(CasosService.name);
+
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(GatewayIaService) private readonly ia: GatewayIaService,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+    @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>,
   ) {}
 
   async listar(filtro: { estado?: EstadoCaso | undefined; pagina: number }) {
@@ -89,16 +110,14 @@ export class CasosService {
   }
 
   /**
-   * Un borrador desde una conversación: lo que escribió el cliente y lo que respondió el asesor,
-   * sin los datos personales que el ocultador reconoce. Los nombres no los reconoce: el admin
-   * revisa. Queda en la auditoría como abrir la conversación (docs/03 §22).
+   * Un borrador desde una conversación: lo último que escribió el cliente y lo último que
+   * respondió el asesor, sin los datos personales que el ocultador reconoce. Los nombres y las
+   * direcciones no los reconoce: el admin reescribe y revisa. Queda en la auditoría como abrir la
+   * conversación (docs/03 §22).
    */
   async borrador(conversacionId: string, actor: Actor) {
-    const conversacion = await this.bd.conversation.findUnique({
-      where: { id: conversacionId },
-      select: { id: true, suprimidaAt: true },
-    });
-    if (!conversacion || conversacion.suprimidaAt) throw noEncontrado(NO_EXISTE_CONVERSACION);
+    this.exigirDesdeConversacion();
+    await this.exigirConversacion(this.bd, conversacionId);
     await this.auditoria.registrarCambio({
       actorId: actor.actorId,
       accion: 'conversacion.consultada',
@@ -108,51 +127,35 @@ export class CasosService {
       despues: null,
       ip: actor.ip,
     });
-    const mensajes = await this.bd.message.findMany({
-      where: { conversationId: conversacionId, contenido: { not: '' } },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: 40,
-      select: { rol: true, contenido: true },
-    });
-    const ocultar = await crearOcultador(
-      this.bd,
-      mensajes.map((m) => m.contenido),
-    );
-    const de = (rol: 'USUARIO' | 'ASISTENTE', maximo: number) =>
-      compacto(
-        mensajes
-          .filter((m) => m.rol === rol)
-          .map((m) => compacto(ocultar(m.contenido)))
-          .join('\n'),
-      ).slice(0, maximo);
-    return {
-      conversacionId,
-      consulta: de('USUARIO', LIMITES_CASOS.consulta.maximo),
-      respuesta: de('ASISTENTE', LIMITES_CASOS.respuesta.maximo),
-    };
+    return { conversacionId, ...(await this.textosDeBorrador(conversacionId)) };
   }
 
   /** Crea un caso activo. La ruta exige reautenticación: cambia lo que dice el asesor. */
   async crear(entrada: CasoEntrada, actor: Actor) {
-    const consulta = compacto(entrada.consulta);
-    const respuesta = compacto(entrada.respuesta);
-    await this.revisarTexto(consulta, respuesta);
+    const consulta = textoDeCaso(entrada.consulta);
+    const respuesta = textoDeCaso(entrada.respuesta);
     if (entrada.conversacionId !== undefined) {
-      const origen = await this.bd.conversation.findUnique({
-        where: { id: entrada.conversacionId },
-        select: { suprimidaAt: true },
-      });
-      if (!origen || origen.suprimidaAt) throw noEncontrado(NO_EXISTE_CONVERSACION);
+      this.exigirDesdeConversacion();
+      await this.exigirConversacion(this.bd, entrada.conversacionId);
     }
+    await this.revisarTexto(consulta, respuesta, entrada.conversacionId);
     await this.exigirCupo(this.bd);
     // Fuera de la transacción: es una llamada al proveedor (hasta 4 s). La paga el asesor.
     const embedding = await this.ia
       .embeddingDeConsulta(consulta, { agente: 'ASESOR', conversacionId: null })
-      .catch(() => null);
+      .catch((error: unknown) => {
+        // Solo la clase: el error del proveedor puede traer el texto.
+        this.registro.warn({
+          evento: 'memoria.caso_sin_embedding',
+          error: error instanceof Error ? error.name : 'desconocido',
+        });
+        return null;
+      });
     if (!embedding) {
       throw new ErrorNoDisponible(
         'sin_embedding',
-        'No se pudo calcular el vector del caso: revise la clave de OpenAI o el tope de gasto.',
+        'No se pudo preparar el caso para el asesor. Revise la clave de OpenAI o el tope de ' +
+          'gasto en Inteligencia artificial.',
       );
     }
     const id = uuid7();
@@ -242,22 +245,101 @@ export class CasosService {
     }
   }
 
+  /** Guardar un caso desde una conversación es otra finalidad: apagado salvo que se encienda. */
+  private exigirDesdeConversacion(): void {
+    if (!this.entorno.MEMORIA_DESDE_CONVERSACION) {
+      throw new ErrorApi(
+        403,
+        'desde_conversacion_apagado',
+        'Guardar un caso a partir de una conversación está apagado hasta que el aviso de ' +
+          'privacidad lo cubra. Puede escribir el caso a mano.',
+      );
+    }
+  }
+
+  /** La conversación existe, no está suprimida y no es de una evaluación del set dorado. */
+  private async exigirConversacion(
+    bd: Pick<ClientePrisma, 'conversation'>,
+    conversacionId: string,
+  ): Promise<void> {
+    const conversacion = await bd.conversation.findUnique({
+      where: { id: conversacionId },
+      select: { suprimidaAt: true, sesion: { select: { tokenHash: true } } },
+    });
+    if (!conversacion || conversacion.suprimidaAt) throw noEncontrado(NO_EXISTE_CONVERSACION);
+    if (conversacion.sesion?.tokenHash.startsWith(PREFIJO_SESION)) {
+      throw new ErrorApi(
+        409,
+        'conversacion_de_evaluacion',
+        'La conversación es de una evaluación del set dorado: no sirve como caso.',
+      );
+    }
+  }
+
+  /** Lo que propone el borrador; también sirve para saber si el admin lo reescribió. */
+  private async textosDeBorrador(conversacionId: string) {
+    const recientes = await this.bd.message.findMany({
+      where: { conversationId: conversacionId, contenido: { not: '' } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: LIMITES_CASOS.mensajesBorrador,
+      select: { rol: true, contenido: true },
+    });
+    const mensajes = recientes.reverse();
+    const ocultar = await crearOcultador(
+      this.bd,
+      mensajes.map((m) => m.contenido),
+    );
+    // La nota del guardián es para el cliente; no es parte de cómo se resolvió.
+    const de = (rol: 'USUARIO' | 'ASISTENTE') =>
+      mensajes
+        .filter((m) => m.rol === rol)
+        .map((m) =>
+          textoDeCaso(ocultar(rol === 'ASISTENTE' ? sinNotaDelGuardian(m.contenido) : m.contenido)),
+        )
+        .filter(Boolean);
+    const consulta = delFinal(de('USUARIO'), LIMITES_CASOS.consulta.maximo);
+    const respuesta = delFinal(de('ASISTENTE'), LIMITES_CASOS.respuesta.maximo);
+    return {
+      consulta: consulta.texto,
+      respuesta: respuesta.texto,
+      cortado: consulta.cortado || respuesta.cortado,
+    };
+  }
+
   /**
    * Lo que no puede llegar al asesor como ejemplo. Los motivos van por campo, sin el texto: el
-   * panel marca dónde está el problema.
+   * panel marca dónde está el problema. El texto ya va normalizado ({@link textoDeCaso}): los
+   * largos se miden otra vez, porque «…» crece al normalizarse.
    */
-  private async revisarTexto(consulta: string, respuesta: string): Promise<void> {
+  private async revisarTexto(
+    consulta: string,
+    respuesta: string,
+    conversacionId: string | undefined,
+  ): Promise<void> {
     const detalles: { campo: string; mensaje: string }[] = [];
     const ocultar = await crearOcultador(this.bd, [consulta, respuesta]);
     for (const [campo, texto] of [
       ['consulta', consulta],
       ['respuesta', respuesta],
     ] as const) {
-      if (compacto(ocultar(texto)) !== texto) {
+      const { minimo, maximo } = LIMITES_CASOS[campo];
+      if (texto.length < minimo || texto.length > maximo) {
+        detalles.push({
+          campo,
+          mensaje: `Debe tener entre ${minimo} y ${maximo} caracteres (sin espacios repetidos).`,
+        });
+        continue;
+      }
+      if (textoDeCaso(ocultar(texto)) !== texto) {
         detalles.push({
           campo,
           mensaje: 'Tiene un correo, un teléfono o un documento. Quítelo antes de guardar.',
         });
+        continue;
+      }
+      const forma = problemaDeForma(texto);
+      if (forma) {
+        detalles.push({ campo, mensaje: MENSAJES_FORMA[forma] });
         continue;
       }
       const hallazgos = revisarSalida(texto, { prompt: '' }).hallazgos;
@@ -272,6 +354,19 @@ export class CasosService {
       }
       if (pareceInyeccion(texto)) {
         detalles.push({ campo, mensaje: 'Parece una instrucción para la IA. Reescríbalo.' });
+      }
+    }
+    // Lo que escribió el cliente no se guarda tal cual: el admin cuenta la necesidad con sus
+    // palabras, sin nombres ni datos que el ocultador no reconoce.
+    if (conversacionId !== undefined && !detalles.some((d) => d.campo === 'consulta')) {
+      const borrador = await this.textosDeBorrador(conversacionId);
+      if (borrador.consulta !== '' && borrador.consulta === consulta) {
+        detalles.push({
+          campo: 'consulta',
+          mensaje:
+            'Es igual a lo que escribió el cliente. Cuente la necesidad con sus palabras, sin ' +
+            'copiar su texto.',
+        });
       }
     }
     if (detalles.length > 0) {
