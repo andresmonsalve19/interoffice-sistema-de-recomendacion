@@ -211,6 +211,19 @@ describe('crearGateway.probar', () => {
     ]);
   });
 
+  it('prueba otro modelo (el económico) sin respaldo si se pide', async () => {
+    const { gateway, llamadas, usos } = armar({
+      modelos: { 'barato-1': () => Promise.reject(new Error('caído')), 'respaldo-1': nunca },
+    });
+    await expect(
+      gateway.probar('ASESOR', { modelo: { proveedor: 'GOOGLE', modelo: 'barato-1' } }),
+    ).rejects.toMatchObject({ codigo: 'PROVEEDOR' });
+    expect(llamadas['barato-1']?.length).toBeGreaterThan(0);
+    expect(llamadas['principal-1']).toBeUndefined();
+    expect(llamadas['respaldo-1']).toBeUndefined();
+    expect(usos).toEqual([]);
+  });
+
   it('no sube el tope del agente si es menor que el de la prueba', async () => {
     const { gateway, llamadas } = armar({
       configuracion: config({ maxTokens: 16 }),
@@ -283,10 +296,15 @@ describe('crearGateway.generarTexto', () => {
     await gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
     expect(usos[0]).toMatchObject({ tokensCacheLectura: 8, tokensCacheEscritura: 2 });
 
-    // Un proveedor que contara la caché aparte del total no rompe el registro.
+    // Un proveedor que contara la caché aparte del total no rompe el registro ni cobra de
+    // menos: la entrada es la suma de las partes (2 + 20 + 5).
     const otro = armar({ modelos: { 'principal-1': conCache(20, 5) } });
     await otro.gateway.generarTexto('ASESOR', { mensajes: MENSAJES });
-    expect(otro.usos[0]).toMatchObject({ tokensCacheLectura: 12, tokensCacheEscritura: 0 });
+    expect(otro.usos[0]).toMatchObject({
+      tokensEntrada: 27,
+      tokensCacheLectura: 20,
+      tokensCacheEscritura: 5,
+    });
   });
 
   it('recorta la temperatura al máximo de Anthropic (1)', async () => {

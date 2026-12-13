@@ -111,6 +111,11 @@ export interface OpcionesProbar extends OpcionesDeTiempo {
    * contestar dentro de un tiempo total corto.
    */
   tiempoPorIntentoMs?: number;
+  /**
+   * Prueba este modelo en lugar del principal del agente, sin respaldo: el modelo económico del
+   * tope de gasto (tarea 5.5), con la temperatura del agente.
+   */
+  modelo?: ModeloElegido | undefined;
 }
 
 export interface OpcionesGenerarTexto extends ContextoLlamada, OpcionesDeTiempo {
@@ -268,7 +273,10 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
   }
 
   async function probar(agente: AgenteIA, opciones: OpcionesProbar = {}): Promise<TextoGenerado> {
-    const config = await leerConfiguracion(agente, 'PRUEBA');
+    const leida = await leerConfiguracion(agente, 'PRUEBA');
+    const config = opciones.modelo
+      ? { ...leida, principal: opciones.modelo, respaldo: null }
+      : leida;
     return ejecutar(
       armarModelo(agente, config, {}, opciones.tiempoPorIntentoMs),
       undefined,
