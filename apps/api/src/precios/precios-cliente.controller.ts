@@ -16,21 +16,23 @@ const MINUTO = 60_000;
 
 /**
  * Límites de la consulta de precios (docs/03 §16). No impiden que un cliente vea su lista, que
- * es suya, pero frenan que se descargue en ráfagas. Valores provisionales (context/12 B35).
+ * es suya, pero frenan que se descargue en ráfagas. Las tarjetas (6.2) usan el mismo cupo.
+ * Valores provisionales (context/12 B35).
  */
 export const REGLAS_PRECIOS = {
   sesion: {
     nombre: 'precios-sesion',
     max: 60,
     ventanaMs: 10 * MINUTO,
-    mensaje: 'Demasiadas consultas de precios. Espere unos minutos.',
+    mensaje: 'Demasiadas consultas de productos y precios. Espere unos minutos.',
   },
   /** IPv6 agrupada por /64. Más alto: una oficina comparte la conexión. */
   ip: {
     nombre: 'precios-ip',
     max: 300,
     ventanaMs: 10 * MINUTO,
-    mensaje: 'Demasiadas consultas de precios desde esta conexión. Espere unos minutos.',
+    mensaje:
+      'Demasiadas consultas de productos y precios desde esta conexión. Espere unos minutos.',
   },
 } as const satisfies Record<string, Regla>;
 

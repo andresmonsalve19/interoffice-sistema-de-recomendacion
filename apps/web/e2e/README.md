@@ -1,6 +1,7 @@
 # Pruebas e2e de la web del cliente
 
-Prueban la identificación (tarea 6.1) en un navegador real contra los servicios locales. No van en
+Prueban la identificación (tarea 6.1) y el chat del asesor (tarea 6.2, con la respuesta de la IA
+simulada) en un navegador real contra los servicios locales. No van en
 CI: necesitan PostgreSQL con la semilla ficticia (`pnpm db:semilla`) y Mailpit.
 
 ## Cómo correrlas
@@ -21,7 +22,10 @@ opcionales: `E2E_WEB_URL` (por defecto `http://localhost:3000`) y `E2E_MAILPIT_U
 La API limita los intentos (docs/03 §15) y los cuenta en la base de datos, así que también cuentan
 los de las corridas anteriores:
 
-- 10 identificaciones por IP cada 10 minutos: una corrida hace 4.
+- 10 identificaciones por IP cada 10 minutos: una corrida hace 6 (4 de la identificación y 2 del
+  chat).
+- 5 identificaciones por documento y conexión por hora: el chat usa otro cliente de lista 1
+  (9990000002) para no sumar a los de la identificación.
 - 5 registros por IP por hora: una corrida hace 1.
 - 1 código por minuto y 5 por hora para cada cliente: la prueba de lista 2 pide 1.
 - 15 códigos equivocados en 24 horas para cada cliente: la prueba de lista 2 escribe 1 a propósito.

@@ -2,6 +2,7 @@ import { createHash, randomInt } from 'node:crypto';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { ModulesContainer } from '@nestjs/core';
 import { afterAll, describe, expect, it } from 'vitest';
+import { ImagenesPublicasController } from '../catalogo/imagenes-publicas.controller.js';
 import { IdentificacionController } from '../identificacion/identificacion.controller.js';
 import { GuardiaCliente } from '../sesion-cliente/guardia-cliente.js';
 import {
@@ -241,7 +242,7 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
     conApp(prisma, async (contexto) => {
       const { galleta } = await sesionLista1(contexto);
       const estado = await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
-      expect(cuerpo(estado)).toEqual({ estado: 'ACCESO', nombre: null });
+      expect(cuerpo(estado)).toMatchObject({ estado: 'ACCESO', nombre: null });
     }));
 
   it('solo productos activos y paquetes con todos sus productos activos, sin repetir', () =>
@@ -345,13 +346,15 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       expect((await precios(contexto.web, otra.galleta, [id])).statusCode).toBe(200);
     }));
 
-  it('toda ruta bajo /api/cliente, salvo la identificación, pasa por GuardiaCliente', () =>
+  it('toda ruta bajo /api/cliente, salvo la identificación y las fotos, pasa por GuardiaCliente', () =>
     conApp(prisma, ({ app }) => {
       const sinGuardia: string[] = [];
       let revisadas = 0;
       for (const modulo of app.get(ModulesContainer).values()) {
         for (const { metatype } of modulo.controllers.values()) {
-          if (typeof metatype !== 'function' || metatype === IdentificacionController) continue;
+          // La identificación crea la sesión; las fotos del catálogo son públicas (docs/03 §29).
+          const publicos: unknown[] = [IdentificacionController, ImagenesPublicasController];
+          if (typeof metatype !== 'function' || publicos.includes(metatype)) continue;
           const base = String(Reflect.getMetadata(PATH_METADATA, metatype) ?? '');
           if (!/^\/?api\/cliente(\/|$)/.test(base)) continue;
           const deClase = (Reflect.getMetadata(GUARDS_METADATA, metatype) ?? []) as unknown[];

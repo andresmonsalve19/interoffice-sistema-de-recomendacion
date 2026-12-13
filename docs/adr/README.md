@@ -25,6 +25,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [019](019-guardarrailes-del-asesor.md) | Guardarraíles del asesor | Propuesta | 2026-12-13 |
 | [020](020-costos-y-tope-de-gasto.md) | Costos de la IA y tope de gasto | Propuesta | 2026-12-13 |
 | [021](021-web-del-cliente.md) | Web del cliente: identificación en páginas de cliente y la API como única autoridad | Propuesta | 2026-12-13 |
+| [022](022-chat-del-cliente.md) | Chat del cliente: flujo leído en la web y tarjetas con el precio de la sesión | Propuesta | 2026-12-13 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

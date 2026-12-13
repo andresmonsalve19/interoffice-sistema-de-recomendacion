@@ -1,54 +1,422 @@
 'use client';
 
+import { LARGO_MAXIMO_MENSAJE_CHAT, type TarjetaProducto as Datos } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
-import { Boton, FOCO, RegionMensaje, Tarjeta } from '../../componentes/ui';
-import { mensajeDe } from '../../lib/api';
-import { leerSesion, salir } from '../../lib/sesion';
+import {
+  type FormEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { Contacto } from '../../componentes/contacto';
+import { TextoAsesor } from '../../componentes/texto-asesor';
+import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
+import { ErrorApi, esError, mensajeDe } from '../../lib/api';
+import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
+import {
+  actividad,
+  idsRecomendados,
+  RESPUESTA_VACIA,
+  type Respuesta,
+  textos,
+} from '../../lib/flujo';
+import { textoPlano } from '../../lib/formato';
+import { CORREO_COMERCIAL } from '@interoffice/shared';
+import { CANAL_SESION, leerSesion, salir } from '../../lib/sesion';
+import { Comparacion } from './comparacion';
+import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
 
-type Estado =
+type EstadoSesion =
   | { tipo: 'cargando' }
-  /** No se pudo leer la sesión: se ofrece intentar de nuevo o volver al inicio. */
   | { tipo: 'error'; mensaje: string }
   | { tipo: 'listo'; nombre: string | null };
 
+type EstadoTarjetas = 'sin' | 'cargando' | 'listas' | 'error';
+
+type Mensaje =
+  | { id: string; rol: 'cliente'; texto: string }
+  | { id: string; rol: 'asesor'; respuesta: Respuesta; ids: string[]; tarjetas: EstadoTarjetas };
+
+type MensajeAsesor = Extract<Mensaje, { rol: 'asesor' }>;
+
+interface ErrorEnvio {
+  mensaje: string;
+  /** La conversación ya no sirve: se ofrece empezar otra. */
+  nueva: boolean;
+  /** El asesor no puede atender ahora: se muestran los teléfonos y el correo. */
+  contacto: boolean;
+}
+
+/** A esta distancia del final, la página sigue la respuesta mientras llega. */
+const MARGEN_SEGUIR_PX = 160;
+
+/** Avisa desde cuántos caracteres se muestra el contador. */
+const AVISO_LARGO = LARGO_MAXIMO_MENSAJE_CHAT - 200;
+
+/** Lo que se lee de una respuesta en el anuncio; el resto se lee en la conversación. */
+const LARGO_ANUNCIO = 600;
+
+const EJEMPLOS = [
+  'Busco una silla ergonómica para trabajar muchas horas',
+  'Necesito sillas para una sala de espera',
+  'Quiero comparar sillas de gerencia',
+] as const;
+
+const nuevoId = () => crypto.randomUUID();
+
+/** En pantallas táctiles no hay Mayús: Enter hace salto de línea y se envía con el botón. */
+const PUNTERO_TACTIL = '(pointer: coarse)';
+const esTactil = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia(PUNTERO_TACTIL).matches;
+const suscribirPuntero = (avisar: () => void) => {
+  if (typeof window.matchMedia !== 'function') return () => undefined;
+  const consulta = window.matchMedia(PUNTERO_TACTIL);
+  consulta.addEventListener('change', avisar);
+  return () => consulta.removeEventListener('change', avisar);
+};
+
+/** La activación vino del teclado (un clic de ratón o un toque tiene `detail` mayor que 0). */
+const conTeclado = (evento: { detail: number }) => evento.detail === 0;
+
+/** El texto de una respuesta para el lector de pantalla, sin Markdown y con tope. */
+function paraAnunciar(respuesta: Respuesta): string {
+  const dicho = textos(respuesta.partes)
+    .map((p) => textoPlano(p.texto))
+    .filter(Boolean)
+    .join(' ');
+  return dicho.length > LARGO_ANUNCIO
+    ? `${dicho.slice(0, LARGO_ANUNCIO).trimEnd()}… La respuesta sigue en la conversación.`
+    : dicho;
+}
+
+/** El anuncio de las tarjetas, que va junto con el de la respuesta. */
+function anuncioTarjetas(cuantas: number): string {
+  if (cuantas === 0) return '';
+  return cuantas === 1
+    ? 'Se muestra 1 producto con el precio de su lista.'
+    : `Se muestran ${cuantas} productos con el precio de su lista.`;
+}
+
+/** Lo que se toma del catálogo para «ver otra opción» (el admin escribe esos textos). */
+const LARGO_NOMBRE_OTRA = 120;
+const LARGO_REFERENCIA_OTRA = 60;
+const recorte = (texto: string, largo: number) =>
+  texto.length > largo ? `${texto.slice(0, largo).trimEnd()}…` : texto;
+
+/** Tiempo en que un segundo clic sobre Enviar no cuenta como «Detener» (doble clic). */
+const PAUSA_DETENER_MS = 400;
+
+/** Los errores que dejan la conversación sin uso. */
+const CONVERSACION_TERMINADA = new Set(['conversacion_llena', 'no_encontrado']);
+
+/** Los errores en los que conviene ofrecer hablar con una persona. */
+const CON_CONTACTO = new Set(['asesor_no_disponible', 'cupo_diario']);
+
 /**
- * Página del asesor. Sin sesión con su lista vuelve al inicio: la API lo exige igual en cada
- * consulta (docs/03 §16). El chat llega en la tarea 6.2 (context/12 B54).
+ * El asesor del cliente (tarea 6.2, ADR-022): chat con la respuesta en vivo, tarjetas de lo
+ * recomendado con el precio de su lista, comparación y «ver otra opción». La sesión y la lista
+ * las revisa la API en cada llamada (docs/03 §16); sin sesión, se vuelve al inicio.
  */
 export function Asesor() {
   const router = useRouter();
+  const idComposer = useId();
   const titulo = useRef<HTMLHeadingElement>(null);
-  const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
-  const [intento, setIntento] = useState(0);
-  const [errorSalir, setErrorSalir] = useState<string | null>(null);
-  const [saliendo, setSaliendo] = useState(false);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  const final = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLDivElement>(null);
+  const control = useRef<AbortController | null>(null);
+  // Sube con cada conversación nueva, salida o vuelta al inicio: lo que llega tarde de antes no
+  // toca la pantalla (ni el id de la conversación, ni anuncios, ni tarjetas).
+  const generacion = useRef(0);
+  const controlTarjetas = useRef<AbortController | null>(null);
+  const inicioEnvio = useRef(0);
   const saliendoRef = useRef(false);
+  const conversacion = useRef<string | null>(null);
+  const seguir = useRef(true);
+
+  const [sesion, setSesion] = useState<EstadoSesion>({ tipo: 'cargando' });
+  const [intento, setIntento] = useState(0);
+  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
+  const [borrador, setBorrador] = useState('');
+  const [enCurso, setEnCurso] = useState(false);
+  const [errorEnvio, setErrorEnvio] = useState<ErrorEnvio | null>(null);
+  const [tarjetas, setTarjetas] = useState<Record<string, Datos>>({});
+  // Las ya cargadas, para no pedirlas otra vez desde un envío que empezó antes.
+  const cargadas = useRef<Record<string, Datos>>({});
+  const [ultimoMensaje, setUltimoMensaje] = useState<string | null>(null);
+  const [comparar, setComparar] = useState<string[]>([]);
+  const [comparacionAbierta, setComparacionAbierta] = useState(false);
+  const [anuncio, setAnuncioCrudo] = useState('');
+  const [saliendo, setSaliendo] = useState(false);
+  const [errorSalir, setErrorSalir] = useState<string | null>(null);
+  // Confirmación antes de descartar la conversación (empezar otra o salir).
+  const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
+  const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
+
+  // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
+  const relojAnuncio = useRef<number | undefined>(undefined);
+  const setAnuncio = useCallback((texto: string) => {
+    window.clearTimeout(relojAnuncio.current);
+    setAnuncioCrudo('');
+    if (texto) relojAnuncio.current = window.setTimeout(() => setAnuncioCrudo(texto), 50);
+  }, []);
+  useEffect(() => () => window.clearTimeout(relojAnuncio.current), []);
+
+  /** Corta lo que esté en curso y borra las tarjetas guardadas (traen precios de la sesión). */
+  const olvidar = useCallback(() => {
+    generacion.current += 1;
+    const c = control.current;
+    control.current = null;
+    c?.abort();
+    controlTarjetas.current?.abort();
+    controlTarjetas.current = null;
+    cargadas.current = {};
+  }, []);
+
+  const alInicio = useCallback(() => {
+    olvidar();
+    setTarjetas({});
+    router.replace('/');
+  }, [olvidar, router]);
+
+  // La huella de la sesión con la que se cargó la página: si cambia (otra identificación en otra
+  // pestaña), los precios a la vista ya no son de la lista de la sesión.
+  const huella = useRef<string | null>(null);
 
   useEffect(() => {
-    const control = new AbortController();
-    leerSesion(control.signal)
-      .then((sesion) => {
-        if (sesion.estado === 'ACCESO') setEstado({ tipo: 'listo', nombre: sesion.nombre });
-        else router.replace('/');
+    const c = new AbortController();
+    leerSesion(c.signal)
+      .then((s) => {
+        if (s.estado === 'ACCESO') {
+          huella.current = s.huella;
+          setSesion({ tipo: 'listo', nombre: s.nombre });
+        } else alInicio();
       })
       .catch((e: unknown) => {
-        if (!control.signal.aborted) setEstado({ tipo: 'error', mensaje: mensajeDe(e) });
+        if (!c.signal.aborted) setSesion({ tipo: 'error', mensaje: mensajeDe(e) });
       });
-    return () => control.abort();
-  }, [router, intento]);
+    return () => c.abort();
+  }, [alInicio, intento]);
 
-  // Al llegar, el foco va al título: el lector de pantalla anuncia la página nueva.
   useEffect(() => {
-    if (estado.tipo === 'listo') titulo.current?.focus();
-  }, [estado.tipo]);
+    if (sesion.tipo === 'listo') titulo.current?.focus();
+  }, [sesion.tipo]);
+
+  // Otra pestaña salió o se identificó, se volvió con «atrás» a una página guardada o se vuelve a
+  // la pestaña: se revisa la sesión. Si cambió, o no se puede revisar, se vuelve al inicio.
+  useEffect(() => {
+    const canal =
+      typeof BroadcastChannel === 'function' ? new BroadcastChannel(CANAL_SESION) : null;
+    if (canal) canal.onmessage = () => alInicio();
+    const revisar = () => {
+      if (huella.current === null) return;
+      leerSesion()
+        .then((s) => {
+          if (s.estado !== 'ACCESO' || s.huella !== huella.current) alInicio();
+        })
+        .catch(() => alInicio());
+    };
+    const alMostrar = (evento: PageTransitionEvent) => {
+      if (evento.persisted) revisar();
+    };
+    const alVolver = () => {
+      if (document.visibilityState === 'visible') revisar();
+    };
+    window.addEventListener('pageshow', alMostrar);
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      canal?.close();
+      window.removeEventListener('pageshow', alMostrar);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, [alInicio]);
+
+  useEffect(
+    () => () => {
+      control.current?.abort();
+      controlTarjetas.current?.abort();
+    },
+    [],
+  );
+
+  // La página sigue la respuesta solo si el cliente está al final (no le quita lo que lee).
+  useEffect(() => {
+    const alDesplazar = () => {
+      const { scrollY, innerHeight } = window;
+      seguir.current =
+        scrollY + innerHeight >= document.documentElement.scrollHeight - MARGEN_SEGUIR_PX;
+    };
+    window.addEventListener('scroll', alDesplazar, { passive: true });
+    return () => window.removeEventListener('scroll', alDesplazar);
+  }, []);
+
+  useEffect(() => {
+    if (seguir.current) final.current?.scrollIntoView({ block: 'end' });
+  }, [mensajes]);
+
+  // El alto del composer fijo, para que el desplazamiento (al tabular o al seguir la respuesta)
+  // no deje lo enfocado debajo de él (WCAG 2.4.11): lo usa `scroll-padding-bottom` en globals.css.
+  const listo = sesion.tipo === 'listo';
+  useEffect(() => {
+    const caja = composer.current;
+    if (!listo || !caja || typeof ResizeObserver !== 'function') return;
+    const raiz = document.documentElement;
+    const medir = () => {
+      const fijo = getComputedStyle(caja).position === 'sticky';
+      raiz.style.setProperty('--alto-composer', fijo ? `${caja.offsetHeight}px` : '0px');
+    };
+    const observador = new ResizeObserver(medir);
+    observador.observe(caja);
+    window.addEventListener('resize', medir);
+    medir();
+    return () => {
+      observador.disconnect();
+      window.removeEventListener('resize', medir);
+      raiz.style.removeProperty('--alto-composer');
+    };
+  }, [listo]);
+
+  const cambiarAsesor = (id: string, cambio: (m: MensajeAsesor) => MensajeAsesor) =>
+    setMensajes((lista) => lista.map((m) => (m.id === id && m.rol === 'asesor' ? cambio(m) : m)));
+
+  /** Carga las tarjetas que faltan y anuncia `previo` (la respuesta) junto con cuántas hay. */
+  async function cargarTarjetas(idMensaje: string, ids: string[], previo = '') {
+    const anunciar = (cuantas: number) =>
+      setAnuncio([previo, anuncioTarjetas(cuantas)].filter(Boolean).join(' '));
+    const faltan = ids.filter((id) => !cargadas.current[id]);
+    if (faltan.length === 0) {
+      cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'listas' }));
+      anunciar(ids.length);
+      return;
+    }
+    const gen = generacion.current;
+    controlTarjetas.current ??= new AbortController();
+    const senal = controlTarjetas.current.signal;
+    cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'cargando' }));
+    try {
+      const nuevas = await pedirTarjetas(faltan, senal);
+      if (generacion.current !== gen) return;
+      const todas = { ...cargadas.current };
+      for (const t of nuevas) todas[t.id] = t;
+      cargadas.current = todas;
+      setTarjetas(todas);
+      cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'listas' }));
+      anunciar(ids.filter((id) => todas[id]).length);
+    } catch (e) {
+      if (generacion.current !== gen) return;
+      if (esSinSesion(e)) return alInicio();
+      cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'error' }));
+      setAnuncio([previo, 'No pudimos mostrar los productos.'].filter(Boolean).join(' '));
+    }
+  }
+
+  async function enviar(texto: string) {
+    const mensaje = texto.trim();
+    if (!mensaje || enCurso || mensaje.length > LARGO_MAXIMO_MENSAJE_CHAT) return;
+    const idCliente = nuevoId();
+    const idAsesor = nuevoId();
+    const c = new AbortController();
+    const gen = generacion.current;
+    control.current = c;
+    inicioEnvio.current = Date.now();
+    setUltimoMensaje(mensaje);
+    seguir.current = true;
+    setErrorEnvio(null);
+    setBorrador('');
+    setEnCurso(true);
+    setAnuncio('El asesor está respondiendo.');
+    setMensajes((lista) => [
+      ...lista,
+      { id: idCliente, rol: 'cliente', texto: mensaje },
+      { id: idAsesor, rol: 'asesor', respuesta: RESPUESTA_VACIA, ids: [], tarjetas: 'sin' },
+    ]);
+    try {
+      const respuesta = await enviarMensaje({
+        conversacionId: conversacion.current,
+        mensaje,
+        senal: c.signal,
+        alCambiar: (r) => {
+          if (generacion.current === gen) cambiarAsesor(idAsesor, (m) => ({ ...m, respuesta: r }));
+        },
+      });
+      // Se empezó otra conversación (o se salió) mientras llegaba: esta respuesta ya no cuenta.
+      if (generacion.current !== gen) return;
+      if (respuesta.conversacionId) conversacion.current = respuesta.conversacionId;
+      const ids = idsRecomendados(respuesta.partes);
+      cambiarAsesor(idAsesor, (m) => ({ ...m, respuesta, ids }));
+      const dicho = paraAnunciar(respuesta);
+      const anuncioFinal =
+        respuesta.fin === 'detenida'
+          ? 'Respuesta detenida.'
+          : respuesta.fin === 'error'
+            ? [
+                dicho ? `El asesor alcanzó a decir: ${dicho}` : '',
+                respuesta.error ?? 'El asesor no pudo terminar la respuesta.',
+              ]
+                .filter(Boolean)
+                .join(' ')
+            : `El asesor respondió: ${dicho}`;
+      // Con tarjetas, un solo anuncio cuando lleguen: dos seguidos se cortan entre sí.
+      if (ids.length > 0 && respuesta.fin !== 'error') {
+        void cargarTarjetas(idAsesor, ids, anuncioFinal);
+      } else setAnuncio(anuncioFinal);
+    } catch (e) {
+      if (generacion.current !== gen) return;
+      if (esSinSesion(e)) return alInicio();
+      // No llegó a empezar: se quita el mensaje y el texto vuelve al campo.
+      setMensajes((lista) => lista.filter((m) => m.id !== idCliente && m.id !== idAsesor));
+      setBorrador(mensaje);
+      setAnuncio('');
+      setErrorEnvio({
+        mensaje: mensajeDe(e),
+        nueva: e instanceof ErrorApi && CONVERSACION_TERMINADA.has(e.codigo),
+        contacto: e instanceof ErrorApi && CON_CONTACTO.has(e.codigo),
+      });
+    } finally {
+      if (control.current === c) control.current = null;
+      setEnCurso(false);
+    }
+  }
+
+  /** Si el diálogo devolvió el foco a un botón que ya no está, el foco va al campo. */
+  const alCerrarComparacion = useCallback(() => {
+    setComparacionAbierta(false);
+    requestAnimationFrame(() => {
+      const enfocado = document.activeElement;
+      if (!enfocado || enfocado === document.body) campo.current?.focus();
+    });
+  }, []);
+
+  function nuevaConversacion() {
+    setConfirmar(null);
+    olvidar();
+    conversacion.current = null;
+    setUltimoMensaje(null);
+    setTarjetas({});
+    setMensajes([]);
+    setComparar([]);
+    setErrorEnvio(null);
+    setBorrador('');
+    setAnuncio('Nueva conversación.');
+    campo.current?.focus();
+  }
 
   async function cerrar() {
     if (saliendoRef.current) return;
     saliendoRef.current = true;
+    setConfirmar(null);
     setSaliendo(true);
     setErrorSalir(null);
+    olvidar();
+    // `salir` avisa a las otras pestañas.
     if (await salir()) {
+      setMensajes([]);
+      setTarjetas({});
       router.replace('/');
       return;
     }
@@ -57,61 +425,432 @@ export function Asesor() {
     setErrorSalir('No pudimos cerrar la sesión. Revise su conexión e intente de nuevo.');
   }
 
-  const mensaje = estado.tipo === 'error' ? estado.mensaje : errorSalir;
+  function alEnviar(evento: FormEvent) {
+    evento.preventDefault();
+    void enviar(borrador);
+  }
+
+  const alComparar = useCallback((id: string, elegido: boolean) => {
+    setComparar((lista) =>
+      elegido
+        ? lista.includes(id) || lista.length >= MAX_COMPARAR
+          ? lista
+          : [...lista, id]
+        : lista.filter((x) => x !== id),
+    );
+  }, []);
+
+  // Las funciones que reciben las respuestas son estables (por referencia a la última versión):
+  // así, mientras llega el texto, solo se vuelve a pintar la respuesta en curso.
+  const ultimas = useRef({ enviar, cargarTarjetas });
+  useLayoutEffect(() => {
+    ultimas.current = { enviar, cargarTarjetas };
+  });
+  const otraOpcion = useCallback((t: Datos) => {
+    const nombre = recorte(t.nombre, LARGO_NOMBRE_OTRA);
+    const referencia = recorte(t.referencia, LARGO_REFERENCIA_OTRA);
+    void ultimas.current.enviar(`Muéstreme otra opción parecida a ${nombre} (${referencia}).`);
+  }, []);
+  const alOtraOpcion = enCurso ? null : otraOpcion;
+  const alReintentarTarjetas = useCallback((id: string, ids: string[]) => {
+    void ultimas.current.cargarTarjetas(id, ids);
+  }, []);
+
+  const alReintentar = enCurso || !ultimoMensaje ? null : () => void enviar(ultimoMensaje);
+
+  /** Tras quitar el control enfocado, el foco va al campo (solo con teclado: no abre el teclado). */
+  const alCampoSiTeclado = (evento: { detail: number }) => {
+    if (conTeclado(evento)) campo.current?.focus();
+  };
+
+  const vacio = !borrador.trim();
+
+  const enComparacion = comparar.flatMap((id) => tarjetas[id] ?? []);
+
+  if (sesion.tipo !== 'listo') {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="text-2xl font-semibold">Su asesor</h1>
+        <RegionMensaje mensaje={sesion.tipo === 'error' ? sesion.mensaje : null} />
+        {sesion.tipo === 'cargando' ? <p className="text-neutral-700">Cargando…</p> : null}
+        {sesion.tipo === 'error' ? (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Boton
+              onClick={() => {
+                setSesion({ tipo: 'cargando' });
+                setIntento((n) => n + 1);
+              }}
+            >
+              Intentar de nuevo
+            </Boton>
+            <Boton variante="secundario" onClick={() => router.push('/')}>
+              Volver al inicio
+            </Boton>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
-    <Tarjeta className="flex flex-col gap-4">
-      <div>
-        <h1
-          ref={titulo}
-          tabIndex={-1}
-          className={`rounded-sm text-2xl font-semibold text-balance ${FOCO}`}
-        >
-          {estado.tipo !== 'listo'
-            ? 'Su asesor'
-            : estado.nombre
-              ? `Hola, ${estado.nombre}`
-              : 'Hola'}
-        </h1>
-        {/* Siempre montada: el error de la carga también se anuncia. */}
-        <RegionMensaje className="has-[>div>*]:mt-4" mensaje={mensaje} tono="error" />
-      </div>
-
-      {estado.tipo === 'cargando' ? <p className="text-neutral-700">Cargando…</p> : null}
-
-      {estado.tipo === 'error' ? (
-        <div className="flex flex-col gap-3 sm:flex-row">
+    <div className="flex flex-1 flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1
+            ref={titulo}
+            tabIndex={-1}
+            className={`rounded-sm text-2xl font-semibold text-balance ${FOCO}`}
+          >
+            {sesion.nombre ? `Hola, ${sesion.nombre}` : 'Su asesor'}
+          </h1>
+          <p className="text-neutral-700">
+            Cuéntenos qué necesita y le recomendamos productos con el precio de su lista.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          {mensajes.length > 0 ? (
+            <Boton
+              variante="secundario"
+              aria-expanded={confirmar === 'nueva'}
+              onClick={() => setConfirmar(confirmar === 'nueva' ? null : 'nueva')}
+            >
+              Nueva conversación
+            </Boton>
+          ) : null}
           <Boton
+            variante="secundario"
+            ocupado={saliendo}
+            textoOcupado="Saliendo…"
+            aria-expanded={mensajes.length > 0 ? confirmar === 'salir' : undefined}
             onClick={() => {
-              setEstado({ tipo: 'cargando' });
-              setIntento((n) => n + 1);
+              if (mensajes.length === 0) void cerrar();
+              else setConfirmar(confirmar === 'salir' ? null : 'salir');
             }}
           >
-            Intentar de nuevo
+            Salir
           </Boton>
-          <Boton variante="secundario" onClick={() => router.push('/')}>
-            Volver al inicio
+        </div>
+      </div>
+      {confirmar ? (
+        <Confirmacion
+          texto={
+            confirmar === 'nueva'
+              ? 'Se borra esta conversación de la pantalla. ¿Empezar una nueva?'
+              : 'Se borra esta conversación y se cierra la sesión. ¿Salir?'
+          }
+          accion={confirmar === 'nueva' ? 'Sí, empezar otra' : 'Sí, salir'}
+          alConfirmar={() => (confirmar === 'nueva' ? nuevaConversacion() : void cerrar())}
+          alCancelar={() => setConfirmar(null)}
+        />
+      ) : null}
+      <RegionMensaje mensaje={errorSalir} />
+
+      {/* Anuncios para lector de pantalla: el progreso y la respuesta completa, no cada letra. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {anuncio}
+      </div>
+
+      <section aria-label="Conversación" className="flex flex-1 flex-col gap-4">
+        {mensajes.length === 0 ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-400 p-4">
+            <p className="font-medium">Puede empezar con una de estas preguntas:</p>
+            <ul className="flex flex-col gap-2">
+              {EJEMPLOS.map((ejemplo) => (
+                <li key={ejemplo}>
+                  <Boton
+                    variante="secundario"
+                    ancho
+                    onClick={(e) => {
+                      alCampoSiTeclado(e);
+                      void enviar(ejemplo);
+                    }}
+                  >
+                    <span className="w-full text-left">{ejemplo}</span>
+                  </Boton>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {mensajes.map((m, i) =>
+          m.rol === 'cliente' ? (
+            <div key={m.id} className="flex justify-end">
+              <div className="max-w-[85%] rounded-lg bg-neutral-900 px-4 py-2 text-white">
+                <h2 className="sr-only">Su mensaje {Math.floor(i / 2) + 1}</h2>
+                <p className="break-words whitespace-pre-wrap">{m.texto}</p>
+              </div>
+            </div>
+          ) : (
+            <RespuestaAsesor
+              key={m.id}
+              numero={Math.floor(i / 2) + 1}
+              alReintentar={i === mensajes.length - 1 ? alReintentar : null}
+              mensaje={m}
+              tarjetas={tarjetas}
+              comparar={comparar}
+              alComparar={alComparar}
+              alOtraOpcion={alOtraOpcion}
+              alReintentarTarjetas={alReintentarTarjetas}
+            />
+          ),
+        )}
+        <div ref={final} />
+      </section>
+
+      {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. */}
+      <div
+        ref={composer}
+        className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-neutral-200 bg-neutral-50/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur [@media(max-height:30rem)]:static"
+      >
+        <RegionMensaje
+          mensaje={errorEnvio ? errorEnvio.mensaje : null}
+          className="has-[>div>*]:mb-1"
+        />
+        {errorEnvio?.contacto ? <Contacto className="text-sm" /> : null}
+        {errorEnvio?.nueva ? (
+          <div>
+            <Boton variante="secundario" onClick={nuevaConversacion}>
+              Empezar una conversación nueva
+            </Boton>
+          </div>
+        ) : null}
+
+        {comparar.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span>
+              {comparar.length} de {MAX_COMPARAR} para comparar
+            </span>
+            <Boton
+              variante="enlace"
+              aria-disabled={comparar.length < 2 || undefined}
+              aria-describedby={comparar.length < 2 ? `${idComposer}-minimo` : undefined}
+              onClick={() => {
+                if (comparar.length >= 2) setComparacionAbierta(true);
+              }}
+            >
+              Comparar
+            </Boton>
+            <Boton
+              variante="enlace"
+              onClick={(e) => {
+                alCampoSiTeclado(e);
+                setComparar([]);
+              }}
+            >
+              Quitar todos
+            </Boton>
+            {comparar.length < 2 ? (
+              <span id={`${idComposer}-minimo`} className="text-neutral-700">
+                Elija al menos 2.
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        <form onSubmit={alEnviar} className="flex flex-col gap-1">
+          <label htmlFor={idComposer} className="text-sm font-medium">
+            Escriba su mensaje
+          </label>
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={campo}
+              id={idComposer}
+              value={borrador}
+              rows={2}
+              maxLength={LARGO_MAXIMO_MENSAJE_CHAT}
+              aria-describedby={`${idComposer}-ayuda`}
+              enterKeyHint={tactil ? 'enter' : 'send'}
+              onChange={(e) => {
+                const texto = e.target.value;
+                if (texto.length >= AVISO_LARGO && borrador.length < AVISO_LARGO) {
+                  setAnuncio(`Puede escribir hasta ${LARGO_MAXIMO_MENSAJE_CHAT} caracteres.`);
+                }
+                setBorrador(texto);
+              }}
+              onKeyDown={(e) => {
+                // Safari confirma la composición (IME) con un Enter que trae keyCode 229.
+                const componiendo = e.nativeEvent.isComposing || e.keyCode === 229;
+                if (e.key === 'Enter' && !e.shiftKey && !componiendo && !tactil) {
+                  e.preventDefault();
+                  void enviar(borrador);
+                }
+              }}
+              className={`max-h-40 min-h-11 flex-1 resize-y rounded-md border border-neutral-500 bg-white px-3 py-2 text-base ${FOCO}`}
+            />
+            {/* Un solo botón que cambia de acción: así el foco no se pierde al cambiar. */}
+            <Boton
+              type={enCurso ? 'button' : 'submit'}
+              variante={enCurso ? 'secundario' : 'principal'}
+              aria-disabled={(!enCurso && vacio) || undefined}
+              onClick={(e) => {
+                if (enCurso) {
+                  e.preventDefault();
+                  // El segundo clic de un doble clic sobre Enviar no detiene lo recién enviado.
+                  if (Date.now() - inicioEnvio.current < PAUSA_DETENER_MS) return;
+                  control.current?.abort();
+                } else if (vacio) e.preventDefault();
+              }}
+            >
+              {enCurso ? 'Detener' : 'Enviar'}
+            </Boton>
+          </div>
+          <p id={`${idComposer}-ayuda`} className="text-xs text-neutral-700">
+            {tactil
+              ? 'Envíe con el botón Enviar.'
+              : 'Enter envía; Mayús + Enter hace un salto de línea.'}
+            {borrador.length >= AVISO_LARGO
+              ? ` ${borrador.length} de ${LARGO_MAXIMO_MENSAJE_CHAT} caracteres.`
+              : null}
+          </p>
+        </form>
+      </div>
+
+      <Comparacion
+        tarjetas={enComparacion}
+        abierta={comparacionAbierta}
+        alCerrar={alCerrarComparacion}
+        alQuitar={(id) => alComparar(id, false)}
+      />
+    </div>
+  );
+}
+
+function esSinSesion(error: unknown): boolean {
+  return esError(error, 'sin_sesion') || (error instanceof ErrorApi && error.estado === 401);
+}
+
+/** Pide confirmar sin un diálogo del navegador; el foco va a la acción y Escape cancela. */
+function Confirmacion({
+  texto,
+  accion,
+  alConfirmar,
+  alCancelar,
+}: {
+  texto: string;
+  accion: string;
+  alConfirmar: () => void;
+  alCancelar: () => void;
+}) {
+  const boton = useRef<HTMLButtonElement>(null);
+  useEffect(() => boton.current?.focus(), []);
+  return (
+    <div
+      role="group"
+      aria-label="Confirmar"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') alCancelar();
+      }}
+      className="flex flex-wrap items-center gap-3 rounded-md border border-amber-700 bg-amber-50 px-3 py-2 text-amber-950"
+    >
+      <p className="text-sm">{texto}</p>
+      <div className="flex gap-2">
+        <Boton ref={boton} variante="principal" onClick={alConfirmar}>
+          {accion}
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
+          Cancelar
+        </Boton>
+      </div>
+    </div>
+  );
+}
+
+const RespuestaAsesor = memo(function RespuestaAsesor({
+  numero,
+  alReintentar,
+  mensaje,
+  tarjetas,
+  comparar,
+  alComparar,
+  alOtraOpcion,
+  alReintentarTarjetas,
+}: {
+  numero: number;
+  /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
+  alReintentar: (() => void) | null;
+  mensaje: MensajeAsesor;
+  tarjetas: Record<string, Datos>;
+  comparar: string[];
+  alComparar: (id: string, elegido: boolean) => void;
+  alOtraOpcion: ((t: Datos) => void) | null;
+  alReintentarTarjetas: (id: string, ids: string[]) => void;
+}) {
+  const { respuesta } = mensaje;
+  const partes = textos(respuesta.partes);
+  const ahora = actividad(respuesta);
+  const lista = mensaje.ids.flatMap((id) => tarjetas[id] ?? []);
+  return (
+    <article className="flex flex-col gap-3" aria-busy={respuesta.fin === 'abierta' || undefined}>
+      <h2 className="sr-only">Respuesta {numero} del asesor</h2>
+      {/* El id de una parte de texto se repite entre pasos: la clave es la posición. */}
+      {partes.map((p, i) =>
+        p.guardian ? (
+          <Aviso key={i} tono="info">
+            <TextoAsesor texto={p.texto} />
+          </Aviso>
+        ) : (
+          <div
+            key={i}
+            className="max-w-[95%] rounded-lg bg-white px-4 py-3 shadow-sm ring-1 ring-neutral-200"
+          >
+            <TextoAsesor texto={p.texto} />
+          </div>
+        ),
+      )}
+      {ahora ? (
+        <p className="flex items-center gap-2 text-sm text-neutral-700">
+          <span
+            aria-hidden="true"
+            className="size-2 rounded-full bg-neutral-500 motion-safe:animate-pulse"
+          />
+          {ahora}
+        </p>
+      ) : null}
+      {respuesta.fin === 'detenida' ? (
+        <p className="text-sm text-neutral-700">Respuesta detenida.</p>
+      ) : null}
+      {respuesta.fin === 'error' ? (
+        <Aviso tono="error">
+          {respuesta.error}
+          {/* El mensaje de la API ya trae el contacto; los de la web no. */}
+          {respuesta.error?.includes(CORREO_COMERCIAL) ? null : <Contacto className="mt-1" />}
+        </Aviso>
+      ) : null}
+      {alReintentar && (respuesta.fin === 'error' || respuesta.fin === 'detenida') ? (
+        <div>
+          <Boton variante="enlace" onClick={alReintentar}>
+            Enviar de nuevo su último mensaje
           </Boton>
         </div>
       ) : null}
-
-      {estado.tipo === 'listo' ? (
-        <>
-          <p className="text-neutral-700">
-            Ya está identificado. Muy pronto podrá conversar aquí con el asesor.
-          </p>
-          <div>
-            <Boton
-              variante="secundario"
-              ocupado={saliendo}
-              textoOcupado="Saliendo…"
-              onClick={() => void cerrar()}
-            >
-              Salir
-            </Boton>
-          </div>
-        </>
+      {mensaje.tarjetas === 'cargando' ? (
+        <p className="text-sm text-neutral-700">Cargando los productos…</p>
       ) : null}
-    </Tarjeta>
+      {mensaje.tarjetas === 'error' ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>No pudimos mostrar los productos.</span>
+          <Boton variante="enlace" onClick={() => alReintentarTarjetas(mensaje.id, mensaje.ids)}>
+            Intentar de nuevo
+          </Boton>
+        </div>
+      ) : null}
+      {lista.length > 0 ? (
+        // role="list": Safari quita la semántica de lista a un <ul> sin viñetas.
+        <ul role="list" aria-label="Productos recomendados" className="grid gap-3 sm:grid-cols-2">
+          {lista.map((t) => (
+            <li key={t.id} className="flex">
+              <TarjetaProducto
+                tarjeta={t}
+                comparando={comparar.includes(t.id)}
+                compararLleno={comparar.length >= MAX_COMPARAR}
+                alComparar={alComparar}
+                alOtraOpcion={alOtraOpcion}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </article>
   );
-}
+});

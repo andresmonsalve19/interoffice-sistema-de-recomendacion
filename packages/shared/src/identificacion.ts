@@ -40,4 +40,8 @@ export type EstadoIdentificacion =
 export type SesionCliente =
   | { estado: 'SIN_SESION' }
   | { estado: 'CODIGO_PENDIENTE' }
-  | { estado: 'ACCESO'; nombre: string | null };
+  /**
+   * `huella`: cambia si cambia la sesión (otra identificación en otra pestaña). La web la compara
+   * para no dejar a la vista precios de otra lista; no sirve para nada más.
+   */
+  | { estado: 'ACCESO'; nombre: string | null; huella: string };

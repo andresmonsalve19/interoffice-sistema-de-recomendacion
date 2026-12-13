@@ -46,9 +46,9 @@ test.describe('en un celular', () => {
   test('lista 1: entra directo con su cédula', async ({ page }) => {
     await identificar(page, { tipo: 'Persona natural', numero: '9990000001' });
     await expect(page).toHaveURL(/\/asesor$/);
-    await expect(page.getByRole('heading', { name: 'Hola', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeVisible();
     const sesion = await page.request.get('/api/cliente/sesion');
-    expect(await sesion.json()).toEqual({ estado: 'ACCESO', nombre: null });
+    expect(await sesion.json()).toMatchObject({ estado: 'ACCESO', nombre: null });
     await salir(page);
   });
 });
@@ -124,7 +124,7 @@ test('no registrado: se registra con autorización de datos y entra con la lista
   await page.getByRole('button', { name: 'Registrarme' }).click();
 
   await expect(page).toHaveURL(/\/asesor$/);
-  await expect(page.getByRole('heading', { name: 'Hola', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeVisible();
   await salir(page);
 
   // Ya registrado: la próxima vez entra directo.

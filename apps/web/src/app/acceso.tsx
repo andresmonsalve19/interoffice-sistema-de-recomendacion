@@ -38,7 +38,7 @@ import {
   pasoInicial,
   pasoSiguiente,
 } from '../lib/pasos';
-import { type EstadoIdentificacion, leerSesion, salir } from '../lib/sesion';
+import { avisarCambioSesion, type EstadoIdentificacion, leerSesion, salir } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
 
 /** Adónde va quien ya tiene sesión con su lista. */
@@ -242,6 +242,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     switch (accion.tipo) {
       case 'entrar':
         navegando.current = true;
+        // Se acaba de abrir otra sesión: las otras pestañas no deben quedar con la anterior.
+        avisarCambioSesion();
         router.replace(RUTA_ASESOR);
         return;
       case 'ir':

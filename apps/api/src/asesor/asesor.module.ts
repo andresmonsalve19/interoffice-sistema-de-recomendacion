@@ -11,20 +11,24 @@ import { ChatService } from './chat/chat.service.js';
 import { CarritoService } from './herramientas/carrito.service.js';
 import { CatalogoAsesorService } from './herramientas/catalogo-asesor.service.js';
 import { HerramientasAsesorService } from './herramientas/herramientas-asesor.service.js';
+import { TarjetasController } from './tarjetas/tarjetas.controller.js';
+import { TarjetasService } from './tarjetas/tarjetas.service.js';
 
 /**
- * El asesor del cliente (fase 5): sus herramientas (tarea 5.2) y el chat con sus límites (5.3).
+ * El asesor del cliente (fase 5): sus herramientas (tarea 5.2) el chat con sus límites (5.3) y
+ * las tarjetas de producto de la web (6.2).
  * Requiere `PRISMA`, `ENTORNO` y `RELOJ` globales y el `IaModule` (global) de la app, del que usa
  * solo el gateway.
  */
 @Module({
   imports: [PreciosModule, SesionClienteModule],
-  controllers: [ChatController],
+  controllers: [ChatController, TarjetasController],
   providers: [
     CatalogoAsesorService,
     CarritoService,
     HerramientasAsesorService,
     ChatService,
+    TarjetasService,
     Limitador,
     {
       provide: HUELLAS,
