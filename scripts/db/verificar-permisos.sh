@@ -21,6 +21,7 @@ AdminUser_totp_activo_con_secreto
 AdminUser_totp_con_version
 AdminUser_totp_paso_no_negativo
 AgentConfig_max_tokens
+AgentConfig_respaldo_completo
 AgentConfig_temperatura
 BudgetConfig_fila_unica
 BudgetConfig_tope_no_negativo
