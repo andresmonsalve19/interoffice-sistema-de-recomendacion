@@ -32,6 +32,7 @@ export {
   type TrabajoAplicacion,
   type VistaPreviaImportacion,
 } from './importaciones.js';
+export { LARGO_MAXIMO_COMENTARIO, type ValorRetroalimentacion } from './retroalimentacion.js';
 export { quitarInvisibles, tieneInvisibles } from './texto.js';
 export {
   MARCA_CORREO,
