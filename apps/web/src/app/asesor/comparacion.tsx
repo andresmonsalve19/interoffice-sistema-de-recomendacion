@@ -1,0 +1,116 @@
+import type { TarjetaProducto } from '@interoffice/shared';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { Boton } from '../../componentes/ui';
+import { Foto } from './tarjeta-producto';
+import { Estado, Precio } from './precio';
+
+interface Props {
+  tarjetas: TarjetaProducto[];
+  abierta: boolean;
+  alCerrar: () => void;
+  alQuitar: (id: string) => void;
+}
+
+/**
+ * Comparación de hasta 3 productos en una tabla (filas: atributos; columnas: productos), en un
+ * `dialog` modal nativo: atrapa el foco, cierra con Escape y devuelve el foco al botón.
+ */
+export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
+  const dialogo = useRef<HTMLDialogElement>(null);
+  const id = useId();
+
+  useEffect(() => {
+    const d = dialogo.current;
+    if (!d) return;
+    if (abierta && !d.open) d.showModal();
+    if (!abierta && d.open) d.close();
+  }, [abierta]);
+
+  useEffect(() => {
+    if (abierta && tarjetas.length === 0) alCerrar();
+  }, [abierta, tarjetas.length, alCerrar]);
+
+  const fila = (titulo: string, celda: (t: TarjetaProducto) => ReactNode) => (
+    <tr className="border-t border-neutral-200 align-top">
+      <th scope="row" className="py-2 pr-3 text-left text-sm font-medium whitespace-nowrap">
+        {titulo}
+      </th>
+      {tarjetas.map((t) => (
+        <td key={t.id} className="px-2 py-2 text-sm">
+          {celda(t)}
+        </td>
+      ))}
+    </tr>
+  );
+
+  return (
+    <dialog
+      ref={dialogo}
+      aria-labelledby={`${id}-titulo`}
+      onClose={alCerrar}
+      className="m-auto w-[calc(100%-2rem)] max-w-4xl rounded-lg bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-900/50"
+    >
+      <div className="flex items-center justify-between gap-4 border-b border-neutral-200 px-4 py-3">
+        <h2 id={`${id}-titulo`} className="text-lg font-semibold">
+          Comparar productos
+        </h2>
+        <Boton variante="secundario" onClick={alCerrar}>
+          Cerrar
+        </Boton>
+      </div>
+      <div className="max-h-[75vh] overflow-auto px-4 py-3">
+        <table className="w-full min-w-[32rem] border-collapse">
+          <caption className="sr-only">
+            Comparación de {tarjetas.length} productos con el precio de su lista
+          </caption>
+          <thead>
+            <tr>
+              <td />
+              {tarjetas.map((t) => (
+                <th key={t.id} scope="col" className="px-2 pb-2 text-left align-top">
+                  <div className="flex flex-col gap-2">
+                    <Foto tarjeta={t} tamano={80} />
+                    <span className="font-semibold text-balance">{t.nombre}</span>
+                  </div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {fila('Referencia', (t) => t.referencia)}
+            {fila('Categoría', (t) => t.categoria)}
+            {fila('Estado', (t) => (t.estado === 'NO_APLICA' ? '—' : <Estado tarjeta={t} />))}
+            {fila('Precio', (t) => (
+              <Precio tarjeta={t} compacto />
+            ))}
+            {fila('Mecanismo', (t) => t.mecanismo ?? '—')}
+            {fila('Brazo', (t) => t.brazo ?? '—')}
+            {fila('Características', (t) =>
+              t.caracteristicas.length > 0 ? (
+                <ul className="list-disc pl-4">
+                  {t.caracteristicas.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              ) : t.items.length > 0 ? (
+                t.items.map((i) => i.nombre).join(' + ')
+              ) : (
+                '—'
+              ),
+            )}
+            <tr className="border-t border-neutral-200">
+              <td />
+              {tarjetas.map((t) => (
+                <td key={t.id} className="px-2 py-2">
+                  <Boton variante="enlace" onClick={() => alQuitar(t.id)}>
+                    Quitar<span className="sr-only"> {t.nombre} de la comparación</span>
+                  </Boton>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </dialog>
+  );
+}

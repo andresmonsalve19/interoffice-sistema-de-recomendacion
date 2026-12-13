@@ -11,7 +11,7 @@ export default function PaginaAsesor() {
       <main
         id="contenido"
         tabIndex={-1}
-        className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 focus:outline-none"
+        className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 pt-6 focus:outline-none"
       >
         <Asesor />
       </main>

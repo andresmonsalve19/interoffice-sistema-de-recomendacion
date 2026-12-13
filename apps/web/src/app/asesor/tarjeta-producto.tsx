@@ -1,0 +1,144 @@
+import type { TarjetaProducto as Datos } from '@interoffice/shared';
+import Image from 'next/image';
+import { useId } from 'react';
+import { Boton, FOCO } from '../../componentes/ui';
+import { urlImagen } from '../../lib/chat';
+import { Estado, Precio } from './precio';
+
+export const MAX_COMPARAR = 3;
+
+interface Props {
+  tarjeta: Datos;
+  comparando: boolean;
+  /** Ya hay `MAX_COMPARAR` elegidos y este no es uno. */
+  compararLleno: boolean;
+  alComparar: (id: string, elegido: boolean) => void;
+  /** Pide al asesor otra opción parecida; sin ella (respondiendo), el botón no actúa. */
+  alOtraOpcion: ((tarjeta: Datos) => void) | null;
+}
+
+/** Foto del producto o, sin ella, un recuadro neutro con el texto. */
+export function Foto({ tarjeta, tamano }: { tarjeta: Datos; tamano: number }) {
+  const url = tarjeta.imagen ? urlImagen(tarjeta.imagen.ruta) : null;
+  if (!url || !tarjeta.imagen) {
+    return (
+      <div
+        style={{ width: tamano, height: tamano }}
+        className="flex shrink-0 items-center justify-center rounded-md bg-neutral-100 p-2 text-center text-xs text-neutral-700"
+      >
+        Sin foto
+      </div>
+    );
+  }
+  return (
+    <Image
+      src={url}
+      alt={tarjeta.imagen.alt || tarjeta.nombre}
+      width={tamano}
+      height={tamano}
+      // Las sirve la API ya en su tamaño; el optimizador de Next no hace falta.
+      unoptimized
+      loading="lazy"
+      className="shrink-0 rounded-md bg-neutral-50 object-contain"
+      style={{ width: tamano, height: tamano }}
+    />
+  );
+}
+
+/**
+ * Tarjeta de un producto o paquete recomendado (RF-C6): foto, características, estado y el
+ * precio de la lista del cliente. Es un `article` con su nombre como título.
+ */
+export function TarjetaProducto({
+  tarjeta,
+  comparando,
+  compararLleno,
+  alComparar,
+  alOtraOpcion,
+}: Props) {
+  const id = useId();
+  const sinCupo = compararLleno && !comparando;
+  return (
+    <article
+      aria-labelledby={`${id}-titulo`}
+      className="flex flex-col gap-3 rounded-lg border border-neutral-300 bg-white p-3 shadow-sm"
+    >
+      <div className="flex gap-3">
+        <Foto tarjeta={tarjeta} tamano={96} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 id={`${id}-titulo`} className="font-semibold text-balance break-words">
+            {tarjeta.nombre}
+          </h3>
+          <p className="text-sm break-words text-neutral-700">
+            {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Ref. '}
+            {tarjeta.referencia}
+            {tarjeta.codigo ? (
+              <>
+                {' '}
+                <span aria-hidden="true">·</span> Código {tarjeta.codigo}
+              </>
+            ) : null}
+          </p>
+          <p className="text-sm text-neutral-700">{tarjeta.categoria}</p>
+          <Estado tarjeta={tarjeta} />
+        </div>
+      </div>
+
+      {tarjeta.items.length > 0 ? (
+        <div className="text-sm">
+          <p className="font-medium">Incluye</p>
+          <ul className="list-disc pl-5 text-neutral-800">
+            {tarjeta.items.map((item) => (
+              <li key={item.id}>
+                {item.nombre} <span className="text-neutral-700">({item.referencia})</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {tarjeta.caracteristicas.length > 0 ? (
+        <ul className="list-disc pl-5 text-sm text-neutral-800">
+          {tarjeta.caracteristicas.slice(0, 3).map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      ) : null}
+
+      <Precio tarjeta={tarjeta} />
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <label
+          className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-neutral-700' : ''}`}
+        >
+          <input
+            type="checkbox"
+            checked={comparando}
+            aria-disabled={sinCupo || undefined}
+            aria-describedby={sinCupo ? `${id}-lleno` : undefined}
+            onChange={(e) => {
+              if (sinCupo) return;
+              alComparar(tarjeta.id, e.target.checked);
+            }}
+            className={`size-5 accent-neutral-900 ${FOCO}`}
+          />
+          <span>
+            Comparar<span className="sr-only"> {tarjeta.nombre}</span>
+          </span>
+        </label>
+        {sinCupo ? (
+          <span id={`${id}-lleno`} className="sr-only">
+            Ya eligió {MAX_COMPARAR} productos para comparar.
+          </span>
+        ) : null}
+        <Boton
+          variante="enlace"
+          aria-disabled={alOtraOpcion ? undefined : true}
+          onClick={() => alOtraOpcion?.(tarjeta)}
+        >
+          Ver otra opción<span className="sr-only"> parecida a {tarjeta.nombre}</span>
+        </Boton>
+      </div>
+    </article>
+  );
+}
