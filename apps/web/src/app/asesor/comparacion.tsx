@@ -56,7 +56,11 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
 
   const fila = (titulo: string, celda: (t: TarjetaProducto) => ReactNode) => (
     <tr className="border-t border-neutral-200 align-top">
-      <th scope="row" className="py-2 pr-3 text-left text-sm font-medium whitespace-nowrap">
+      {/* Fijo al desplazar de lado: en el celular cada fila sigue diciendo qué compara. */}
+      <th
+        scope="row"
+        className="sticky left-0 bg-white py-2 pr-3 text-left text-sm font-medium whitespace-nowrap"
+      >
         {titulo}
       </th>
       {tarjetas.map((t) => (
@@ -95,7 +99,7 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
           </caption>
           <thead>
             <tr>
-              <td aria-hidden="true" />
+              <td aria-hidden="true" className="sticky left-0 bg-white" />
               {tarjetas.map((t) => (
                 <th key={t.id} scope="col" className="px-2 pb-2 text-left align-top">
                   <div className="flex flex-col gap-2">
@@ -129,7 +133,7 @@ export function Comparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
               ),
             )}
             <tr className="border-t border-neutral-200">
-              <td aria-hidden="true" />
+              <td aria-hidden="true" className="sticky left-0 bg-white" />
               {tarjetas.map((t, i) => (
                 <td key={t.id} className="px-2 py-2">
                   <Boton

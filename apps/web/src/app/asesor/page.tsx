@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import { Encabezado } from '../../componentes/encabezado';
 import { Asesor } from './asesor';
 
-export const metadata: Metadata = { title: 'Asesor · Interoffice' };
+// Mismo formato que los pasos del inicio: «qué es · Asesor Interoffice» (WCAG 2.4.2).
+export const metadata: Metadata = { title: 'Su asesor · Asesor Interoffice' };
 
 export default function PaginaAsesor() {
   return (

@@ -305,7 +305,8 @@ export function Carrito({
                 {pesos(carrito.totales.total)}
               </dd>
             </dl>
-            {bloqueantes.length > 0 ? (
+            {/* Las agotadas con precio sí suman: el aviso es solo para las que no tienen. */}
+            {todas.some((l) => l.precioSinIva === null) ? (
               <p className="text-right text-sm text-neutral-700">
                 El subtotal no incluye las líneas sin precio.
               </p>
@@ -487,9 +488,9 @@ function Linea({
               <span className="sr-only">Valor de la línea: </span>
               {pesos(linea.precioSinIva * linea.cantidad)}
               <span aria-hidden="true" className="ml-1 text-sm font-medium text-neutral-700">
-                + IVA
+                + IVA {TASA_IVA} %
               </span>
-              <span className="sr-only"> más IVA</span>
+              <span className="sr-only"> más IVA del {TASA_IVA} %</span>
             </>
           )}
         </p>

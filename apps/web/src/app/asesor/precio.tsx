@@ -1,8 +1,9 @@
-import type { TarjetaProducto } from '@interoffice/shared';
+import { TASA_IVA, type TarjetaProducto } from '@interoffice/shared';
 import { fechaLarga, pesos } from '../../lib/formato';
 
 /**
- * El precio de la lista del cliente: el valor sin IVA y «+ IVA», como en las listas (context/07).
+ * El precio de la lista del cliente: el valor sin IVA y «+ IVA 19 %», como en las listas
+ * (context/07).
  * El IVA se calcula solo en la cotización (6.3), así la tarjeta y el PDF no pueden diferir por
  * redondeo. Sale de la API, nunca del texto del asesor.
  */
@@ -18,7 +19,11 @@ export function Precio({
   }
   return (
     <p className={compacto ? 'font-semibold' : 'text-lg font-semibold'}>
-      {pesos(tarjeta.precioSinIva)} <span className="text-sm font-normal">+ IVA</span>
+      {pesos(tarjeta.precioSinIva)}{' '}
+      <span aria-hidden="true" className="text-sm font-normal">
+        + IVA {TASA_IVA} %
+      </span>
+      <span className="sr-only"> más IVA del {TASA_IVA} %</span>
     </p>
   );
 }
