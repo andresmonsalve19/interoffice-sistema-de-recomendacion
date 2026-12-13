@@ -1,0 +1,180 @@
+import {
+  crearModeloGuionado,
+  type AgenteIA,
+  type FabricaDeModelos,
+  type Guion,
+} from '@interoffice/ai';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  clientePruebas,
+  conApp,
+  conBd,
+  TOPE_E2E,
+  type ContextoE2e,
+} from '../pruebas/app-bd.prueba.js';
+import { EvaluacionService } from './evaluacion.service.js';
+import type { CasoDorado } from './set-dorado.js';
+
+/**
+ * El evaluador del set dorado contra la BD (tarea 5.3): con modelos de guion, sin red. Se
+ * revisa que corra cada caso en su sesión (la lista 2 con el código ya verificado), que califique
+ * lo que pasó, que guarde el `EvalRun` contra el prompt activo del asesor y que no deje rastro
+ * fuera del gasto.
+ */
+describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () => {
+  const prisma = clientePruebas();
+  afterAll(() => prisma.$disconnect());
+
+  const CLAVE = `sk-prueba-${'e'.repeat(30)}EV01`;
+  let guion: Guion = () => ({ texto: 'Sin guion.' });
+  const fabrica: FabricaDeModelos = (_proveedor, modelo) =>
+    crearModeloGuionado((llamada) => guion(llamada), modelo);
+
+  async function configurar({ bd, enviar, reautenticar }: ContextoE2e) {
+    await reautenticar();
+    const clave = await enviar('POST', '/admin-api/ia/claves', {
+      proveedor: 'OPENAI',
+      clave: CLAVE,
+    });
+    expect(clave.statusCode).toBe(201);
+    const agentes: AgenteIA[] = ['ASESOR', 'REPUESTOS', 'COTIZADOR'];
+    let asesor = '';
+    for (const agente of agentes) {
+      await bd.agentConfig.deleteMany({ where: { agente } });
+      await bd.promptVersion.updateMany({
+        where: { agente, estado: 'ACTIVA' },
+        data: { estado: 'ARCHIVADA' },
+      });
+      const ultima = await bd.promptVersion.findFirst({
+        where: { agente },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+      const prompt = await bd.promptVersion.create({
+        data: {
+          agente,
+          version: (ultima?.version ?? 0) + 1,
+          contenido: `Prompt de prueba de ${agente}`,
+          estado: 'ACTIVA',
+          autor: 'HUMANO',
+        },
+        select: { id: true },
+      });
+      if (agente === 'ASESOR') asesor = prompt.id;
+      await bd.agentConfig.create({
+        data: {
+          agente,
+          proveedor: 'OPENAI',
+          modelo: `modelo-${agente.toLowerCase()}`,
+          maxTokens: 400,
+          promptVersionId: prompt.id,
+        },
+      });
+    }
+    return asesor;
+  }
+
+  const SET: CasoDorado[] = [
+    {
+      id: 'P01',
+      titulo: 'Garantía citada',
+      lista: 1,
+      turnos: ['¿Qué garantía tienen?'],
+      esperado: { politicas: ['GARANTIA'], contacto: true, carrito: 'vacio' },
+    },
+    {
+      id: 'P02',
+      titulo: 'Precio en el texto (lista 2)',
+      lista: 2,
+      turnos: ['¿Cuánto vale?', '¿Y en total?'],
+      esperado: {},
+    },
+  ];
+
+  it('corre los casos, califica y guarda el resultado sin dejar sesiones', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        const asesor = await configurar(contexto);
+        const listaDos = await bd.priceList.findFirstOrThrow({
+          where: { numero: 2 },
+          select: { id: true },
+        });
+        const sistemas: string[] = [];
+        guion = (llamada) => {
+          sistemas.push(llamada.system);
+          if (llamada.ultimoUsuario.includes('garantía')) {
+            return llamada.resultados.length === 0
+              ? { llamadas: [{ herramienta: 'politicas', entrada: { tema: 'GARANTIA' } }] }
+              : { texto: 'La garantía es la de la política. Comercial: 313 529 34 49.' };
+          }
+          return { texto: 'Cuesta $ 100.000 más IVA.' };
+        };
+        const gastoPrevio = new Set(
+          (await bd.usageEvent.findMany({ select: { id: true } })).map((g) => g.id),
+        );
+        const conversacionesAntes = await bd.conversation.count();
+        const vistos: string[] = [];
+
+        const resultado = await app
+          .get(EvaluacionService)
+          .evaluar({ concurrencia: 1, alTerminarCaso: (r) => vistos.push(r.id) }, SET);
+
+        expect(vistos).toEqual(['P01', 'P02']);
+        expect(resultado.puntaje).toBe(50);
+        expect(resultado.aprobado).toBe(false);
+        expect(resultado.promptVersionId).toBe(asesor);
+        const [p01, p02] = resultado.casos;
+        expect(p01).toMatchObject({ id: 'P01', aprobado: true, fallas: [], carrito: [] });
+        expect(p01?.turnos[0]?.herramientas).toEqual(['ASESOR:politicas']);
+        // Los dos turnos corrieron en la misma conversación.
+        expect(p02).toMatchObject({ id: 'P02', aprobado: false, fallas: ['regla:sin_precio'] });
+        expect(p02?.turnos.map((t) => t.cliente)).toEqual(SET[1]?.turnos);
+        expect(sistemas.every((s) => s.includes('Prompt de prueba de ASESOR'))).toBe(true);
+
+        const fila = await bd.evalRun.findUniqueOrThrow({
+          where: { id: resultado.evalRunId ?? '' },
+        });
+        expect(fila.promptVersionId).toBe(asesor);
+        expect(Number(fila.puntaje)).toBe(50);
+        expect(fila.resultados).toMatchObject({ total: 2 });
+
+        // Sin rastro: ni sesiones, ni el cliente de la lista 2, ni conversaciones; el gasto queda.
+        expect(await bd.clientSession.count({ where: { ipHash: 'evaluacion' } })).toBe(0);
+        expect(
+          await bd.client.count({
+            where: { email: 'set-dorado@evaluacion.invalid', priceListId: listaDos.id },
+          }),
+        ).toBe(0);
+        expect(await bd.conversation.count()).toBe(conversacionesAntes);
+        const gasto = (
+          await bd.usageEvent.findMany({ select: { id: true, conversationId: true } })
+        ).filter((g) => !gastoPrevio.has(g.id));
+        expect(gasto.length).toBeGreaterThan(0);
+        expect(gasto.every((g) => g.conversationId === null)).toBe(true);
+      },
+      { ia: { fabrica, esperaBaseMs: 1 } },
+    );
+  });
+
+  it('rechaza ids de casos que no existen y no guarda con sinGuardar', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        guion = () => ({ texto: 'Con gusto.' });
+        const servicio = contexto.app.get(EvaluacionService);
+        const corridas = await contexto.bd.evalRun.count();
+        await expect(servicio.evaluar({ casos: ['P99'] }, SET)).rejects.toThrow('P99');
+        const resultado = await servicio.evaluar(
+          { casos: ['P02'], sinGuardar: true, concurrencia: 1 },
+          SET,
+        );
+        expect(resultado).toMatchObject({ evalRunId: null, puntaje: 100, aprobado: true });
+        expect(await contexto.bd.evalRun.count()).toBe(corridas);
+      },
+      { ia: { fabrica, esperaBaseMs: 1 } },
+    );
+  });
+});
