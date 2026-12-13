@@ -86,6 +86,11 @@ export interface CotizacionCreada {
   /** El correo de destino, enmascarado. */
   correo: string;
   totales: TotalesCotizacion;
+  /**
+   * El correo quedó en la cola del worker. `false` si la cola no respondió: la cotización quedó
+   * guardada y se descarga, pero el correo no sale (la web lo dice).
+   */
+  correoEnCamino: boolean;
 }
 
 /** El número de la cotización como se muestra: «000123». */

@@ -1,0 +1,276 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { type EntradaAgregarACotizacion, ErrorDeHerramienta } from '@interoffice/ai';
+import { cargarCotizacion, generarPdf, nombreArchivo } from '@interoffice/cotizacion';
+import type { ClientePrisma } from '@interoffice/db';
+import {
+  type CarritoCliente,
+  COLA_ENVIAR_COTIZACION,
+  type CotizacionCreada,
+  enmascararCorreo,
+  type LineaCarritoCliente,
+  TASA_IVA,
+  totalesDe,
+  type TrabajoEnvioCotizacion,
+} from '@interoffice/shared';
+import { CarritoService } from '../asesor/herramientas/carrito.service.js';
+import { ENCOLADOR, type Encolador } from '../cola/cola.js';
+import { ErrorApi } from '../comun/error-api.js';
+import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
+import { PreciosClienteService } from '../precios/precios-cliente.service.js';
+import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
+
+/** Igual que la guardia: la web pide identificarse de nuevo. */
+function sesionVencida(): ErrorApi {
+  return new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+}
+
+/** El carrito no se puede enviar todavía: la web ya lo muestra marcado. */
+function noCotizable(): ErrorApi {
+  return new ErrorApi(
+    409,
+    'carrito_no_cotizable',
+    'Revise el carrito: hay productos sin precio, agotados o próximamente.',
+  );
+}
+
+export interface PedidoCotizacion {
+  /** Solo en la sesión sin código: la que tiene el código usa el correo registrado. */
+  correo?: string | undefined;
+  conversacionId?: string | undefined;
+}
+
+/**
+ * El carrito y la cotización del cliente (tarea 6.3, ADR-023). Los precios salen de la lista de
+ * la sesión (CLAUDE.md regla 4) al mostrar el carrito, y al cotizar se copian a la cotización:
+ * el PDF y el correo se arman solo con lo guardado, así coinciden con la BD.
+ */
+@Injectable()
+export class CotizacionesService {
+  private readonly registro = new Logger(CotizacionesService.name);
+
+  constructor(
+    @Inject(PRISMA) private readonly bd: ClientePrisma,
+    @Inject(RELOJ) private readonly reloj: Reloj,
+    @Inject(CarritoService) private readonly carritos: CarritoService,
+    @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
+    @Inject(ENCOLADOR) private readonly cola: Encolador,
+  ) {}
+
+  /** El carrito de la sesión con los precios de su lista y los totales. */
+  async carrito(sesion: SesionValidada): Promise<CarritoCliente> {
+    const lineas = await this.lineasConPrecio(sesion);
+    return {
+      lineas,
+      totales: totalesDe(
+        lineas.flatMap(({ precioSinIva, cantidad }) =>
+          precioSinIva === null ? [] : [{ precioSinIva, cantidad }],
+        ),
+      ),
+      cotizable: esCotizable(lineas),
+      destino: await this.destino(sesion),
+    };
+  }
+
+  /**
+   * Fija las unidades de un producto o paquete (0 lo quita) con las reglas del carrito del
+   * asesor (ADR-017): lo que no se puede cotizar no entra. Un rechazo es 409 con su motivo.
+   */
+  async fijar(sesion: SesionValidada, entrada: EntradaAgregarACotizacion): Promise<CarritoCliente> {
+    let resultado;
+    try {
+      resultado = await this.carritos.fijar(sesion, entrada);
+    } catch (error) {
+      if (error instanceof ErrorDeHerramienta && error.codigo === 'SESION_VENCIDA') {
+        throw sesionVencida();
+      }
+      throw error;
+    }
+    if (!resultado.ok) {
+      throw new ErrorApi(409, 'carrito_rechazado', MENSAJES_RECHAZO[resultado.motivo], [
+        { campo: 'motivo', mensaje: resultado.motivo },
+      ]);
+    }
+    return this.carrito(sesion);
+  }
+
+  /**
+   * Guarda la cotización con los precios de la lista de la sesión y encola el correo. El
+   * carrito se queda como está: el cliente puede ajustarlo y pedir otra.
+   */
+  async crear(sesion: SesionValidada, pedido: PedidoCotizacion): Promise<CotizacionCreada> {
+    const verificado = sesion.clienteVerificadoId !== null;
+    if (verificado && pedido.correo !== undefined) {
+      throw new ErrorApi(
+        400,
+        'correo_no_permitido',
+        'La cotización se envía al correo registrado.',
+      );
+    }
+    if (!verificado && pedido.correo === undefined) {
+      throw new ErrorApi(400, 'falta_correo', 'Escriba el correo al que enviamos la cotización.', [
+        { campo: 'correo', mensaje: 'Escriba el correo.' },
+      ]);
+    }
+
+    const creada = await this.bd.$transaction(async (tx) => {
+      // Como en el carrito (ADR-017): en fila con sus cambios, y solo si la sesión sigue viva y
+      // con la misma lista (el admin pudo cerrarla o cambiarle la lista, ADR-011).
+      const viva = await tx.$queryRaw<{ numero: number }[]>`
+        SELECT l."numero" FROM "ClientSession" s
+        JOIN "PriceList" l ON l."id" = s."priceListId"
+        WHERE s."id" = ${sesion.id}::uuid AND s."revokedAt" IS NULL
+          AND s."expiresAt" > ${new Date(this.reloj())} AND s."priceListId" = ${sesion.priceListId}::uuid
+          AND (${sesion.clienteVerificadoId}::uuid IS NULL OR s."clientId" = ${sesion.clienteVerificadoId}::uuid)
+        FOR UPDATE OF s`;
+      const lista = viva[0];
+      if (!lista) throw sesionVencida();
+
+      let correo: string;
+      if (sesion.clienteVerificadoId !== null) {
+        const cliente = await tx.client.findFirst({
+          where: { id: sesion.clienteVerificadoId, activo: true },
+          select: { email: true },
+        });
+        if (!cliente) throw sesionVencida();
+        correo = cliente.email;
+      } else {
+        correo = pedido.correo ?? '';
+      }
+
+      if (pedido.conversacionId !== undefined) {
+        const propia = await tx.conversation.findFirst({
+          where: { id: pedido.conversacionId, clientSessionId: sesion.id },
+          select: { id: true },
+        });
+        if (!propia) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa conversación.');
+      }
+
+      const lineas = await this.lineasConPrecio(sesion);
+      if (!esCotizable(lineas)) throw noCotizable();
+      const conPrecio = lineas.map((l) => ({ ...l, precioSinIva: l.precioSinIva ?? 0 }));
+      const totales = totalesDe(conPrecio);
+
+      const cotizacion = await tx.quote.create({
+        data: {
+          sessionId: sesion.id,
+          clientId: sesion.clienteVerificadoId,
+          conversationId: pedido.conversacionId ?? null,
+          priceListNumero: lista.numero,
+          ivaPorcentaje: TASA_IVA,
+          subtotal: BigInt(totales.subtotal),
+          iva: BigInt(totales.iva),
+          total: BigInt(totales.total),
+          enviadaA: [correo],
+          items: {
+            create: conPrecio.map((l, orden) => ({
+              productId: l.tipo === 'producto' ? l.id : null,
+              bundleId: l.tipo === 'paquete' ? l.id : null,
+              codigo: l.codigo,
+              referencia: l.referencia,
+              descripcion: l.nombre,
+              cantidad: l.cantidad,
+              precioUnit: l.precioSinIva,
+              motivoConfirmacion: l.motivo,
+              orden,
+            })),
+          },
+        },
+        select: { id: true, numero: true },
+      });
+      return { ...cotizacion, correo, totales, lineas: lineas.length };
+    });
+
+    // Sin datos del cliente: el id interno de la sesión y de la cotización.
+    this.registro.log(
+      `Cotización ${creada.id} (sesión ${sesion.id}, ${creada.lineas} líneas) creada`,
+    );
+    const trabajo: TrabajoEnvioCotizacion = { cotizacionId: creada.id };
+    let correoEnCamino = true;
+    try {
+      await this.cola.enviar(COLA_ENVIAR_COTIZACION, trabajo);
+    } catch (error) {
+      correoEnCamino = false;
+      this.registro.error(
+        `No se pudo encolar el correo de la cotización ${creada.id}: ${String(error)}`,
+      );
+      await this.bd.quote.update({
+        where: { id: creada.id },
+        data: { envioEstado: 'FALLIDA' },
+      });
+    }
+    return {
+      id: creada.id,
+      numero: creada.numero,
+      correo: enmascararCorreo(creada.correo),
+      totales: creada.totales,
+      correoEnCamino,
+    };
+  }
+
+  /** El PDF de una cotización de esta sesión; la de otra sesión no existe para ella (404). */
+  async pdf(sesion: SesionValidada, id: string): Promise<{ nombre: string; datos: Buffer }> {
+    const propia = await this.bd.quote.findFirst({
+      where: { id, sessionId: sesion.id },
+      select: { id: true },
+    });
+    const datos = propia ? await cargarCotizacion(this.bd, propia.id) : null;
+    if (!datos) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa cotización.');
+    this.registro.log(`PDF de la cotización ${id} (sesión ${sesion.id})`);
+    return { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) };
+  }
+
+  /** Las líneas del carrito con el precio de la lista de la sesión y el código del producto. */
+  private async lineasConPrecio(sesion: SesionValidada): Promise<LineaCarritoCliente[]> {
+    const lineas = await this.carritos.lineas(sesion.id);
+    if (lineas.length === 0) return [];
+    const ids = lineas.map((l) => l.id);
+    const [precios, codigos] = await Promise.all([
+      this.precios.paraSesion(sesion, ids),
+      this.bd.product.findMany({
+        where: { id: { in: lineas.filter((l) => l.tipo === 'producto').map((l) => l.id) } },
+        select: { id: true, codigo: true },
+      }),
+    ]);
+    const precioDe = new Map(precios.map((p) => [p.id, p.precioSinIva]));
+    const codigoDe = new Map(codigos.map((c) => [c.id, c.codigo]));
+    return lineas.map((l) => ({
+      id: l.id,
+      tipo: l.tipo,
+      referencia: l.referencia,
+      nombre: l.nombre,
+      codigo: codigoDe.get(l.id) ?? null,
+      cantidad: l.cantidad,
+      precioSinIva: precioDe.get(l.id) ?? null,
+      sujetaAConfirmacion: l.sujetaAConfirmacion,
+      motivo: l.motivo,
+    }));
+  }
+
+  private async destino(sesion: SesionValidada): Promise<CarritoCliente['destino']> {
+    if (sesion.clienteVerificadoId === null) return { tipo: 'escribir' };
+    const cliente = await this.bd.client.findUnique({
+      where: { id: sesion.clienteVerificadoId },
+      select: { email: true },
+    });
+    if (!cliente) throw sesionVencida();
+    return { tipo: 'registrado', correo: enmascararCorreo(cliente.email) };
+  }
+}
+
+/** Hay líneas, todas con precio y ninguna agotada o próximamente (context/12 B62). */
+function esCotizable(lineas: readonly LineaCarritoCliente[]): boolean {
+  return (
+    lineas.length > 0 &&
+    lineas.every(
+      (l) => l.precioSinIva !== null && l.motivo !== 'AGOTADO' && l.motivo !== 'PROXIMAMENTE',
+    )
+  );
+}
+
+const MENSAJES_RECHAZO = {
+  NO_EXISTE: 'Ese producto ya no está en el catálogo.',
+  AGOTADO: 'Ese producto está agotado: comercial le ofrece una alternativa.',
+  PROXIMAMENTE: 'Ese producto llega próximamente: aún no se puede cotizar.',
+  SIN_PRECIO: 'Ese producto no tiene precio en su lista: escríbale a comercial.',
+  CARRITO_LLENO: 'La cotización llegó al máximo de líneas. Envíe esta y arme otra.',
+} as const;

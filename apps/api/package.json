@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@interoffice/ai": "workspace:*",
+    "@interoffice/cotizacion": "workspace:*",
     "@interoffice/db": "workspace:*",
     "@interoffice/importacion": "workspace:*",
     "@interoffice/shared": "workspace:*",
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.15",
+    "pdfjs-dist": "^6.5.438",
     "tsx": "^4.23.15"
   }
 }

@@ -267,6 +267,9 @@ importers:
       '@interoffice/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@interoffice/cotizacion':
+        specifier: workspace:*
+        version: link:../../packages/cotizacion
       '@interoffice/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -310,6 +313,9 @@ importers:
       '@nestjs/cli':
         specifier: ^12.0.15
         version: 12.0.15(@types/node@24.19.4)(prettier@3.10.2)
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
