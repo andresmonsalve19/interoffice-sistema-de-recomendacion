@@ -18,6 +18,9 @@ import { Dato, Tarjeta } from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
 import { fechaHora, numero, pesos } from '../../../../lib/catalogo';
 import { type CotizacionDetalle, envioVisible } from '../../../../lib/conversaciones';
+import { useConsulta } from '../../../../lib/datos';
+import { esUuid } from '../../../../lib/filtros';
+import { useTitulo } from '../../../../lib/titulo';
 
 /** Por qué comercial confirma la línea (context/12 B44, B45 y B62). */
 const MOTIVO = {
@@ -25,9 +28,6 @@ const MOTIVO = {
   AGOTADO: 'Agotado al cotizar',
   PROXIMAMENTE: 'Próximamente al cotizar',
 } as const;
-import { useConsulta } from '../../../../lib/datos';
-import { esUuid } from '../../../../lib/filtros';
-import { useTitulo } from '../../../../lib/titulo';
 
 export default function PaginaCotizacion() {
   const { id } = useParams<{ id: string }>();
@@ -106,10 +106,9 @@ export default function PaginaCotizacion() {
               'Ya no existe'
             )}
           </Dato>
-          <Dato termino="Enviada a">
-            {datos.enviadaA.length === 0 ? (
-              'Sin destinatarios'
-            ) : (
+          {/* Sin destinatarios lo dice la etiqueta de «Envío» («Sin correo»). */}
+          {datos.enviadaA.length === 0 ? null : (
+            <Dato termino="Enviada a">
               <ul>
                 {datos.enviadaA.map((correo, i) => (
                   <li key={`${i}-${correo}`} className="wrap-anywhere">
@@ -117,9 +116,9 @@ export default function PaginaCotizacion() {
                   </li>
                 ))}
               </ul>
-            )}
-          </Dato>
-          <Dato termino="Correo">
+            </Dato>
+          )}
+          <Dato termino="Envío">
             <Etiqueta tono={envioVisible(datos.envioEstado).tono}>
               {envioVisible(datos.envioEstado).texto}
             </Etiqueta>
