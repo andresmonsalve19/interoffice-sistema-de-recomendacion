@@ -79,6 +79,11 @@ interface PasoConUso {
   usage: { inputTokens?: number | undefined; outputTokens?: number | undefined };
 }
 
+/**
+ * Los tokens de los pasos, sumados como los cobra el proveedor: cada paso vuelve a mandar todo lo
+ * anterior, así que la entrada se cuenta una vez por paso. El tope corta antes de lo que diría
+ * el texto de la conversación sola, a propósito: mide el gasto.
+ */
 export function tokensDe(pasos: readonly PasoConUso[]): number {
   return pasos.reduce((s, p) => s + (p.usage.inputTokens ?? 0) + (p.usage.outputTokens ?? 0), 0);
 }

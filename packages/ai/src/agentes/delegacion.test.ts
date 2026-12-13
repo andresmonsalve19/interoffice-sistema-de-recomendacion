@@ -514,6 +514,83 @@ describe('crearDelegacion', () => {
     });
   });
 
+  it('el cotizador puede agregar el paquete que sugiere un rechazo SIN_PRECIO', async () => {
+    const ID_PAQUETE = '00000000-0000-7000-8000-000000000009';
+    const modelo = modeloConPasos([
+      llamada('agregar_a_cotizacion', { productoId: ID_TREK, cantidad: 2 }, 'l-1'),
+      llamada('agregar_a_cotizacion', { paqueteId: ID_PAQUETE, cantidad: 2 }, 'l-2'),
+      [{ type: 'text', text: 'Listo.' }],
+    ]);
+    const agregar = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        motivo: 'SIN_PRECIO',
+        paquetes: [{ id: ID_PAQUETE, nombre: 'Par DER + IZQ' }],
+      })
+      .mockResolvedValueOnce({ ok: true, lineas: [] });
+    const implementacion = impl({ agregarACotizacion: agregar });
+    const registros: RegistroDelegacion[] = [];
+    const delegacion = crearDelegacion({
+      preparar: (agente) => Promise.resolve(preparado(agente, modelo)),
+      herramientas: crearHerramientas(implementacion),
+      alDelegar: (r) => registros.push(r),
+    });
+    await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'TREK', cantidad: 2 }] },
+      opcionesTool(),
+    );
+    expect(agregar).toHaveBeenCalledTimes(2);
+    expect(agregar).toHaveBeenLastCalledWith({ paqueteId: ID_PAQUETE, cantidad: 2 });
+    expect(registros[0]!.llamadas[1]).toMatchObject({ salida: { ok: true } });
+  });
+
+  it('el cotizador puede agregar una variante que pidió en el mismo paso', async () => {
+    const modelo = modeloConPasos([
+      [
+        ...llamada('obtener_producto', { id: ID_TREK }, 'l-1'),
+        ...llamada('agregar_a_cotizacion', { productoId: ID_OTRA, cantidad: 1 }, 'l-2'),
+      ],
+      [{ type: 'text', text: 'Listo.' }],
+    ]);
+    let soltar: () => void = () => undefined;
+    const ficha = {
+      id: ID_TREK,
+      referencia: 'TREK EJ-281.B2 BR002PP',
+      variantes: [
+        {
+          id: ID_OTRA,
+          referencia: 'TREK EJ-281.B2 BR006PP',
+          nombre: 'Silla',
+          estado: 'DISPONIBLE',
+        },
+      ],
+      paquetes: [],
+    };
+    // La ficha tarda: `agregar` corre antes de que llegue.
+    const obtenerProducto = vi.fn(
+      () => new Promise((resolver) => (soltar = () => resolver(ficha))),
+    );
+    const implementacion = impl({
+      obtenerProducto: obtenerProducto as ImplementacionHerramientas['obtenerProducto'],
+    });
+    const delegacion = crearDelegacion({
+      preparar: (agente) => Promise.resolve(preparado(agente, modelo)),
+      herramientas: crearHerramientas(implementacion),
+    });
+    const corrida = delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'silla trek', cantidad: 1 }] },
+      opcionesTool(),
+    );
+    await vi.waitFor(() => expect(obtenerProducto).toHaveBeenCalled());
+    soltar();
+    await corrida;
+    expect(implementacion.agregarACotizacion).toHaveBeenCalledWith({
+      productoId: ID_OTRA,
+      cantidad: 1,
+    });
+  });
+
   it('los esquemas rechazan ítems sin id o con los dos ids', () => {
     const esquema = entradaArmarCotizacion;
     expect(esquema.safeParse({ items: [{ referencia: 'X', cantidad: 1 }] }).success).toBe(false);

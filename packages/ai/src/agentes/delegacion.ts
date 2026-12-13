@@ -352,6 +352,9 @@ function herramientasDelCotizador(todas: HerramientasAsesor, items: Items): Tool
     if (id) pedidos.set(id.toLowerCase(), item);
   }
   const permitidos = new Set(pedidos.keys());
+  // Con varias herramientas a la vez, `agregar` espera las fichas que se estén pidiendo: así ve
+  // las variantes que `obtener_producto` pidió en el mismo paso.
+  const fichasEnCurso = new Set<Promise<unknown>>();
 
   const obtener = base.obtener_producto;
   const agregar = base.agregar_a_cotizacion;
@@ -363,7 +366,14 @@ function herramientasDelCotizador(todas: HerramientasAsesor, items: Items): Tool
         entrada: EntradaObtenerProducto,
         opciones: Parameters<NonNullable<typeof obtener.execute>>[1],
       ) => {
-        const salida = await obtener.execute!(entrada, opciones);
+        const enCurso = Promise.resolve(obtener.execute!(entrada, opciones));
+        fichasEnCurso.add(enCurso);
+        let salida: unknown;
+        try {
+          salida = await enCurso;
+        } finally {
+          fichasEnCurso.delete(enCurso);
+        }
         const ficha = salida as Partial<FichaProducto>;
         const pedido = typeof ficha.id === 'string' ? pedidos.get(ficha.id.toLowerCase()) : null;
         if (pedido) {
@@ -380,7 +390,8 @@ function herramientasDelCotizador(todas: HerramientasAsesor, items: Items): Tool
     },
     agregar_a_cotizacion: {
       ...agregar,
-      execute: (entrada: EntradaAgregarACotizacion, opciones) => {
+      execute: async (entrada: EntradaAgregarACotizacion, opciones) => {
+        await Promise.allSettled([...fichasEnCurso]);
         const id = (entrada.productoId ?? entrada.paqueteId ?? '').toLowerCase();
         if (!permitidos.has(id)) {
           return {
@@ -392,7 +403,17 @@ function herramientasDelCotizador(todas: HerramientasAsesor, items: Items): Tool
             },
           };
         }
-        return agregar.execute!(entrada, opciones);
+        const salida = await agregar.execute!(entrada, opciones);
+        // Sin precio suelto, el servidor sugiere los paquetes que lo traen: esos también valen.
+        const rechazo = salida as Partial<{
+          ok: false;
+          motivo: string;
+          paquetes: { id: string }[];
+        }>;
+        if (rechazo.ok === false && rechazo.motivo === 'SIN_PRECIO') {
+          for (const paquete of rechazo.paquetes ?? []) permitidos.add(paquete.id.toLowerCase());
+        }
+        return salida;
       },
     },
   };
