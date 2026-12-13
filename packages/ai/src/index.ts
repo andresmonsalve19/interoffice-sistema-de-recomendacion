@@ -128,6 +128,24 @@ export {
   type RegistroDeRespuesta,
 } from './agentes/evaluador.js';
 export {
+  AGENTES_OPTIMIZABLES,
+  aplicarCambios,
+  CAMBIOS_POR_PROPUESTA,
+  CRECIMIENTO_MAXIMO,
+  diffDeLineas,
+  evidenciaParaOptimizar,
+  leerRespuestaOptimizador,
+  PROMPT_OPTIMIZADOR,
+  SECCION_INTOCABLE,
+  seccionIntocable,
+  type AgenteOptimizable,
+  type EvidenciaOptimizador,
+  type PromptCandidato,
+  type PropuestaOptimizador,
+  type RechazoDeCambios,
+  type RespuestaOptimizador,
+} from './agentes/optimizador.js';
+export {
   iniciarTurno,
   PASOS_ASESOR,
   TurnoIncompleto,
