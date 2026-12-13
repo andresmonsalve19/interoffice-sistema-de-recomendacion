@@ -121,7 +121,7 @@ GHCR_OWNER=<usuario u org GitHub>
 4. Crear la **cuenta del admin** (un solo rol; es la única forma de crear cuentas): `docker compose exec api node dist/auth-admin/cli.js crear --correo … --nombre "…"`. Muestra una contraseña al azar **una sola vez**; en el primer ingreso se configura la app autenticadora y se reciben 10 códigos de recuperación. Si alguien pierde el celular y los códigos: `… cli.js restablecer --correo …` ([docs/03 §11](03-seguridad.md)).
 5. Entrar al admin (pasando por Cloudflare Access), configurar el TOTP, cargar la **clave de IA**, el modelo por agente y el **tope de gasto**.
    - **Prompts iniciales:** `docker compose exec api node dist/ia/cli.js prompts-iniciales --activar` crea y activa la versión 1 de cada agente que no tenga ninguna ([ADR-018](adr/018-agentes-y-set-dorado.md)). Repetirlo no cambia nada.
-   - **Set dorado** (opcional, gasta tokens): `docker compose exec api node dist/evaluacion/cli.js --concurrencia 4` corre los 30 casos con el modelo configurado y guarda el puntaje en `EvalRun`. Crea y borra sus propias sesiones de prueba.
+   - **Set dorado** (opcional, gasta tokens): `docker compose exec api node dist/evaluacion/cli.js --concurrencia 4 --confirmar` corre los 30 casos con el modelo configurado y guarda el puntaje en `EvalRun`. En producción no corre sin `--confirmar`. Crea y borra sus propias sesiones de prueba; Ctrl+C corta y limpia.
 6. Probar el flujo completo con un cliente ficticio de lista 1 y con uno de lista 2 al que se le pone tu correo.
 
 ## 8. Backups
@@ -148,6 +148,8 @@ GHCR_OWNER=<usuario u org GitHub>
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
 - [ ] Backups ejecutándose y **una restauración probada**.
 - [ ] Tope de gasto de IA configurado (también en el panel del proveedor).
+- [ ] **El chat del cliente no se abre al público sin los guardarraíles de la 5.4** (el guardián y el filtro de precios y términos sobre el texto y las partes de herramientas del flujo, docs/03 §25).
+- [ ] La API corre en **una sola instancia**: el candado de un turno por sesión vive en su memoria (ADR-018).
 - [ ] Datos ficticios marcados; plan para borrarlos en la fase 9.
 - [ ] Rollback probado al menos una vez.
 
