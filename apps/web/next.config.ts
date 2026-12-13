@@ -1,6 +1,10 @@
 import type { NextConfig } from 'next';
+import { reenviosApi } from './src/lib/reenvios';
 
-/** Encabezados de seguridad base. La CSP con nonce llega en la fase 6 (docs/03-seguridad.md). */
+/**
+ * Encabezados de seguridad de la web del cliente. La CSP lleva un nonce por solicitud y la pone
+ * `src/proxy.ts` (docs/03 §28).
+ */
 const encabezadosSeguridad = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -12,8 +16,22 @@ const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   reactStrictMode: true,
+  // `/api/cliente` a la API local solo en desarrollo; en producción lo enruta Caddy.
+  rewrites() {
+    return Promise.resolve(
+      reenviosApi(process.env.NODE_ENV, process.env['API_DESARROLLO_URL'] || undefined),
+    );
+  },
   headers() {
-    return Promise.resolve([{ source: '/:path*', headers: encabezadosSeguridad }]);
+    return Promise.resolve([
+      { source: '/:path*', headers: encabezadosSeguridad },
+      // Cada página lleva su nonce y el estado de la sesión: no se guarda en caché. Los
+      // estáticos con hash sí.
+      {
+        source: '/((?!_next/static|_next/image).*)',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+    ]);
   },
 };
 
