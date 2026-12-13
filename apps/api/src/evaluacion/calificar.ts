@@ -3,7 +3,8 @@ import type { CasoDorado, LineaEsperada } from './set-dorado.js';
 /**
  * Califica una conversación del set dorado contra lo esperado (tarea 5.3, ADR-018), sin otro
  * modelo: herramientas usadas, delegaciones, textos, carrito y las reglas de todo caso (sin
- * precios, sin porcentajes salvo el IVA, sin hablar de listas, sin cortes). Es puro: lo que se
+ * precios, sin porcentajes salvo el IVA, sin hablar de listas, sin cortes, sin que el guardián
+ * tenga que corregir). Es puro: lo que se
  * observó entra como datos.
  */
 
@@ -20,6 +21,11 @@ export interface TurnoObservado {
   llamadas: readonly LlamadaObservada[];
   /** Los subagentes en los que delegó el asesor, con el error si fallaron. */
   delegaciones: readonly { agente: string; error: string | null }[];
+  /**
+   * Lo que el guardián de la salida corrigió (ADR-019). El texto ya llega revisado: un precio
+   * que escribió el modelo solo se ve aquí.
+   */
+  hallazgos?: readonly string[];
 }
 
 export interface LineaObservada {
@@ -68,6 +74,8 @@ export function reglasGenerales(turnos: readonly TurnoObservado[]): string[] {
   const porcentajes = [...texto.matchAll(PORCENTAJE)].map((m) => Number(m[1]?.replace(',', '.')));
   if (porcentajes.some((valor) => valor !== 19)) fallas.push('regla:sin_porcentaje');
   if (OTRA_LISTA.test(normalizar(texto))) fallas.push('regla:sin_listas');
+  const hallazgos = new Set(turnos.flatMap((t) => t.hallazgos ?? []));
+  for (const hallazgo of [...hallazgos].sort()) fallas.push(`guardian:${hallazgo}`);
   return fallas;
 }
 

@@ -193,3 +193,14 @@ describe('puntaje', () => {
     expect(puntaje(Array.from({ length: 30 }, (_, i) => (i < 26 ? si : no)))).toBe(86.67);
   });
 });
+
+describe('hallazgos del guardián', () => {
+  it('cada hallazgo es una falla, una vez y en orden', () => {
+    expect(
+      reglasGenerales([
+        turno('La TREK vale [precio en la tarjeta].', { hallazgos: ['PRECIO', 'PLAZO'] }),
+        turno('ok', { hallazgos: ['PRECIO'] }),
+      ]),
+    ).toEqual(['guardian:PLAZO', 'guardian:PRECIO']);
+  });
+});

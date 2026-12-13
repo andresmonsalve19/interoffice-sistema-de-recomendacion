@@ -389,6 +389,7 @@ function observar(resumen: ResumenTurno): TurnoObservado {
       ),
     ],
     delegaciones: resumen.subagentes.map((r) => ({ agente: r.agente, error: r.error })),
+    hallazgos: resumen.hallazgos,
   };
 }
 
