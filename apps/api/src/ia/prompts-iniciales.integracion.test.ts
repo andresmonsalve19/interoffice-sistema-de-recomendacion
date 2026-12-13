@@ -1,4 +1,4 @@
-import { PROMPTS_INICIALES } from '@interoffice/ai';
+import { PROMPT_EVALUADOR, PROMPTS_INICIALES } from '@interoffice/ai';
 import { afterAll, describe, expect, it } from 'vitest';
 import { clientePruebas, conApp, conBd, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
 import { cargarPromptsIniciales } from './prompts-iniciales.js';
@@ -27,7 +27,11 @@ describe.skipIf(!conBd)('IA: prompts iniciales', { timeout: TOPE_E2E }, () => {
         { agente: 'REPUESTOS', accion: 'omitido', motivo: 'ya_tiene_versiones' },
         { agente: 'COTIZADOR', accion: 'activado', version: 1 },
         { agente: 'GUARDIAN', accion: 'activado', version: 1 },
+        { agente: 'EVALUADOR', accion: 'activado', version: 1 },
       ]);
+      // El del evaluador asíncrono (7.1) también.
+      const evaluador = await bd.promptVersion.findFirstOrThrow({ where: { agente: 'EVALUADOR' } });
+      expect(evaluador.contenido).toBe(PROMPT_EVALUADOR);
 
       const asesor = await bd.promptVersion.findFirstOrThrow({ where: { agente: 'ASESOR' } });
       expect(asesor).toMatchObject({ estado: 'ACTIVA', autor: 'HUMANO' });
@@ -61,8 +65,14 @@ describe.skipIf(!conBd)('IA: prompts iniciales', { timeout: TOPE_E2E }, () => {
       await bd.agentConfig.deleteMany();
       await bd.promptVersion.deleteMany();
       const resultados = await cargarPromptsIniciales(bd, { activar: false });
-      expect(resultados.map((r) => r.accion)).toEqual(['creado', 'creado', 'creado', 'creado']);
-      expect(await bd.promptVersion.count({ where: { estado: 'BORRADOR' } })).toBe(4);
+      expect(resultados.map((r) => r.accion)).toEqual([
+        'creado',
+        'creado',
+        'creado',
+        'creado',
+        'creado',
+      ]);
+      expect(await bd.promptVersion.count({ where: { estado: 'BORRADOR' } })).toBe(5);
       expect(await bd.promptVersion.count({ where: { estado: 'ACTIVA' } })).toBe(0);
     });
   });

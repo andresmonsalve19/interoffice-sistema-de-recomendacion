@@ -24,7 +24,6 @@ import {
   type TurnoIA,
 } from '@interoffice/ai';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
-import { numerosLargos, ocultarDatosPersonales } from '@interoffice/shared';
 import { ErrorApi, ErrorNoDisponible } from '../../comun/error-api.js';
 import { uuid7 } from '../../comun/uuid7.js';
 import { PRISMA } from '../../configuracion.js';
@@ -32,6 +31,7 @@ import { periodos } from '../../gasto/periodos.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
+import { crearOcultador } from './ocultador.js';
 
 /**
  * El turno del chat del cliente (tarea 5.3, ADR-018): guarda el mensaje, rearma el historial,
@@ -113,9 +113,6 @@ export const MENSAJE_ASESOR_NO_DISPONIBLE =
 export const MENSAJE_CUPO_DIARIO =
   `Por hoy se alcanzó el límite de uso del asesor. Puede seguir mañana o contactar a comercial. ` +
   CONTACTO_COMERCIAL;
-
-/** Los números del mensaje y del historial que se consultan como posibles códigos de producto. */
-const CANDIDATOS_A_CODIGO = 20;
 
 @Injectable()
 export class ChatService implements BeforeApplicationShutdown {
@@ -319,29 +316,17 @@ export class ChatService implements BeforeApplicationShutdown {
     };
   }
 
-  /**
-   * Una función que oculta los datos personales de los textos dados, conservando los números
-   * que son códigos de producto del catálogo.
-   */
-  private async ocultador(textos: readonly string[]): Promise<(texto: string) => string> {
-    // Con tope: el mensaje actual va primero, y un historial lleno de números no agranda la
-    // consulta. Un candidato que no alcanza a consultarse se oculta (es lo seguro).
-    const candidatos = [...new Set(textos.flatMap(numerosLargos))].slice(0, CANDIDATOS_A_CODIGO);
-    const codigos =
-      candidatos.length === 0
-        ? []
-        : await this.bd.product.findMany({
-            where: { codigo: { in: candidatos }, activo: true },
-            select: { codigo: true },
-          });
-    const conservar = new Set(codigos.map((p) => p.codigo).filter((c) => c !== null));
-    return (texto) => ocultarDatosPersonales(texto, conservar);
+  /** Oculta los datos personales de los textos, salvo los códigos del catálogo (ADR-019). */
+  private ocultador(textos: readonly string[]): Promise<(texto: string) => string> {
+    return crearOcultador(this.bd, textos);
   }
 
   /**
    * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
    * cliente verificado o, si la sesión no lo tiene, de las sesiones de la misma IP. No se cuenta
    * por el documento sin verificar: otro podría escribirlo y agotarle el cupo al cliente.
+   * Cuenta todo menos lo que gastan el evaluador al calificar la conversación (7.1) y el
+   * optimizador: no es del cliente. Un agente nuevo que converse cuenta sin tocar esto.
    */
   private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
     const p = periodos(new Date());
@@ -353,7 +338,8 @@ export class ChatService implements BeforeApplicationShutdown {
       FROM "UsageEvent" u
       JOIN "Conversation" c ON c.id = u."conversationId"
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
-      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}`;
+      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}
+        AND u.agente NOT IN ('EVALUADOR', 'OPTIMIZADOR')`;
     if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
     this.registro.warn({
       evento: 'chat.cupo_diario',

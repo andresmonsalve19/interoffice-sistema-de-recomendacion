@@ -117,7 +117,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ### Fase 7 · Aprendizaje
 | Tarea | Criterios de aceptación | Agente |
 |---|---|---|
-| 7.1 Evaluador asíncrono: califica cada conversación | Rúbrica en `docs/04` | ingeniero-ia |
+| ✅ 7.1 Evaluador asíncrono: califica cada conversación | Rúbrica en `docs/04` — Resultado (2026-12-13): con `EVALUADOR_ACTIVO=si`, la API califica cada 5 minutos las conversaciones inactivas hace más de 30 minutos con los 7 criterios de docs/04 §6 (0 a 5), el puntaje global de 0 a 100 en código y las señales; toma atómica para varias instancias, datos personales ocultos al proveedor, reintentos y supresión que gana. El gasto queda como `EVALUADOR` dentro del tope y fuera del cupo del cliente; el panel muestra la rúbrica por criterio. Comando `calificar`. Pruebas contra la BD ([ADR-025](adr/025-evaluador-asincrono.md), [docs/03 §33](03-seguridad.md), B67) | ingeniero-ia |
 | 7.2 Set dorado versionado (≥ 60 casos) y runner de evaluaciones en CI | Reporte comparativo | evaluador-recomendaciones |
 | 7.3 Optimizador: agrupa fallas y **propone** cambios de prompt o reglas | La propuesta muestra las diferencias y las métricas del set dorado | ingeniero-ia |
 | 7.4 Aprobación en el admin, publicación de `PromptVersion` y opción de volver atrás | Volver atrás en un clic | frontend-admin |

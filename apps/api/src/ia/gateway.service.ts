@@ -216,6 +216,11 @@ export class GatewayIaService {
     return this.presupuesto.detenida();
   }
 
+  /** Qué parte del tope del mes va gastada, o `null` sin tope (para el evaluador, 7.1). */
+  fraccionDelTope(): Promise<number | null> {
+    return this.presupuesto.fraccionDelTope();
+  }
+
   /**
    * Avisa en el log que el tope cambió la llamada, a lo sumo una vez por minuto y por agente y
    * causa: al tope, cada mensaje lo repetiría y llenaría el log.

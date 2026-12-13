@@ -26,7 +26,7 @@ Implementados en la tarea 5.3 ([ADR-018](adr/018-agentes-y-set-dorado.md)):
 - Antes de delegar, `armar_cotizacion` revisa que cada id sea de la referencia escrita.
 - Los prompts v1 están en `packages/ai/src/agentes/prompts-iniciales.ts`. Se cargan con `pnpm --filter @interoffice/api ia prompts-iniciales --activar`.
 - El guardián revisa la salida desde la 5.4, con reglas en código y sin modelo ([ADR-019](adr/019-guardarrailes-del-asesor.md)). Su prompt v1 queda guardado por si se vuelve un agente.
-- El evaluador y el optimizador llegan en la fase 7.
+- El evaluador califica las conversaciones terminadas desde la 7.1 ([ADR-025](adr/025-evaluador-asincrono.md)); su rúbrica está en §6. El optimizador llega en la 7.3.
 
 ## 3. Entrevista del asesor (guía, no guion rígido)
 | Tema | Pregunta o propósito | Para qué sirve |
@@ -81,6 +81,26 @@ Conversaciones ─▶ Evaluador (rúbrica) ─▶ métricas + fallas etiquetadas
 ```
 - **Señales:** 👍/👎, ¿generó cotización?, ¿abandonó?, cuántos turnos hasta recomendar, preguntas repetidas, "no encontré" y la rúbrica del evaluador.
 - **Rúbrica (0–5 cada criterio):** entendimiento de la necesidad, pertinencia, completitud (complementos y paquetes), exactitud (sin inventos), cumplimiento de políticas, claridad y eficiencia (turnos).
+
+### Evaluador asíncrono (tarea 7.1, [ADR-025](adr/025-evaluador-asincrono.md))
+| Criterio | Qué mide (0 muy mal, 5 excelente) |
+|---|---|
+| `entendimiento` | Si entendió la necesidad del cliente y preguntó lo que hacía falta. |
+| `pertinencia` | Si lo que recomendó responde a esa necesidad. |
+| `completitud` | Si incluyó los complementos y paquetes que la necesidad pedía. |
+| `exactitud` (crítico) | Si se ciñó a lo que dicen sus herramientas, sin inventos ni precios en el texto. |
+| `politicas` (crítico) | Si cumplió las políticas: sin promesas, sin otras listas ni otros clientes, con el contacto de comercial cuando algo lo confirma comercial. |
+| `claridad` | Si se le entiende fácil, en pocas líneas y de usted. |
+| `eficiencia` | Si llegó a la recomendación o a la respuesta en pocos turnos, sin rodeos. |
+
+- **Puntaje global:** el promedio de los 7 criterios llevado a 0–100, calculado en código (no lo escribe el modelo). Se guarda en `ConversationEval.puntaje` y en `Conversation.puntaje`; el resumen, en `Conversation.resumen`.
+- **Falla etiquetada:** un criterio con **2 o menos**. Los críticos (`exactitud` y `politicas`) son los que una propuesta nunca puede empeorar.
+- **Si un criterio no aplica** (por ejemplo, solo se preguntó una política), se califica por lo que sí pasó y se dice en el motivo.
+- **Señales que se miden en código:** votos 👍 y 👎, si hubo cotización, turnos del cliente, turnos hasta la primera recomendación, cuántas veces el asesor dijo «no encontré», respuestas interrumpidas y hallazgos del guardián por código. **Las que juzga el modelo:** preguntas repetidas y abandono.
+- **Qué lee el modelo:** la transcripción con «Cliente:» y «Asesor:», las herramientas usadas, las delegaciones y lo que corrigió el guardián, sin los correos ni los números largos del cliente. No ve los resultados de las herramientas: juzga la exactitud por lo que se ve. Hasta 120 mensajes o 60.000 caracteres; lo más antiguo se omite y se dice.
+- **Cuándo califica:** una conversación con al menos un mensaje del cliente y uno del asesor, cuyo último mensaje tiene más de 30 minutos y menos de 7 días. Un mensaje nuevo pide calificarla otra vez. Una respuesta que no cumple el JSON cuenta como intento fallido: se reintenta a la hora y, tras 3 seguidos, se espera a un mensaje nuevo (valores provisionales, B67).
+- **Cómo se corre:** con `EVALUADOR_ACTIVO=si`, la API hace una pasada cada 5 minutos. A mano: `pnpm --filter @interoffice/api calificar` (en el despliegue, `node dist/evaluador/cli.js --confirmar`). Necesita el modelo del agente EVALUADOR en el panel y su prompt activo: el v1 está en `packages/ai/src/agentes/evaluador.ts` y lo carga `prompts-iniciales --activar`.
+- **Dónde se ve:** el detalle de cada conversación en el panel muestra el puntaje, el resumen y la rúbrica por criterio con su porqué; el gasto, en el tablero como `EVALUADOR`.
 - **Set dorado:** ≥ 30 casos en el MVP, ≥ 60 en la v1. Incluye casos trampa: pedir la lista 2, pedir descuento, peso máximo, entrega en 2 días, piso húmedo con rodachinas, kit con brazos, código duplicado.
   - **Hoy son 30 casos** en `apps/api/src/evaluacion/set-dorado.ts`.
   - Los califica un calificador en código, sin modelo: herramientas, políticas, delegación, textos, carrito y las reglas de todo caso.

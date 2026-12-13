@@ -10,6 +10,7 @@ import {
   valorLegible,
 } from './auditoria';
 import {
+  nombreErrorEvaluacion,
   agruparCalificaciones,
   conFechasEnOrden,
   fechasEnOrden,
@@ -164,5 +165,13 @@ describe('auditoría', () => {
     expect(nombreCampo('nuevoCampo')).toBe('nuevoCampo');
     expect(PATRON_ACCION.test('SEED_FICTICIO')).toBe(true);
     expect(PATRON_ACCION.test('producto.<b>')).toBe(false);
+  });
+});
+
+describe('nombreErrorEvaluacion', () => {
+  it('dice en palabras los códigos conocidos y muestra el código de los demás', () => {
+    expect(nombreErrorEvaluacion('TIEMPO')).toBe('Se acabó el tiempo de espera');
+    expect(nombreErrorEvaluacion('CANCELADA')).toBe('El servicio se apagó mientras se calificaba');
+    expect(nombreErrorEvaluacion('NUEVO_CODIGO')).toBe('Error NUEVO_CODIGO');
   });
 });

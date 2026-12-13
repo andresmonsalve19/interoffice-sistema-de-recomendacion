@@ -29,6 +29,13 @@ describe('leerEntorno', () => {
     expect(entorno.IMPORTACIONES_DIR).toBe(resolve(IMPORTACIONES_DIR_DESARROLLO));
   });
 
+  it('el evaluador asíncrono queda apagado salvo con EVALUADOR_ACTIVO=si', () => {
+    expect(leerEntorno(BASE).EVALUADOR_ACTIVO).toBe(false);
+    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'no' }).EVALUADOR_ACTIVO).toBe(false);
+    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'si' }).EVALUADOR_ACTIVO).toBe(true);
+    expect(() => leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'true' })).toThrow(/EVALUADOR_ACTIVO/);
+  });
+
   it('falla si falta DATABASE_URL, sin imprimir valores', () => {
     expect(() => leerEntorno({ API_PUERTO: '4000', MASTER_KEY: CLAVE })).toThrow(/DATABASE_URL/);
   });
