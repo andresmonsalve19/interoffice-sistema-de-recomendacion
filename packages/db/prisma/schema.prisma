@@ -615,6 +615,8 @@ enum EstadoEnvioCotizacion {
   PENDIENTE
   ENVIADA
   FALLIDA
+  /// Guardada sin correo: el destino o el total del día llegaron a su tope. No se encola.
+  NO_ENVIADA
 }
 
 /// Por qué comercial confirma una línea. Nunca dice cuánto stock hay.
