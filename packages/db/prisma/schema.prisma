@@ -797,10 +797,11 @@ model PromptVersion {
   evalRunId String?      @db.Uuid
   createdAt DateTime     @default(now())
 
-  evalRun        EvalRun?           @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
+  evalRun        EvalRun?              @relation("EvaluacionDeLaVersion", fields: [evalRunId], references: [id], onDelete: SetNull)
   agentes        AgentConfig[]
-  evaluaciones   EvalRun[]          @relation("VersionEvaluada")
+  evaluaciones   EvalRun[]             @relation("VersionEvaluada")
   calificaciones ConversationEval[]
+  propuestas     ImprovementProposal[]
 
   @@unique([agente, version])
   /// Una sola versión ACTIVA por agente.
@@ -809,19 +810,25 @@ model PromptVersion {
 }
 
 model ImprovementProposal {
-  id            String          @id @default(uuid(7)) @db.Uuid
-  tipo          TipoPropuesta
-  diff          String
-  justificacion String
-  evidencia     Json
-  estado        EstadoPropuesta @default(PENDIENTE)
-  revisadoPorId String?         @db.Uuid
-  revisadoAt    DateTime?
-  createdAt     DateTime        @default(now())
+  id              String          @id @default(uuid(7)) @db.Uuid
+  tipo            TipoPropuesta
+  /// El agente cuyo prompt cambia (tarea 7.3, ADR-027).
+  agente          AgenteIA?
+  diff            String
+  justificacion   String
+  evidencia       Json
+  estado          EstadoPropuesta @default(PENDIENTE)
+  /// El prompt candidato (PROPUESTA, autor OPTIMIZADOR) que se publica al aprobarla (7.4).
+  promptVersionId String?         @db.Uuid
+  revisadoPorId   String?         @db.Uuid
+  revisadoAt      DateTime?
+  createdAt       DateTime        @default(now())
 
-  revisadoPor AdminUser? @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
+  promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
+  revisadoPor   AdminUser?     @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
 
   @@index([estado, createdAt])
+  @@index([promptVersionId])
   @@index([revisadoPorId])
 }
 
