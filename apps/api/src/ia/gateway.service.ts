@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type AgenteIA,
@@ -20,6 +21,12 @@ import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
 import { ClavesService } from './claves.service.js';
 import { PresupuestoService } from './presupuesto.service.js';
+
+/** Un prompt que reemplaza al activo de su agente en una evaluación (`conPromptsSustitutos`). */
+export interface PromptSustituto {
+  id: string;
+  contenido: string;
+}
 
 /** Para las pruebas: otra fábrica de modelos (sin red) y esperas cortas entre reintentos. */
 export const OPCIONES_GATEWAY = Symbol('OPCIONES_GATEWAY');
@@ -140,6 +147,12 @@ export class GatewayIaService {
   private avisoSinClave = false;
   /** Cuándo se avisó por última vez del tope, por agente y causa. */
   private readonly avisosPresupuesto = new Map<string, number>();
+  /**
+   * Prompts que reemplazan a los activos, solo dentro de `conPromptsSustitutos` (la corrida del
+   * set dorado con el prompt candidato del optimizador, tarea 7.3). Fuera de ese contexto, como
+   * el chat de los clientes, no hay nada aquí.
+   */
+  private readonly sustitutos = new AsyncLocalStorage<ReadonlyMap<AgenteIA, PromptSustituto>>();
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -241,8 +254,21 @@ export class GatewayIaService {
   }
 
   /**
+   * Corre `trabajo` con estos prompts en lugar de los activos de sus agentes: lo que llame al
+   * gateway dentro de él (también en sus promesas) los usa. Es solo para la evaluación de una
+   * propuesta, que corre en la consola; ninguna ruta lo usa.
+   */
+  conPromptsSustitutos<T>(
+    prompts: ReadonlyMap<AgenteIA, PromptSustituto>,
+    trabajo: () => Promise<T>,
+  ): Promise<T> {
+    return this.sustitutos.run(prompts, trabajo);
+  }
+
+  /**
    * La configuración del agente y su prompt activo, leídos en cada llamada, sin el tope: el
-   * chat la lee también para proteger los prompts de los subagentes.
+   * chat la lee también para proteger los prompts de los subagentes. Dentro de
+   * `conPromptsSustitutos`, el prompt es el sustituto.
    */
   async configuracion(agente: AgenteIA): Promise<ConfiguracionAgente | null> {
     const fila = await this.bd.agentConfig.findUnique({
@@ -258,7 +284,9 @@ export class GatewayIaService {
       },
     });
     if (!fila) return null;
-    const prompt = fila.promptVersion?.estado === 'ACTIVA' ? fila.promptVersion : null;
+    const sustituto = this.sustitutos.getStore()?.get(agente);
+    const prompt =
+      sustituto ?? (fila.promptVersion?.estado === 'ACTIVA' ? fila.promptVersion : null);
     return {
       principal: { proveedor: fila.proveedor, modelo: fila.modelo },
       respaldo:

@@ -4,6 +4,7 @@ import type { ResumenTurno } from '../asesor/chat/chat.service.js';
 import { ChatService } from '../asesor/chat/chat.service.js';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
+import { GatewayIaService } from '../ia/gateway.service.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
 import {
   calificar,
@@ -12,7 +13,11 @@ import {
   puntaje,
   type TurnoObservado,
 } from './calificar.js';
-import { AGENTES_CONVERSACIONALES, type AgenteConversacional } from '@interoffice/ai';
+import {
+  AGENTES_CONVERSACIONALES,
+  type AgenteConversacional,
+  type AgenteOptimizable,
+} from '@interoffice/ai';
 import { esquemaReporte, type ModeloReporte, type Reporte } from './reporte.js';
 import {
   type CasoDorado,
@@ -75,6 +80,17 @@ export interface OpcionesEvaluacion {
   topeTokens?: number;
   /** Se llama al terminar cada caso. */
   alTerminarCaso?: (resultado: ResultadoCaso) => void;
+  /**
+   * Corre con este prompt en lugar del activo de su agente (la propuesta del optimizador, tarea
+   * 7.3, ADR-027). La corrida se guarda contra el candidato y nunca sirve de base.
+   */
+  candidato?: CandidatoEvaluacion;
+}
+
+export interface CandidatoEvaluacion {
+  agente: AgenteOptimizable;
+  promptVersionId: string;
+  contenido: string;
 }
 
 const VIGENCIA_SESION_MS = 60 * 60 * 1000;
@@ -93,6 +109,7 @@ export class EvaluacionService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(GatewayIaService) private readonly ia: GatewayIaService,
   ) {}
 
   async evaluar(
@@ -106,7 +123,13 @@ export class EvaluacionService {
     const listas = await this.listas();
     const modelos = await this.modelos();
     await this.limpiarHuerfanos();
-    await this.auditar('evaluacion.iniciada', { casos: casos.length });
+    const candidato = opciones.candidato;
+    await this.auditar('evaluacion.iniciada', {
+      casos: casos.length,
+      ...(candidato
+        ? { candidato: { agente: candidato.agente, promptVersionId: candidato.promptVersionId } }
+        : {}),
+    });
     // En el orden del set, no en el de terminación.
     const resultados: (ResultadoCaso & { promptVersionId: string | null })[] = [];
     let siguiente = 0;
@@ -114,21 +137,30 @@ export class EvaluacionService {
     let detenidaPorTope = false;
     const concurrencia = Math.max(1, Math.min(opciones.concurrencia ?? 3, 10));
     // allSettled: si un trabajador falla, los otros terminan (y limpian) antes de seguir.
-    const trabajadores = await Promise.allSettled(
-      Array.from({ length: Math.min(concurrencia, casos.length) }, async () => {
-        for (let i = siguiente++; i < casos.length; i = siguiente++) {
-          if (this.cancelacion.signal.aborted) return;
-          if (opciones.topeTokens !== undefined && gastados >= opciones.topeTokens) {
-            detenidaPorTope = true;
-            return;
+    const correr = () =>
+      Promise.allSettled(
+        Array.from({ length: Math.min(concurrencia, casos.length) }, async () => {
+          for (let i = siguiente++; i < casos.length; i = siguiente++) {
+            if (this.cancelacion.signal.aborted) return;
+            if (opciones.topeTokens !== undefined && gastados >= opciones.topeTokens) {
+              detenidaPorTope = true;
+              return;
+            }
+            const resultado = await this.correrCaso(casos[i] as CasoDorado, listas);
+            gastados += resultado.tokensEntrada + resultado.tokensSalida;
+            resultados[i] = resultado;
+            opciones.alTerminarCaso?.(resultado);
           }
-          const resultado = await this.correrCaso(casos[i] as CasoDorado, listas);
-          gastados += resultado.tokensEntrada + resultado.tokensSalida;
-          resultados[i] = resultado;
-          opciones.alTerminarCaso?.(resultado);
-        }
-      }),
-    );
+        }),
+      );
+    const trabajadores = candidato
+      ? await this.ia.conPromptsSustitutos(
+          new Map([
+            [candidato.agente, { id: candidato.promptVersionId, contenido: candidato.contenido }],
+          ]),
+          correr,
+        )
+      : await correr();
     const fallo = trabajadores.find((t) => t.status === 'rejected');
     if (fallo) {
       const error: unknown = fallo.reason;
@@ -153,7 +185,12 @@ export class EvaluacionService {
       });
     }
     const valor = puntaje(corridos);
-    const promptVersionId = corridos.find((r) => r.promptVersionId)?.promptVersionId ?? null;
+    // Con un candidato de otro agente, el chat informa el prompt del asesor: la corrida es del
+    // candidato.
+    const promptVersionId =
+      candidato?.promptVersionId ??
+      corridos.find((r) => r.promptVersionId)?.promptVersionId ??
+      null;
     const sinVersion = corridos.map(({ promptVersionId: _, ...resto }) => resto);
     // Solo una corrida del set entero sirve de base por defecto (`ultimoReporte`). La huella es
     // la del set entero, también con `--casos`: los casos que no se corrieron salen en la
@@ -190,7 +227,10 @@ export class EvaluacionService {
           resultados: JSON.parse(
             JSON.stringify({
               total: sinVersion.length,
-              completa,
+              // Lo que lee `ultimoReporte`: la corrida entera con los prompts activos. La de un
+              // candidato no sirve de base, aunque corra todos los casos.
+              completa: completa && !candidato,
+              ...(candidato ? { candidato: { agente: candidato.agente } } : {}),
               ...(detenidaPorTope ? { detenidaPorTope } : {}),
               versionSet: VERSION_SET_DORADO,
               huellaSet: reporte.huellaSet,
