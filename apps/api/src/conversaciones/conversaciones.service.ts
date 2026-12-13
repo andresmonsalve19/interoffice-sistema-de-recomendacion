@@ -236,6 +236,8 @@ export class ConversacionesService {
       lista: priceListNumero,
       puntaje: puntaje === null ? null : Number(puntaje),
       cliente: sesion?.client ?? null,
+      // Suprimida, no da casos para la memoria (7.5): el panel no ofrece guardarla.
+      suprimida: suprimidaAt !== null,
       evaluacion: evaluacionDe(evaluacion, suprimidaAt !== null),
       mensajes,
       mensajesOmitidos: Math.max(0, _count.mensajes - mensajes.length),
