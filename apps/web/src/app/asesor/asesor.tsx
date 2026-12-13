@@ -1,6 +1,11 @@
 'use client';
 
-import { LARGO_MAXIMO_MENSAJE_CHAT, type TarjetaProducto as Datos } from '@interoffice/shared';
+import {
+  type CarritoCliente,
+  CORREO_COMERCIAL,
+  LARGO_MAXIMO_MENSAJE_CHAT,
+  type TarjetaProducto as Datos,
+} from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import {
   type FormEvent,
@@ -9,6 +14,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -17,6 +23,7 @@ import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
+import { cantidadesDe, fijarLinea, leerCarrito, unidades } from '../../lib/carrito';
 import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
 import {
   actividad,
@@ -26,8 +33,8 @@ import {
   textos,
 } from '../../lib/flujo';
 import { textoPlano } from '../../lib/formato';
-import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { CANAL_SESION, leerSesion, salir } from '../../lib/sesion';
+import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
 import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
 
@@ -154,6 +161,15 @@ export function Asesor() {
   const [anuncio, setAnuncioCrudo] = useState('');
   const [saliendo, setSaliendo] = useState(false);
   const [errorSalir, setErrorSalir] = useState<string | null>(null);
+  // El carrito de la sesión (tarea 6.3): lo cambian las tarjetas, el diálogo y el asesor.
+  const [carrito, setCarrito] = useState<CarritoCliente | null>(null);
+  // No se pudo leer el carrito: se ve en el diálogo, no en el chat.
+  const [errorCarrito, setErrorCarrito] = useState<string | null>(null);
+  // No se pudo agregar desde una tarjeta: se ve sobre el campo del mensaje.
+  const [errorAgregar, setErrorAgregar] = useState<string | null>(null);
+  const [carritoAbierto, setCarritoAbierto] = useState(false);
+  const [agregando, setAgregando] = useState(false);
+  const controlCarrito = useRef<AbortController | null>(null);
   // Confirmación antes de descartar la conversación (empezar otra o salir).
   const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
   const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
@@ -175,12 +191,15 @@ export function Asesor() {
     c?.abort();
     controlTarjetas.current?.abort();
     controlTarjetas.current = null;
+    controlCarrito.current?.abort();
+    controlCarrito.current = null;
     cargadas.current = {};
   }, []);
 
   const alInicio = useCallback(() => {
     olvidar();
     setTarjetas({});
+    setCarrito(null);
     router.replace('/');
   }, [olvidar, router]);
 
@@ -206,6 +225,29 @@ export function Asesor() {
   useEffect(() => {
     if (sesion.tipo === 'listo') titulo.current?.focus();
   }, [sesion.tipo]);
+
+  /** Lee el carrito de la API (al entrar, tras cada respuesta del asesor y al abrir el diálogo). */
+  const recargarCarrito = useCallback(() => {
+    controlCarrito.current?.abort();
+    const c = new AbortController();
+    controlCarrito.current = c;
+    const gen = generacion.current;
+    leerCarrito(c.signal)
+      .then((nuevo) => {
+        if (generacion.current !== gen || c.signal.aborted) return;
+        setCarrito(nuevo);
+        setErrorCarrito(null);
+      })
+      .catch((e: unknown) => {
+        if (generacion.current !== gen || c.signal.aborted) return;
+        if (esSinSesion(e)) return alInicio();
+        setErrorCarrito(mensajeDe(e));
+      });
+  }, [alInicio]);
+
+  useEffect(() => {
+    if (sesion.tipo === 'listo') recargarCarrito();
+  }, [sesion.tipo, recargarCarrito]);
 
   // Otra pestaña salió o se identificó, se volvió con «atrás» a una página guardada o se vuelve a
   // la pestaña: se revisa la sesión. Si cambió, o no se puede revisar, se vuelve al inicio.
@@ -240,6 +282,7 @@ export function Asesor() {
     () => () => {
       control.current?.abort();
       controlTarjetas.current?.abort();
+      controlCarrito.current?.abort();
     },
     [],
   );
@@ -327,6 +370,7 @@ export function Asesor() {
     setUltimoMensaje(mensaje);
     seguir.current = true;
     setErrorEnvio(null);
+    setErrorAgregar(null);
     setBorrador('');
     setEnCurso(true);
     setAnuncio('El asesor está respondiendo.');
@@ -380,6 +424,8 @@ export function Asesor() {
     } finally {
       if (control.current === c) control.current = null;
       setEnCurso(false);
+      // El asesor puede haber agregado o quitado productos (herramienta del cotizador).
+      if (generacion.current === gen) recargarCarrito();
     }
   }
 
@@ -401,6 +447,7 @@ export function Asesor() {
     setMensajes([]);
     setComparar([]);
     setErrorEnvio(null);
+    setErrorAgregar(null);
     setBorrador('');
     setAnuncio('Nueva conversación.');
     campo.current?.focus();
@@ -452,6 +499,41 @@ export function Asesor() {
     void ultimas.current.enviar(`Muéstreme otra opción parecida a ${nombre} (${referencia}).`);
   }, []);
   const alOtraOpcion = enCurso ? null : otraOpcion;
+  const leerConversacion = useCallback(() => conversacion.current, []);
+
+  // Estables entre renders: así, mientras llega el texto, las respuestas ya dadas no se repintan.
+  const cantidades = useMemo(() => cantidadesDe(carrito), [carrito]);
+  const cantidadesRef = useRef(cantidades);
+  useLayoutEffect(() => {
+    cantidadesRef.current = cantidades;
+  });
+  const agregar = useCallback(
+    async (t: Datos) => {
+      const gen = generacion.current;
+      const cantidad = (cantidadesRef.current[t.id] ?? 0) + 1;
+      setAgregando(true);
+      setErrorAgregar(null);
+      try {
+        const nuevo = await fijarLinea(t, cantidad);
+        if (generacion.current !== gen) return;
+        setCarrito(nuevo);
+        setAnuncio(
+          `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
+        );
+      } catch (e) {
+        if (generacion.current !== gen) return;
+        if (esSinSesion(e)) return alInicio();
+        setErrorAgregar(mensajeDe(e));
+      } finally {
+        setAgregando(false);
+      }
+    },
+    [alInicio, setAnuncio],
+  );
+  const alAgregar = useMemo(
+    () => (agregando ? null : (t: Datos) => void agregar(t)),
+    [agregando, agregar],
+  );
   const alReintentarTarjetas = useCallback((id: string, ids: string[]) => {
     void ultimas.current.cargarTarjetas(id, ids);
   }, []);
@@ -507,7 +589,24 @@ export function Asesor() {
             Cuéntenos qué necesita y le recomendamos productos con el precio de su lista.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Boton
+            variante="secundario"
+            aria-haspopup="dialog"
+            onClick={() => {
+              recargarCarrito();
+              setErrorAgregar(null);
+              setCarritoAbierto(true);
+            }}
+          >
+            Cotización
+            {unidades(carrito) > 0 ? (
+              <span className="min-w-6 rounded-full bg-neutral-900 px-1.5 text-sm text-white tabular-nums">
+                {unidades(carrito)}
+                <span className="sr-only">{unidades(carrito) === 1 ? ' unidad' : ' unidades'}</span>
+              </span>
+            ) : null}
+          </Boton>
           {mensajes.length > 0 ? (
             <Boton
               variante="secundario"
@@ -592,6 +691,8 @@ export function Asesor() {
               alComparar={alComparar}
               alOtraOpcion={alOtraOpcion}
               alReintentarTarjetas={alReintentarTarjetas}
+              cantidades={cantidades}
+              alAgregar={alAgregar}
             />
           ),
         )}
@@ -604,7 +705,7 @@ export function Asesor() {
         className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-neutral-200 bg-neutral-50/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur [@media(max-height:30rem)]:static"
       >
         <RegionMensaje
-          mensaje={errorEnvio ? errorEnvio.mensaje : null}
+          mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
           className="has-[>div>*]:mb-1"
         />
         {errorEnvio?.contacto ? <Contacto className="text-sm" /> : null}
@@ -706,6 +807,18 @@ export function Asesor() {
         </form>
       </div>
 
+      <Carrito
+        abierto={carritoAbierto}
+        carrito={carrito}
+        errorCarga={errorCarrito}
+        leerConversacion={leerConversacion}
+        alCerrar={() => setCarritoAbierto(false)}
+        alCambiar={setCarrito}
+        alRecargar={recargarCarrito}
+        alSinSesion={alInicio}
+        anunciar={setAnuncio}
+      />
+
       <Comparacion
         tarjetas={enComparacion}
         abierta={comparacionAbierta}
@@ -765,6 +878,8 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   alComparar,
   alOtraOpcion,
   alReintentarTarjetas,
+  cantidades,
+  alAgregar,
 }: {
   numero: number;
   /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
@@ -775,6 +890,9 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   alComparar: (id: string, elegido: boolean) => void;
   alOtraOpcion: ((t: Datos) => void) | null;
   alReintentarTarjetas: (id: string, ids: string[]) => void;
+  /** Unidades de cada producto en la cotización, por id. */
+  cantidades: Record<string, number>;
+  alAgregar: ((t: Datos) => void) | null;
 }) {
   const { respuesta } = mensaje;
   const partes = textos(respuesta.partes);
@@ -846,6 +964,8 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
                 compararLleno={comparar.length >= MAX_COMPARAR}
                 alComparar={alComparar}
                 alOtraOpcion={alOtraOpcion}
+                enCotizacion={cantidades[t.id] ?? 0}
+                alAgregar={alAgregar}
               />
             </li>
           ))}

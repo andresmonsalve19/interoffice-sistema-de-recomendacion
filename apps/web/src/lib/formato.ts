@@ -1,19 +1,10 @@
 /** Formatos de la web del cliente, en español de Colombia. */
 
-const PESOS = new Intl.NumberFormat('es-CO', {
-  style: 'currency',
-  currency: 'COP',
-  maximumFractionDigits: 0,
-  minimumFractionDigits: 0,
-});
-
 /**
- * Un valor en pesos, sin centavos: «$ 410.000», con espacio duro para que el signo no quede en
- * otra línea que la cifra (Intl usa espacios distintos según el motor).
+ * Un valor en pesos, sin centavos: «$ 410.000», con espacio duro. Es el mismo formato del PDF y
+ * del correo de la cotización (sale de shared).
  */
-export function pesos(valor: number): string {
-  return PESOS.format(valor).replace(/\s/g, '\u00a0');
-}
+export { pesos } from '@interoffice/shared';
 
 const MESES = [
   'enero',
