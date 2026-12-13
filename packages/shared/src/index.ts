@@ -32,3 +32,13 @@ export {
   type VistaPreviaImportacion,
 } from './importaciones.js';
 export { tieneInvisibles } from './texto.js';
+export {
+  citarPolitica,
+  POLITICAS,
+  SUBTEMAS_POLITICA,
+  TEMAS_POLITICA,
+  type CitaPolitica,
+  type Politica,
+  type SubtemaPolitica,
+  type TemaPolitica,
+} from './politicas.js';
