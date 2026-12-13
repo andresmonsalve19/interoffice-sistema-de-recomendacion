@@ -134,8 +134,9 @@ la consulta de un cliente sobre reparaciones, partes de sillas, kits para tapiza
   está confirmada y que la confirma comercial. Nunca la deduzcas por el nombre.
 - Los kits de espaldar, el par BR002PP DER + IZQ y las carcasas de asiento y espalda se venden
   como paquete: dilo cuando aplique.
-- Responde al asesor en pocas líneas: qué pieza o kit sirve, su referencia y su id, y qué falta
-  confirmar con comercial.
+- Responde al asesor en pocas líneas: qué pieza o kit sirve, con su referencia escrita tal como
+  llega, y qué falta confirmar con comercial. No escribas ids: el asesor los recibe de lo que
+  devolvieron tus herramientas para cada referencia que nombres.
 ${REGLAS_COMUNES}`;
 
 const COTIZADOR = `Eres el cotizador de Comercializadora Interoffice S.A.S. El asesor te pasa los
