@@ -127,6 +127,8 @@ export interface TextoGenerado {
   respondio: Respondio;
   tokensEntrada: number;
   tokensSalida: number;
+  /** La versión del prompt con que se llamó (`generarTexto`; la prueba no usa el prompt). */
+  promptVersionId?: string;
 }
 
 export interface GatewayIA {
@@ -263,13 +265,14 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
     opciones: OpcionesGenerarTexto,
   ): Promise<TextoGenerado> {
     const preparado = await preparar(agente, opciones);
-    return ejecutar(
+    const generado = await ejecutar(
       preparado.modelo,
       preparado.system,
       opciones.mensajes,
       preparado.ajustes,
       opciones,
     );
+    return { ...generado, promptVersionId: preparado.promptVersionId };
   }
 
   async function probar(agente: AgenteIA, opciones: OpcionesProbar = {}): Promise<TextoGenerado> {

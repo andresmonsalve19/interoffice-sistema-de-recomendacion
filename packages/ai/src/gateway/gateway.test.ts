@@ -267,6 +267,7 @@ describe('crearGateway.generarTexto', () => {
       respondio: { proveedor: 'OPENAI', modelo: 'principal-1', respaldo: false },
       tokensEntrada: 12,
       tokensSalida: 7,
+      promptVersionId: 'prompt-1',
     });
     expect(usos).toEqual([
       {
