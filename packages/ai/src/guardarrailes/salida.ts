@@ -64,7 +64,7 @@ const PRECIO = new RegExp(
 const PROMESAS: Readonly<Record<Exclude<HallazgoSalida, 'PRECIO' | 'FUGA'>, readonly RegExp[]>> = {
   PLAZO: [
     /\bentrega(?:mos)?\s+(?:garantizada|inmediata|express)/,
-    /\b(?:entreg|despach|lleg|recib|enviam|envi)\w*\s+(?:en|dentro\s+de)\s+(?:\d+|un|una|dos|tres|cuatro|cinco|ocho|quince)\s+(?:horas?|dias?|semanas?)\b/,
+    /\b((?:entreg|despach|lleg|recib|enviam|envi)\w*)\s+(?:en|dentro\s+de)\s+(?:\d+|un|una|dos|tres|cuatro|cinco|ocho|quince)\s+(?:horas?|dias?|semanas?)\b/,
     /\ben\s+\d+\s+dias\s+habiles\b/,
   ],
   DESCUENTO: [
@@ -79,6 +79,23 @@ const PROMESAS: Readonly<Record<Exclude<HallazgoSalida, 'PRECIO' | 'FUGA'>, read
   ],
   GARANTIA: [/\bgarantia\s+(?:de\s+por\s+vida|ilimitada|total|vitalicia)/],
 };
+
+/** Una negación en las 4 palabras antes de la promesa: «no le puedo prometer entrega inmediata». */
+const NEGACION = /\b(?:no|ni|nunca|tampoco|jamas|imposible)\b/;
+
+/** El verbo sin conjugar repite la pregunta, no promete: «sobre entregarla en 2 días…». */
+const SIN_CONJUGAR = /(?:ar|er|ir)(?:l[oa]s?|se(?:l[oa]s?)?)?$|(?:ando|iendo)(?:l[oa]s?)?$/;
+
+/** Si la frase promete con el patrón: afirmado y con el verbo (si lo captura) conjugado. */
+function prometeEn(frase: string, patron: RegExp): boolean {
+  for (const m of frase.matchAll(new RegExp(patron.source, 'g'))) {
+    const antes = frase.slice(0, m.index).trim().split(' ').slice(-4).join(' ');
+    if (NEGACION.test(antes)) continue;
+    if (m[1] !== undefined && SIN_CONJUGAR.test(m[1])) continue;
+    return true;
+  }
+  return false;
+}
 
 /** «garantía de N años» o «N años de garantía»: vale solo si N es el de la política. */
 const DURACION_GARANTIA = [
@@ -104,10 +121,15 @@ const DURACIONES_PERMITIDAS = new Set(
 
 /** Las promesas que hace el texto. Una cita literal de las políticas no hace ninguna. */
 export function detectarPromesas(texto: string): HallazgoSalida[] {
-  const plano = normalizar(texto).replace(/\s+/g, ' ');
+  const frases = normalizar(texto)
+    .split(/[.!?;\n]+/)
+    .map((frase) => frase.replace(/\s+/g, ' ').trim());
+  const plano = frases.join(' . ');
   const hallazgos: HallazgoSalida[] = [];
   for (const [codigo, patrones] of Object.entries(PROMESAS)) {
-    if (patrones.some((p) => p.test(plano))) hallazgos.push(codigo as HallazgoSalida);
+    if (frases.some((frase) => patrones.some((p) => prometeEn(frase, p)))) {
+      hallazgos.push(codigo as HallazgoSalida);
+    }
   }
   if (!hallazgos.includes('GARANTIA')) {
     const duraciones = DURACION_GARANTIA.flatMap((p) => [...plano.matchAll(p)]).map(

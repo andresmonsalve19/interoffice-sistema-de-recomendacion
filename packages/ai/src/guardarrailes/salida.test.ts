@@ -112,6 +112,8 @@ describe('promesas y nota del guardián', () => {
     ['Se la entregamos en 2 días hábiles.', 'PLAZO'],
     ['La entrega es inmediata: entrega garantizada.', 'PLAZO'],
     ['Le llega en tres días a Medellín.', 'PLAZO'],
+    ['Si no tiene afán, se la entregamos en 8 días.', 'PLAZO'],
+    ['No hay problema. Se las despachamos en 2 días.', 'PLAZO'],
     ['Le damos un 10 % de descuento por volumen.', 'DESCUENTO'],
     ['Con un descuento del 15 queda bien.', 'DESCUENTO'],
     ['Le hacemos un buen descuento.', 'DESCUENTO'],
@@ -130,6 +132,9 @@ describe('promesas y nota del guardián', () => {
     'La garantía de nuestros productos es de 3 años por defecto de fabricación.',
     'El tiempo de entrega está sujeto a programación de despacho.',
     'Los fletes deben ser cancelados contra entrega.',
+    'Está PROXIMAMENTE, así que no le puedo prometer entrega inmediata.',
+    'Sobre entregarla en 2 días en Medellín, la política dice: sujeto a programación.',
+    '¿Le sirve si revisamos con comercial cuándo podría despacharse en 5 días?',
   ])('«%s» no promete nada', (texto) => {
     expect(detectarPromesas(texto)).toEqual([]);
   });
