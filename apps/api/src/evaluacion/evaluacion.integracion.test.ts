@@ -14,7 +14,7 @@ import {
   type ContextoE2e,
 } from '../pruebas/app-bd.prueba.js';
 import { EvaluacionCancelada, EvaluacionService } from './evaluacion.service.js';
-import type { CasoDorado } from './set-dorado.js';
+import { type CasoDorado, huellaSetDorado, VERSION_SET_DORADO } from './set-dorado.js';
 
 /**
  * El evaluador del set dorado contra la BD (tarea 5.3): con modelos de guion, sin red. Se
@@ -149,7 +149,32 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         });
         expect(fila.promptVersionId).toBe(asesor);
         expect(Number(fila.puntaje)).toBe(50);
-        expect(fila.resultados).toMatchObject({ total: 2 });
+        expect(fila.resultados).toMatchObject({ total: 2, versionSet: VERSION_SET_DORADO });
+        // La versión del set y los modelos, para comparar corridas (tarea 7.2).
+        expect(fila.versionSet).toBe(VERSION_SET_DORADO);
+        expect(resultado.reporte).toMatchObject({
+          versionSet: VERSION_SET_DORADO,
+          huellaSet: huellaSetDorado(SET),
+          puntaje: 50,
+        });
+        expect(resultado.reporte.modelos.map((m) => m.agente)).toContain('ASESOR');
+        expect(resultado.reporte.casos.map((c) => [c.id, c.aprobado])).toEqual([
+          ['P01', true],
+          ['P02', false],
+        ]);
+        // Sin los textos de la conversación.
+        expect(JSON.stringify(resultado.reporte)).not.toContain('la de la política');
+        // La última corrida de la versión se lee como base; excluyéndola, no hay otra.
+        const servicio = app.get(EvaluacionService);
+        await bd.evalRun.updateMany({
+          where: { versionSet: VERSION_SET_DORADO, id: { not: fila.id } },
+          data: { versionSet: null },
+        });
+        expect(await servicio.ultimoReporte()).toEqual({
+          ...resultado.reporte,
+          fecha: fila.createdAt.toISOString(),
+        });
+        expect(await servicio.ultimoReporte(fila.id)).toBeNull();
 
         // Sin rastro: ni sesiones, ni el cliente de la lista 2, ni conversaciones; el gasto queda.
         expect(await bd.clientSession.count({ where: { ipHash: 'evaluacion' } })).toBe(0);

@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type DynamicModule, Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -12,6 +14,7 @@ import {
   EvaluacionService,
   type ResultadoCaso,
 } from './evaluacion.service.js';
+import { esquemaReporte, type Reporte, reporteMarkdown } from './reporte.js';
 import { PUNTAJE_MINIMO } from './set-dorado.js';
 
 /**
@@ -24,9 +27,31 @@ import { PUNTAJE_MINIMO } from './set-dorado.js';
  * como él (queda en el tablero de gasto). En producción pide `--confirmar`. Ctrl+C corta los
  * casos en curso y borra lo que crearon. Sale con 0 si el puntaje llega al mínimo, 1 si no,
  * 2 si el uso está mal, 3 si algo falló y 130 si se cortó.
+ *
+ * Con `--reporte <carpeta>` escribe `reporte.json` y `reporte.md` (tarea 7.2, ADR-026): el
+ * markdown compara con `--base <reporte.json>` o, sin ella, con la corrida anterior de la misma
+ * versión del set guardada en la BD. En GitHub Actions el markdown va también al resumen.
  */
 const USO = `Uso:
-  evaluar [--casos D01,D02] [--concurrencia 3] [--sin-guardar] [--detalle] [--confirmar]`;
+  evaluar [--casos D01,D02] [--concurrencia 3] [--sin-guardar] [--detalle] [--confirmar]
+          [--reporte <carpeta>] [--base <reporte.json>]`;
+
+/** Un reporte anterior (artefacto de otra corrida): se valida, no se confía en él. */
+async function leerBase(ruta: string): Promise<Reporte | string> {
+  let texto: string;
+  try {
+    texto = await readFile(ruta, 'utf8');
+  } catch {
+    return `No se pudo leer la base ${ruta}.`;
+  }
+  if (texto.length > 2_000_000) return 'La base pesa demasiado para ser un reporte.';
+  try {
+    const leido = esquemaReporte.safeParse(JSON.parse(texto));
+    return leido.success ? leido.data : 'La base no es un reporte del set dorado.';
+  } catch {
+    return 'La base no es JSON.';
+  }
+}
 
 @Module({})
 class EvaluacionCliModule {
@@ -57,6 +82,8 @@ async function main(argumentos: string[]): Promise<number> {
         'sin-guardar': { type: 'boolean', default: false },
         detalle: { type: 'boolean', default: false },
         confirmar: { type: 'boolean', default: false },
+        reporte: { type: 'string' },
+        base: { type: 'string' },
       },
     });
   } catch {
@@ -75,6 +102,19 @@ async function main(argumentos: string[]): Promise<number> {
         'Repita con --confirmar.',
     );
     return 2;
+  }
+  if (values.base && !values.reporte) {
+    console.error('--base se usa con --reporte.');
+    return 2;
+  }
+  let base: Reporte | undefined;
+  if (values.base) {
+    const leida = await leerBase(values.base);
+    if (typeof leida === 'string') {
+      console.error(leida);
+      return 2;
+    }
+    base = leida;
   }
   const casos = values.casos
     ?.split(',')
@@ -119,6 +159,21 @@ async function main(argumentos: string[]): Promise<number> {
         ? `Guardado en EvalRun ${resultado.evalRunId}.`
         : 'No se guardó el resultado.',
     );
+    if (values.reporte) {
+      base ??= (await servicio.ultimoReporte(resultado.evalRunId)) ?? undefined;
+      const markdown = reporteMarkdown(resultado.reporte, base);
+      await mkdir(values.reporte, { recursive: true });
+      await writeFile(
+        join(values.reporte, 'reporte.json'),
+        `${JSON.stringify(resultado.reporte, null, 2)}\n`,
+      );
+      await writeFile(join(values.reporte, 'reporte.md'), markdown);
+      const resumen = process.env['GITHUB_STEP_SUMMARY'];
+      if (resumen) await appendFile(resumen, markdown);
+      console.info(
+        `Reporte en ${values.reporte}${base ? `, comparado con la corrida del ${base.fecha.slice(0, 10)}` : ', sin base para comparar'}.`,
+      );
+    }
     return resultado.aprobado ? 0 : 1;
   } catch (error) {
     if (error instanceof EvaluacionCancelada) {
