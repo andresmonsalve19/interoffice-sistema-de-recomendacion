@@ -25,6 +25,8 @@ AgentConfig_respaldo_completo
 AgentConfig_temperatura
 BudgetConfig_fila_unica
 BudgetConfig_tope_no_negativo
+CartItem_cantidad_rango
+CartItem_producto_o_paquete
 ClientSession_otp_con_cliente
 Client_documento_solo_digitos
 Client_dv_rango
