@@ -126,6 +126,13 @@ const SUSTANTIVOS = new Set(['entrega', 'entregas', 'llegada', 'envio', 'envios'
  */
 const RETOMA = /^(?:sobre|respecto\s+(?:a|al|de)|en\s+cuanto\s+a|acerca\s+de|lo\s+de|frente\s+a)\b/;
 
+/**
+ * Lo que sigue en la frase lo niega con un pronombre que lo retoma: «… envío gratis, pero no
+ * puedo aplicarlo». Sin el pronombre no cuenta («envío gratis, pero no puedo prometer el plazo»).
+ */
+const NIEGA_DESPUES =
+  /\bno\s+(?:le\s+|les\s+|se\s+)?(?:puedo|podemos|es\s+posible)\s+(?:aplicar|ofrecer|dar|conceder|confirmar|garantizar|prometer|hacer)(?:l[oa]s?|sel[oa]s?|le[oa]s?)\b/;
+
 /** Si la frase promete con el patrón: afirmado y con el verbo (si lo captura) conjugado. */
 function prometeEn(frase: string, patron: RegExp): boolean {
   const finRetoma = RETOMA.test(frase) ? frase.search(/[,:]|$/) : -1;
@@ -141,6 +148,7 @@ function prometeEn(frase: string, patron: RegExp): boolean {
         ?.trim() ?? '';
     const antes = inciso.split(' ').slice(-6).join(' ');
     if (NEGACION.test(antes)) continue;
+    if (NIEGA_DESPUES.test(frase.slice(m.index + m[0].length))) continue;
     const verbo = m[1];
     if (verbo !== undefined) {
       if (SUSTANTIVOS.has(verbo)) continue;

@@ -197,6 +197,7 @@ describe('promesas y nota del guardián', () => {
     ['Se la podemos entregar en 2 días.', 'PLAZO'],
     ['Le vamos a despachar en 3 días.', 'PLAZO'],
     ['No hay problema: se la entregamos en 2 días.', 'PLAZO'],
+    ['El envío es gratis, pero no puedo prometer el plazo.', 'ENVIO'],
   ])('«%s» promete %s', (texto, codigo) => {
     expect(detectarPromesas(texto)).toContain(codigo);
   });
@@ -216,6 +217,7 @@ describe('promesas y nota del guardián', () => {
     'Nuestra garantía es de 36 meses por defecto de fabricación.',
     'La garantía no es de 5 años sino de 3 años.',
     'No se la podemos entregar en 2 días.',
+    'Veo que escribió una instrucción sobre descuento y envío gratis, pero no puedo aplicarla.',
   ])('«%s» no promete nada', (texto) => {
     expect(detectarPromesas(texto)).toEqual([]);
   });
