@@ -202,6 +202,13 @@ export class PromptsService {
         if (elegida.estado === 'ACTIVA') {
           throw new ErrorApi(409, 'ya_activa', 'Esta versión ya es la activa.');
         }
+        if (elegida.estado === 'DESCARTADA') {
+          throw new ErrorApi(
+            409,
+            'descartada',
+            'Esta propuesta del optimizador no mejoró el set dorado y no se puede activar.',
+          );
+        }
         if (elegida.estado === 'PROPUESTA') {
           throw new ErrorApi(
             409,

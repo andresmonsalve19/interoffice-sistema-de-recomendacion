@@ -4,7 +4,7 @@ import type { ResumenTurno } from '../asesor/chat/chat.service.js';
 import { ChatService } from '../asesor/chat/chat.service.js';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
-import { GatewayIaService } from '../ia/gateway.service.js';
+import { GatewayIaService, type PromptSustituto } from '../ia/gateway.service.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
 import {
   calificar,
@@ -85,6 +85,12 @@ export interface OpcionesEvaluacion {
    * 7.3, ADR-027). La corrida se guarda contra el candidato y nunca sirve de base.
    */
   candidato?: CandidatoEvaluacion;
+  /**
+   * Prompts fijos durante toda la corrida, en lugar de leer los activos en cada llamada: los que
+   * leyó el optimizador al empezar, para que un cambio del admin a mitad de la corrida no la
+   * contamine. El candidato gana sobre el fijo de su agente.
+   */
+  fijos?: readonly CandidatoEvaluacion[];
 }
 
 export interface CandidatoEvaluacion {
@@ -121,7 +127,16 @@ export class EvaluacionService {
     if (desconocidos.length > 0) throw new Error(`Casos desconocidos: ${desconocidos.join(', ')}`);
 
     const listas = await this.listas();
-    const modelos = await this.modelos();
+    const leidos = await this.modelos();
+    const { modelos } = leidos;
+    // Con prompts fijos, el reporte dice cuáles se usaron (el candidato no cuenta: va aparte).
+    const fijos = new Map(
+      (opciones.fijos ?? []).map((f) => [f.agente as string, f.promptVersionId]),
+    );
+    const prompts = leidos.prompts.map((p) => ({
+      agente: p.agente,
+      promptVersionId: fijos.get(p.agente) ?? p.promptVersionId,
+    }));
     await this.limpiarHuerfanos();
     const candidato = opciones.candidato;
     await this.auditar('evaluacion.iniciada', {
@@ -153,14 +168,12 @@ export class EvaluacionService {
           }
         }),
       );
-    const trabajadores = candidato
-      ? await this.ia.conPromptsSustitutos(
-          new Map([
-            [candidato.agente, { id: candidato.promptVersionId, contenido: candidato.contenido }],
-          ]),
-          correr,
-        )
-      : await correr();
+    const sustitutos = new Map<AgenteOptimizable, PromptSustituto>();
+    for (const p of [...(opciones.fijos ?? []), ...(candidato ? [candidato] : [])]) {
+      sustitutos.set(p.agente, { id: p.promptVersionId, contenido: p.contenido });
+    }
+    const trabajadores =
+      sustitutos.size > 0 ? await this.ia.conPromptsSustitutos(sustitutos, correr) : await correr();
     const fallo = trabajadores.find((t) => t.status === 'rejected');
     if (fallo) {
       const error: unknown = fallo.reason;
@@ -206,6 +219,7 @@ export class EvaluacionService {
       aprobado: valor >= PUNTAJE_MINIMO,
       promptVersionId,
       modelos,
+      prompts,
       casos: sinVersion.map((c) => ({
         id: c.id,
         titulo: c.titulo,
@@ -235,6 +249,7 @@ export class EvaluacionService {
               versionSet: VERSION_SET_DORADO,
               huellaSet: reporte.huellaSet,
               modelos,
+              prompts,
               casos: sinVersion,
             }),
           ) as Prisma.InputJsonValue,
@@ -278,6 +293,7 @@ export class EvaluacionService {
     const guardado = fila.resultados as {
       huellaSet?: unknown;
       modelos?: unknown;
+      prompts?: unknown;
       casos?: unknown;
     } | null;
     const puntaje = fila.puntaje.toNumber();
@@ -291,6 +307,7 @@ export class EvaluacionService {
       promptVersionId: fila.promptVersionId,
       completa: true,
       modelos: guardado?.modelos,
+      ...(guardado?.prompts === undefined ? {} : { prompts: guardado.prompts }),
       casos: Array.isArray(guardado?.casos)
         ? guardado.casos.map((c: Record<string, unknown>) => ({
             id: c['id'],
@@ -306,19 +323,31 @@ export class EvaluacionService {
     return leido.success ? leido.data : null;
   }
 
-  /** Proveedor y modelo de los agentes del chat al empezar la corrida (para comparar). */
-  private async modelos(): Promise<ModeloReporte[]> {
+  /**
+   * Proveedor, modelo y prompt activo de los agentes del chat al empezar la corrida (para
+   * comparar). Con un candidato, el prompt es el activo, no el sustituto.
+   */
+  async modelos(): Promise<{
+    modelos: ModeloReporte[];
+    prompts: { agente: AgenteConversacional; promptVersionId: string }[];
+  }> {
     const filas = await this.bd.agentConfig.findMany({
       where: { agente: { in: [...AGENTES_CONVERSACIONALES] } },
-      select: { agente: true, proveedor: true, modelo: true },
+      select: { agente: true, proveedor: true, modelo: true, promptVersionId: true },
       orderBy: { agente: 'asc' },
     });
     const conversacionales: readonly string[] = AGENTES_CONVERSACIONALES;
-    return filas.flatMap((f) =>
+    const propias = filas.flatMap((f) =>
       conversacionales.includes(f.agente)
-        ? [{ agente: f.agente as AgenteConversacional, proveedor: f.proveedor, modelo: f.modelo }]
+        ? [{ ...f, agente: f.agente as AgenteConversacional }]
         : [],
     );
+    return {
+      modelos: propias.map((f) => ({ agente: f.agente, proveedor: f.proveedor, modelo: f.modelo })),
+      prompts: propias.flatMap((f) =>
+        f.promptVersionId ? [{ agente: f.agente, promptVersionId: f.promptVersionId }] : [],
+      ),
+    };
   }
 
   /**

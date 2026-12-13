@@ -51,12 +51,13 @@ export const AGENTE: Record<Agente, { nombre: string; tarea: string }> = {
   },
 };
 
-export type EstadoPrompt = 'BORRADOR' | 'PROPUESTA' | 'ACTIVA' | 'ARCHIVADA';
+export type EstadoPrompt = 'BORRADOR' | 'PROPUESTA' | 'ACTIVA' | 'ARCHIVADA' | 'DESCARTADA';
 export const NOMBRE_ESTADO: Record<EstadoPrompt, string> = {
   BORRADOR: 'Borrador',
   PROPUESTA: 'Propuesta',
   ACTIVA: 'Activa',
   ARCHIVADA: 'Archivada',
+  DESCARTADA: 'Descartada',
 };
 export const NOMBRE_AUTOR: Record<'HUMANO' | 'OPTIMIZADOR', string> = {
   HUMANO: 'Admin',

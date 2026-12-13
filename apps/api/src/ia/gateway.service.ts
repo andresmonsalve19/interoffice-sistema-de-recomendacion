@@ -229,6 +229,14 @@ export class GatewayIaService {
     return this.presupuesto.detenida();
   }
 
+  /**
+   * ¿Se alcanzó el tope del mes? Con `DEGRADAR` la IA sigue con el modelo económico: el
+   * optimizador (7.3) no compara corridas así, porque no serían del modelo configurado.
+   */
+  async alTope(): Promise<boolean> {
+    return (await this.presupuesto.estado()).alcanzado;
+  }
+
   /** Qué parte del tope del mes va gastada, o `null` sin tope (para el evaluador, 7.1). */
   fraccionDelTope(): Promise<number | null> {
     return this.presupuesto.fraccionDelTope();

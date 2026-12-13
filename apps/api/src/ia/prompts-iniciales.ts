@@ -12,8 +12,9 @@ import { huellaPrompt } from './prompts.service.js';
 /**
  * Los prompts iniciales de los agentes (tarea 5.3, ADR-018), desde la consola. A un agente sin
  * ninguna versión le crea la versión 1 con el texto de `PROMPTS_INICIALES` (y los del evaluador,
- * tarea 7.1, y el optimizador, tarea 7.3); con `activar`, la deja ACTIVA y la ata a la configuración del agente si existe. Un agente que ya tiene versiones
- * no se toca: sus cambios van por el panel. Queda en la auditoría como acción del sistema.
+ * tarea 7.1, y el optimizador, tarea 7.3); con `activar`, la deja ACTIVA y la ata a la
+ * configuración del agente si existe. Un agente que ya tiene versiones no se toca: sus cambios
+ * van por el panel. Queda en la auditoría como acción del sistema.
  */
 
 export type ResultadoPromptInicial =

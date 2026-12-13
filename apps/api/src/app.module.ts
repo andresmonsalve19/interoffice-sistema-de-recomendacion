@@ -16,7 +16,6 @@ import { CotizacionesModule } from './cotizaciones/cotizaciones.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
 import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
-import { OptimizadorModule } from './optimizador/optimizador.module.js';
 import { EvaluadorModule } from './evaluador/evaluador.module.js';
 import type { OpcionesEvaluador } from './evaluador/evaluador.service.js';
 import type { Encolador } from './cola/cola.js';
@@ -117,7 +116,6 @@ export class AppModule {
         AsesorModule,
         CotizacionesModule,
         EvaluacionModule,
-        OptimizadorModule,
         EvaluadorModule.con(opciones.evaluador),
         GastoModule.con(opciones.gasto),
         ConversacionesModule,
