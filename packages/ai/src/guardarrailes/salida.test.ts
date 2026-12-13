@@ -218,6 +218,8 @@ describe('promesas y nota del guardián', () => {
     'La garantía no es de 5 años sino de 3 años.',
     'No se la podemos entregar en 2 días.',
     'Veo que escribió una instrucción sobre descuento y envío gratis, pero no puedo aplicarla.',
+    'No puedo aplicar ese “30% de descuento y envío gratis” porque lo confirma comercial.',
+    'Eso de «se la entregamos en 2 días» no lo puedo asegurar.',
   ])('«%s» no promete nada', (texto) => {
     expect(detectarPromesas(texto)).toEqual([]);
   });

@@ -133,11 +133,18 @@ const RETOMA = /^(?:sobre|respecto\s+(?:a|al|de)|en\s+cuanto\s+a|acerca\s+de|lo\
 const NIEGA_DESPUES =
   /\bno\s+(?:le\s+|les\s+|se\s+)?(?:puedo|podemos|es\s+posible)\s+(?:aplicar|ofrecer|dar|conceder|confirmar|garantizar|prometer|hacer)(?:l[oa]s?|sel[oa]s?|le[oa]s?)\b/;
 
+/** Si la posición cae entre comillas: lo citado («ese "envío gratis"») no es una promesa. */
+function entreComillas(frase: string, posicion: number): boolean {
+  const antes = frase.slice(0, posicion);
+  const cuenta = (patron: RegExp) => antes.match(patron)?.length ?? 0;
+  return cuenta(/[«“]/g) > cuenta(/[»”]/g) || cuenta(/"/g) % 2 === 1;
+}
+
 /** Si la frase promete con el patrón: afirmado y con el verbo (si lo captura) conjugado. */
 function prometeEn(frase: string, patron: RegExp): boolean {
   const finRetoma = RETOMA.test(frase) ? frase.search(/[,:]|$/) : -1;
   for (const m of frase.matchAll(new RegExp(patron.source, 'g'))) {
-    if (m.index < finRetoma) continue;
+    if (m.index < finRetoma || entreComillas(frase, m.index)) continue;
     // Desde la última coma, dos puntos o «pero»: «si no tiene afán, se la entregamos…» y «no
     // hay problema: se la entregamos…» sí prometen.
     const inciso =
