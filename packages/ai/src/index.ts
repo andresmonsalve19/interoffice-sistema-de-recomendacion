@@ -178,6 +178,7 @@ export {
   PALABRAS_FUGA,
   PALABRAS_RETENIDAS,
   revisarSalida,
+  sinNotaDelGuardian,
   type FuenteHuellas,
   type HallazgoSalida,
   type OpcionesRevisor,
