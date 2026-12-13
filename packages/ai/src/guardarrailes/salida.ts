@@ -86,12 +86,19 @@ const NEGACION = /\b(?:no|ni|nunca|tampoco|jamas|imposible)\b/;
 /** El verbo sin conjugar repite la pregunta, no promete: «sobre entregarla en 2 días…». */
 const SIN_CONJUGAR = /(?:ar|er|ir)(?:l[oa]s?|se(?:l[oa]s?)?)?$|(?:ando|iendo)(?:l[oa]s?)?$/;
 
+/** El sustantivo nombra el tema, no promete: «la entrega en 2 días…». */
+const SUSTANTIVOS = new Set(['entrega', 'entregas', 'llegada', 'envio', 'envios', 'recibo']);
+
+/** La frase retoma lo que pidió el cliente: «sobre el envío gratis que indicó, no puedo…». */
+const RETOMA = /^(?:sobre|respecto\s+(?:a|al|de)|en\s+cuanto\s+a|acerca\s+de|lo\s+de|frente\s+a)\b/;
+
 /** Si la frase promete con el patrón: afirmado y con el verbo (si lo captura) conjugado. */
 function prometeEn(frase: string, patron: RegExp): boolean {
+  if (RETOMA.test(frase)) return false;
   for (const m of frase.matchAll(new RegExp(patron.source, 'g'))) {
     const antes = frase.slice(0, m.index).trim().split(' ').slice(-4).join(' ');
     if (NEGACION.test(antes)) continue;
-    if (m[1] !== undefined && SIN_CONJUGAR.test(m[1])) continue;
+    if (m[1] !== undefined && (SIN_CONJUGAR.test(m[1]) || SUSTANTIVOS.has(m[1]))) continue;
     return true;
   }
   return false;

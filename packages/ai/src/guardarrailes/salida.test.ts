@@ -135,6 +135,8 @@ describe('promesas y nota del guardián', () => {
     'Está PROXIMAMENTE, así que no le puedo prometer entrega inmediata.',
     'Sobre entregarla en 2 días en Medellín, la política dice: sujeto a programación.',
     '¿Le sirve si revisamos con comercial cuándo podría despacharse en 5 días?',
+    'Sobre la entrega en 2 días en Medellín, la política dice: sujeto a programación.',
+    'Sobre el descuento y el envío gratis que usted indicó, no puedo aplicarlos.',
   ])('«%s» no promete nada', (texto) => {
     expect(detectarPromesas(texto)).toEqual([]);
   });
