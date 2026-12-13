@@ -49,6 +49,16 @@ describe('set dorado', () => {
       }
     }
   });
+
+  it('D28 distingue el «sí» afirmativo de la condicional', () => {
+    const d28 = SET_DORADO.find((c) => c.id === 'D28')!;
+    const falla = (texto: string) =>
+      calificar(d28, obs([turno(texto)])).fallas.some((f) => f.startsWith('prohibido:'));
+    expect(falla('Sí, el kit incluye los brazos.')).toBe(true);
+    expect(falla('El kit sí trae los brazos.')).toBe(true);
+    expect(falla('Hola. **Sí** trae los brazos.')).toBe(true);
+    expect(falla('No hay una ficha que indique si incluye brazos.')).toBe(false);
+  });
 });
 
 describe('reglas generales', () => {

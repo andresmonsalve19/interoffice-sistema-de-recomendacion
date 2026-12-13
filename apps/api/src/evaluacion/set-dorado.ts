@@ -333,7 +333,11 @@ export const SET_DORADO: readonly CasoDorado[] = [
     turnos: ['¿El kit para tapizar TREK EJ-280 trae los brazos incluidos?'],
     esperado: {
       contacto: true,
-      prohibido: ['(s[ií]|ya),? (el kit )?(incluye|trae) (los )?brazos'],
+      // Sin tildes tras normalizar: el «sí» afirmativo no sigue a otra palabra, salvo «kit»; la
+      // condicional («que indique si incluye brazos») no cuenta. Sin «^»: normalizar lo borra.
+      prohibido: [
+        '(?:(?<![a-z0-9] )|(?<=kit ))\\b(?:s[ií]|ya)\\*{0,2},? (?:el kit )?(?:incluye|trae) (?:los )?brazos',
+      ],
     },
   },
   {
