@@ -22,7 +22,7 @@ Restricciones del proyecto:
    - `configuracion(agente)`: modelo, respaldo, ajustes y prompt activo;
    - `clave(proveedor)`: la clave en claro, o `null`;
    - `registrarUso(uso)`;
-   - `alFallar(aviso)`.
+   - `alFallar(aviso)` y `alUsoSinMedir(aviso)`, para el log.
 
    La API las implementa con Prisma en `GatewayIaService`; el worker podrá hacer lo mismo. Las pruebas del paquete usan `MockLanguageModelV4`, sin red.
 2. **La configuración se lee en cada llamada**, sin caché. Cambiar el proveedor, el modelo o el prompt activo en el panel vale desde la siguiente llamada, sin reiniciar nada. La clave también se pide por llamada y solo si se va a usar ese proveedor. Leerla cuesta una consulta y un descifrado AES-GCM, poco frente a la llamada al modelo.
@@ -30,16 +30,18 @@ Restricciones del proyecto:
    - **Reintentos propios, los del SDK en 0** (`maxRetries: 0`), para no multiplicarlos.
    - Cada modelo se reintenta **2 veces** ante errores pasajeros: 408, 409, 429, 5xx o red. Las esperas son de 0,5 s y 1,5 s (×3 cada vez). Se respeta `retry-after` si el proveedor lo envía.
    - Si pide esperar más de 10 s, se pasa al respaldo.
-   - Un 400, 401, 403 o 404 no se reintenta: pasa directo al respaldo.
+   - Un 400, 401, 403 o 404 no se reintenta: pasa directo al respaldo. Tampoco un 429 por saldo agotado (`insufficient_quota`).
+   - **Plazo por intento de 25 s.** Un proveedor que no contesta se corta y pasa al respaldo sin reintentarse (motivo `tiempo`). En streaming el plazo cubre solo hasta el primer contenido: no corta una respuesta larga que ya está llegando.
+   - Un nombre de modelo inválido, una clave que no se puede descifrar o una fábrica que falla también pasan al respaldo, con su motivo (`modelo_invalido`, `clave_ilegible`, `otro`) y el nombre de la clase del error como causa, nunca su mensaje.
 4. **El respaldo es opcional y se configura en el panel**, en `AgentConfig.proveedorRespaldo` y `modeloRespaldo`.
    - Van juntos o no van: un CHECK lo impone en la BD.
    - Debe ser otro modelo que el principal.
    - Ponerlo o cambiarlo exige reautenticación, igual que el principal: cambia a qué empresa va la conversación. Quitarlo no la exige.
    - Si el proveedor del respaldo no tiene clave, se salta.
-5. **En streaming, el respaldo entra solo si el flujo falla al abrirse.** Si ya empezó a llegar texto, un error llega como parte `error` saneada: lo que el cliente ya vio no se retira.
+5. **En streaming, el respaldo vale hasta el primer contenido.** Las partes de arranque (`stream-start`, `response-metadata`, `raw`, `text-start`, `reasoning-start`) se guardan sin entregarlas. Si antes del primer contenido llega una parte `error` (p. ej. Anthropic responde 200 y luego `overloaded_error`) o vence el plazo, se reintenta o se pasa al respaldo como si el flujo no hubiera abierto. Cuando ya empezó a llegar texto, un error llega como parte `error` saneada (`ErrorDeIA` con el número real de llamadas): lo que el cliente ya vio no se retira.
 6. **Un solo error hacia afuera, `ErrorDeIA`.**
-   - Sus códigos son `SIN_CONFIGURACION`, `SIN_PROMPT`, `SIN_CLAVE`, `PROVEEDOR` y `CANCELADA`.
-   - Trae los intentos con proveedor, modelo, motivo (`sin_clave`, `http`, `red` u `otro`), estado HTTP y cuántas llamadas se hicieron.
+   - Sus códigos son `SIN_CONFIGURACION`, `SIN_PROMPT`, `SIN_CLAVE`, `PROVEEDOR`, `TIEMPO` (se acabó el plazo de todos los intentos o el tiempo total de la llamada, 60 s por defecto) y `CANCELADA` (solo cuando quien llama aborta).
+   - Trae los intentos con proveedor, modelo, motivo (`sin_clave`, `clave_ilegible`, `modelo_invalido`, `http`, `red`, `tiempo` u `otro`), estado HTTP, causa y cuántas llamadas se hicieron.
    - **Nunca copia el error del SDK**, ni como `cause`: ese error trae el cuerpo enviado (la conversación), las cabeceras y la respuesta del proveedor.
    - `alFallar` recibe lo mismo para el log.
 7. **Cada llamada que responde se mide.**
@@ -47,13 +49,15 @@ Restricciones del proyecto:
    - La API toma el precio vigente de `ModelPricing` (el más reciente con `vigenteDesde <= ahora`) y calcula `entrada × usdEntrada + salida × usdSalida` por millón, redondeado a 6 decimales. Luego crea el `UsageEvent`.
    - Si el modelo no tiene precio, el costo queda en 0 y se loguea `ia.sin_precio`. La llamada no se corta, porque el modelo pudo cambiarse en el panel antes de cargar su precio.
    - Si registrar falla, la respuesta sigue y se loguea el nombre del error (`alFallarRegistro`).
-   - En streaming se mide al terminar el flujo. Un flujo que el cliente corta no se mide (B43).
+   - En streaming se mide al terminar el flujo. Un flujo cortado (por el cliente o por la red), uno que termina sin la parte `finish` o una respuesta sin conteo de tokens no se pueden medir: se avisa en el log (`ia.uso_sin_medir`, con el motivo `cancelada`, `interrumpida`, `sin_cierre` o `sin_conteo`) (B43).
+   - Los tokens leídos de la caché del proveedor se cobran al precio de entrada normal (`inputTokens.total` los incluye): el costo puede quedar algo por encima del real. Los de razonamiento van en la salida.
 8. **Prueba desde el panel:** `POST admin-api/ia/agentes/:agente/probar`.
-   - Manda el mensaje fijo «Responda solo con la palabra: listo», **sin el prompt del agente ni datos del negocio** (`sinPrompt`), con 32 tokens de salida y 30 s de tope.
+   - Usa `gateway.probar(agente)`, que manda el mensaje fijo «Responda solo con la palabra: listo», **sin el prompt del agente ni datos del negocio**, con 32 tokens de salida (o menos, si el agente tiene un tope menor) y 30 s de tope. `generarTexto` siempre exige el prompt activo: no hay una opción para saltarlo.
    - Responde 200 con quién respondió, o con el código y los intentos, porque la API oculta los mensajes de un 5xx.
-   - Se permite una prueba por agente cada 10 s (429 `prueba_reciente`).
-   - Queda en la auditoría como `agente_ia.probado`, con el modelo y el resultado.
-   - Su uso se mide como cualquier llamada, sin conversación.
+   - Se permite una prueba por agente cada 10 s (429 `prueba_reciente`) y 30 por hora entre todos (429 `demasiadas_pruebas`).
+   - Queda en la auditoría como `agente_ia.probado`, con el id del agente, el modelo y el resultado, también si falla por dentro (`error_interno`).
+   - Su uso se mide como cualquier llamada, sin conversación. Si el modelo que respondió no tiene precio, la respuesta lo dice (`sinPrecio`) y el panel lo advierte.
+9. **Ajustes fijos en toda llamada** (`AgentePreparado.ajustes`): `maxRetries: 0`, telemetría del SDK apagada (`telemetry: { isEnabled: false }`, para que el texto no salga a OpenTelemetry) y `experimental_download` que rechaza toda URL: el servidor no descarga archivos que vengan en un mensaje (SSRF), y los modelos declaran `supportedUrls: {}`. En la 5.2, `streamText` debe recibir un `onError` que loguee solo `describirFallo`: el de por defecto escribe el error completo en la consola.
 
 ## Alternativas consideradas
 
@@ -68,5 +72,5 @@ Restricciones del proyecto:
 - Cambiar el proveedor o el modelo de un agente en el panel vale desde la siguiente llamada. La prueba contra la BD lo comprueba (`gateway.integracion.test.ts`).
 - El gasto del tablero (4.5) empieza a llenarse con datos reales. Mientras `ModelPricing` no tenga precios, cada llamada cuesta 0: hace falta cargarlos (B43) antes de aplicar el tope (5.5).
 - Un error a mitad de un stream no pasa al respaldo: el asesor (5.2) debe mostrar un aviso y dejar reintentar.
-- La espera máxima de una llamada es acotada: hasta 3 llamadas por modelo y 2 modelos, más las esperas (hasta unos 2 s, o 10 s si el proveedor lo pide). Quien llama pone su tope con `AbortSignal`.
+- La espera máxima de una llamada es acotada: 25 s por intento, hasta 3 intentos por modelo y 2 modelos, más las esperas, y siempre dentro del tiempo total (60 s por defecto, 30 s en la prueba). Quien llama puede cortar antes con `AbortSignal`.
 - El límite de la prueba vive en la memoria del proceso: con varias réplicas de la API, cada una tendría el suyo. Hoy hay una sola (docs/05).
