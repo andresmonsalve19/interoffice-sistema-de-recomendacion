@@ -13,6 +13,12 @@ describe('quitarDatosPersonales', () => {
     ['NIT 900.123.456-7', 'NIT'],
     ['llámame al +57 300 123 4567', 'llámame al'],
     ['+573001234567 rodachinas', 'rodachinas'],
+    ['al 300 - 123 - 4567 por favor', 'al por favor'],
+    ['cédula 1,234,567,890', 'cédula'],
+    ['escriba a ana @ ejemplo.co', 'escriba a'],
+    ['cédula １２３４５６７８９０', 'cédula'],
+    ['cédula 1234\u200b567890', 'cédula'],
+    ['ana\u200b@ejemplo.co hola', 'hola'],
   ])('quita los datos de «%s»', (entrada, esperado) => {
     expect(quitarDatosPersonales(entrada)).toBe(esperado);
   });
@@ -46,6 +52,21 @@ describe('ocultarDatosPersonales', () => {
     expect(ocultarDatosPersonales(texto, new Set(['001-0102-000273']))).toBe(
       'busco el 001-0102-000273 y no el [número]',
     );
+  });
+
+  it('conserva el código seguido de una cantidad', () => {
+    expect(ocultarDatosPersonales('el 1234567 10 unidades', new Set(['1234567']))).toBe(
+      'el 1234567 10 unidades',
+    );
+    expect(numerosLargos('el 1234567 10 unidades')).toEqual(['1234567 10', '1234567', '10']);
+  });
+
+  it('un texto largo sin espacios no toma tiempo cuadrático', () => {
+    const inicio = performance.now();
+    ocultarDatosPersonales('a'.repeat(50_000));
+    ocultarDatosPersonales(`${'a.'.repeat(25_000)}@`);
+    ocultarDatosPersonales('1-'.repeat(25_000));
+    expect(performance.now() - inicio).toBeLessThan(1_000);
   });
 
   it('no toca referencias, cantidades ni medidas', () => {
