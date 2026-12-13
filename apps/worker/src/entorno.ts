@@ -31,6 +31,57 @@ const esquemaEntornoImportaciones = esquemaEntorno.extend({
 
 export type EntornoImportaciones = z.infer<typeof esquemaEntornoImportaciones>;
 
+/** Mailpit de infra/compose.dev.yml, visto desde la máquina (como en la API). */
+export const SMTP_URL_DESARROLLO = 'smtp://localhost:1025';
+
+/** Remitente fuera de producción (context/12 C3: falta el real). */
+export const CORREO_REMITENTE_DESARROLLO = 'no-responder@interoffice.localhost';
+
+/**
+ * El proceso principal envía las cotizaciones por correo (tarea 6.3). Mismas reglas que la API:
+ * en producción el servidor y el remitente son obligatorios, y fuera de una máquina local
+ * (Mailpit) se exige TLS.
+ */
+const esquemaEntornoCorreo = esquemaEntorno
+  .extend({
+    SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
+    CORREO_REMITENTE: z
+      .string()
+      .min(3)
+      .max(200)
+      .regex(/^[^\r\n]+$/)
+      .optional(),
+  })
+  .refine((e) => e.NODE_ENV !== 'production' || e.SMTP_URL !== undefined, {
+    path: ['SMTP_URL'],
+    message: 'Falta el servidor de correo',
+  })
+  .refine((e) => e.NODE_ENV !== 'production' || e.CORREO_REMITENTE !== undefined, {
+    path: ['CORREO_REMITENTE'],
+    message: 'Falta el remitente de los correos',
+  })
+  .transform((e) => {
+    const SMTP_URL = e.SMTP_URL ?? SMTP_URL_DESARROLLO;
+    return {
+      ...e,
+      SMTP_URL,
+      CORREO_REMITENTE: e.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
+      SMTP_EXIGE_TLS: !esSmtpLocal(SMTP_URL),
+    };
+  });
+
+export type EntornoCorreo = z.infer<typeof esquemaEntornoCorreo>;
+
+/** ¿Mailpit o una máquina local? Solo entonces se permite SMTP sin TLS. */
+export function esSmtpLocal(url: string): boolean {
+  const host = new URL(url).hostname;
+  return ['localhost', '127.0.0.1', '[::1]', 'mailpit'].includes(host);
+}
+
+export function leerEntornoCorreo(variables: NodeJS.ProcessEnv = process.env): EntornoCorreo {
+  return validar(esquemaEntornoCorreo, variables);
+}
+
 export function leerEntorno(variables: NodeJS.ProcessEnv = process.env): Entorno {
   return validar(esquemaEntorno, variables);
 }

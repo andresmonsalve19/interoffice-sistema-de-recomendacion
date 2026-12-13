@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { leerEntorno, leerEntornoEmbeddings, leerEntornoImportaciones } from './entorno.js';
+import {
+  CORREO_REMITENTE_DESARROLLO,
+  leerEntorno,
+  leerEntornoCorreo,
+  leerEntornoEmbeddings,
+  leerEntornoImportaciones,
+  SMTP_URL_DESARROLLO,
+} from './entorno.js';
 
 describe('leerEntorno (worker)', () => {
   it('acepta una URL de PostgreSQL', () => {
@@ -44,5 +51,33 @@ describe('leerEntorno (worker)', () => {
       leerEntornoImportaciones({ DATABASE_URL: url, IMPORTACIONES_DIR: absoluta })
         .IMPORTACIONES_DIR,
     ).toBe(absoluta);
+  });
+
+  it('el correo usa Mailpit fuera de producción y exige TLS en un servidor real', () => {
+    const url = 'postgresql://u:p@db:5432/x';
+    const desarrollo = leerEntornoCorreo({ DATABASE_URL: url });
+    expect(desarrollo.SMTP_URL).toBe(SMTP_URL_DESARROLLO);
+    expect(desarrollo.CORREO_REMITENTE).toBe(CORREO_REMITENTE_DESARROLLO);
+    expect(desarrollo.SMTP_EXIGE_TLS).toBe(false);
+    expect(
+      leerEntornoCorreo({ DATABASE_URL: url, SMTP_URL: 'smtp://mailpit:1025' }).SMTP_EXIGE_TLS,
+    ).toBe(false);
+    expect(
+      leerEntornoCorreo({ DATABASE_URL: url, SMTP_URL: 'smtp://u:p@smtp.ejemplo.com:587' })
+        .SMTP_EXIGE_TLS,
+    ).toBe(true);
+  });
+
+  it('en producción exige el servidor y el remitente, sin mostrar la URL', () => {
+    const url = 'postgresql://u:p@db:5432/x';
+    expect(() => leerEntornoCorreo({ DATABASE_URL: url, NODE_ENV: 'production' })).toThrow(
+      /SMTP_URL.*CORREO_REMITENTE|CORREO_REMITENTE.*SMTP_URL/,
+    );
+    expect(() =>
+      leerEntornoCorreo({ DATABASE_URL: url, SMTP_URL: 'http://u:clave@smtp.ejemplo.com' }),
+    ).toThrow(/^(?!.*clave).*SMTP_URL/);
+    expect(() =>
+      leerEntornoCorreo({ DATABASE_URL: url, CORREO_REMITENTE: 'a@b.co\r\nBcc: x@y.co' }),
+    ).toThrow(/CORREO_REMITENTE/);
   });
 });

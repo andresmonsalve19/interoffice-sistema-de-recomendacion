@@ -362,6 +362,9 @@ importers:
       '@interoffice/ai':
         specifier: workspace:*
         version: link:../../packages/ai
+      '@interoffice/cotizacion':
+        specifier: workspace:*
+        version: link:../../packages/cotizacion
       '@interoffice/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -371,6 +374,9 @@ importers:
       '@interoffice/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      nodemailer:
+        specifier: ^10.6.3
+        version: 10.6.3
       pg-boss:
         specifier: ^12.41.0
         version: 12.41.0(@opentelemetry/api@1.10.0)

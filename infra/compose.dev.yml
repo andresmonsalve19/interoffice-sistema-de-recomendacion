@@ -101,8 +101,12 @@ services:
     environment:
       NODE_ENV: production # igual que en el despliegue
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Envía las cotizaciones por correo (tarea 6.3); en desarrollo, a Mailpit.
+      SMTP_URL: smtp://mailpit:1025
+      CORREO_REMITENTE: Interoffice (desarrollo) <no-responder@interoffice.localhost>
     depends_on:
       postgres: { condition: service_healthy }
+      mailpit: { condition: service_started }
 
   worker-importaciones:
     # Analiza y aplica las importaciones por Excel (ADR-009), aparte del worker de correos: un
