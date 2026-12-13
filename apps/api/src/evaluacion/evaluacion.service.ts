@@ -106,7 +106,14 @@ export class EvaluacionService {
       }),
     );
     const fallo = trabajadores.find((t) => t.status === 'rejected');
-    if (fallo) throw fallo.reason;
+    if (fallo) {
+      const error: unknown = fallo.reason;
+      await this.auditar('evaluacion.fallida', {
+        terminados: resultados.filter(Boolean).length,
+        error: error instanceof Error ? error.name : 'Error',
+      });
+      throw error;
+    }
     if (this.cancelacion.signal.aborted) {
       await this.auditar('evaluacion.cancelada', { terminados: resultados.filter(Boolean).length });
       throw new EvaluacionCancelada();
@@ -151,7 +158,11 @@ export class EvaluacionService {
     this.cancelacion.abort();
   }
 
-  /** Borra lo que dejó una corrida que murió sin limpiar (más de un día de viejo). */
+  /**
+   * Borra lo que dejó una corrida que murió sin limpiar (más de un día de viejo). Se borran las
+   * conversaciones antes que la sesión; una que haya quedado sin sesión (`clientSessionId` en
+   * null) no se distingue de la de un cliente real y no se toca.
+   */
   private async limpiarHuerfanos(): Promise<void> {
     const antes = new Date(Date.now() - EDAD_HUERFANO_MS);
     const clientes = await this.bd.client.findMany({
@@ -222,6 +233,8 @@ export class EvaluacionService {
       abierta = await this.abrirSesion(caso.lista, listas);
       const { sesion } = abierta;
       for (const mensaje of caso.turnos) {
+        // Cancelada la corrida, no se abre otro turno del caso.
+        if (this.cancelacion.signal.aborted) break;
         const turno = await this.chat.iniciar(
           sesion,
           { conversacionId, mensaje },

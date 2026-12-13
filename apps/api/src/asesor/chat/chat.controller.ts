@@ -72,10 +72,12 @@ export class ChatController {
     // y Fastify ya lo leyó (con `inject` no pasa, por eso hay una prueba sobre HTTP real).
     const control = new AbortController();
     const salida = respuesta.raw;
+    let secuestrada = false;
     salida.on('close', () => {
       if (!salida.writableFinished) control.abort();
-      // Con `hijack` no corre el hook `onResponse`: la línea del log se escribe aquí.
-      registrarSolicitud(peticion, respuesta);
+      // Con `hijack` no corre el hook `onResponse`: la línea del log se escribe aquí. Si
+      // `iniciar` falla, Fastify responde y la escribe él.
+      if (secuestrada) registrarSolicitud(peticion, respuesta);
     });
     if (salida.destroyed || peticion.raw.socket?.destroyed) control.abort();
 
@@ -83,6 +85,7 @@ export class ChatController {
     const inicio = Date.now();
 
     respuesta.hijack();
+    secuestrada = true;
     // Las cabeceras de seguridad (y la cookie renovada) que ya puso la API, tal cual.
     for (const [nombre, valor] of Object.entries(respuesta.getHeaders())) {
       if (valor !== undefined) salida.setHeader(nombre, valor);

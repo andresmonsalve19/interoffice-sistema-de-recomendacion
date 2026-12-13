@@ -4,7 +4,8 @@ import {
   type FabricaDeModelos,
   type Guion,
 } from '@interoffice/ai';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { ChatService } from '../asesor/chat/chat.service.js';
 import {
   clientePruebas,
   conApp,
@@ -72,6 +73,15 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
       });
     }
     return asesor;
+  }
+
+  /** Las filas de auditoría que ya había (de corridas reales en la BD de desarrollo). */
+  async function auditoriaPrevia(bd: ContextoE2e['bd']): Promise<string[]> {
+    const filas = await bd.auditLog.findMany({
+      where: { entidad: 'EvalRun' },
+      select: { id: true },
+    });
+    return filas.map((f) => f.id);
   }
 
   const SET: CasoDorado[] = [
@@ -221,6 +231,7 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
         const reciente = await sesion(null, new Date(), 'reciente');
 
         guion = () => Promise.reject(new Error('caído'));
+        const previas = await auditoriaPrevia(bd);
         const resultado = await app
           .get(EvaluacionService)
           .evaluar({ concurrencia: 2, sinGuardar: true }, SET);
@@ -236,7 +247,7 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
           0,
         );
         const auditoria = await bd.auditLog.findMany({
-          where: { entidad: 'EvalRun' },
+          where: { entidad: 'EvalRun', id: { notIn: previas } },
           orderBy: { createdAt: 'asc' },
           select: { accion: true, actorId: true },
         });
@@ -264,14 +275,56 @@ describe.skipIf(!conBd)('Evaluación del set dorado', { timeout: TOPE_E2E }, () 
           return { texto: 'Con gusto.' };
         };
         const servicio = app.get(EvaluacionService);
+        const iniciar = vi.spyOn(app.get(ChatService), 'iniciar');
         const corridas = await bd.evalRun.count();
-        const corrida = servicio.evaluar({ concurrencia: 1 }, SET);
+        const previas = await auditoriaPrevia(bd);
+        // Solo el caso de dos turnos: el segundo no debe empezar.
+        const corrida = servicio.evaluar({ concurrencia: 1 }, [SET[1]!]);
         await llamado;
         servicio.cancelar();
         await expect(corrida).rejects.toBeInstanceOf(EvaluacionCancelada);
+        expect(iniciar).toHaveBeenCalledOnce();
         expect(await bd.evalRun.count()).toBe(corridas);
         expect(await bd.clientSession.count({ where: { ipHash: 'evaluacion' } })).toBe(0);
-        expect(await bd.auditLog.count({ where: { accion: 'evaluacion.cancelada' } })).toBe(1);
+        expect(
+          await bd.auditLog.count({
+            where: { accion: 'evaluacion.cancelada', id: { notIn: previas } },
+          }),
+        ).toBe(1);
+      },
+      { ia: { fabrica, esperaBaseMs: 1 } },
+    );
+  });
+
+  it('si la corrida falla, lo audita como fallida', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { bd, app } = contexto;
+        await configurar(contexto);
+        guion = () => ({ texto: 'Con gusto.' });
+        const previas = await auditoriaPrevia(bd);
+        const corrida = app.get(EvaluacionService).evaluar(
+          {
+            concurrencia: 1,
+            sinGuardar: true,
+            alTerminarCaso: () => {
+              throw new Error('consola caída');
+            },
+          },
+          [SET[0]!],
+        );
+        await expect(corrida).rejects.toThrow('consola caída');
+        const auditoria = await bd.auditLog.findMany({
+          where: { entidad: 'EvalRun', id: { notIn: previas } },
+          orderBy: { createdAt: 'asc' },
+          select: { accion: true },
+        });
+        expect(auditoria.map((a) => a.accion)).toEqual([
+          'evaluacion.iniciada',
+          'evaluacion.fallida',
+        ]);
+        expect(await bd.clientSession.count({ where: { ipHash: 'evaluacion' } })).toBe(0);
       },
       { ia: { fabrica, esperaBaseMs: 1 } },
     );
