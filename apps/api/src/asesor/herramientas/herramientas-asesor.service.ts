@@ -38,6 +38,16 @@ export class HerramientasAsesorService {
    * el carrito vuelve a revisar la sesión en la BD (ADR-011): el admin pudo cerrarla o cambiarle
    * la lista mientras el modelo respondía.
    */
+  /** Para que `armar_cotizacion` revise que cada id sea de la referencia que nombra. */
+  productosPorId(ids: readonly string[]) {
+    return this.catalogo.identificar(ids.map(minusculas));
+  }
+
+  /** Para que `armar_cotizacion` corrija un id por el del producto con esa referencia exacta. */
+  productosPorReferencia(referencias: readonly string[]) {
+    return this.catalogo.porReferencia(referencias);
+  }
+
   implementacion(sesion: SesionValidada): ImplementacionHerramientas {
     const vigente = async () => {
       const actual = await this.sesiones.sigueVigente(sesion);

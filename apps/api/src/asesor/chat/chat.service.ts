@@ -152,6 +152,8 @@ export class ChatService {
       ...crearDelegacion({
         preparar: (agente) => this.preparar(agente, conversacionId),
         herramientas: deSesion,
+        productosPorId: (ids) => this.herramientas.productosPorId(ids),
+        productosPorReferencia: (refs) => this.herramientas.productosPorReferencia(refs),
         alDelegar: (registro) => {
           subagentes.push(registro);
           if (registro.error) {

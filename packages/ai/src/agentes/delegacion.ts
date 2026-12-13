@@ -78,6 +78,12 @@ export interface ProductoMencionado {
   referencia: string;
 }
 
+export interface ProductoIdentificado {
+  id: string;
+  referencia: string;
+  codigo: string | null;
+}
+
 export interface RespuestaDeRepuestos {
   respuesta: string;
   /** Los productos que devolvieron las herramientas y que la respuesta nombra. */
@@ -87,6 +93,8 @@ export interface RespuestaDeRepuestos {
 export interface RespuestaDeCotizacion extends RespuestaDeRepuestos {
   /** El carrito después del último cambio que aceptó, o null si no cambió. */
   carrito: LineaCarrito[] | null;
+  /** Los ids que se cambiaron por el del producto con la referencia exacta del ítem. */
+  correcciones?: string[];
 }
 
 export interface PuertosDelegacion {
@@ -95,6 +103,14 @@ export interface PuertosDelegacion {
   /** Las herramientas de la sesión del cliente. */
   herramientas: HerramientasAsesor;
   alDelegar?: (registro: RegistroDelegacion) => void;
+  /**
+   * La referencia y el código de los productos activos con esos ids. Con este puerto,
+   * `armar_cotizacion` rechaza un ítem cuyo id no es de la referencia que nombra: los ids se
+   * parecen y el modelo puede copiar el de otro resultado.
+   */
+  productosPorId?: (ids: readonly string[]) => Promise<ProductoIdentificado[]>;
+  /** Los productos activos cuya referencia es exactamente una de esas (sin distinguir mayúsculas). */
+  productosPorReferencia?: (referencias: readonly string[]) => Promise<ProductoIdentificado[]>;
   /** Por defecto, `PASOS_SUBAGENTE`. */
   pasosMaximos?: number;
 }
@@ -185,6 +201,97 @@ export function productosMencionados(
     }
   }
   return [...vistos.values()];
+}
+
+/** Las palabras de una referencia o un código, en mayúsculas y sin signos. */
+function palabras(texto: string): string[] {
+  return texto
+    .toLocaleUpperCase('es-CO')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/[^A-Z0-9]+/)
+    .filter((p) => p.length >= 3);
+}
+
+/**
+ * Si la referencia que el asesor escribió es la del producto: cada palabra suya con números
+ * ("BR006PP", "281") está en la referencia o el código del producto, y al menos una palabra
+ * coincide. Así "TREK EJ-281.B2 BR006PP" no pasa por la BR002PP y "silla trek" sí pasa.
+ */
+export function referenciaCoincide(escrita: string, producto: ProductoIdentificado): boolean {
+  const delProducto = new Set(palabras(`${producto.referencia} ${producto.codigo ?? ''}`));
+  const suyas = palabras(escrita);
+  return (
+    suyas.some((p) => delProducto.has(p)) &&
+    suyas.filter((p) => /\d/.test(p)).every((p) => delProducto.has(p))
+  );
+}
+
+/** La referencia en mayúsculas y sin espacios ni signos, para compararla exacta. */
+const compacta = (texto: string) =>
+  texto
+    .toLocaleUpperCase('es-CO')
+    .normalize('NFD')
+    .replace(/[^A-Z0-9]/g, '');
+
+type Items = EntradaArmarCotizacion['items'];
+
+/**
+ * Revisa que cada id sea de la referencia que nombra el ítem. Si no lo es y la referencia es
+ * exactamente la de un solo producto, usa ese: los ids se parecen y el modelo copia el vecino,
+ * pero la referencia es la que dijo el cliente. Si no, devuelve el error para el modelo.
+ */
+async function revisarItems(
+  items: Items,
+  puertos: Required<Pick<PuertosDelegacion, 'productosPorId'>> &
+    Pick<PuertosDelegacion, 'productosPorReferencia'>,
+): Promise<{ items: Items; correcciones: string[] } | ErrorParaModelo> {
+  const ids = items.flatMap((i) => (i.productoId === undefined ? [] : [i.productoId]));
+  if (ids.length === 0) return { items, correcciones: [] };
+  const porId = new Map((await puertos.productosPorId(ids)).map((p) => [p.id.toLowerCase(), p]));
+  const malos = items.filter((i) => {
+    if (i.productoId === undefined) return false;
+    const producto = porId.get(i.productoId.toLowerCase());
+    return !producto || !referenciaCoincide(i.referencia, producto);
+  });
+  if (malos.length === 0) return { items, correcciones: [] };
+
+  const exactos = new Map<string, ProductoIdentificado[]>();
+  if (puertos.productosPorReferencia) {
+    for (const p of await puertos.productosPorReferencia(malos.map((i) => i.referencia))) {
+      const clave = compacta(p.referencia);
+      exactos.set(clave, [...(exactos.get(clave) ?? []), p]);
+    }
+  }
+  const correcciones: string[] = [];
+  const problemas: string[] = [];
+  const revisados = items.map((item) => {
+    if (!malos.includes(item)) return item;
+    const unico = exactos.get(compacta(item.referencia));
+    if (unico?.length === 1) {
+      correcciones.push(`${item.referencia}: se usó el id ${unico[0]!.id}, no ${item.productoId}`);
+      return { ...item, productoId: unico[0]!.id };
+    }
+    const producto = porId.get(item.productoId!.toLowerCase());
+    problemas.push(
+      producto
+        ? `el id ${producto.id} es de ${producto.referencia}, no de ${item.referencia}`
+        : `no hay un producto con el id ${item.productoId}`,
+    );
+    return item;
+  });
+  if (problemas.length > 0) {
+    return {
+      error: {
+        codigo: 'ENTRADA_INVALIDA',
+        mensaje:
+          `No se cotizó nada: ${problemas.join('; ')}. Copia el id exacto del producto que pidió ` +
+          'el cliente desde buscar_productos u obtener_producto y vuelve a llamar, sin ' +
+          'preguntarle al cliente.',
+      },
+    };
+  }
+  return { items: revisados, correcciones };
 }
 
 function ultimoCarrito(llamadas: readonly LlamadaDeSubagente[]): LineaCarrito[] | null {
@@ -284,6 +391,18 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
         'el carrito del cliente con sus cantidades (0 quita el ítem). Devuelve el carrito.',
       inputSchema: entradaArmarCotizacion,
       execute: async (entrada, { abortSignal }) => {
+        let correcciones: string[] = [];
+        if (puertos.productosPorId) {
+          const revision = await revisarItems(entrada.items, {
+            productosPorId: puertos.productosPorId,
+            ...(puertos.productosPorReferencia
+              ? { productosPorReferencia: puertos.productosPorReferencia }
+              : {}),
+          });
+          if ('error' in revision) return revision;
+          entrada = { ...entrada, items: revision.items };
+          correcciones = revision.correcciones;
+        }
         // El cotizador recibe los ítems en JSON: así no se pierden los ids en una paráfrasis.
         const mensaje =
           `Ítems que el cliente quiere cotizar:\n${JSON.stringify(entrada.items)}` +
@@ -300,6 +419,7 @@ export function crearDelegacion(puertos: PuertosDelegacion): HerramientasDelegac
           respuesta: hecho.respuesta,
           productos: productosMencionados(hecho.respuesta, hecho.llamadas),
           carrito: ultimoCarrito(hecho.llamadas),
+          ...(correcciones.length > 0 ? { correcciones } : {}),
         };
       },
     }),

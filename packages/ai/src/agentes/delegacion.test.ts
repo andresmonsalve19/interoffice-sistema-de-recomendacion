@@ -12,6 +12,7 @@ import {
   HERRAMIENTAS_DE_AGENTE,
   herramientasDe,
   productosMencionados,
+  referenciaCoincide,
   type RegistroDelegacion,
   type Subagente,
 } from './delegacion.js';
@@ -278,6 +279,103 @@ describe('crearDelegacion', () => {
     await expect(
       delegacion.consultar_repuestos.execute!({ consulta: 'x' }, opcionesTool(control.signal)),
     ).rejects.toThrow();
+  });
+
+  it('armar_cotizacion rechaza un id que no es de la referencia, sin llamar al cotizador', async () => {
+    const preparar = vi.fn();
+    const productosPorId = vi
+      .fn()
+      .mockResolvedValue([{ id: ID_TREK, referencia: 'BR002PP DER', codigo: null }]);
+    const delegacion = crearDelegacion({
+      preparar,
+      herramientas: crearHerramientas(impl()),
+      productosPorId,
+    });
+    const salida = await delegacion.armar_cotizacion.execute!(
+      {
+        items: [
+          { productoId: ID_TREK, referencia: 'BR006PP', cantidad: 10 },
+          { productoId: ID_OTRA, referencia: 'R-50NY', cantidad: 1 },
+          { paqueteId: ID_RUEDA, referencia: 'Kit', cantidad: 1 },
+        ],
+      },
+      opcionesTool(),
+    );
+    expect(productosPorId).toHaveBeenCalledWith([ID_TREK, ID_OTRA]);
+    expect(preparar).not.toHaveBeenCalled();
+    expect(salida).toMatchObject({ error: { codigo: 'ENTRADA_INVALIDA' } });
+    const { mensaje } = (salida as { error: { mensaje: string } }).error;
+    expect(mensaje).toContain(`el id ${ID_TREK} es de BR002PP DER, no de BR006PP`);
+    expect(mensaje).toContain(`no hay un producto con el id ${ID_OTRA}`);
+  });
+
+  it('armar_cotizacion cambia el id por el de la referencia exacta y lo dice', async () => {
+    const vistos: LanguageModelV4CallOptions[] = [];
+    const modelo = modeloConPasos([[{ type: 'text', text: 'Listo.' }]], vistos);
+    const delegacion = crearDelegacion({
+      preparar: (agente) => Promise.resolve(preparado(agente, modelo)),
+      herramientas: crearHerramientas(impl()),
+      productosPorId: () =>
+        Promise.resolve([{ id: ID_TREK, referencia: 'TREK EJ-281.B2 BR002PP', codigo: null }]),
+      productosPorReferencia: () =>
+        Promise.resolve([{ id: ID_OTRA, referencia: 'TREK EJ-281.B2 BR006PP', codigo: null }]),
+    });
+    const salida = await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'trek ej-281.b2  br006pp', cantidad: 10 }] },
+      opcionesTool(),
+    );
+    const mensaje = JSON.stringify(vistos[0]!.prompt[1]);
+    expect(mensaje).toContain(ID_OTRA);
+    expect(mensaje).not.toContain(ID_TREK);
+    expect(salida).toMatchObject({ correcciones: [expect.stringContaining(ID_OTRA)] });
+  });
+
+  it('armar_cotizacion no corrige si la referencia es de varios productos', async () => {
+    const preparar = vi.fn();
+    const delegacion = crearDelegacion({
+      preparar,
+      herramientas: crearHerramientas(impl()),
+      productosPorId: () => Promise.resolve([{ id: ID_TREK, referencia: 'X 1', codigo: null }]),
+      productosPorReferencia: () =>
+        Promise.resolve([
+          { id: ID_OTRA, referencia: 'Y 2', codigo: null },
+          { id: ID_RUEDA, referencia: 'Y 2', codigo: null },
+        ]),
+    });
+    const salida = await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'Y 2', cantidad: 1 }] },
+      opcionesTool(),
+    );
+    expect(preparar).not.toHaveBeenCalled();
+    expect(salida).toMatchObject({ error: { codigo: 'ENTRADA_INVALIDA' } });
+  });
+
+  it('armar_cotizacion delega si cada id es de su referencia', async () => {
+    const modelo = modeloConPasos([[{ type: 'text', text: 'Listo.' }]]);
+    const delegacion = crearDelegacion({
+      preparar: (agente) => Promise.resolve(preparado(agente, modelo)),
+      herramientas: crearHerramientas(impl()),
+      productosPorId: () =>
+        Promise.resolve([{ id: ID_TREK, referencia: 'TREK EJ-280.B2 SIN BRAZO', codigo: '61' }]),
+    });
+    const salida = await delegacion.armar_cotizacion.execute!(
+      { items: [{ productoId: ID_TREK, referencia: 'silla trek', cantidad: 2 }] },
+      opcionesTool(),
+    );
+    expect(salida).toMatchObject({ respuesta: 'Listo.' });
+  });
+
+  it('referenciaCoincide compara palabras de la referencia y el código', () => {
+    const br006 = { id: ID_TREK, referencia: 'BR006PP', codigo: '600-123' };
+    expect(referenciaCoincide('BR006PP', br006)).toBe(true);
+    expect(referenciaCoincide('brazo br006pp', br006)).toBe(true);
+    expect(referenciaCoincide('600-123', br006)).toBe(true);
+    expect(referenciaCoincide('BR002PP', br006)).toBe(false);
+    expect(referenciaCoincide('BR', br006)).toBe(false);
+    const br002 = { id: ID_TREK, referencia: 'TREK EJ-281.B2 BR002PP', codigo: null };
+    expect(referenciaCoincide('TREK EJ-281.B2 BR006PP', br002)).toBe(false);
+    expect(referenciaCoincide('silla trek', br002)).toBe(true);
+    expect(referenciaCoincide('TREK EJ-281.B2 BR002PP', br002)).toBe(true);
   });
 
   it('los esquemas rechazan ítems sin id o con los dos ids', () => {
