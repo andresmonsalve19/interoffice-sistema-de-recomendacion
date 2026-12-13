@@ -501,10 +501,12 @@ describe('crearGateway.generarTexto', () => {
   it('si el tiempo total se acaba durante el respaldo, TIEMPO conserva los intentos', async () => {
     const { gateway } = armar({
       modelos: { 'principal-1': nunca, 'respaldo-1': nunca },
-      puertos: { tiempoPorIntentoMs: 40 },
+      // Márgenes amplios: con la máquina cargada, un temporizador de pocos ms llega tarde y el
+      // tiempo total se acaba antes de pasar al respaldo.
+      puertos: { tiempoPorIntentoMs: 200 },
     });
     await expect(
-      gateway.generarTexto('ASESOR', { mensajes: MENSAJES, tiempoMaximoMs: 70 }),
+      gateway.generarTexto('ASESOR', { mensajes: MENSAJES, tiempoMaximoMs: 350 }),
     ).rejects.toMatchObject({
       codigo: 'TIEMPO',
       intentos: [
