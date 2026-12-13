@@ -162,7 +162,9 @@ async function main(argumentos: string[]): Promise<number> {
         : `Gasto estimado: unos ${estimado.toLocaleString('es-CO')} tokens.`),
   );
   const cortar = () => {
-    console.error('\nCortando: se interrumpe lo que está en curso y se borra lo que creó…');
+    console.error(
+      '\nCortando: se interrumpe lo que está en curso y el candidato queda DESCARTADO…',
+    );
     servicio.cancelar();
   };
   process.once('SIGINT', cortar);
