@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import type { ClientePrisma } from '@interoffice/db';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
 
 /**
@@ -277,6 +277,7 @@ describe.skipIf(!conBd)(
         expect(d.uso).toMatchObject({ costoUsd: 0.385, llamadas: 3 });
         expect(d.uso.porAgente.map((u) => u.agente)).toEqual(['ASESOR', 'GUARDIAN']);
         expect(d.cliente?.id).toBe(s.cliente);
+        expect(d).toHaveProperty('evaluacion', null);
 
         const auditoria = await bd.auditLog.findMany({
           where: { entidad: 'Conversation', entidadId: s.conCliente },
@@ -285,6 +286,80 @@ describe.skipIf(!conBd)(
         expect(auditoria).toEqual([
           { accion: 'conversacion.consultada', actorId: adminId, antes: null, despues: null },
         ]);
+      });
+    });
+
+    it('el detalle trae la rúbrica del evaluador, con los motivos solo si son texto', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
+        const s = await sembrar(bd);
+        await bd.conversationEval.create({
+          data: {
+            conversationId: s.conCliente,
+            estado: 'CALIFICADA',
+            entendimiento: 5,
+            pertinencia: 4,
+            completitud: 3,
+            exactitud: 2,
+            politicas: 5,
+            claridad: 4,
+            eficiencia: 1,
+            puntaje: 68.57,
+            motivos: { entendimiento: 'Preguntó el uso', exactitud: 7 },
+            senales: { abandono: false },
+            modelo: 'modelo-evaluador',
+            calificadaAt: new Date('2032-03-05T13:00:00Z'),
+          },
+        });
+        const r = await enviar('GET', `/admin-api/conversaciones/${s.conCliente}`);
+        expect(r.statusCode).toBe(200);
+        const { evaluacion } = cuerpo<{
+          evaluacion: {
+            estado: string;
+            modelo: string | null;
+            criterios: {
+              criterio: string;
+              puntaje: number | null;
+              motivo: string | null;
+              critico: boolean;
+            }[];
+          };
+        }>(r);
+        expect(evaluacion).toMatchObject({ estado: 'CALIFICADA', modelo: 'modelo-evaluador' });
+        expect(evaluacion).not.toHaveProperty('senales');
+        expect(evaluacion.criterios.map((c) => c.criterio)).toEqual([
+          'entendimiento',
+          'pertinencia',
+          'completitud',
+          'exactitud',
+          'politicas',
+          'claridad',
+          'eficiencia',
+        ]);
+        expect(evaluacion.criterios[0]).toEqual({
+          criterio: 'entendimiento',
+          puntaje: 5,
+          motivo: 'Preguntó el uso',
+          critico: false,
+        });
+        // Un motivo que no es texto no se devuelve; exactitud y políticas son críticos.
+        expect(evaluacion.criterios[3]).toEqual({
+          criterio: 'exactitud',
+          puntaje: 2,
+          motivo: null,
+          critico: true,
+        });
+        expect(evaluacion.criterios[4]?.critico).toBe(true);
+
+        // Tras suprimir, los motivos quedan en null y el detalle sigue respondiendo.
+        await bd.conversationEval.update({
+          where: { conversationId: s.conCliente },
+          data: { motivos: Prisma.DbNull },
+        });
+        const despues = await enviar('GET', `/admin-api/conversaciones/${s.conCliente}`);
+        const sinMotivos = cuerpo<{ evaluacion: { criterios: { motivo: string | null }[] } }>(
+          despues,
+        );
+        expect(sinMotivos.evaluacion.criterios.every((c) => c.motivo === null)).toBe(true);
       });
     });
 

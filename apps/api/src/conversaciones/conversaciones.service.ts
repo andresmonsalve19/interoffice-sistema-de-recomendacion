@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ClientePrisma, EstadoEnvioCotizacion, Prisma } from '@interoffice/db';
+import { CRITERIOS_CRITICOS, CRITERIOS_EVALUADOR, type CriterioEvaluador } from '@interoffice/ai';
+import type {
+  ClientePrisma,
+  EstadoEnvioCotizacion,
+  EstadoEvaluacion,
+  Prisma,
+} from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
@@ -130,6 +136,24 @@ export class ConversacionesService {
         resumen: true,
         puntaje: true,
         sesion: SESION_CLIENTE,
+        // La calificación del evaluador (7.1): los criterios y su porqué; el error es un código.
+        evaluacion: {
+          select: {
+            estado: true,
+            intentos: true,
+            error: true,
+            calificadaAt: true,
+            modelo: true,
+            motivos: true,
+            entendimiento: true,
+            pertinencia: true,
+            completitud: true,
+            exactitud: true,
+            politicas: true,
+            claridad: true,
+            eficiencia: true,
+          },
+        },
         _count: {
           select: { mensajes: true, recomendaciones: true, cotizaciones: true, feedback: true },
         },
@@ -193,7 +217,7 @@ export class ConversacionesService {
       }),
     ]);
     const mensajes = recientes.reverse();
-    const { sesion, _count, puntaje, priceListNumero, ...resto } = conversacion;
+    const { sesion, _count, puntaje, priceListNumero, evaluacion, ...resto } = conversacion;
     const porAgente = usos.map((uso) => ({
       agente: uso.agente,
       llamadas: uso._count._all,
@@ -206,6 +230,7 @@ export class ConversacionesService {
       lista: priceListNumero,
       puntaje: puntaje === null ? null : Number(puntaje),
       cliente: sesion?.client ?? null,
+      evaluacion: evaluacionDe(evaluacion),
       mensajes,
       mensajesOmitidos: Math.max(0, _count.mensajes - mensajes.length),
       // Lo que pasó del tope de cada parte, para que el panel lo diga.
@@ -426,4 +451,41 @@ export class ConversacionesService {
  */
 function estadoDelEnvio(enviadaA: readonly string[], estado: EstadoEnvioCotizacion) {
   return enviadaA.length === 0 ? null : estado;
+}
+
+type FilaEvaluacion = {
+  estado: EstadoEvaluacion;
+  intentos: number;
+  error: string | null;
+  calificadaAt: Date | null;
+  modelo: string | null;
+  motivos: Prisma.JsonValue;
+} & Record<CriterioEvaluador, number | null>;
+
+/**
+ * La calificación del evaluador para el panel: cada criterio con su puntaje y su porqué. Los
+ * motivos son texto del modelo: se devuelven solo si son cadenas (al suprimir quedan en null).
+ */
+function evaluacionDe(fila: FilaEvaluacion | null) {
+  if (!fila) return null;
+  const motivos =
+    fila.motivos && typeof fila.motivos === 'object' && !Array.isArray(fila.motivos)
+      ? fila.motivos
+      : {};
+  return {
+    estado: fila.estado,
+    intentos: fila.intentos,
+    error: fila.error,
+    calificadaAt: fila.calificadaAt,
+    modelo: fila.modelo,
+    criterios: CRITERIOS_EVALUADOR.map((criterio) => {
+      const motivo = motivos[criterio];
+      return {
+        criterio,
+        puntaje: fila[criterio],
+        motivo: typeof motivo === 'string' ? motivo : null,
+        critico: (CRITERIOS_CRITICOS as readonly string[]).includes(criterio),
+      };
+    }),
+  };
 }
