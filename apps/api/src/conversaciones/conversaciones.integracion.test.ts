@@ -330,6 +330,8 @@ describe.skipIf(!conBd)(
           proveedor: 'OPENAI',
           modelo: 'modelo-evaluador',
           proximoIntentoAt: null,
+          intentosMaximos: 3,
+          suprimida: false,
           motivosSuprimidos: false,
         });
         expect(evaluacion).not.toHaveProperty('senales');
@@ -368,8 +370,13 @@ describe.skipIf(!conBd)(
         });
         const despues = await enviar('GET', `/admin-api/conversaciones/${s.conCliente}`);
         const sinMotivos = cuerpo<{
-          evaluacion: { motivosSuprimidos: boolean; criterios: { motivo: string | null }[] };
+          evaluacion: {
+            suprimida: boolean;
+            motivosSuprimidos: boolean;
+            criterios: { motivo: string | null }[];
+          };
         }>(despues);
+        expect(sinMotivos.evaluacion.suprimida).toBe(true);
         expect(sinMotivos.evaluacion.motivosSuprimidos).toBe(true);
         expect(sinMotivos.evaluacion.criterios.every((c) => c.motivo === null)).toBe(true);
         expect(cuerpo(despues)).not.toHaveProperty('suprimidaAt');

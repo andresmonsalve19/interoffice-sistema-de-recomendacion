@@ -378,13 +378,22 @@ export class EvaluadorService implements OnApplicationBootstrap, BeforeApplicati
         ORDER BY u.ultimo, c.id
         LIMIT ${lote}
       ),
+      -- Antes de escribir, la conversación en KEY SHARE y sin esperar: la que tenga en fila una
+      -- supresión o un guardado se salta. Así la llave foránea del INSERT no espera a la
+      -- supresión mientras esta espera una evaluación ya tomada aquí (bloqueo mutuo).
+      libres AS (
+        SELECT c.id FROM "Conversation" c
+        WHERE c.id IN (SELECT id FROM candidatas)
+        ORDER BY c.id
+        FOR KEY SHARE SKIP LOCKED
+      ),
       nuevos AS (
         SELECT id, orden FROM unnest(${ids}::uuid[]) WITH ORDINALITY AS t(id, orden)
       ),
       tomadas AS (
         INSERT INTO "ConversationEval" (id, "conversationId", estado, "tomadaAt", "updatedAt")
         SELECT nuevos.id, candidatas.id, 'EN_CURSO', ${ahora}, coalesce(candidatas.visto, ${ahora})
-        FROM candidatas JOIN nuevos USING (orden)
+        FROM candidatas JOIN nuevos USING (orden) JOIN libres ON libres.id = candidatas.id
         ON CONFLICT ("conversationId") DO UPDATE
           SET estado = 'EN_CURSO', "tomadaAt" = EXCLUDED."tomadaAt", "updatedAt" = ${ahora}
           WHERE "ConversationEval"."updatedAt" IS NOT DISTINCT FROM EXCLUDED."updatedAt"

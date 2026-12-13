@@ -115,7 +115,7 @@ Responde solo con un objeto JSON, sin texto antes ni después y sin Markdown, co
 function textoCorto(largo: number) {
   return z.string().transform((texto) =>
     quitarInvisibles(texto)
-      // eslint-disable-next-line no-control-regex
+      // eslint-disable-next-line no-control-regex -- quita los caracteres de control del texto
       .replace(/[\u0000-\u001f\u007f]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
@@ -251,7 +251,7 @@ function limpio(texto: string): string {
   return (
     quitarInvisibles(texto)
       .replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' / ')
-      // eslint-disable-next-line no-control-regex
+      // eslint-disable-next-line no-control-regex -- quita los caracteres de control del texto
       .replace(/[\u0000-\u001f\u007f]+/g, ' ')
       .replace(/</g, '‹')
       .replace(/>/g, '›')

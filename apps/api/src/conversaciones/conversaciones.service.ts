@@ -8,6 +8,7 @@ import type {
   ProveedorIA,
 } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { OPCIONES_EVALUADOR_DEFECTO } from '../evaluador/evaluador.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
 import { rango } from '../comun/paginacion.js';
@@ -485,6 +486,10 @@ function evaluacionDe(fila: FilaEvaluacion | null, suprimida: boolean) {
     intentos: fila.intentos,
     error: fila.error,
     proximoIntentoAt: fila.proximoIntentoAt,
+    /** Los intentos que cuentan antes de esperar un mensaje nuevo (las opciones por defecto). */
+    intentosMaximos: OPCIONES_EVALUADOR_DEFECTO.intentosMaximos,
+    /** Suprimida: no se vuelve a calificar (la toma la excluye). */
+    suprimida,
     calificadaAt: fila.calificadaAt,
     proveedor: fila.proveedor,
     modelo: fila.modelo,
