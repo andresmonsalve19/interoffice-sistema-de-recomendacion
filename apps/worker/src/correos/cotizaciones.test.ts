@@ -36,9 +36,34 @@ describe('enviarCotizacion (sin BD)', () => {
   it('si el correo salió pero no se puede guardar ENVIADA, no lanza: un reintento lo repetiría', async () => {
     const enviar = vi.fn(() => Promise.resolve());
     const { bd, update } = bdFalsa({ marcar: () => Promise.reject(new Error('BD caída')) });
-    expect(await enviarCotizacion(bd, { enviar }, ID, { ultimoIntento: false })).toBe('SIN_MARCA');
+    const pausas: number[] = [];
+    const pausa = (intento: number) => (pausas.push(intento), 0);
+    expect(await enviarCotizacion(bd, { enviar }, ID, { ultimoIntento: false, pausa })).toBe(
+      'SIN_MARCA',
+    );
     expect(enviar).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledTimes(3);
+    // Espera antes del 2.º y del 3.er intento: un corte breve no gasta los tres de una vez.
+    expect(pausas).toEqual([2, 3]);
+  });
+
+  it('si la marca falla una vez y luego entra, queda ENVIADA', async () => {
+    let fallas = 1;
+    const { bd } = bdFalsa({
+      marcar: () => (fallas-- > 0 ? Promise.reject(new Error('corte')) : Promise.resolve({})),
+    });
+    expect(
+      await enviarCotizacion(bd, enviadorOk, ID, { ultimoIntento: false, pausa: () => 0 }),
+    ).toBe('ENVIADA');
+  });
+
+  it('una cotización guardada sin correo por un tope no se envía', async () => {
+    const enviar = vi.fn(() => Promise.resolve());
+    const { bd } = bdFalsa({
+      leer: () => Promise.resolve({ envioEstado: 'NO_ENVIADA', enviadaA: ['x@prueba.test'] }),
+    });
+    expect(await enviarCotizacion(bd, { enviar }, ID, { ultimoIntento: false })).toBe('NO_EXISTE');
+    expect(enviar).not.toHaveBeenCalled();
   });
 
   it('en el último intento la deja FALLIDA aunque falle la lectura, no solo el SMTP', async () => {

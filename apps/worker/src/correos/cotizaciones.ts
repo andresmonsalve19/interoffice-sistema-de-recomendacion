@@ -35,6 +35,10 @@ export type ResultadoEnvio = 'ENVIADA' | 'SIN_MARCA' | 'YA_ENVIADA' | 'NO_EXISTE
 
 /** Veces que se intenta guardar `ENVIADA` después de que el correo salió. */
 const INTENTOS_MARCA = 3;
+/** Pausa antes del 2.º y el 3.er intento de la marca. */
+const PAUSA_MARCA_MS = [250, 1000] as const;
+
+const esperar = (ms: number) => new Promise<void>((listo) => setTimeout(listo, ms));
 
 /**
  * Envía la cotización si aún no salió. Si algo falla antes de que el correo salga, lanza el
@@ -47,7 +51,12 @@ export async function enviarCotizacion(
   bd: ClientePrisma,
   enviador: EnviadorCotizacion,
   cotizacionId: string,
-  opciones: { ultimoIntento: boolean; ahora?: () => Date },
+  opciones: {
+    ultimoIntento: boolean;
+    ahora?: () => Date;
+    /** Solo pruebas: la pausa antes del intento `n` de la marca. */
+    pausa?: (intento: number) => number;
+  },
 ): Promise<ResultadoEnvio> {
   try {
     const cotizacion = await bd.quote.findUnique({
@@ -56,6 +65,8 @@ export async function enviarCotizacion(
     });
     if (!cotizacion || cotizacion.enviadaA.length === 0) return 'NO_EXISTE';
     if (cotizacion.envioEstado === 'ENVIADA') return 'YA_ENVIADA';
+    // Guardada sin correo por un tope (ADR-023): la API no la encola; si llega, no se envía.
+    if (cotizacion.envioEstado === 'NO_ENVIADA') return 'NO_EXISTE';
     const datos = await cargarCotizacion(bd, cotizacionId);
     if (!datos) return 'NO_EXISTE';
     const { asunto, texto } = correoCotizacion(datos);
@@ -79,6 +90,8 @@ export async function enviarCotizacion(
   }
   const enviadaAt = (opciones.ahora ?? (() => new Date()))();
   for (let intento = 1; intento <= INTENTOS_MARCA; intento += 1) {
+    // Un corte breve de la BD no gasta los tres intentos de una vez: 0, 250 ms y 1 s.
+    if (intento > 1) await esperar(opciones.pausa?.(intento) ?? PAUSA_MARCA_MS[intento - 2] ?? 0);
     try {
       await bd.quote.update({
         where: { id: cotizacionId },
