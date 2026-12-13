@@ -223,6 +223,18 @@ describe('crearGateway.probar', () => {
       codigo: 'SIN_PROMPT',
     });
   });
+
+  it('con un plazo por intento menor, el respaldo alcanza dentro del tiempo total', async () => {
+    const { gateway, avisos } = armar({
+      modelos: { 'principal-1': nunca, 'respaldo-1': () => Promise.resolve(respuesta('listo')) },
+    });
+    const resultado = await gateway.probar('ASESOR', {
+      tiempoPorIntentoMs: 30,
+      tiempoMaximoMs: 2_000,
+    });
+    expect(resultado.respondio.respaldo).toBe(true);
+    expect(avisos[0]).toMatchObject({ motivo: 'tiempo', siguiente: 'respaldo' });
+  });
 });
 
 describe('crearGateway.generarTexto', () => {
@@ -439,9 +451,28 @@ describe('crearGateway.generarTexto', () => {
     const inicio = Date.now();
     await expect(
       gateway.generarTexto('ASESOR', { mensajes: MENSAJES, senal: controlador.signal }),
-    ).rejects.toMatchObject({ codigo: 'CANCELADA' });
+    ).rejects.toMatchObject({
+      codigo: 'CANCELADA',
+      intentos: [{ modelo: 'principal-1', estadoHttp: 503, llamadas: 1 }],
+    });
     expect(Date.now() - inicio).toBeLessThan(2000);
     expect(llamadas['respaldo-1']).toBeUndefined();
+  });
+
+  it('si el tiempo total se acaba durante el respaldo, TIEMPO conserva los intentos', async () => {
+    const { gateway } = armar({
+      modelos: { 'principal-1': nunca, 'respaldo-1': nunca },
+      puertos: { tiempoPorIntentoMs: 40 },
+    });
+    await expect(
+      gateway.generarTexto('ASESOR', { mensajes: MENSAJES, tiempoMaximoMs: 70 }),
+    ).rejects.toMatchObject({
+      codigo: 'TIEMPO',
+      intentos: [
+        { modelo: 'principal-1', motivo: 'tiempo', llamadas: 1 },
+        { modelo: 'respaldo-1', motivo: 'tiempo', llamadas: 1 },
+      ],
+    });
   });
 
   it('si fallan los dos, ErrorDeIA PROVEEDOR sin la conversación ni la causa', async () => {
@@ -530,7 +561,9 @@ describe('streaming', () => {
   ];
 
   function armarFlujo(
-    principal: () => Promise<{ stream: ReadableStream<LanguageModelV4StreamPart> }>,
+    principal: (
+      llamada: LanguageModelV4CallOptions,
+    ) => Promise<{ stream: ReadableStream<LanguageModelV4StreamPart> }>,
     extra: Partial<PuertosGateway> = {},
   ) {
     const usos: UsoDeLlamada[] = [];
@@ -551,9 +584,9 @@ describe('streaming', () => {
         new MockLanguageModelV4({
           doStream:
             modelo === 'principal-1'
-              ? () => {
+              ? (llamada) => {
                   abiertos++;
-                  return principal();
+                  return principal(llamada);
                 }
               : () => Promise.resolve(flujo(TEXTO)),
         }),
@@ -673,11 +706,14 @@ describe('streaming', () => {
   });
 
   it('el plazo del intento no corta un flujo que ya empezó', async () => {
+    let senal: AbortSignal | undefined;
     const { gateway } = armarFlujo(
-      () =>
-        Promise.resolve({
+      (llamada) => {
+        senal = llamada.abortSignal;
+        return Promise.resolve({
           stream: simulateReadableStream({ chunks: TEXTO, chunkDelayInMs: 25 }),
-        }),
+        });
+      },
       { tiempoPorIntentoMs: 40 },
     );
     const preparado = await gateway.preparar('ASESOR');
@@ -688,6 +724,40 @@ describe('streaming', () => {
     });
     expect(await resultado.text).toBe('Hola');
     expect(preparado.modelo.respondio).toMatchObject({ respaldo: false });
+    // El flujo duró más que el plazo y su señal sigue sin abortar.
+    expect(senal?.aborted).toBe(false);
+  });
+
+  it('un flujo que llega después del plazo se cancela', async () => {
+    let cancelado = false;
+    const { gateway } = armarFlujo(
+      () =>
+        new Promise((resolver) =>
+          setTimeout(() => {
+            resolver({
+              stream: new ReadableStream<LanguageModelV4StreamPart>({
+                start(controlador) {
+                  controlador.enqueue({ type: 'stream-start', warnings: [] });
+                },
+                cancel() {
+                  cancelado = true;
+                },
+              }),
+            });
+          }, 60),
+        ),
+      { tiempoPorIntentoMs: 20 },
+    );
+    const preparado = await gateway.preparar('ASESOR');
+    const resultado = streamText({
+      model: preparado.modelo,
+      messages: MENSAJES,
+      ...preparado.ajustes,
+    });
+    expect(await resultado.text).toBe('Hola');
+    await vi.waitFor(() => {
+      expect(cancelado).toBe(true);
+    });
   });
 
   it('una excepción a mitad del flujo llega saneada, se avisa y el uso queda sin medir', async () => {

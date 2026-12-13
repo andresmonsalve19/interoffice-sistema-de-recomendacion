@@ -23,8 +23,13 @@ export interface OpcionesGateway {
   tiempoPorIntentoMs?: number;
 }
 
-/** Tiempo total de la prueba del panel: dos modelos con su plazo por intento caben de sobra. */
-const TIEMPO_PRUEBA_MS = 30_000;
+/**
+ * Tiempos de la prueba del panel: 11 s por intento, para que el respaldo alcance a contestar si
+ * el principal se cuelga (2 × 11 s), y 25 s en total, por debajo de los 30 s que el panel espera
+ * cada pedido (`ESPERA_MAXIMA_MS`), con margen para leer la configuración y auditar.
+ */
+const TIEMPO_PRUEBA_MS = 25_000;
+const INTENTO_PRUEBA_MS = 11_000;
 
 /** Resultado de probar un agente desde el panel: nunca trae el texto de un error del proveedor. */
 export type ResultadoPrueba =
@@ -170,6 +175,24 @@ export class GatewayIaService {
     });
   }
 
+  /**
+   * Si el modelo que respondió no tiene precio vigente. La prueba ya se cobró: si la consulta
+   * falla, no se convierte en un 500 que invita a repetirla; se avisa como sin precio.
+   */
+  private async sinPrecio({ proveedor, modelo }: Respondio): Promise<boolean> {
+    try {
+      return (await this.precioVigente(proveedor, modelo)) === null;
+    } catch (error) {
+      this.registro.warn({
+        evento: 'ia.precio_sin_leer',
+        proveedor,
+        modelo,
+        error: error instanceof Error ? error.name : 'desconocido',
+      });
+      return true;
+    }
+  }
+
   /** El id de la configuración del agente, para la auditoría; `null` si no existe. */
   async idDeAgente(agente: AgenteIA): Promise<string | null> {
     const fila = await this.bd.agentConfig.findUnique({ where: { agente }, select: { id: true } });
@@ -184,15 +207,17 @@ export class GatewayIaService {
     const inicio = performance.now();
     const duracion = () => Math.round(performance.now() - inicio);
     try {
-      const resultado = await this.gateway.probar(agente, { tiempoMaximoMs: TIEMPO_PRUEBA_MS });
-      const { proveedor, modelo } = resultado.respondio;
+      const resultado = await this.gateway.probar(agente, {
+        tiempoMaximoMs: TIEMPO_PRUEBA_MS,
+        tiempoPorIntentoMs: INTENTO_PRUEBA_MS,
+      });
       return {
         ok: true,
         respondio: resultado.respondio,
         tokensEntrada: resultado.tokensEntrada,
         tokensSalida: resultado.tokensSalida,
         duracionMs: duracion(),
-        sinPrecio: (await this.precioVigente(proveedor, modelo)) === null,
+        sinPrecio: await this.sinPrecio(resultado.respondio),
       };
     } catch (error) {
       if (!ErrorDeIA.esInstancia(error)) throw error;

@@ -93,13 +93,21 @@ export interface ContextoLlamada {
   conversacionId?: string | null;
 }
 
-export interface OpcionesProbar {
+interface OpcionesDeTiempo {
   senal?: AbortSignal;
   /** Tiempo máximo de toda la llamada, con reintentos y respaldo. Por defecto, 60 s. */
   tiempoMaximoMs?: number;
 }
 
-export interface OpcionesGenerarTexto extends ContextoLlamada, OpcionesProbar {
+export interface OpcionesProbar extends OpcionesDeTiempo {
+  /**
+   * Plazo de cada intento, si es menor que el del gateway: para que el respaldo alcance a
+   * contestar dentro de un tiempo total corto.
+   */
+  tiempoPorIntentoMs?: number;
+}
+
+export interface OpcionesGenerarTexto extends ContextoLlamada, OpcionesDeTiempo {
   mensajes: ModelMessage[];
 }
 
@@ -145,7 +153,11 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
     agente: AgenteIA,
     config: ConfiguracionAgente,
     contexto: ContextoLlamada,
+    plazoPedidoMs?: number,
   ): ModeloConRespaldo {
+    const plazos = [puertos.tiempoPorIntentoMs, plazoPedidoMs].filter(
+      (ms): ms is number => ms !== undefined,
+    );
     return crearModeloConRespaldo({
       agente,
       principal: config.principal,
@@ -159,9 +171,7 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
       alUsoSinMedir: puertos.alUsoSinMedir?.bind(puertos) ?? NADA,
       ...(puertos.reintentos === undefined ? {} : { reintentos: puertos.reintentos }),
       ...(puertos.esperaBaseMs === undefined ? {} : { esperaBaseMs: puertos.esperaBaseMs }),
-      ...(puertos.tiempoPorIntentoMs === undefined
-        ? {}
-        : { tiempoPorIntentoMs: puertos.tiempoPorIntentoMs }),
+      ...(plazos.length === 0 ? {} : { tiempoPorIntentoMs: Math.min(...plazos) }),
     });
   }
 
@@ -200,7 +210,7 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
     system: string | undefined,
     mensajes: ModelMessage[],
     ajustes: AjustesAgente,
-    opciones: OpcionesProbar,
+    opciones: OpcionesDeTiempo,
   ): Promise<TextoGenerado> {
     const tiempo = AbortSignal.timeout(opciones.tiempoMaximoMs ?? 60_000);
     const senal = opciones.senal ? AbortSignal.any([opciones.senal, tiempo]) : tiempo;
@@ -251,7 +261,7 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
   async function probar(agente: AgenteIA, opciones: OpcionesProbar = {}): Promise<TextoGenerado> {
     const config = await leerConfiguracion(agente);
     return ejecutar(
-      armarModelo(agente, config, {}),
+      armarModelo(agente, config, {}, opciones.tiempoPorIntentoMs),
       undefined,
       [{ role: 'user', content: MENSAJE_PRUEBA }],
       ajustesDe(config, TOKENS_PRUEBA),

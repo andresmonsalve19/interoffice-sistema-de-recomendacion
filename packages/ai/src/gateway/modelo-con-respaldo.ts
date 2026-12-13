@@ -132,8 +132,9 @@ class ErrorEnFlujo extends Error {
 
 const NADA = () => undefined;
 
-function cancelada(): ErrorDeIA {
-  return new ErrorDeIA('CANCELADA', 'Se canceló la llamada a la IA.');
+/** Con los intentos que ya fallaron: si fue por el tiempo total, el panel dice qué pasó. */
+function cancelada(intentos: readonly IntentoFallido[] = []): ErrorDeIA {
+  return new ErrorDeIA('CANCELADA', 'Se canceló la llamada a la IA.', [...intentos]);
 }
 
 function nombreDe(error: unknown): string {
@@ -340,13 +341,19 @@ export function crearModeloConRespaldo(opciones: OpcionesModeloConRespaldo): Mod
         continue;
       }
       for (let llamadas = 1; ; llamadas++) {
-        if (senal?.aborted) throw cancelada();
+        if (senal?.aborted) throw cancelada(intentos);
         const limite = plazo(tiempoPorIntentoMs, senal);
         try {
           const ajustada = { ...ajustar(candidato.proveedor, llamada), abortSignal: limite.senal };
           return await ejecutar(creada.modelo, ajustada, candidato, { llamadas, plazo: limite });
         } catch (error) {
-          if (senal?.aborted) throw cancelada();
+          if (senal?.aborted) {
+            // El tiempo total (o quien llamó) cortó este intento: queda como sin respuesta a tiempo.
+            intentos.push(
+              intentoDe(candidato, { motivo: 'tiempo', reintentable: false }, llamadas),
+            );
+            throw cancelada(intentos);
+          }
           // Un plazo vencido no se reintenta en el mismo modelo: se pasa al respaldo.
           const fallo: DescripcionDeFallo = limite.vencio()
             ? { motivo: 'tiempo', reintentable: false }
@@ -360,7 +367,12 @@ export function crearModeloConRespaldo(opciones: OpcionesModeloConRespaldo): Mod
             intentos.push(intento);
             break;
           }
-          await esperar(espera, senal);
+          try {
+            await esperar(espera, senal);
+          } catch {
+            intentos.push(intento);
+            throw cancelada(intentos);
+          }
         } finally {
           limite.cerrar();
         }
@@ -479,7 +491,16 @@ export function crearModeloConRespaldo(opciones: OpcionesModeloConRespaldo): Mod
     doStream(llamada): Promise<LanguageModelV4StreamResult> {
       return conRespaldo(llamada, async (modelo, ajustada, candidato, intento) => {
         const senal = ajustada.abortSignal;
-        const resultado = await carrera(modelo.doStream(ajustada), senal);
+        const pendiente = modelo.doStream(ajustada);
+        let resultado: LanguageModelV4StreamResult;
+        try {
+          resultado = await carrera(pendiente, senal);
+        } catch (error) {
+          // Si el flujo llega después del corte (un proveedor que no atiende la señal), se
+          // cancela: si no, seguiría generando tokens que se cobran.
+          pendiente.then((tarde) => tarde.stream.cancel().catch(NADA), NADA);
+          throw error;
+        }
         const lector = resultado.stream.getReader();
         const iniciales: LanguageModelV4StreamPart[] = [];
         try {

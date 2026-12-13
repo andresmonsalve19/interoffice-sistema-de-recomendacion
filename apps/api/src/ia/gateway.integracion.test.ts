@@ -189,6 +189,24 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
     );
   });
 
+  it('si no se puede leer el precio, la prueba que respondió sale bien y avisa sin precio', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { app, enviar } = contexto;
+        const { configurar } = await preparar(contexto);
+        await configurar({ proveedor: 'OPENAI', modelo: 'gpt-prueba-gateway', respaldo: null });
+        // `precioVigente` es privado: se reemplaza para simular que la consulta falla.
+        const servicio = app.get<GatewayIaService, { precioVigente: () => Promise<unknown> }>(
+          GatewayIaService,
+        );
+        vi.spyOn(servicio, 'precioVigente').mockRejectedValue(new Error('bd caída'));
+        expect(await probar(enviar)).toMatchObject({ ok: true, sinPrecio: true });
+      },
+      opciones,
+    );
+  });
+
   it('si fallan los dos dice por qué sin el mensaje del proveedor, y no deja probar seguido', async () => {
     await conApp(
       prisma,
