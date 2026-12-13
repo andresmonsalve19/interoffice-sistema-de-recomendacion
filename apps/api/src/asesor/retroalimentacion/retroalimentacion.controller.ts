@@ -29,12 +29,18 @@ export const REGLAS_RETROALIMENTACION = {
   },
 } as const satisfies Record<string, Regla>;
 
-const esquemaVoto = z.strictObject({
-  conversacionId: uuid(),
-  mensajeId: uuid(),
-  valor: z.enum(['UP', 'DOWN']),
-  comentario: textoLargo(LARGO_MAXIMO_COMENTARIO).optional(),
-});
+const esquemaVoto = z
+  .strictObject({
+    conversacionId: uuid(),
+    mensajeId: uuid(),
+    valor: z.enum(['UP', 'DOWN']),
+    comentario: textoLargo(LARGO_MAXIMO_COMENTARIO).optional(),
+  })
+  // El comentario va solo con 👎 («¿Qué le faltó?», ADR-024): con 👍 no se guarda texto libre.
+  .refine((voto) => voto.comentario === undefined || voto.valor === 'DOWN', {
+    path: ['comentario'],
+    message: 'El comentario va solo con 👎.',
+  });
 
 /** 👍 o 👎 a una respuesta del asesor, con un comentario opcional (tarea 6.4, ADR-024). */
 @Controller('api/cliente/retroalimentacion')

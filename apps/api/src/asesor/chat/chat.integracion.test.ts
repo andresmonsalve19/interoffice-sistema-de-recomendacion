@@ -20,6 +20,8 @@ import {
 import { GALLETA_CLIENTE } from '../../auth-admin/galleta.js';
 import { ENTORNO_PRUEBA } from '../../entorno.prueba.js';
 import { MENSAJE_FALLA_CHAT, REGLAS_CHAT } from './chat.controller.js';
+import { REGLAS_RETROALIMENTACION } from '../retroalimentacion/retroalimentacion.controller.js';
+import { RetroalimentacionService } from '../retroalimentacion/retroalimentacion.service.js';
 import { PresupuestoService } from '../../ia/presupuesto.service.js';
 import {
   ChatService,
@@ -821,6 +823,10 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
     );
   });
 
+  it('el tope de calificaciones por conexión es mayor que el de una sesión', () => {
+    expect(REGLAS_RETROALIMENTACION.ip.max).toBeGreaterThan(REGLAS_RETROALIMENTACION.sesion.max);
+  });
+
   it('califica la respuesta del asesor: un voto por respuesta y solo la de su sesión', async () => {
     await conApp(
       prisma,
@@ -854,6 +860,10 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
           comentario: '  No tenía la silla que busco.  ',
         });
         expect(segundo.statusCode).toBe(204);
+        expect(
+          (await contexto.bd.feedback.findUniqueOrThrow({ where: { messageId: mensajeId! } }))
+            .comentario,
+        ).toBe('No tenía la silla que busco.');
         const tercero = await votar({ conversacionId, mensajeId, valor: 'UP' });
         expect(tercero.statusCode).toBe(204);
         const votos = await contexto.bd.feedback.findMany({ where: { messageId: mensajeId! } });
@@ -895,12 +905,48 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
           { conversacionId, mensajeId, valor: 'UP', comentario: 'x'.repeat(501) },
           { conversacionId, mensajeId, valor: 'UP', comentario: 'hola​mundo' },
           { conversacionId, mensajeId, valor: 'UP', comentario: '' },
+          { conversacionId, mensajeId, valor: 'UP', comentario: 'Muy buena.' },
         ]) {
           expect((await votar(malo)).statusCode).toBe(400);
         }
         expect(
           await contexto.bd.feedback.count({ where: { conversationId: conversacionId! } }),
         ).toBe(1);
+
+        // El comentario se guarda sin correos ni números largos (ADR-024).
+        await votar({
+          conversacionId,
+          mensajeId,
+          valor: 'DOWN',
+          comentario: 'Llámenme al 300 123 4567 o a ana@correo.co',
+        });
+        expect(
+          (await contexto.bd.feedback.findUniqueOrThrow({ where: { messageId: mensajeId! } }))
+            .comentario,
+        ).toBe('Llámenme al [número] o a [correo]');
+
+        // Si la sesión se cerró (la supresión la cierra con la sesión en fila), el voto que
+        // esperaba no guarda nada (docs/03 §31). La guardia ya la rechaza: se llama al servicio.
+        const { clientSessionId } = await contexto.bd.conversation.findUniqueOrThrow({
+          where: { id: conversacionId! },
+          select: { clientSessionId: true },
+        });
+        const sesionCerrada = await contexto.bd.clientSession.update({
+          where: { id: clientSessionId! },
+          data: { revokedAt: new Date() },
+          select: { id: true, priceListId: true },
+        });
+        await expect(
+          contexto.app
+            .get(RetroalimentacionService)
+            .votar(
+              { ...sesionCerrada, clienteVerificadoId: null },
+              { conversacionId: conversacionId!, mensajeId: mensajeId!, valor: 'UP' },
+            ),
+        ).rejects.toMatchObject({ codigo: 'no_encontrado' });
+        expect(
+          await contexto.bd.feedback.findUniqueOrThrow({ where: { messageId: mensajeId! } }),
+        ).toMatchObject({ valor: 'DOWN', comentario: 'Llámenme al [número] o a [correo]' });
       },
       opciones,
     );

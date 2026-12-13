@@ -127,8 +127,8 @@ export class ChatService implements BeforeApplicationShutdown {
   private readonly ocupadas = new Set<string>();
   /** Los guardados pendientes (para las pruebas y el apagado). */
   private readonly pendientes = new Set<Promise<ResumenTurno>>();
-  /** El guardado del turno en curso de cada sesión, para quien necesite esperarlo. */
-  private readonly turnos = new Map<string, Promise<ResumenTurno>>();
+  /** El turno en curso de cada sesión (su respuesta y su guardado), para quien deba esperarlo. */
+  private readonly turnos = new Map<string, { mensajeId: string; fin: Promise<ResumenTurno> }>();
   /** Corta los turnos en curso al apagar, para que se guarden como interrumpidos. */
   private readonly apagado = new AbortController();
 
@@ -144,19 +144,21 @@ export class ChatService implements BeforeApplicationShutdown {
   }
 
   /**
-   * Espera, a lo sumo `maximoMs`, a que se guarde la respuesta en curso de la sesión. La web ve
-   * el final del flujo un instante antes de que la respuesta quede en la BD; quien la califica
-   * enseguida espera aquí en vez de recibir un 404.
+   * Espera, a lo sumo `maximoMs`, a que se guarde la respuesta `mensajeId` si es la del turno en
+   * curso de la sesión; si no, vuelve enseguida. La web ve el final del flujo un instante antes
+   * de que la respuesta quede en la BD; quien la califica enseguida espera aquí en vez de
+   * recibir un 404. Devuelve si hubo que esperar.
    */
-  async esperarGuardado(sesionId: string, maximoMs: number): Promise<void> {
+  async esperarGuardado(sesionId: string, mensajeId: string, maximoMs: number): Promise<boolean> {
     const turno = this.turnos.get(sesionId);
-    if (!turno) return;
+    if (turno?.mensajeId !== mensajeId) return false;
     let reloj: NodeJS.Timeout | undefined;
     const plazo = new Promise<void>((resolver) => {
       reloj = setTimeout(resolver, maximoMs);
     });
-    await Promise.race([turno, plazo]);
+    await Promise.race([turno.fin, plazo]);
     clearTimeout(reloj);
+    return true;
   }
 
   /**
@@ -303,10 +305,10 @@ export class ChatService implements BeforeApplicationShutdown {
     const mensajeId = uuid7();
     const fin = this.guardarAlTerminar(sesion, conversacionId, mensajeId, asesor, ia, subagentes);
     this.pendientes.add(fin);
-    this.turnos.set(sesion.id, fin);
+    this.turnos.set(sesion.id, { mensajeId, fin });
     void fin.finally(() => {
       this.pendientes.delete(fin);
-      if (this.turnos.get(sesion.id) === fin) this.turnos.delete(sesion.id);
+      if (this.turnos.get(sesion.id)?.fin === fin) this.turnos.delete(sesion.id);
     });
     return {
       conversacionId,

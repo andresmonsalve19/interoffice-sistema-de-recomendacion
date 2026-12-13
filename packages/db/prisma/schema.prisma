@@ -505,7 +505,7 @@ model Message {
   createdAt      DateTime   @default(now())
 
   conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  feedback     Feedback[]
+  feedback     Feedback?
 
   @@index([conversationId, createdAt])
 }
