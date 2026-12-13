@@ -71,6 +71,12 @@ export interface OpcionesTurno<H extends ToolSet> {
    * lee el asesor (ADR-019).
    */
   promptsProtegidos?: readonly string[];
+  /**
+   * Ejemplos de la memoria de casos (tarea 7.5, ADR-029): van después del prompt, en las
+   * instrucciones del sistema, pero no entran en las huellas del guardián. No son secretos, y el
+   * asesor puede responder parecido sin que eso sea una fuga.
+   */
+  ejemplos?: string;
   /** Para registrar el fallo del proveedor (sin el error: puede traer la conversación). */
   alFallar?: (error: unknown) => void;
 }
@@ -105,7 +111,8 @@ export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): Tur
   let fallo: { error: unknown } | undefined;
   const resultado = streamText({
     model: agente.modelo,
-    system: agente.system,
+    // El prompt va primero y sin cambios: los ejemplos al final no rompen la caché del prefijo.
+    system: opciones.ejemplos ? `${agente.system}\n\n${opciones.ejemplos}` : agente.system,
     messages: [...opciones.historial, { role: 'user', content: opciones.mensaje }],
     tools: herramientas,
     ...agente.ajustes,
