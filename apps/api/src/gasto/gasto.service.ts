@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { type AccionTope, AgenteIA, type ClientePrisma, Prisma } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
+import { Compartida } from '../comun/compartida.js';
 import { PRISMA } from '../configuracion.js';
 import {
   alertasAlcanzadas,
@@ -81,30 +82,6 @@ const SUMA = {
 } as const;
 
 type Resumen = Awaited<ReturnType<GastoService['resumen']>>;
-
-/**
- * Una consulta que comparten los flujos: mientras siga vigente para la misma llave, quien la
- * pida recibe la misma promesa (también la que aún está en curso). Un error no se guarda.
- */
-export class Compartida<T> {
-  private actual: { promesa: Promise<T>; desde: number; llave: string } | null = null;
-
-  constructor(private readonly vigenciaMs: number) {}
-
-  obtener(llave: string, calcular: () => Promise<T>): Promise<T> {
-    const ahora = Date.now();
-    const previa = this.actual;
-    if (previa && previa.llave === llave && ahora - previa.desde < this.vigenciaMs) {
-      return previa.promesa;
-    }
-    const nueva = { promesa: calcular(), desde: ahora, llave };
-    this.actual = nueva;
-    nueva.promesa.catch(() => {
-      if (this.actual === nueva) this.actual = null;
-    });
-    return nueva.promesa;
-  }
-}
 
 /**
  * Gasto de la IA (tarea 4.5, docs/04 §7): suma los `UsageEvent` que registra el gateway (fase

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { crearAppCon } from '../app.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
-import { ErrorApi } from './error-api.js';
+import { ErrorApi, ErrorNoDisponible } from './error-api.js';
 import { RegistroNest } from './registro.js';
 import { MAX_DETALLES, ValidacionZod } from './validacion.js';
 
@@ -40,6 +40,16 @@ class PruebaController {
   @Get('interno-api')
   internoApi() {
     throw new ErrorApi(500, 'secreto', 'Detalle interno que no debe salir');
+  }
+
+  @Get('no-disponible')
+  noDisponible() {
+    throw new ErrorNoDisponible('asesor_no_disponible', 'El asesor no está disponible.');
+  }
+
+  @Get('ocupado')
+  ocupado() {
+    throw new ErrorApi(503, 'servicio_ocupado', 'Detalle que no debe salir');
   }
 
   @Post('registro')
@@ -185,6 +195,20 @@ describe('base de la API', () => {
       expect(r.body).not.toMatch(/postgres|clave|secreto|Detalle/i);
     },
   );
+
+  it('un 503 propio lleva su código y su mensaje, sin el id de la solicitud', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/prueba/no-disponible' });
+    expect(r.statusCode).toBe(503);
+    expect(r.json()).toEqual({
+      error: 'asesor_no_disponible',
+      mensaje: 'El asesor no está disponible.',
+    });
+    // Cualquier otro 503 sigue genérico.
+    const otro = await app.inject({ method: 'GET', url: '/api/prueba/ocupado' });
+    expect(otro.statusCode).toBe(503);
+    expect(otro.json()).toMatchObject({ error: 'no_disponible' });
+    expect(otro.body).not.toMatch(/Detalle/);
+  });
 
   it('responde 404 en español en una ruta que no existe', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/no-existe' });

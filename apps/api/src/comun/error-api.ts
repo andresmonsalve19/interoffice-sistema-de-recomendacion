@@ -29,3 +29,14 @@ export class ErrorApi extends HttpException {
     super(mensaje, estado);
   }
 }
+
+/**
+ * Un 503 que no es una falla sino un estado que la persona debe conocer (la IA detenida por el
+ * tope de gasto, tarea 5.5): a diferencia de los demás 5xx, el cliente ve su código y su
+ * mensaje, y no va al log como error. El mensaje lo escribimos nosotros: nunca un detalle interno.
+ */
+export class ErrorNoDisponible extends ErrorApi {
+  constructor(codigo: string, mensaje: string) {
+    super(503, codigo, mensaje);
+  }
+}

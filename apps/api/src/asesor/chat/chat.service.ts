@@ -9,6 +9,7 @@ import {
   crearDelegacion,
   ErrorDeIA,
   herramientasDe,
+  CONTACTO_COMERCIAL,
   iniciarTurno,
   PASOS_ASESOR,
   pareceInyeccion,
@@ -24,7 +25,7 @@ import {
 } from '@interoffice/ai';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { numerosLargos, ocultarDatosPersonales } from '@interoffice/shared';
-import { ErrorApi } from '../../comun/error-api.js';
+import { ErrorApi, ErrorNoDisponible } from '../../comun/error-api.js';
 import { PRISMA } from '../../configuracion.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
@@ -90,6 +91,11 @@ export interface TurnoEnCurso {
 
 const MENSAJE_OCUPADO =
   'El asesor todavía está respondiendo su mensaje anterior. Espere un momento.';
+
+/** Lo que ve el cliente si la IA está detenida por el tope de gasto del mes (tarea 5.5). */
+export const MENSAJE_ASESOR_NO_DISPONIBLE =
+  `El asesor no está disponible en este momento. Para cotizar, contacte a comercial. ` +
+  CONTACTO_COMERCIAL;
 
 /** Los números del mensaje y del historial que se consultan como posibles códigos de producto. */
 const CANDIDATOS_A_CODIGO = 20;
@@ -197,7 +203,8 @@ export class ChatService implements BeforeApplicationShutdown {
     }
 
     const subagentes: RegistroDelegacion[] = [];
-    const deSesion = this.herramientas.paraSesion(sesion);
+    // Las búsquedas de los subagentes también se cargan al asesor (comparten las herramientas).
+    const deSesion = this.herramientas.paraSesion(sesion, { agente: 'ASESOR', conversacionId });
     const herramientas: HerramientasChat = {
       ...herramientasDe('ASESOR', deSesion),
       ...crearDelegacion({
@@ -321,9 +328,15 @@ export class ChatService implements BeforeApplicationShutdown {
       return await this.ia.gateway.preparar(agente, { conversacionId });
     } catch (error) {
       if (!ErrorDeIA.esInstancia(error)) throw error;
-      this.registro.error({ evento: 'ia.chat_sin_agente', agente, codigo: error.codigo });
-      // Para el asesor es un 503 (con el mensaje genérico de los 5xx); en un subagente, la
-      // delegación lo convierte en NO_DISPONIBLE para el asesor.
+      // El tope de gasto no es una falla: ya lo avisó el gateway (`ia.presupuesto`).
+      if (error.codigo !== 'PRESUPUESTO') {
+        this.registro.error({ evento: 'ia.chat_sin_agente', agente, codigo: error.codigo });
+      }
+      // Para el asesor es un 503: al tope, con un mensaje que dice a quién acudir; si no, el
+      // genérico de los 5xx. En un subagente, la delegación lo convierte en NO_DISPONIBLE.
+      if (agente === 'ASESOR' && error.codigo === 'PRESUPUESTO') {
+        throw new ErrorNoDisponible('asesor_no_disponible', MENSAJE_ASESOR_NO_DISPONIBLE);
+      }
       if (agente === 'ASESOR') throw new ServiceUnavailableException();
       throw error;
     }

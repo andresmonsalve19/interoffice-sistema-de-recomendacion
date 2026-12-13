@@ -6,6 +6,7 @@ import {
   type HerramientasAsesor,
   type ImplementacionHerramientas,
 } from '@interoffice/ai';
+import { type ContextoEmbedding, SIN_CONVERSACION } from '../../ia/gateway.service.js';
 import { PreciosClienteService } from '../../precios/precios-cliente.service.js';
 import {
   SesionClienteService,
@@ -48,14 +49,17 @@ export class HerramientasAsesorService {
    * el carrito vuelve a revisar la sesión en la BD (ADR-011): el admin pudo cerrarla o cambiarle
    * la lista mientras el modelo respondía.
    */
-  implementacion(sesion: SesionValidada): ImplementacionHerramientas {
+  implementacion(
+    sesion: SesionValidada,
+    contexto: ContextoEmbedding = SIN_CONVERSACION,
+  ): ImplementacionHerramientas {
     const vigente = async () => {
       const actual = await this.sesiones.sigueVigente(sesion);
       if (!actual) throw new ErrorDeHerramienta('SESION_VENCIDA', MENSAJE_SESION_VENCIDA);
       return actual;
     };
     return {
-      buscarProductos: (entrada) => this.catalogo.buscar(entrada),
+      buscarProductos: (entrada) => this.catalogo.buscar(entrada, contexto),
       obtenerProducto: ({ id }) => this.catalogo.ficha(minusculas(id)),
       precioParaCliente: async ({ ids }) =>
         this.precios.paraSesion(await vigente(), ids.map(minusculas)),
@@ -78,10 +82,14 @@ export class HerramientasAsesorService {
    * Las herramientas para `generateText`/`streamText`. **Se crean en cada solicitud** con la
    * sesión recién validada por la guardia, y nunca se guardan entre solicitudes ni por
    * conversación. El resultado de `precio_para_cliente` no trae el valor: la web lo pide a
-   * `/api/cliente/precios`, con sus límites y su log (docs/03 §16, ADR-017).
+   * `/api/cliente/precios`, con sus límites y su log (docs/03 §16, ADR-017). Los embeddings de
+   * las búsquedas se cargan al asesor y a la conversación de `contexto` (tarea 5.5).
    */
-  paraSesion(sesion: SesionValidada): HerramientasAsesor {
-    return crearHerramientas(this.implementacion(sesion), {
+  paraSesion(
+    sesion: SesionValidada,
+    contexto: ContextoEmbedding = SIN_CONVERSACION,
+  ): HerramientasAsesor {
+    return crearHerramientas(this.implementacion(sesion, contexto), {
       preciosVisiblesAlModelo: false,
       alFallar: (falla) => this.registrarFalla(falla),
     });

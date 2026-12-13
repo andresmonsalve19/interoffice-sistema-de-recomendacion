@@ -20,7 +20,7 @@ import {
 import { GALLETA_CLIENTE } from '../../auth-admin/galleta.js';
 import { ENTORNO_PRUEBA } from '../../entorno.prueba.js';
 import { MENSAJE_FALLA_CHAT, REGLAS_CHAT } from './chat.controller.js';
-import { ChatService, LIMITES_CHAT } from './chat.service.js';
+import { ChatService, LIMITES_CHAT, MENSAJE_ASESOR_NO_DISPONIBLE } from './chat.service.js';
 
 type Bd = ContextoE2e['bd'];
 type Evento = { type: string; messageMetadata?: { conversacionId?: string }; [k: string]: unknown };
@@ -424,6 +424,43 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         expect(await contexto.bd.conversation.count()).toBe(antes);
       },
       opciones,
+    );
+  });
+
+  it('con la IA detenida por el tope responde 503 con el contacto y no llama al modelo', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        const { bd } = contexto;
+        await bd.usageEvent.deleteMany();
+        await bd.usageEvent.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba-chat',
+            tokensIn: 1,
+            tokensOut: 1,
+            costoUsd: 3,
+          },
+        });
+        await bd.budgetConfig.deleteMany();
+        await bd.budgetConfig.create({
+          data: { id: 1, topeMensualUsd: 3, alertasPct: [100], accionAlTope: 'BLOQUEAR' },
+        });
+        const antes = await bd.conversation.count();
+        const galleta = await sesionLista1(contexto);
+        const respuesta = await chatear(contexto, galleta, 'Hola');
+        expect(respuesta.statusCode).toBe(503);
+        expect(cuerpo(respuesta)).toEqual({
+          error: 'asesor_no_disponible',
+          mensaje: MENSAJE_ASESOR_NO_DISPONIBLE,
+        });
+        expect(MENSAJE_ASESOR_NO_DISPONIBLE).toContain('comercial@interoffice.com.co');
+        expect(await bd.conversation.count()).toBe(antes);
+        expect(await bd.usageEvent.count()).toBe(1);
+      },
+      { ia: { ...opciones.ia, presupuesto: { vigenciaMs: 0 } } },
     );
   });
 

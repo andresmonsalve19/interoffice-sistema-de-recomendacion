@@ -25,7 +25,11 @@ import {
 } from '@interoffice/db';
 import { quitarDatosPersonales, quitarInvisibles } from '@interoffice/shared';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
-import { GatewayIaService } from '../../ia/gateway.service.js';
+import {
+  type ContextoEmbedding,
+  GatewayIaService,
+  SIN_CONVERSACION,
+} from '../../ia/gateway.service.js';
 import {
   compactar,
   contieneFrase,
@@ -302,9 +306,12 @@ export class CatalogoAsesorService {
   /**
    * Por palabras y por significado, fusionados por rangos. Un código o referencia exactos van
    * primero. Sin la clave de OpenAI, si el embedding falla o si el código ya coincide exacto,
-   * solo por palabras (`semantica: false`).
+   * solo por palabras (`semantica: false`). El embedding se registra a nombre de `contexto`.
    */
-  async buscar(entrada: EntradaBuscarProductos): Promise<ResultadoBusqueda> {
+  async buscar(
+    entrada: EntradaBuscarProductos,
+    contexto: ContextoEmbedding = SIN_CONVERSACION,
+  ): Promise<ResultadoBusqueda> {
     const limite = entrada.limite ?? LIMITES_HERRAMIENTAS.resultadosPorDefecto;
     // "" es "sin filtro": los modelos lo mandan en los campos opcionales.
     const texto = entrada.texto?.trim() || undefined;
@@ -357,6 +364,7 @@ export class CatalogoAsesorService {
       : await this.cercanos(
           texto,
           candidatos.map((c) => c.fila.id),
+          contexto,
         );
 
     const porId = new Map(candidatos.map((c) => [c.fila.id, c]));
@@ -455,11 +463,15 @@ export class CatalogoAsesorService {
    * Ids de los candidatos más cercanos por significado, o `null` si no se pudo. Al proveedor va
    * el texto sin correos ni números largos (docs/03 §4 y §24); si no queda nada, no se envía.
    */
-  private async cercanos(texto: string, candidatos: readonly string[]): Promise<string[] | null> {
+  private async cercanos(
+    texto: string,
+    candidatos: readonly string[],
+    contexto: ContextoEmbedding,
+  ): Promise<string[] | null> {
     const sinDatos = quitarDatosPersonales(texto);
     if (!sinDatos || candidatos.length === 0) return null;
     try {
-      const embedding = await this.gateway.embeddingDeConsulta(sinDatos);
+      const embedding = await this.gateway.embeddingDeConsulta(sinDatos, contexto);
       if (!embedding) return null;
       const filas = await buscarProductosCercanos(this.bd, embedding.vector, {
         modelo: embedding.modelo,

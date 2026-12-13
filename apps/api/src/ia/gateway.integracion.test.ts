@@ -1,4 +1,8 @@
-import type { FabricaDeModelos } from '@interoffice/ai';
+import {
+  type FabricaDeModelos,
+  MODELO_EMBEDDINGS,
+  NOMBRE_MODELO_EMBEDDINGS,
+} from '@interoffice/ai';
 import { Prisma } from '@interoffice/db';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -10,7 +14,12 @@ import {
   TOPE_E2E,
 } from '../pruebas/app-bd.prueba.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
-import { costoDeLlamada, GatewayIaService, type ResultadoPrueba } from './gateway.service.js';
+import {
+  costoDeLlamada,
+  type FabricaEmbeddings,
+  GatewayIaService,
+  type ResultadoPrueba,
+} from './gateway.service.js';
 import { ESPERA_PRUEBA_MS, PRUEBAS_POR_HORA } from './ia.controller.js';
 
 /**
@@ -209,6 +218,153 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
     );
   });
 
+  /** El gasto del mes de la BD de desarrollo se borra (la transacción lo devuelve) y se fija. */
+  async function gastoDelMes(bd: ContextoE2e['bd'], costoUsd: string) {
+    await bd.usageEvent.deleteMany();
+    await bd.usageEvent.create({
+      data: {
+        agente: 'ASESOR',
+        proveedor: 'OPENAI',
+        modelo: 'gpt-prueba-gateway',
+        tokensIn: 1,
+        tokensOut: 1,
+        costoUsd: new Prisma.Decimal(costoUsd),
+      },
+    });
+  }
+
+  const conTopeAlDia = { ia: { ...opciones.ia, presupuesto: { vigenciaMs: 0 } } };
+
+  it('al tope detiene la IA o la pasa al modelo económico; la prueba del panel sigue', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { app, enviar, bd } = contexto;
+        const { configurar } = await preparar(contexto);
+        await configurar({
+          proveedor: 'OPENAI',
+          modelo: 'gpt-prueba-gateway',
+          respaldo: { proveedor: 'GOOGLE', modelo: 'gemini-respaldo' },
+        });
+        const servicio = app.get(GatewayIaService);
+        const principal = () =>
+          servicio.configuracionConTope('GUARDIAN', 'AGENTE').then((c) => c?.principal);
+        const DEL_PANEL = { proveedor: 'OPENAI', modelo: 'gpt-prueba-gateway' };
+
+        // Sin presupuesto, la configuración del panel aunque haya gasto.
+        await bd.budgetConfig.deleteMany();
+        await gastoDelMes(bd, '4.99');
+        expect(await principal()).toEqual(DEL_PANEL);
+
+        await bd.budgetConfig.create({
+          data: {
+            id: 1,
+            topeMensualUsd: new Prisma.Decimal('5'),
+            alertasPct: [50, 80, 100],
+            accionAlTope: 'BLOQUEAR',
+          },
+        });
+        expect(await principal()).toEqual(DEL_PANEL);
+
+        // Justo en el tope: detenida.
+        await gastoDelMes(bd, '5');
+        await expect(principal()).rejects.toMatchObject({ codigo: 'PRESUPUESTO' });
+        // La prueba del panel no se detiene: sirve para revisar los modelos.
+        expect(await probar(enviar)).toMatchObject({ ok: true });
+
+        // DEGRADAR sin modelo económico también la detiene (falla cerrado).
+        await bd.budgetConfig.update({ where: { id: 1 }, data: { accionAlTope: 'DEGRADAR' } });
+        await expect(principal()).rejects.toMatchObject({ codigo: 'PRESUPUESTO' });
+
+        // Con modelo económico: ese modelo, sin respaldo, y el mismo prompt y ajustes.
+        await bd.budgetConfig.update({
+          where: { id: 1 },
+          data: { proveedorEconomico: 'GOOGLE', modeloEconomico: 'gemini-economico' },
+        });
+        expect(await servicio.configuracionConTope('GUARDIAN', 'AGENTE')).toMatchObject({
+          principal: { proveedor: 'GOOGLE', modelo: 'gemini-economico' },
+          respaldo: null,
+          maxTokens: 400,
+        });
+        // Un tope nuevo en el panel aplica en la siguiente llamada.
+        await bd.budgetConfig.update({
+          where: { id: 1 },
+          data: { topeMensualUsd: new Prisma.Decimal('20') },
+        });
+        expect(await principal()).toEqual(DEL_PANEL);
+      },
+      conTopeAlDia,
+    );
+  });
+
+  it('registra el embedding de una búsqueda a nombre del asesor y no lo pide con la IA detenida', async () => {
+    const pedidos: string[][] = [];
+    const fabricaEmbeddings: FabricaEmbeddings = (_clave, alMedir) => ({
+      modelo: NOMBRE_MODELO_EMBEDDINGS,
+      dimensiones: MODELO_EMBEDDINGS.dimensiones,
+      generar: (textos) => {
+        pedidos.push([...textos]);
+        alMedir(50_000);
+        return Promise.resolve(
+          textos.map(() => Array<number>(MODELO_EMBEDDINGS.dimensiones).fill(0.1)),
+        );
+      },
+    });
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { app, bd } = contexto;
+        await preparar(contexto);
+        await bd.modelPricing.create({
+          data: {
+            proveedor: 'OPENAI',
+            modelo: MODELO_EMBEDDINGS.id,
+            usdPorMTokIn: new Prisma.Decimal('0.02'),
+            usdPorMTokOut: new Prisma.Decimal('0'),
+            vigenteDesde: new Date('2026-01-01T00:00:00Z'),
+          },
+        });
+        await bd.budgetConfig.deleteMany();
+        await gastoDelMes(bd, '1');
+        const servicio = app.get(GatewayIaService);
+        const conversacion = await bd.conversation.create({ data: { priceListNumero: 1 } });
+
+        const embedding = await servicio.embeddingDeConsulta('silla ergonómica', {
+          agente: 'ASESOR',
+          conversacionId: conversacion.id,
+        });
+        expect(embedding?.modelo).toBe(NOMBRE_MODELO_EMBEDDINGS);
+        const uso = await bd.usageEvent.findFirstOrThrow({
+          where: { modelo: MODELO_EMBEDDINGS.id },
+        });
+        // 50 000 × 0,02 USD por millón = 0,001 USD.
+        expect(uso).toMatchObject({
+          agente: 'ASESOR',
+          proveedor: 'OPENAI',
+          tokensIn: 50_000,
+          tokensOut: 0,
+          conversationId: conversacion.id,
+        });
+        expect(uso.costoUsd.toString()).toBe('0.001');
+
+        // Con la IA detenida, la búsqueda sigue por palabras: no se pide ni se cobra.
+        await bd.budgetConfig.create({
+          data: {
+            id: 1,
+            topeMensualUsd: new Prisma.Decimal('1'),
+            alertasPct: [100],
+            accionAlTope: 'BLOQUEAR',
+          },
+        });
+        expect(
+          await servicio.embeddingDeConsulta('silla', { agente: 'ASESOR', conversacionId: null }),
+        ).toBeNull();
+        expect(pedidos).toEqual([['silla ergonómica']]);
+      },
+      { ia: { ...conTopeAlDia.ia, fabricaEmbeddings } },
+    );
+  });
+
   it('si fallan los dos dice por qué sin el mensaje del proveedor, y no deja probar seguido', async () => {
     await conApp(
       prisma,
@@ -339,8 +495,34 @@ describe('costoDeLlamada', () => {
       usdPorMTokIn: new Prisma.Decimal('1.25'),
       usdPorMTokOut: new Prisma.Decimal('10'),
     };
-    expect(costoDeLlamada(precio, 1_000_000, 0).toString()).toBe('1.25');
-    expect(costoDeLlamada(precio, 1234, 567).toString()).toBe('0.007213');
-    expect(costoDeLlamada(precio, 0, 0).toString()).toBe('0');
+    expect(costoDeLlamada(precio, { entrada: 1_000_000, salida: 0 }).toString()).toBe('1.25');
+    expect(costoDeLlamada(precio, { entrada: 1234, salida: 567 }).toString()).toBe('0.007213');
+    expect(costoDeLlamada(precio, { entrada: 0, salida: 0 }).toString()).toBe('0');
+  });
+
+  it('cobra la caché a su precio y, sin él, al de entrada', () => {
+    const base = { usdPorMTokIn: new Prisma.Decimal('2'), usdPorMTokOut: new Prisma.Decimal('8') };
+    const tokens = {
+      entrada: 1_000_000,
+      salida: 0,
+      cacheLectura: 600_000,
+      cacheEscritura: 100_000,
+    };
+    // Sin precio de caché: todo al de entrada, como si no hubiera caché.
+    expect(costoDeLlamada(base, tokens).toString()).toBe('2');
+    const conCache = {
+      ...base,
+      usdPorMTokCacheLectura: new Prisma.Decimal('0.5'),
+      usdPorMTokCacheEscritura: new Prisma.Decimal('2.5'),
+    };
+    // 300 000 × 2 + 600 000 × 0,5 + 100 000 × 2,5 = 1 150 000 → 1,15 USD.
+    expect(costoDeLlamada(conCache, tokens).toString()).toBe('1.15');
+    // Solo el de lectura registrado: la escritura va al de entrada.
+    expect(
+      costoDeLlamada(
+        { ...base, usdPorMTokCacheLectura: new Prisma.Decimal('0.5') },
+        tokens,
+      ).toString(),
+    ).toBe('1.1');
   });
 });

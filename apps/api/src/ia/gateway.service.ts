@@ -9,6 +9,8 @@ import {
   type GatewayIA,
   type GeneradorDeEmbeddings,
   type IntentoFallido,
+  MODELO_EMBEDDINGS,
+  type MotivoLlamada,
   type Respondio,
   type ProveedorIA,
   type UsoDeLlamada,
@@ -16,6 +18,7 @@ import {
 import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
 import { ClavesService } from './claves.service.js';
+import { PresupuestoService } from './presupuesto.service.js';
 
 /** Para las pruebas: otra fábrica de modelos (sin red) y esperas cortas entre reintentos. */
 export const OPCIONES_GATEWAY = Symbol('OPCIONES_GATEWAY');
@@ -27,11 +30,26 @@ export interface OpcionesGateway {
   fabricaEmbeddings?: FabricaEmbeddings;
 }
 
-/** Crea el generador de embeddings con la clave de OpenAI del panel. */
-export type FabricaEmbeddings = (clave: string) => GeneradorDeEmbeddings;
+/**
+ * Crea el generador de embeddings con la clave de OpenAI del panel; `alMedir` recibe los tokens
+ * que cobró cada llamada.
+ */
+export type FabricaEmbeddings = (
+  clave: string,
+  alMedir: (tokens: number) => void,
+) => GeneradorDeEmbeddings;
 
 /** Tiempo máximo del embedding de una búsqueda: si tarda más, se busca solo por palabras. */
 const TIEMPO_EMBEDDING_CONSULTA_MS = 4_000;
+
+/** A quién se carga el embedding de una búsqueda en `UsageEvent` (tarea 5.5). */
+export interface ContextoEmbedding {
+  agente: AgenteIA;
+  conversacionId: string | null;
+}
+
+/** Una búsqueda fuera de una conversación (pruebas, herramientas sueltas): la paga el asesor. */
+export const SIN_CONVERSACION: ContextoEmbedding = { agente: 'ASESOR', conversacionId: null };
 
 /** El vector de una consulta y el modelo que lo hizo (para compararlo con los del catálogo). */
 export interface EmbeddingDeConsulta {
@@ -69,15 +87,36 @@ export type ResultadoPrueba =
       duracionMs: number;
     };
 
-/** Costo en USD de una llamada con el precio vigente, redondeado a 6 decimales como la tabla. */
-export function costoDeLlamada(
-  precio: { usdPorMTokIn: Prisma.Decimal; usdPorMTokOut: Prisma.Decimal },
-  tokensEntrada: number,
-  tokensSalida: number,
-): Prisma.Decimal {
+/** El precio de un modelo por millón de tokens; los de la caché son opcionales. */
+export interface PrecioModelo {
+  usdPorMTokIn: Prisma.Decimal;
+  usdPorMTokOut: Prisma.Decimal;
+  usdPorMTokCacheLectura?: Prisma.Decimal | null;
+  usdPorMTokCacheEscritura?: Prisma.Decimal | null;
+}
+
+/** Los tokens de una llamada; los de la caché son parte de los de entrada. */
+export interface TokensDeLlamada {
+  entrada: number;
+  salida: number;
+  cacheLectura?: number;
+  cacheEscritura?: number;
+}
+
+/**
+ * Costo en USD de una llamada con el precio vigente, redondeado a 6 decimales como la tabla.
+ * Los tokens de la caché se cobran a su precio; sin él, al de entrada (nunca menos de lo que
+ * el proveedor cobraría sin caché, salvo que el panel registre su precio, ADR-020).
+ */
+export function costoDeLlamada(precio: PrecioModelo, tokens: TokensDeLlamada): Prisma.Decimal {
+  const lectura = tokens.cacheLectura ?? 0;
+  const escritura = tokens.cacheEscritura ?? 0;
+  const normales = Math.max(tokens.entrada - lectura - escritura, 0);
   return precio.usdPorMTokIn
-    .mul(tokensEntrada)
-    .plus(precio.usdPorMTokOut.mul(tokensSalida))
+    .mul(normales)
+    .plus((precio.usdPorMTokCacheLectura ?? precio.usdPorMTokIn).mul(lectura))
+    .plus((precio.usdPorMTokCacheEscritura ?? precio.usdPorMTokIn).mul(escritura))
+    .plus(precio.usdPorMTokOut.mul(tokens.salida))
     .div(1_000_000)
     .toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
 }
@@ -86,7 +125,8 @@ export function costoDeLlamada(
  * El gateway de IA de la API (tarea 5.1, ADR-016): lee el modelo, el respaldo y el prompt de
  * cada agente en cada llamada (cambiar de proveedor en el panel no pide desplegar), descifra
  * la clave solo en memoria y registra cada llamada en `UsageEvent` con el precio de
- * `ModelPricing` vigente.
+ * `ModelPricing` vigente. Al tope de gasto del mes detiene la IA o la pasa al modelo económico
+ * (tarea 5.5, ADR-020).
  */
 @Injectable()
 export class GatewayIaService {
@@ -99,18 +139,20 @@ export class GatewayIaService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(ClavesService) private readonly claves: ClavesService,
+    @Inject(PresupuestoService) private readonly presupuesto: PresupuestoService,
     @Inject(OPCIONES_GATEWAY) opciones: OpcionesGateway,
   ) {
     this.fabricaEmbeddings =
       opciones.fabricaEmbeddings ??
-      ((clave) =>
+      ((clave, alMedir) =>
         crearGeneradorOpenAI({
           clave,
+          alMedir,
           tiempoMaximoMs: TIEMPO_EMBEDDING_CONSULTA_MS,
           maxReintentos: 0,
         }));
     this.gateway = crearGateway({
-      configuracion: (agente) => this.configuracion(agente),
+      configuracion: (agente, motivo) => this.configuracionConTope(agente, motivo),
       clave: (proveedor) => this.claves.claveActiva(proveedor),
       registrarUso: (uso) => this.registrarUso(uso),
       // Como objeto (RegistroNest lo escribe en `datos`, con los campos ocultos): solo el modelo,
@@ -141,7 +183,37 @@ export class GatewayIaService {
     });
   }
 
-  /** La configuración del agente y su prompt activo, leídos en cada llamada. */
+  /**
+   * La configuración que usa la llamada, con el tope del mes aplicado. Al tope, `BLOQUEAR`
+   * detiene la IA; `DEGRADAR` usa el modelo económico sin respaldo, o la detiene si no hay
+   * modelo económico (falla cerrado). La prueba del panel (un mensaje fijo de 32 tokens) no se
+   * detiene: sirve para revisar que el modelo económico responde.
+   */
+  async configuracionConTope(
+    agente: AgenteIA,
+    motivo: MotivoLlamada,
+  ): Promise<ConfiguracionAgente | null> {
+    const config = await this.configuracion(agente);
+    if (!config || motivo === 'PRUEBA') return config;
+    const estado = await this.presupuesto.estado();
+    if (!estado.alcanzado) return config;
+    if (estado.accion === 'DEGRADAR' && estado.economico) {
+      this.registro.warn({
+        evento: 'ia.presupuesto',
+        agente,
+        accion: 'DEGRADAR',
+        ...estado.economico,
+      });
+      return { ...config, principal: estado.economico, respaldo: null };
+    }
+    this.registro.warn({ evento: 'ia.presupuesto', agente, accion: 'DETENER' });
+    throw new ErrorDeIA('PRESUPUESTO', 'Se alcanzó el tope de gasto del mes.');
+  }
+
+  /**
+   * La configuración del agente y su prompt activo, leídos en cada llamada, sin el tope: el
+   * chat la lee también para proteger los prompts de los subagentes.
+   */
   async configuracion(agente: AgenteIA): Promise<ConfiguracionAgente | null> {
     const fila = await this.bd.agentConfig.findUnique({
       where: { agente },
@@ -185,8 +257,15 @@ export class GatewayIaService {
         modelo: uso.modelo,
         tokensIn: uso.tokensEntrada,
         tokensOut: uso.tokensSalida,
+        tokensCacheLectura: uso.tokensCacheLectura,
+        tokensCacheEscritura: uso.tokensCacheEscritura,
         costoUsd: precio
-          ? costoDeLlamada(precio, uso.tokensEntrada, uso.tokensSalida)
+          ? costoDeLlamada(precio, {
+              entrada: uso.tokensEntrada,
+              salida: uso.tokensSalida,
+              cacheLectura: uso.tokensCacheLectura,
+              cacheEscritura: uso.tokensCacheEscritura,
+            })
           : new Prisma.Decimal(0),
         conversationId: uso.conversacionId,
       },
@@ -198,7 +277,12 @@ export class GatewayIaService {
     return this.bd.modelPricing.findFirst({
       where: { proveedor, modelo, vigenteDesde: { lte: new Date() } },
       orderBy: { vigenteDesde: 'desc' },
-      select: { usdPorMTokIn: true, usdPorMTokOut: true },
+      select: {
+        usdPorMTokIn: true,
+        usdPorMTokOut: true,
+        usdPorMTokCacheLectura: true,
+        usdPorMTokCacheEscritura: true,
+      },
     });
   }
 
@@ -262,9 +346,15 @@ export class GatewayIaService {
    * El embedding de una búsqueda del asesor (tarea 5.2, docs/03 §24), o `null` sin la clave de
    * OpenAI. Pasa por aquí para que solo el gateway descifre claves (docs/03 §20). Sin
    * reintentos y con 4 s: si falla, lanza y el asesor busca por palabras. El texto ya llega sin
-   * datos personales. Su costo aún no va a `UsageEvent` (tarea 5.5).
+   * datos personales. Su costo va a `UsageEvent` a nombre de `contexto` (tarea 5.5). Con la IA
+   * detenida por el tope también da `null`: la búsqueda sigue por palabras, sin gastar.
    */
-  async embeddingDeConsulta(texto: string): Promise<EmbeddingDeConsulta | null> {
+  async embeddingDeConsulta(
+    texto: string,
+    contexto: ContextoEmbedding,
+  ): Promise<EmbeddingDeConsulta | null> {
+    const estado = await this.presupuesto.estado();
+    if (estado.alcanzado && (estado.accion === 'BLOQUEAR' || !estado.economico)) return null;
     const clave = await this.claves.claveActiva('OPENAI');
     if (!clave) {
       if (!this.avisoSinClave) {
@@ -274,8 +364,43 @@ export class GatewayIaService {
       return null;
     }
     this.avisoSinClave = false;
-    const generador = this.fabricaEmbeddings(clave);
+    let tokens: number | null = null;
+    const generador = this.fabricaEmbeddings(clave, (medidos) => {
+      tokens = medidos;
+    });
     const [vector] = await generador.generar([texto]);
+    if (tokens !== null) await this.registrarEmbedding(tokens, contexto);
     return vector ? { vector, modelo: generador.modelo } : null;
+  }
+
+  /**
+   * El embedding ya se cobró: si no se puede registrar, la búsqueda sigue y se avisa en el log
+   * (como `ia.uso_sin_registrar` de los modelos), sin el texto.
+   */
+  private async registrarEmbedding(tokens: number, contexto: ContextoEmbedding): Promise<void> {
+    const uso: UsoDeLlamada = {
+      agente: contexto.agente,
+      proveedor: 'OPENAI',
+      modelo: MODELO_EMBEDDINGS.id,
+      tokensEntrada: tokens,
+      tokensSalida: 0,
+      tokensCacheLectura: 0,
+      tokensCacheEscritura: 0,
+      conversacionId: contexto.conversacionId,
+      respaldo: false,
+    };
+    try {
+      await this.registrarUso(uso);
+    } catch (error) {
+      this.registro.error({
+        evento: 'ia.uso_sin_registrar',
+        agente: uso.agente,
+        proveedor: uso.proveedor,
+        modelo: uso.modelo,
+        tokensEntrada: tokens,
+        tokensSalida: 0,
+        error: error instanceof Error ? error.name : 'desconocido',
+      });
+    }
   }
 }

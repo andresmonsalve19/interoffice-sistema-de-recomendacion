@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CupoFlujos, eventoSse } from './flujo.js';
-import { Compartida } from './gasto.service.js';
+import { Compartida } from '../comun/compartida.js';
 import {
   alertasAlcanzadas,
   periodos,
