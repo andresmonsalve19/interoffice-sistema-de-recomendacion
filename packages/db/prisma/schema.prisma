@@ -66,6 +66,8 @@ model AdminUser {
   auditorias          AuditLog[]
   claves              AIProviderConfig[]
   propuestasRevisadas ImprovementProposal[]
+  casosCreados        SuccessCase[]         @relation("CasoCreadoPor")
+  casosRetirados      SuccessCase[]         @relation("CasoRetiradoPor")
   importaciones       ImportJob[]
   movimientosStock    StockMovement[]
 }
@@ -492,6 +494,7 @@ model Conversation {
   feedback        Feedback[]
   usos            UsageEvent[]
   evaluacion      ConversationEval?
+  casos           SuccessCase[]
 
   @@index([clientSessionId])
   @@index([createdAt])
@@ -840,6 +843,46 @@ model ImprovementProposal {
   @@index([promptVersionId])
   @@index([basePromptVersionId])
   @@index([revisadoPorId])
+}
+
+enum EstadoCaso {
+  ACTIVO
+  /// Ya no se ofrece al asesor; se conserva para la auditoría. No vuelve a activarse.
+  RETIRADO
+}
+
+/// Un caso exitoso de la memoria del asesor (tarea 7.5, ADR-029): lo que pidió un cliente y cómo
+/// se resolvió, escrito o revisado por el admin a partir de una conversación, sin datos
+/// personales ni precios. Los más parecidos a lo que escribe el cliente van al asesor como
+/// ejemplos. No se edita: se retira y se crea otro. El vector se lee y se escribe con SQL
+/// (`@interoffice/db`, `casos.ts`), como el de los productos.
+model SuccessCase {
+  id             String                       @id @default(uuid(7)) @db.Uuid
+  /// El agente que lo recibe como ejemplo; hoy solo el asesor.
+  agente         AgenteIA                     @default(ASESOR)
+  /// La conversación de donde salió. Si el cliente pide la supresión, el caso se borra.
+  conversationId String?                      @db.Uuid
+  /// Lo que necesitaba el cliente, en pocas líneas (es también el texto del vector).
+  consulta       String
+  /// Cómo se resolvió: las preguntas y la recomendación, sin precios.
+  respuesta      String
+  estado         EstadoCaso                   @default(ACTIVO)
+  creadoPorId    String?                      @db.Uuid
+  retiradoPorId  String?                      @db.Uuid
+  retiradoAt     DateTime?
+  /// Proveedor y modelo del vector, p. ej. "openai:text-embedding-3-small".
+  modelo         String
+  vector         Unsupported("vector(1536)")?
+  createdAt      DateTime                     @default(now())
+
+  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  creadoPor    AdminUser?    @relation("CasoCreadoPor", fields: [creadoPorId], references: [id], onDelete: SetNull)
+  retiradoPor  AdminUser?    @relation("CasoRetiradoPor", fields: [retiradoPorId], references: [id], onDelete: SetNull)
+
+  @@index([agente, estado])
+  @@index([conversationId])
+  @@index([creadoPorId])
+  @@index([retiradoPorId])
 }
 
 model EvalCase {

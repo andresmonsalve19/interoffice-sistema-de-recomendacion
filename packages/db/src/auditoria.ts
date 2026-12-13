@@ -86,6 +86,9 @@ export const CAMPOS_AUDITABLES = {
   // Propuestas del optimizador (7.4): quién las aprobó o rechazó lo dice `actorId`. Ni el diff
   // ni la justificación (largos; quedan en la propuesta, que no se borra).
   ImprovementProposal: ['agente', 'estado', 'promptVersionId', 'basePromptVersionId'],
+  // Memoria de casos (7.5): ni la consulta ni la respuesta (quedan en el caso, sin datos
+  // personales; se borran si el cliente pide la supresión).
+  SuccessCase: ['agente', 'estado', 'conversationId', 'modelo'],
   // Presupuesto de la IA (4.5). `alertasPct`, separados por comas (lo arma el servicio).
   // `economico`: el modelo de `DEGRADAR` como `PROVEEDOR:modelo`, o nulo (5.5).
   BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope', 'economico'],
