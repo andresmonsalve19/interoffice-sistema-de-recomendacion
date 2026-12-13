@@ -107,6 +107,27 @@ export {
 } from './agentes/historial.js';
 export { LIMITE_ALCANZADO, LIMITES_TURNO } from './agentes/limites.js';
 export {
+  CARACTERES_A_EVALUAR,
+  CARACTERES_POR_MENSAJE,
+  CRITERIOS_CRITICOS,
+  CRITERIOS_EVALUADOR,
+  fallasDe,
+  LARGO_MOTIVO,
+  LARGO_RESUMEN,
+  leerCalificacion,
+  MENSAJES_A_EVALUAR,
+  PROMPT_EVALUADOR,
+  PUNTAJE_MAXIMO_CRITERIO,
+  puntajeGlobal,
+  registroDeRespuesta,
+  transcripcionParaEvaluar,
+  UMBRAL_FALLA,
+  type CalificacionEvaluador,
+  type CriterioEvaluador,
+  type MensajeParaEvaluar,
+  type RegistroDeRespuesta,
+} from './agentes/evaluador.js';
+export {
   iniciarTurno,
   PASOS_ASESOR,
   TurnoIncompleto,
