@@ -67,3 +67,37 @@ export {
   type PreciosSinValor,
 } from './herramientas/herramientas.js';
 export * from './herramientas/esquemas.js';
+export {
+  AGENTES_CONVERSACIONALES,
+  CONTACTO_COMERCIAL,
+  PROMPTS_INICIALES,
+  type AgenteConversacional,
+} from './agentes/prompts-iniciales.js';
+export {
+  crearDelegacion,
+  entradaArmarCotizacion,
+  entradaConsultarRepuestos,
+  HERRAMIENTAS_DE_AGENTE,
+  herramientasDe,
+  PASOS_SUBAGENTE,
+  productosMencionados,
+  type EntradaArmarCotizacion,
+  type EntradaConsultarRepuestos,
+  type HerramientasDelegacion,
+  type LlamadaDeSubagente,
+  type ProductoMencionado,
+  type PuertosDelegacion,
+  type RegistroDelegacion,
+  type RespuestaDeCotizacion,
+  type RespuestaDeRepuestos,
+  type Subagente,
+} from './agentes/delegacion.js';
+export {
+  LARGO_MAXIMO_HERRAMIENTAS,
+  rearmarHistorial,
+  TURNOS_CON_HERRAMIENTAS,
+  TURNOS_HISTORIAL,
+  type MensajeGuardado,
+  type OpcionesHistorial,
+  type RolGuardado,
+} from './agentes/historial.js';
