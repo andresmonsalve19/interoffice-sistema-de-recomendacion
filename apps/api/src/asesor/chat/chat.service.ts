@@ -91,6 +91,9 @@ export interface TurnoEnCurso {
 const MENSAJE_OCUPADO =
   'El asesor todavía está respondiendo su mensaje anterior. Espere un momento.';
 
+/** Los números del mensaje y del historial que se consultan como posibles códigos de producto. */
+const CANDIDATOS_A_CODIGO = 20;
+
 @Injectable()
 export class ChatService implements BeforeApplicationShutdown {
   private readonly registro = new Logger(ChatService.name);
@@ -222,8 +225,16 @@ export class ChatService implements BeforeApplicationShutdown {
       }),
     };
 
+    // El asesor lee lo que responden sus subagentes: tampoco puede repetir sus prompts.
+    const promptsProtegidos = (
+      await Promise.all(
+        (['REPUESTOS', 'COTIZADOR'] as const).map((agente) => this.ia.configuracion(agente)),
+      )
+    ).flatMap((config) => (config?.prompt ? [config.prompt.contenido] : []));
+
     const ia = iniciarTurno({
       agente: asesor,
+      promptsProtegidos,
       historial,
       mensaje: ocultar(entrada.mensaje),
       herramientas,
@@ -258,12 +269,14 @@ export class ChatService implements BeforeApplicationShutdown {
    * que son códigos de producto del catálogo.
    */
   private async ocultador(textos: readonly string[]): Promise<(texto: string) => string> {
-    const candidatos = [...new Set(textos.flatMap(numerosLargos))];
+    // Con tope: el mensaje actual va primero, y un historial lleno de números no agranda la
+    // consulta. Un candidato que no alcanza a consultarse se oculta (es lo seguro).
+    const candidatos = [...new Set(textos.flatMap(numerosLargos))].slice(0, CANDIDATOS_A_CODIGO);
     const codigos =
       candidatos.length === 0
         ? []
         : await this.bd.product.findMany({
-            where: { codigo: { in: candidatos } },
+            where: { codigo: { in: candidatos }, activo: true },
             select: { codigo: true },
           });
     const conservar = new Set(codigos.map((p) => p.codigo).filter((c) => c !== null));
