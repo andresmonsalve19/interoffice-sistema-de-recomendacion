@@ -26,3 +26,30 @@ export function quitarDatosPersonales(texto: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+export const MARCA_CORREO = '[correo]';
+export const MARCA_NUMERO = '[número]';
+
+/**
+ * Los números largos del texto que podrían ser un código de producto (sin el signo +), para
+ * consultar cuáles existen antes de {@link ocultarDatosPersonales}.
+ */
+export function numerosLargos(texto: string): string[] {
+  return [
+    ...new Set([...texto.replace(CORREO, ' ').matchAll(NUMERO_LARGO)].map((m) => m[0])),
+  ].filter((numero) => !numero.startsWith('+'));
+}
+
+/**
+ * Como {@link quitarDatosPersonales}, pero para un mensaje que el modelo debe seguir leyendo
+ * (tarea 5.4): cambia cada dato por una marca en lugar de borrarlo y no toca los espacios ni los
+ * saltos de línea. Los números de `conservar` (los códigos de producto que existen) quedan igual.
+ */
+export function ocultarDatosPersonales(
+  texto: string,
+  conservar: ReadonlySet<string> = new Set(),
+): string {
+  return texto
+    .replace(CORREO, MARCA_CORREO)
+    .replace(NUMERO_LARGO, (numero) => (conservar.has(numero) ? numero : MARCA_NUMERO));
+}
