@@ -265,7 +265,8 @@ export class ClientesService {
    * suyas y las de sus sesiones sin código) quedan sin cliente y sin destinatarios: se vacían
    * todos, porque el correo pudo cambiar después de enviarlas (auditorías de la 3.4 y la 6.3). Sus conversaciones quedan sin sesión y sin texto: se
    * borra lo escrito (mensajes, resumen, motivos y comentarios) y quedan los conteos, el uso y
-   * las calificaciones, para las métricas (`conversacion.anonimizada`, docs/03 §22).
+   * las calificaciones, para las métricas (`conversacion.anonimizada`, docs/03 §22). Los casos
+   * de la memoria sacados de ellas se borran (`caso.borrado`, 7.5).
    * La auditoría guarda solo campos sin datos personales (`@interoffice/db/auditoria`).
    */
   async suprimir(id: string, actor: Actor) {
@@ -284,6 +285,9 @@ export class ClientesService {
         FOR UPDATE`;
       // Antes de borrar sus sesiones: después, sus conversaciones ya no se pueden ubicar.
       const conversaciones = await anonimizarConversacionesDe(tx, id);
+      // Los casos de la memoria (7.5) sacados de ellas: el admin los escribió sin datos
+      // personales, pero son lo que pidió el titular. Se borran, no se retiran.
+      const casos = await borrarCasosDe(tx, conversaciones);
       // También las cotizaciones de sus sesiones sin código (sin `clientId`): llevan el correo
       // que se escribió. Antes de cerrar las sesiones, que después ya no se pueden ubicar. Y las
       // que se mandaron a su correo desde cualquier otra sesión (un visitante que lo escribió).
@@ -306,6 +310,14 @@ export class ClientesService {
             antes,
             despues: null,
           },
+          ...casos.map(({ id: casoId, ...caso }) => ({
+            ...actor,
+            accion: 'caso.borrado',
+            entidad: 'SuccessCase' as const,
+            entidadId: casoId,
+            antes: caso,
+            despues: null,
+          })),
           ...conversaciones.map((conversacionId) => ({
             ...actor,
             accion: 'conversacion.anonimizada',
@@ -323,6 +335,26 @@ export class ClientesService {
 
 /** Lo que queda en lugar de lo que escribió el cliente o la IA en sus conversaciones. */
 export const TEXTO_SUPRIMIDO = '[Suprimido a solicitud del titular]';
+
+/**
+ * Borra los casos de la memoria sacados de esas conversaciones (ya bloqueadas: un caso que se
+ * crea a la vez espera y ve la conversación suprimida, docs/03 §37). Devuelve lo auditable.
+ */
+async function borrarCasosDe(
+  tx: Pick<ClientePrisma, 'successCase'>,
+  conversaciones: readonly string[],
+) {
+  if (conversaciones.length === 0) return [];
+  const casos = await tx.successCase.findMany({
+    where: { conversationId: { in: [...conversaciones] } },
+    select: { id: true, agente: true, estado: true, conversationId: true, modelo: true },
+    orderBy: { id: 'asc' },
+  });
+  if (casos.length > 0) {
+    await tx.successCase.deleteMany({ where: { id: { in: casos.map((c) => c.id) } } });
+  }
+  return casos;
+}
 
 /**
  * Borra el texto de las conversaciones del cliente (las de sus sesiones): puede traer su
