@@ -4,6 +4,7 @@ import {
   olvidarFinSesion,
   tomarAvisoFinSesion,
   tomarBorrador,
+  VIGENCIA_FIN_SESION_MS,
 } from './fin-sesion';
 
 /** `sessionStorage` en memoria: las pruebas corren en Node. */
@@ -27,6 +28,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('fin de la sesión', () => {
@@ -49,6 +51,21 @@ describe('fin de la sesión', () => {
     olvidarFinSesion();
     expect(tomarAvisoFinSesion()).toBe(false);
     expect(tomarBorrador()).toBe('');
+  });
+
+  it('pasados 10 minutos no avisa ni devuelve el borrador', () => {
+    vi.useFakeTimers();
+    marcarFinSesion('Lo que escribió otra persona');
+    vi.advanceTimersByTime(VIGENCIA_FIN_SESION_MS + 1);
+    expect(tomarAvisoFinSesion()).toBe(false);
+    expect(tomarBorrador()).toBe('');
+  });
+
+  it('un valor guardado a mano o dañado no se devuelve', () => {
+    window.sessionStorage.setItem('interoffice.borrador', 'texto suelto');
+    window.sessionStorage.setItem('interoffice.fin-sesion', '1');
+    expect(tomarBorrador()).toBe('');
+    expect(tomarAvisoFinSesion()).toBe(false);
   });
 
   it('sin almacenamiento no falla', () => {
