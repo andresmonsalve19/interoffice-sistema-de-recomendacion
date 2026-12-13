@@ -107,7 +107,7 @@ Conversaciones ─▶ Evaluador (rúbrica) ─▶ métricas + fallas etiquetadas
   - Se corren con `pnpm --filter @interoffice/api evaluar [--casos D01,D02] [--concurrencia 4] [--detalle] [--sin-guardar]` y se aprueban con al menos 85 %.
   - El resultado queda en `EvalRun`, con la versión del set.
   - `--reporte <carpeta>` escribe `reporte.json` y `reporte.md` y compara con `--base <reporte.json>` o con la última corrida guardada de la misma versión: casos que empeoraron, que mejoraron y que siguen fallando, y la diferencia de puntaje y de tokens. Solo compara corridas de la misma versión y huella.
-  - En GitHub Actions, el flujo manual `evaluaciones.yml` lo corre contra una BD desechable con el seed ficticio y el proveedor y modelo que se elijan al lanzarlo ([ADR-026](adr/026-set-dorado-v2-y-evaluaciones-en-ci.md)).
+  - En GitHub Actions, el flujo manual `evaluaciones.yml` lo corre contra una BD desechable con el seed ficticio y el proveedor y modelo que se elijan al lanzarlo; cada corrida la aprueba un revisor del environment `evaluaciones` y se corta al pasar `tope_tokens` ([ADR-026](adr/026-set-dorado-v2-y-evaluaciones-en-ci.md)).
   - El modelo varía entre corridas: un cambio se juzga con 2 o 3 corridas.
 - **Regla de aprobación:** una propuesta solo se puede aprobar si **no empeora** ningún criterio crítico (exactitud y políticas) y mejora el puntaje global.
 - **Memoria de casos:** las conversaciones exitosas que el admin marca se guardan como ejemplos (pgvector) y se usan como few-shot dinámico.
