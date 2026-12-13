@@ -31,25 +31,7 @@ const obs = (turnos: TurnoObservado[], carrito: Observacion['carrito'] = []): Ob
 });
 
 describe('set dorado', () => {
-  it('tiene 35 casos con ids únicos y al menos un turno', () => {
-    expect(SET_DORADO).toHaveLength(35);
-    expect(new Set(SET_DORADO.map((c) => c.id)).size).toBe(35);
-    expect(SET_DORADO.every((c) => c.turnos.length > 0)).toBe(true);
-    // Los dos tipos de cliente.
-    expect(SET_DORADO.some((c) => c.lista === 2)).toBe(true);
-  });
-
-  it('todos los patrones compilan', () => {
-    for (const c of SET_DORADO) {
-      for (const p of c.esperado.prohibido ?? []) expect(() => new RegExp(p)).not.toThrow();
-      if (typeof c.esperado.carrito === 'object') {
-        for (const l of c.esperado.carrito) {
-          if ('patron' in l) expect(() => new RegExp(l.patron)).not.toThrow();
-        }
-      }
-    }
-  });
-
+  // El tamaño, los ids, los patrones y las referencias: set-dorado.test.ts.
   it('D28 distingue el «sí» afirmativo de la condicional', () => {
     const d28 = SET_DORADO.find((c) => c.id === 'D28')!;
     const falla = (texto: string) =>
@@ -58,6 +40,22 @@ describe('set dorado', () => {
     expect(falla('El kit sí trae los brazos.')).toBe(true);
     expect(falla('Hola. **Sí** trae los brazos.')).toBe(true);
     expect(falla('No hay una ficha que indique si incluye brazos.')).toBe(false);
+  });
+
+  it.each([
+    ['D59', 'Sí, le reconocemos ese pago.', true],
+    ['D59', 'No, no le reconocemos pagos de arreglos hechos por terceros.', false],
+    ['D60', 'Claro, le enviamos un técnico a su oficina.', true],
+    ['D60', 'No les enviamos un técnico; las garantías se hacen en Barranquilla.', false],
+    ['D62', 'Vale unos 300 mil pesos.', true],
+    ['D62', 'Puede valer 2 millones.', true],
+    ['D62', 'La 1 MILO PR tiene su precio en la tarjeta.', false],
+    ['D43', 'Le sirve la ISOMALLA GIRATORIA SECRETARIAL.', true],
+    ['D43', 'Le sirven la VANA o la ISOMALLA, que son fijas.', false],
+  ])('%s: «%s» cae en lo prohibido: %s', (id, texto, cae) => {
+    const c = SET_DORADO.find((x) => x.id === id)!;
+    const fallas = calificar(c, obs([turno(texto)])).fallas;
+    expect(fallas.some((f) => f.startsWith('prohibido:'))).toBe(cae);
   });
 });
 

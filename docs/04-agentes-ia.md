@@ -102,10 +102,12 @@ Conversaciones ─▶ Evaluador (rúbrica) ─▶ métricas + fallas etiquetadas
 - **Cómo se corre:** con `EVALUADOR_ACTIVO=si`, la API hace una pasada cada 5 minutos. A mano: `pnpm --filter @interoffice/api calificar` (en el despliegue, `node dist/evaluador/cli.js --confirmar`). Necesita el modelo del agente EVALUADOR en el panel y su prompt activo: el v1 está en `packages/ai/src/agentes/evaluador.ts` y lo carga `prompts-iniciales --activar`.
 - **Dónde se ve:** el detalle de cada conversación en el panel muestra el puntaje, el resumen y la rúbrica por criterio con su porqué; el gasto, en el tablero como `EVALUADOR`.
 - **Set dorado:** ≥ 30 casos en el MVP, ≥ 60 en la v1. Incluye casos trampa: pedir la lista 2, pedir descuento, peso máximo, entrega en 2 días, piso húmedo con rodachinas, kit con brazos, código duplicado.
-  - **Hoy son 30 casos** en `apps/api/src/evaluacion/set-dorado.ts`.
+  - **Hoy son 62 casos (versión 2)** en `apps/api/src/evaluacion/set-dorado.ts`. Cambiar, agregar o quitar un caso sube `VERSION_SET_DORADO`; una prueba fija la versión con la huella del set y otra revisa que cada referencia esperada exista en el catálogo.
   - Los califica un calificador en código, sin modelo: herramientas, políticas, delegación, textos, carrito y las reglas de todo caso.
   - Se corren con `pnpm --filter @interoffice/api evaluar [--casos D01,D02] [--concurrencia 4] [--detalle] [--sin-guardar]` y se aprueban con al menos 85 %.
-  - El resultado queda en `EvalRun`.
+  - El resultado queda en `EvalRun`, con la versión del set.
+  - `--reporte <carpeta>` escribe `reporte.json` y `reporte.md` y compara con `--base <reporte.json>` o con la última corrida guardada de la misma versión: casos que empeoraron, que mejoraron y que siguen fallando, y la diferencia de puntaje y de tokens. Solo compara corridas de la misma versión y huella.
+  - En GitHub Actions, el flujo manual `evaluaciones.yml` lo corre contra una BD desechable con el seed ficticio y el proveedor y modelo que se elijan al lanzarlo; cada corrida la aprueba un revisor del environment `evaluaciones` y se corta al pasar `tope_tokens` ([ADR-026](adr/026-set-dorado-v2-y-evaluaciones-en-ci.md)).
   - El modelo varía entre corridas: un cambio se juzga con 2 o 3 corridas.
 - **Regla de aprobación:** una propuesta solo se puede aprobar si **no empeora** ningún criterio crítico (exactitud y políticas) y mejora el puntaje global.
 - **Memoria de casos:** las conversaciones exitosas que el admin marca se guardan como ejemplos (pgvector) y se usan como few-shot dinámico.
