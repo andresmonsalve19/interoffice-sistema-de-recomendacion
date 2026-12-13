@@ -30,11 +30,18 @@ export interface EnviadorCotizacion {
   }): Promise<void>;
 }
 
-export type ResultadoEnvio = 'ENVIADA' | 'YA_ENVIADA' | 'NO_EXISTE';
+/** `SIN_MARCA`: el correo salió, pero no se pudo guardar que salió (no se reintenta). */
+export type ResultadoEnvio = 'ENVIADA' | 'SIN_MARCA' | 'YA_ENVIADA' | 'NO_EXISTE';
+
+/** Veces que se intenta guardar `ENVIADA` después de que el correo salió. */
+const INTENTOS_MARCA = 3;
 
 /**
- * Envía la cotización si aún no salió. Si el correo falla, lanza el error (pg-boss reintenta);
- * en el último intento la deja `FALLIDA` para que el panel lo muestre.
+ * Envía la cotización si aún no salió. Si algo falla antes de que el correo salga, lanza el
+ * error (pg-boss reintenta) y en el último intento la deja `FALLIDA` para que el panel lo
+ * muestre. Si el correo ya salió y lo que falla es guardar `ENVIADA`, no lanza: un reintento lo
+ * enviaría otra vez. El envío es «al menos una vez»: si el proceso muere justo entre el SMTP y
+ * la marca, el reintento lo repite (ADR-023).
  */
 export async function enviarCotizacion(
   bd: ClientePrisma,
@@ -42,15 +49,15 @@ export async function enviarCotizacion(
   cotizacionId: string,
   opciones: { ultimoIntento: boolean; ahora?: () => Date },
 ): Promise<ResultadoEnvio> {
-  const cotizacion = await bd.quote.findUnique({
-    where: { id: cotizacionId },
-    select: { envioEstado: true, enviadaA: true },
-  });
-  if (!cotizacion || cotizacion.enviadaA.length === 0) return 'NO_EXISTE';
-  if (cotizacion.envioEstado === 'ENVIADA') return 'YA_ENVIADA';
-  const datos = await cargarCotizacion(bd, cotizacionId);
-  if (!datos) return 'NO_EXISTE';
   try {
+    const cotizacion = await bd.quote.findUnique({
+      where: { id: cotizacionId },
+      select: { envioEstado: true, enviadaA: true },
+    });
+    if (!cotizacion || cotizacion.enviadaA.length === 0) return 'NO_EXISTE';
+    if (cotizacion.envioEstado === 'ENVIADA') return 'YA_ENVIADA';
+    const datos = await cargarCotizacion(bd, cotizacionId);
+    if (!datos) return 'NO_EXISTE';
     const { asunto, texto } = correoCotizacion(datos);
     await enviador.enviar({
       para: cotizacion.enviadaA,
@@ -60,15 +67,29 @@ export async function enviarCotizacion(
     });
   } catch (error) {
     if (opciones.ultimoIntento) {
-      await bd.quote.update({ where: { id: cotizacionId }, data: { envioEstado: 'FALLIDA' } });
+      // Si la BD es la que falla, esto también puede fallar: el error que se lanza es el primero.
+      await bd.quote
+        .updateMany({
+          where: { id: cotizacionId, envioEstado: { not: 'ENVIADA' } },
+          data: { envioEstado: 'FALLIDA' },
+        })
+        .catch(() => undefined);
     }
     throw error;
   }
-  await bd.quote.update({
-    where: { id: cotizacionId },
-    data: { envioEstado: 'ENVIADA', enviadaAt: (opciones.ahora ?? (() => new Date()))() },
-  });
-  return 'ENVIADA';
+  const enviadaAt = (opciones.ahora ?? (() => new Date()))();
+  for (let intento = 1; intento <= INTENTOS_MARCA; intento += 1) {
+    try {
+      await bd.quote.update({
+        where: { id: cotizacionId },
+        data: { envioEstado: 'ENVIADA', enviadaAt },
+      });
+      return 'ENVIADA';
+    } catch {
+      // Se intenta de nuevo; el correo ya salió.
+    }
+  }
+  return 'SIN_MARCA';
 }
 
 /** El enviador SMTP: remitente fijo y respuestas a comercial (el remitente no se lee). */
@@ -94,13 +115,22 @@ export function enviadorSmtp(
 
 const esquemaTrabajo = z.object({ cotizacionId: z.uuid() });
 
-/** Como en la importación: crea la cola que falta y pone al día la que ya existe. */
+/**
+ * Como en la importación: crea la cola que falta y pone al día la que ya existe. `createQueue`
+ * no es idempotente en pg-boss 12: si la API la crea a la vez, falla y se pone al día.
+ */
 async function asegurarCola(boss: PgBoss) {
-  if (await boss.getQueue(COLA_ENVIAR_COTIZACION)) {
-    await boss.updateQueue(COLA_ENVIAR_COTIZACION, OPCIONES_COLA_COTIZACION);
-  } else {
-    await boss.createQueue(COLA_ENVIAR_COTIZACION, OPCIONES_COLA_COTIZACION);
+  if (!(await boss.getQueue(COLA_ENVIAR_COTIZACION))) {
+    const creada = await boss
+      .createQueue(COLA_ENVIAR_COTIZACION, OPCIONES_COLA_COTIZACION)
+      .then(() => true)
+      .catch(async (error: unknown) => {
+        if (!(await boss.getQueue(COLA_ENVIAR_COTIZACION))) throw error;
+        return false;
+      });
+    if (creada) return;
   }
+  await boss.updateQueue(COLA_ENVIAR_COTIZACION, OPCIONES_COLA_COTIZACION);
 }
 
 /** Escucha la cola. `log` no recibe datos del cliente: solo ids internos y el tipo de error. */
@@ -124,7 +154,7 @@ export async function iniciarColaCotizaciones(
         const id = datos.data.cotizacionId;
         try {
           const resultado = await enviarCotizacion(bd, enviador, id, {
-            ultimoIntento: job.retryCount >= OPCIONES_COLA_COTIZACION.retryLimit,
+            ultimoIntento: esUltimoIntento(job.retryCount),
           });
           log(`[correos] cotización ${id}: ${resultado}.`);
         } catch (error) {
@@ -136,6 +166,14 @@ export async function iniciarColaCotizaciones(
       }
     },
   );
+}
+
+/**
+ * pg-boss cuenta en `retryCount` los reintentos ya hechos: el primer intento es 0 y el último es
+ * `retryLimit`.
+ */
+export function esUltimoIntento(retryCount: number): boolean {
+  return retryCount >= OPCIONES_COLA_COTIZACION.retryLimit;
 }
 
 /** Solo el tipo y el código: el mensaje del SMTP puede traer el correo del destinatario. */

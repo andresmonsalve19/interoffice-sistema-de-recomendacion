@@ -45,6 +45,8 @@ export const CORREO_REMITENTE_DESARROLLO = 'no-responder@interoffice.localhost';
 const esquemaEntornoCorreo = esquemaEntorno
   .extend({
     SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
+    /** Como en la API: `si` deja usar Mailpit sin TLS en producción (el Docker de desarrollo). */
+    SMTP_SIN_TLS_LOCAL: z.literal('si').optional(),
     CORREO_REMITENTE: z
       .string()
       .min(3)
@@ -66,7 +68,10 @@ const esquemaEntornoCorreo = esquemaEntorno
       ...e,
       SMTP_URL,
       CORREO_REMITENTE: e.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
-      SMTP_EXIGE_TLS: !esSmtpLocal(SMTP_URL),
+      SMTP_EXIGE_TLS: !(
+        esSmtpLocal(SMTP_URL) &&
+        (e.NODE_ENV !== 'production' || e.SMTP_SIN_TLS_LOCAL === 'si')
+      ),
     };
   });
 

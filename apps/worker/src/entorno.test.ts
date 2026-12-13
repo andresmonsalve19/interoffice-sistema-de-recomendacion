@@ -68,6 +68,17 @@ describe('leerEntorno (worker)', () => {
     ).toBe(true);
   });
 
+  it('en producción, Mailpit sin TLS solo con SMTP_SIN_TLS_LOCAL=si', () => {
+    const base = {
+      DATABASE_URL: 'postgresql://u:p@db:5432/x',
+      NODE_ENV: 'production',
+      SMTP_URL: 'smtp://mailpit:1025',
+      CORREO_REMITENTE: 'Interoffice <no-responder@ejemplo.co>',
+    };
+    expect(leerEntornoCorreo(base).SMTP_EXIGE_TLS).toBe(true);
+    expect(leerEntornoCorreo({ ...base, SMTP_SIN_TLS_LOCAL: 'si' }).SMTP_EXIGE_TLS).toBe(false);
+  });
+
   it('en producción exige el servidor y el remitente, sin mostrar la URL', () => {
     const url = 'postgresql://u:p@db:5432/x';
     expect(() => leerEntornoCorreo({ DATABASE_URL: url, NODE_ENV: 'production' })).toThrow(

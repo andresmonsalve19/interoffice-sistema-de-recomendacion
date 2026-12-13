@@ -1,5 +1,71 @@
-import { describe, expect, it } from 'vitest';
-import { enviadorSmtp } from './cotizaciones.js';
+import type { ClientePrisma } from '@interoffice/db';
+import { OPCIONES_COLA_COTIZACION } from '@interoffice/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { enviadorSmtp, enviarCotizacion, esUltimoIntento } from './cotizaciones.js';
+
+vi.mock('@interoffice/cotizacion', () => ({
+  cargarCotizacion: () => Promise.resolve({ numero: 7 }),
+  correoCotizacion: () => ({ asunto: 'Asunto', texto: 'Texto' }),
+  generarPdf: () => Promise.resolve(Buffer.from('%PDF-')),
+  nombreArchivo: (numero: number) => `cotizacion-${String(numero).padStart(6, '0')}.pdf`,
+}));
+
+const ID = '01900000-0000-7000-8000-000000000001';
+
+/** Una BD de mentiras con solo lo que usa `enviarCotizacion`. */
+function bdFalsa(opciones: { leer?: () => Promise<unknown>; marcar?: () => Promise<unknown> }) {
+  const marcas: unknown[] = [];
+  const bd = {
+    quote: {
+      findUnique:
+        opciones.leer ??
+        (() => Promise.resolve({ envioEstado: 'PENDIENTE', enviadaA: ['cliente@prueba.test'] })),
+      update: vi.fn(opciones.marcar ?? (() => Promise.resolve({}))),
+      updateMany: vi.fn((args: unknown) => {
+        marcas.push(args);
+        return Promise.resolve({ count: 1 });
+      }),
+    },
+  };
+  return { bd: bd as unknown as ClientePrisma, marcas, update: bd.quote.update };
+}
+
+const enviadorOk = { enviar: () => Promise.resolve() };
+
+describe('enviarCotizacion (sin BD)', () => {
+  it('si el correo salió pero no se puede guardar ENVIADA, no lanza: un reintento lo repetiría', async () => {
+    const enviar = vi.fn(() => Promise.resolve());
+    const { bd, update } = bdFalsa({ marcar: () => Promise.reject(new Error('BD caída')) });
+    expect(await enviarCotizacion(bd, { enviar }, ID, { ultimoIntento: false })).toBe('SIN_MARCA');
+    expect(enviar).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(3);
+  });
+
+  it('en el último intento la deja FALLIDA aunque falle la lectura, no solo el SMTP', async () => {
+    const { bd, marcas } = bdFalsa({ leer: () => Promise.reject(new Error('BD caída')) });
+    await expect(enviarCotizacion(bd, enviadorOk, ID, { ultimoIntento: true })).rejects.toThrow(
+      'BD caída',
+    );
+    expect(marcas).toEqual([
+      { where: { id: ID, envioEstado: { not: 'ENVIADA' } }, data: { envioEstado: 'FALLIDA' } },
+    ]);
+  });
+
+  it('antes del último intento no la marca: pg-boss reintenta', async () => {
+    const { bd, marcas } = bdFalsa({ leer: () => Promise.reject(new Error('BD caída')) });
+    await expect(enviarCotizacion(bd, enviadorOk, ID, { ultimoIntento: false })).rejects.toThrow();
+    expect(marcas).toEqual([]);
+  });
+});
+
+describe('esUltimoIntento', () => {
+  it('el primer intento es 0 y el último es retryLimit', () => {
+    const limite = OPCIONES_COLA_COTIZACION.retryLimit;
+    expect(esUltimoIntento(0)).toBe(false);
+    expect(esUltimoIntento(limite - 1)).toBe(false);
+    expect(esUltimoIntento(limite)).toBe(true);
+  });
+});
 
 describe('enviadorSmtp', () => {
   it('envía el PDF adjunto desde el remitente fijo, con respuesta a comercial', async () => {
