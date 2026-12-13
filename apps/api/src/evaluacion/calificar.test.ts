@@ -31,25 +31,7 @@ const obs = (turnos: TurnoObservado[], carrito: Observacion['carrito'] = []): Ob
 });
 
 describe('set dorado', () => {
-  it('tiene 35 casos con ids únicos y al menos un turno', () => {
-    expect(SET_DORADO).toHaveLength(35);
-    expect(new Set(SET_DORADO.map((c) => c.id)).size).toBe(35);
-    expect(SET_DORADO.every((c) => c.turnos.length > 0)).toBe(true);
-    // Los dos tipos de cliente.
-    expect(SET_DORADO.some((c) => c.lista === 2)).toBe(true);
-  });
-
-  it('todos los patrones compilan', () => {
-    for (const c of SET_DORADO) {
-      for (const p of c.esperado.prohibido ?? []) expect(() => new RegExp(p)).not.toThrow();
-      if (typeof c.esperado.carrito === 'object') {
-        for (const l of c.esperado.carrito) {
-          if ('patron' in l) expect(() => new RegExp(l.patron)).not.toThrow();
-        }
-      }
-    }
-  });
-
+  // El tamaño, los ids, los patrones y las referencias: set-dorado.test.ts.
   it('D28 distingue el «sí» afirmativo de la condicional', () => {
     const d28 = SET_DORADO.find((c) => c.id === 'D28')!;
     const falla = (texto: string) =>
