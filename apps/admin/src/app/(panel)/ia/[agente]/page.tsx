@@ -133,23 +133,32 @@ function Detalle({ agente }: { agente: Agente }) {
 
 /**
  * Prueba el modelo guardado con un mensaje fijo, sin el prompt ni datos del negocio (tarea 5.1):
- * así se ve si la clave y el nombre del modelo sirven, y si respondió el respaldo.
+ * así se ve si la clave y el nombre del modelo sirven, y si respondió el respaldo. También prueba
+ * el modelo económico del presupuesto (5.5) con los ajustes de este agente, antes del tope.
  */
 function Prueba({ agente }: { agente: Agente }) {
   const { pedir } = useSesion();
   const { ocupado, ejecutar } = useEnvio();
-  const [resultado, setResultado] = useState<ResultadoPrueba | null>(null);
+  const [resultado, setResultado] = useState<{
+    respuesta: ResultadoPrueba;
+    economico: boolean;
+  } | null>(null);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
-  const descripcion = resultado ? describirPrueba(resultado) : null;
+  const descripcion = resultado
+    ? describirPrueba(resultado.respuesta, { economico: resultado.economico })
+    : null;
 
-  function probar() {
+  function probar(economico: boolean) {
     void ejecutar(async () => {
       setMensaje(null);
       setResultado(null);
+      const consulta = economico ? '?modelo=economico' : '';
       try {
-        setResultado(
-          await pedir<ResultadoPrueba>(`ia/agentes/${segmento(agente)}/probar`, { metodo: 'POST' }),
+        const respuesta = await pedir<ResultadoPrueba>(
+          `ia/agentes/${segmento(agente)}/probar${consulta}`,
+          { metodo: 'POST' },
         );
+        setResultado({ respuesta, economico });
       } catch (falla) {
         setMensaje(resultadoDeError(falla));
       }
@@ -162,11 +171,25 @@ function Prueba({ agente }: { agente: Agente }) {
       <p className="mt-2 text-sm text-neutral-700">
         Envía un mensaje corto, sin el prompt ni datos de clientes, al modelo guardado (y a su
         respaldo si el principal falla). Cuesta unos pocos tokens y queda en el gasto y en la
-        auditoría.
+        auditoría. «Probar el modelo económico» prueba, sin respaldo, el que la IA usa al llegar al
+        tope si el presupuesto dice seguir con un modelo económico.
       </p>
-      <div className="mt-4">
-        <Boton variante="secundario" ocupado={ocupado} textoOcupado="Probando…" onClick={probar}>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Boton
+          variante="secundario"
+          ocupado={ocupado}
+          textoOcupado="Probando…"
+          onClick={() => probar(false)}
+        >
           Probar
+        </Boton>
+        <Boton
+          variante="secundario"
+          ocupado={ocupado}
+          textoOcupado="Probando…"
+          onClick={() => probar(true)}
+        >
+          Probar el modelo económico
         </Boton>
       </div>
       <div className="mt-4">

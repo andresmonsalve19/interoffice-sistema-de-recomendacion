@@ -127,6 +127,39 @@ describe('configuración de IA en el panel', () => {
     ).toMatch(/otro modelo/);
   });
 
+  it('describe la prueba del modelo económico', () => {
+    const economico = { economico: true };
+    expect(
+      describirPrueba(
+        {
+          ok: true,
+          respondio: { proveedor: 'OPENAI', modelo: 'gpt-mini', respaldo: false },
+          tokensEntrada: 10,
+          tokensSalida: 2,
+          duracionMs: 500,
+          sinPrecio: false,
+        },
+        economico,
+      ).titulo,
+    ).toBe('El modelo económico responde');
+    expect(
+      describirPrueba(
+        { ok: false, codigo: 'SIN_CONFIGURACION', mensaje: 'x', duracionMs: 1, intentos: [] },
+        economico,
+      ),
+    ).toEqual({
+      tono: 'error',
+      titulo: 'No hay un modelo económico guardado',
+      lineas: ['Elíjalo en el presupuesto, en Gasto de la IA.'],
+    });
+    expect(
+      describirPrueba(
+        { ok: false, codigo: 'PROVEEDOR', mensaje: 'x', duracionMs: 1, intentos: [] },
+        economico,
+      ).titulo,
+    ).toBe('El modelo económico no respondió');
+  });
+
   it('describe el resultado de probar un agente sin mostrar el error del proveedor', () => {
     expect(
       describirPrueba({

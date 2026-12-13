@@ -206,13 +206,29 @@ function Contenido({
       <Tarjeta>
         <h2 className="text-lg font-semibold text-neutral-900">Presupuesto mensual</h2>
         <AvisoPresupuesto resumen={resumen} />
+        {presupuesto?.problemaEconomico ? (
+          <div className="mt-3">
+            <Aviso tono="advertencia" titulo="El modelo económico no serviría hoy">
+              <p>
+                {presupuesto.problemaEconomico}
+                {presupuesto.accionAlTope === 'DEGRADAR'
+                  ? ' Al llegar al tope, la IA no podría seguir con él.'
+                  : ''}
+              </p>
+            </Aviso>
+          </div>
+        ) : null}
         {presupuesto ? (
           <Medidor presupuesto={presupuesto} gastoMes={totalMes.costoUsd} />
         ) : (
-          <p className="mt-2 text-neutral-800">
-            Aún no hay un tope mensual. Fíjelo aquí para ver cuánto se ha usado y recibir las
-            alertas.
-          </p>
+          <div className="mt-3">
+            <Aviso tono="advertencia" titulo="Sin tope mensual">
+              <p>
+                Sin tope, la IA gasta sin límite: no hay alertas y nunca se detiene. Fíjelo aquí
+                para ver cuánto se ha usado y recibir las alertas.
+              </p>
+            </Aviso>
+          </div>
         )}
         <FormularioPresupuesto presupuesto={presupuesto} alGuardar={refrescar} />
       </Tarjeta>
@@ -484,8 +500,8 @@ function FormularioPresupuesto({
         <legend className="text-base font-semibold text-neutral-900">Modelo económico</legend>
         <p className="text-sm text-neutral-700">
           Con «{NOMBRE_ACCION.DEGRADAR}», al llegar al tope todos los agentes pasan a este modelo,
-          sin respaldo. Si no lo elige, la IA se detiene. Con «{NOMBRE_ACCION.BLOQUEAR}», el modelo
-          se guarda pero no se usa.
+          sin respaldo. Si no lo elige, la IA se detiene. Si el gasto llega al doble del tope, la IA
+          se detiene igual. Con «{NOMBRE_ACCION.BLOQUEAR}», el modelo se guarda pero no se usa.
         </p>
         <p className="text-sm text-neutral-700">
           Su proveedor necesita una{' '}
@@ -496,7 +512,12 @@ function FormularioPresupuesto({
           <Link href="/ia/precios" className={ENLACE}>
             precio
           </Link>{' '}
-          para que su gasto se mida.
+          que ya rija para que su gasto se mida: sin ellos no se puede guardar. Después de
+          guardarlo, pruébelo con «Probar el modelo económico» en la página de un{' '}
+          <Link href="/ia/ASESOR" className={ENLACE}>
+            agente
+          </Link>
+          .
         </p>
         <Selector
           etiqueta="Proveedor del modelo económico"

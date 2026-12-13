@@ -142,7 +142,7 @@ describe('acción al tope', () => {
   it('dice qué hace la IA, y avisa si a DEGRADAR le falta el modelo económico', () => {
     expect(accionEnFrase({ accionAlTope: 'BLOQUEAR', economico })).toBe('detener la IA');
     expect(accionEnFrase({ accionAlTope: 'DEGRADAR', economico })).toBe(
-      'seguir con el modelo económico gpt-economico',
+      'seguir con el modelo económico gpt-economico hasta el doble del tope, y ahí detener la IA',
     );
     expect(accionEnFrase({ accionAlTope: 'DEGRADAR', economico: null })).toMatch(/^detener la IA/);
   });

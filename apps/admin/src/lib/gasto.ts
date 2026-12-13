@@ -54,7 +54,7 @@ export interface Presupuesto {
 export function accionEnFrase(presupuesto: Pick<Presupuesto, 'accionAlTope' | 'economico'>) {
   if (presupuesto.accionAlTope === 'BLOQUEAR') return ACCION_EN_FRASE.BLOQUEAR;
   if (!presupuesto.economico) return 'detener la IA, porque falta elegir el modelo económico';
-  return `seguir con el modelo económico ${presupuesto.economico.modelo}`;
+  return `seguir con el modelo económico ${presupuesto.economico.modelo} hasta el doble del tope, y ahí detener la IA`;
 }
 
 export interface ResumenGasto {
@@ -86,6 +86,8 @@ export interface ResumenGasto {
         alertasAlcanzadas: number[];
         /** El gasto llegó al tope (sin redondear: `usadoPct` puede dar 100 antes de llegar). */
         topeAlcanzado: boolean;
+        /** Por qué el modelo económico no serviría hoy (sin clave o sin precio), o `null`. */
+        problemaEconomico: string | null;
       })
     | null;
 }

@@ -360,12 +360,19 @@ function segundos(ms: number): string {
   return `${(ms / 1000).toLocaleString('es-CO', { maximumFractionDigits: 1 })} s`;
 }
 
-/** Texto del resultado de la prueba de un agente, para el panel. */
-export function describirPrueba(resultado: ResultadoPrueba): {
+/**
+ * Texto del resultado de la prueba de un agente, para el panel. Con `economico`, la prueba fue
+ * del modelo económico del presupuesto (5.5), sin respaldo.
+ */
+export function describirPrueba(
+  resultado: ResultadoPrueba,
+  { economico = false }: { economico?: boolean } = {},
+): {
   tono: 'exito' | 'advertencia' | 'error';
   titulo: string;
   lineas: string[];
 } {
+  const quienResponde = economico ? 'El modelo económico' : 'El agente';
   if (resultado.ok) {
     const { proveedor, modelo, respaldo } = resultado.respondio;
     const quien = `${NOMBRE_PROVEEDOR[proveedor]} · ${modelo}`;
@@ -383,8 +390,8 @@ export function describirPrueba(resultado: ResultadoPrueba): {
       };
     }
     return resultado.sinPrecio
-      ? { tono: 'advertencia', titulo: 'El agente responde, pero sin precio', lineas }
-      : { tono: 'exito', titulo: 'El agente responde', lineas };
+      ? { tono: 'advertencia', titulo: `${quienResponde} responde, pero sin precio`, lineas }
+      : { tono: 'exito', titulo: `${quienResponde} responde`, lineas };
   }
   const lineas = resultado.intentos.map((intento) => {
     const veces = intento.llamadas > 1 ? `, tras ${intento.llamadas} intentos` : '';
@@ -392,7 +399,13 @@ export function describirPrueba(resultado: ResultadoPrueba): {
   });
   switch (resultado.codigo) {
     case 'SIN_CONFIGURACION':
-      return { tono: 'error', titulo: 'Guarde primero el modelo del agente', lineas };
+      return economico
+        ? {
+            tono: 'error',
+            titulo: 'No hay un modelo económico guardado',
+            lineas: ['Elíjalo en el presupuesto, en Gasto de la IA.'],
+          }
+        : { tono: 'error', titulo: 'Guarde primero el modelo del agente', lineas };
     case 'SIN_PROMPT':
       return { tono: 'error', titulo: 'El agente no tiene un prompt activo', lineas };
     case 'SIN_CLAVE':
@@ -402,6 +415,10 @@ export function describirPrueba(resultado: ResultadoPrueba): {
     case 'CANCELADA':
       return { tono: 'error', titulo: 'La prueba se canceló', lineas };
     case 'PROVEEDOR':
-      return { tono: 'error', titulo: 'Ningún modelo respondió', lineas };
+      return {
+        tono: 'error',
+        titulo: economico ? 'El modelo económico no respondió' : 'Ningún modelo respondió',
+        lineas,
+      };
   }
 }
