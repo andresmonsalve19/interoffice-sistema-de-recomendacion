@@ -1028,7 +1028,11 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
           ))}
         </ul>
       ) : null}
-      {respuesta.fin === 'terminada' && respuesta.conversacionId && respuesta.mensajeId ? (
+      {/* Una respuesta sin texto queda guardada vacía y no se puede calificar. */}
+      {respuesta.fin === 'terminada' &&
+      respuesta.conversacionId &&
+      respuesta.mensajeId &&
+      partes.some((p) => p.texto.trim()) ? (
         <Calificacion
           numero={numero}
           conversacionId={respuesta.conversacionId}
@@ -1062,6 +1066,14 @@ function Calificacion({
   const [comentario, setComentario] = useState('');
   const [comentado, setComentado] = useState(false);
   const idComentario = useId();
+  const agradecimiento = useRef<HTMLParagraphElement>(null);
+  const formulario = useRef<HTMLFormElement>(null);
+
+  // Tras 👎, el formulario puede quedar bajo el campo de mensaje fijo (en el celular): se
+  // desplaza hasta él, sin animación y sin enfocarlo (no abre el teclado).
+  useEffect(() => {
+    if (voto === 'DOWN' && !comentado) formulario.current?.scrollIntoView({ block: 'nearest' });
+  }, [voto, comentado]);
 
   const mandar = async (valor: ValorRetroalimentacion, texto?: string): Promise<boolean> => {
     setError(null);
@@ -1074,6 +1086,8 @@ function Calificacion({
       });
       return true;
     } catch (e) {
+      // El agradecimiento anterior contradiría el error: se quita.
+      setGracias('');
       if (esSinSesion(e)) alSinSesion();
       else setError(mensajeDe(e));
       return false;
@@ -1081,7 +1095,12 @@ function Calificacion({
   };
 
   const votar = async (valor: ValorRetroalimentacion) => {
-    if (enviando || valor === voto) return;
+    if (enviando) return;
+    if (valor === voto) {
+      setError(null);
+      setGracias('Ya calificó esta respuesta. Puede cambiar su voto con el otro botón.');
+      return;
+    }
     setEnviando(valor);
     const guardado = await mandar(valor);
     setEnviando(null);
@@ -1098,50 +1117,76 @@ function Calificacion({
 
   const comentar = async (evento: FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
+    if (enviando) return;
     const texto = comentario.trim();
-    if (enviando || !texto) return;
+    if (!texto) {
+      setGracias('');
+      setError('Escriba qué le faltó para enviar el comentario.');
+      return;
+    }
     setEnviando('comentario');
     const guardado = await mandar('DOWN', texto);
     setEnviando(null);
     if (!guardado) return;
+    // El formulario desaparece con el botón enfocado: el foco pasa al agradecimiento, que se
+    // queda, y no cae al <body> (WCAG 2.4.3).
+    agradecimiento.current?.focus();
     setComentado(true);
     setGracias('Gracias, recibimos su comentario.');
   };
 
   return (
-    <div className="flex flex-col gap-2 text-sm">
+    <div className="flex flex-col text-sm">
       <div
         role="group"
         aria-label={`¿Le sirvió la respuesta ${numero}?`}
-        className="flex flex-wrap items-center gap-x-2 gap-y-1"
+        className="flex flex-col gap-1"
       >
         <span aria-hidden="true" className="text-neutral-700">
           ¿Le sirvió esta respuesta?
         </span>
-        {(
-          [
-            ['UP', '👍', 'Me sirvió'],
-            ['DOWN', '👎', 'No me sirvió'],
-          ] as const
-        ).map(([valor, icono, etiqueta]) => (
-          <Boton
-            key={valor}
-            variante="secundario"
-            aria-pressed={voto === valor}
-            ocupado={enviando === valor}
-            onClick={() => void votar(valor)}
-          >
-            <span aria-hidden="true">{icono}</span>
-            {etiqueta}
-          </Boton>
-        ))}
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['UP', '👍', 'Me sirvió'],
+              ['DOWN', '👎', 'No me sirvió'],
+            ] as const
+          ).map(([valor, icono, etiqueta]) => (
+            <Boton
+              key={valor}
+              variante="secundario"
+              aria-pressed={voto === valor}
+              ocupado={enviando === valor}
+              textoOcupado="Enviando…"
+              onClick={() => void votar(valor)}
+            >
+              <span aria-hidden="true">{icono}</span>
+              {etiqueta}
+              {/* El voto elegido se ve también sin el color (WCAG 1.4.1). */}
+              {voto === valor ? <span aria-hidden="true">✓</span> : null}
+            </Boton>
+          ))}
+        </div>
       </div>
-      <p role="status" className="text-neutral-700">
+      {/* Una región para el agradecimiento y otra para el error; vacías no ocupan lugar. */}
+      <p
+        ref={agradecimiento}
+        tabIndex={-1}
+        role="status"
+        aria-atomic="true"
+        className="text-neutral-700 outline-none [&:not(:empty)]:mt-2"
+      >
         {gracias}
       </p>
-      <RegionMensaje mensaje={error} />
+      <div role="alert" aria-atomic="true" className="[&:not(:empty)]:mt-2">
+        {error ? <Aviso tono="error">{error}</Aviso> : null}
+      </div>
       {voto === 'DOWN' && !comentado ? (
-        <form onSubmit={(e) => void comentar(e)} className="flex flex-col gap-2">
+        <form
+          ref={formulario}
+          onSubmit={(e) => void comentar(e)}
+          className="mt-2 flex scroll-mb-44 flex-col gap-2"
+        >
           <label htmlFor={idComentario} className="font-medium">
             ¿Qué le faltó? (opcional)
           </label>
@@ -1163,7 +1208,6 @@ function Calificacion({
               variante="secundario"
               ocupado={enviando === 'comentario'}
               textoOcupado="Enviando…"
-              aria-disabled={!comentario.trim() || undefined}
             >
               Enviar comentario
             </Boton>

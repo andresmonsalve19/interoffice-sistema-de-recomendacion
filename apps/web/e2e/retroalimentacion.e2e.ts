@@ -98,8 +98,9 @@ test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page
   const campo = page.getByRole('textbox', { name: '¿Qué le faltó? (opcional)' });
   await expect(campo).toHaveAttribute('maxlength', '500');
   const enviar = page.getByRole('button', { name: 'Enviar comentario' });
-  // Vacío no se manda.
-  await enviar.click({ force: true });
+  // Vacío no se manda: se explica por qué.
+  await enviar.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Escriba qué le faltó' })).toBeVisible();
   expect(votos).toHaveLength(1);
 
   // El tope de la API se muestra y el comentario sigue escrito para reintentar.
@@ -107,16 +108,22 @@ test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page
   await enviar.click();
   await expect(page.getByRole('alert').filter({ hasText: 'Demasiados intentos' })).toBeVisible();
   await expect(campo).toHaveValue('  Quería ver sillas con cabecero.  ');
+  // El agradecimiento no se queda junto al error.
+  await expect(page.getByRole('status').filter({ hasText: 'Gracias' })).toHaveCount(0);
 
   await enviar.click();
+  // El formulario desaparece y el foco pasa al agradecimiento, no al <body>.
   await expect(
     page.getByRole('status').filter({ hasText: 'recibimos su comentario' }),
-  ).toBeVisible();
+  ).toBeFocused();
   await expect(campo).toHaveCount(0);
 
   await si.click();
   await expect(si).toHaveAttribute('aria-pressed', 'true');
   await expect(no).toHaveAttribute('aria-pressed', 'false');
+  // Volver a pulsar el marcado no manda nada y lo explica.
+  await si.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Ya calificó' })).toBeVisible();
 
   const base = { conversacionId: CONVERSACION, mensajeId: MENSAJE };
   expect(votos).toEqual([
