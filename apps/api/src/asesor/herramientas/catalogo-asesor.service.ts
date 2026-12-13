@@ -25,11 +25,7 @@ import {
 } from '@interoffice/db';
 import { quitarDatosPersonales, quitarInvisibles } from '@interoffice/shared';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
-import {
-  type ContextoEmbedding,
-  GatewayIaService,
-  SIN_CONVERSACION,
-} from '../../ia/gateway.service.js';
+import { type ContextoEmbedding, GatewayIaService } from '../../ia/gateway.service.js';
 import {
   compactar,
   contieneFrase,
@@ -310,7 +306,7 @@ export class CatalogoAsesorService {
    */
   async buscar(
     entrada: EntradaBuscarProductos,
-    contexto: ContextoEmbedding = SIN_CONVERSACION,
+    contexto: ContextoEmbedding,
   ): Promise<ResultadoBusqueda> {
     const limite = entrada.limite ?? LIMITES_HERRAMIENTAS.resultadosPorDefecto;
     // "" es "sin filtro": los modelos lo mandan en los campos opcionales.

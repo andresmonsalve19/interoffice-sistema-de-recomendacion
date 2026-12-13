@@ -23,10 +23,11 @@ import {
   type RegistroDelegacion,
   type TurnoIA,
 } from '@interoffice/ai';
-import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { numerosLargos, ocultarDatosPersonales } from '@interoffice/shared';
 import { ErrorApi, ErrorNoDisponible } from '../../comun/error-api.js';
 import { PRISMA } from '../../configuracion.js';
+import { periodos } from '../../gasto/periodos.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
@@ -48,6 +49,11 @@ export const LIMITES_CHAT = {
   tiempoTurnoMs: 90_000,
   /** Al apagar, lo que se espera a los turnos en curso antes de cortarlos (Docker da 10 s). */
   esperaAlApagarMs: 6_000,
+  /**
+   * Tokens (entrada + salida) por día de Colombia: por cliente verificado, o por IP para las
+   * demás sesiones. Que nadie agote solo el presupuesto del mes (provisional, context/12 B51).
+   */
+  tokensPorDia: 400_000,
 } as const;
 
 export interface EntradaTurno {
@@ -95,6 +101,11 @@ const MENSAJE_OCUPADO =
 /** Lo que ve el cliente si la IA está detenida por el tope de gasto del mes (tarea 5.5). */
 export const MENSAJE_ASESOR_NO_DISPONIBLE =
   `El asesor no está disponible en este momento. Para cotizar, contacte a comercial. ` +
+  CONTACTO_COMERCIAL;
+
+/** Lo que ve el cliente al agotar el cupo diario de tokens (context/12 B51). */
+export const MENSAJE_CUPO_DIARIO =
+  `Por hoy se alcanzó el límite de uso del asesor. Puede seguir mañana o contactar a comercial. ` +
   CONTACTO_COMERCIAL;
 
 /** Los números del mensaje y del historial que se consultan como posibles códigos de producto. */
@@ -164,6 +175,11 @@ export class ChatService implements BeforeApplicationShutdown {
     entrada: EntradaTurno,
     senal: AbortSignal,
   ): Promise<TurnoEnCurso> {
+    // Con la IA detenida por el tope no se abre una conversación que nadie va a contestar.
+    if (await this.ia.detenida()) {
+      throw new ErrorNoDisponible('asesor_no_disponible', MENSAJE_ASESOR_NO_DISPONIBLE);
+    }
+    await this.exigirCupoDiario(sesion);
     const conversacionId = await this.conversacion(sesion, entrada.conversacionId);
     let asesor: AgentePreparado;
     try {
@@ -288,6 +304,30 @@ export class ChatService implements BeforeApplicationShutdown {
           });
     const conservar = new Set(codigos.map((p) => p.codigo).filter((c) => c !== null));
     return (texto) => ocultarDatosPersonales(texto, conservar);
+  }
+
+  /**
+   * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
+   * cliente verificado o, si la sesión no lo tiene, de las sesiones de la misma IP. No se cuenta
+   * por el documento sin verificar: otro podría escribirlo y agotarle el cupo al cliente.
+   */
+  private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
+    const p = periodos(new Date());
+    const grupo = sesion.clienteVerificadoId
+      ? Prisma.sql`s."clientId" = ${sesion.clienteVerificadoId}::uuid AND s."otpVerificadoAt" IS NOT NULL`
+      : Prisma.sql`s."ipHash" = (SELECT "ipHash" FROM "ClientSession" WHERE id = ${sesion.id}::uuid)`;
+    const [fila] = await this.bd.$queryRaw<{ tokens: bigint }[]>`
+      SELECT coalesce(sum(u."tokensIn" + u."tokensOut"), 0)::bigint AS tokens
+      FROM "UsageEvent" u
+      JOIN "Conversation" c ON c.id = u."conversationId"
+      JOIN "ClientSession" s ON s.id = c."clientSessionId"
+      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}`;
+    if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
+    this.registro.warn({
+      evento: 'chat.cupo_diario',
+      verificado: sesion.clienteVerificadoId !== null,
+    });
+    throw new ErrorApi(429, 'cupo_diario', MENSAJE_CUPO_DIARIO);
   }
 
   /** La conversación de la sesión, o una nueva si no se pidió ninguna. */

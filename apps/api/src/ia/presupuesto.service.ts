@@ -3,7 +3,7 @@ import type { ModeloElegido } from '@interoffice/ai';
 import type { ClientePrisma } from '@interoffice/db';
 import { Compartida } from '../comun/compartida.js';
 import { PRISMA } from '../configuracion.js';
-import { periodos, redondearUsd, topeAlcanzado } from '../gasto/periodos.js';
+import { periodos, redondearUsd, techoDegradar, topeAlcanzado } from '../gasto/periodos.js';
 
 /** Para las pruebas: la hora actual y cuánto dura la suma del mes en memoria. */
 export const OPCIONES_PRESUPUESTO = Symbol('OPCIONES_PRESUPUESTO');
@@ -25,7 +25,8 @@ export const OPCIONES_PRESUPUESTO_DEFECTO: OpcionesPresupuesto = {
 /** Lo que hace el gateway con el presupuesto del mes en este momento. */
 export type EstadoPresupuesto =
   | { alcanzado: false }
-  | { alcanzado: true; accion: 'BLOQUEAR' }
+  /** `TECHO`: era `DEGRADAR`, pero el gasto llegó al techo duro (`TECHO_DEGRADAR` veces el tope). */
+  | { alcanzado: true; accion: 'BLOQUEAR'; motivo: 'TOPE' | 'TECHO' }
   /** `economico` es `null` si nadie lo configuró: entonces la IA también se detiene. */
   | { alcanzado: true; accion: 'DEGRADAR'; economico: ModeloElegido | null };
 
@@ -45,6 +46,23 @@ export class PresupuestoService {
     this.gastos = new Compartida<number>(opciones.vigenciaMs);
   }
 
+  /** El modelo económico guardado, o `null` (para probarlo desde el panel). */
+  async modeloEconomico(): Promise<ModeloElegido | null> {
+    const config = await this.bd.budgetConfig.findUnique({
+      where: { id: 1 },
+      select: { proveedorEconomico: true, modeloEconomico: true },
+    });
+    return config?.proveedorEconomico && config.modeloEconomico
+      ? { proveedor: config.proveedorEconomico, modelo: config.modeloEconomico }
+      : null;
+  }
+
+  /** ¿La IA está detenida por el tope? (`BLOQUEAR`, el techo, o `DEGRADAR` sin modelo económico) */
+  async detenida(): Promise<boolean> {
+    const estado = await this.estado();
+    return estado.alcanzado && (estado.accion === 'BLOQUEAR' || !estado.economico);
+  }
+
   async estado(): Promise<EstadoPresupuesto> {
     const config = await this.bd.budgetConfig.findUnique({
       where: { id: 1 },
@@ -57,10 +75,14 @@ export class PresupuestoService {
     });
     if (!config) return { alcanzado: false };
     const gastado = await this.gastoDelMes();
-    if (!topeAlcanzado(gastado, redondearUsd(config.topeMensualUsd.toNumber()))) {
-      return { alcanzado: false };
+    const tope = redondearUsd(config.topeMensualUsd.toNumber());
+    if (!topeAlcanzado(gastado, tope)) return { alcanzado: false };
+    if (config.accionAlTope === 'BLOQUEAR') {
+      return { alcanzado: true, accion: 'BLOQUEAR', motivo: 'TOPE' };
     }
-    if (config.accionAlTope === 'BLOQUEAR') return { alcanzado: true, accion: 'BLOQUEAR' };
+    if (topeAlcanzado(gastado, techoDegradar(tope))) {
+      return { alcanzado: true, accion: 'BLOQUEAR', motivo: 'TECHO' };
+    }
     return {
       alcanzado: true,
       accion: 'DEGRADAR',

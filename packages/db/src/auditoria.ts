@@ -77,6 +77,8 @@ export const CAMPOS_AUDITABLES = {
     'promptVersionId',
     /** La prueba desde el panel: `principal`, `respaldo` o el código del error (tarea 5.1). */
     'resultado',
+    /** La prueba se hizo con el modelo económico del tope (5.5), no con el del agente. */
+    'economico',
   ],
   // El texto del prompt no se guarda (puede ser largo y se recortaría): su huella SHA-256 dice
   // qué versión exacta se activó; el texto sigue en `PromptVersion`, que no se borra al activar.

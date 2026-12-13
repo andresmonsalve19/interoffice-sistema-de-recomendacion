@@ -9,6 +9,7 @@ import {
   type GatewayIA,
   type GeneradorDeEmbeddings,
   type IntentoFallido,
+  type ModeloElegido,
   MODELO_EMBEDDINGS,
   type MotivoLlamada,
   type Respondio,
@@ -62,6 +63,8 @@ export interface EmbeddingDeConsulta {
  * el principal se cuelga (2 × 11 s), y 25 s en total, por debajo de los 30 s que el panel espera
  * cada pedido (`ESPERA_MAXIMA_MS`), con margen para leer la configuración y auditar.
  */
+/** Cada cuánto se repite en el log el aviso del tope, por agente y causa. */
+const AVISO_PRESUPUESTO_MS = 60_000;
 const TIEMPO_PRUEBA_MS = 25_000;
 const INTENTO_PRUEBA_MS = 11_000;
 
@@ -135,6 +138,8 @@ export class GatewayIaService {
   private readonly fabricaEmbeddings: FabricaEmbeddings;
   /** Para avisar una sola vez que falta la clave de OpenAI (no en cada búsqueda). */
   private avisoSinClave = false;
+  /** Cuándo se avisó por última vez del tope, por agente y causa. */
+  private readonly avisosPresupuesto = new Map<string, number>();
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -186,8 +191,9 @@ export class GatewayIaService {
   /**
    * La configuración que usa la llamada, con el tope del mes aplicado. Al tope, `BLOQUEAR`
    * detiene la IA; `DEGRADAR` usa el modelo económico sin respaldo, o la detiene si no hay
-   * modelo económico (falla cerrado). La prueba del panel (un mensaje fijo de 32 tokens) no se
-   * detiene: sirve para revisar que el modelo económico responde.
+   * modelo económico (falla cerrado) o si el gasto llegó al techo de 2 veces el tope (B51).
+   * La prueba del panel (un mensaje fijo de 32 tokens) no se detiene: sirve para revisar los
+   * modelos, y con `?modelo=economico` prueba el económico antes de que haga falta.
    */
   async configuracionConTope(
     agente: AgenteIA,
@@ -198,16 +204,35 @@ export class GatewayIaService {
     const estado = await this.presupuesto.estado();
     if (!estado.alcanzado) return config;
     if (estado.accion === 'DEGRADAR' && estado.economico) {
-      this.registro.warn({
-        evento: 'ia.presupuesto',
-        agente,
-        accion: 'DEGRADAR',
-        ...estado.economico,
-      });
+      this.avisarPresupuesto(agente, 'DEGRADAR', estado.economico);
       return { ...config, principal: estado.economico, respaldo: null };
     }
-    this.registro.warn({ evento: 'ia.presupuesto', agente, accion: 'DETENER' });
+    this.avisarPresupuesto(agente, estado.accion === 'BLOQUEAR' ? estado.motivo : 'SIN_ECONOMICO');
     throw new ErrorDeIA('PRESUPUESTO', 'Se alcanzó el tope de gasto del mes.');
+  }
+
+  /** ¿La IA está detenida por el tope? El chat lo pregunta antes de abrir una conversación. */
+  detenida(): Promise<boolean> {
+    return this.presupuesto.detenida();
+  }
+
+  /**
+   * Avisa en el log que el tope cambió la llamada, a lo sumo una vez por minuto y por agente y
+   * causa: al tope, cada mensaje lo repetiría y llenaría el log.
+   */
+  private avisarPresupuesto(agente: AgenteIA, causa: string, economico?: ModeloElegido): void {
+    const llave = `${agente}:${causa}`;
+    const ahora = Date.now();
+    const anterior = this.avisosPresupuesto.get(llave);
+    if (anterior !== undefined && ahora - anterior < AVISO_PRESUPUESTO_MS) return;
+    this.avisosPresupuesto.set(llave, ahora);
+    this.registro.warn({
+      evento: 'ia.presupuesto',
+      agente,
+      accion: causa === 'DEGRADAR' ? 'DEGRADAR' : 'DETENER',
+      causa,
+      ...economico,
+    });
   }
 
   /**
@@ -314,13 +339,19 @@ export class GatewayIaService {
    * Prueba el agente con un mensaje fijo, sin su prompt ni datos de clientes, y dice qué
    * modelo respondió. Registra el uso como cualquier llamada.
    */
-  async probar(agente: AgenteIA): Promise<ResultadoPrueba> {
+  async probar(agente: AgenteIA, opciones: { economico?: boolean } = {}): Promise<ResultadoPrueba> {
     const inicio = performance.now();
     const duracion = () => Math.round(performance.now() - inicio);
     try {
+      // El modelo económico del tope (tarea 5.5) se prueba con los ajustes del agente.
+      const modelo = opciones.economico ? await this.presupuesto.modeloEconomico() : undefined;
+      if (modelo === null) {
+        throw new ErrorDeIA('SIN_CONFIGURACION', 'No hay un modelo económico guardado.');
+      }
       const resultado = await this.gateway.probar(agente, {
         tiempoMaximoMs: TIEMPO_PRUEBA_MS,
         tiempoPorIntentoMs: INTENTO_PRUEBA_MS,
+        modelo,
       });
       return {
         ok: true,
@@ -353,8 +384,7 @@ export class GatewayIaService {
     texto: string,
     contexto: ContextoEmbedding,
   ): Promise<EmbeddingDeConsulta | null> {
-    const estado = await this.presupuesto.estado();
-    if (estado.alcanzado && (estado.accion === 'BLOQUEAR' || !estado.economico)) return null;
+    if (await this.presupuesto.detenida()) return null;
     const clave = await this.claves.claveActiva('OPENAI');
     if (!clave) {
       if (!this.avisoSinClave) {
@@ -368,9 +398,13 @@ export class GatewayIaService {
     const generador = this.fabricaEmbeddings(clave, (medidos) => {
       tokens = medidos;
     });
-    const [vector] = await generador.generar([texto]);
-    if (tokens !== null) await this.registrarEmbedding(tokens, contexto);
-    return vector ? { vector, modelo: generador.modelo } : null;
+    try {
+      const [vector] = await generador.generar([texto]);
+      return vector ? { vector, modelo: generador.modelo } : null;
+    } finally {
+      // También si el vector salió mal después de medir: OpenAI ya lo cobró.
+      if (tokens !== null) await this.registrarEmbedding(tokens, contexto);
+    }
   }
 
   /**

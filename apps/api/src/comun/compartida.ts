@@ -1,6 +1,7 @@
 /**
- * Una consulta que comparten quienes la piden (los flujos del tablero, el tope del gateway): mientras siga vigente para la misma llave, quien la
- * pida recibe la misma promesa (también la que aún está en curso). Un error no se guarda.
+ * Una consulta que comparten quienes la piden (los flujos del tablero, el tope del gateway):
+ * mientras siga vigente para la misma llave, quien la pida recibe la misma promesa (también la
+ * que aún está en curso). Un error no se guarda.
  */
 export class Compartida<T> {
   private actual: { promesa: Promise<T>; desde: number; llave: string } | null = null;

@@ -14,7 +14,7 @@ import {
 } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ValidacionZod } from '../comun/validacion.js';
-import { esquemaModelo } from '../ia/ia.controller.js';
+import { esquemaModelo } from '../ia/esquemas.js';
 import { atenderFlujo, CupoFlujos } from './flujo.js';
 import { GastoService, OPCIONES_GASTO, type OpcionesGasto } from './gasto.service.js';
 

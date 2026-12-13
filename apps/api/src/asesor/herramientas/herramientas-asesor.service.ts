@@ -6,7 +6,7 @@ import {
   type HerramientasAsesor,
   type ImplementacionHerramientas,
 } from '@interoffice/ai';
-import { type ContextoEmbedding, SIN_CONVERSACION } from '../../ia/gateway.service.js';
+import type { ContextoEmbedding } from '../../ia/gateway.service.js';
 import { PreciosClienteService } from '../../precios/precios-cliente.service.js';
 import {
   SesionClienteService,
@@ -49,10 +49,7 @@ export class HerramientasAsesorService {
    * el carrito vuelve a revisar la sesión en la BD (ADR-011): el admin pudo cerrarla o cambiarle
    * la lista mientras el modelo respondía.
    */
-  implementacion(
-    sesion: SesionValidada,
-    contexto: ContextoEmbedding = SIN_CONVERSACION,
-  ): ImplementacionHerramientas {
+  implementacion(sesion: SesionValidada, contexto: ContextoEmbedding): ImplementacionHerramientas {
     const vigente = async () => {
       const actual = await this.sesiones.sigueVigente(sesion);
       if (!actual) throw new ErrorDeHerramienta('SESION_VENCIDA', MENSAJE_SESION_VENCIDA);
@@ -85,10 +82,7 @@ export class HerramientasAsesorService {
    * `/api/cliente/precios`, con sus límites y su log (docs/03 §16, ADR-017). Los embeddings de
    * las búsquedas se cargan al asesor y a la conversación de `contexto` (tarea 5.5).
    */
-  paraSesion(
-    sesion: SesionValidada,
-    contexto: ContextoEmbedding = SIN_CONVERSACION,
-  ): HerramientasAsesor {
+  paraSesion(sesion: SesionValidada, contexto: ContextoEmbedding): HerramientasAsesor {
     return crearHerramientas(this.implementacion(sesion, contexto), {
       preciosVisiblesAlModelo: false,
       alFallar: (falla) => this.registrarFalla(falla),
