@@ -344,11 +344,15 @@ describe.skipIf(!conBd)(
         });
 
         // Volver atrás: el listado de prompts dice a cuál, y se vuelve con las dos que se vieron.
-        const prompts = cuerpo<{ activa: { id: string }; anterior: { id: string } | null }>(
-          await enviar('GET', '/admin-api/ia/prompts?agente=ASESOR'),
-        );
+        const prompts = cuerpo<{
+          activa: { id: string };
+          anterior: { id: string; autor: string; archivadaAt: string | null } | null;
+        }>(await enviar('GET', '/admin-api/ia/prompts?agente=ASESOR'));
         expect(prompts.activa.id).toBe(p.candidatoId);
         expect(prompts.anterior?.id).toBe(p.baseId);
+        // El panel muestra quién la escribió y cuándo se retiró antes de volver a ella.
+        expect(prompts.anterior?.autor).toBe('HUMANO');
+        expect(typeof prompts.anterior?.archivadaAt).toBe('string');
         const cruzada = await enviar('POST', '/admin-api/ia/prompts/volver-atras', {
           agente: 'ASESOR',
           activaId: p.baseId,

@@ -24,6 +24,8 @@ const CAMPOS_LISTADO = {
   estado: true,
   autor: true,
   createdAt: true,
+  // Cuándo dejó de ser la activa: el panel la muestra al ofrecer «volver atrás» (ADR-028).
+  archivadaAt: true,
 } as const;
 
 const NO_EXISTE = 'La versión del prompt no existe.';
