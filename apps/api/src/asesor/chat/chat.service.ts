@@ -26,6 +26,7 @@ import {
 import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { numerosLargos, ocultarDatosPersonales } from '@interoffice/shared';
 import { ErrorApi, ErrorNoDisponible } from '../../comun/error-api.js';
+import { uuid7 } from '../../comun/uuid7.js';
 import { PRISMA } from '../../configuracion.js';
 import { periodos } from '../../gasto/periodos.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
@@ -89,6 +90,11 @@ export interface ResumenTurno {
 
 export interface TurnoEnCurso {
   conversacionId: string;
+  /**
+   * El id con que se guardará la respuesta del asesor: la web lo recibe al empezar, para
+   * calificarla (6.4). Se guarda aunque el turno se corte, con el texto vacío.
+   */
+  mensajeId: string;
   promptVersionId: string;
   ia: TurnoIA;
   /** Se cumple cuando la respuesta quedó guardada. No falla. */
@@ -121,6 +127,8 @@ export class ChatService implements BeforeApplicationShutdown {
   private readonly ocupadas = new Set<string>();
   /** Los guardados pendientes (para las pruebas y el apagado). */
   private readonly pendientes = new Set<Promise<ResumenTurno>>();
+  /** El guardado del turno en curso de cada sesión, para quien necesite esperarlo. */
+  private readonly turnos = new Map<string, Promise<ResumenTurno>>();
   /** Corta los turnos en curso al apagar, para que se guarden como interrumpidos. */
   private readonly apagado = new AbortController();
 
@@ -133,6 +141,22 @@ export class ChatService implements BeforeApplicationShutdown {
   /** Espera a que se guarden las respuestas en curso. */
   async enCurso(): Promise<void> {
     await Promise.all([...this.pendientes]);
+  }
+
+  /**
+   * Espera, a lo sumo `maximoMs`, a que se guarde la respuesta en curso de la sesión. La web ve
+   * el final del flujo un instante antes de que la respuesta quede en la BD; quien la califica
+   * enseguida espera aquí en vez de recibir un 404.
+   */
+  async esperarGuardado(sesionId: string, maximoMs: number): Promise<void> {
+    const turno = this.turnos.get(sesionId);
+    if (!turno) return;
+    let reloj: NodeJS.Timeout | undefined;
+    const plazo = new Promise<void>((resolver) => {
+      reloj = setTimeout(resolver, maximoMs);
+    });
+    await Promise.race([turno, plazo]);
+    clearTimeout(reloj);
   }
 
   /**
@@ -276,11 +300,17 @@ export class ChatService implements BeforeApplicationShutdown {
       },
     });
 
-    const fin = this.guardarAlTerminar(sesion, conversacionId, asesor, ia, subagentes);
+    const mensajeId = uuid7();
+    const fin = this.guardarAlTerminar(sesion, conversacionId, mensajeId, asesor, ia, subagentes);
     this.pendientes.add(fin);
-    void fin.finally(() => this.pendientes.delete(fin));
+    this.turnos.set(sesion.id, fin);
+    void fin.finally(() => {
+      this.pendientes.delete(fin);
+      if (this.turnos.get(sesion.id) === fin) this.turnos.delete(sesion.id);
+    });
     return {
       conversacionId,
+      mensajeId,
       promptVersionId: asesor.promptVersionId,
       ia,
       fin,
@@ -386,6 +416,7 @@ export class ChatService implements BeforeApplicationShutdown {
   private async guardarAlTerminar(
     sesion: SesionValidada,
     conversacionId: string,
+    mensajeId: string,
     asesor: AgentePreparado,
     ia: TurnoIA,
     subagentes: RegistroDelegacion[],
@@ -445,6 +476,7 @@ export class ChatService implements BeforeApplicationShutdown {
     try {
       const fila = await this.bd.message.create({
         data: {
+          id: mensajeId,
           conversationId: conversacionId,
           rol: 'ASISTENTE',
           contenido: resumen.texto,

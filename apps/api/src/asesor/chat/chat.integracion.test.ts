@@ -29,7 +29,11 @@ import {
 } from './chat.service.js';
 
 type Bd = ContextoE2e['bd'];
-type Evento = { type: string; messageMetadata?: { conversacionId?: string }; [k: string]: unknown };
+type Evento = {
+  type: string;
+  messageMetadata?: { conversacionId?: string; mensajeId?: string };
+  [k: string]: unknown;
+};
 
 /**
  * El chat del cliente contra la BD (tarea 5.3): modelos con guion, sin red. Se revisa que la
@@ -812,6 +816,91 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
           ultimo = (await chatear(contexto, galleta, `Hola ${i}`)).statusCode;
         }
         expect(ultimo).toBe(429);
+      },
+      opciones,
+    );
+  });
+
+  it('califica la respuesta del asesor: un voto por respuesta y solo la de su sesión', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await configurar(contexto);
+        guiones.set('modelo-asesor', () => ({ texto: 'Le sirve la silla de malla.' }));
+        const galleta = await sesionLista1(contexto);
+        const respuesta = await contexto.web('POST', RUTA, { mensaje: 'Hola' }, { galleta });
+        const inicio = eventos(respuesta.body)[0]?.messageMetadata;
+        const conversacionId = inicio?.conversacionId;
+        const mensajeId = inicio?.mensajeId;
+        expect(mensajeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/);
+        const votar = (cuerpoVoto: Record<string, unknown>, g = galleta) =>
+          contexto.web('POST', '/api/cliente/retroalimentacion', cuerpoVoto, { galleta: g });
+
+        // Enseguida, sin esperar el guardado: la API lo espera en vez de dar 404.
+        const primero = await votar({ conversacionId, mensajeId, valor: 'DOWN' });
+        expect(primero.statusCode).toBe(204);
+        await contexto.app.get(ChatService).enCurso();
+        const guardada = await contexto.bd.message.findUniqueOrThrow({
+          where: { id: mensajeId! },
+          select: { rol: true, contenido: true },
+        });
+        expect(guardada).toEqual({ rol: 'ASISTENTE', contenido: 'Le sirve la silla de malla.' });
+
+        // Votar otra vez cambia el voto y el comentario: sigue habiendo uno.
+        const segundo = await votar({
+          conversacionId,
+          mensajeId,
+          valor: 'DOWN',
+          comentario: '  No tenía la silla que busco.  ',
+        });
+        expect(segundo.statusCode).toBe(204);
+        const tercero = await votar({ conversacionId, mensajeId, valor: 'UP' });
+        expect(tercero.statusCode).toBe(204);
+        const votos = await contexto.bd.feedback.findMany({ where: { messageId: mensajeId! } });
+        expect(votos).toHaveLength(1);
+        expect(votos[0]).toMatchObject({ conversationId: conversacionId, valor: 'UP' });
+        expect(votos[0]?.comentario).toBeNull();
+        await votar({ conversacionId, mensajeId, valor: 'DOWN', comentario: 'Faltó el precio.' });
+        expect(
+          await contexto.bd.feedback.findUniqueOrThrow({ where: { messageId: mensajeId! } }),
+        ).toMatchObject({ valor: 'DOWN', comentario: 'Faltó el precio.' });
+
+        // Lo que no se califica responde 404 igual: el mensaje del cliente, una respuesta
+        // cortada (texto vacío), un id que no existe y la conversación de otra sesión.
+        const delCliente = await contexto.bd.message.findFirstOrThrow({
+          where: { conversationId: conversacionId!, rol: 'USUARIO' },
+          select: { id: true },
+        });
+        const cortada = await contexto.bd.message.create({
+          data: { conversationId: conversacionId!, rol: 'ASISTENTE', contenido: '' },
+          select: { id: true },
+        });
+        const otra = await sesionLista1(contexto);
+        for (const [id, g] of [
+          [delCliente.id, galleta],
+          [cortada.id, galleta],
+          ['0190aaaa-0000-7000-8000-000000000000', galleta],
+          [mensajeId!, otra],
+        ] as const) {
+          const rechazo = await votar({ conversacionId, mensajeId: id, valor: 'UP' }, g);
+          expect(rechazo.statusCode).toBe(404);
+          expect(cuerpo(rechazo)).toMatchObject({ error: 'no_encontrado' });
+        }
+
+        // El cuerpo es estricto: un valor, un campo de más, un comentario largo o con
+        // caracteres invisibles dan 400.
+        for (const malo of [
+          { conversacionId, mensajeId, valor: 'MEH' },
+          { conversacionId, mensajeId, valor: 'UP', clienteId: conversacionId },
+          { conversacionId, mensajeId, valor: 'UP', comentario: 'x'.repeat(501) },
+          { conversacionId, mensajeId, valor: 'UP', comentario: 'hola​mundo' },
+          { conversacionId, mensajeId, valor: 'UP', comentario: '' },
+        ]) {
+          expect((await votar(malo)).statusCode).toBe(400);
+        }
+        expect(
+          await contexto.bd.feedback.count({ where: { conversationId: conversacionId! } }),
+        ).toBe(1);
       },
       opciones,
     );
