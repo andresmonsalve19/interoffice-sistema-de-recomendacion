@@ -528,7 +528,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Cabeceras:** `text/event-stream; charset=utf-8`, `cache-control: no-store, no-transform` (ningún proxy lo comprime ni lo retiene), `x-accel-buffering: no` y las de §10 (`nosniff` y demás). Caddy no guarda en búfer `text/event-stream`; al escribir el Caddyfile hay que comprobar que `encode` no comprima `text/event-stream` y que Cloudflare entregue los eventos sin retenerlos (`x-accel-buffering` solo lo respeta nginx).
 - **Qué lleva:** totales, agentes, modelos y las 10 conversaciones más costosas del mes por su id, fechas, estado y costo. No lleva mensajes, documentos, correos ni datos del cliente.
 - **Presupuesto:** `PUT admin-api/ia/gasto/presupuesto` pide CSRF y reautenticación (§12). El esquema es estricto (campos de más → 400): tope de 1 a 100 000 USD con hasta 2 decimales, de 1 a 5 alertas enteras distintas entre 1 y 100, acción `DEGRADAR` o `BLOQUEAR`. La auditoría registra `presupuesto_ia.creado` y `presupuesto_ia.cambiado` con antes y después de lo que cambió; un bloqueo de Postgres (`pg_advisory_xact_lock`) ordena dos cambios simultáneos para que cada «antes» sea el que de verdad se sobrescribió.
-- **Pendiente:** aplicar el tope (degradar o bloquear) es del gateway (tarea 5.5); las alertas por correo, de la tarea 8.5.
+- **El tope lo aplica el gateway** (5.5, §27). El modelo económico de `DEGRADAR` se valida al guardar (clave activa y precio vigente). **Pendiente:** las alertas por correo, de la tarea 8.5.
 
 ## 22. Panel admin: conversaciones, cotizaciones, retroalimentación y auditoría (tarea 4.6, [ADR-015](adr/015-conversaciones-y-auditoria-en-el-panel.md))
 
@@ -562,7 +562,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Sin descargas ni telemetría:** toda llamada lleva `experimental_download` que rechaza cualquier URL (un mensaje con una imagen por URL no hace que el servidor la descargue: sin SSRF hacia la red interna) y la telemetría del SDK apagada, para que el texto de la conversación no salga a un colector de OpenTelemetry.
 - **Errores sin contenido:** el error del SDK trae el cuerpo enviado (la conversación del cliente), las cabeceras y la respuesta del proveedor. El gateway lo reduce a proveedor, modelo, motivo (`sin_clave`, `clave_ilegible`, `modelo_invalido`, `http`, `red`, `tiempo` u `otro`), estado HTTP, nombre de la clase del error y número de llamadas (`ErrorDeIA`, sin `cause`). Eso mismo va al log (`ia.fallo`), a la respuesta de la prueba y a la auditoría. En streaming, un error a mitad del flujo, sea una parte `error` o una excepción de la red, se entrega como una parte `error` saneada.
 - **Uso medido sin datos:** `UsageEvent` guarda agente, proveedor, modelo, tokens, costo y conversación, sin texto. Si falla el registro, el log lleva solo el nombre del error. Un modelo sin precio en `ModelPricing` queda con costo 0 y deja `ia.sin_precio` en el log (B43). Un flujo cortado o una respuesta sin conteo de tokens deja `ia.uso_sin_medir`.
-- **Riesgo abierto: gasto sin precio.** Mientras un modelo no tenga precio, sus llamadas cuestan 0 en el tablero y el tope mensual (5.5) no las ve: alguien podría elegir en el panel un modelo caro sin precio. Mitigaciones de hoy: elegir el modelo exige reautenticación, la prueba del panel advierte «sin precio» y el log avisa en cada llamada. Si se bloquea o no una llamada sin precio se decide con la 5.5 (B43).
+- **Riesgo abierto: gasto sin precio.** Mientras un modelo no tenga precio, sus llamadas cuestan 0 en el tablero y el tope mensual (5.5) no las ve: alguien podría elegir en el panel un modelo caro sin precio. Mitigaciones de hoy: elegir el modelo exige reautenticación, la prueba del panel advierte «sin precio» y el log avisa en cada llamada. La 5.5 no bloquea una llamada sin precio (§27): la página `/ia/precios` avisa qué modelos en uso no lo tienen, y el modelo económico sí lo exige al guardarse. Bloquearla sigue como pregunta (B43).
 - **Prueba desde el panel:** `POST admin-api/ia/agentes/:agente/probar`.
   - Exige sesión de admin y CSRF, como cualquier escritura.
   - Manda un mensaje fijo, sin el prompt del agente ni datos de clientes, con 32 tokens de salida, 11 s por intento y 25 s en total (el respaldo alcanza a contestar y todo cabe en los 30 s del panel). Si después no se puede leer el precio, sale bien con «sin precio» y `ia.precio_sin_leer` en el log.
@@ -571,11 +571,10 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - Queda en la auditoría como `agente_ia.probado`, con el id del agente, proveedor, modelo y resultado (`principal`, `respaldo`, el código del error o `error_interno`). Se audita también si la prueba falla por dentro; si la auditoría no se puede escribir, se loguea `auditoria.fallo` y la respuesta sigue (la prueba ya se cobró).
 - **El respaldo también exige reautenticación:** poner o cambiar `proveedorRespaldo` y `modeloRespaldo` decide a qué empresa puede ir la conversación, igual que el modelo principal. Quitarlo no la exige. Los dos campos van juntos (CHECK en la BD) y entran en la lista blanca de la auditoría.
 - **Pendiente:**
-  - cargar los precios de `ModelPricing` y una pantalla para editarlos (B43);
-  - aplicar el tope mensual antes de cada llamada (5.5);
+  - cargar los precios reales de `ModelPricing` desde la pantalla de la 5.5 (B43, B50);
   - las salvaguardas del contenido (guardarraíles, inyección de prompt) llegan con los agentes (5.3–5.4); las herramientas, con la 5.2 (§24);
   - antes de que el asesor converse con clientes (5.3–5.4; la 5.2 no abre ningún chat): quitar datos personales (correo, NIT, cédula, teléfono) del texto que va al proveedor, filtrar precios en la salida del modelo y pasar a `streamText` un `onError` que loguee solo `describirFallo`;
-  - que el tope mensual de la 5.5 también cubra la prueba del panel.
+- **La prueba no la detiene el tope** (5.5, §27): sirve para revisar los modelos antes de que hagan falta, y `?modelo=economico` prueba el modelo económico. Cuesta unos pocos tokens y la limitan la espera por agente y el techo por hora.
 
 ## 24. Herramientas del asesor (tarea 5.2, [ADR-017](adr/017-herramientas-del-asesor.md))
 
@@ -588,7 +587,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Errores sin detalles:** solo `ErrorDeHerramienta` (`NO_ENCONTRADO`, `ENTRADA_INVALIDA`, `SESION_VENCIDA`) llega al modelo con su mensaje, que escribe el servidor. Cualquier otro error (Prisma, red) llega como `NO_DISPONIBLE` con un mensaje fijo, y al log solo con la herramienta y la clase del error (`ia.herramienta_fallo`), sin la entrada.
 - **Solo una escritura:** las herramientas leen, salvo `agregar_a_cotizacion`, que escribe en `CartItem` de la sesión. El carrito se borra en cascada con la sesión y no guarda precios: el cotizador (fase 6) los tomará de la lista de la sesión al cotizar.
 - **`IaModule` global:** se registra una sola vez, con sus rutas del admin protegidas como antes (§20, §23), y exporta solo `GatewayIaService`; `ClavesService`, que descifra las claves, no se puede inyectar fuera del módulo.
-- **Pendiente (5.3–5.5):** el prompt del sistema y los agentes; quitar datos personales de los mensajes que van al proveedor del chat; tope de pasos por respuesta; filtrar precios en la salida del modelo; `onError` de `streamText`; límites de llamadas a herramientas por turno; medir el costo del embedding de cada búsqueda en `UsageEvent`.
+- **Hecho en la 5.3–5.5** (§25–§27): el prompt del sistema y los agentes, datos personales fuera de los mensajes al proveedor, tope de pasos y de llamadas a herramientas por turno, precios filtrados en la salida, `onError` de `streamText` y el costo del embedding de cada búsqueda en `UsageEvent`.
 
 ## 25. Agentes y chat del cliente (tarea 5.3, [ADR-018](adr/018-agentes-y-set-dorado.md))
 
@@ -612,7 +611,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Cliente que cierra:** el turno (y sus subagentes) se cancela cuando se cierra la respuesta HTTP. No se mira si la petición está destruida: Node la destruye al terminar de leer el cuerpo. Una prueba sobre HTTP real lo cubre (`inject` no lo reproduce). Como la respuesta se toma a mano (`hijack`), la línea del log de la solicitud se escribe al cerrarse.
 - **Apagado:** antes de cerrar la BD, la API espera hasta 6 s a los turnos en curso y luego los corta, para que queden guardados como interrumpidos.
 - **Set dorado sin datos reales:** `evaluar` crea sesiones efímeras, y para la lista 2 un cliente de prueba (`esPrueba`) ya verificado, sin enviar códigos. Al terminar cada caso borra las conversaciones, las sesiones y ese cliente, también si el caso falla. Ctrl+C corta los casos en curso y limpia. Lo que deje una corrida que murió (más de un día de viejo) se borra al empezar la siguiente. El inicio y el final quedan en la auditoría, sin actor. En producción exige `--confirmar`. Su gasto queda en `UsageEvent`.
-- **Pendiente (5.5):** medir el costo del embedding de cada búsqueda y aplicar el tope de presupuesto.
+- **El costo del embedding y el tope** se aplican desde la 5.5 (§27).
 
 ## 26. Guardarraíles del asesor (tarea 5.4, [ADR-019](adr/019-guardarrailes-del-asesor.md))
 
@@ -642,11 +641,16 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 - **Tope:** antes de cada llamada de un agente, el gateway compara el gasto del mes con el tope:
   - con `BLOQUEAR`, rechaza la llamada (`PRESUPUESTO`);
   - con `DEGRADAR`, la hace con el modelo económico del presupuesto, sin respaldo. Sin modelo económico, la rechaza. Elegir el modelo económico exige reautenticación, como el resto del presupuesto (§21), y queda en la auditoría;
-  - la búsqueda por significado se detiene igual;
-  - la prueba del panel (§23) no se detiene;
-  - cada decisión va al log como `ia.presupuesto`, con el agente y la acción, sin datos del cliente.
-- **Lo que ve el cliente:** con la IA detenida, el chat responde 503 `asesor_no_disponible` con el contacto de comercial. No crea la conversación ni llama al modelo.
+  - con `DEGRADAR`, al llegar a 2 veces el tope la rechaza igual (techo, B51);
+  - el modelo económico se valida al guardarlo: su proveedor necesita una clave activa y el modelo un precio que ya rija (400 `economico_no_usable`). El tablero avisa en `problemaEconomico` si eso cambia después;
+  - la búsqueda por significado se detiene solo con la IA detenida;
+  - la prueba del panel (§23) no se detiene; con `?modelo=economico` (esquema estricto) prueba el modelo económico y la auditoría lo marca;
+  - cada decisión va al log como `ia.presupuesto`, con el agente, la acción y la causa, sin datos del cliente, a lo sumo una vez por minuto por agente y causa.
+- **Lo que ve el cliente:** con la IA detenida, el chat responde 503 `asesor_no_disponible` con el contacto de comercial. Lo revisa antes de crear la conversación, así que no la crea ni llama al modelo.
+- **Cupo diario por cliente:** 400 000 tokens al día de Colombia por cliente verificado, o por IP para las sesiones sin verificar (B51). Al llegar, el chat responde 429 `cupo_diario` y el log registra `chat.cupo_diario` sin datos del cliente. Así una sola sesión (o un bot que rota sesiones) no gasta el tope del mes.
 - **Límites conocidos:**
   - la suma del mes se guarda 10 segundos en memoria, así que unas pocas llamadas concurrentes pueden pasar el tope;
   - los embeddings del catálogo que calcula el worker no se cuentan;
-  - un modelo sin precio no cuenta para el tope. El panel avisa cuáles faltan.
+  - un modelo sin precio no cuenta para el tope. El panel avisa cuáles faltan;
+  - sin presupuesto no hay tope: el tablero lo avisa y queda el cupo diario por cliente;
+  - varios clientes sin verificar detrás de la misma IP comparten el cupo diario.
