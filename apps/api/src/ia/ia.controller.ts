@@ -27,16 +27,11 @@ import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { AgentesService } from './agentes.service.js';
 import { ClavesService } from './claves.service.js';
-import { esquemaModelo, MENSAJE_MODELO, proveedor } from './esquemas.js';
+import { CLAVE_API, esquemaModelo, MENSAJE_MODELO, proveedor } from './esquemas.js';
 import { GatewayIaService, type ResultadoPrueba } from './gateway.service.js';
 import { PreciosService } from './precios.service.js';
 import { PromptsService } from './prompts.service.js';
 
-/**
- * Una clave de API: caracteres ASCII visibles, sin espacios. Los proveedores las dan de 30 a
- * 200 caracteres; el rango deja margen sin aceptar un texto cualquiera. El mensaje no la repite.
- */
-export const CLAVE_API = /^[\x21-\x7E]{20,300}$/;
 /** Espera entre dos pruebas del mismo agente desde el panel. */
 export const ESPERA_PRUEBA_MS = 10_000;
 /**

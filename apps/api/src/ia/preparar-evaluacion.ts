@@ -1,0 +1,126 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { AGENTES_CONVERSACIONALES } from '@interoffice/ai';
+import { type ClientePrisma, Prisma, type ProveedorIA } from '@interoffice/db';
+import { hashContrasena } from '../auth-admin/contrasenas.js';
+import { cifrar } from '../comun/cifrado.js';
+import { contextoClave } from './claves.service.js';
+
+/**
+ * Deja una BD desechable lista para correr el set dorado (tarea 7.2, ADR-026): la clave del
+ * proveedor cifrada con la MASTER_KEY, como la guarda el panel, y el modelo de cada agente del
+ * chat atado a su prompt activo. Es para el flujo `evaluaciones.yml` de GitHub Actions, que
+ * levanta su propia BD con el seed ficticio; nunca para una BD con datos o admins reales.
+ *
+ * La clave y el modelo los registra una cuenta de admin propia, inactiva y sin contraseña
+ * conocida: no se puede entrar con ella al panel; solo firma la clave y la auditoría.
+ */
+
+export const CORREO_ADMIN_EVALUACION = 'evaluacion-ci@evaluacion.invalid';
+const NOMBRE_ADMIN_EVALUACION = 'Evaluación automática (CI)';
+
+export interface DatosPreparacion {
+  proveedor: ProveedorIA;
+  modelo: string;
+  temperatura: number;
+  maxTokens: number;
+  clave: string;
+  claveMaestra: Buffer;
+  versionClaveMaestra: number;
+}
+
+export class PreparacionRechazada extends Error {
+  override readonly name = 'PreparacionRechazada';
+}
+
+/**
+ * La BD del flujo de CI sale del seed ficticio y no tiene cuentas de admin. Una BD con admins
+ * (la de desarrollo, la de producción) no es de evaluación: no se le cambia la clave ni los
+ * modelos. La consola lo revisa antes de `prepararEvaluacion`.
+ */
+export async function exigirBdDesechable(bd: ClientePrisma): Promise<void> {
+  const reales = await bd.adminUser.count({ where: { email: { not: CORREO_ADMIN_EVALUACION } } });
+  if (reales > 0) {
+    throw new PreparacionRechazada('La BD tiene cuentas de admin: no es una BD de evaluación.');
+  }
+}
+
+export async function prepararEvaluacion(
+  bd: ClientePrisma,
+  datos: DatosPreparacion,
+): Promise<{ agentes: string[] }> {
+  const activos = await bd.promptVersion.findMany({
+    where: { agente: { in: [...AGENTES_CONVERSACIONALES] }, estado: 'ACTIVA' },
+    select: { id: true, agente: true },
+  });
+  const faltan = AGENTES_CONVERSACIONALES.filter((a) => !activos.some((p) => p.agente === a));
+  if (faltan.length > 0) {
+    throw new PreparacionRechazada(
+      `Sin prompt activo: ${faltan.join(', ')}. Corra antes «ia prompts-iniciales --activar».`,
+    );
+  }
+  const passwordHash = await hashContrasena(randomBytes(32).toString('base64url'));
+  const id = randomUUID();
+  const enClaro = Buffer.from(datos.clave, 'utf8');
+  const cifrada = cifrar(datos.claveMaestra, enClaro, contextoClave(id));
+  enClaro.fill(0);
+  const temperatura = new Prisma.Decimal(datos.temperatura).toDecimalPlaces(2);
+
+  await bd.$transaction(async (tx) => {
+    const admin = await tx.adminUser.upsert({
+      where: { email: CORREO_ADMIN_EVALUACION },
+      create: {
+        email: CORREO_ADMIN_EVALUACION,
+        nombre: NOMBRE_ADMIN_EVALUACION,
+        passwordHash,
+        recoveryCodesHash: [],
+        activo: false,
+      },
+      update: { activo: false },
+      select: { id: true },
+    });
+    await tx.aIProviderConfig.updateMany({
+      where: { proveedor: datos.proveedor, activo: true },
+      data: { activo: false, apiKeyEnc: new Uint8Array(0) },
+    });
+    await tx.aIProviderConfig.create({
+      data: {
+        id,
+        proveedor: datos.proveedor,
+        apiKeyEnc: new Uint8Array(cifrada),
+        keyVersion: datos.versionClaveMaestra,
+        last4: datos.clave.slice(-4),
+        createdById: admin.id,
+      },
+    });
+    for (const prompt of activos) {
+      const config = {
+        proveedor: datos.proveedor,
+        modelo: datos.modelo,
+        temperatura,
+        maxTokens: datos.maxTokens,
+        proveedorRespaldo: null,
+        modeloRespaldo: null,
+        promptVersionId: prompt.id,
+      };
+      await tx.agentConfig.upsert({
+        where: { agente: prompt.agente },
+        create: { agente: prompt.agente, ...config },
+        update: config,
+      });
+    }
+    await tx.auditLog.create({
+      data: {
+        actorId: admin.id,
+        accion: 'evaluacion.preparada',
+        entidad: 'AgentConfig',
+        // Ni la clave ni sus últimos 4: solo qué se configuró.
+        despues: {
+          proveedor: datos.proveedor,
+          modelo: datos.modelo,
+          agentes: activos.map((p) => p.agente),
+        },
+      },
+    });
+  });
+  return { agentes: activos.map((p) => p.agente) };
+}
