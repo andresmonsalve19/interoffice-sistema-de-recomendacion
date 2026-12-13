@@ -146,7 +146,7 @@ export interface ProductoResumen {
 
 export interface ResultadoBusqueda {
   productos: ProductoResumen[];
-  /** `false` si la búsqueda por significado no estuvo disponible y solo se buscó por palabras. */
+  /** `false` si no se buscó por significado: sin texto o sin el servicio (solo palabras o filtros). */
   semantica: boolean;
 }
 
