@@ -34,7 +34,7 @@ import { ErrorApi } from '../comun/error-api.js';
 import { type Pagina, rango } from '../comun/paginacion.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
-import { ENCOLADOR, type Encolador } from './cola.js';
+import { ENCOLADOR, type Encolador } from '../cola/cola.js';
 import type { FiltroImportaciones, Subida } from './importaciones.esquemas.js';
 
 /** Un .xlsx es un ZIP: empieza con la firma de un archivo local (`PK\x03\x04`). */

@@ -11,10 +11,12 @@ import { AsesorModule } from './asesor/asesor.module.js';
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
+import { ColaModule } from './cola/cola.module.js';
+import { CotizacionesModule } from './cotizaciones/cotizaciones.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
 import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
-import type { Encolador } from './importaciones/cola.js';
+import type { Encolador } from './cola/cola.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
 import type { OpcionesGateway } from './ia/gateway.service.js';
@@ -104,9 +106,11 @@ export class AppModule {
         CatalogoModule,
         PreciosModule,
         ClientesModule,
-        ImportacionesModule.con(opciones.encolador),
+        ColaModule.con(opciones.encolador),
+        ImportacionesModule,
         IaModule.con(opciones.ia),
         AsesorModule,
+        CotizacionesModule,
         EvaluacionModule,
         GastoModule.con(opciones.gasto),
         ConversacionesModule,
