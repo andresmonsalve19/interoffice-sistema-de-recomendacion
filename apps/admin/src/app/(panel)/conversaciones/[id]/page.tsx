@@ -22,10 +22,15 @@ import {
   agruparCalificaciones,
   type Calificacion,
   type ConversacionDetalle,
+  type EvaluacionConversacion,
   type Mensaje,
+  NOMBRE_CRITERIO,
+  NOMBRE_ESTADO_EVALUACION,
   NOMBRE_RETRO,
   NOMBRE_ROL,
   nombreAgente,
+  PUNTAJE_MAXIMO_CRITERIO,
+  UMBRAL_FALLA,
 } from '../../../../lib/conversaciones';
 import { useConsulta } from '../../../../lib/datos';
 import { esUuid } from '../../../../lib/filtros';
@@ -135,6 +140,8 @@ export default function PaginaConversacion() {
           </div>
         ) : null}
       </Tarjeta>
+
+      {datos.evaluacion ? <Rubrica evaluacion={datos.evaluacion} /> : null}
 
       <section aria-labelledby="titulo-mensajes" className="flex flex-col gap-3">
         <h2 id="titulo-mensajes" className="text-lg font-semibold text-neutral-900">
@@ -385,5 +392,72 @@ function ListaCalificaciones({ calificaciones }: { calificaciones: Calificacion[
         </li>
       ))}
     </ul>
+  );
+}
+
+/** La calificación del evaluador por criterio (docs/04 §6): puntaje de 0 a 5 y su porqué. */
+function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion }) {
+  const calificada = evaluacion.criterios.some((c) => c.puntaje !== null);
+  return (
+    <section aria-labelledby="titulo-rubrica" className="flex flex-col gap-3">
+      <h2 id="titulo-rubrica" className="text-lg font-semibold text-neutral-900">
+        Rúbrica del evaluador
+      </h2>
+      <p className="text-sm text-neutral-700">
+        {NOMBRE_ESTADO_EVALUACION[evaluacion.estado]}
+        {evaluacion.calificadaAt ? ` · ${fechaHora(evaluacion.calificadaAt)}` : ''}
+        {evaluacion.modelo ? ` · ${evaluacion.modelo}` : ''}
+        {evaluacion.estado === 'FALLIDA' && evaluacion.error
+          ? ` · ${evaluacion.error} (${numero(evaluacion.intentos)} ${
+              evaluacion.intentos === 1 ? 'intento' : 'intentos'
+            })`
+          : ''}
+      </p>
+      {calificada ? (
+        <Tabla titulo="Puntaje por criterio">
+          <Encabezado>
+            <th scope="col" className={TH}>
+              Criterio
+            </th>
+            <th scope="col" className={TH_NUM}>
+              Puntaje
+            </th>
+            <th scope="col" className={TH}>
+              Porqué
+            </th>
+          </Encabezado>
+          <tbody>
+            {evaluacion.criterios.map((c) => (
+              <tr key={c.criterio} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-normal`}>
+                  {NOMBRE_CRITERIO[c.criterio] ?? c.criterio}
+                  {c.critico ? (
+                    <span className="block text-xs text-neutral-700">Crítico</span>
+                  ) : null}
+                </th>
+                <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
+                  {c.puntaje === null ? (
+                    <SinDato texto="Sin puntaje" />
+                  ) : (
+                    <>
+                      {numero(c.puntaje)} de {PUNTAJE_MAXIMO_CRITERIO}
+                      {c.puntaje <= UMBRAL_FALLA ? (
+                        <>
+                          {' '}
+                          <Etiqueta tono="alerta">Falla</Etiqueta>
+                        </>
+                      ) : null}
+                    </>
+                  )}
+                </td>
+                <td className={`${TD} whitespace-pre-line`}>
+                  {c.motivo ?? <SinDato texto="Sin motivo" />}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabla>
+      ) : null}
+    </section>
   );
 }

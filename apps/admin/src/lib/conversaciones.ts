@@ -61,6 +61,44 @@ export interface Calificacion {
   createdAt: string;
 }
 
+export type EstadoEvaluacion = 'EN_CURSO' | 'CALIFICADA' | 'FALLIDA';
+export const NOMBRE_ESTADO_EVALUACION: Record<EstadoEvaluacion, string> = {
+  EN_CURSO: 'En curso',
+  CALIFICADA: 'Calificada',
+  FALLIDA: 'No se pudo calificar',
+};
+
+/** Los criterios de la rúbrica del evaluador (docs/04 §6), con su nombre en el panel. */
+export const NOMBRE_CRITERIO: Record<string, string> = {
+  entendimiento: 'Entendimiento de la necesidad',
+  pertinencia: 'Pertinencia',
+  completitud: 'Completitud (complementos y paquetes)',
+  exactitud: 'Exactitud (sin inventos)',
+  politicas: 'Cumplimiento de políticas',
+  claridad: 'Claridad',
+  eficiencia: 'Eficiencia (turnos)',
+};
+
+/** Puntaje máximo de un criterio, y el puntaje desde el que cuenta como falla (docs/04 §6). */
+export const PUNTAJE_MAXIMO_CRITERIO = 5;
+export const UMBRAL_FALLA = 2;
+
+export interface EvaluacionConversacion {
+  estado: EstadoEvaluacion;
+  intentos: number;
+  /** Un código (`RESPUESTA_INVALIDA`, `TIEMPO`…), nunca un texto del modelo. */
+  error: string | null;
+  calificadaAt: string | null;
+  modelo: string | null;
+  criterios: {
+    criterio: string;
+    puntaje: number | null;
+    /** Texto del modelo; queda en null al suprimir al cliente. */
+    motivo: string | null;
+    critico: boolean;
+  }[];
+}
+
 export interface ConversacionDetalle {
   id: string;
   createdAt: string;
@@ -70,6 +108,7 @@ export interface ConversacionDetalle {
   resumen: string | null;
   puntaje: number | null;
   cliente: ClienteBreve | null;
+  evaluacion: EvaluacionConversacion | null;
   /** Los más recientes, hasta 500: `mensajesOmitidos` son los primeros que no se cargaron. */
   mensajes: Mensaje[];
   mensajesOmitidos: number;
