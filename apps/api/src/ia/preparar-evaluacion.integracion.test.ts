@@ -52,8 +52,13 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
         claveMaestra,
         versionClaveMaestra: 1,
       };
-      const { agentes } = await prepararEvaluacion(bd, datos);
+      // Con OpenAI la clave de embeddings sobra: es la misma del proveedor.
+      const { agentes, embeddings } = await prepararEvaluacion(bd, {
+        ...datos,
+        claveEmbeddings: `sk-otra-${'y'.repeat(30)}wxyz`,
+      });
       expect([...agentes].sort()).toEqual([...AGENTES_CONVERSACIONALES].sort());
+      expect(embeddings).toBe(true);
 
       const configs = await bd.agentConfig.findMany({ include: { promptVersion: true } });
       expect(configs).toHaveLength(AGENTES_CONVERSACIONALES.length);
@@ -88,6 +93,45 @@ describe.skipIf(!conBd)('IA: preparar la evaluación', { timeout: TOPE_E2E }, ()
       const auditoria = await bd.auditLog.findMany({ where: { accion: 'evaluacion.preparada' } });
       expect(auditoria).toHaveLength(2);
       expect(JSON.stringify(auditoria)).not.toContain('abcd');
+    });
+  });
+
+  it('con otro proveedor guarda también la clave de OpenAI para los embeddings', async () => {
+    await conApp(prisma, async ({ bd }) => {
+      await bd.agentConfig.deleteMany();
+      await bd.promptVersion.deleteMany();
+      await cargarPromptsIniciales(bd, { activar: true });
+      const datos = {
+        proveedor: 'ANTHROPIC' as const,
+        modelo: 'modelo-prueba',
+        temperatura: 0.3,
+        maxTokens: 400,
+        clave,
+        claveMaestra,
+        versionClaveMaestra: 1,
+      };
+      await bd.aIProviderConfig.updateMany({ data: { activo: false } });
+      expect((await prepararEvaluacion(bd, datos)).embeddings).toBe(false);
+      expect(
+        await bd.aIProviderConfig.count({ where: { proveedor: 'OPENAI', activo: true } }),
+      ).toBe(0);
+
+      const claveEmbeddings = `sk-otra-${'y'.repeat(30)}wxyz`;
+      expect((await prepararEvaluacion(bd, { ...datos, claveEmbeddings })).embeddings).toBe(true);
+      const activas = await bd.aIProviderConfig.findMany({
+        where: { activo: true },
+        select: { id: true, proveedor: true, apiKeyEnc: true, last4: true },
+      });
+      expect(activas.map((a) => `${a.proveedor}:${a.last4}`).sort()).toEqual([
+        'ANTHROPIC:abcd',
+        'OPENAI:wxyz',
+      ]);
+      const openai = activas.find((a) => a.proveedor === 'OPENAI');
+      if (!openai) throw new Error('falta la clave de OpenAI');
+      const enClaro = descifrar(claveMaestra, openai.apiKeyEnc, contextoClave(openai.id));
+      expect(enClaro.toString('utf8')).toBe(claveEmbeddings);
+      const configs = await bd.agentConfig.findMany({ select: { proveedor: true } });
+      expect(new Set(configs.map((c) => c.proveedor))).toEqual(new Set(['ANTHROPIC']));
     });
   });
 });

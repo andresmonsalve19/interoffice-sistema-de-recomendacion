@@ -24,13 +24,16 @@ import { cargarPromptsIniciales } from './prompts-iniciales.js';
  *     --max-tokens <n> [--temperatura <t>]
  *
  * Solo para la BD desechable del flujo `evaluaciones.yml` (tarea 7.2, ADR-026): guarda cifrada
- * la clave de `IA_CLAVE_EVALUACION` y ata el modelo a los agentes del chat. Se niega con
- * `NODE_ENV=production` y en una BD con cuentas de admin. Necesita MASTER_KEY.
+ * la clave de `IA_CLAVE_EVALUACION` y ata el modelo a los agentes del chat. Con otro proveedor
+ * que OpenAI, `IA_CLAVE_EMBEDDINGS` (opcional) guarda también la de OpenAI para los embeddings
+ * de las búsquedas. Se niega con `NODE_ENV=production` y en una BD con cuentas de admin.
+ * Necesita MASTER_KEY.
  */
 const USO = `Uso:
   ia prompts-iniciales [--activar]
   ia preparar-evaluacion --proveedor <OPENAI|ANTHROPIC|GOOGLE> --modelo <id> --max-tokens <n>
-    [--temperatura <0 a 2>]   (clave en IA_CLAVE_EVALUACION; nunca en producción)`;
+    [--temperatura <0 a 2>]   (clave en IA_CLAVE_EVALUACION; nunca en producción)
+    (opcional IA_CLAVE_EMBEDDINGS: clave de OpenAI para los embeddings de las búsquedas)`;
 
 const esquemaPreparacion = z
   .object({
@@ -39,6 +42,11 @@ const esquemaPreparacion = z
     maxTokens: z.coerce.number().int().min(1).max(128_000),
     temperatura: z.coerce.number().min(0).max(2),
     clave: z.string().regex(CLAVE_API),
+    // Un secreto de GitHub que no existe llega como texto vacío: cuenta como ausente.
+    claveEmbeddings: z.preprocess(
+      (valor) => (valor === '' ? undefined : valor),
+      z.string().regex(CLAVE_API).optional(),
+    ),
     claveMaestra: z
       .string()
       .regex(/^[A-Za-z0-9+/]{43}=$/)
@@ -90,6 +98,7 @@ async function main(argumentos: string[]): Promise<number> {
       maxTokens: values['max-tokens'],
       temperatura: values.temperatura,
       clave: process.env['IA_CLAVE_EVALUACION'],
+      claveEmbeddings: process.env['IA_CLAVE_EMBEDDINGS'],
       claveMaestra: process.env['MASTER_KEY'],
       versionClaveMaestra: process.env['MASTER_KEY_VERSION'] ?? '1',
     });
@@ -102,10 +111,13 @@ async function main(argumentos: string[]): Promise<number> {
     const prisma = crearClientePrisma(url.data, { maxConexiones: 1 });
     try {
       await exigirBdDesechable(prisma);
-      const { agentes } = await prepararEvaluacion(prisma, datos.data);
+      const { agentes, embeddings } = await prepararEvaluacion(prisma, datos.data);
       console.info(
         `Listo: ${agentes.join(', ')} con ${datos.data.proveedor} ${datos.data.modelo}.`,
       );
+      if (!embeddings) {
+        console.info('Sin clave de OpenAI: el asesor buscará solo por palabras.');
+      }
       return 0;
     } catch (error) {
       if (error instanceof PreparacionRechazada) {

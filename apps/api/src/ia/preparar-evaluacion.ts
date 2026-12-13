@@ -13,6 +13,10 @@ import { contextoClave } from './claves.service.js';
  *
  * La clave y el modelo los registra una cuenta de admin propia, inactiva y sin contraseña
  * conocida: no se puede entrar con ella al panel; solo firma la clave y la auditoría.
+ *
+ * El embedding de las búsquedas del asesor sale siempre con la clave de OpenAI (ADR-005). Si
+ * los agentes usan otro proveedor, `claveEmbeddings` guarda también una de OpenAI para que la
+ * búsqueda sea híbrida como en producción; sin ella, el asesor busca solo por palabras.
  */
 
 export const CORREO_ADMIN_EVALUACION = 'evaluacion-ci@evaluacion.invalid';
@@ -24,6 +28,8 @@ export interface DatosPreparacion {
   temperatura: number;
   maxTokens: number;
   clave: string;
+  /** Clave de OpenAI para los embeddings; solo cuenta si `proveedor` no es OPENAI. */
+  claveEmbeddings?: string | undefined;
   claveMaestra: Buffer;
   versionClaveMaestra: number;
 }
@@ -47,7 +53,7 @@ export async function exigirBdDesechable(bd: ClientePrisma): Promise<void> {
 export async function prepararEvaluacion(
   bd: ClientePrisma,
   datos: DatosPreparacion,
-): Promise<{ agentes: string[] }> {
+): Promise<{ agentes: string[]; embeddings: boolean }> {
   const activos = await bd.promptVersion.findMany({
     where: { agente: { in: [...AGENTES_CONVERSACIONALES] }, estado: 'ACTIVA' },
     select: { id: true, agente: true },
@@ -59,10 +65,19 @@ export async function prepararEvaluacion(
     );
   }
   const passwordHash = await hashContrasena(randomBytes(32).toString('base64url'));
-  const id = randomUUID();
-  const enClaro = Buffer.from(datos.clave, 'utf8');
-  const cifrada = cifrar(datos.claveMaestra, enClaro, contextoClave(id));
-  enClaro.fill(0);
+  const claves: { proveedor: ProveedorIA; clave: string }[] = [
+    { proveedor: datos.proveedor, clave: datos.clave },
+  ];
+  if (datos.claveEmbeddings && datos.proveedor !== 'OPENAI') {
+    claves.push({ proveedor: 'OPENAI', clave: datos.claveEmbeddings });
+  }
+  const cifradas = claves.map(({ proveedor, clave }) => {
+    const id = randomUUID();
+    const enClaro = Buffer.from(clave, 'utf8');
+    const apiKeyEnc = new Uint8Array(cifrar(datos.claveMaestra, enClaro, contextoClave(id)));
+    enClaro.fill(0);
+    return { id, proveedor, apiKeyEnc, last4: clave.slice(-4) };
+  });
   const temperatura = new Prisma.Decimal(datos.temperatura).toDecimalPlaces(2);
 
   await bd.$transaction(async (tx) => {
@@ -78,20 +93,15 @@ export async function prepararEvaluacion(
       update: { activo: false },
       select: { id: true },
     });
-    await tx.aIProviderConfig.updateMany({
-      where: { proveedor: datos.proveedor, activo: true },
-      data: { activo: false, apiKeyEnc: new Uint8Array(0) },
-    });
-    await tx.aIProviderConfig.create({
-      data: {
-        id,
-        proveedor: datos.proveedor,
-        apiKeyEnc: new Uint8Array(cifrada),
-        keyVersion: datos.versionClaveMaestra,
-        last4: datos.clave.slice(-4),
-        createdById: admin.id,
-      },
-    });
+    for (const clave of cifradas) {
+      await tx.aIProviderConfig.updateMany({
+        where: { proveedor: clave.proveedor, activo: true },
+        data: { activo: false, apiKeyEnc: new Uint8Array(0) },
+      });
+      await tx.aIProviderConfig.create({
+        data: { ...clave, keyVersion: datos.versionClaveMaestra, createdById: admin.id },
+      });
+    }
     for (const prompt of activos) {
       const config = {
         proveedor: datos.proveedor,
@@ -118,9 +128,11 @@ export async function prepararEvaluacion(
           proveedor: datos.proveedor,
           modelo: datos.modelo,
           agentes: activos.map((p) => p.agente),
+          claves: cifradas.map((c) => c.proveedor),
         },
       },
     });
   });
-  return { agentes: activos.map((p) => p.agente) };
+  const embeddings = cifradas.some((c) => c.proveedor === 'OPENAI');
+  return { agentes: activos.map((p) => p.agente), embeddings };
 }
