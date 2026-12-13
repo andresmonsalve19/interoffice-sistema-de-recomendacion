@@ -803,7 +803,8 @@ model PromptVersion {
   agentes        AgentConfig[]
   evaluaciones   EvalRun[]             @relation("VersionEvaluada")
   calificaciones ConversationEval[]
-  propuestas     ImprovementProposal[]
+  propuestas     ImprovementProposal[] @relation("PropuestaCandidato")
+  propuestasBase ImprovementProposal[] @relation("PropuestaBase")
 
   @@unique([agente, version])
   /// Una sola versión ACTIVA por agente.
@@ -828,11 +829,13 @@ model ImprovementProposal {
   revisadoAt          DateTime?
   createdAt           DateTime        @default(now())
 
-  promptVersion PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
-  revisadoPor   AdminUser?     @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
+  promptVersion     PromptVersion? @relation("PropuestaCandidato", fields: [promptVersionId], references: [id], onDelete: SetNull)
+  basePromptVersion PromptVersion? @relation("PropuestaBase", fields: [basePromptVersionId], references: [id], onDelete: SetNull)
+  revisadoPor       AdminUser?     @relation(fields: [revisadoPorId], references: [id], onDelete: SetNull)
 
   @@index([estado, createdAt])
   @@index([promptVersionId])
+  @@index([basePromptVersionId])
   @@index([revisadoPorId])
 }
 

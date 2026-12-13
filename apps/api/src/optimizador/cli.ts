@@ -14,6 +14,7 @@ import {
   OptimizadorService,
   type ResultadoOptimizador,
   TOPE_TOKENS_DEFECTO,
+  TOPE_TOKENS_MAXIMO,
 } from './optimizador.service.js';
 
 /**
@@ -27,7 +28,8 @@ import {
  * dorado, pide un cambio al agente OPTIMIZADOR y corre el set dorado dos veces (la base con los
  * prompts activos y el candidato), salvo con `--sin-base`, que compara con la última corrida
  * completa guardada si tiene la configuración de hoy. Gasta como dos evaluaciones más la llamada
- * al optimizador, con `--tope-tokens` por corrida (por defecto TOPE_TOKENS_DEFECTO). Con una BD
+ * al optimizador, con `--tope-tokens` por corrida (por defecto TOPE_TOKENS_DEFECTO, como máximo
+ * TOPE_TOKENS_MAXIMO). Con una BD con admins o clientes reales, con una BD
  * que no es local, o en producción, pide `--confirmar`. Nada se publica: la propuesta queda
  * PENDIENTE para el panel (7.4); un candidato que no mejora queda DESCARTADO.
  *
@@ -128,7 +130,7 @@ async function main(argumentos: string[]): Promise<number> {
   const { values } = leidos;
   const ventanaDias = entero(values['ventana-dias'], 1, 365);
   const concurrencia = entero(values.concurrencia, 1, 10);
-  const topeTokens = entero(values['tope-tokens'], 1_000, 100_000_000);
+  const topeTokens = entero(values['tope-tokens'], 1_000, TOPE_TOKENS_MAXIMO);
   if (ventanaDias === null) {
     console.error('--ventana-dias va de 1 a 365.');
     return 2;
@@ -138,7 +140,7 @@ async function main(argumentos: string[]): Promise<number> {
     return 2;
   }
   if (topeTokens === null) {
-    console.error('--tope-tokens va de 1.000 a 100.000.000.');
+    console.error(`--tope-tokens va de 1.000 a ${TOPE_TOKENS_MAXIMO.toLocaleString('es-CO')}.`);
     return 2;
   }
   const bd = hostDeLaBd(entorno.DATABASE_URL);
@@ -154,6 +156,15 @@ async function main(argumentos: string[]): Promise<number> {
     logger: ['error', 'warn'],
   });
   const servicio = app.get(OptimizadorService);
+  // Un túnel SSH también se ve como localhost: una BD con admins o clientes reales pide lo mismo.
+  if (!values.confirmar && (await servicio.bdConDatosReales())) {
+    console.error(
+      `BD: ${bd.host}. La BD tiene cuentas de admin o clientes reales: el optimizador gasta del ` +
+        'presupuesto de la IA y escribe en ella. Repita con --confirmar.',
+    );
+    await app.close();
+    return 2;
+  }
   const estimado = await servicio.estimarTokens(values['sin-base']);
   console.info(
     `BD: ${bd.host}. Tope por corrida: ${(topeTokens ?? TOPE_TOKENS_DEFECTO).toLocaleString('es-CO')} tokens. ` +
@@ -182,7 +193,7 @@ async function main(argumentos: string[]): Promise<number> {
     return resultado.estado === 'PROPUESTA' ? 0 : 1;
   } catch (error) {
     if (error instanceof EvaluacionCancelada || servicio.cancelado()) {
-      console.error('Optimizador cortado; no quedó ninguna propuesta.');
+      console.error('Optimizador cortado; no quedó ninguna propuesta (el candidato, DESCARTADO).');
       return 130;
     }
     throw error;

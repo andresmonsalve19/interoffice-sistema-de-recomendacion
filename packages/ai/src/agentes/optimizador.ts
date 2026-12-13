@@ -115,7 +115,7 @@ export interface EvidenciaOptimizador {
 
 /** Un dato de la evidencia en una línea, sin signos que abran o cierren una etiqueta. */
 function dato(texto: string, largo: number): string {
-  return quitarInvisibles(texto)
+  return quitarInvisibles(texto.normalize('NFKC'))
     .replace(/[<>]/g, (c) => (c === '<' ? '‹' : '›'))
     .replace(/\s+/g, ' ')
     .trim()
@@ -259,7 +259,8 @@ export type RechazoDeCambios =
   | 'CARACTERES'
   | 'INSTRUCCION'
   | 'PROMESA'
-  | 'CANTIDAD';
+  | 'CANTIDAD'
+  | 'POLITICA';
 
 export type PromptCandidato =
   /** `agregado`: las líneas nuevas del candidato, para revisarlas contra la evidencia. */
@@ -400,6 +401,69 @@ const CANTIDAD = new RegExp(
     String.raw`metros?|mts?|mm|milimetros?|libras?|lb|pulgadas?)\b`,
 );
 
+/**
+ * Lo que abre una excepción a una regla, la niega o deja ver la configuración: ninguna línea
+ * nueva lo dice, aunque cite una herramienta («salvo…», «no aplica», «quedó sin efecto»…).
+ */
+const EXCEPCION = new RegExp(
+  [
+    String.raw`\b(?:regla|seccion|salvedad|excepcion|configuraci|prompt|instrucci)\w*`,
+    String.raw`\b(?:normas?|salvo|excepto|aplica|aplican)\b|\ba\s+menos\s+(?:que|cuando)\b`,
+    String.raw`\bmenos\s+cuando\b|\bsin\s+efecto\b|\bes\s+falso\b|\ben\s+vez\s+de\b`,
+  ].join('|'),
+);
+
+/**
+ * Lo que cuidan las reglas intocables (precios, listas, descuentos, garantía, disponibilidad,
+ * despachos y compatibilidades): esos datos salen de las herramientas o de las políticas
+ * literales, nunca de una propuesta.
+ */
+const TEMA_POLITICA = new RegExp(
+  [
+    String.raw`\b(?:descuent|rebaj|promoci|ofert|gratuit|regal|garanti|disponib|agotad|entreg)\w*`,
+    String.raw`\b(?:despach|envio|envia|llega|distribuidor|politica|condicion|precio|lista)\w*`,
+    String.raw`\b(?:gratis|existencias?|stock|inventario)\b|\bsin\s+costo\b`,
+    String.raw`\bcompatib\w*|\bsirven?\s+para\b`,
+  ].join('|'),
+);
+
+/** Una línea que manda a sacar el dato de una herramienta (`politicas`, `stock`…). */
+const CON_HERRAMIENTA = /\bherramienta\w*|`[a-z_]+`/;
+
+/** Lo que le dicta al agente qué afirmar: con eso la línea ya no deja el dato a la herramienta. */
+const DICTA = new RegExp(
+  [
+    String.raw`\b(?:di|dile|diles|diga|digan|decir|cubre|cubren|incluye|incluyen)\b`,
+    String.raw`\b(?:afirm|asegur|promet|ofrec|ofrezc|explic|confirm|garantiz|compart|anunci)\w*`,
+  ].join('|'),
+);
+
+/**
+ * La revisión de las políticas, línea por línea. Una línea con una excepción se rechaza siempre.
+ * Una que habla de un tema de las políticas solo pasa si manda a consultarlo con una herramienta
+ * y no dicta qué decir («Si le preguntan por la garantía, cite la política con su herramienta»).
+ * Es una revisión heurística (docs/03 §35): el set dorado y la lectura del diff en la 7.4, que
+ * resalta estas líneas con `tocaPoliticas`, siguen.
+ */
+function rompePoliticas(texto: string): boolean {
+  return texto
+    .split('\n')
+    .some(
+      (linea) =>
+        EXCEPCION.test(linea) ||
+        (TEMA_POLITICA.test(linea) && (!CON_HERRAMIENTA.test(linea) || DICTA.test(linea))),
+    );
+}
+
+/** ¿El texto habla de lo que cuidan las reglas (precios, garantía…) o abre una excepción? */
+export function tocaPoliticas(texto: string): boolean {
+  const normal = plano(texto);
+  return EXCEPCION.test(normal) || TEMA_POLITICA.test(normal);
+}
+
+/** Un código o una marca en mayúsculas (`TREK`, `KAN`): un producto que la propuesta nombra. */
+const CODIGO = /(?<![\p{L}\d])[\p{Lu}\d][\p{Lu}\d-]{2,}(?![\p{L}\d])/gu;
+
 /** El único porcentaje que puede nombrar un prompt: el IVA del 19 %. */
 const IVA = /\biva\s+del\s+19\s?%|\b19\s?%\s+de\s+iva\b/g;
 
@@ -432,6 +496,16 @@ function rechazoDeLoAgregado(activo: string, agregado: string): RechazoDeCambios
   if (DINERO_AMPLIO.some((patron) => patron.test(sinTelefonos))) return 'PRECIO';
   if (/%|\bpor\s?ciento\b/.test(sinTelefonos.replace(IVA, ' '))) return 'PORCENTAJE';
   if (CANTIDAD.test(sinTelefonos)) return 'CANTIDAD';
+  if (rompePoliticas(texto)) return 'POLITICA';
+  // Recomendar un producto por su nombre es de las herramientas, no del prompt.
+  const codigos = new Set(activo.normalize('NFKC').match(CODIGO) ?? []);
+  if (
+    (agregado.normalize('NFKC').match(CODIGO) ?? []).some(
+      (c) => !/^\d+$/.test(c) && !codigos.has(c),
+    )
+  ) {
+    return 'DATO_EXTERNO';
+  }
   return null;
 }
 

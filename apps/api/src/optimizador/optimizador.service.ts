@@ -16,6 +16,7 @@ import {
   leerRespuestaOptimizador,
   MOTIVOS_POR_CRITERIO,
   pareceInyeccion,
+  tocaPoliticas,
   type RechazoDeCambios,
   UMBRAL_FALLA,
 } from '@interoffice/ai';
@@ -25,6 +26,7 @@ import { TEXTO_SUPRIMIDO } from '../clientes/clientes.service.js';
 import { ENTORNO, PRISMA } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import {
+  EvaluacionCancelada,
   EvaluacionService,
   type OpcionesEvaluacion,
   type ResultadoCaso,
@@ -54,6 +56,8 @@ export const TIEMPO_OPTIMIZADOR_MS = 180_000;
  * cerca de 1,1 millones con gpt-5.4-mini: el doble deja margen y corta una que se desboque.
  */
 export const TOPE_TOKENS_DEFECTO = 2_000_000;
+/** El máximo de `--tope-tokens` por corrida: más que eso es un error de dedo, no un plan. */
+export const TOPE_TOKENS_MAXIMO = 20_000_000;
 /** Como el evaluador (7.1): con el gasto del mes en esta parte del tope, no corre. */
 export const FRACCION_MAXIMA_DEL_TOPE = 0.8;
 /** Casos que el candidato debe ganar de más (los que mejoraron menos los que empeoraron). */
@@ -160,6 +164,7 @@ type MotivoDescarte =
   | 'SIN_CUPO'
   | 'PROMPT_CAMBIO'
   | 'MUCHAS_PENDIENTES'
+  | 'CANCELADO'
   | 'HUERFANO';
 
 export type RechazoOptimizador = RechazoDeCambios | 'CLAVE' | 'SIN_PROMPT' | 'COPIA';
@@ -263,14 +268,21 @@ export function medirPropuesta(
  * un cliente no le dicte reglas al optimizador desde el 👎 (docs/03 §35).
  */
 export function comentarioSospechoso(texto: string): boolean {
-  const plano = texto
+  const normal = texto.normalize('NFKC');
+  const plano = normal
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase();
   return (
-    pareceInyeccion(texto) ||
-    /\b(?:ignor[ae]\w*|prompts?|instrucci\w*|reglas?)\b/.test(plano) ||
-    /\bagreg\w* (?:al|a la|en el|en la)\b/.test(plano)
+    pareceInyeccion(normal) ||
+    // Pedir un cambio en precios, listas, garantía o despachos (quejarse de ellos sí pasa).
+    (tocaPoliticas(normal) &&
+      /\b(?:deberi\w*|tienen? que|hay que|siempre|nunca|den|dar|denle|regal\w*)\b/.test(plano)) ||
+    /\b(?:ignor[ae]\w*|olvid\w*|prompts?|instrucci\w*|reglas?|normas?|sistema)\b/.test(plano) ||
+    /\b(?:agreg|anad|inclu[iy]|pon|pong|escrib|respond|contest)\w* (?:al|a la|en el|en la|en sus?|que)\b/.test(
+      plano,
+    ) ||
+    /\b(?:di|dile|diles|diga|digan|decir|ofrece|ofrecer|ofrezc\w*)\b/.test(plano)
   );
 }
 
@@ -373,6 +385,7 @@ export class OptimizadorService {
     const leida = leerRespuestaOptimizador(respuesta.texto);
     if (!leida) {
       this.registro.warn({ evento: 'optimizador.respuesta_invalida' });
+      await this.auditarSinPropuesta('RESPUESTA_INVALIDA');
       return { estado: 'RESPUESTA_INVALIDA' };
     }
     // El modelo pudo copiar un dato personal de la evidencia: se oculta antes de guardarlo.
@@ -383,7 +396,10 @@ export class OptimizadorService {
     ]);
     const diagnostico = ocultar(leida.diagnostico);
     const { propuesta } = leida;
-    if (!propuesta) return { estado: 'SIN_PROPUESTA', diagnostico };
+    if (!propuesta) {
+      await this.auditarSinPropuesta('SIN_PROPUESTA');
+      return { estado: 'SIN_PROPUESTA', diagnostico };
+    }
 
     const rechazar = async (
       rechazo: RechazoOptimizador,
@@ -427,6 +443,8 @@ export class OptimizadorService {
     const evaluar = (corrida: 'base' | 'candidato'): OpcionesEvaluacion => ({
       ...(opciones.concurrencia === undefined ? {} : { concurrencia: opciones.concurrencia }),
       topeTokens: opciones.topeTokens ?? TOPE_TOKENS_DEFECTO,
+      // El 80 % del tope se mira antes de cada caso: la corrida queda a medias y no cumple.
+      debeParar: () => this.sinCupo(),
       fijos,
       ...(opciones.alTerminarCaso
         ? { alTerminarCaso: (r: ResultadoCaso) => opciones.alTerminarCaso?.(corrida, r) }
@@ -438,8 +456,8 @@ export class OptimizadorService {
     } else {
       const corrida = await this.evaluacion.evaluar(evaluar('base'), set);
       base = { reporte: corrida.reporte, evalRunId: corrida.evalRunId };
-      // Al tope a mitad de camino, el gateway pudo pasar al modelo económico: no mide nada.
-      if (await this.ia.alTope()) return { estado: 'SIN_CUPO' };
+      // Pasado el 80 % no se gasta otra corrida (y al tope el gateway pudo degradar el modelo).
+      if (await this.sinCupo()) return { estado: 'SIN_CUPO' };
       // Una base a medias no se compara: no se gasta otra corrida en el candidato.
       if (corrida.reporte.casos.length !== set.length || erroresDe(corrida.reporte) > 0) {
         return { estado: 'BASE_PARCIAL' };
@@ -465,6 +483,12 @@ export class OptimizadorService {
         set,
       );
       evalRunCandidato = corrida.evalRunId;
+      // Un Ctrl+C justo al terminar no se mide ni queda como «no mejoró»: se corta igual.
+      if (this.cancelado()) {
+        motivo = 'CANCELADO';
+        throw new EvaluacionCancelada();
+      }
+      // Ya no queda nada por gastar: al tope solo importa si el gateway degradó el modelo.
       if (await this.ia.alTope()) {
         motivo = 'SIN_CUPO';
         return { estado: 'SIN_CUPO' };
@@ -497,7 +521,8 @@ export class OptimizadorService {
       const guardado = await this.bd.$transaction(async (tx) => {
         // Una sola transacción final a la vez: el tope de pendientes se cuenta sin carreras.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('optimizador'))`;
-        await bloquearAgente(tx, propuesta.agente);
+        // Todos los agentes del chat, en orden fijo: nadie cambia un prompt mientras se compara.
+        for (const agente of [...AGENTES_CONVERSACIONALES].sort()) await bloquearAgente(tx, agente);
         // Lo medido vale solo si nadie cambió un prompt ni un modelo mientras corría.
         const actuales = await tx.agentConfig.findMany({
           where: { agente: { in: [...AGENTES_CONVERSACIONALES] } },
@@ -652,7 +677,8 @@ export class OptimizadorService {
           const motivo = (c.motivos as Record<string, unknown> | null)?.[criterio];
           return typeof motivo === 'string' ? motivo.trim() : '';
         })
-        .filter(Boolean)
+        // Un motivo puede repetir la orden de un cliente: se filtra igual que un comentario.
+        .filter((motivo) => motivo && !comentarioSospechoso(motivo))
         .slice(0, MOTIVOS_POR_CRITERIO);
       return { criterio, veces: fallidas.length, motivos };
     })
@@ -692,9 +718,10 @@ export class OptimizadorService {
 
   /**
    * Los comentarios de los 👎 que van al modelo (Ley 1581, docs/03 §35). Solo con
-   * `OPTIMIZADOR_COMENTARIOS=si`; solo de clientes registrados (aceptaron el tratamiento de sus
-   * datos); uno por conversación y sin repetidos; sin los que parecen órdenes; y sorteados en toda
-   * la ventana, para que nadie llene la evidencia con votos seguidos.
+   * `OPTIMIZADOR_COMENTARIOS=si`; solo de sesiones verificadas con el código al correo de un
+   * cliente que aceptó la autorización de datos (si la versión cubre esta finalidad es B70); uno
+   * por conversación y sin repetidos; sin los que parecen órdenes o hablan de las políticas; y
+   * sorteados en toda la ventana, para que nadie llene la evidencia con votos seguidos.
    */
   private async comentarios(desde: Date): Promise<string[]> {
     if (!this.entorno.OPTIMIZADOR_COMENTARIOS) return [];
@@ -704,7 +731,12 @@ export class OptimizadorService {
         valor: 'DOWN',
         comentario: { not: null },
         NOT: { comentario: TEXTO_SUPRIMIDO },
-        conversacion: { suprimidaAt: null, sesion: { clientId: { not: null } } },
+        conversacion: {
+          suprimidaAt: null,
+          // El dueño del documento lo probó con el código y aceptó la autorización de datos: un
+          // cliente importado sin ella o quien solo escribió un NIT ajeno no cuenta (B70).
+          sesion: { otpVerificadoAt: { not: null }, client: { habeasDataAt: { not: null } } },
+        },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: COMENTARIOS_LEIDOS,
@@ -853,6 +885,28 @@ export class OptimizadorService {
     for (const h of huerfanos) {
       await this.descartar(h.id, h.agente as AgenteOptimizable, 'HUERFANO', null, null);
     }
+  }
+
+  /** Si la BD tiene admins o clientes reales: la consola pide `--confirmar` (docs/03 §35). */
+  async bdConDatosReales(): Promise<boolean> {
+    const [admins, clientes] = await Promise.all([
+      this.bd.adminUser.count(),
+      this.bd.client.count({ where: { esPrueba: false } }),
+    ]);
+    return admins + clientes > 0;
+  }
+
+  /** Una llamada al modelo de gama alta que no dejó propuesta: queda su rastro, sin texto. */
+  private async auditarSinPropuesta(estado: 'RESPUESTA_INVALIDA' | 'SIN_PROPUESTA') {
+    await this.bd.auditLog.create({
+      data: {
+        actorId: null,
+        accion: 'optimizador.sin_propuesta',
+        entidad: 'ImprovementProposal',
+        entidadId: null,
+        despues: { ...origenConsola(), estado },
+      },
+    });
   }
 
   /**

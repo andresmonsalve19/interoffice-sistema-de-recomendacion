@@ -78,6 +78,8 @@ export interface OpcionesEvaluacion {
    * BD desechable del flujo de CI no tiene precios ni tope de gasto (docs/03 §34).
    */
   topeTokens?: number;
+  /** Se consulta antes de cada caso: con `true` no se empiezan más (el optimizador, al 80 %). */
+  debeParar?: () => Promise<boolean>;
   /** Se llama al terminar cada caso. */
   alTerminarCaso?: (resultado: ResultadoCaso) => void;
   /**
@@ -157,7 +159,10 @@ export class EvaluacionService {
         Array.from({ length: Math.min(concurrencia, casos.length) }, async () => {
           for (let i = siguiente++; i < casos.length; i = siguiente++) {
             if (this.cancelacion.signal.aborted) return;
-            if (opciones.topeTokens !== undefined && gastados >= opciones.topeTokens) {
+            if (
+              (opciones.topeTokens !== undefined && gastados >= opciones.topeTokens) ||
+              (await opciones.debeParar?.())
+            ) {
               detenidaPorTope = true;
               return;
             }
