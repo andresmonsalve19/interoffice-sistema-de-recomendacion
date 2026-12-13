@@ -25,3 +25,11 @@ export {
   type ProductoCercano,
   type ProductoParaEmbedding,
 } from './embeddings.js';
+export {
+  buscarCasosCercanos,
+  insertarCaso,
+  LIMITE_MAXIMO_CASOS,
+  type CasoCercano,
+  type CasoNuevo,
+  type ConsultasCasos,
+} from './casos.js';

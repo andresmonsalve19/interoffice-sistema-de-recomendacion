@@ -29,6 +29,7 @@ import { uuid7 } from '../../comun/uuid7.js';
 import { PRISMA } from '../../configuracion.js';
 import { periodos } from '../../gasto/periodos.js';
 import { GatewayIaService } from '../../ia/gateway.service.js';
+import { MemoriaService } from '../../memoria/memoria.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
 import { crearOcultador } from './ocultador.js';
@@ -133,6 +134,7 @@ export class ChatService implements BeforeApplicationShutdown {
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(GatewayIaService) private readonly ia: GatewayIaService,
     @Inject(HerramientasAsesorService) private readonly herramientas: HerramientasAsesorService,
+    @Inject(MemoriaService) private readonly memoria: MemoriaService,
   ) {}
 
   /** Espera a que se guarden las respuestas en curso. */
@@ -228,8 +230,9 @@ export class ChatService implements BeforeApplicationShutdown {
       entrada.mensaje,
       ...guardados.filter((m) => m.rol === 'USUARIO').map((m) => m.contenido),
     ]);
+    // Copia: `guardados` sigue del más nuevo al más viejo (la memoria busca el anterior).
     const historial = rearmarHistorial(
-      guardados
+      [...guardados]
         .reverse()
         .map((m) => (m.rol === 'USUARIO' ? { ...m, contenido: ocultar(m.contenido) } : m)),
     );
@@ -271,12 +274,23 @@ export class ChatService implements BeforeApplicationShutdown {
       }),
     };
 
-    // El asesor lee lo que responden sus subagentes: tampoco puede repetir sus prompts.
-    const promptsProtegidos = (
-      await Promise.all(
+    // La memoria de casos (7.5) busca con lo que escribió el cliente, ya sin datos personales:
+    // el mensaje y el anterior, que suele decir qué busca cuando el último solo lo precisa.
+    // `guardados` va del más nuevo al más viejo: el primero del cliente es su mensaje anterior.
+    const anterior = guardados.find((m) => m.rol === 'USUARIO')?.contenido;
+    const [configs, ejemplos] = await Promise.all([
+      Promise.all(
         (['REPUESTOS', 'COTIZADOR'] as const).map((agente) => this.ia.configuracion(agente)),
-      )
-    ).flatMap((config) => (config?.prompt ? [config.prompt.contenido] : []));
+      ),
+      this.memoria.ejemplosPara(
+        [anterior === undefined ? '' : ocultar(anterior), ocultar(entrada.mensaje)],
+        conversacionId,
+      ),
+    ]);
+    // El asesor lee lo que responden sus subagentes: tampoco puede repetir sus prompts.
+    const promptsProtegidos = configs.flatMap((config) =>
+      config?.prompt ? [config.prompt.contenido] : [],
+    );
 
     const ia = iniciarTurno({
       agente: asesor,
@@ -284,6 +298,7 @@ export class ChatService implements BeforeApplicationShutdown {
       historial,
       mensaje: ocultar(entrada.mensaje),
       herramientas,
+      ...(ejemplos ? { ejemplos: ejemplos.bloque } : {}),
       pasos: LIMITES_CHAT.pasosAsesor,
       abortSignal: AbortSignal.any([
         senal,
@@ -300,7 +315,10 @@ export class ChatService implements BeforeApplicationShutdown {
     });
 
     const mensajeId = uuid7();
-    const fin = this.guardarAlTerminar(sesion, conversacionId, mensajeId, asesor, ia, subagentes);
+    const fin = this.guardarAlTerminar(sesion, conversacionId, mensajeId, asesor, ia, {
+      subagentes,
+      casos: ejemplos?.ids ?? [],
+    });
     this.pendientes.add(fin);
     this.turnos.set(sesion.id, { mensajeId, fin });
     void fin.finally(() => {
@@ -407,8 +425,10 @@ export class ChatService implements BeforeApplicationShutdown {
     mensajeId: string,
     asesor: AgentePreparado,
     ia: TurnoIA,
-    subagentes: RegistroDelegacion[],
+    { subagentes, casos }: { subagentes: RegistroDelegacion[]; casos: string[] },
   ): Promise<ResumenTurno> {
+    // Los casos de la memoria que vio el asesor (7.5): solo si hubo.
+    const memoria = casos.length > 0 ? { casos } : {};
     const tokensSub = () => ({
       entrada: subagentes.reduce((s, r) => s + r.tokensEntrada, 0),
       salida: subagentes.reduce((s, r) => s + r.tokensSalida, 0),
@@ -431,6 +451,7 @@ export class ChatService implements BeforeApplicationShutdown {
       toolCalls = JSON.parse(
         JSON.stringify({
           promptVersionId: asesor.promptVersionId,
+          ...memoria,
           mensajes: turno.mensajes,
           subagentes,
           guardian: turno.hallazgos,
@@ -458,7 +479,12 @@ export class ChatService implements BeforeApplicationShutdown {
         tokensSalida: sub.salida,
       };
       toolCalls = JSON.parse(
-        JSON.stringify({ promptVersionId: asesor.promptVersionId, interrumpido: true, subagentes }),
+        JSON.stringify({
+          promptVersionId: asesor.promptVersionId,
+          ...memoria,
+          interrumpido: true,
+          subagentes,
+        }),
       ) as Prisma.InputJsonValue;
     }
     try {

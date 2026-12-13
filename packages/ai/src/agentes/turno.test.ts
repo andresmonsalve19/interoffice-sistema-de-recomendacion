@@ -341,6 +341,27 @@ describe('iniciarTurno', () => {
     expect(eventos.some((e) => e.type === 'tool-output-available')).toBe(false);
   });
 
+  it('los ejemplos van tras el prompt y repetirlos no es una fuga', async () => {
+    const ejemplos = Array.from({ length: 30 }, (_, i) => `ejemplo${i}`).join(' ');
+    let visto = '';
+    const guion: Guion = ({ system }) => {
+      visto = system;
+      return { texto: `Como otras veces: ${ejemplos}` };
+    };
+    const turno = iniciarTurno({
+      agente: asesor(guion),
+      historial: [],
+      mensaje: 'Una silla',
+      herramientas: herramientas(),
+      abortSignal: new AbortController().signal,
+      ejemplos,
+    });
+    const fin = await turno.fin;
+    expect(visto).toBe(`prompt del asesor\n\n${ejemplos}`);
+    expect(fin.hallazgos).not.toContain('FUGA');
+    expect(fin.texto).toContain('ejemplo29');
+  });
+
   it('el navegador ve de las entradas solo los campos cerrados', async () => {
     const guion: Guion = ({ resultados }) =>
       resultados.length === 0

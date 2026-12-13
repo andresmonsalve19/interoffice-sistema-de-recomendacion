@@ -3,6 +3,9 @@ import {
   AGENTE,
   AGENTES,
   errorDeClave,
+  erroresDeLargo,
+  LARGOS_CASO,
+  resumenCaso,
   errorDePrompt,
   esAgente,
   esModeloValido,
@@ -289,5 +292,31 @@ describe('propuestas del optimizador en el panel', () => {
     expect(textoDelta(-1)).toBe('−1 punto');
     expect(textoDelta(0)).toBe('0 puntos');
     expect(textoDelta(null)).toBe('Sin dato');
+  });
+});
+
+describe('erroresDeLargo', () => {
+  it('pide los mínimos y avisa del máximo, con el texto sin espacios de los bordes', () => {
+    expect(erroresDeLargo({ consulta: '  Silla   ', respuesta: 'Corta.' })).toEqual({
+      consulta: 'Escriba al menos 10 caracteres.',
+      respuesta: 'Escriba al menos 20 caracteres.',
+    });
+    expect(
+      erroresDeLargo({
+        consulta: 'x'.repeat(601),
+        respuesta: 'y'.repeat(LARGOS_CASO.respuesta.maximo),
+      }),
+    ).toEqual({ consulta: 'Tiene 601 caracteres; el máximo es 600.' });
+    expect(erroresDeLargo({ consulta: 'x'.repeat(10), respuesta: 'y'.repeat(20) })).toEqual({});
+  });
+});
+
+describe('resumenCaso', () => {
+  it('deja un texto corto igual y corta uno largo sin partir la última palabra', () => {
+    expect(resumenCaso('  Silla   para\nla oficina ')).toBe('Silla para la oficina');
+    const largo = `${'palabra '.repeat(30)}fin`;
+    const resumen = resumenCaso(largo, 50);
+    expect(resumen.endsWith('palabra…')).toBe(true);
+    expect(resumen.length).toBeLessThanOrEqual(51);
   });
 });

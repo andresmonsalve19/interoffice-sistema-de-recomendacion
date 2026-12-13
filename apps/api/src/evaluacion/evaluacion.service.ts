@@ -4,6 +4,7 @@ import type { ResumenTurno } from '../asesor/chat/chat.service.js';
 import { ChatService } from '../asesor/chat/chat.service.js';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
+import { huellaMemoria } from '../memoria/huella.js';
 import { GatewayIaService, type PromptSustituto } from '../ia/gateway.service.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
 import {
@@ -105,7 +106,8 @@ const VIGENCIA_SESION_MS = 60 * 60 * 1000;
 /** Lo que deja una corrida que murió se reconoce por esto (y por ser más viejo que un día). */
 const NOMBRE_CLIENTE = 'Evaluación del set dorado';
 const CORREO_CLIENTE = 'set-dorado@evaluacion.invalid';
-const PREFIJO_SESION = 'evaluacion:';
+/** Las sesiones de la evaluación se reconocen por él (la memoria no acepta sus conversaciones). */
+export const PREFIJO_SESION = 'evaluacion:';
 const EDAD_HUERFANO_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
@@ -130,7 +132,7 @@ export class EvaluacionService {
 
     const listas = await this.listas();
     const leidos = await this.modelos();
-    const { modelos } = leidos;
+    const { modelos, memoria } = leidos;
     // Con prompts fijos, el reporte dice cuáles se usaron (el candidato no cuenta: va aparte).
     const fijos = new Map(
       (opciones.fijos ?? []).map((f) => [f.agente as string, f.promptVersionId]),
@@ -225,6 +227,7 @@ export class EvaluacionService {
       promptVersionId,
       modelos,
       prompts,
+      memoria,
       casos: sinVersion.map((c) => ({
         id: c.id,
         titulo: c.titulo,
@@ -255,6 +258,7 @@ export class EvaluacionService {
               huellaSet: reporte.huellaSet,
               modelos,
               prompts,
+              memoria,
               casos: sinVersion,
             }),
           ) as Prisma.InputJsonValue,
@@ -299,6 +303,7 @@ export class EvaluacionService {
       huellaSet?: unknown;
       modelos?: unknown;
       prompts?: unknown;
+      memoria?: unknown;
       casos?: unknown;
     } | null;
     const puntaje = fila.puntaje.toNumber();
@@ -313,6 +318,7 @@ export class EvaluacionService {
       completa: true,
       modelos: guardado?.modelos,
       ...(guardado?.prompts === undefined ? {} : { prompts: guardado.prompts }),
+      ...(guardado?.memoria === undefined ? {} : { memoria: guardado.memoria }),
       casos: Array.isArray(guardado?.casos)
         ? guardado.casos.map((c: Record<string, unknown>) => ({
             id: c['id'],
@@ -329,12 +335,14 @@ export class EvaluacionService {
   }
 
   /**
-   * Proveedor, modelo y prompt activo de los agentes del chat al empezar la corrida (para
-   * comparar). Con un candidato, el prompt es el activo, no el sustituto.
+   * Proveedor, modelo y prompt activo de los agentes del chat al empezar la corrida, y la huella
+   * de la memoria de casos (para comparar). Con un candidato, el prompt es el activo, no el
+   * sustituto.
    */
   async modelos(): Promise<{
     modelos: ModeloReporte[];
     prompts: { agente: AgenteConversacional; promptVersionId: string }[];
+    memoria: string;
   }> {
     const filas = await this.bd.agentConfig.findMany({
       where: { agente: { in: [...AGENTES_CONVERSACIONALES] } },
@@ -352,6 +360,7 @@ export class EvaluacionService {
       prompts: propias.flatMap((f) =>
         f.promptVersionId ? [{ agente: f.agente, promptVersionId: f.promptVersionId }] : [],
       ),
+      memoria: await huellaMemoria(this.bd),
     };
   }
 

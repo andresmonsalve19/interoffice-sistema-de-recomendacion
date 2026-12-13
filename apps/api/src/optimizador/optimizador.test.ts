@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reporte } from '../evaluacion/reporte.js';
+import { MEMORIA_VACIA } from '../memoria/huella.js';
 import {
   comentarioSospechoso,
   criticasNuevas,
@@ -191,6 +192,17 @@ describe('medirPropuesta', () => {
       { prompts: undefined },
     );
     expect(medir(vieja, mejor).mismaConfiguracion).toBe(false);
+    // Otra memoria de casos (7.5): el asesor vio otros ejemplos. Sin huella, estaba vacía.
+    const conMemoria = reporte(
+      [
+        ['A01', true],
+        ['A02', true],
+        ['A03', true],
+      ],
+      { memoria: 'a'.repeat(64) },
+    );
+    expect(medir(base, conMemoria).mismaConfiguracion).toBe(false);
+    expect(medir(base, { ...mejor, memoria: MEMORIA_VACIA }).mismaConfiguracion).toBe(true);
   });
 
   it('no cumple con una corrida a medias ni con una falla crítica nueva', () => {

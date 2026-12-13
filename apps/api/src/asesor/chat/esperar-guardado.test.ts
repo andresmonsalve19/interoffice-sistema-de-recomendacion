@@ -6,7 +6,7 @@ type ConTurnos = { turnos: Map<string, { mensajeId: string; fin: Promise<unknown
 
 function servicioCon(sesionId: string, mensajeId: string, fin: Promise<unknown>): ChatService {
   const servicio = new ChatService(
-    ...([{}, {}, {}] as unknown as ConstructorParameters<typeof ChatService>),
+    ...([{}, {}, {}, {}] as unknown as ConstructorParameters<typeof ChatService>),
   );
   (servicio as unknown as ConTurnos).turnos.set(sesionId, { mensajeId, fin });
   return servicio;

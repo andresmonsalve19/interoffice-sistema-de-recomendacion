@@ -64,6 +64,11 @@ describe('compararCorridas', () => {
     });
     expect(compararCorridas(actual, base).promptCambio).toBe(true);
     expect(compararCorridas(base, base).promptCambio).toBe(false);
+    // Sin la huella de la memoria, la corrida es de antes de la 7.5: memoria vacía.
+    const conMemoria = { ...base, memoria: 'a'.repeat(64) };
+    expect(compararCorridas(conMemoria, base).memoriaCambio).toBe(true);
+    expect(compararCorridas(base, base).memoriaCambio).toBe(false);
+    expect(reporteMarkdown(conMemoria, base)).toContain('memoria del asesor');
   });
 
   it('no compara caso a caso entre versiones o huellas distintas del set', () => {

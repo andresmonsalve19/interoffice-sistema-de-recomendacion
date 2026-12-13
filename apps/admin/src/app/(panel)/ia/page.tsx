@@ -71,6 +71,11 @@ export default function PaginaIa() {
               Revisar las propuestas del optimizador
             </Link>
           </li>
+          <li>
+            <Link href="/ia/casos" className={ENLACE_SUELTO}>
+              Ver la memoria de casos exitosos
+            </Link>
+          </li>
         </ul>
       </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />

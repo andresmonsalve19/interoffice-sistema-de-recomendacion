@@ -31,7 +31,8 @@ import {
   type OpcionesEvaluacion,
   type ResultadoCaso,
 } from '../evaluacion/evaluacion.service.js';
-import { firmaModelos, firmaPrompts } from '../evaluacion/firmas.js';
+import { firmaMemoria, firmaModelos, firmaPrompts } from '../evaluacion/firmas.js';
+import { huellaMemoria } from '../memoria/huella.js';
 import { compararCorridas, type Reporte } from '../evaluacion/reporte.js';
 import { type CasoDorado, SET_DORADO } from '../evaluacion/set-dorado.js';
 import { bloquearAgente } from '../ia/candado.js';
@@ -222,6 +223,7 @@ export function medirPropuesta(
     !comparacion.modelosCambiaron &&
     firmaPrompts(base.reporte.prompts) !== null &&
     firmaPrompts(base.reporte.prompts) === firmaPrompts(candidato.reporte.prompts) &&
+    firmaMemoria(base.reporte.memoria) === firmaMemoria(candidato.reporte.memoria) &&
     conLosActivos(base.reporte) &&
     conLosActivos(candidato.reporte);
   const empeoraron = comparacion.empeoraron.map((c) => c.id);
@@ -510,7 +512,8 @@ export class OptimizadorService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('optimizador'))`;
         // Todos los agentes del chat, en orden fijo: nadie cambia un prompt mientras se compara.
         for (const agente of [...AGENTES_CONVERSACIONALES].sort()) await bloquearAgente(tx, agente);
-        // Lo medido vale solo si nadie cambió un prompt ni un modelo mientras corría.
+        // Lo medido vale solo si nadie cambió un prompt, un modelo ni la memoria de casos (que
+        // también toma el candado del asesor) mientras corría.
         const actuales = await tx.agentConfig.findMany({
           where: { agente: { in: [...AGENTES_CONVERSACIONALES] } },
           select: { agente: true, proveedor: true, modelo: true, promptVersionId: true },
@@ -525,7 +528,8 @@ export class OptimizadorService {
         );
         if (
           firmaModelos(modelos) !== firmaModelos(corrida.reporte.modelos) ||
-          firmaPrompts(prompts) !== firmaPrompts(corrida.reporte.prompts)
+          firmaPrompts(prompts) !== firmaPrompts(corrida.reporte.prompts) ||
+          (await huellaMemoria(tx)) !== firmaMemoria(corrida.reporte.memoria)
         ) {
           return { estado: 'PROMPT_CAMBIO' as const };
         }
@@ -605,7 +609,7 @@ export class OptimizadorService {
 
   /**
    * ¿Sirve la corrida guardada como base (`--sin-base`)? Entera, sin errores de corrida y con los
-   * modelos y los prompts de hoy.
+   * modelos, los prompts y la memoria de casos de hoy.
    */
   private async baseVigente(
     guardada: Reporte | null,
@@ -618,6 +622,7 @@ export class OptimizadorService {
     return (
       firmaModelos(hoy.modelos) === firmaModelos(guardada.modelos) &&
       firmaPrompts(hoy.prompts) === firmaPrompts(guardada.prompts) &&
+      hoy.memoria === firmaMemoria(guardada.memoria) &&
       [...activos].every(([agente, id]) =>
         guardada.prompts?.some((p) => p.agente === agente && p.promptVersionId === id),
       )

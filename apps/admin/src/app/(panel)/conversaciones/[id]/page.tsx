@@ -98,6 +98,15 @@ export default function PaginaConversacion() {
         <p className="mt-1 text-neutral-700">
           Solo lectura. Abrirla quedó registrado en la auditoría con su nombre y la hora.
         </p>
+        {datos.memoriaDesdeConversacion && !datos.suprimida && datos.mensajes.length > 0 ? (
+          <p className="mt-2 text-sm text-neutral-700">
+            ¿Salió bien?{' '}
+            <Link href={`/ia/casos/nuevo?conversacion=${datos.id}`} className={ENLACE_SUELTO}>
+              Guardar esta conversación como caso exitoso
+            </Link>{' '}
+            para que el asesor la use de ejemplo.
+          </p>
+        ) : null}
       </div>
 
       <Tarjeta>

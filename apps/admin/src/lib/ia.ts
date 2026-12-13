@@ -576,3 +576,84 @@ export function textoDelta(delta: number | null): string {
   const valor = Math.abs(delta).toLocaleString('es-CO', { maximumFractionDigits: 2 });
   return `${signo}${valor} ${Math.abs(delta) === 1 ? 'punto' : 'puntos'}`;
 }
+
+// --- Memoria de casos exitosos (tarea 7.5, ADR-029) ---
+
+export const ESTADOS_CASO = ['ACTIVO', 'RETIRADO'] as const;
+export type EstadoCaso = (typeof ESTADOS_CASO)[number];
+export const NOMBRE_ESTADO_CASO: Record<EstadoCaso, string> = {
+  ACTIVO: 'Activo',
+  RETIRADO: 'Retirado',
+};
+export const TONO_ESTADO_CASO: Record<EstadoCaso, 'bien' | 'apagado'> = {
+  ACTIVO: 'bien',
+  RETIRADO: 'apagado',
+};
+
+/** Los mismos largos que revisa la API (`LIMITES_CASOS`); el panel avisa antes de enviar. */
+export const LARGOS_CASO = {
+  consulta: { minimo: 10, maximo: 600 },
+  respuesta: { minimo: 20, maximo: 1500 },
+} as const;
+
+export type CampoCaso = keyof typeof LARGOS_CASO;
+
+/** Crear o retirar un caso cambia la huella de la memoria: las mediciones dejan de valer. */
+export const AVISO_PROPUESTAS_CASO =
+  'Crear o retirar un caso deja sin validez las propuestas del optimizador que estén ' +
+  'pendientes: habrá que medirlas otra vez.';
+
+export interface FilaCaso {
+  id: string;
+  estado: EstadoCaso;
+  consulta: string;
+  respuesta: string;
+  conversationId: string | null;
+  createdAt: string;
+  retiradoAt: string | null;
+  creadoPor: string | null;
+  retiradoPor: string | null;
+}
+
+export interface ListadoCasos {
+  filas: FilaCaso[];
+  total: number;
+  /** Activos en total, sin el filtro: cuentan para el tope. */
+  activos: number;
+  maximoActivos: number;
+  porPagina: number;
+}
+
+export interface BorradorCaso {
+  conversacionId: string;
+  consulta: string;
+  respuesta: string;
+  /** Quedaron mensajes por fuera o uno se cortó en el máximo. */
+  cortado: boolean;
+}
+
+/** Los errores de largo de un caso por campo, como los diría la API. */
+export function erroresDeLargo(
+  valores: Record<CampoCaso, string>,
+): Partial<Record<CampoCaso, string>> {
+  const errores: Partial<Record<CampoCaso, string>> = {};
+  for (const campo of Object.keys(LARGOS_CASO) as CampoCaso[]) {
+    const largo = valores[campo].trim().length;
+    const { minimo, maximo } = LARGOS_CASO[campo];
+    if (largo < minimo) errores[campo] = `Escriba al menos ${minimo} caracteres.`;
+    else if (largo > maximo) {
+      errores[campo] =
+        `Tiene ${largo.toLocaleString('es-CO')} caracteres; el máximo es ${maximo.toLocaleString('es-CO')}.`;
+    }
+  }
+  return errores;
+}
+
+/** Un texto largo cortado para una tabla, sin partir una palabra cuando se puede. */
+export function resumenCaso(texto: string, maximo = 160): string {
+  const limpio = texto.replace(/\s+/g, ' ').trim();
+  if (limpio.length <= maximo) return limpio;
+  const corte = limpio.slice(0, maximo);
+  const espacio = corte.lastIndexOf(' ');
+  return `${(espacio > maximo * 0.6 ? corte.slice(0, espacio) : corte).trimEnd()}…`;
+}

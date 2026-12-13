@@ -18,4 +18,5 @@ export const ENTORNO_PRUEBA: Entorno = {
   CORREO_REMITENTE: 'no-responder@prueba.co',
   EVALUADOR_ACTIVO: false,
   OPTIMIZADOR_COMENTARIOS: false,
+  MEMORIA_DESDE_CONVERSACION: false,
 };

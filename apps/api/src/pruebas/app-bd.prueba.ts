@@ -129,8 +129,11 @@ export function clientePruebas(): ClientePrisma {
 export async function conApp(
   prisma: ClientePrisma,
   prueba: (contexto: ContextoE2e) => Promise<void>,
-  extra: Pick<OpcionesApp, 'gasto' | 'ia' | 'evaluador'> = {},
+  extra: Pick<OpcionesApp, 'gasto' | 'ia' | 'evaluador'> & {
+    entorno?: Partial<Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>>;
+  } = {},
 ): Promise<void> {
+  const { entorno: entornoExtra, ...opcionesExtra } = extra;
   const imagenesDir = await mkdtemp(join(tmpdir(), 'interoffice-imagenes-'));
   const importacionesDir = await mkdtemp(join(tmpdir(), 'interoffice-importaciones-'));
   const encolados: { cola: string; datos: object }[] = [];
@@ -180,6 +183,7 @@ export async function conApp(
             DATABASE_URL: process.env['DATABASE_URL'] ?? '',
             IMAGENES_DIR: imagenesDir,
             IMPORTACIONES_DIR: importacionesDir,
+            ...entornoExtra,
           };
           const app = await crearApp(entorno, {
             prisma: bd,
@@ -199,7 +203,7 @@ export async function conApp(
               turnstile: { verificar: () => Promise.resolve(turnstileValido.valor) },
               tiempoMinimoMs: 0,
             },
-            ...extra,
+            ...opcionesExtra,
           });
           await app.init();
           await app.getHttpAdapter().getInstance().ready();

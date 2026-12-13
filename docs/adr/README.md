@@ -32,6 +32,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [026](026-set-dorado-v2-y-evaluaciones-en-ci.md) | Set dorado v2 y evaluaciones en GitHub Actions | Propuesta | 2026-12-13 |
 | [027](027-optimizador.md) | Optimizador que propone cambios al prompt y los mide con el set dorado | Propuesta | 2026-12-13 |
 | [028](028-aprobacion-de-propuestas.md) | Aprobación de las propuestas del optimizador y volver atrás en un clic | Propuesta | 2026-12-13 |
+| [029](029-memoria-de-casos.md) | Memoria de casos exitosos aprobados por el admin | Propuesta | 2026-12-13 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 
