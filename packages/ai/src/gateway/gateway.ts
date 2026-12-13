@@ -35,8 +35,14 @@ export interface ConfiguracionAgente {
  * Lo que el gateway necesita del servidor. Se consulta en cada `preparar`: un cambio de
  * proveedor, modelo o prompt en el panel vale desde la siguiente llamada, sin desplegar.
  */
+/**
+ * Para qué se pide la configuración: `PRUEBA` es la prueba del panel (un mensaje fijo de a lo
+ * sumo `TOKENS_PRUEBA`), que el tope de presupuesto no detiene ni degrada (tarea 5.5).
+ */
+export type MotivoLlamada = 'AGENTE' | 'PRUEBA';
+
 export interface PuertosGateway {
-  configuracion(agente: AgenteIA): Promise<ConfiguracionAgente | null>;
+  configuracion(agente: AgenteIA, motivo: MotivoLlamada): Promise<ConfiguracionAgente | null>;
   /** La clave en claro del proveedor, o `null`. Nunca se registra ni se devuelve. */
   clave(proveedor: ProveedorIA): Promise<string | null>;
   registrarUso(uso: UsoDeLlamada): Promise<void>;
@@ -141,8 +147,11 @@ const NADA = () => undefined;
  * nada de eso está fijo en el código (docs/04 §1).
  */
 export function crearGateway(puertos: PuertosGateway): GatewayIA {
-  async function leerConfiguracion(agente: AgenteIA): Promise<ConfiguracionAgente> {
-    const config = await puertos.configuracion(agente);
+  async function leerConfiguracion(
+    agente: AgenteIA,
+    motivo: MotivoLlamada = 'AGENTE',
+  ): Promise<ConfiguracionAgente> {
+    const config = await puertos.configuracion(agente, motivo);
     if (!config) {
       throw new ErrorDeIA('SIN_CONFIGURACION', `El agente ${agente} no tiene modelo configurado.`);
     }
@@ -259,7 +268,7 @@ export function crearGateway(puertos: PuertosGateway): GatewayIA {
   }
 
   async function probar(agente: AgenteIA, opciones: OpcionesProbar = {}): Promise<TextoGenerado> {
-    const config = await leerConfiguracion(agente);
+    const config = await leerConfiguracion(agente, 'PRUEBA');
     return ejecutar(
       armarModelo(agente, config, {}, opciones.tiempoPorIntentoMs),
       undefined,

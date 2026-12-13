@@ -32,8 +32,13 @@ export interface UsoDeLlamada {
   agente: AgenteIA;
   proveedor: ProveedorIA;
   modelo: string;
+  /** Todos los de entrada, también los de la caché. */
   tokensEntrada: number;
   tokensSalida: number;
+  /** De `tokensEntrada`, los leídos de la caché del proveedor (tarea 5.5). */
+  tokensCacheLectura: number;
+  /** De `tokensEntrada`, los escritos en la caché. */
+  tokensCacheEscritura: number;
   conversacionId: string | null;
   /** Respondió el modelo de respaldo. */
   respaldo: boolean;
@@ -397,11 +402,18 @@ export function crearModeloConRespaldo(opciones: OpcionesModeloConRespaldo): Mod
     if (uso.inputTokens.total === undefined && uso.outputTokens.total === undefined) {
       opciones.alUsoSinMedir({ ...datosDe(candidato), motivo: 'sin_conteo' });
     }
+    // El total de entrada incluye los tokens en caché y el de salida, los de razonamiento.
+    const entrada = uso.inputTokens.total ?? 0;
+    // La caché nunca pasa del total (la BD lo exige): un proveedor que la cuente aparte no
+    // rompe el registro, y su exceso se cobra como entrada normal.
+    const lectura = Math.min(Math.max(uso.inputTokens.cacheRead ?? 0, 0), entrada);
+    const escritura = Math.min(Math.max(uso.inputTokens.cacheWrite ?? 0, 0), entrada - lectura);
     return {
       ...datosDe(candidato),
-      // El total de entrada incluye los tokens en caché y el de salida, los de razonamiento.
-      tokensEntrada: uso.inputTokens.total ?? 0,
+      tokensEntrada: entrada,
       tokensSalida: uso.outputTokens.total ?? 0,
+      tokensCacheLectura: lectura,
+      tokensCacheEscritura: escritura,
       conversacionId: opciones.conversacionId,
     };
   }

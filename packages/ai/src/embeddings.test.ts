@@ -59,6 +59,28 @@ describe('crearGeneradorOpenAI', () => {
     expect(llamadas[0]?.headers.get('authorization')).toBe(`Bearer ${CLAVE}`);
   });
 
+  it('avisa los tokens que cobró OpenAI, y nada si falla', async () => {
+    const medidos: number[] = [];
+    const { fetch } = openaiFalso(exito());
+    const generador = crearGeneradorOpenAI({
+      clave: CLAVE,
+      fetch,
+      alMedir: (t) => medidos.push(t),
+    });
+    await generador.generar(['silla cajero']);
+    expect(medidos).toEqual([10]);
+
+    const caido = openaiFalso(() => json({ error: { message: 'caído' } }, 500));
+    const fallido = crearGeneradorOpenAI({
+      clave: CLAVE,
+      fetch: caido.fetch,
+      maxReintentos: 0,
+      alMedir: (t) => medidos.push(t),
+    });
+    await expect(fallido.generar(['silla'])).rejects.toBeInstanceOf(ErrorDeEmbeddings);
+    expect(medidos).toEqual([10]);
+  });
+
   it('ignora OPENAI_BASE_URL del entorno: la clave solo va a api.openai.com', async () => {
     vi.stubEnv('OPENAI_BASE_URL', 'https://proxy.ejemplo.com/v1');
     try {

@@ -13,7 +13,9 @@ export type CodigoErrorIA =
   /** Ningún modelo empezó a responder a tiempo, o se acabó el tiempo de toda la llamada. */
   | 'TIEMPO'
   /** Quien llamó canceló la llamada. */
-  | 'CANCELADA';
+  | 'CANCELADA'
+  /** Se llegó al tope de gasto del mes y la IA quedó detenida (tarea 5.5, ADR-020). */
+  | 'PRESUPUESTO';
 
 /**
  * Por qué falló un intento:
