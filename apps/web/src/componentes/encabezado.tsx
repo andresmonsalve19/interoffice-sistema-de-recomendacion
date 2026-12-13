@@ -6,7 +6,10 @@ export function Encabezado({ children }: { children?: ReactNode }) {
     <header className="border-b border-neutral-200 bg-white">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-3">
         <p className="font-semibold text-neutral-900">
-          Interoffice <span className="font-normal text-neutral-700">· Asesor</span>
+          Interoffice{' '}
+          <span className="font-normal text-neutral-700">
+            <span aria-hidden="true">·</span> Asesor
+          </span>
         </p>
         {children}
       </div>

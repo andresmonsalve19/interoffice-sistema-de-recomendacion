@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ErrorApi, errorDeRespuesta, pedirApi, rutaApi, SIN_CONEXION } from './api';
+import { ErrorApi, errorDeRespuesta, pedirApi, rutaApi, SIN_CONEXION, unirSenales } from './api';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -12,7 +12,17 @@ describe('rutaApi', () => {
   });
 
   it('rechaza rutas que se salen del prefijo', () => {
-    for (const ruta of ['', '../admin-api/x', 'a/../../x', '%2e%2e/x', 'a\\b', 'a%5cb', '.']) {
+    for (const ruta of [
+      '',
+      '../admin-api/x',
+      'a/../../x',
+      '%2e%2e/x',
+      '..%2f..%2fadmin-api',
+      'a%2fb',
+      'a\\b',
+      'a%5cb',
+      '.',
+    ]) {
       expect(() => rutaApi(ruta)).toThrow('Ruta de la API inválida');
     }
   });
@@ -50,6 +60,27 @@ describe('errorDeRespuesta', () => {
         ),
       ),
     ).toMatchObject({ codigo: 'correo_no_disponible', message: 'No se pudo enviar.' });
+  });
+
+  it('un 429 sin cuerpo de la API (Cloudflare) pide esperar', async () => {
+    expect(await errorDeRespuesta(new Response('Too Many', { status: 429 }))).toMatchObject({
+      estado: 429,
+      codigo: 'demasiados_intentos',
+      message: 'Demasiados intentos. Espere unos minutos e intente de nuevo.',
+    });
+  });
+});
+
+describe('unirSenales', () => {
+  it('sin AbortSignal.any, se cancela con cualquiera de las dos', () => {
+    vi.stubGlobal('AbortSignal', Object.assign(Object.create(AbortSignal), { any: undefined }));
+    const a = new AbortController();
+    const b = new AbortController();
+    const unida = unirSenales(a.signal, b.signal);
+    expect(unida.aborted).toBe(false);
+    b.abort('tiempo');
+    expect(unida.aborted).toBe(true);
+    expect(unida.reason).toBe('tiempo');
   });
 });
 

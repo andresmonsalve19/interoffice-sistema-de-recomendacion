@@ -28,6 +28,7 @@ export const SIN_CONEXION = 'sin_conexion';
 export const MENSAJE_SIN_CONEXION =
   'No hay conexión con el servidor. Revise su red e intente de nuevo.';
 export const MENSAJE_DESCONOCIDO = 'Ocurrió un error inesperado. Intente de nuevo.';
+export const MENSAJE_DEMASIADOS = 'Demasiados intentos. Espere unos minutos e intente de nuevo.';
 
 /** Si la API no responde en este tiempo, se corta: «Enviando…» no puede quedar para siempre. */
 export const ESPERA_MAXIMA_MS = 30_000;
@@ -37,14 +38,14 @@ const PREFIJO = '/api/cliente/';
 /**
  * Une el prefijo sin permitir rutas que se salgan de `/api/cliente/`. Las rutas son fijas (no
  * llevan valores del cliente), pero se revisan igual: el navegador normaliza `%2e%2e` como `..`
- * y `\` como `/`.
+ * y `\` como `/`, y un proxy puede decodificar `%2f` como `/`. Ninguna ruta de la API lleva `%`.
  */
 export function rutaApi(ruta: string): string {
   const limpia = ruta.replace(/^\/+/, '');
   const camino = limpia.split(/[?#]/, 1)[0] ?? '';
   const invalida =
     camino.length === 0 ||
-    /\\|%2e|%5c/i.test(camino) ||
+    /[\\%]/.test(camino) ||
     camino.split('/').some((parte) => parte === '.' || parte === '..') ||
     !new URL(`${PREFIJO}${limpia}`, 'http://web.invalid').pathname.startsWith(PREFIJO);
   if (invalida) throw new Error(`Ruta de la API inválida: ${ruta}`);
@@ -89,6 +90,10 @@ export async function errorDeRespuesta(respuesta: Response): Promise<ErrorApi> {
   if (respuesta.status === 502 || respuesta.status === 503 || respuesta.status === 504) {
     return new ErrorApi(respuesta.status, SIN_CONEXION, MENSAJE_SIN_CONEXION);
   }
+  if (respuesta.status === 429) {
+    // El límite de Cloudflare responde sin el cuerpo de la API.
+    return new ErrorApi(429, 'demasiados_intentos', MENSAJE_DEMASIADOS);
+  }
   return new ErrorApi(respuesta.status, 'error_desconocido', MENSAJE_DESCONOCIDO);
 }
 
@@ -110,10 +115,7 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
   const metodo = opciones.metodo ?? (opciones.cuerpo === undefined ? 'GET' : 'POST');
   const limite = AbortSignal.timeout(ESPERA_MAXIMA_MS);
-  const senal =
-    opciones.senal && typeof AbortSignal.any === 'function'
-      ? AbortSignal.any([opciones.senal, limite])
-      : (opciones.senal ?? limite);
+  const senal = opciones.senal ? unirSenales(opciones.senal, limite) : limite;
 
   const sinRespuesta = (error: unknown): unknown => {
     if (opciones.senal?.aborted) return error;
@@ -145,6 +147,29 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
     if (senal.aborted) throw sinRespuesta(error);
     throw new ErrorApi(respuesta.status, 'error_desconocido', MENSAJE_DESCONOCIDO);
   }
+}
+
+/**
+ * Una señal que se cancela con cualquiera de las dos, con el motivo de la primera. Sin
+ * `AbortSignal.any` (Safari < 17.4) se arma a mano: el límite de tiempo no se pierde.
+ */
+export function unirSenales(a: AbortSignal, b: AbortSignal): AbortSignal {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any([a, b]);
+  const control = new AbortController();
+  for (const senal of [a, b]) {
+    if (senal.aborted) {
+      control.abort(senal.reason);
+      return control.signal;
+    }
+  }
+  const cancelar = (evento: Event) => {
+    control.abort((evento.target as AbortSignal).reason);
+    a.removeEventListener('abort', cancelar);
+    b.removeEventListener('abort', cancelar);
+  };
+  a.addEventListener('abort', cancelar);
+  b.addEventListener('abort', cancelar);
+  return control.signal;
 }
 
 /** Mensaje para mostrar de cualquier error (los que no son de la API, genéricos). */

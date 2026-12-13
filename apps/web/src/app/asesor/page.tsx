@@ -8,7 +8,11 @@ export default function PaginaAsesor() {
   return (
     <>
       <Encabezado />
-      <main id="contenido" className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+      <main
+        id="contenido"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 focus:outline-none"
+      >
         <Asesor />
       </main>
     </>

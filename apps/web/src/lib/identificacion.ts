@@ -5,6 +5,8 @@ import {
   LARGO_MAXIMO_CORREO,
   normalizarCorreo,
   normalizarDocumento,
+  tieneInvisibles,
+  VERSION_HABEAS_DATA,
 } from '@interoffice/shared';
 import type { DetalleError } from './api';
 
@@ -62,8 +64,20 @@ export interface Documento {
   dv: number | null;
 }
 
-/** Caracteres invisibles o de control, que la API rechaza en el nombre. */
-const INVISIBLES = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+/** Como la API (`texto` de `comun/esquemas.ts`): espacios colapsados y recortado. */
+export function normalizarNombre(texto: string): string {
+  return texto.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Un NIT pegado con su DV ("900.123.456-7"): devuelve el número y el DV por separado, o `null`
+ * si no tiene esa forma.
+ */
+export function separarNitConDv(texto: string): { documento: string; dv: string } | null {
+  const partes = /^\s*([\d.\s]+?)\s*-\s*(\d)\s*$/.exec(texto);
+  if (!partes?.[1] || !partes[2]) return null;
+  return { documento: partes[1].replace(/[.\s]/g, ''), dv: partes[2] };
+}
 
 /**
  * Revisa el documento y el DV. Devuelve el documento listo para enviar (sin separadores ni
@@ -104,6 +118,8 @@ export interface Registro extends Documento {
   nombre: string;
   correo: string;
   autorizaDatos: true;
+  /** Versión del texto que vio la persona: la API la compara con la suya (docs/03 §28). */
+  versionAutorizacion: string;
 }
 
 /** Revisa todo el registro: documento, nombre, correo y la autorización de datos. */
@@ -113,11 +129,13 @@ export function revisarRegistro(
   const documento = revisarDocumento(datos);
   const errores: Errores = documento.ok ? {} : { ...documento.errores };
 
-  const nombre = datos.nombre.trim();
+  const nombre = normalizarNombre(datos.nombre);
   if (!nombre) errores.nombre = 'Escriba el nombre o la razón social.';
   else if (nombre.length > LARGO_MAXIMO_NOMBRE) {
     errores.nombre = `Debe tener como máximo ${LARGO_MAXIMO_NOMBRE} caracteres.`;
-  } else if (INVISIBLES.test(nombre)) errores.nombre = 'Tiene caracteres no permitidos.';
+  } else if (tieneInvisibles(nombre)) {
+    errores.nombre = 'Tiene caracteres invisibles; escríbalo de nuevo.';
+  }
 
   const correo = normalizarCorreo(datos.correo);
   if (!correo) errores.correo = 'Escriba su correo.';
@@ -130,7 +148,14 @@ export function revisarRegistro(
   if (!documento.ok || Object.keys(errores).length > 0) return { ok: false, errores };
   return {
     ok: true,
-    registro: { ...documento.documento, tipo: datos.tipo, nombre, correo, autorizaDatos: true },
+    registro: {
+      ...documento.documento,
+      tipo: datos.tipo,
+      nombre,
+      correo,
+      autorizaDatos: true,
+      versionAutorizacion: VERSION_HABEAS_DATA,
+    },
   };
 }
 
@@ -152,11 +177,14 @@ const CAMPOS: readonly (keyof Errores)[] = [
   'codigo',
 ];
 
+/** Campos de la API que la web muestra en otro: el tipo de documento no es un campo de texto. */
+const CAMPO_EN_LA_WEB: Readonly<Record<string, keyof Errores>> = { tipoDoc: 'documento' };
+
 /** Los errores por campo que devolvió la API (400 con `detalles`). */
 export function erroresDeDetalles(detalles: readonly DetalleError[]): Errores {
   const errores: Errores = {};
   for (const { campo, mensaje } of detalles) {
-    const nombre = CAMPOS.find((conocido) => conocido === campo);
+    const nombre = CAMPO_EN_LA_WEB[campo] ?? CAMPOS.find((conocido) => conocido === campo);
     if (nombre && !errores[nombre]) errores[nombre] = mensaje;
   }
   return errores;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ORIGEN_TURNSTILE } from '../lib/csp';
 
 type Tamano = 'normal' | 'compact';
@@ -46,7 +46,12 @@ function cargarTurnstile(): Promise<ApiTurnstile> {
     script.async = true;
     script.onload = () => {
       if (window.turnstile) resolver(window.turnstile);
-      else rechazar(new Error('Turnstile no quedó disponible'));
+      else {
+        // Sin esto, la promesa rechazada quedaría guardada hasta recargar la página.
+        cargando = null;
+        script.remove();
+        rechazar(new Error('Turnstile no quedó disponible'));
+      }
     };
     script.onerror = () => {
       cargando = null;
@@ -66,8 +71,8 @@ const ALTO: Record<Tamano, string> = { normal: 'min-h-[65px]', compact: 'min-h-[
 
 interface Props {
   claveSitio: string;
-  /** Acción declarada: la API la exige (`identificar` o `registro`). */
-  accion: string;
+  /** Acción declarada: la API la exige. */
+  accion: 'identificar' | 'registro';
   /** Token nuevo, o `null` si venció, falló, se reinició o el widget no está. */
   alCambiar: (token: string | null) => void;
   /** Para explicarle a la persona en qué va la verificación. */
@@ -83,7 +88,14 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
   const api = useRef<ApiTurnstile | null>(null);
   const alCambiarRef = useRef(alCambiar);
   const alEstadoRef = useRef(alEstado);
-  const [tamano, setTamano] = useState<Tamano>('normal');
+  const [tamano, setTamano] = useState<Tamano | null>(null);
+
+  // El tamaño se decide al montar, antes de pintar: el espacio reservado ya es el del widget y
+  // la página no salta cuando llega el script (CLS).
+  useLayoutEffect(() => {
+    const ancho = contenedor.current?.clientWidth ?? ANCHO_NORMAL;
+    setTamano(ancho < ANCHO_NORMAL ? 'compact' : 'normal');
+  }, []);
 
   useEffect(() => {
     alCambiarRef.current = alCambiar;
@@ -91,6 +103,7 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
   });
 
   useEffect(() => {
+    if (!tamano) return;
     let vivo = true;
     // Un token de un widget anterior no sirve: arranca sin token.
     alCambiarRef.current(null);
@@ -99,15 +112,13 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
       .then((turnstile) => {
         const elemento = contenedor.current;
         if (!vivo || !elemento) return;
-        const tamanoWidget: Tamano = elemento.clientWidth < ANCHO_NORMAL ? 'compact' : 'normal';
-        setTamano(tamanoWidget);
         api.current = turnstile;
         widget.current = turnstile.render(elemento, {
           sitekey: claveSitio,
           action: accion,
           language: 'es',
           theme: 'light',
-          size: tamanoWidget,
+          size: tamano,
           callback: (token) => {
             alCambiarRef.current(token);
             alEstadoRef.current('listo');
@@ -135,7 +146,7 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
       widget.current = null;
       alCambiarRef.current(null);
     };
-  }, [claveSitio, accion]);
+  }, [claveSitio, accion, tamano]);
 
   useEffect(() => {
     if (reinicio === 0 || !api.current || !widget.current) return;
@@ -144,5 +155,5 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
     api.current.reset(widget.current);
   }, [reinicio]);
 
-  return <div ref={contenedor} className={`w-full ${ALTO[tamano]}`} />;
+  return <div ref={contenedor} className={`w-full ${ALTO[tamano ?? 'normal']}`} />;
 }

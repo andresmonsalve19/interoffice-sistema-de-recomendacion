@@ -1,3 +1,4 @@
+import { VERSION_HABEAS_DATA } from '@interoffice/shared';
 import { describe, expect, it } from 'vitest';
 import {
   erroresDeDetalles,
@@ -5,6 +6,7 @@ import {
   normalizarCodigo,
   revisarDocumento,
   revisarRegistro,
+  separarNitConDv,
 } from './identificacion';
 
 const persona = {
@@ -78,12 +80,12 @@ describe('revisarDocumento', () => {
 describe('revisarRegistro', () => {
   const registro = {
     ...empresa,
-    nombre: '  Ofi Prueba  ',
+    nombre: '  Ofi \t Prueba  ',
     correo: ' Compras@Example.COM ',
     autorizaDatos: true,
   };
 
-  it('arma el cuerpo con el nombre recortado y el correo en minúsculas', () => {
+  it('arma el cuerpo con el nombre como lo deja la API, el correo en minúsculas y la versión', () => {
     expect(revisarRegistro(registro)).toEqual({
       ok: true,
       registro: {
@@ -94,6 +96,7 @@ describe('revisarRegistro', () => {
         nombre: 'Ofi Prueba',
         correo: 'compras@example.com',
         autorizaDatos: true,
+        versionAutorizacion: VERSION_HABEAS_DATA,
       },
     });
   });
@@ -122,9 +125,12 @@ describe('revisarRegistro', () => {
     expect(revisarRegistro({ ...registro, nombre: 'a'.repeat(201) })).toMatchObject({
       errores: { nombre: 'Debe tener como máximo 200 caracteres.' },
     });
-    expect(revisarRegistro({ ...registro, nombre: 'Ofi‮Prueba' })).toMatchObject({
-      errores: { nombre: 'Tiene caracteres no permitidos.' },
-    });
+    // Los mismos que rechaza la API (`tieneInvisibles`): formato, relleno Hangul y braille en blanco.
+    for (const nombre of ['Ofi\u202ePrueba', 'Ofi\u3164Prueba', 'Ofi\u2800Prueba']) {
+      expect(revisarRegistro({ ...registro, nombre })).toMatchObject({
+        errores: { nombre: 'Tiene caracteres invisibles; escríbalo de nuevo.' },
+      });
+    }
     expect(revisarRegistro({ ...registro, correo: '  ' })).toMatchObject({
       errores: { correo: 'Escriba su correo.' },
     });
@@ -150,5 +156,24 @@ describe('erroresDeDetalles', () => {
         { campo: 'dv', mensaje: 'Otro' },
       ]),
     ).toEqual({ dv: 'El DV no corresponde al NIT.' });
+  });
+
+  it('el error del tipo de documento va en el campo del documento', () => {
+    expect(
+      erroresDeDetalles([{ campo: 'tipoDoc', mensaje: 'Una empresa se identifica con NIT.' }]),
+    ).toEqual({ documento: 'Una empresa se identifica con NIT.' });
+  });
+});
+
+describe('separarNitConDv', () => {
+  it('separa un NIT pegado con su DV, con o sin puntos', () => {
+    expect(separarNitConDv('999.000.001-2')).toEqual({ documento: '999000001', dv: '2' });
+    expect(separarNitConDv(' 999000001 - 2 ')).toEqual({ documento: '999000001', dv: '2' });
+  });
+
+  it('no toca lo que no tiene esa forma', () => {
+    for (const texto of ['999000001', '999000001-', '999000001-12', 'abc-1', '-2']) {
+      expect(separarNitConDv(texto), texto).toBeNull();
+    }
   });
 });

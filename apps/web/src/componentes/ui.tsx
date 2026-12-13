@@ -12,65 +12,42 @@ import { type ComponentProps, type ReactNode, useId } from 'react';
 export const FOCO =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700';
 
-type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
+type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className' | 'aria-describedby'> & {
   etiqueta: string;
   /** Ayuda permanente bajo el campo. */
   ayuda?: ReactNode;
   /** Error del campo: se anuncia y marca el campo como inválido. */
   error?: string | null;
+  /** Id de otro texto que también describe el campo (un párrafo de la pantalla, por ejemplo). */
+  describidoPor?: string;
 };
 
-/** Campo con etiqueta visible, ayuda y error ligados con `aria-describedby`. */
-export function Campo({ etiqueta, ayuda, error, ...props }: PropsCampo) {
+/**
+ * Ayuda y error de un control, ligados con `aria-describedby`: el error va primero, para que el
+ * lector de pantalla lo lea antes que la ayuda permanente.
+ */
+function useDescripcion(
+  ayuda: ReactNode,
+  error: string | null | undefined,
+  describidoPor?: string,
+  sangria = '',
+) {
   const id = useId();
   const idAyuda = `${id}-ayuda`;
   const idError = `${id}-error`;
-  const descrito = [ayuda ? idAyuda : null, error ? idError : null].filter(Boolean).join(' ');
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
-        {etiqueta}
-      </label>
-      <input
-        id={id}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={descrito || undefined}
-        className={`min-h-11 rounded-md border bg-white px-3 py-2 text-base text-neutral-900 placeholder:text-neutral-500 read-only:bg-neutral-100 disabled:bg-neutral-100 ${
-          // neutral-500 sobre blanco: 4,7:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
-          error ? 'border-red-700' : 'border-neutral-500'
-        } ${FOCO}`}
-        {...props}
-      />
-      {ayuda ? (
-        <p id={idAyuda} className="text-sm text-neutral-700">
-          {ayuda}
-        </p>
-      ) : null}
-      {error ? (
-        <p id={idError} className="text-sm font-medium text-red-800">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-/** Ayuda y error de un control, ligados con `aria-describedby`. */
-function useDescripcion(ayuda: ReactNode, error: string | null | undefined) {
-  const id = useId();
-  const idAyuda = `${id}-ayuda`;
-  const idError = `${id}-error`;
-  const descrito = [ayuda ? idAyuda : null, error ? idError : null].filter(Boolean).join(' ');
+  const descrito = [error ? idError : null, ayuda ? idAyuda : null, describidoPor ?? null]
+    .filter(Boolean)
+    .join(' ');
   const textos = (
     <>
-      {ayuda ? (
-        <p id={idAyuda} className="text-sm text-neutral-700">
-          {ayuda}
+      {error ? (
+        <p id={idError} className={`text-sm font-medium text-red-800 ${sangria}`}>
+          {error}
         </p>
       ) : null}
-      {error ? (
-        <p id={idError} className="text-sm font-medium text-red-800">
-          {error}
+      {ayuda ? (
+        <p id={idAyuda} className={`text-sm text-neutral-700 ${sangria}`}>
+          {ayuda}
         </p>
       ) : null}
     </>
@@ -82,18 +59,46 @@ function useDescripcion(ayuda: ReactNode, error: string | null | undefined) {
   };
 }
 
+/** Campo con etiqueta visible, ayuda y error ligados con `aria-describedby`. */
+export function Campo({ etiqueta, ayuda, error, describidoPor, ...props }: PropsCampo) {
+  const { id, props: aria, textos } = useDescripcion(ayuda, error, describidoPor);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
+        {etiqueta}
+      </label>
+      <input
+        id={id}
+        {...aria}
+        className={`min-h-11 rounded-md border bg-white px-3 py-2 text-base text-neutral-900 placeholder:text-neutral-500 read-only:bg-neutral-100 disabled:bg-neutral-100 ${
+          // neutral-500 sobre blanco: 4,7:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
+          error ? 'border-red-700' : 'border-neutral-500'
+        } ${FOCO}`}
+        {...props}
+      />
+      {textos}
+    </div>
+  );
+}
+
 type PropsCasilla = Omit<ComponentProps<'input'>, 'id' | 'className' | 'type'> & {
+  /** Nombre corto de la casilla; un texto largo va en `ayuda`. */
   etiqueta: ReactNode;
+  /** Texto que la describe, visible bajo la etiqueta (por ejemplo, una autorización completa). */
   ayuda?: ReactNode;
   error?: string | null;
 };
 
-/** Casilla de verificación con área de toque de 44 px (WCAG 2.5.8); la etiqueta puede ser larga. */
+/**
+ * Casilla de verificación: toda la fila es la etiqueta, así el área de toque pasa de 44 px
+ * (WCAG 2.5.8). El nombre es corto y el texto largo la describe (WCAG 2.5.3 y 3.3.2).
+ */
 export function Casilla({ etiqueta, ayuda, error, ...props }: PropsCasilla) {
-  const { id, props: aria, textos } = useDescripcion(ayuda, error);
+  // La sangría alinea los textos con la etiqueta (la casilla ocupa 44 px más el espacio).
+  const { id, props: aria, textos } = useDescripcion(ayuda, error, undefined, 'pl-14');
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-start gap-3">
+      <label htmlFor={id} className="flex cursor-pointer items-start gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center">
           <input
             id={id}
@@ -103,10 +108,8 @@ export function Casilla({ etiqueta, ayuda, error, ...props }: PropsCasilla) {
             {...props}
           />
         </span>
-        <label htmlFor={id} className="py-2.5 text-base text-neutral-900">
-          {etiqueta}
-        </label>
-      </div>
+        <span className="py-2.5 text-base font-medium text-neutral-900">{etiqueta}</span>
+      </label>
       {textos}
     </div>
   );
@@ -182,7 +185,9 @@ const VARIANTES = {
   secundario:
     'border border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-500 aria-disabled:bg-neutral-100',
   peligro: 'bg-red-800 text-white hover:bg-red-700 disabled:bg-red-400 aria-disabled:bg-red-700',
-  enlace: 'text-sky-800 underline underline-offset-2 hover:text-sky-950 disabled:text-neutral-500',
+  // Sin acción (aria-disabled): sin subrayado y en gris oscuro (7:1), así no parece un enlace.
+  enlace:
+    'text-sky-800 underline underline-offset-2 hover:text-sky-950 disabled:text-neutral-500 aria-disabled:text-neutral-700 aria-disabled:no-underline',
 } as const;
 
 export function Boton({
