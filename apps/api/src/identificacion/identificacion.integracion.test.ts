@@ -514,11 +514,13 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
     it('un acierto no cuenta como código equivocado', () =>
       conApp(prisma, async (contexto) => {
         const { galleta, codigo } = await conCodigo(contexto);
+        // Se compara antes y después: la BD de desarrollo guarda los fallos de otras corridas
+        // (por ejemplo, el código equivocado que escribe el e2e de la web).
+        const contarFallos = () =>
+          contexto.bd.rateLimitHit.count({ where: { clave: { startsWith: 'codigo-fallido:' } } });
+        const antes = await contarFallos();
         expect((await verificar(contexto.web, galleta, codigo)).statusCode).toBe(200);
-        const fallos = await contexto.bd.rateLimitHit.count({
-          where: { clave: { startsWith: 'codigo-fallido:' } },
-        });
-        expect(fallos).toBe(0);
+        expect(await contarFallos()).toBe(antes);
       }));
 
     it('si la importación tiene tomada la fila del cliente: 503 y los límites se devuelven', () =>
@@ -624,6 +626,7 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
       nombre: '  Ana   Pérez ',
       correo: 'Ana.Perez@Ejemplo.co',
       autorizaDatos: true,
+      versionAutorizacion: VERSION_HABEAS_DATA,
       turnstile: TURNSTILE,
       ...extra,
     });
@@ -670,6 +673,31 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
           );
           expect(respuesta.statusCode, JSON.stringify(extra)).toBe(400);
         }
+      }));
+
+    it('con otra versión del texto de autorización: 409 sin registrar ni gastar intentos', () =>
+      conApp(prisma, async ({ web, bd }) => {
+        const documento = documentoNuevo();
+        for (const versionAutorizacion of ['borrador-2020-01', 'otra']) {
+          const respuesta = await web(
+            'POST',
+            '/api/cliente/registro',
+            registro(documento, { versionAutorizacion }),
+          );
+          expect(respuesta.statusCode).toBe(409);
+          expect(cuerpo(respuesta)).toMatchObject({ error: 'autorizacion_desactualizada' });
+        }
+        const sinVersion = await web(
+          'POST',
+          '/api/cliente/registro',
+          registro(documento, { versionAutorizacion: undefined }),
+        );
+        expect(sinVersion.statusCode).toBe(400);
+        expect(
+          await bd.client.findUnique({
+            where: { tipoDoc_documento: { tipoDoc: 'CC', documento } },
+          }),
+        ).toBeNull();
       }));
 
     it('documento ya registrado: 409 sin cambiar al cliente', () =>

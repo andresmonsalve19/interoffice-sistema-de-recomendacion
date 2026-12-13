@@ -18,6 +18,15 @@ export const MAX_INTENTOS_CODIGO = 5;
  */
 export const VERSION_HABEAS_DATA = 'borrador-2026-12';
 
+/**
+ * Texto de la autorización de tratamiento de datos (Ley 1581 de 2012) de la versión
+ * `VERSION_HABEAS_DATA`, tal como lo ve quien se registra. **Es un borrador** (context/12 B5).
+ * Cambiarlo exige cambiar la versión: `identificacion.test.ts` fija el SHA-256 de cada una. La
+ * web envía la versión que mostró y la API la compara con la suya (docs/03 §28).
+ */
+export const TEXTO_HABEAS_DATA =
+  'Autorizo a Comercializadora Interoffice S.A.S. a tratar mis datos personales (tipo y número de documento, nombre o razón social y correo) para identificarme, mostrarme los precios que me corresponden y enviarme las cotizaciones que pida, conforme a la Ley 1581 de 2012.';
+
 /** Respuesta de identificar, registrarse, verificar el código o pedir otro. */
 export type EstadoIdentificacion =
   /** Hay sesión con la lista del cliente (o la de defecto). */

@@ -139,6 +139,10 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3000
+      # Clave pública de prueba de Turnstile (siempre pasa); la API usa el secreto de prueba.
+      # TURNSTILE_PRUEBA_LOCAL permite la clave de prueba en este build de producción local.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_PRUEBA_LOCAL: 'si'
     ports:
       - '127.0.0.1:3000:3000'
     depends_on:

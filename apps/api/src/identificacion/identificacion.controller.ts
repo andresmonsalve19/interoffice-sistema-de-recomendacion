@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import { DIGITOS_CODIGO } from '@interoffice/shared';
+import { DIGITOS_CODIGO, VERSION_HABEAS_DATA } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { origenValido, sitioPermitido } from '../auth-admin/csrf.js';
@@ -46,6 +46,8 @@ const esquemaRegistro = z
     correo: campos.correo,
     /** Autorización de tratamiento de datos (Ley 1581): sin ella no hay registro. */
     autorizaDatos: z.literal(true, { error: 'Debe autorizar el tratamiento de sus datos.' }),
+    /** Versión del texto que vio la persona: debe ser la vigente (docs/03 §28). */
+    versionAutorizacion: z.string().min(1).max(64),
     turnstile,
   })
   .superRefine((valor, ctx) => {
@@ -96,6 +98,15 @@ export class IdentificacionController {
     @Req() peticion: FastifyRequest,
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
+    // Una web desfasada (otro despliegue) mostró otro texto: no se guarda una autorización que
+    // no corresponde. Se revisa antes de Turnstile y de los límites: no gasta intentos.
+    if (cuerpo.versionAutorizacion !== VERSION_HABEAS_DATA) {
+      throw new ErrorApi(
+        409,
+        'autorizacion_desactualizada',
+        'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
+      );
+    }
     // `autorizaDatos` ya es `true` (lo exige el esquema): queda en habeasDataAt y la versión.
     const datos = {
       tipo: cuerpo.tipo,

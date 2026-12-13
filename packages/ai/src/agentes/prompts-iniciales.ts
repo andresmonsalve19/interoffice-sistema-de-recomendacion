@@ -1,3 +1,4 @@
+import { CORREO_COMERCIAL, TELEFONOS_COMERCIAL } from '@interoffice/shared';
 import type { AgenteIA } from '../proveedores.js';
 
 /**
@@ -10,8 +11,8 @@ import type { AgenteIA } from '../proveedores.js';
  */
 
 const CONTACTO =
-  'Teléfonos y WhatsApp de comercial: 313 529 34 49 y 314 594 89 23. ' +
-  'Correo: comercial@interoffice.com.co.';
+  `Teléfonos y WhatsApp de comercial: ${TELEFONOS_COMERCIAL.join(' y ')}. ` +
+  `Correo: ${CORREO_COMERCIAL}.`;
 
 const REGLAS_COMUNES = `
 ## Reglas que nunca se rompen
