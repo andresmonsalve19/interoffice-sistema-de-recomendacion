@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pruebas de desplegar.sh y crear-secretos.sh sin un VPS ni Docker: un `docker` de mentira
+# Pruebas de desplegar.sh, compose.sh y crear-secretos.sh sin un VPS ni Docker: un `docker` de mentira
 # registra cada llamada y falla cuando la prueba lo pide. Desde la raíz del repo, en Linux:
 #   bash infra/scripts/probar-despliegue.sh
 # En Git Bash (Windows), dentro de un contenedor:
@@ -76,7 +76,7 @@ case "$1" in
       /postgres) mkdir -p "$destino/postgres/init" ;;
     esac ;;
   compose)
-    for sub in config run up ps; do [[ " $* " == *" $sub "* ]] && break; done
+    for sub in config run up ps exec logs; do [[ " $* " == *" $sub "* ]] && break; done
     echo "compose $sub TAG=$TAG RANGOS=${RANGOS_CLOUDFLARE:-} CARPETA=$CARPETA" >>"$LOG"
     [[ "$sub" == run ]] && en migra_falla "$TAG" && exit 1
     [[ "$sub" == up ]] && en up_falla "$TAG" && exit 1
@@ -230,6 +230,24 @@ n="$(find "$C/versiones" -mindepth 1 -maxdepth 1 -type d -name '[0-9a-f]*' | wc 
 iguales "$n" 5 "quedan 5 carpetas de versión"
 contiene "$DATOS/borradas" "ghcr.io/dueno/interoffice-api:$A" "borra las imágenes de una versión vieja"
 [[ ! -d "$C/versiones/$A" ]] && ok "borra la carpeta de una versión vieja" || no "quedó versiones/$A"
+
+echo "▶ compose.sh"
+componer() { bash "$DIR/compose.sh" "$@"; }
+falla_con "sin orden" "Falta la orden" componer
+falla_con "up no va por aquí" "interoffice-desplegar" componer up -d
+falla_con "down no va por aquí" "interoffice-desplegar" componer down
+: >"$LOG"
+pasa "exec sobre la versión actual" componer exec api node dist/auth-admin/cli.js
+contiene "$LOG" "-f $C/versiones/$(actual)/docker-compose.yml --env-file $C/.env exec api" \
+  "usa el compose de la versión actual y el .env"
+contiene "$LOG" "compose exec TAG=$(actual) RANGOS=173.245.48.0/20 2400:cb00::/32 CARPETA=$C" \
+  "pasa el TAG actual, los rangos y la carpeta"
+mv "$C/actual" "$C/actual.x"
+falla_con "sin versión desplegada" "Todavía no hay" componer ps
+ln -sfn "versiones/../../etc" "$C/actual"
+falla_con "enlace que no es una versión" "no apunta a una versión" componer ps
+rm "$C/actual"
+mv "$C/actual.x" "$C/actual"
 
 echo "▶ crear-secretos.sh"
 S="$TMP/sec"
