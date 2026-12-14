@@ -1,14 +1,28 @@
 import { crearClientePrisma } from '@interoffice/db';
+import {
+  cerrarErroresRemotos,
+  iniciarErroresRemotos,
+  reportarError,
+} from '@interoffice/shared/errores-remotos';
 import { PgBoss } from 'pg-boss';
+import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
 
 /**
- * Worker de trabajos en segundo plano: por ahora, el envío de las cotizaciones por correo
- * (tarea 6.3). La importación de Excel corre aparte (`importaciones.ts`, ADR-009).
+ * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3) y las
+ * alertas del gasto de la IA a los admins (tarea 8.5). La importación de Excel corre aparte
+ * (`importaciones.ts`, ADR-009).
  */
 const entorno = leerEntornoCorreo();
+// Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
+iniciarErroresRemotos({
+  dsn: entorno.SENTRY_DSN,
+  servicio: 'worker',
+  entorno: entorno.NODE_ENV,
+  version: entorno.VERSION_APP,
+});
 const bd = crearClientePrisma(entorno.DATABASE_URL, { maxConexiones: 3 });
 const transporte = crearTransporte(entorno);
 const boss = new PgBoss({
@@ -21,6 +35,7 @@ const boss = new PgBoss({
 
 boss.on('error', (error: Error) => {
   console.error('[worker] error de pg-boss:', mensaje(error));
+  reportarError(error, { origen: 'pg-boss' });
 });
 
 /**
@@ -41,9 +56,21 @@ try {
     enviadorSmtp(transporte, entorno.CORREO_REMITENTE),
     (texto) => console.info(texto),
   );
+  // Las alertas son un aviso: si no arrancan, las cotizaciones siguen saliendo (revisión 8.5).
+  await iniciarAlertasDeGasto(
+    boss,
+    bd,
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    (texto) => console.info(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudieron iniciar las alertas de gasto:', mensaje(error));
+    reportarError(error, { origen: 'alertas-gasto' });
+  });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));
+  reportarError(error, { origen: 'arranque' });
+  await cerrarErroresRemotos();
   process.exit(1);
 }
 
@@ -57,9 +84,12 @@ async function detener(senal: string): Promise<void> {
     await boss.stop({ graceful: true, timeout: 45_000 });
     transporte.close();
     await bd.$disconnect();
+    await cerrarErroresRemotos();
     process.exit(0);
   } catch (error) {
     console.error('[worker] error al detener pg-boss:', mensaje(error));
+    reportarError(error, { origen: 'detener' });
+    await cerrarErroresRemotos();
     process.exit(1);
   }
 }

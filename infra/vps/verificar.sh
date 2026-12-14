@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Revisa el checklist de endurecimiento del VPS (tarea 8.1, docs/05 §3 y §10, ADR-030).
-# Uso, en el VPS: sudo bash verificar.sh [--usuario deploy] [--puerto 2222]
+# Uso, en el VPS: sudo bash verificar.sh [--usuario deploy] [--puerto 2222] [--access HOST]…
+# --access (se puede repetir) pide https://HOST/ sin sesión y exige la redirección de Cloudflare
+# Access: para el panel y Uptime Kuma (8.2 y 8.5).
 # Sale con 1 si algo falla y con 2 si las opciones no sirven. Solo lee: no cambia nada.
 set -uo pipefail
 export LC_ALL=C # ufw y ss en inglés, aunque el sistema esté en español
@@ -8,12 +10,17 @@ PATH="$PATH:/usr/sbin:/sbin"
 
 USUARIO=deploy
 PUERTO=2222
+ACCESS=()
 uso() { echo "✖ $*" >&2; exit 2; }
 while (($# > 0)); do
   case "$1" in
-    --usuario | --puerto)
+    --usuario | --puerto | --access)
       (($# >= 2)) || uso "Falta el valor de $1."
-      if [[ "$1" == --usuario ]]; then USUARIO="$2"; else PUERTO="$2"; fi
+      case "$1" in
+        --usuario) USUARIO="$2" ;;
+        --puerto) PUERTO="$2" ;;
+        *) ACCESS+=("$2") ;;
+      esac
       shift 2
       ;;
     *) uso "Opción desconocida: $1" ;;
@@ -21,6 +28,9 @@ while (($# > 0)); do
 done
 [[ "$USUARIO" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || uso "Usuario no válido: '$USUARIO'."
 [[ "$PUERTO" =~ ^[1-9][0-9]{3,4}$ ]] && ((PUERTO <= 65535)) || uso "Puerto no válido: '$PUERTO'."
+for host in "${ACCESS[@]}"; do
+  [[ "$host" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || uso "Host no válido: '$host'."
+done
 
 FALLAS=0
 bien() { echo "✔ $*"; }
@@ -235,6 +245,28 @@ tcp="$(ss -H -tln 2>/dev/null | extranos "($PUERTO)")"
 # 68 y 546 son los clientes DHCP (IPv4 e IPv6) de la red del VPS.
 udp="$(ss -H -uln 2>/dev/null | extranos "(68|546)")"
 [[ -z "$udp" ]] && bien "Nada escucha en la red (UDP)" || mal "Escuchan en la red puertos UDP: $udp"
+
+# --- Cloudflare Access delante del panel y de Uptime Kuma ---
+# Sin sesión, Access responde con una redirección a <equipo>.cloudflareaccess.com. Un 403 es el
+# filtro de Caddy: Access no está delante y nadie podría entrar. Un 2xx es lo grave.
+for host in "${ACCESS[@]}"; do
+  respuesta="$(curl -sS -o /dev/null --max-time 15 --proto =https -w '%{http_code} %{redirect_url}' \
+    "https://$host/" 2>/dev/null)" || respuesta="000"
+  codigo="${respuesta%% *}"
+  destino="${respuesta#* }"
+  [[ "$respuesta" == *" "* ]] || destino=""
+  if [[ "$codigo" =~ ^30[1237]$ && "$destino" =~ ^https://[a-z0-9-]+\.cloudflareaccess\.com/ ]]; then
+    bien "$host pide el ingreso de Cloudflare Access"
+  elif [[ "$codigo" == 000 ]]; then
+    aviso "No se pudo pedir https://$host/: revíselo desde otra máquina"
+  elif [[ "$codigo" =~ ^2 ]]; then
+    mal "$host responde $codigo sin Cloudflare Access"
+  elif [[ "$codigo" == 403 ]]; then
+    mal "$host responde 403: Cloudflare Access no está delante (lo rechaza Caddy)"
+  else
+    mal "$host responde $codigo${destino:+ hacia $destino}, no la redirección de Cloudflare Access"
+  fi
+done
 
 echo
 if ((FALLAS == 0)); then

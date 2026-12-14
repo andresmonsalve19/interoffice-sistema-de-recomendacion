@@ -23,6 +23,8 @@ AdminUser_totp_paso_no_negativo
 AgentConfig_max_tokens
 AgentConfig_respaldo_completo
 AgentConfig_temperatura
+BudgetAlert_mes_formato
+BudgetAlert_pct_rango
 BudgetConfig_economico_completo
 BudgetConfig_fila_unica
 BudgetConfig_tope_no_negativo

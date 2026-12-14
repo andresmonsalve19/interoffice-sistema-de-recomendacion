@@ -966,6 +966,24 @@ model BudgetConfig {
   updatedAt          DateTime     @updatedAt
 }
 
+/// Umbrales de alerta del gasto ya alcanzados (tarea 8.5): uno por mes, porcentaje y tope (si el
+/// tope cambia, los umbrales del nuevo avisan otra vez). El worker la crea al pasar el umbral y
+/// anota cuándo salió el correo a los admins; sin `enviadaAt`, lo vuelve a intentar. Guarda el
+/// gasto y el tope de ese momento.
+model BudgetAlert {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  /// El mes en Colombia, `AAAA-MM` (CHECK).
+  mes       String
+  /// El umbral, en % del tope (1 a 100, o 200: el techo de `DEGRADAR`; CHECK).
+  pct       Int       @db.SmallInt
+  gastoUsd  Decimal   @db.Decimal(12, 6)
+  topeUsd   Decimal   @db.Decimal(12, 2)
+  createdAt DateTime  @default(now())
+  enviadaAt DateTime?
+
+  @@unique([mes, pct, topeUsd])
+}
+
 // ───────────────────────────────── Importación ─────────────────────────────────
 
 enum TipoImportacion {

@@ -44,6 +44,8 @@ pasa() {
 # backup_falla, forget_falla, restore_falla, pg_restore_falla, no_arranca, otra_migracion,
 # otra_tabla, otras_filas, stats_falla, check_falla, backup_incompleto (sale con 3), bd_arrancando
 # (pg_isready falla en la BD de producción) y repo_existe (cat config; init falla si ya existe).
+# Uptime Kuma: sin_kuma (no corre), aviso_falla (no recibe el aviso) y kuma_de_verdad (el aviso
+# corre con el node de verdad). Cada aviso queda en $DATOS/aviso: ficha, estado y mensaje.
 # Con RESTIC_DE_VERDAD, el restic de mentira registra la llamada y le pasa todo al de verdad.
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/docker" <<'FALSO'
@@ -62,6 +64,10 @@ manifiesto() {
 }
 case "$1" in
   ps)
+    if [[ "$*" == *service=kuma* ]]; then
+      hay sin_kuma || echo kuma1
+      exit 0
+    fi
     hay sin_bd && exit 0
     echo bd1
     hay dos_bd && echo bd2
@@ -75,6 +81,12 @@ case "$1" in
     contenedor="$1"
     shift
     case "$1" in
+      node)
+        [[ "$contenedor" == kuma1 ]] || exit 1
+        hay kuma_de_verdad && exec "$@"
+        cat >"$DATOS/aviso"
+        hay aviso_falla && exit 1
+        exit 0 ;;
       pg_dump)
         hay dump_falla && exit 1
         hay dump_vacio && exit 0
@@ -453,6 +465,138 @@ bash "$R" instalar <"$ESC/entrada" >"$TMP/salida" 2>&1 || true
 unset -f command
 contiene "$LOG" "apt-get update -qq" "sin restic, actualiza la lista de paquetes"
 contiene "$LOG" "apt-get install -y -qq restic" "y lo instala de Ubuntu"
+
+echo "aviso a Uptime Kuma"
+FICHA=AbCdEf123456
+export FICHA
+# aviso_es <estado> <texto> <descripción>: el último aviso a Kuma.
+aviso_es() {
+  local f="$DATOS/aviso"
+  if [[ -f "$f" && "$(sed -n 1p "$f")" == "$FICHA" && "$(sed -n 2p "$f")" == "$1" ]] &&
+    grep -qF -- "$2" "$f"; then
+    ok "$3"
+  else
+    no "$3 (último aviso: $(tr '\n' '|' <"$f" 2>/dev/null || echo ninguno))"
+  fi
+}
+con_ficha() { printf '%s\n' "$FICHA" >"$CONF/aviso-kuma"; }
+
+nuevo
+pasa "un backup sin el aviso configurado" bash "$R" respaldar
+no_contiene "$LOG" "service=kuma" "sin la ficha no busca a Kuma"
+pasa "estado sin el aviso" bash "$R" estado
+contiene "$TMP/salida" "Aviso a Uptime Kuma: sin configurar" "estado dice que falta el aviso"
+
+nuevo
+con_ficha
+pasa "un backup con el aviso" bash "$R" respaldar
+aviso_es up "Backup 0123456789abcdef" "avisa a Kuma que el backup salió bien"
+contiene "$LOG" "label=com.docker.compose.service=kuma --filter status=running" "busca el Kuma del proyecto"
+contiene "$LOG" "exec -i kuma1 node -e" "el aviso sale desde el contenedor de Kuma"
+no_contiene "$LOG" "$FICHA" "la ficha no va en la línea de órdenes"
+pasa "estado con el aviso" bash "$R" estado
+contiene "$TMP/salida" "Aviso a Uptime Kuma: configurado" "estado dice que el aviso está configurado"
+touch "$DATOS/dump_falla"
+falla_con "un backup que falla" "pg_dump falló" bash "$R" respaldar
+aviso_es down "pg_dump falló." "avisa a Kuma la falla y su motivo"
+rm "$DATOS/dump_falla"
+touch "$DATOS/pg_restore_falla"
+falla_con "una prueba que falla" "pg_restore falló" bash "$R" probar
+aviso_es down "pg_restore falló" "avisa a Kuma que la prueba falló"
+rm "$DATOS/pg_restore_falla"
+sleep 1
+pasa "un backup después de la prueba fallida" bash "$R" respaldar
+aviso_es down "pero la última prueba de restauración falló" "el monitor sigue caído mientras la prueba falle"
+sleep 1
+pasa "una prueba que vuelve a pasar" bash "$R" probar
+aviso_es up "Prueba de restauración superada." "la prueba buena levanta el monitor"
+touch "$DATOS/forget_falla"
+falla_con "un backup cuya retención falla" "restic forget falló" bash "$R" respaldar
+rm "$DATOS/forget_falla"
+sleep 1
+pasa "una prueba después del backup fallido" bash "$R" probar
+aviso_es down "pero el último respaldo falló" "una prueba buena no tapa un respaldo fallido"
+
+touch "$DATOS/backup_incompleto"
+pasa "un backup incompleto con el aviso" bash "$R" respaldar
+aviso_es down "incompleto: restic no pudo leer algunos archivos" "un backup incompleto baja el monitor"
+rm "$DATOS/backup_incompleto"
+rm -f "$DATOS/aviso"
+exec 8>"$TRABAJO/.candado"
+flock -n 8
+falla_con "una prueba que espera a un respaldo en curso" "en curso desde hace más de 1 s" \
+  bash "$R" probar
+[[ ! -f "$DATOS/aviso" ]] && ok "esperar el candado no baja el monitor" ||
+  no "esperar el candado avisó a Kuma: $(tr '\n' '|' <"$DATOS/aviso")"
+exec 8>&-
+
+nuevo
+con_ficha
+touch "$DATOS/sin_kuma"
+pasa "un backup con Kuma apagado" bash "$R" respaldar
+contiene "$TMP/salida" "Uptime Kuma no está corriendo" "dice que Kuma no está corriendo"
+rm "$DATOS/sin_kuma"
+touch "$DATOS/aviso_falla"
+pasa "un backup que Kuma no recibe" bash "$R" respaldar
+contiene "$TMP/salida" "Uptime Kuma no recibió el aviso" "dice que Kuma no recibió el aviso"
+rm "$DATOS/aviso_falla"
+echo 'ficha mala!' >"$CONF/aviso-kuma"
+: >"$LOG"
+pasa "un backup con una ficha inválida" bash "$R" respaldar
+contiene "$TMP/salida" "no es válida" "avisa que la ficha no es válida"
+no_contiene "$LOG" "exec -i kuma1" "no manda una ficha inválida"
+
+nuevo
+rm -f "$DATOS/aviso"
+pasa "aviso con la URL de push" bash -c 'printf "https://estado.x/api/push/%s?status=up&msg=OK&ping=\n" "$FICHA" | bash "$1" aviso' _ "$R"
+[[ "$(cat "$CONF/aviso-kuma")" == "$FICHA" ]] && ok "guarda solo la ficha" || no "guardó «$(cat "$CONF/aviso-kuma")»"
+[[ "$(stat -c %a "$CONF/aviso-kuma")" == 400 ]] && ok "la ficha queda en 400" ||
+  no "la ficha quedó en $(stat -c %a "$CONF/aviso-kuma")"
+aviso_es up "Aviso de los respaldos configurado." "manda un aviso de prueba"
+no_contiene "$TMP/salida" "$FICHA" "no muestra la ficha"
+pasa "aviso con solo la ficha" bash -c 'printf "%s\n" "$FICHA" | bash "$1" aviso' _ "$R"
+falla_con "aviso con otra cosa" "no es una URL de push" bash -c 'echo "https://x/otra cosa" | bash "$1" aviso' _ "$R"
+touch "$DATOS/aviso_falla"
+falla_con "aviso que Kuma no recibe" "Kuma no recibió el aviso de prueba" \
+  bash -c 'printf "%s\n" "$FICHA" | bash "$1" aviso' _ "$R"
+rm "$DATOS/aviso_falla"
+
+if command -v node >/dev/null; then
+  # El aviso con el node de verdad contra un Kuma de mentira en 127.0.0.1:3001, que responde como
+  # Kuma: {"ok":true} si la ficha existe, 404 con {"ok":false} si no, y HTML mientras Kuma no
+  # está configurado (también con 200).
+  nuevo
+  con_ficha
+  touch "$DATOS/kuma_de_verdad"
+  node -e '
+    const fs = require("fs");
+    require("http").createServer((q, s) => {
+      fs.appendFileSync(process.argv[1], q.url + "\n");
+      const modo = fs.existsSync(process.argv[2]) ? fs.readFileSync(process.argv[2], "utf8").trim() : "";
+      if (modo === "html") { s.writeHead(200, { "content-type": "text/html" }); return s.end("<html></html>"); }
+      const bien = q.url.startsWith("/api/push/" + process.env.FICHA + "?");
+      s.writeHead(bien ? 200 : 404, { "content-type": "application/json" });
+      s.end(JSON.stringify(bien ? { ok: true } : { ok: false, msg: "Monitor not found or not active." }));
+    }).listen(3001, "127.0.0.1");
+  ' "$DATOS/peticiones" "$DATOS/modo" &
+  KUMA_FALSO=$!
+  for _ in $(seq 50); do node -e 'require("net").connect(3001,"127.0.0.1").on("connect",()=>process.exit(0)).on("error",()=>process.exit(1))' && break; sleep 0.1; done
+  pasa "un backup con el aviso de verdad" bash "$R" respaldar
+  contiene "$DATOS/peticiones" "/api/push/$FICHA?status=up&msg=Backup+0123456789abcdef" \
+    "el aviso llega a Kuma con la ficha, el estado y el mensaje"
+  no_contiene "$TMP/salida" "no recibió" "Kuma lo recibe"
+  echo otra-ficha-1234 >"$CONF/aviso-kuma"
+  pasa "un backup con una ficha que Kuma no tiene" bash "$R" respaldar
+  contiene "$TMP/salida" "Uptime Kuma no recibió el aviso" "una ficha que Kuma no conoce no cuenta como recibido"
+  con_ficha
+  echo html >"$DATOS/modo"
+  pasa "un backup con Kuma sin configurar" bash "$R" respaldar
+  contiene "$TMP/salida" "Uptime Kuma no recibió el aviso" "una página HTML no cuenta como recibido"
+  kill "$KUMA_FALSO" 2>/dev/null || true
+  wait "$KUMA_FALSO" 2>/dev/null || true
+else
+  echo "  (node no está instalado: el aviso de verdad se salta)"
+fi
 
 echo "con restic de verdad"
 if [[ -n "$RESTIC_REAL" ]]; then

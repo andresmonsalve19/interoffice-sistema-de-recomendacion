@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remotos';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
 
@@ -49,8 +50,16 @@ export const CORREO_REMITENTE_DESARROLLO = 'no-responder@interoffice.localhost';
  * en producción el servidor y el remitente son obligatorios, y fuera de una máquina local
  * (Mailpit) se exige TLS.
  */
+/** Una variable que el compose pasa vacía (`${X:-}`) cuenta como ausente. */
+const opcional = <T extends z.ZodType>(esquema: T) =>
+  z.preprocess((valor) => (valor === '' ? undefined : valor), esquema.optional());
+
 const esquemaEntornoCorreo = esquemaEntorno
   .extend({
+    /** Sentry (8.5, ADR-034): vacío lo deja apagado. Un DSN mal escrito no deja arrancar. */
+    SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
+    /** El commit de la imagen (node.Dockerfile); va como `release` a Sentry. */
+    VERSION_APP: opcional(z.string().refine(esVersionValida)),
     SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
     /** Como en la API: `si` deja usar Mailpit sin TLS en producción (el Docker de desarrollo). */
     SMTP_SIN_TLS_LOCAL: z.literal('si').optional(),

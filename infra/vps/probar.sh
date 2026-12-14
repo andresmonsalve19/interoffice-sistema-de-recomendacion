@@ -421,6 +421,16 @@ EOF
   printf '#!/bin/sh\n[ "$2" = kernel.kptr_restrict ] && cat "$(dirname "$0")/datos/kptr" || echo 0\n' \
     >"$dir/sysctl"
   printf '#!/bin/sh\nexit 0\n' >"$dir/fail2ban-client"
+  # curl responde lo de datos/curl-<host> (código y destino); sin el archivo, no conecta.
+  cat >"$dir/curl" <<'EOF'
+#!/bin/sh
+D="$(dirname "$0")/datos"
+for a in "$@"; do u="$a"; done
+h="${u#https://}"
+h="${h%/}"
+[ -f "$D/curl-$h" ] || exit 7
+printf '%s' "$(cat "$D/curl-$h")"
+EOF
   printf '#!/bin/sh\necho %s\n' "'APT::Periodic::Unattended-Upgrade \"1\";'" >"$dir/apt-config"
   cat >"$dir/id" <<'EOF'
 #!/bin/sh
@@ -428,7 +438,7 @@ case "$1" in -nG) echo "deploy sudo docker" ;; -u) cat "$(dirname "$0")/datos/ui
 exit 0
 EOF
   chmod +x "$dir"/sshd "$dir"/systemctl "$dir"/docker "$dir"/iptables "$dir"/ip6tables "$dir"/ss "$dir"/ufw \
-    "$dir"/timedatectl "$dir"/sysctl "$dir"/fail2ban-client "$dir"/apt-config "$dir"/id
+    "$dir"/timedatectl "$dir"/sysctl "$dir"/fail2ban-client "$dir"/apt-config "$dir"/id "$dir"/curl
   mkdir -p "$dir/etc-ssh/sshd_config.d"
   echo "# prueba" >"$dir/etc-ssh/sshd_config.d/00-interoffice.conf"
 }
@@ -489,7 +499,7 @@ verificar() { # carpeta de mentiras, salida, opciones…
 }
 
 echo "▶ verificar.sh: opciones"
-for args in "--puerto" "--puerto 02222" "--usuario Mal" "--otra x"; do
+for args in "--puerto" "--puerto 02222" "--usuario Mal" "--otra x" "--access" "--access http://x.co"; do
   # shellcheck disable=SC2086
   rc=0
   VERIFICAR_SIN_ROOT=1 timeout 5 bash "$DIR/verificar.sh" $args >/dev/null 2>&1 || rc=$?
@@ -504,6 +514,42 @@ if verificar "$TMP/bien" "$TMP/v1"; then ok "sale con 0"; else
   cat "$TMP/v1"
 fi
 contiene "$TMP/v1" "Docker sin IPv6" "sin DOCKER-USER en ip6tables, solo avisa"
+
+echo "▶ verificar.sh: Cloudflare Access"
+A="$TMP/bien/datos"
+echo "302 https://equipo.cloudflareaccess.com/cdn-cgi/access/login/admin.example.test" \
+  >"$A/curl-admin.example.test"
+echo "302 https://equipo.cloudflareaccess.com/cdn-cgi/access/login/kuma.example.test" \
+  >"$A/curl-kuma.example.test"
+if verificar "$TMP/bien" "$TMP/v7" --access admin.example.test --access kuma.example.test; then
+  ok "sale con 0 con Access delante"
+else
+  no "falló con Access delante:"
+  cat "$TMP/v7"
+fi
+contiene "$TMP/v7" "kuma.example.test pide el ingreso de Cloudflare Access" "revisa cada host"
+echo "200 " >"$A/curl-kuma.example.test"
+if verificar "$TMP/bien" "$TMP/v8" --access kuma.example.test; then no "salió con 0 con un 200"; else
+  contiene "$TMP/v8" "kuma.example.test responde 200 sin Cloudflare Access" "un 200 sin Access es una falla"
+fi
+echo "403 " >"$A/curl-kuma.example.test"
+if verificar "$TMP/bien" "$TMP/v8" --access kuma.example.test; then no "salió con 0 con un 403"; else
+  contiene "$TMP/v8" "Cloudflare Access no está delante" "un 403 de Caddy dice que falta Access"
+fi
+echo "302 https://otro.example.com/entrar" >"$A/curl-kuma.example.test"
+if verificar "$TMP/bien" "$TMP/v8" --access kuma.example.test; then
+  no "salió con 0 con otra redirección"
+else
+  contiene "$TMP/v8" "responde 302 hacia https://otro.example.com/entrar" "otra redirección es una falla"
+fi
+rm "$A/curl-kuma.example.test"
+if verificar "$TMP/bien" "$TMP/v8" --access kuma.example.test; then
+  contiene "$TMP/v8" "No se pudo pedir https://kuma.example.test/" "sin conexión solo avisa"
+else
+  no "falló sin conexión:"
+  cat "$TMP/v8"
+fi
+rm "$A/curl-admin.example.test"
 
 echo "▶ verificar.sh con IPv6 en Docker"
 falsos "$TMP/v6"

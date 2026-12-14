@@ -241,14 +241,28 @@ enlazar() {
 }
 
 levantar() {
-  local tag="$1" estados mal
-  compose "$tag" up -d --wait --wait-timeout "$ESPERA_SEGUNDOS" --remove-orphans --pull never ||
-    return 1
+  local tag="$1" estados mal servicios servicio
+  local -a principales=()
+  # Uptime Kuma (8.5) es un aviso, no parte de la versión: si no arranca, el despliegue sigue y
+  # no se revierte (revisión de la 8.5). Lo demás se levanta y se espera primero.
+  servicios="$(compose "$tag" config --services)" || return 1
+  while read -r servicio; do
+    [[ -n "$servicio" && "$servicio" != kuma ]] && principales+=("$servicio")
+  done <<<"$servicios"
+  [[ ${#principales[@]} -gt 0 ]] || return 1
+  compose "$tag" up -d --wait --wait-timeout "$ESPERA_SEGUNDOS" --remove-orphans --pull never \
+    "${principales[@]}" || return 1
+  if grep -qx kuma <<<"$servicios" && ! compose "$tag" up -d --no-deps --pull never kuma; then
+    aviso "⚠ Uptime Kuma no arrancó; la web y el panel siguen. Vea «interoffice-compose logs kuma»."
+  fi
   # Un worker que muere y se reinicia en bucle pasa el --wait (no tiene healthcheck): se mira
   # otra vez al rato.
   sleep "$ESPERA_ESTABLE"
   estados="$(compose "$tag" ps -a --format '{{.Service}} {{.State}}')" || return 1
-  mal="$(grep -v ' running$' <<<"$estados" || true)"
+  if grep -q '^kuma ' <<<"$estados" && ! grep -qx 'kuma running' <<<"$estados"; then
+    aviso "⚠ Uptime Kuma no quedó corriendo; la web y el panel siguen."
+  fi
+  mal="$(grep -v ' running$' <<<"$estados" | grep -v '^kuma ' || true)"
   [[ -z "$mal" ]] && return 0
   echo "✖ Contenedores que no quedaron corriendo:" >&2
   sed 's/^/    /' <<<"$mal" >&2

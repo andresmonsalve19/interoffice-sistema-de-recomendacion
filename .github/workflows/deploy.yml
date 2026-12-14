@@ -109,7 +109,10 @@ jobs:
         with:
           context: .
           file: ${{ matrix.archivo }}
-          build-args: APP=${{ matrix.app }}
+          # VERSION solo la usa node.Dockerfile (api y worker, para Sentry); las demás la ignoran.
+          build-args: |
+            APP=${{ matrix.app }}
+            VERSION=${{ github.sha }}
           platforms: linux/amd64
           push: true
           tags: ghcr.io/${{ env.DUENO }}/interoffice-${{ matrix.app }}:${{ github.sha }}
