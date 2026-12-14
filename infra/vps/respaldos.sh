@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Backups cifrados fuera del VPS y prueba de restauración (tarea 8.4, docs/05 §8, ADR-033).
 #
-# Instalar, una vez, como root en el VPS (después de endurecer.sh y del primer despliegue):
-#   sudo bash /root/vps/respaldos.sh instalar
+# Instalar, una vez, en el VPS (después de endurecer.sh y del primer despliegue), con la carpeta
+# infra/vps copiada a la de deploy (no a /tmp, que todos pueden escribir):
+#   sudo bash ~/vps/respaldos.sh instalar
 # Instala restic (de Ubuntu), pide el repositorio y sus llaves, genera la contraseña de restic,
 # se copia a /usr/local/sbin/interoffice-respaldos y deja dos timers de systemd:
 #   - interoffice-respaldo.timer: todos los días a las 02:00 (hora de Colombia), `respaldar`.
@@ -43,6 +44,13 @@ RETENCION=(--keep-daily 7 --keep-weekly 4 --keep-monthly 6)
 # Los domingos se leen y se comprueban de verdad datos del repositorio, no solo su índice.
 LEER_LOS_DOMINGOS=10%
 ESPERA_BD_S="${ESPERA_BD_S:-120}"
+# Si el backup y la prueba coinciden (Persistent=true después de un apagado, o un backup largo),
+# el segundo espera al primero en vez de fallar.
+ESPERA_CANDADO_S="${ESPERA_CANDADO_S:-10800}"
+# La prueba restaura el backup en el disco del VPS y lo carga en una BD: pide 3 veces su tamaño
+# libre y este margen, en la carpeta de trabajo y en la de Docker, para no llenar producción.
+MARGEN_DISCO_BYTES="${MARGEN_DISCO_BYTES:-5368709120}"
+DIR_DOCKER="${DIR_DOCKER:-/var/lib/docker}"
 CONTENEDOR_PRUEBA=interoffice-prueba-restauracion
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 
@@ -58,26 +66,32 @@ leer_de() {
   grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- || true
 }
 
-# Carga el repositorio y sus llaves de $CONF/restic.env, solo las variables conocidas.
+# Carga el repositorio y sus llaves de $CONF/restic.env, solo las variables conocidas. La
+# contraseña es $CONF/clave, o la de $1 (la nueva de `instalar`, antes de crear el repositorio).
 cargar_restic() {
-  local archivo="$CONF/restic.env" variable valor
+  local archivo="$CONF/restic.env" clave="${1:-$CONF/clave}" variable valor
   [[ -f "$archivo" ]] || fallar "Falta $archivo: corra 'respaldos.sh instalar'."
-  [[ -f "$CONF/clave" ]] || fallar "Falta $CONF/clave, la contraseña de restic."
+  [[ -f "$clave" ]] || fallar "Falta $clave, la contraseña de restic."
   for variable in RESTIC_REPOSITORY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION; do
     valor="$(leer_de "$archivo" "$variable")"
     if [[ -n "$valor" ]]; then export "$variable=$valor"; else unset "$variable"; fi
   done
   [[ -n "${RESTIC_REPOSITORY:-}" ]] || fallar "Falta RESTIC_REPOSITORY en $archivo."
-  export RESTIC_PASSWORD_FILE="$CONF/clave" RESTIC_CACHE_DIR="$CACHE"
+  export RESTIC_PASSWORD_FILE="$clave" RESTIC_CACHE_DIR="$CACHE"
   unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND
 }
 
-# Un solo respaldo, prueba o restauración a la vez.
+# Un solo respaldo, prueba o restauración a la vez. Con $1 segundos, espera a que termine el otro.
 candado() {
+  local espera="${1:-0}"
   mkdir -p "$TRABAJO"
   chmod 700 "$TRABAJO"
   exec 9>"$TRABAJO/.candado"
-  flock -n 9 || fallar "Ya hay un respaldo o una prueba en curso."
+  if ((espera > 0)); then
+    flock -w "$espera" 9 || fallar "Hay un respaldo o una prueba en curso desde hace más de $espera s."
+  else
+    flock -n 9 || fallar "Ya hay un respaldo o una prueba en curso."
+  fi
 }
 
 # El contenedor de PostgreSQL que está corriendo en el proyecto.
@@ -118,7 +132,7 @@ respaldar() {
   [[ "$usuario" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fallar "POSTGRES_USER en $CARPETA/.env no es válido."
   [[ "$bd" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fallar "POSTGRES_DB en $CARPETA/.env no es válido."
   cargar_restic
-  candado
+  candado "$ESPERA_CANDADO_S"
   contenedor="$(contenedor_bd)"
   volcado="$TRABAJO/bd.dump"
   manifiesto="$TRABAJO/manifiesto.txt"
@@ -178,6 +192,28 @@ comparar_manifiestos() {
   return "$problemas"
 }
 
+# Bytes libres en el sistema de archivos de una carpeta.
+libre_en() {
+  df -P -B1 "$1" | awk 'NR == 2 { print $4 }'
+}
+
+# ¿Cabe la prueba? El último backup restaurado, más la BD cargada (que ocupa más que el volcado).
+revisar_espacio() {
+  local salida tamano necesario carpeta libre
+  salida="$(restic stats latest --host "$HOST_RESTIC" --tag "$ETIQUETA" --mode restore-size --json)" ||
+    fallar "No se pudo medir el último backup."
+  tamano="$(grep -o '"total_size":[0-9]*' <<<"$salida" | head -n 1 | cut -d: -f2)"
+  [[ "$tamano" =~ ^[0-9]+$ ]] || fallar "restic no dijo el tamaño del último backup."
+  necesario=$((tamano * 3 + MARGEN_DISCO_BYTES))
+  for carpeta in "$TRABAJO" "$DIR_DOCKER"; do
+    [[ -d "$carpeta" ]] || continue
+    libre="$(libre_en "$carpeta")"
+    [[ "$libre" =~ ^[0-9]+$ ]] || fallar "No se pudo leer el espacio libre de $carpeta."
+    ((libre >= necesario)) ||
+      fallar "No hay espacio para la prueba en $carpeta: hay $libre bytes libres y pide $necesario."
+  done
+}
+
 limpiar_prueba() {
   docker rm -f -v "$CONTENEDOR_PRUEBA" >/dev/null 2>&1 || true
   [[ -n "${DESTINO_PRUEBA:-}" ]] && rm -rf "$DESTINO_PRUEBA"
@@ -186,7 +222,9 @@ limpiar_prueba() {
 probar() {
   local imagen contenedor destino volcado esperado obtenido i esperadas restauradas
   cargar_restic
-  candado
+  candado "$ESPERA_CANDADO_S"
+  # Lo que dejó una prueba que murió sin limpiar (SIGKILL, falta de memoria o un reinicio).
+  find "$TRABAJO" -maxdepth 1 -name 'prueba.*' -exec rm -rf {} +
   # La misma imagen de PostgreSQL que corre en producción; sin ella, la de --imagen.
   imagen="${IMAGEN_BD:-}"
   if [[ -z "$imagen" ]]; then
@@ -195,6 +233,7 @@ probar() {
   fi
   [[ "$imagen" =~ ^(sha256:[0-9a-f]{64}|[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64})$ ]] ||
     fallar "La imagen de PostgreSQL debe ir por digest: $imagen"
+  revisar_espacio
 
   DESTINO_PRUEBA="$(mktemp -d "$TRABAJO/prueba.XXXXXX")"
   destino="$DESTINO_PRUEBA"
@@ -215,7 +254,7 @@ probar() {
     --security-opt no-new-privileges --read-only \
     --tmpfs /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775 \
     --tmpfs /tmp:size=64m,uid=999,gid=999,mode=0700 \
-    -v /var/lib/postgresql/data --memory 1g --pids-limit 256 \
+    -v /var/lib/postgresql/data --memory 1g --cpus 1 --pids-limit 256 \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=prueba "$imagen" >/dev/null ||
     fallar "No se pudo levantar la BD de prueba."
   # Por TCP: mientras corren los scripts de inicio, PostgreSQL solo escucha en el socket.
@@ -263,7 +302,7 @@ restaurar() {
     / | "$CARPETA" | "$CARPETA"/*) fallar "No se restaura sobre $CARPETA: hágalo en otra carpeta." ;;
   esac
   cargar_restic
-  candado
+  candado 0
   restic restore "$instantanea" --host "$HOST_RESTIC" --tag "$ETIQUETA" --target "$destino" ||
     fallar "restic restore falló."
   bien "Archivos en $destino (el volcado en $destino$TRABAJO/bd.dump). Cargarlo es a mano: docs/05 §8."
@@ -288,6 +327,18 @@ PrivateTmp=yes
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
+UMask=0077
+# Lo que nunca va al backup, ni aunque un cambio en las rutas lo pida (el - si no existe).
+InaccessiblePaths=-$CARPETA/secretos -$CARPETA/certs -$CARPETA/data/importaciones
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 StateDirectory=interoffice-respaldos
 StateDirectoryMode=0700
 CacheDirectory=interoffice-respaldos
@@ -368,18 +419,29 @@ instalar() {
   fi
   if [[ -f "$CONF/clave" ]]; then
     aviso "Ya existe $CONF/clave: se deja."
+    cargar_restic
+    if restic cat config >/dev/null 2>&1; then
+      bien "El repositorio ya existe y la contraseña lo abre."
+    else
+      restic init || fallar "restic init falló: revise el repositorio, las llaves o la contraseña."
+      bien "Repositorio creado."
+    fi
   else
-    openssl rand -base64 48 | tr -d '\n' >"$CONF/clave"
-    chmod 400 "$CONF/clave"
-    echo "⚠ Contraseña de restic nueva en $CONF/clave. Sin ella los backups no se pueden leer:"
-    echo "  guárdela YA en el gestor de contraseñas de la empresa (sudo cat $CONF/clave)."
-  fi
-  cargar_restic
-  if restic cat config >/dev/null 2>&1; then
-    bien "El repositorio ya existe y la contraseña lo abre."
-  else
-    restic init || fallar "restic init falló: revise el repositorio, las llaves o la contraseña."
+    # La contraseña nueva solo queda si crea el repositorio: si ya existía, esta no lo abre y la
+    # que sirve es la del gestor (una recuperación, docs/05 §8).
+    rm -f "$CONF/clave.nueva"
+    openssl rand -base64 48 | tr -d '\n' >"$CONF/clave.nueva"
+    chmod 400 "$CONF/clave.nueva"
+    cargar_restic "$CONF/clave.nueva"
+    if ! restic init; then
+      rm -f "$CONF/clave.nueva"
+      fallar "restic init falló. Si el repositorio ya existe, ponga su contraseña del gestor en $CONF/clave (docs/05 §8); si no, revise el repositorio y las llaves."
+    fi
+    mv "$CONF/clave.nueva" "$CONF/clave"
+    cargar_restic
     bien "Repositorio creado."
+    echo "⚠ Contraseña de restic nueva en $CONF/clave. Sin ella los backups no se pueden leer:"
+    echo "  guárdela YA en el gestor de contraseñas de la empresa (docs/05 §8)."
   fi
   if [[ "$SCRIPT" != "$(readlink -m "$BINARIO")" ]]; then
     install -o "${DUENO_BINARIO:-root}" -g "${DUENO_BINARIO:-root}" -m 755 "$SCRIPT" "$BINARIO"

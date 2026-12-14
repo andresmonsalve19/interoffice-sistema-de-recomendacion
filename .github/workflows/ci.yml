@@ -50,6 +50,8 @@ jobs:
           shellcheck -S warning -x infra/vps/*.sh infra/scripts/*.sh infra/postgres/init/*.sh
           bash infra/vps/probar.sh
           bash infra/scripts/probar-despliegue.sh
+          # Con el restic de Ubuntu, también contra un repositorio local de verdad.
+          sudo apt-get install -y -qq restic >/dev/null
           bash infra/vps/probar-respaldos.sh
 
   integracion:
