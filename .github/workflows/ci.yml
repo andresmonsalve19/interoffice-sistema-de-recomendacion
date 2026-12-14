@@ -157,6 +157,11 @@ jobs:
           cat api.log >&2
           exit 1
       - name: El worker inicia pg-boss contra la base real
+        env:
+          # Producción exige el servidor de correo y el remitente, como en la API. El arranque no
+          # se conecta al SMTP: solo crea el transporte.
+          SMTP_URL: smtp://localhost:1025
+          CORREO_REMITENTE: no-responder@interoffice.localhost
         run: |
           node apps/worker/dist/main.js > worker.log 2>&1 &
           PID=$!
