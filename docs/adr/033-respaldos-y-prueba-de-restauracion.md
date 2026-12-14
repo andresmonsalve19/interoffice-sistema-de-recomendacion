@@ -34,15 +34,20 @@ Hay tres riesgos:
    - `interoffice-respaldo.timer`, todos los días a las 02:00: `respaldar`, luego `restic forget --prune` con la retención 7/4/6 y `restic check`. Los domingos el check lee el 10 % de los datos (`--read-data-subset 10%`), no solo el índice.
    - `interoffice-prueba-restauracion.timer`, el día 1 de cada mes a las 03:30: `probar`.
 
-   Los servicios corren con `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `NoNewPrivileges` y prioridad baja de CPU y disco. Un candado (`flock`) impide dos respaldos o pruebas a la vez.
-6. **La prueba de restauración** restaura el último backup en una carpeta temporal y lo carga en una BD desechable:
+   Los servicios corren con `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `NoNewPrivileges`, `UMask=0077`, `SystemCallFilter=@system-service`, las protecciones del kernel e `InaccessiblePaths` sobre `secretos/`, `certs/` e `importaciones/`. La prioridad baja de CPU y disco cubre a restic; `pg_dump` y `pg_restore` corren dentro de los contenedores. Un candado (`flock`) impide dos respaldos o pruebas a la vez: el segundo espera hasta 3 h, y la prueba va después del respaldo si arrancan juntos. `Restart=on-failure` reintenta cada 15 min, hasta 3 corridas en 12 h. El respaldo espera a que PostgreSQL responda (después de un reinicio, `Persistent=true` lo corre mientras arranca) y anota la instantánea apenas sube, antes de la retención y el check. Si restic no pudo leer algún archivo (salida 3), el backup se anota como incompleto. Las fallas también se anotan, y `estado` avisa si la última corrida falló.
+6. **La prueba de restauración** mide el último backup (`restic stats --mode restore-size`) y solo sigue si hay libres 3 veces su tamaño más 5 GB, en su carpeta y en la de Docker. Después lo restaura en una carpeta temporal y lo carga en una BD desechable:
    - la misma imagen de PostgreSQL que corre en producción, por digest;
-   - `--network none`, `--user 999:999`, `--cap-drop ALL`, `no-new-privileges`, disco de solo lectura, 1 GB de memoria y 256 procesos;
+   - `--network none`, `--user 999:999`, `--cap-drop ALL`, `no-new-privileges`, disco de solo lectura, 1 GB de memoria, 1 CPU, 256 procesos y la memoria compartida de producción (256 MB);
    - un volumen anónimo que se borra con el contenedor, también si la prueba falla.
 
    Después compara el manifiesto restaurado con el del backup. Las migraciones y la lista de tablas tienen que coincidir; las filas solo se avisan, porque se cuentan justo después del volcado. Si todo sale bien, queda anotado en `ultima-prueba`.
-7. **Restaurar en producción es a mano.** `restaurar <carpeta> [instantánea]` solo extrae los archivos en una carpeta vacía fuera de `/opt/interoffice`. Cargarlos (detener la app, `pg_restore --clean --if-exists --single-transaction` y copiar las imágenes) sigue los pasos de docs/05 §8. Reemplazar la BD de producción es una decisión de una persona, no de un timer.
-8. **Pruebas sin VPS.** `infra/vps/probar-respaldos.sh` simula docker, restic, systemctl, apt-get, openssl e install, y corre en la CI con shellcheck. El volcado y la restauración también se probaron con la imagen real `pgvector/pgvector:1.0.0-pg16` por digest: `pg_dump -Fc`, la carga en el contenedor endurecido con la consulta del manifiesto y `pg_restore --clean --if-exists --single-transaction` sobre una BD con datos (vuelven las filas, las migraciones y los permisos del rol `app`).
+7. **Restaurar en producción es a mano.** `restaurar <carpeta> [instantánea]` solo extrae los archivos en una carpeta vacía fuera de `/opt/interoffice`. Cargarlos sigue los pasos de docs/05 §8:
+   - el volcado va a una BD nueva y luego se cambian los nombres, y la actual queda como `_antes` hasta confirmar. `pg_restore --clean` sobre la actual falla si el código trae migraciones más nuevas que el backup (sus tablas no están en el volcado);
+   - las imágenes reemplazan a las actuales en una carpeta nueva, después de revisar que el backup solo traiga archivos y carpetas;
+   - antes de levantar la app se cierran las sesiones, se revisan los trabajos pendientes de pg-boss y se repiten las supresiones y los cambios de credenciales posteriores a la instantánea.
+
+   Reemplazar la BD de producción es una decisión de una persona, no de un timer.
+8. **Pruebas sin VPS.** `infra/vps/probar-respaldos.sh` simula docker, restic, systemctl, apt-get, openssl e install, y corre en la CI con shellcheck. En la CI corre además con el restic de Ubuntu contra un repositorio local. El volcado y la restauración también se probaron con la imagen real `pgvector/pgvector:1.0.0-pg16` por digest: `pg_dump -Fc`, la carga en el contenedor endurecido con la consulta del manifiesto, y la carga en una BD nueva con el cambio de nombre sobre un esquema más nuevo. Vuelven las filas, las migraciones, los permisos del rol `app` sobre las tablas, sus privilegios por defecto y el esquema de pg-boss; los permisos sobre la base se vuelven a dar a mano.
 
 ## Alternativas consideradas
 
@@ -58,7 +63,10 @@ Hay tres riesgos:
 - Se pierden hasta 24 h de cambios si el VPS se pierde. El catálogo y los precios se pueden volver a importar de los Excel; las conversaciones y las cotizaciones de ese día no.
 - El volcado queda unos minutos en `/var/lib/interoffice-respaldos` y se borra al terminar. La prueba necesita espacio para el backup restaurado más la BD de prueba.
 - Sin la contraseña de restic no se lee ningún backup, y sin la `MASTER_KEY` no se pueden leer las claves de IA ni los TOTP restaurados (hay que volver a guardar las claves y a enrolar el TOTP). Las dos van en el gestor de contraseñas.
-- El resultado se ve con `interoffice-respaldos estado` y en `journalctl`. Si un timer falla, no avisa: la alerta es parte del monitoreo de la 8.5.
+- El resultado se ve con `interoffice-respaldos estado` y en `journalctl`. Si un timer falla, nadie recibe un aviso hasta el monitoreo de la 8.5.
+- **Restaurar revive el pasado:** las sesiones, las credenciales de ese momento, los trabajos pendientes de pg-boss y los datos de los clientes suprimidos después. Lo cubre la guía, a mano. Si el VPS se perdió, tampoco existe el `AuditLog` posterior a la instantánea: no hay registro de las supresiones que habría que repetir (B76).
+- **Los datos suprimidos siguen en los backups** hasta que la retención los borra, unos 6 meses. Hay que declararlo en la política de datos (B76 y B31).
+- **Las llaves del bucket viven en el entorno de restic** (`AWS_*`) mientras corre. Se acepta: el servicio ya tiene el socket de Docker, que equivale a root.
 - Lo que crea el usuario (el bucket, la llave de acceso y dónde se guarda la contraseña) queda en context/12 B76.
 
 ## Fuentes
