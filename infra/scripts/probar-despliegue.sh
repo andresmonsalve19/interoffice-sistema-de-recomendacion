@@ -40,7 +40,8 @@ pasa() {
 # ── docker de mentira ─────────────────────────────────────────────────────────────────────
 # Registra en $LOG. Las imágenes «locales» están en $DATOS/locales (pull agrega, image rm quita).
 # Fallas a pedido con archivos en $DATOS: sin_firma, dos_digests y pull_falla (apps); sin_imagen
-# (tags); migra_falla, up_falla, inestable, tercero_sin_digest y politica_mala (versiones);
+# (tags); migra_falla, up_falla, inestable, kuma_falla, tercero_sin_digest y politica_mala
+# (versiones);
 # sin_archivos y con_enlace (cualquiera). caddyfile cambia el contenido del Caddyfile.
 mkdir -p "$TMP/bin" "$TMP/datos"
 cat >"$TMP/bin/docker" <<'FALSO'
@@ -99,7 +100,9 @@ case "$1" in
     echo "compose $sub VER=$ver RANGOS=${RANGOS_CLOUDFLARE:-} CARPETA=$CARPETA" >>"$LOG"
     case "$sub" in
       config)
-        if [[ " $* " == *" --images "* ]]; then
+        if [[ " $* " == *" --services "* ]]; then
+          printf '%s\n' caddy api worker web admin kuma
+        elif [[ " $* " == *" --images "* ]]; then
           if en tercero_sin_digest "$ver"; then echo "caddy:2.11.9-alpine"; else
             printf 'caddy:2@sha256:%064d\n' 1
           fi
@@ -110,11 +113,14 @@ case "$1" in
           en politica_mala "$ver" && printf '    privileged: true\n'
         fi ;;
       run) en migra_falla "$ver" && exit 1 ;;
-      up) en up_falla "$ver" && exit 1 ;;
+      up)
+        if [[ " $* " == *" kuma "* ]]; then en kuma_falla "$ver" && exit 1
+        else en up_falla "$ver" && exit 1; fi ;;
       ps)
         if [[ " $* " == *table* ]]; then echo "SERVICE STATE HEALTH"; else
           echo "api running"
           if en inestable "$ver"; then echo "worker restarting"; else echo "worker running"; fi
+          if en kuma_falla "$ver"; then echo "kuma exited"; else echo "kuma running"; fi
         fi ;;
     esac
     exit 0 ;;
@@ -202,11 +208,14 @@ contiene "$LOG" "--env-file $C/.env --env-file $C/versiones/$A/despliegue.env" \
 contiene "$LOG" "docker pull -q caddy:2@sha256:" "trae Caddy por digest"
 contiene "$LOG" "docker pull -q pgvector/pgvector:pg16@sha256:" "trae PostgreSQL por digest"
 orden="$(grep -oE '^compose (config|run|up|ps)' "$LOG" | cut -d' ' -f2 | tr '\n' ' ')"
-iguales "$orden" "config config run up ps " "revisa, migra, levanta y mira que siga corriendo"
+iguales "$orden" "config config run config up up ps " "revisa, migra, levanta y mira que siga corriendo"
 contiene "$LOG" "--profile migraciones --profile herramientas config" "revisa el compose con todos los perfiles"
 contiene "$LOG" "compose up VER=$A RANGOS=173.245.48.0/20 2400:cb00::/32 CARPETA=$C" \
   "pasa los rangos en una línea y CARPETA"
 contiene "$LOG" "--pull never" "levanta sin volver a traer imágenes"
+contiene "$LOG" "--remove-orphans --pull never caddy api worker web admin" \
+  "espera a todo menos a Kuma"
+contiene "$LOG" "up -d --no-deps --pull never kuma" "y levanta Kuma aparte"
 contiene "$LOG" "--profile migraciones run --rm --pull never migraciones" "migra con su perfil"
 [[ -f "$C/versiones/$A/docker-compose.yml" && -f "$C/versiones/$A/caddy/Caddyfile" ]] &&
   ok "copia los archivos de la imagen despliegue" || no "faltan archivos en versiones/$A"
@@ -341,6 +350,15 @@ wait "$padre" 2>/dev/null || true
 flock -w 30 "$C/.desplegar.lock" true
 iguales "$(actual)" "$X" "el despliegue termina aunque se corte la conexión"
 contiene "$C/despliegues.log" "ok $X" "y queda en despliegues.log"
+
+echo "▶ desplegar.sh: Kuma no frena el despliegue"
+K="$(printf '0%.0s' {1..40})"
+echo "$K" >"$DATOS/kuma_falla"
+pasa "Kuma que no arranca no frena ni revierte el despliegue" por_ssh "desplegar $K"
+contiene "$TMP/salida" "Uptime Kuma no arrancó" "avisa que Kuma no arrancó"
+contiene "$TMP/salida" "Uptime Kuma no quedó corriendo" "y que no quedó corriendo"
+iguales "$(actual)" "$K" "actual → la versión nueva"
+rm -f "$DATOS/kuma_falla"
 
 echo "▶ desplegar.sh: solo guarda 5 versiones"
 : >"$DATOS/borradas"
