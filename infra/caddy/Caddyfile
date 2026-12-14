@@ -2,6 +2,7 @@
 # puertos (80 y 443). Recibe solo tráfico de Cloudflare y lo reparte por host:
 #   {$DOMINIO_WEB}:   /api/cliente/* y /api/health → api · lo demás → web
 #   {$DOMINIO_ADMIN}: /admin-api/*                 → api · lo demás → admin
+#   {$DOMINIO_MONITOREO}:                             todo → Uptime Kuma (8.5)
 # Las variables vienen del .env del servidor (infra/.env.example). RANGOS_CLOUDFLARE la exporta
 # infra/scripts/desplegar.sh desde el archivo que valida e instala infra/vps/endurecer.sh, el mismo
 # del filtro de red: Caddy expande la variable antes de separar los tokens, cosa que `import` no
@@ -174,6 +175,37 @@
 	handle {
 		reverse_proxy admin:3002 {
 			header_up -Cf-Access-Jwt-Assertion
+		}
+	}
+}
+
+# Uptime Kuma (8.5, ADR-034), detrás de su propia aplicación de Cloudflare Access. Kuma no sabe
+# validar el JWT de Access: lo protegen Access, el certificado de cliente de la zona (nadie más que
+# Cloudflare llega hasta aquí) y su propio ingreso con contraseña y segundo factor (docs/05 §9).
+{$DOMINIO_MONITOREO} {
+	import tls_{$MODO_TLS:origen}
+	import solo_cloudflare
+	import cabeceras_comunes
+	import registro
+
+	@sin_access not header Cf-Access-Jwt-Assertion *
+	handle @sin_access {
+		respond 403
+	}
+
+	request_body {
+		max_size 1MB
+	}
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	handle {
+		# Kuma no necesita el JWT ni el correo de quien entra.
+		reverse_proxy kuma:3001 {
+			header_up -Cf-Access-Jwt-Assertion
+			header_up -Cf-Access-Authenticated-User-Email
 		}
 	}
 }

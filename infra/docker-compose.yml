@@ -11,7 +11,8 @@
 #   (infra/vps/endurecer.sh, ADR-030).
 # - Redes separadas: `borde-web`, `borde-admin` y `borde-api` (Caddy con cada app, que no se
 #   ven entre sí), `datos` (PostgreSQL), `importaciones` y `salida` (internet: la API, el worker
-#   y la herramienta de embeddings). Las internas no tienen salida.
+#   y la herramienta de embeddings). Las internas no tienen salida. `monitoreo` es solo de
+#   Uptime Kuma y Caddy: Kuma sale a internet para revisar los hosts públicos y avisar.
 # - CARPETA (por defecto /opt/interoffice) solo cambia para probar el compose en otra máquina.
 # - Contraseñas y claves como secretos de Docker (archivos en /opt/interoffice/secretos, que crea
 #   infra/scripts/crear-secretos.sh): no aparecen en `docker inspect` (docs/03 §8, P4).
@@ -44,6 +45,7 @@ services:
     environment:
       DOMINIO_WEB: ${DOMINIO_WEB:?Falta DOMINIO_WEB}
       DOMINIO_ADMIN: ${DOMINIO_ADMIN:?Falta DOMINIO_ADMIN}
+      DOMINIO_MONITOREO: ${DOMINIO_MONITOREO:?Falta DOMINIO_MONITOREO}
       MODO_TLS: ${MODO_TLS:-origen}
       # Los mismos rangos del filtro de red (/etc/interoffice/rangos-cloudflare): los pasa
       # desplegar.sh, porque el Caddyfile no puede importar un archivo dentro de una directiva.
@@ -68,12 +70,14 @@ services:
       borde-api:
         # La API solo cree en X-Forwarded-For si viene de esta IP (PROXY_CONFIABLE).
         ipv4_address: 172.30.10.10
+      monitoreo:
     mem_limit: 256m
     pids_limit: 128
     depends_on:
       api: { condition: service_healthy }
       web: { condition: service_healthy }
       admin: { condition: service_healthy }
+      kuma: { condition: service_started }
 
   postgres:
     <<: *endurecido
@@ -256,6 +260,22 @@ services:
           "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
 
+  kuma:
+    # Uptime Kuma (8.5, ADR-034): revisa los hosts públicos por Cloudflare y recibe el aviso de los
+    # respaldos (infra/vps/respaldos.sh). Se ve en DOMINIO_MONITOREO, detrás de Cloudflare Access.
+    # La variante rootless corre como node (1000) y la slim no trae MariaDB ni Chromium: SQLite
+    # en el volumen. Al subirla, el digest del índice con
+    # `docker buildx imagetools inspect louislam/uptime-kuma:<versión>-slim-rootless`.
+    <<: *endurecido
+    image: louislam/uptime-kuma:2.5.13-slim-rootless@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227
+    user: '1000:1000'
+    volumes:
+      - kuma-datos:/app/data
+    tmpfs: ['/tmp:size=64m']
+    networks: [monitoreo]
+    mem_limit: 512m
+    pids_limit: 128
+
   admin:
     <<: *endurecido
     image: ${IMAGEN_ADMIN:?Falta IMAGEN_ADMIN (lo pone desplegar.sh)}
@@ -297,9 +317,11 @@ networks:
   importaciones:
     internal: true
   salida:
+  monitoreo:
 
 volumes:
   postgres-datos:
+  kuma-datos:
 
 # Archivos que crea infra/scripts/crear-secretos.sh (carpeta 700 de deploy, archivos 444).
 secrets:
