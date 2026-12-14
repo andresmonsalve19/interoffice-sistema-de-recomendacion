@@ -215,6 +215,26 @@ const esquemaEntorno = z
      * cubrirla antes (Ley 1581, context/12 B72). Escribir un caso a mano no depende de esto.
      */
     MEMORIA_DESDE_CONVERSACION: z.enum(['si', 'no']).optional(),
+    /**
+     * Cloudflare Access delante del panel (tarea 8.2, ADR-032): dominio del equipo de Zero Trust
+     * (`nombre.cloudflareaccess.com`) y etiquetas AUD de la aplicación, separadas por comas. Con
+     * los dos, todo `/admin-api/*` exige un JWT de Access válido. Obligatorios en producción
+     * salvo con la web y el panel en localhost (el Docker de desarrollo).
+     */
+    ACCESS_EQUIPO: z
+      .string()
+      .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/)
+      .optional(),
+    ACCESS_AUD: z
+      .string()
+      .transform((texto) => texto.split(',').map((aud) => aud.trim()))
+      .pipe(
+        z
+          .array(z.string().regex(/^[0-9a-f]{32,128}$/))
+          .min(1)
+          .max(4),
+      )
+      .optional(),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
     CORREO_REMITENTE: z
       .string()
@@ -279,8 +299,29 @@ const esquemaEntorno = z
             esOrigenLocal(entorno.ADMIN_ORIGEN)))),
     { path: ['TURNSTILE_SECRET'], message: 'Falta la clave de Turnstile o es de prueba' },
   )
-  .transform((entorno) => ({
+  .refine(
+    (entorno) => (entorno.ACCESS_EQUIPO === undefined) === (entorno.ACCESS_AUD === undefined),
+    { path: ['ACCESS_AUD'], message: 'ACCESS_EQUIPO y ACCESS_AUD van juntas' },
+  )
+  .refine(
+    // Sin Access, el panel quedaría protegido solo por la contraseña y el TOTP si alguien llega
+    // al origen sin pasar por Cloudflare Access (docs/03 §38). Como con Turnstile, solo se omite
+    // si la web y el panel son locales (el Docker de desarrollo).
+    (entorno) =>
+      entorno.NODE_ENV !== 'production' ||
+      entorno.ACCESS_EQUIPO !== undefined ||
+      (entorno.ADMIN_ORIGEN !== undefined &&
+        esOrigenLocal(entorno.ADMIN_ORIGEN) &&
+        entorno.WEB_ORIGEN !== undefined &&
+        esOrigenLocal(entorno.WEB_ORIGEN)),
+    { path: ['ACCESS_EQUIPO'], message: 'Falta Cloudflare Access para el panel' },
+  )
+  .transform(({ ACCESS_EQUIPO, ACCESS_AUD, ...entorno }) => ({
     ...entorno,
+    ACCESS:
+      ACCESS_EQUIPO !== undefined && ACCESS_AUD !== undefined
+        ? { equipo: ACCESS_EQUIPO, auds: ACCESS_AUD }
+        : undefined,
     PROXY_CONFIABLE: entorno.PROXY_CONFIABLE ?? PROXY_CONFIABLE_DESARROLLO,
     WEB_ORIGEN: entorno.WEB_ORIGEN ?? WEB_ORIGEN_DESARROLLO,
     TURNSTILE_SECRET: entorno.TURNSTILE_SECRET ?? TURNSTILE_SECRETO_PRUEBA,

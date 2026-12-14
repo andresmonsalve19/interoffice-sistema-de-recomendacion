@@ -21,6 +21,9 @@ const CLIENTE = {
   CORREO_REMITENTE: 'Interoffice <no-responder@ejemplo.co>',
   // La IP fija de Caddy en la red del borde (infra/docker-compose.yml).
   PROXY_CONFIABLE: '172.30.10.10',
+  // Cloudflare Access delante del panel (8.2): valores de ejemplo, no los de un equipo real.
+  ACCESS_EQUIPO: 'equipo-prueba.cloudflareaccess.com',
+  ACCESS_AUD: 'a'.repeat(64),
 };
 
 describe('leerEntorno', () => {
@@ -214,6 +217,61 @@ describe('leerEntorno', () => {
           TURNSTILE_SECRET: TURNSTILE_SECRETO_PRUEBA,
         }),
       ).toThrow(/^Variables de entorno inválidas o faltantes: TURNSTILE_SECRET$/);
+    });
+
+    it('exige Cloudflare Access para el panel (8.2), salvo con la web y el panel en localhost', () => {
+      const sinAccess = { ...produccion, ACCESS_EQUIPO: undefined, ACCESS_AUD: undefined };
+      expect(() => leerEntorno(sinAccess)).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_EQUIPO$/,
+      );
+      // Solo el panel local no basta: una web pública con el panel mal configurado.
+      expect(() => leerEntorno({ ...sinAccess, ADMIN_ORIGEN: 'http://localhost:3002' })).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_EQUIPO$/,
+      );
+      expect(
+        leerEntorno({
+          ...sinAccess,
+          ADMIN_ORIGEN: 'http://localhost:3002',
+          WEB_ORIGEN: 'http://localhost:3000',
+        }).ACCESS,
+      ).toBe(undefined);
+      expect(leerEntorno(produccion).ACCESS).toEqual({
+        equipo: 'equipo-prueba.cloudflareaccess.com',
+        auds: ['a'.repeat(64)],
+      });
+    });
+
+    it('ACCESS_EQUIPO y ACCESS_AUD van juntas', () => {
+      expect(() => leerEntorno({ ...produccion, ACCESS_AUD: undefined })).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_AUD$/,
+      );
+      expect(() => leerEntorno({ ...BASE, ACCESS_EQUIPO: CLIENTE.ACCESS_EQUIPO })).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_AUD$/,
+      );
+    });
+
+    it('acepta varias AUD separadas por comas', () => {
+      const auds = `${'a'.repeat(64)}, ${'b'.repeat(64)}`;
+      expect(leerEntorno({ ...produccion, ACCESS_AUD: auds }).ACCESS?.auds).toEqual([
+        'a'.repeat(64),
+        'b'.repeat(64),
+      ]);
+    });
+
+    it.each([
+      ['ACCESS_EQUIPO', 'equipo.ejemplo.co'],
+      ['ACCESS_EQUIPO', 'https://equipo.cloudflareaccess.com'],
+      ['ACCESS_EQUIPO', 'equipo.cloudflareaccess.com/'],
+      ['ACCESS_EQUIPO', 'a.b.cloudflareaccess.com'],
+      ['ACCESS_AUD', ''],
+      ['ACCESS_AUD', 'no-es-hex'],
+      ['ACCESS_AUD', `${'a'.repeat(64)},`],
+      ['ACCESS_AUD', Array.from({ length: 5 }, () => 'a'.repeat(64)).join(',')],
+    ])('rechaza %s=%s', (variable, valor) => {
+      // Una AUD mala sale con su posición (ACCESS_AUD.1); nunca con el valor.
+      expect(() => leerEntorno({ ...produccion, [variable]: valor })).toThrow(
+        new RegExp(`^Variables de entorno inválidas o faltantes: ${variable}(\\.\\d)?$`),
+      );
     });
 
     it('rechaza un remitente con saltos de línea y un correo que no es SMTP', () => {

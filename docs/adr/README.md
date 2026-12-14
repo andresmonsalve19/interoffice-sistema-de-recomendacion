@@ -34,6 +34,8 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [028](028-aprobacion-de-propuestas.md) | Aprobación de las propuestas del optimizador y volver atrás en un clic | Propuesta | 2026-12-13 |
 | [029](029-memoria-de-casos.md) | Memoria de casos exitosos aprobados por el admin | Propuesta | 2026-12-13 |
 | [030](030-endurecimiento-del-vps.md) | Endurecimiento del VPS | Propuesta | 2026-12-13 |
+| [031](031-despliegue-a-produccion.md) | Despliegue a producción | Propuesta | 2026-12-14 |
+| [032](032-cloudflare-access-y-origin-pulls.md) | Cloudflare Access validado en la API y Authenticated Origin Pulls por zona | Propuesta | 2026-12-14 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

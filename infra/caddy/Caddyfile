@@ -23,6 +23,9 @@
 		}
 		# Cloudflare llega al origen por HTTP/1.1 y HTTP/2; sin HTTP/3.
 		protocols h1 h2
+		# El Host tiene que ser el mismo nombre del saludo TLS (SNI). Caddy ya lo hace solo con
+		# client_auth; va explícito para que no dependa de eso (auditoría de la 8.2).
+		strict_sni_host on
 	}
 	log {
 		output stdout
@@ -30,9 +33,17 @@
 	}
 }
 
-# Certificado de origen de Cloudflare (15 años, solo lo acepta Cloudflare).
+# Certificado de origen de Cloudflare (15 años, solo lo acepta Cloudflare) y Authenticated Origin
+# Pulls por zona (8.2): Cloudflare se presenta con un certificado de cliente propio de esta zona,
+# firmado por una CA que solo existe para esto (docs/05 §4). Sin él, no hay TLS: quien llegue a la
+# IP del VPS por otra zona de Cloudflare, u otra vía, no pasa del saludo.
 (tls_origen) {
-	tls /certs/origen.pem /certs/origen.key
+	tls /certs/origen.pem /certs/origen.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /certs/aop-ca.pem
+		}
+	}
 }
 
 # Solo para probar el compose en una máquina local (MODO_TLS=interno): certificado de la CA
@@ -55,12 +66,15 @@
 }
 
 # Registro de cada petición en JSON, sin lo que da acceso: el JWT de Cloudflare Access, las cookies
-# de sesión y cualquier Authorization. La IP del cliente sí queda, para investigar abusos.
+# de sesión y cualquier Authorization. Tampoco el correo que Access agrega (un dato personal del
+# equipo, Ley 1581): el de quien ingresa queda en la auditoría de la API. La IP del cliente sí
+# queda, para investigar abusos.
 (registro) {
 	log {
 		output stdout
 		format filter {
 			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cf-Access-Authenticated-User-Email delete
 			request>headers>Cookie delete
 			request>headers>Authorization delete
 			resp_headers>Set-Cookie delete
@@ -123,10 +137,9 @@
 	import cabeceras_comunes
 	import registro
 
-	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga: la
-	# firma todavía no la valida nadie, así que esto no basta contra quien llegue por Cloudflare
-	# con una cabecera inventada. Validar el JWT en la API y el certificado de origen por zona
-	# es la tarea 8.2, obligatoria antes de abrir producción (context/12 B74).
+	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga, para
+	# no servir ni las páginas del panel sin él; la firma, la audiencia y la vigencia las revisa
+	# la API en cada /admin-api (8.2, ADR-032), que es donde están los datos.
 	@sin_access not header Cf-Access-Jwt-Assertion *
 	handle @sin_access {
 		respond 403
@@ -157,8 +170,11 @@
 	handle /api/* {
 		respond 404
 	}
+	# Las páginas del panel no necesitan el JWT: solo la API lo revisa.
 	handle {
-		reverse_proxy admin:3002
+		reverse_proxy admin:3002 {
+			header_up -Cf-Access-Jwt-Assertion
+		}
 	}
 }
 

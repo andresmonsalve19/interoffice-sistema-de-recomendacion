@@ -10,6 +10,7 @@ import type { Entorno } from '../entorno.js';
  */
 const NOMBRES_OCULTOS = [
   'authorization',
+  'cf-access-jwt-assertion',
   'cookie',
   'set-cookie',
   'x-api-key',

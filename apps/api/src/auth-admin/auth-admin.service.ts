@@ -54,6 +54,8 @@ export interface SesionAdmin {
 export interface Contexto {
   ip: string;
   userAgent: string;
+  /** Correo con el que se pasó por Cloudflare Access (8.2); solo va a la auditoría del ingreso. */
+  correoAccess?: string;
 }
 
 export interface SesionEmitida {
@@ -671,7 +673,16 @@ export class AuthAdminService {
       userAgent: contexto.userAgent,
     });
     await this.auditar(
-      { actorId: admin.id, accion: 'admin.login', entidadId: admin.id, despues: detalle },
+      {
+        actorId: admin.id,
+        accion: 'admin.login',
+        entidadId: admin.id,
+        // Quién pasó por Access: distingue a otra persona autorizada con la clave y el TOTP
+        // de este admin (auditoría de la 8.2).
+        despues: contexto.correoAccess
+          ? { ...detalle, correoAccess: contexto.correoAccess }
+          : detalle,
+      },
       contexto,
     );
     return {
