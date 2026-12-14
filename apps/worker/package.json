@@ -24,7 +24,7 @@
     "@interoffice/db": "workspace:*",
     "@interoffice/importacion": "workspace:*",
     "@interoffice/shared": "workspace:*",
-    "nodemailer": "^10.6.3",
+    "nodemailer": "^10.6.4",
     "pg-boss": "^12.41.0",
     "zod": "^4.6.7"
   },
