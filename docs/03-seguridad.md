@@ -58,14 +58,15 @@
 
 ## 6. Endurecimiento del VPS
 
-Ver [05 §3](05-guia-despliegue-hostinger.md):
+Lo hace `infra/vps/endurecer.sh` y lo revisa `verificar.sh` (tarea 8.1, [05 §3](05-guia-despliegue-hostinger.md), [ADR-030](adr/030-endurecimiento-del-vps.md)):
 
-- usuario sin root y `PermitRootLogin no`;
-- solo llaves SSH (ed25519), SSH en un puerto alternativo y limitado por UFW;
-- fail2ban;
-- `unattended-upgrades`;
-- Docker con `userns-remap` o rootless si es viable;
-- reloj NTP, que es necesario para el TOTP.
+- usuario de despliegue con UID desde 2000, `PermitRootLogin no` y `AllowUsers` solo con ese usuario;
+- solo llaves SSH (se recomienda ed25519), sin reenvíos (`DisableForwarding`), en un puerto alternativo limitado por UFW; la configuración se comprueba con `sshd -T`, también con `-C` por los bloques `Match`;
+- fail2ban con bloqueos crecientes y tope de un día;
+- `unattended-upgrades` con sus timers; Docker retenido con `apt-mark hold` y la huella de su llave comprobada;
+- solo Cloudflare llega al 80 y al 443: filtro en la cadena `DOCKER-USER` (UFW no ve lo que publica Docker), además de Caddy;
+- reloj con NTP verificado, que es necesario para el TOTP;
+- `userns-remap` y Docker rootless quedan descartados por ahora (ADR-030): los contenedores corren sin root, con `cap_drop`, `no-new-privileges` y `read_only` (tarea 8.3), y la llave de la CI queda restringida al script de despliegue.
 
 ## 7. Verificación
 
@@ -272,7 +273,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - Se recodifica a WebP (lado mayor ≤ 1600 px, girada según la cámara) sin metadatos (EXIF, ubicación, perfiles), con nombre aleatorio en `IMAGENES_DIR/productos/` y permisos 640. Hasta 12 por producto.
   - Del disco solo se borran los archivos que creó la API y que ninguna fila usa, después de confirmar en la BD.
 - **Pendiente:**
-  - **Producción (fase 8), obligatorio antes de exponer el admin:** Caddy enruta `/admin-api/*` solo en el host del panel (no en el del asesor), con `request_body max_size` en la subida de imágenes; el origen solo acepta tráfico de Cloudflare (UFW con sus rangos o _authenticated origin pulls_) o Caddy valida el JWT de Access. Si no, quien encuentre la IP del VPS se salta Access (docs/05 §10).
+  - **Producción (fase 8), obligatorio antes de exponer el admin:** Caddy enruta `/admin-api/*` solo en el host del panel (no en el del asesor), con `request_body max_size` en la subida de imágenes; el origen solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y _authenticated origin pulls_) o Caddy valida el JWT de Access. Si no, quien encuentre la IP del VPS se salta Access (docs/05 §10).
   - Servir las imágenes (fases 4 y 6) con `nosniff`, `Content-Disposition` y una CSP propia, e incluir el volumen en el backup (fase 8). Los archivos son del usuario `node` con permisos 640: decidir si los sirve la API o se comparte el grupo con Caddy.
   - Archivos huérfanos: si el proceso se cae entre escribir la imagen y confirmar en la BD, o si falla el borrado, el archivo queda. Un job del worker debe borrar los `productos/*.webp` de más de 1 hora que ninguna fila use (fase 5).
   - Listados de clientes: hoy un admin con sesión puede recorrer toda la base de a 100. Con el panel (fase 4), poner un límite por sesión y auditar las lecturas masivas o alertar sobre ellas.

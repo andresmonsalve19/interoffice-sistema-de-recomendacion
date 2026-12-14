@@ -46,7 +46,8 @@ jobs:
       - run: pnpm build
       - name: Scripts del VPS (sintaxis y simulación, tarea 8.1)
         run: |
-          shellcheck -S error infra/vps/*.sh
+          shellcheck --version
+          shellcheck -S warning -x infra/vps/*.sh
           bash infra/vps/probar.sh
 
   integracion:
