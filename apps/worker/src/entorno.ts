@@ -1,5 +1,12 @@
 import { isAbsolute } from 'node:path';
+import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
+
+/**
+ * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
+ * Docker): así no se ven en `docker inspect` (docs/03 §8 P4).
+ */
+export const SECRETOS_EN_ARCHIVO = ['DATABASE_URL', 'SMTP_URL', 'OPENAI_API_KEY'] as const;
 
 const esquemaEntorno = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -104,7 +111,7 @@ export function leerEntornoImportaciones(
 }
 
 function validar<T extends z.ZodType>(esquema: T, variables: NodeJS.ProcessEnv): z.infer<T> {
-  const resultado = esquema.safeParse(variables);
+  const resultado = esquema.safeParse(leerSecretosDeArchivos(variables, SECRETOS_EN_ARCHIVO));
   if (!resultado.success) {
     // Solo nombres de variables: nunca se imprimen valores (pueden ser secretos).
     const campos = resultado.error.issues.map((i) => i.path.join('.')).join(', ');

@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./secretos-en-archivo": {
+      "types": "./dist/secretos-en-archivo.d.ts",
+      "default": "./dist/secretos-en-archivo.js"
     }
   },
   "files": [

@@ -1,5 +1,29 @@
+import { isIP } from 'node:net';
 import { isAbsolute, relative, resolve } from 'node:path';
+import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
+
+/**
+ * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
+ * Docker): así no se ven en `docker inspect` (docs/03 §8 P4).
+ */
+export const SECRETOS_EN_ARCHIVO = [
+  'DATABASE_URL',
+  'MASTER_KEY',
+  'TURNSTILE_SECRET',
+  'SMTP_URL',
+] as const;
+
+/**
+ * Las variables del proceso con los secretos leídos de sus archivos. Para las consolas que leen
+ * variables sueltas; la API usa `leerEntorno`, que ya lo hace. Lanza un error con el nombre de
+ * la variable (nunca el valor) si un archivo falta o está mal.
+ */
+export function variablesConSecretos(
+  variables: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  return leerSecretosDeArchivos(variables, SECRETOS_EN_ARCHIVO);
+}
 
 /** 32 bytes en base64 (`openssl rand -base64 32`): la clave de AES-256-GCM. */
 const claveMaestra = z
@@ -37,6 +61,50 @@ export function esSecretoTurnstileDePrueba(secreto: string): boolean {
 }
 
 const LOCALES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Proxies de confianza fuera de producción: la máquina local y las redes privadas. */
+export const PROXY_CONFIABLE_DESARROLLO = ['loopback', 'uniquelocal'];
+
+/** Los grupos de direcciones con nombre que entiende Fastify (proxy-addr). */
+const PROXIES_CON_NOMBRE = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+/** ¿Una IP, un rango CIDR o uno de los grupos con nombre? */
+function esProxyValido(texto: string): boolean {
+  if (PROXIES_CON_NOMBRE.has(texto)) return true;
+  const partes = texto.split('/');
+  const version = isIP(partes[0] ?? '');
+  if (version === 0 || partes.length > 2) return false;
+  const prefijo = partes[1];
+  if (prefijo === undefined) return true;
+  return /^\d{1,3}$/.test(prefijo) && Number(prefijo) <= (version === 4 ? 32 : 128);
+}
+
+/**
+ * En producción, solo IP o rangos acotados: nada de grupos con nombre ni rangos amplios (menos
+ * de /16 en IPv4 o de /64 en IPv6), que abarcarían otros contenedores o redes.
+ */
+export function esProxyAcotado(texto: string): boolean {
+  if (PROXIES_CON_NOMBRE.has(texto)) return false;
+  const [ip = '', prefijo] = texto.split('/');
+  if (prefijo === undefined) return true;
+  return Number(prefijo) >= (isIP(ip) === 4 ? 16 : 64);
+}
+
+/**
+ * Quién puede decir la IP del cliente con X-Forwarded-For (docs/03 §8 P5): IP, rangos CIDR o
+ * `loopback`, `linklocal` y `uniquelocal`, separados por comas. En producción, la IP fija de
+ * Caddy en la red del borde (infra/docker-compose.yml): ningún otro contenedor puede hacerse
+ * pasar por otro cliente ni saltarse los límites por IP.
+ */
+const proxyConfiable = z
+  .string()
+  .transform((texto) =>
+    texto
+      .split(',')
+      .map((parte) => parte.trim())
+      .filter((parte) => parte !== ''),
+  )
+  .pipe(z.array(z.string().refine(esProxyValido)).min(1).max(32));
 
 /** ¿El origen es de una máquina local (el Docker de desarrollo corre en modo producción)? */
 function esOrigenLocal(origenWeb: string): boolean {
@@ -91,6 +159,8 @@ const esquemaEntorno = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     API_PUERTO: z.coerce.number().int().min(1).max(65535).default(4000),
+    /** Obligatorio en producción; fuera de ella, `loopback,uniquelocal`. */
+    PROXY_CONFIABLE: proxyConfiable.optional(),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     /** Cifra los secretos TOTP del admin y, desde la fase 5, las claves de IA (docs/03 §2). */
     MASTER_KEY: claveMaestra,
@@ -159,6 +229,17 @@ const esquemaEntorno = z
     { path: ['MASTER_KEY'], message: 'Clave maestra débil' },
   )
   .refine(
+    // Sin valor por defecto en producción: confiar en cualquier IP privada dejaría que otro
+    // contenedor dijera ser cualquier cliente.
+    (entorno) => entorno.NODE_ENV !== 'production' || entorno.PROXY_CONFIABLE !== undefined,
+    { path: ['PROXY_CONFIABLE'], message: 'Falta el proxy de confianza' },
+  )
+  .refine(
+    (entorno) =>
+      entorno.NODE_ENV !== 'production' || (entorno.PROXY_CONFIABLE ?? []).every(esProxyAcotado),
+    { path: ['PROXY_CONFIABLE'], message: 'Proxy de confianza demasiado amplio' },
+  )
+  .refine(
     // Sin valor por defecto en producción: falla al arrancar y no con un 403 en cada cambio.
     // Se acepta http://localhost porque el Docker de desarrollo corre en modo producción.
     (entorno) => entorno.NODE_ENV !== 'production' || entorno.ADMIN_ORIGEN !== undefined,
@@ -200,6 +281,7 @@ const esquemaEntorno = z
   )
   .transform((entorno) => ({
     ...entorno,
+    PROXY_CONFIABLE: entorno.PROXY_CONFIABLE ?? PROXY_CONFIABLE_DESARROLLO,
     WEB_ORIGEN: entorno.WEB_ORIGEN ?? WEB_ORIGEN_DESARROLLO,
     TURNSTILE_SECRET: entorno.TURNSTILE_SECRET ?? TURNSTILE_SECRETO_PRUEBA,
     SMTP_URL: entorno.SMTP_URL ?? SMTP_URL_DESARROLLO,
@@ -235,7 +317,7 @@ function dentroDe(carpeta: string, ruta: string): boolean {
 export type Entorno = z.output<typeof esquemaEntorno>;
 
 export function leerEntorno(variables: NodeJS.ProcessEnv = process.env): Entorno {
-  const resultado = esquemaEntorno.safeParse(variables);
+  const resultado = esquemaEntorno.safeParse(variablesConSecretos(variables));
   if (!resultado.success) {
     // Solo nombres de variables: nunca se imprimen valores (pueden ser secretos).
     const campos = [...new Set(resultado.error.issues.map((i) => i.path.join('.')))].join(', ');

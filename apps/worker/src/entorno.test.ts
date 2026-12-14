@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   CORREO_REMITENTE_DESARROLLO,
   leerEntorno,
@@ -90,5 +93,38 @@ describe('leerEntorno (worker)', () => {
     expect(() =>
       leerEntornoCorreo({ DATABASE_URL: url, CORREO_REMITENTE: 'a@b.co\r\nBcc: x@y.co' }),
     ).toThrow(/CORREO_REMITENTE/);
+  });
+});
+
+describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
+  const carpeta = mkdtempSync(join(tmpdir(), 'entorno-worker-'));
+  afterAll(() => rmSync(carpeta, { recursive: true, force: true }));
+  const archivo = (nombre: string, contenido: string) => {
+    const ruta = join(carpeta, nombre);
+    writeFileSync(ruta, contenido);
+    return ruta;
+  };
+
+  it('lee DATABASE_URL, SMTP_URL y OPENAI_API_KEY de sus archivos', () => {
+    const url = archivo('url', 'postgresql://u:p@db:5432/x\n');
+    expect(leerEntorno({ DATABASE_URL_FILE: url }).DATABASE_URL).toBe('postgresql://u:p@db:5432/x');
+    expect(
+      leerEntornoCorreo({
+        DATABASE_URL_FILE: url,
+        SMTP_URL_FILE: archivo('smtp', 'smtps://u:c@smtp.ejemplo.co:465\n'),
+      }).SMTP_URL,
+    ).toBe('smtps://u:c@smtp.ejemplo.co:465');
+    expect(
+      leerEntornoEmbeddings({
+        DATABASE_URL_FILE: url,
+        OPENAI_API_KEY_FILE: archivo('openai', 'sk-prueba\n'),
+      }).OPENAI_API_KEY,
+    ).toBe('sk-prueba');
+  });
+
+  it('falla si vienen el valor y el archivo', () => {
+    expect(() =>
+      leerEntorno({ DATABASE_URL: 'postgresql://u:p@db/x', DATABASE_URL_FILE: archivo('d', 'x') }),
+    ).toThrow('DATABASE_URL y DATABASE_URL_FILE no pueden venir juntas.');
   });
 });

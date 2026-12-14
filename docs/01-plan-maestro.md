@@ -128,7 +128,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 |---|---|---|
 | 8.1 VPS endurecido: usuario sin root, solo llaves, UFW, fail2ban, actualizaciones automáticas | Checklist en [05](05-guia-despliegue-hostinger.md). **Preparada:** `infra/vps/endurecer.sh` (con el filtro de Cloudflare en `DOCKER-USER`), `verificar.sh` y `probar.sh` en la CI; se aplica cuando exista el VPS (1.5), decisiones en [ADR-030](adr/030-endurecimiento-del-vps.md) y context/12 B73 | devops-hostinger |
 | 8.2 Cloudflare: DNS, proxy, WAF, Turnstile y Access para el admin | El admin no abre sin pasar por Access | devops-hostinger |
-| 8.3 CD: GHCR → SSH → `docker compose pull && up -d` + migraciones | Desplegar es hacer merge a `main` | devops-hostinger |
+| 8.3 CD: GHCR → SSH → imágenes firmadas y verificadas + migraciones ([ADR-031](adr/031-despliegue-a-produccion.md)) | Desplegar es crear un tag `v*` en `main` (con autorización) y aprobar el entorno `produccion`; se revierte con una orden | devops-hostinger |
 | 8.4 Backups cifrados fuera del VPS + **prueba de restauración** | Restauración documentada | devops-hostinger |
 | 8.5 Monitoreo: Uptime Kuma, Sentry, alertas de gasto | — | devops-hostinger |
 | 8.6 Pentest con checklist OWASP ASVS L2 + revisión final | Cero críticos o altos abiertos | auditor-seguridad |

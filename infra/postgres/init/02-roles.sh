@@ -10,7 +10,13 @@
 # en CI con PGHOST/PGPASSWORD definidos (psql toma la conexión del entorno).
 set -euo pipefail
 : "${APP_DB_USER:?Falta APP_DB_USER}"
-: "${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD}"
+# En producción la clave llega como secreto de Docker (APP_DB_PASSWORD_FILE, infra/docker-compose.yml),
+# igual que POSTGRES_PASSWORD_FILE en la imagen: así no aparece en `docker inspect`.
+if [[ -n "${APP_DB_PASSWORD_FILE:-}" ]]; then
+  [[ -z "${APP_DB_PASSWORD:-}" ]] || { echo "Use APP_DB_PASSWORD o APP_DB_PASSWORD_FILE, no las dos." >&2; exit 1; }
+  APP_DB_PASSWORD="$(<"$APP_DB_PASSWORD_FILE")"
+fi
+: "${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD (o APP_DB_PASSWORD_FILE)}"
 
 psql -v ON_ERROR_STOP=1 \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \

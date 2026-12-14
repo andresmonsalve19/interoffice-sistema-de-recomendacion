@@ -55,6 +55,9 @@ services:
     environment:
       NODE_ENV: production # igual que en el despliegue
       API_PUERTO: 4000
+      # En local la API recibe de las apps por la red de Docker; en el despliegue, solo la IP fija
+      # de Caddy (docs/03 §8, P5).
+      PROXY_CONFIABLE: loopback,uniquelocal
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
       MASTER_KEY: ${MASTER_KEY:?Falta MASTER_KEY en .env (openssl rand -base64 32)}
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
