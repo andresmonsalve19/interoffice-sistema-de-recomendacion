@@ -592,6 +592,15 @@ export function FormularioIngreso({
                   dígitos que muestra la app.
                 </li>
               </ol>
+              {/* El gestor de contraseñas sabe a qué cuenta guardar la nueva (ASVS 6.2.7). */}
+              <input
+                type="email"
+                name="usuario"
+                autoComplete="username"
+                value={correo}
+                readOnly
+                hidden
+              />
               <Campo
                 ref={campoNueva}
                 etiqueta="Contraseña nueva"

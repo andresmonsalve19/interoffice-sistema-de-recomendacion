@@ -50,11 +50,13 @@ export interface SesionAbierta {
   vence: string;
   ip: string;
   navegador: string;
+  /** `false` si alguien escribió la contraseña y no el código (sesión pendiente). */
+  segundoFactor: boolean;
   /** La de esta pestaña: se cierra con «Salir», no desde la lista. */
   actual: boolean;
 }
 
-/** Mismos límites que la API (contrasenas.ts y cuenta.controller.ts). */
+/** Mismos límites que la API (`api/auth-admin/contrasenas.ts`). */
 export const MIN_CONTRASENA = 12;
 export const MAX_CONTRASENA = 256;
 

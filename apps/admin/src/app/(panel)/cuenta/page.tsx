@@ -27,7 +27,7 @@ function mensajeCuenta(error: unknown): Resultado {
   return { texto: mensajeDe(error), tono: 'error' };
 }
 
-function CambioContrasena() {
+function CambioContrasena({ alCambiar }: { alCambiar: () => void }) {
   const { pedir } = useSesion();
   const campoActual = useRef<HTMLInputElement>(null);
   const campoNueva = useRef<HTMLInputElement>(null);
@@ -82,6 +82,8 @@ function CambioContrasena() {
         texto: 'Contraseña cambiada. Se cerraron sus sesiones en los demás equipos.',
         tono: 'exito',
       });
+      // Las demás sesiones se cerraron: la lista de sesiones abiertas se pide de nuevo.
+      alCambiar();
     } catch (error) {
       if (esError(error, 'credenciales_invalidas')) {
         // Tras la reautenticación, la única causa es la contraseña actual errada. El mensaje
@@ -284,10 +286,15 @@ function CodigosNuevos() {
   );
 }
 
-function SesionesAbiertas() {
+function SesionesAbiertas({ version }: { version: number }) {
   const { pedir } = useSesion();
   const consulta = useConsulta<{ sesiones: SesionAbierta[] }>('cuenta/sesiones');
   const sesiones = consulta.datos?.sesiones ?? null;
+  const { recargar } = consulta;
+  const primeraVersion = useRef(version);
+  useEffect(() => {
+    if (version !== primeraVersion.current) recargar();
+  }, [version, recargar]);
   const titulo = useRef<HTMLHeadingElement>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [cerrando, setCerrando] = useState<string | null>(null);
@@ -298,21 +305,24 @@ function SesionesAbiertas() {
     cerrandoRef.current = true;
     setCerrando(sesion.id);
     setResultado(null);
+    let cerrada = false;
     try {
       await pedir<void>(`cuenta/sesiones/${encodeURIComponent(sesion.id)}/cerrar`, {
         metodo: 'POST',
         accion: 'cerrar la sesión de otro equipo',
       });
+      cerrada = true;
       setResultado({ texto: 'Sesión cerrada.', tono: 'exito' });
     } catch (error) {
       setResultado(mensajeCuenta(error));
     } finally {
       cerrandoRef.current = false;
       setCerrando(null);
-      // El botón desaparece con la fila: el foco vuelve al título de la sección.
-      titulo.current?.focus();
+      // El botón desaparece con la fila: el foco vuelve al título de la sección. Si la sesión
+      // sigue (canceló la confirmación o hubo un error), el foco se queda en su botón.
+      if (cerrada) titulo.current?.focus();
       // La reautenticación rota la sesión actual: la lista se pide de nuevo.
-      consulta.recargar();
+      recargar();
     }
   }
 
@@ -353,17 +363,30 @@ function SesionesAbiertas() {
                         Este equipo
                       </span>
                     ) : null}
+                    {sesion.segundoFactor ? null : (
+                      <span className="ml-2 rounded bg-amber-50 px-2 py-0.5 text-sm font-normal text-amber-900">
+                        Sin el código de la app
+                      </span>
+                    )}
                   </p>
                   <p className="text-sm text-neutral-700">
                     IP {sesion.ip} · entró el {fechaHora(sesion.inicio)} · último uso el{' '}
                     {fechaHora(sesion.ultimoUso)}
                   </p>
+                  {sesion.segundoFactor ? null : (
+                    <p className="text-sm text-neutral-700">
+                      Alguien escribió su contraseña y no ha puesto el código. Si no fue usted,
+                      ciérrela y cambie la contraseña.
+                    </p>
+                  )}
                 </div>
                 {sesion.actual ? null : (
                   <Boton
                     variante="secundario"
                     onClick={() => void cerrar(sesion)}
                     ocupado={cerrando === sesion.id}
+                    // Mientras se cierra una, las demás no responden (el clic se ignora en cerrar()).
+                    aria-disabled={cerrando !== null || undefined}
                     textoOcupado="Cerrando…"
                     aria-label={`Cerrar la sesión de ${describirNavegador(sesion.navegador)}, IP ${sesion.ip}`}
                   >
@@ -468,12 +491,14 @@ function Sesiones() {
 }
 
 export default function PaginaCuenta() {
+  // Sube cuando cambia la contraseña (cierra las demás sesiones): la lista se pide de nuevo.
+  const [versionSesiones, setVersionSesiones] = useState(0);
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold text-neutral-900">Mi cuenta</h1>
-      <CambioContrasena />
+      <CambioContrasena alCambiar={() => setVersionSesiones((v) => v + 1)} />
       <CodigosNuevos />
-      <SesionesAbiertas />
+      <SesionesAbiertas version={versionSesiones} />
       <Sesiones />
     </div>
   );
