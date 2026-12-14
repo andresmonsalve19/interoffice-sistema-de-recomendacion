@@ -139,7 +139,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ### Fase 9 · Entrega
 | Tarea | Agente |
 |---|---|
-| 9.1 Manual del admin (cargar Excel, gestionar IA, aprobar mejoras) | arquitecto-planificador |
+| 9.1 Manual del admin (cargar Excel, gestionar IA, aprobar mejoras). **Hecha:** [docs/10](10-manual-del-admin.md), escrito a partir de las pantallas del panel; se actualiza cuando lleguen los productos, las imágenes y los paquetes al panel | arquitecto-planificador |
 | 9.2 Borrar los datos `esPrueba` y cargar los reales por Excel | usuario + datos-importacion |
 | 9.3 Migrar a interoffice.com.co (subdominio `asesor.`) | devops-hostinger |
 | 9.4 Resolver los pendientes de `context/12` | usuario + Interoffice |

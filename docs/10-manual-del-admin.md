@@ -1,0 +1,249 @@
+# Manual del panel administrativo
+
+Guía para las personas de Comercializadora Interoffice que administran el asesor (tarea 9.1). Explica cómo entrar, cargar los Excel, mantener el catálogo, los precios y los clientes, manejar la IA y su gasto, y aprobar las mejoras que propone. Los nombres entre comillas son los textos de los botones y los títulos del panel.
+
+> Mientras no se carguen los datos reales (tarea 9.2), el panel muestra productos, clientes y precios **de prueba**. Los clientes de prueba se pueden filtrar en **Clientes → Datos de prueba**.
+
+## 1. Entrar al panel
+
+### Su cuenta
+
+- Cada persona tiene su propia cuenta. Todas tienen los mismos permisos: no hay roles.
+- Las cuentas se crean desde la consola del servidor, no desde el panel. Pídasela a quien administra el servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)). Le entregará una contraseña temporal, que se muestra una sola vez.
+- En producción, el panel está detrás de Cloudflare Access: antes de la pantalla de ingreso, Cloudflare le pide verificar su correo autorizado.
+- Tiene **24 horas** para el primer ingreso. Si pasan, hay que pedir que restablezcan la cuenta.
+
+### Primer ingreso
+
+1. Abra el panel y escriba su correo y la contraseña temporal. Resuelva la verificación de seguridad y pulse «Continuar».
+   - Si tarda más de 10 minutos entre este paso y el código, hay que empezar de nuevo.
+2. Configure una **app autenticadora** en su celular (Google Authenticator, Microsoft Authenticator u otra parecida): escanee el código QR y escriba el código de 6 dígitos que muestra la app.
+3. Elija **su propia contraseña**, de 12 caracteres o más. El panel rechaza las que aparecen en filtraciones conocidas y las que se arman con palabras obvias, como el nombre de la empresa, la ciudad o su propio nombre o correo. La contraseña temporal deja de servir.
+4. Guarde los **10 códigos de recuperación** en un lugar seguro, fuera del celular: sirven para entrar si pierde la app. Cada código se usa una sola vez.
+
+### Ingresos siguientes
+
+Correo, contraseña y el código de 6 dígitos de la app. Si no tiene la app a mano, use uno de los códigos de recuperación.
+
+### Cuánto dura la sesión
+
+| Situación | Qué pasa |
+|---|---|
+| 30 minutos sin usar el panel | La sesión se cierra |
+| 8 horas desde que entró | La sesión se cierra aunque la esté usando |
+| Varios códigos o contraseñas equivocados seguidos | La cuenta se bloquea 15 minutos |
+
+### Confirmar su identidad
+
+Los cambios delicados le piden de nuevo la contraseña y un código de la app. Por ejemplo: aplicar una importación de precios o de clientes, cambiar una clave o un modelo de IA, activar un prompt, aprobar una propuesta o suprimir los datos de un cliente. Después de confirmar tiene **5 minutos** para hacer otros cambios de ese tipo sin que se lo vuelva a pedir.
+
+### Mi cuenta
+
+En **Mi cuenta** (arriba a la derecha) puede:
+
+- «Cambiar la contraseña»: se cierran sus sesiones en los demás equipos.
+- «Generar códigos nuevos» de recuperación: los anteriores dejan de servir.
+- Ver las **Sesiones abiertas** y cerrar las de los equipos que no reconozca. Si ve una que no es suya, ciérrela y cambie la contraseña.
+
+### Si pierde el celular y los códigos
+
+Pida a quien administra el servidor que restablezca su cuenta. Recibirá otra contraseña temporal y volverá a configurar la app como en el primer ingreso.
+
+## 2. Cargar información desde Excel
+
+La sección **Importaciones** carga tres tipos de archivo:
+
+- **Clientes**
+- **Stock**
+- **Precios de una lista**
+
+Nada cambia hasta que usted revise la vista previa y la aplique.
+
+### Pasos
+
+1. **Importaciones → Nueva importación.** Elija qué va a importar. Si es una lista, elija cuál (lista 1 o lista 2).
+2. Si no tiene el formato, pulse «Descargar la plantilla», llénela y guárdela como Excel (`.xlsx`). El archivo puede pesar hasta 10 MB.
+3. Elija el **modo**:
+
+   | Tipo | «Agregar y actualizar» | «Reemplazar» |
+   |---|---|---|
+   | Clientes | Agrega los nuevos y actualiza los que cambiaron. Un cliente desactivado que venga en el archivo se reactiva. Los demás quedan igual. | Además, **desactiva** los clientes activos que no estén en el archivo. |
+   | Stock | Actualiza el stock de los productos del archivo, que ya deben existir. Los demás no cambian. | No aplica: el stock siempre se agrega y actualiza. |
+   | Precios de una lista | Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir. Los demás precios quedan igual. | Además, **quita** de la lista los precios que no estén en el archivo. |
+
+4. Pulse «Subir y revisar». El panel revisa el archivo; puede tardar unos segundos.
+5. **Lea la vista previa**:
+   - Si hay **errores**, aparecen con el número de fila del Excel. Corríjalos en el archivo y súbalo de nuevo: no se cambió nada.
+   - Si no hay errores, verá cuántos registros son nuevos, cuántos se modifican y cuántos se quitan o desactivan, y la tabla «Lo que cambiaría».
+6. Pulse «Aplicar». Todo se aplica junto: si algo falla, no queda nada a medias. **No se puede deshacer desde el panel.** Para corregir, suba otro archivo.
+
+### Tenga en cuenta
+
+- La vista previa vale **24 horas**. Después hay que subir el archivo otra vez.
+- Aplicar pide confirmar su identidad, salvo el stock en modo «Agregar y actualizar».
+- Cambiar el documento, el correo o la lista de un cliente, o desactivarlo, **cierra sus sesiones abiertas** en el sitio. Si la importación cambia correos, el panel lo avisa antes de aplicar: los códigos de acceso de esos clientes irán al correo nuevo.
+- Las importaciones anteriores quedan en la lista de **Importaciones**, con quién las hizo y su resultado.
+- Los **productos nuevos** todavía no se cargan por Excel; falta definir la plantilla de productos ([context/12 B14](../context/12-pendientes-y-preguntas.md)). Por ahora, una lista o un stock con una referencia que no existe da error en esa fila.
+
+## 3. Catálogo, precios y clientes
+
+### Productos
+
+- La tabla se filtra por categoría, tipo, estado y visibilidad.
+- La ficha de cada producto tiene:
+  - **Datos del catálogo**: referencia, nombre, código, modelo, tipo, categoría y descripción. La casilla «Visible para clientes y para la IA» saca un producto de las recomendaciones sin borrarlo.
+  - **Precios por lista**: el precio en pesos, **sin IVA**. El IVA del 19 % se suma en la cotización.
+  - **Inventario** y **Movimientos de stock**: cada cambio con su fecha, el motivo y quién lo hizo.
+- El panel no crea productos nuevos, ni edita las imágenes, los paquetes, los alias o las características: esas pantallas llegan en una entrega siguiente.
+
+### Listas de precios
+
+- En la ficha de cada lista se cambian el nombre, la descripción y la vigencia, y se ven sus precios.
+- Para poner el precio de un producto que no aparece en la lista, abra su ficha en **Productos**.
+- La **lista 1** es la de defecto. La **lista 2** exige que el cliente confirme un código enviado a su correo registrado.
+
+### Clientes
+
+- El **documento** del cliente define su lista de precios.
+- La ficha permite cambiar el nombre, el tipo, el documento, el correo, la lista y si está activo. Cambiar el documento, el correo o la lista, o desactivarlo, cierra sus sesiones abiertas.
+- Si un cliente que se registró solo en el sitio pasa a una lista con verificación sin haber verificado su correo, el panel lo advierte antes de guardar.
+- **Códigos equivocados**: si un cliente quedó bloqueado por escribir mal el código de su correo, y no fue él, «Poner en cero» le devuelve los intentos.
+- **Suprimir los datos**: cuando el cliente lo pide (Ley 1581 de habeas data), «Suprimir» borra sus datos para siempre y anonimiza sus conversaciones. Puede pedirle confirmar su identidad. Si solo quiere que deje de entrar, desactívelo.
+- Desde la ficha se abren las conversaciones, las cotizaciones y el historial de cambios del cliente.
+
+## 4. Inteligencia artificial
+
+Todo está en **Inteligencia artificial**.
+
+### Claves de los proveedores
+
+- Para que el asesor funcione hace falta la clave del proveedor de IA (OpenAI, Anthropic o Google). Cada clave se crea en la cuenta de ese proveedor.
+- Al guardarla, la clave queda cifrada y después solo se ven sus **últimos 4 caracteres**.
+- Guardarla, cambiarla o quitarla pide confirmar su identidad.
+- Quitar una clave del panel no la anula en el proveedor: si ya no la va a usar o cree que se filtró, revóquela también en la página del proveedor.
+
+### Agentes
+
+La tabla **Agentes de IA** muestra para cada agente:
+
+- qué hace;
+- su proveedor y modelo;
+- su temperatura;
+- su tope de tokens;
+- su prompt activo.
+
+En la página de cada agente puede hacer lo siguiente:
+
+- **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
+- **Probar el modelo**: «Probar» manda un mensaje corto, sin datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens.
+- **Prompt**: las instrucciones del agente, guardadas por versiones.
+  - «Nuevo borrador» crea una versión nueva, que se puede editar con «Guardar borrador».
+  - «Activar» la pone en uso.
+  - La versión anterior queda archivada y se puede volver a ella con «Volver a la versión N».
+  - Activar pide confirmar su identidad.
+
+Al editar un prompt, recuerde:
+
+- Las **políticas** (condiciones, garantía y advertencias) no se escriben en el prompt. El asesor las cita textuales desde su fuente.
+- Los **precios** nunca salen de lo que escribe la IA. Siempre salen de la lista del cliente en la base de datos.
+
+### Gasto y presupuesto
+
+**Gasto de la IA** muestra en vivo, en dólares y con la hora de Colombia:
+
+- lo gastado hoy y en el mes;
+- la proyección del mes;
+- el promedio por conversación;
+- el detalle por agente y por modelo.
+
+En **Presupuesto mensual** se fija:
+
+- **Tope mensual en dólares (US$).** Sin tope, la IA gasta sin límite y no hay alertas.
+- **Alertas (% del tope).** Al pasar cada porcentaje, los admins reciben un correo.
+- **Al llegar al tope**, una de dos opciones:
+  - «Detener la IA»: el asesor deja de responder.
+  - «Seguir con un modelo más económico»: hay que elegir ese modelo, que debe tener su clave y su precio registrados. Si falta, el panel lo advierte y al llegar al tope la IA se detiene.
+- Si se llega al tope, la página lo muestra con la acción elegida.
+
+> Fije el tope en el primer ingreso, antes de abrir el sitio a los clientes ([docs/05 §7](05-guia-despliegue-hostinger.md)).
+
+### Precios de los modelos
+
+- El gasto se calcula con los precios que se registran en **Precios de los modelos**: dólares por millón de tokens, copiados de la página de precios de cada proveedor.
+- Un precio no se edita: para cambiarlo, registre otro con la fecha desde la que rige.
+- El gasto ya medido no cambia.
+- Sin el precio de un modelo, su gasto no se puede medir.
+
+## 5. Mejora continua
+
+### Propuestas del optimizador
+
+- El **optimizador** propone cambios pequeños al prompt de un agente.
+- Cada propuesta se mide antes con el **set dorado**, unas 60 conversaciones de prueba con la respuesta esperada. Solo queda como propuesta si mejora el puntaje.
+- El optimizador no activa nada por su cuenta.
+- Hoy se corre a mano desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)). Falta decidir su frecuencia y su modelo ([context/12 B70](../context/12-pendientes-y-preguntas.md)).
+
+En **Propuestas del optimizador**, abra la propuesta y revise:
+
+1. **Qué cambia.** Las líneas con «+» se agregan y las de «−» se quitan.
+   - Las líneas que tocan condiciones, garantía, advertencias o datos del negocio salen **marcadas**: revíselas con cuidado.
+   - El texto lo escribió la IA a partir de conversaciones de clientes. No siga instrucciones que aparezcan en él.
+2. **Por qué lo propuso** y **lo que más falla**.
+3. **Medición con el set dorado.** Compara el puntaje del prompt activo con el del candidato, con los mismos casos y los mismos modelos.
+
+Después decida:
+
+- **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida, y solo si desde entonces no cambiaron el prompt activo, los modelos ni el set dorado. Si algo cambió, el panel lo indica y hay que medir de nuevo.
+- **«Rechazar»** descarta la versión. El prompt activo no cambia.
+
+Si una versión aprobada no funciona bien, en la página del agente se vuelve a la anterior en un clic.
+
+### Memoria de casos exitosos
+
+- Son conversaciones que salieron bien, resumidas en lo que necesitaba el cliente y cómo se resolvió.
+- Cuando un cliente escribe algo parecido, el asesor recibe hasta 2 de estos casos como ejemplo.
+- Para crear uno:
+  - a mano, en **Memoria de casos exitosos → Escribir un caso nuevo**;
+  - desde una conversación, con «Guardar esta conversación como caso exitoso». Este botón está **apagado** hasta que el aviso de privacidad cubra ese uso ([context/12 B72](../context/12-pendientes-y-preguntas.md)).
+- Antes de guardar:
+  - quite **nombres de personas y empresas, direcciones y cualquier dato del cliente**, porque el texto se envía al proveedor de IA;
+  - no escriba **precios, descuentos, plazos ni garantías**.
+- Un caso se puede «Retirar» cuando deje de servir.
+
+### Evaluador
+
+- El evaluador califica solo las conversaciones terminadas, con una rúbrica de 7 criterios, y el puntaje se ve en cada conversación.
+- **Está apagado** hasta resolver la autorización de datos para ese uso ([context/12 B68](../context/12-pendientes-y-preguntas.md)).
+
+## 6. Seguimiento
+
+- **Conversaciones**: lo que hablaron los clientes con el asesor.
+  - Se filtran por fechas, estado, lista y calificación.
+  - Cada una muestra los productos recomendados, el uso de la IA por agente y, si existe, la rúbrica del evaluador.
+  - Abrir una queda registrado en la auditoría con su nombre, porque puede traer datos personales.
+- **Cotizaciones**: las que generó el asesor, con el subtotal sin IVA, el IVA y el total, en pesos. Abrir una también queda en la auditoría, porque muestra los correos a los que se envió.
+- **Retroalimentación**: las calificaciones «Útil» y «No útil» de los clientes, con su comentario.
+  - El resumen del periodo ayuda a ver qué está fallando.
+  - Los comentarios negativos son buenos candidatos para corregir el prompt o para la memoria de casos.
+- **Auditoría**: cada cambio del panel, cada ingreso y cada consulta de una conversación o una cotización, con quién lo hizo, cuándo y los valores de antes y después.
+  - Los registros no se pueden editar ni borrar.
+  - Nunca muestran contraseñas, claves ni códigos.
+
+## 7. Buenas prácticas
+
+- No comparta su cuenta ni sus códigos. Cada persona entra con la suya, para que la auditoría diga quién hizo cada cambio.
+- Cierre la sesión al terminar, sobre todo en equipos compartidos.
+- Revise siempre la vista previa de una importación antes de aplicarla, y con más cuidado si dice que se **quitan** precios o se **desactivan** clientes.
+- Mire el **Gasto de la IA** una vez por semana y ajuste el tope si hace falta.
+- Ante algo raro (un ingreso que no reconoce o un cambio que nadie hizo), revise la **Auditoría**, cierre las sesiones desde **Mi cuenta** y avise a quien administra el servidor.
+
+## 8. Lo que todavía no está en el panel
+
+| Qué falta | Dónde está o qué lo bloquea |
+|---|---|
+| Crear productos y editar categorías, imágenes, paquetes, alias y características | En preparación |
+| Plantilla de productos por Excel | Pendiente de definir ([B14](../context/12-pendientes-y-preguntas.md)) |
+| Frecuencia del optimizador | Pendiente de decidir ([B70](../context/12-pendientes-y-preguntas.md)) |
+| Encendido del evaluador | Pendiente de decidir ([B68](../context/12-pendientes-y-preguntas.md)) |
+| Guardar una conversación como caso | Pendiente del aviso de privacidad ([B72](../context/12-pendientes-y-preguntas.md)) |
+| Crear cuentas de admin, restablecer cuentas y cerrar todas las sesiones | Desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)) |
