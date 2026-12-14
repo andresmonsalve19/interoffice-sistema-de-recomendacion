@@ -70,7 +70,11 @@ case "$1" in
     contenedor="$1"
     shift
     case "$1" in
-      pg_dump) hay dump_falla && exit 1; printf 'VOLCADO'; exit 0 ;;
+      pg_dump)
+        hay dump_falla && exit 1
+        hay dump_vacio && exit 0
+        if hay dump_malo; then printf 'BASURA'; else printf 'VOLCADO'; fi
+        exit 0 ;;
       pg_restore)
         entrada="$(cat)"
         [[ "$entrada" == VOLCADO ]] || exit 1
@@ -191,6 +195,18 @@ nuevo
 touch "$DATOS/dump_falla"
 falla_con "si pg_dump falla" "pg_dump falló" bash "$R" respaldar
 no_contiene "$LOG" "restic backup" "sin volcado no sube nada"
+nuevo
+touch "$DATOS/dump_vacio"
+falla_con "con el volcado vacío" "quedó vacío" bash "$R" respaldar
+nuevo
+touch "$DATOS/dump_malo"
+falla_con "con un volcado ilegible" "no se puede leer con pg_restore" bash "$R" respaldar
+no_contiene "$LOG" "restic backup" "un volcado ilegible no se sube"
+nuevo
+printf '$(touch %s)\nRESTIC_REPOSITORY=s3:https://cuenta.r2.cloudflarestorage.com/r\nAWS_ACCESS_KEY_ID=x$(touch %s)\n' \
+  "$DATOS/ejecutado" "$DATOS/ejecutado" >"$CONF/restic.env"
+bash "$R" respaldar >"$TMP/salida" 2>&1 || true
+[[ ! -e "$DATOS/ejecutado" ]] && ok "restic.env no se ejecuta" || no "se ejecutó código de restic.env"
 nuevo
 touch "$DATOS/backup_falla"
 falla_con "si restic backup falla" "restic backup falló" bash "$R" respaldar
