@@ -13,6 +13,8 @@
 #   interoffice-respaldos respaldar   pg_dump de la BD + imágenes + .env → restic, y retención
 #   interoffice-respaldos probar      restaura el último backup en una BD desechable y la revisa
 #   interoffice-respaldos estado      últimos backups, último éxito y última falla de cada orden
+#   interoffice-respaldos aviso       guarda la ficha del monitor push de Uptime Kuma (8.5): cada
+#                                     respaldo y cada prueba le avisan si salieron bien
 #   interoffice-respaldos restaurar <carpeta> [instantánea]
 #                                     solo extrae los archivos de un backup en <carpeta> (vacía);
 #                                     cargarlos en producción es a mano (docs/05 §8)
@@ -62,10 +64,49 @@ fallar() {
   if [[ -n "$ANOTAR_FALLA" && -d "$TRABAJO" ]]; then
     printf '%s falla: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >"$ANOTAR_FALLA" 2>/dev/null || true
   fi
+  if ((AVISAR_KUMA)); then avisar_kuma down "$*" || true; fi
   exit 1
 }
 aviso() { echo "· $*"; }
 bien() { echo "✔ $*"; }
+
+# Aviso a Uptime Kuma (8.5, ADR-034). Cada respaldo y cada prueba le dicen a un monitor «push» de
+# Kuma si salieron bien; si en un día no llega un aviso bueno, Kuma alerta, y así se nota también
+# un timer que no corrió. La ficha del monitor (la parte final de su URL de push) va en
+# $ARCHIVO_AVISO, solo para root. El aviso sale desde dentro del contenedor de Kuma, con la ficha
+# por la entrada estándar: sin un puerto publicado y sin la ficha en la línea de órdenes (ps).
+ARCHIVO_AVISO="$CONF/aviso-kuma"
+AVISAR_KUMA=0
+AVISO_JS='let d="";process.stdin.setEncoding("utf8");process.stdin.on("data",(c)=>{d+=c;});
+process.stdin.on("end",async()=>{const [ficha,status,msg]=d.split("\n");
+const url="http://127.0.0.1:3001/api/push/"+encodeURIComponent(ficha)+"?"+new URLSearchParams({status,msg});
+try{const r=await fetch(url,{signal:AbortSignal.timeout(10000)});const j=await r.json();
+process.exit(j&&j.ok===true?0:1);}catch{process.exit(1);}});'
+
+ficha_valida() { [[ "$1" =~ ^[A-Za-z0-9_-]{8,128}$ ]]; }
+
+# avisar_kuma up|down <mensaje>. Sin la ficha no hace nada; si Kuma no recibe el aviso, lo dice y
+# devuelve 1, pero nunca hace fallar el respaldo ni la prueba.
+avisar_kuma() {
+  local estado="$1" mensaje="${2//$'\n'/ }" ficha contenedor
+  [[ -f "$ARCHIVO_AVISO" ]] || return 0
+  ficha="$(tr -d '[:space:]' <"$ARCHIVO_AVISO")"
+  if ! ficha_valida "$ficha"; then
+    aviso "La ficha de $ARCHIVO_AVISO no es válida: no se avisó a Uptime Kuma."
+    return 1
+  fi
+  contenedor="$(docker ps -q --filter "label=com.docker.compose.project=$PROYECTO" \
+    --filter "label=com.docker.compose.service=kuma" --filter status=running 2>/dev/null | head -n 1)" || true
+  if [[ -z "$contenedor" ]]; then
+    aviso "Uptime Kuma no está corriendo: no se le avisó."
+    return 1
+  fi
+  if ! printf '%s\n%s\n%s\n' "$ficha" "$estado" "${mensaje:0:250}" |
+    timeout 30 docker exec -i "$contenedor" node -e "$AVISO_JS"; then
+    aviso "Uptime Kuma no recibió el aviso: revise que el monitor push exista y esté activo."
+    return 1
+  fi
+}
 
 # Una variable de un archivo KEY=valor, sin ejecutarlo.
 leer_de() {
@@ -144,6 +185,7 @@ esperar_bd() {
 respaldar() {
   local contenedor usuario bd volcado manifiesto rutas=() salida instantanea codigo=0 nota=""
   ANOTAR_FALLA="$TRABAJO/ultima-falla-respaldo"
+  AVISAR_KUMA=1
   [[ -f "$CARPETA/.env" ]] || fallar "Falta $CARPETA/.env."
   usuario="$(leer_de "$CARPETA/.env" POSTGRES_USER)"
   bd="$(leer_de "$CARPETA/.env" POSTGRES_DB)"
@@ -197,6 +239,12 @@ respaldar() {
     restic check || fallar "restic check encontró problemas."
   fi
   bien "Retención aplicada y repositorio revisado."
+  # Mientras la última prueba de restauración siga fallando, el monitor queda caído.
+  if ultima_fallo ultima-prueba ultima-falla-prueba; then
+    avisar_kuma down "Backup $instantanea$nota bien, pero la última prueba de restauración falló." || true
+  else
+    avisar_kuma up "Backup $instantanea$nota" || true
+  fi
 }
 
 # Lo que cambió entre dos manifiestos: las migraciones y las tablas tienen que coincidir; las
@@ -249,6 +297,7 @@ limpiar_prueba() {
 probar() {
   local imagen contenedor destino volcado esperado obtenido i esperadas restauradas
   ANOTAR_FALLA="$TRABAJO/ultima-falla-prueba"
+  AVISAR_KUMA=1
   cargar_restic
   candado "$ESPERA_CANDADO_S"
   # Lo que dejó una prueba que murió sin limpiar (SIGKILL, falta de memoria o un reinicio).
@@ -310,6 +359,21 @@ probar() {
   fi
   printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ok >"$TRABAJO/ultima-prueba"
   bien "Prueba de restauración superada."
+  if ultima_fallo ultimo-respaldo ultima-falla-respaldo; then
+    avisar_kuma down "Prueba de restauración bien, pero el último respaldo falló." || true
+  else
+    avisar_kuma up "Prueba de restauración superada." || true
+  fi
+}
+
+# ¿La última corrida de una orden falló? <archivo del éxito> <archivo de la falla>. Fechas ISO en
+# UTC: se comparan como texto. Un backup que quedó pero cuyo check falló anota los dos en el mismo
+# segundo: el empate cuenta como falla.
+ultima_fallo() {
+  local exito falla
+  exito="$(cat "$TRABAJO/$1" 2>/dev/null || true)"
+  falla="$(cat "$TRABAJO/$2" 2>/dev/null || true)"
+  [[ -n "$falla" ]] && ! [[ "${exito%% *}" > "${falla%% *}" ]]
 }
 
 # El último éxito y la última falla de una orden; avisa si la falla es la más reciente.
@@ -320,9 +384,7 @@ mostrar_resultado() {
   echo "$nombre, último éxito: ${exito:-ninguno}"
   [[ -z "$falla" ]] && return 0
   echo "$nombre, última falla: $falla"
-  # Fechas ISO en UTC: se comparan como texto. Un backup que quedó pero cuyo check falló anota
-  # los dos en el mismo segundo: el empate cuenta como falla.
-  if ! [[ "${exito%% *}" > "${falla%% *}" ]]; then
+  if ultima_fallo "$2" "$3"; then
     echo "⚠ $nombre: la última corrida falló. Detalle: journalctl -u $4 -n 100"
   fi
 }
@@ -335,6 +397,31 @@ estado() {
   mostrar_resultado "Respaldo" ultimo-respaldo ultima-falla-respaldo interoffice-respaldo.service
   mostrar_resultado "Prueba de restauración" ultima-prueba ultima-falla-prueba \
     interoffice-prueba-restauracion.service
+  if [[ -f "$ARCHIVO_AVISO" ]]; then
+    echo "Aviso a Uptime Kuma: configurado."
+  else
+    echo "Aviso a Uptime Kuma: sin configurar (interoffice-respaldos aviso, docs/05 §9)."
+  fi
+}
+
+# Guarda la ficha del monitor push de Kuma (docs/05 §9) y manda un aviso de prueba.
+configurar_aviso() {
+  local entrada ficha
+  ((EUID == 0)) || [[ "${RESPALDOS_SIN_ROOT:-0}" == 1 ]] || fallar "Corra 'aviso' con sudo."
+  echo "Pegue la URL de push del monitor de Uptime Kuma, o solo su ficha (no se verá):"
+  IFS= read -rs entrada || true
+  echo
+  ficha="${entrada##*/api/push/}"
+  ficha="${ficha%%\?*}"
+  ficha="$(tr -d '[:space:]' <<<"$ficha")"
+  ficha_valida "$ficha" || fallar "Eso no es una URL de push de Uptime Kuma ni su ficha."
+  mkdir -p "$CONF"
+  chmod 700 "$CONF"
+  rm -f "$ARCHIVO_AVISO"
+  (umask 277 && printf '%s\n' "$ficha" >"$ARCHIVO_AVISO")
+  avisar_kuma up "Aviso de los respaldos configurado." ||
+    fallar "La ficha quedó en $ARCHIVO_AVISO, pero Kuma no recibió el aviso de prueba."
+  bien "Uptime Kuma recibió el aviso de prueba. Los respaldos y las pruebas le avisarán."
 }
 
 restaurar() {
@@ -504,10 +591,12 @@ instalar() {
   systemctl enable --now interoffice-respaldo.timer interoffice-prueba-restauracion.timer
   bien "Timers activos. Primer backup ahora: sudo systemctl start interoffice-respaldo.service"
   echo "  y revíselo con: journalctl -u interoffice-respaldo.service -n 50"
+  [[ -f "$ARCHIVO_AVISO" ]] ||
+    echo "  Con Uptime Kuma arriba, conecte el aviso: sudo interoffice-respaldos aviso (docs/05 §9)."
 }
 
 uso() {
-  echo "Uso: $0 instalar | respaldar | probar | estado | restaurar <carpeta> [instantánea]" >&2
+  echo "Uso: $0 instalar | respaldar | probar | estado | aviso | restaurar <carpeta> [instantánea]" >&2
   exit 2
 }
 
@@ -518,6 +607,7 @@ principal() {
     respaldar) respaldar ;;
     probar) probar ;;
     estado) estado ;;
+    aviso) configurar_aviso ;;
     restaurar) shift; restaurar "$@" ;;
     *) uso ;;
   esac
