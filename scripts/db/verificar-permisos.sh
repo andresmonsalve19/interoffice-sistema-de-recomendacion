@@ -36,6 +36,8 @@ Client_dv_rango
 Client_dv_solo_nit
 Client_email_minusculas
 Client_habeas_data_registro
+ConversationEval_rubrica_0_a_5
+EvalRun_versionSet_positivo
 ImportJob_lista_destino
 ImportJob_sha256
 ModelPricing_cache_no_negativa
@@ -59,6 +61,9 @@ QuoteItem_producto_o_paquete
 Quote_iva_porcentaje
 Quote_montos_no_negativos
 Quote_total_cuadra
+SuccessCase_activo_con_vector
+SuccessCase_largos
+SuccessCase_retiro_con_fecha
 UsageEvent_cache_valida
 UsageEvent_no_negativos'
 TRIGGERS_ESPERADOS='AuditLog_sin_truncate

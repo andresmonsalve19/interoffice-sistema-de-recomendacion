@@ -122,7 +122,7 @@ contiene "$TMP/p1" "enable unattended-upgrades apt-daily.timer apt-daily-upgrade
 contiene "$TMP/p1" "--force-confold" "upgrade sin preguntas por configuraciones"
 contiene "$TMP/p1" "timedatectl set-ntp true" "activa NTP"
 contiene "$RAIZ/etc/sysctl.d/90-interoffice.conf" "kernel.kptr_restrict = 2" "sysctl"
-grep -v '^#' "$RAIZ/etc/sysctl.d/90-interoffice.conf" | grep -q ip_forward &&
+grep -v '^#' "$RAIZ/etc/sysctl.d/90-interoffice.conf" | grep ip_forward >/dev/null &&
   no "toca ip_forward" || ok "no toca ip_forward (Docker)"
 contiene "$RAIZ/etc/docker/daemon.json" '"live-restore":true' "Docker con live-restore"
 contiene "$RAIZ/etc/docker/daemon.json" '"log-driver":"local"' "Docker con registros con tope"

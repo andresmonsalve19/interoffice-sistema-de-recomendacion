@@ -1,0 +1,9 @@
+# Falsos positivos revisados a mano: valores inventados de las pruebas, nunca secretos reales.
+# Formato: commit:archivo:regla:línea (la huella que imprime gitleaks). Para un hallazgo nuevo,
+# revisar primero que sea de mentira; un secreto real se rota y se saca del historial.
+# Contraseña de ejemplo que la prueba espera rechazada por contener el nombre de la persona.
+cf2dd45eeb146bcbd5f7fd81385f7530dcf12af7:apps/api/src/auth-admin/auth-admin.test.ts:generic-api-key:1178
+# Clave pública de un DSN de Sentry inventado.
+e7dfe7eb3f3e2e80e3657c69ea2f01dcc426105f:packages/shared/src/errores-remotos.test.ts:generic-api-key:80
+# Llaves de un bucket inventado en el archivo de configuración falso de la prueba de respaldos.
+4f98e0df845bd83849b49ab4fa915e235c88a781:infra/vps/probar-respaldos.sh:generic-api-key:153
