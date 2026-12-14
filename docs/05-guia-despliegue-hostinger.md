@@ -70,7 +70,8 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
   - el usuario, UFW con el protocolo de cada regla (una regla sin `/tcp` abre también UDP), fail2ban, las actualizaciones y sus timers, NTP y el sysctl;
   - que Docker responda y que solo Caddy publique puertos, y solo 80/tcp y 443/tcp, en cualquier IP: `ss` no ve lo que publica Docker, así que revisa los contenedores y las reglas DNAT;
   - que el filtro de Cloudflare esté en `DOCKER-USER` (también en `ip6tables`, si Docker tiene IPv6) con exactamente los rangos de `/etc/interoffice/rangos-cloudflare`;
-  - que nada más escuche en la red, en TCP y en UDP, tampoco en el 80 ni en el 443 (Docker los publica sin un proceso que escuche), y que `deploy` tenga UID 2000 o más.
+  - que nada más escuche en la red, en TCP y en UDP, tampoco en el 80 ni en el 443 (Docker los publica sin un proceso que escuche), y que `deploy` tenga UID 2000 o más;
+  - con `--access <host>` (se repite por host, cuando ya hay despliegue): que el panel y Uptime Kuma, pedidos sin sesión, respondan con la redirección a `<equipo>.cloudflareaccess.com`. Un 2xx, un 403 de Caddy (Access no está delante) u otra redirección son fallas.
 - Las pruebas corren sin VPS: simulación, funciones probadas una por una y comandos de mentira. La CI también las corre, con `shellcheck`.
   - En Linux: `docker run --rm -v "$PWD/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`.
   - En Git Bash: `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`.
@@ -92,7 +93,7 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
 4. **WAF**: reglas administradas gratis + regla de rate limit para `/api/cliente/identificar`, `/api/cliente/registro` y `/api/cliente/codigo/*` (la API tiene sus propios límites, docs/03 §15). **Bot Fight Mode** puede responder con un desafío a la revisión de salud de la CI (§6): se tolera, pero conviene una regla que deje pasar `/api/health`.
 5. **Turnstile**: crea un sitio y guarda `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET`. Agrega al widget **los dos hosts**, el de la web y el del panel: la API verifica que el token venga del host de `WEB_ORIGEN` (identificación del cliente) o de `ADMIN_ORIGEN` (login del admin), y con uno solo el otro responde 403.
 6. **Zero Trust → Access → Application** (self-hosted) para el subdominio del admin, **el host completo, sin rutas**: política "Allow" para los correos del equipo, con un código de un solo uso por correo o SSO. Anota dos datos para el `.env` (§5), que no son secretos: el **dominio del equipo**, `<nombre-del-equipo>.cloudflareaccess.com` con el nombre del equipo de Cloudflare One, va en `ACCESS_EQUIPO`, y la **etiqueta AUD** de la aplicación (Zero Trust → Access controls → Applications → Edit → Additional settings → «Application Audience (AUD) Tag») va en `ACCESS_AUD`. La API rechaza toda solicitud a `/admin-api` sin un JWT de Access válido para esa aplicación ([ADR-032](adr/032-cloudflare-access-y-origin-pulls.md)).
-7. Otra **Application** igual para el subdominio de monitoreo (Uptime Kuma, §9), con su propia política "Allow" para quien vaya a ver los monitores. La API no la valida (Kuma no pasa por la API); Caddy exige la cabecera de Access y el certificado de cliente de la zona.
+7. Otra **Application** igual para el subdominio de monitoreo (Uptime Kuma, §9), también el host completo, con su propia política "Allow" para quien vaya a ver los monitores. Es **otra aplicación, con otra AUD**: anótala en `ACCESS_AUD_MONITOREO` (obligatoria; la API no arranca si es la misma de `ACCESS_AUD`). Antes de cada solicitud a Kuma, Caddy le pregunta a la API, que valida el JWT con esa AUD: un ingreso al panel no abre Kuma, ni al revés.
 8. Registros de correo del proveedor (SPF, DKIM, DMARC).
 
 ## 5. Preparar el servidor para la app
@@ -108,7 +109,7 @@ sudo install -o root -g root -m 755 /tmp/desplegar.sh /usr/local/bin/interoffice
 sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-compose
 ```
 
-- **`.env`** ([`infra/.env.example`](../infra/.env.example)) solo lleva lo que no es secreto: `GHCR_OWNER` (en minúsculas), `DOMINIO_WEB`, `DOMINIO_ADMIN`, `DOMINIO_MONITOREO`, `MODO_TLS=origen`, `CORREO_REMITENTE`, `TURNSTILE_SITE_KEY`, `ACCESS_EQUIPO` y `ACCESS_AUD` (§4, paso 6), `SENTRY_DSN` si se usa (§9), los usuarios de la BD (dueño y aplicación, distintos), `MASTER_KEY_VERSION` y las tres banderas en `no` (§7).
+- **`.env`** ([`infra/.env.example`](../infra/.env.example)) solo lleva lo que no es secreto: `GHCR_OWNER` (en minúsculas), `DOMINIO_WEB`, `DOMINIO_ADMIN`, `DOMINIO_MONITOREO`, `MODO_TLS=origen`, `CORREO_REMITENTE`, `TURNSTILE_SITE_KEY`, `ACCESS_EQUIPO` y `ACCESS_AUD` (§4, paso 6), `ACCESS_AUD_MONITOREO` (§4, paso 7), `SENTRY_DSN` si se usa (§9), los usuarios de la BD (dueño y aplicación, distintos), `MASTER_KEY_VERSION` y las tres banderas en `no` (§7).
 - **Secretos** (`crear-secretos.sh`): genera las claves de PostgreSQL, las dos `DATABASE_URL` y la `MASTER_KEY`; pide sin mostrarlos el secreto de Turnstile, la `SMTP_URL` del proveedor de correo (`smtps://usuario:clave@host:465`) y, opcional, la clave de OpenAI de los embeddings. Quedan en `secretos/` con modo 444 dentro de una carpeta 700; los contenedores los leen como secretos de Docker (`/run/secrets/…` y variables `*_FILE`), así que no salen en `docker inspect`. Nunca sobrescribe uno que exista: para cambiarlo se borra el archivo y se vuelve a correr.
 - ⚠️ **`secretos/master_key`** descifra los TOTP del admin y las claves de IA: se guarda también en el gestor de contraseñas de la empresa (§8).
 - **Certificado de origen** de Cloudflare (SSL/TLS → Origin Server), para los tres hosts (o `*.<dominio>`). Caddy corre con el UID 10080:
@@ -299,27 +300,28 @@ La prueba restaura el último backup en el disco del VPS y lo carga en una BD ap
 ## 9. Monitoreo
 Decisiones en [ADR-034](adr/034-monitoreo.md); lo que falta decidir, en [context/12 B77](../context/12-pendientes-y-preguntas.md).
 
-**Uptime Kuma** corre en el compose y se abre en `https://<DOMINIO_MONITOREO>`, detrás de la aplicación de Access del §4 (paso 7).
+**Uptime Kuma** corre en el compose y se abre en `https://<DOMINIO_MONITOREO>`, detrás de la aplicación de Access del §4 (paso 7). `DOMINIO_MONITOREO` y `ACCESS_AUD_MONITOREO` son obligatorios. Si Kuma no arranca, el despliegue avisa y sigue: la web y el panel no dependen de él (`interoffice-compose logs kuma` dice por qué).
 
 1. **Apenas se despliega, entra y crea la cuenta.** Hasta entonces, el primero que llegue la crea: Access deja entrar solo al equipo, pero no lo dejes para después. Si Kuma pregunta por la base de datos, elige SQLite (la imagen *slim* no trae MariaDB). Usa una contraseña larga del gestor de contraseñas y activa el segundo factor en Settings → Security.
 2. **Monitores HTTP** por las URL públicas, así revisan lo mismo que ve un cliente (Cloudflare incluido):
    - `https://<DOMINIO_WEB>/api/health`: la API y la BD;
    - `https://<DOMINIO_WEB>/`: la web;
    - `https://<DOMINIO_ADMIN>/`: el panel. Sin pasar por Access, Cloudflare responde con una redirección a su ingreso: en el monitor pon **Max. Redirects = 0** y acepta los códigos `300-399`. Un 5xx o un error de conexión lo marca caído.
-3. **Si Cloudflare bloquea a Kuma** (WAF o Bot Fight Mode responden con un desafío a la IP del VPS), agrega en el WAF una regla que deje pasar esa IP a esas tres URL. En Settings → Reverse Proxy, Kuma está detrás de Caddy: activa *Trust Proxy* para que vea la IP real en su registro.
-4. **Monitor *push* de los respaldos:** crea uno de tipo Push con un intervalo de unas 26 h (93600 s), para que un día sin respaldo lo marque caído. Copia la URL que muestra y en el VPS corre `sudo interoffice-respaldos aviso`: pide la URL sin mostrarla, guarda solo la ficha y manda un aviso de prueba. Desde ahí, cada respaldo y cada prueba de restauración avisan `up` o `down` con el motivo. `sudo interoffice-respaldos estado` dice si está configurado.
+3. **Si Cloudflare bloquea a Kuma** (WAF o Bot Fight Mode responden con un desafío a la IP del VPS), mira en los eventos de seguridad de Cloudflare qué lo bloqueó y agrega una excepción lo más angosta posible: solo la IP del VPS, solo `GET`, solo esas tres URL, y que salte solo lo que bloqueó, nunca el WAF completo ni el rate limit. En Settings → Reverse Proxy, Kuma está detrás de Caddy: activa *Trust Proxy* para que vea la IP real en su registro.
+4. **Monitor *push* de los respaldos:** crea uno de tipo Push con un intervalo de unas 26 h (93600 s), para que un día sin respaldo lo marque caído. Copia la URL que muestra y en el VPS corre `sudo interoffice-respaldos aviso`: pide la URL sin mostrarla, guarda solo la ficha y manda un aviso de prueba. Desde ahí, cada respaldo y cada prueba de restauración avisan `up` o `down` con el motivo; un backup incompleto también avisa `down`. `sudo interoffice-respaldos estado` dice si está configurado.
+   - Una prueba de restauración fallida deja el monitor en `down` hasta que otra prueba pase, y el timer solo corre el día 1 de cada mes. Después de corregir la causa, córrela a mano: `sudo systemctl start interoffice-prueba-restauracion.service`.
 5. **Notificaciones:** en Settings → Notifications, el canal que se decida en B77 (correo por SMTP, Telegram u otro), y asígnalo a todos los monitores. Manda una prueba.
 6. **La configuración de Kuma no va en el backup** (vive en el volumen `kuma-datos`). Anota los monitores en el gestor de contraseñas o en esta guía: si se pierde el VPS, se vuelven a crear a mano, y luego se corre otra vez `interoffice-respaldos aviso` con la nueva URL.
 7. Kuma está en el mismo VPS: si el VPS se cae, no avisa. El chequeo desde afuera queda en B77.
 
-**Sentry** (opcional, plan gratis) recibe los errores de la API y el worker, sin datos personales: el tipo, el código y la pila, nunca el mensaje.
+**Sentry** (opcional, plan gratis) recibe los errores de la API y el worker, sin datos personales: el tipo, el código y la pila (archivo, función y línea), nunca el mensaje. Cada proceso manda como máximo 30 eventos por hora y 100 por día, y el mismo error una vez cada 10 minutos.
 
 1. Crea en Sentry una organización y un proyecto de Node.js. Copia el DSN del proyecto (Settings → Client Keys).
 2. Ponlo en el `.env` como `SENTRY_DSN=https://…` y vuelve a desplegar el commit actual: `interoffice-desplegar desplegar <sha>`. Vacío lo deja apagado.
 3. Para cruzar un evento con el log, busca su etiqueta `solicitud` en `interoffice-compose logs api`. La *release* es el commit desplegado.
 4. En Sentry, configura a quién le llegan las alertas de un error nuevo (B77). La web y el panel no reportan a Sentry.
 
-**Alertas del gasto de la IA.** Las manda el worker por correo a todos los admins activos, sin configurar nada más que el presupuesto del panel (tablero de gasto): cada umbral de alerta que el admin configuró avisa una vez al mes, y el tope (100 %) avisa siempre, porque ahí la IA se detiene o pasa al modelo económico. Si el correo falla, sale en la siguiente vuelta (cada 10 minutos).
+**Alertas del gasto de la IA.** Las manda el worker por correo a todos los admins activos, en copia oculta, sin configurar nada más que el presupuesto del panel (tablero de gasto): cada umbral de alerta que el admin configuró avisa una vez al mes por tope (si se cambia el tope, vuelven a avisar contra el nuevo), y el tope (100 %) avisa siempre, porque ahí la IA se detiene o pasa al modelo económico. Si pasa al económico, también avisa al llegar a 2 veces el tope, donde se detiene. El correo dice cuál de las dos cosas pasa. Si el correo falla, sale en la siguiente vuelta (cada 10 minutos).
 
 **Disco y RAM:** `docker stats`, `df -h` y `free -h` (B77).
 
@@ -335,7 +337,8 @@ Decisiones en [ADR-034](adr/034-monitoreo.md); lo que falta decidir, en [context
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
 - [ ] Backups ejecutándose y **una restauración probada** (§8): `sudo interoffice-respaldos estado` muestra un backup de las últimas 24 h y una prueba de restauración correcta, sin avisos ⚠, la contraseña de restic y la `MASTER_KEY` están en el gestor de contraseñas y la restauración a mano se ensayó al menos una vez en un VPS de prueba.
 - [ ] Tope de gasto de IA configurado (también en el panel del proveedor) y los umbrales de alerta en el panel; las alertas llegan por correo a los admins (§9).
-- [ ] Uptime Kuma (§9): la cuenta creada con segundo factor, sin pasar por Access `https://<DOMINIO_MONITOREO>` no abre, los monitores de la web, `/api/health` y el panel en verde, el *push* de los respaldos configurado (`sudo interoffice-respaldos estado` lo dice) y una notificación de prueba recibida.
+- [ ] Access delante del panel y de Kuma: `sudo bash verificar.sh --access <DOMINIO_ADMIN> --access <DOMINIO_MONITOREO>` ve en los dos la redirección 302 a `<equipo>.cloudflareaccess.com`, y en el VPS `interoffice-compose exec caddy wget -S -O- http://api:4000/interno/access/monitoreo` responde `403 Forbidden`.
+- [ ] Uptime Kuma (§9): la cuenta creada con segundo factor, los monitores de la web, `/api/health` y el panel en verde, el *push* de los respaldos configurado (`sudo interoffice-respaldos estado` lo dice) y una notificación de prueba recibida.
 - [ ] Si se usa Sentry, `SENTRY_DSN` en el `.env`, y al primer evento que llegue se revisa que no traiga el mensaje ni datos personales.
 - [ ] **El chat del cliente no se abre al público sin los guardarraíles de la 5.4** (el guardián y el filtro de precios y términos sobre el texto y las partes de herramientas del flujo, docs/03 §25).
 - [ ] La API corre en **una sola instancia**: el candado de un turno por sesión vive en su memoria (ADR-018).
