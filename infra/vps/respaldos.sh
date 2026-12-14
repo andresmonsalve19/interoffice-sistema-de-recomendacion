@@ -327,7 +327,7 @@ EOF
 
 # Pide el repositorio y sus llaves (sin mostrarlas) y escribe restic.env.
 pedir_repositorio() {
-  local repositorio llave secreto
+  local repositorio llave secreto region=""
   echo "Repositorio de restic, compatible con S3, con el bucket al final. Por ejemplo:"
   echo "  s3:https://<cuenta>.r2.cloudflarestorage.com/<bucket>    (Cloudflare R2)"
   echo "  s3:https://s3.<región>.backblazeb2.com/<bucket>          (Backblaze B2)"
@@ -339,8 +339,16 @@ pedir_repositorio() {
   echo
   [[ "$llave" =~ ^[A-Za-z0-9]{8,128}$ ]] || fallar "La llave de acceso no parece válida."
   [[ "$secreto" =~ ^[A-Za-z0-9/+=]{16,128}$ ]] || fallar "La llave secreta no parece válida."
-  printf 'RESTIC_REPOSITORY=%s\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' \
-    "$repositorio" "$llave" "$secreto" >"$CONF/restic.env.nuevo"
+  # R2 no la necesita (us-east-1, la de restic por defecto, equivale a su «auto»); B2 usa la de su
+  # endpoint, s3.<región>.backblazeb2.com.
+  if [[ "$repositorio" =~ ^s3:https://s3\.([a-z0-9-]+)\.backblazeb2\.com/ ]]; then
+    region="${BASH_REMATCH[1]}"
+  fi
+  {
+    printf 'RESTIC_REPOSITORY=%s\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' \
+      "$repositorio" "$llave" "$secreto"
+    [[ -z "$region" ]] || printf 'AWS_DEFAULT_REGION=%s\n' "$region"
+  } >"$CONF/restic.env.nuevo"
   chmod 600 "$CONF/restic.env.nuevo"
   mv "$CONF/restic.env.nuevo" "$CONF/restic.env"
 }

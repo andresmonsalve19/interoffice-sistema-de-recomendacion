@@ -299,10 +299,17 @@ if bash "$R" instalar <"$ESC/entrada" >"$TMP/salida" 2>&1; then ok "desde cero";
 fi
 contiene "$LOG" "restic init" "crea el repositorio"
 contiene "$CONF/restic.env" "RESTIC_REPOSITORY=s3:https://s3.us-west-004.backblazeb2.com/interoffice-respaldos" "guarda el repositorio"
+contiene "$CONF/restic.env" "AWS_DEFAULT_REGION=us-west-004" "con B2, la región de su endpoint"
 [[ "$(stat -c %a "$CONF/restic.env")" == 600 ]] && ok "restic.env en 600" || no "restic.env no es 600"
 [[ "$(stat -c %a "$CONF/clave")" == 400 ]] && ok "la contraseña en 400" || no "la contraseña no es 400"
 contiene "$TMP/salida" "gestor de contraseñas" "pide guardar la contraseña en el gestor"
 no_contiene "$TMP/salida" "secreto1234567890abc" "no muestra la llave secreta"
+
+nuevo
+rm "$CONF/restic.env"
+printf 's3:https://cuenta.r2.cloudflarestorage.com/respaldos\nllave1234\nsecreto1234567890abc\n' >"$ESC/entrada"
+pasa "con R2" bash "$R" instalar <"$ESC/entrada"
+no_contiene "$CONF/restic.env" "AWS_DEFAULT_REGION" "con R2, sin región"
 
 nuevo
 rm "$CONF/restic.env"
