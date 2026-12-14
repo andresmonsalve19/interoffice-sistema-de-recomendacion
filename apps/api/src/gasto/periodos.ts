@@ -1,6 +1,7 @@
 import { DESFASE_COLOMBIA_MS } from '../comun/fecha-colombia.js';
 
 export { DESFASE_COLOMBIA_MS, ZONA_HORARIA } from '../comun/fecha-colombia.js';
+export { alertasAlcanzadas, topeAlcanzado } from '@interoffice/shared';
 
 /** Días y meses del tablero de gasto (4.5) en la hora de Colombia (`comun/fecha-colombia`). */
 const DIA_MS = 24 * 60 * 60_000;
@@ -59,26 +60,6 @@ export function redondearUsd(valor: number): number {
 /** Porcentaje del tope usado, con un decimal. */
 export function porcentajeUsado(costoMes: number, topeUsd: number): number {
   return topeUsd > 0 ? Math.round((costoMes / topeUsd) * 1000) / 10 : 0;
-}
-
-/**
- * Los umbrales de alerta (en %) que el gasto del mes ya alcanzó. Compara en micro-dólares
- * enteros: en coma flotante, un gasto justo en el umbral podía quedar por debajo.
- */
-export function alertasAlcanzadas(
-  costoMes: number,
-  topeUsd: number,
-  alertasPct: readonly number[],
-) {
-  const gasto = Math.round(costoMes * 1e6);
-  return alertasPct.filter((pct) => gasto >= Math.round(topeUsd * pct * 1e4));
-}
-
-/** ¿El gasto del mes llegó al tope? Sin redondear el porcentaje (99,96 % no es el tope). */
-export function topeAlcanzado(costoMes: number, topeUsd: number): boolean {
-  // Un tope de 0 o negativo no es un tope (la API exige al menos 1 dólar): no detiene la IA.
-  if (!(topeUsd > 0)) return false;
-  return Math.round(costoMes * 1e6) >= Math.round(topeUsd * 1e6);
 }
 
 /**

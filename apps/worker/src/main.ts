@@ -1,12 +1,14 @@
 import { crearClientePrisma } from '@interoffice/db';
 import { PgBoss } from 'pg-boss';
+import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
 
 /**
- * Worker de trabajos en segundo plano: por ahora, el envío de las cotizaciones por correo
- * (tarea 6.3). La importación de Excel corre aparte (`importaciones.ts`, ADR-009).
+ * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3) y las
+ * alertas del gasto de la IA a los admins (tarea 8.5). La importación de Excel corre aparte
+ * (`importaciones.ts`, ADR-009).
  */
 const entorno = leerEntornoCorreo();
 const bd = crearClientePrisma(entorno.DATABASE_URL, { maxConexiones: 3 });
@@ -39,6 +41,12 @@ try {
     boss,
     bd,
     enviadorSmtp(transporte, entorno.CORREO_REMITENTE),
+    (texto) => console.info(texto),
+  );
+  await iniciarAlertasDeGasto(
+    boss,
+    bd,
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
     (texto) => console.info(texto),
   );
   console.info('[worker] pg-boss iniciado; esperando trabajos.');

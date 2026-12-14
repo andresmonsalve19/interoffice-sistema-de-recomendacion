@@ -1,5 +1,6 @@
 export { LARGO_MAXIMO_NOTA_STOCK, PRECIO_MAXIMO, STOCK_MAXIMO } from './catalogo.js';
 export { buzonDe, esCorreoValido, LARGO_MAXIMO_CORREO, normalizarCorreo } from './correo.js';
+export { alertasAlcanzadas, COLA_ALERTAS_GASTO, mesEnColombia, topeAlcanzado } from './gasto.js';
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
 export {

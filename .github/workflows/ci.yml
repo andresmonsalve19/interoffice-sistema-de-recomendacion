@@ -124,6 +124,11 @@ jobs:
           PRUEBAS_BD: '1'
           NODE_ENV: test
         run: pnpm --filter @interoffice/worker exec vitest run src/embeddings
+      - name: Alertas del gasto por correo con el rol de la app (enviador falso)
+        env:
+          PRUEBAS_BD: '1'
+          NODE_ENV: test
+        run: pnpm --filter @interoffice/worker exec vitest run src/correos/alertas-gasto
       - name: Autenticación, consola y CRUD del admin de punta a punta (rol de la app)
         env:
           PRUEBAS_BD: '1'
