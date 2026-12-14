@@ -250,6 +250,41 @@ describe('leerEntorno', () => {
       );
     });
 
+    it('la AUD de Kuma (8.5) es opcional, necesita el equipo y no puede ser la del panel', () => {
+      expect(leerEntorno(produccion).ACCESS_MONITOREO).toBe(undefined);
+      expect(
+        leerEntorno({ ...produccion, ACCESS_AUD_MONITOREO: 'd'.repeat(64) }).ACCESS_MONITOREO,
+      ).toEqual({ equipo: 'equipo-prueba.cloudflareaccess.com', auds: ['d'.repeat(64)] });
+      expect(() =>
+        leerEntorno({ ...produccion, ACCESS_AUD_MONITOREO: `${'d'.repeat(64)},${'a'.repeat(64)}` }),
+      ).toThrow(/^Variables de entorno inválidas o faltantes: ACCESS_AUD_MONITOREO$/);
+      expect(() => leerEntorno({ ...BASE, ACCESS_AUD_MONITOREO: 'd'.repeat(64) })).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_AUD_MONITOREO$/,
+      );
+      expect(() => leerEntorno({ ...produccion, ACCESS_AUD_MONITOREO: 'no-es-hex' })).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_AUD_MONITOREO(\.\d)?$/,
+      );
+    });
+
+    it('SENTRY_DSN y VERSION_APP (8.5): vacías cuentan como ausentes y se validan', () => {
+      const dsn = 'https://abc123def456@o1.ingest.sentry.io/42';
+      const vacias = leerEntorno({ ...produccion, SENTRY_DSN: '', VERSION_APP: '' });
+      expect(vacias.SENTRY_DSN).toBe(undefined);
+      expect(vacias.VERSION_APP).toBe(undefined);
+      const llenas = leerEntorno({ ...produccion, SENTRY_DSN: dsn, VERSION_APP: 'a'.repeat(40) });
+      expect(llenas.SENTRY_DSN).toBe(dsn);
+      expect(llenas.VERSION_APP).toBe('a'.repeat(40));
+      for (const [variable, valor] of [
+        ['SENTRY_DSN', 'http://abc@o1.ingest.sentry.io/42'],
+        ['SENTRY_DSN', 'no es un dsn'],
+        ['VERSION_APP', 'v 1'],
+      ] as const) {
+        expect(() => leerEntorno({ ...produccion, [variable]: valor })).toThrow(
+          new RegExp(`^Variables de entorno inválidas o faltantes: ${variable}$`),
+        );
+      }
+    });
+
     it('acepta varias AUD separadas por comas', () => {
       const auds = `${'a'.repeat(64)}, ${'b'.repeat(64)}`;
       expect(leerEntorno({ ...produccion, ACCESS_AUD: auds }).ACCESS?.auds).toEqual([

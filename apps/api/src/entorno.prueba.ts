@@ -22,4 +22,5 @@ export const ENTORNO_PRUEBA: Entorno = {
   MEMORIA_DESDE_CONVERSACION: false,
   // Sin Cloudflare Access: las pruebas del admin no traen su JWT (access.test.ts lo prueba).
   ACCESS: undefined,
+  ACCESS_MONITOREO: undefined,
 };

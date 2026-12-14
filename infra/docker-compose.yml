@@ -77,7 +77,7 @@ services:
       api: { condition: service_healthy }
       web: { condition: service_healthy }
       admin: { condition: service_healthy }
-      kuma: { condition: service_started }
+      # Kuma no: si no arranca, la web y el panel siguen (Caddy responde 502 en su host).
 
   postgres:
     <<: *endurecido
@@ -152,12 +152,15 @@ services:
       # Cloudflare Access (8.2, ADR-032): la API exige su JWT en todo /admin-api.
       ACCESS_EQUIPO: ${ACCESS_EQUIPO:?Falta ACCESS_EQUIPO}
       ACCESS_AUD: ${ACCESS_AUD:?Falta ACCESS_AUD}
+      # La aplicación de Access de Uptime Kuma (8.5, ADR-034), otra que la del panel: Caddy le
+      # pregunta a la API si el JWT vale (forward_auth). Sin ella, Kuma queda cerrado.
+      ACCESS_AUD_MONITOREO: ${ACCESS_AUD_MONITOREO:?Falta ACCESS_AUD_MONITOREO}
       CORREO_REMITENTE: ${CORREO_REMITENTE:?Falta CORREO_REMITENTE}
       IMAGENES_DIR: /data/uploads/imagenes
       IMPORTACIONES_DIR: /data/importaciones
-      # Apagados hasta que context/12 B68, B70 y B72 se cierren (docs/05 §7).
       # Sentry (8.5, ADR-034): vacío lo deja apagado.
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Apagados hasta que context/12 B68, B70 y B72 se cierren (docs/05 §7).
       EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-no}
       OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-no}
       MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-no}

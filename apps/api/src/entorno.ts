@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { isAbsolute, relative, resolve } from 'node:path';
+import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remotos';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
 
@@ -24,6 +25,21 @@ export function variablesConSecretos(
 ): NodeJS.ProcessEnv {
   return leerSecretosDeArchivos(variables, SECRETOS_EN_ARCHIVO);
 }
+
+/** Etiquetas AUD de Cloudflare Access, separadas por comas. */
+const audsAccess = z
+  .string()
+  .transform((texto) => texto.split(',').map((aud) => aud.trim()))
+  .pipe(
+    z
+      .array(z.string().regex(/^[0-9a-f]{32,128}$/))
+      .min(1)
+      .max(4),
+  );
+
+/** Una variable que el compose pasa vacía (`${X:-}`) cuenta como ausente. */
+const opcional = <T extends z.ZodType>(esquema: T) =>
+  z.preprocess((valor) => (valor === '' ? undefined : valor), esquema.optional());
 
 /** 32 bytes en base64 (`openssl rand -base64 32`): la clave de AES-256-GCM. */
 const claveMaestra = z
@@ -225,16 +241,17 @@ const esquemaEntorno = z
       .string()
       .regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/)
       .optional(),
-    ACCESS_AUD: z
-      .string()
-      .transform((texto) => texto.split(',').map((aud) => aud.trim()))
-      .pipe(
-        z
-          .array(z.string().regex(/^[0-9a-f]{32,128}$/))
-          .min(1)
-          .max(4),
-      )
-      .optional(),
+    ACCESS_AUD: audsAccess.optional(),
+    /**
+     * La aplicación de Access de Uptime Kuma (8.5, ADR-034), con su propia AUD: Caddy le pregunta
+     * a la API (`forward_auth`) si el JWT de cada solicitud a DOMINIO_MONITOREO vale. Sin ella
+     * Kuma queda cerrado. Un token del panel no abre Kuma, ni al revés.
+     */
+    ACCESS_AUD_MONITOREO: audsAccess.optional(),
+    /** Sentry (8.5, ADR-034): vacío lo deja apagado. Un DSN mal escrito no deja arrancar. */
+    SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
+    /** El commit de la imagen (node.Dockerfile); va como `release` a Sentry. */
+    VERSION_APP: opcional(z.string().refine(esVersionValida)),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */
     CORREO_REMITENTE: z
       .string()
@@ -304,6 +321,17 @@ const esquemaEntorno = z
     { path: ['ACCESS_AUD'], message: 'ACCESS_EQUIPO y ACCESS_AUD van juntas' },
   )
   .refine(
+    (entorno) => entorno.ACCESS_AUD_MONITOREO === undefined || entorno.ACCESS_EQUIPO !== undefined,
+    { path: ['ACCESS_AUD_MONITOREO'], message: 'ACCESS_AUD_MONITOREO necesita ACCESS_EQUIPO' },
+  )
+  .refine(
+    // Una sola aplicación de Access para los dos hosts dejaría que Kuma, si lo comprometen, use
+    // los JWT que recibe en la cookie para entrar al panel (auditoría de la 8.5).
+    (entorno) =>
+      !(entorno.ACCESS_AUD_MONITOREO ?? []).some((aud) => (entorno.ACCESS_AUD ?? []).includes(aud)),
+    { path: ['ACCESS_AUD_MONITOREO'], message: 'Debe ser otra aplicación de Access' },
+  )
+  .refine(
     // Sin Access, el panel quedaría protegido solo por la contraseña y el TOTP si alguien llega
     // al origen sin pasar por Cloudflare Access (docs/03 §38). Como con Turnstile, solo se omite
     // si la web y el panel son locales (el Docker de desarrollo).
@@ -316,11 +344,15 @@ const esquemaEntorno = z
         esOrigenLocal(entorno.WEB_ORIGEN)),
     { path: ['ACCESS_EQUIPO'], message: 'Falta Cloudflare Access para el panel' },
   )
-  .transform(({ ACCESS_EQUIPO, ACCESS_AUD, ...entorno }) => ({
+  .transform(({ ACCESS_EQUIPO, ACCESS_AUD, ACCESS_AUD_MONITOREO, ...entorno }) => ({
     ...entorno,
     ACCESS:
       ACCESS_EQUIPO !== undefined && ACCESS_AUD !== undefined
         ? { equipo: ACCESS_EQUIPO, auds: ACCESS_AUD }
+        : undefined,
+    ACCESS_MONITOREO:
+      ACCESS_EQUIPO !== undefined && ACCESS_AUD_MONITOREO !== undefined
+        ? { equipo: ACCESS_EQUIPO, auds: ACCESS_AUD_MONITOREO }
         : undefined,
     PROXY_CONFIABLE: entorno.PROXY_CONFIABLE ?? PROXY_CONFIABLE_DESARROLLO,
     WEB_ORIGEN: entorno.WEB_ORIGEN ?? WEB_ORIGEN_DESARROLLO,

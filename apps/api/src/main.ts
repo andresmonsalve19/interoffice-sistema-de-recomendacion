@@ -5,10 +5,10 @@ import { leerEntorno } from './entorno.js';
 const entorno = leerEntorno();
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
 iniciarErroresRemotos({
-  dsn: process.env['SENTRY_DSN'],
+  dsn: entorno.SENTRY_DSN,
   servicio: 'api',
   entorno: entorno.NODE_ENV,
-  version: process.env['VERSION_APP'],
+  version: entorno.VERSION_APP,
 });
 // Validada y en memoria: fuera del entorno del proceso no la heredan procesos hijos ni la lee
 // una dependencia que recorra process.env (auditoría de la 3.2).

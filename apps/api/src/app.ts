@@ -14,6 +14,7 @@ import {
 import { esRutaDelAdmin, verificarAcceso } from './auth-admin/guardia.js';
 import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
 import { TOPE_ARCHIVO_IMPORTACION } from '@interoffice/shared';
+import { cerrarErroresRemotos } from '@interoffice/shared/errores-remotos';
 import { MENSAJE_OCUPADO, TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
 import { ErrorApi } from './comun/error-api.js';
 import { RUTA_SUBIDA_IMPORTACION, TIPO_XLSX } from './importaciones/importaciones.controller.js';
@@ -31,6 +32,12 @@ declare module 'fastify' {
     identidadAccess?: IdentidadAccess;
   }
 }
+
+/**
+ * Caddy pregunta aquí (`forward_auth`) si cada solicitud a Uptime Kuma trae un JWT de Access
+ * válido para su aplicación (8.5, ADR-034). Caddy no la enruta desde ningún host público.
+ */
+export const RUTA_ACCESS_MONITOREO = '/interno/access/monitoreo';
 
 /** Tope del cuerpo JSON. Una ruta que necesite más (p. ej. una carga) lo sube solo para ella. */
 export const TOPE_CUERPO = 64 * 1024;
@@ -122,6 +129,8 @@ export async function crearAppCon(
   destinoDeRegistro?: DestinoDeRegistro,
   /** Solo las pruebas: un verificador de Cloudflare Access con claves y reloj propios. */
   verificadorCloudflare?: VerificadorCloudflareAccess,
+  /** Solo las pruebas: el verificador de la aplicación de Access de Uptime Kuma. */
+  verificadorMonitoreo?: VerificadorCloudflareAccess,
 ): Promise<NestFastifyApplication> {
   const adaptador = new FastifyAdapter({
     ...opcionesDeRegistro(entorno, destinoDeRegistro),
@@ -193,9 +202,31 @@ export async function crearAppCon(
       }
     });
   }
+  // Sin la AUD de Kuma la ruta no existe: Caddy recibe un 404 y Kuma queda cerrado.
+  const accesoMonitoreo =
+    verificadorMonitoreo ??
+    (entorno.ACCESS_MONITOREO &&
+      new VerificadorCloudflareAccess(entorno.ACCESS_MONITOREO, {
+        avisar: (mensaje) => fastify.log.warn(mensaje),
+      }));
+  if (accesoMonitoreo) {
+    // Fuera de Nest: el error se responde aquí, con el mismo formato que el resto de la API.
+    fastify.get(RUTA_ACCESS_MONITOREO, async (peticion, respuesta) => {
+      try {
+        await accesoMonitoreo.verificar(peticion.headers[CABECERA_ACCESS]);
+      } catch (error) {
+        return responderError(error, peticion, respuesta);
+      }
+      return respuesta.code(204).send();
+    });
+  }
   fastify.addHook('onResponse', (peticion, respuesta, listo) => {
     registrarSolicitud(peticion, respuesta);
     listo();
+  });
+  // Lo que Sentry tenga pendiente sale antes de que el proceso termine (8.5).
+  fastify.addHook('onClose', async () => {
+    await cerrarErroresRemotos();
   });
 
   const app = await NestFactory.create<NestFastifyApplication>(modulo, adaptador, {

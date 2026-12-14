@@ -3,20 +3,26 @@ import { Body, Controller, Get, Module, Post, Req } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { crearAppCon } from '../app.js';
+import {
+  cerrarErroresRemotos,
+  iniciarErroresRemotos,
+  reportarError,
+} from '@interoffice/shared/errores-remotos';
+import { crearAppCon, RUTA_ACCESS_MONITOREO } from '../app.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import { CABECERA_ACCESS, VerificadorCloudflareAccess } from './access.js';
 
 const EQUIPO = 'equipo-prueba.cloudflareaccess.com';
 const AUD = 'c'.repeat(64);
+const AUD_MONITOREO = 'd'.repeat(64);
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-function token() {
+function token(aud = AUD) {
   const b64 = (valor: unknown) => Buffer.from(JSON.stringify(valor)).toString('base64url');
   const ahora = Math.floor(Date.now() / 1000);
   const datos = `${b64({ alg: 'RS256', kid: 'k1' })}.${b64({
     iss: `https://${EQUIPO}`,
-    aud: [AUD],
+    aud: [aud],
     exp: ahora + 600,
     iat: ahora,
     email: 'admin@ejemplo.co',
@@ -179,5 +185,96 @@ describe('Cloudflare Access en la API: arranque y fallas (8.2)', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('Cloudflare Access para Uptime Kuma (8.5)', () => {
+  const claves = () =>
+    Promise.resolve({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] });
+
+  it('valida el JWT de la aplicación de Kuma y nada más', async () => {
+    const app = await crearAppCon(
+      PruebaModule,
+      ENTORNO_PRUEBA,
+      { write: () => undefined },
+      new VerificadorCloudflareAccess({ equipo: EQUIPO, auds: [AUD] }, { descargar: claves }),
+      new VerificadorCloudflareAccess(
+        { equipo: EQUIPO, auds: [AUD_MONITOREO] },
+        { descargar: claves },
+      ),
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    try {
+      const pedir = (cabeceras: Record<string, string> = {}) =>
+        app.inject({ method: 'GET', url: RUTA_ACCESS_MONITOREO, headers: cabeceras });
+      const bien = await pedir({ [CABECERA_ACCESS]: token(AUD_MONITOREO) });
+      expect(bien.statusCode).toBe(204);
+      expect(bien.body).toBe('');
+      expect((await pedir()).statusCode).toBe(403);
+      expect((await pedir({ [CABECERA_ACCESS]: 'x' })).statusCode).toBe(403);
+      // Un token del panel no abre Kuma, ni uno de Kuma el panel.
+      const delPanel = await pedir({ [CABECERA_ACCESS]: token(AUD) });
+      expect(delPanel.statusCode).toBe(403);
+      expect(delPanel.json()).toEqual({
+        error: 'acceso_denegado',
+        mensaje: 'Solicitud rechazada.',
+      });
+      const alPanel = await app.inject({
+        method: 'GET',
+        url: '/admin-api/prueba',
+        headers: { [CABECERA_ACCESS]: token(AUD_MONITOREO) },
+      });
+      expect(alPanel.statusCode).toBe(403);
+      expect((await app.inject({ method: 'POST', url: RUTA_ACCESS_MONITOREO })).statusCode).toBe(
+        404,
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('sin la AUD de Kuma la ruta no existe y Kuma queda cerrado', async () => {
+    const app = await crearAppCon(
+      PruebaModule,
+      { ...ENTORNO_PRUEBA, ACCESS: { equipo: EQUIPO, auds: [AUD] } },
+      { write: () => undefined },
+    );
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    try {
+      const respuesta = await app.inject({
+        method: 'GET',
+        url: RUTA_ACCESS_MONITOREO,
+        headers: { [CABECERA_ACCESS]: token(AUD_MONITOREO) },
+      });
+      expect(respuesta.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('Sentry al cerrar la API (8.5)', () => {
+  it('cerrar la aplicación apaga el reporte y deja salir lo pendiente', async () => {
+    const enviados: string[] = [];
+    iniciarErroresRemotos({
+      dsn: 'https://abc123def456@o1.ingest.sentry.io/42',
+      servicio: 'api',
+      entorno: 'test',
+      enviar: (url) => {
+        enviados.push(url);
+        return Promise.resolve(200);
+      },
+    });
+    const app = await crearAppCon(PruebaModule, ENTORNO_PRUEBA, { write: () => undefined });
+    await app.init();
+    reportarError(new Error('antes de cerrar'));
+    await app.close();
+    expect(enviados).toHaveLength(1);
+    // Ya apagado: lo que llegue después no sale.
+    reportarError(new TypeError('después de cerrar'));
+    await cerrarErroresRemotos();
+    expect(enviados).toHaveLength(1);
   });
 });
