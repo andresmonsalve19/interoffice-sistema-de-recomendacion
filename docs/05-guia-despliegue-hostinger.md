@@ -25,27 +25,37 @@
 5. En hPanel, activa los **snapshots y backups semanales** del VPS si el plan los incluye (son complementarios a los backups propios).
 
 ## 3. Endurecer el servidor (una vez)
+Lo hace `infra/vps/endurecer.sh` (tarea 8.1), en dos pasos para no quedarse por fuera:
+
 ```bash
+# Desde tu PC: copiar los scripts al VPS
+scp infra/vps/endurecer.sh infra/vps/verificar.sh root@IP:/root/
 ssh root@IP
-# 1. Usuario de despliegue
-adduser deploy && usermod -aG sudo deploy
-mkdir -p /home/deploy/.ssh && cp ~/.ssh/authorized_keys /home/deploy/.ssh/ && chown -R deploy:deploy /home/deploy/.ssh && chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
-# 2. Actualizaciones
-apt update && apt -y upgrade && apt -y install ufw fail2ban unattended-upgrades
-dpkg-reconfigure -plow unattended-upgrades
-# 3. SSH: sin root, sin contraseña, puerto alternativo (ej. 2222)
-sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/; s/^#\?PasswordAuthentication.*/PasswordAuthentication no/; s/^#\?Port .*/Port 2222/' /etc/ssh/sshd_config
-# Ubuntu 24.04 puede usar ssh.socket: si el puerto no cambia, ajustar /etc/systemd/system/ssh.socket.d/ y reiniciar ssh.socket
-# 4. Firewall
-ufw default deny incoming && ufw default allow outgoing
-ufw allow 2222/tcp && ufw allow 80/tcp && ufw allow 443/tcp
-ufw enable
-systemctl restart ssh   # PRUEBA en otra terminal: ssh -p 2222 deploy@IP antes de cerrar esta sesión
+# 1. Preparar (como root). Pide la contraseña de sudo de `deploy`: guárdala en el gestor de contraseñas.
+bash endurecer.sh preparar --usuario deploy --puerto 2222
+# 2. Sin cerrar esa sesión, en OTRA terminal:
+ssh -p 2222 deploy@IP
+sudo -v
+sudo --preserve-env=SSH_CONNECTION bash /root/endurecer.sh cerrar --usuario deploy --puerto 2222
+# 3. Revisar el checklist
+sudo bash /root/verificar.sh --usuario deploy --puerto 2222
 ```
-- Si la plantilla no trae Docker: instálalo con el repositorio oficial de Docker (`docker-ce`, `docker-compose-plugin`) y agrega `deploy` al grupo `docker`.
-- Activa también el **firewall del panel de Hostinger** con las mismas reglas (doble capa).
-- ⚠️ Docker publica puertos saltándose UFW: en el `docker-compose.yml` **solo Caddy** publica 80 y 443. Postgres y la API no publican puertos.
-- Opcional: restringe 80 y 443 a los **rangos IP de Cloudflare**, para que nadie llegue al origen sin pasar por Cloudflare.
+
+- **`preparar`** exige que root ya tenga una llave en `authorized_keys` (la del panel de Hostinger) y hace esto:
+  - crea `deploy` con esa llave, en `sudo` y en `docker`;
+  - deja SSH solo con llave en el 22 y en el 2222, con root solo por llave, en `/etc/ssh/sshd_config.d/00-interoffice.conf`, que gana sobre el de cloud-init;
+  - valida la configuración con `sshd -t` y reinicia `ssh.socket`;
+  - activa UFW (2222 y 22 con `limit`, 80 y 443), fail2ban para SSH y las actualizaciones automáticas de seguridad, con reinicio a las 04:30 si las pide el kernel;
+  - aplica el sysctl, deja la zona horaria America/Bogota e instala Docker del repositorio oficial si falta, con registros con tope, `live-restore`, `no-new-privileges` y sin `userland-proxy`, para que Caddy vea la IP real;
+  - crea las carpetas de `/opt/interoffice` (§5).
+- **`cerrar`** solo corre como `deploy` con sudo, desde una sesión que entró por el puerto nuevo: es la prueba de que funciona. Quita el 22, el ingreso de root y deja `AllowUsers deploy`. Después, `preparar` se niega a correr (volvería a abrir el 22).
+- Repetir cualquiera de los dos no cambia lo que ya está bien, y solo reinicia un servicio si su configuración cambió.
+- **`verificar.sh`** solo lee y sale con 1 si algo falla. Revisa SSH tal como lo aplica `sshd -T`, el usuario, UFW, fail2ban, las actualizaciones, Docker, que solo Caddy publique puertos (80 y 443) y que nada más escuche en la red.
+- Las pruebas corren sin VPS, en simulación: `docker run --rm -v "$PWD/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`. La CI también las corre.
+- Si algo sale mal, la sesión de root sigue abierta y el panel de Hostinger tiene una consola web.
+- Activa también el **firewall del panel de Hostinger** con las mismas reglas (doble capa): primero el 2222 y, después de `cerrar`, quita el 22.
+- ⚠️ Docker publica puertos saltándose UFW: en el `docker-compose.yml` **solo Caddy** publica 80 y 443. Postgres y la API no publican puertos. Por la misma razón, limitar el 80 y el 443 a los rangos IP de Cloudflare se hace en Caddy y no en UFW (tarea 8.2).
+- Sin `AllowTcpForwarding`: no hay túneles SSH hacia Postgres. Para consultar la BD: `docker compose exec postgres psql …`.
 
 ## 4. DNS y Cloudflare
 1. Agrega el dominio a Cloudflare y cambia los **nameservers** en el registrador.
@@ -142,7 +152,7 @@ GHCR_OWNER=<usuario u org GitHub>
 - Uso de disco y RAM: `docker stats` o node-exporter (opcional).
 
 ## 10. Checklist de salida a producción
-- [ ] SSH solo con llave, sin root, puerto alternativo; UFW y fail2ban activos.
+- [ ] SSH solo con llave, sin root, puerto alternativo; UFW y fail2ban activos: `sudo bash verificar.sh` sin fallas (§3).
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
 - [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (UFW con sus rangos o *authenticated origin pulls*) o Caddy valida el JWT de Access; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
