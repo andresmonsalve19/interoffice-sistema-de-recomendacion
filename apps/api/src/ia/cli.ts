@@ -5,6 +5,7 @@ import { esModeloValido } from '@interoffice/ai';
 import { CLAVE_API, proveedor } from './esquemas.js';
 import { PreparacionRechazada, prepararEvaluacion } from './preparar-evaluacion.js';
 import { cargarPromptsIniciales } from './prompts-iniciales.js';
+import { variablesConSecretos } from '../entorno.js';
 
 /**
  * La IA desde la consola (solo DATABASE_URL):
@@ -106,7 +107,15 @@ async function main(argumentos: string[]): Promise<number> {
     console.error(USO);
     return 2;
   }
-  const url = z.url({ protocol: /^postgres(ql)?$/ }).safeParse(process.env['DATABASE_URL']);
+  let variables: NodeJS.ProcessEnv;
+  try {
+    // DATABASE_URL y MASTER_KEY pueden venir en archivos (secretos de Docker, docs/03 §8 P4).
+    variables = variablesConSecretos();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'No se pudieron leer los secretos.');
+    return 2;
+  }
+  const url = z.url({ protocol: /^postgres(ql)?$/ }).safeParse(variables['DATABASE_URL']);
   if (!url.success) {
     console.error('Falta DATABASE_URL o no es de PostgreSQL.');
     return 2;
@@ -119,8 +128,8 @@ async function main(argumentos: string[]): Promise<number> {
       temperatura: values.temperatura,
       clave: process.env['IA_CLAVE_EVALUACION'],
       claveEmbeddings: process.env['IA_CLAVE_EMBEDDINGS'],
-      claveMaestra: process.env['MASTER_KEY'],
-      versionClaveMaestra: process.env['MASTER_KEY_VERSION'] ?? '1',
+      claveMaestra: variables['MASTER_KEY'],
+      versionClaveMaestra: variables['MASTER_KEY_VERSION'] ?? '1',
     });
     if (!datos.success) {
       // Solo los nombres de los campos: el valor podría ser la clave.

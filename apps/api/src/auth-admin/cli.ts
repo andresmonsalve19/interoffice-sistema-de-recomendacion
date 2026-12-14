@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { crearClientePrisma } from '@interoffice/db';
 import { z } from 'zod';
 import { crearAdmin, desbloquearAdmin, ErrorDeConsola, restablecerAdmin } from './consola.js';
+import { variablesConSecretos } from '../entorno.js';
 
 /**
  * Cuentas del admin desde la consola (solo DATABASE_URL):
@@ -45,7 +46,15 @@ async function main(argumentos: string[]): Promise<number> {
     console.error(USO);
     return 2;
   }
-  const url = z.url({ protocol: /^postgres(ql)?$/ }).safeParse(process.env['DATABASE_URL']);
+  let variables: NodeJS.ProcessEnv;
+  try {
+    // DATABASE_URL puede venir en un archivo (secretos de Docker, docs/03 §8 P4).
+    variables = variablesConSecretos();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'No se pudieron leer los secretos.');
+    return 2;
+  }
+  const url = z.url({ protocol: /^postgres(ql)?$/ }).safeParse(variables['DATABASE_URL']);
   if (!url.success) {
     console.error('Falta DATABASE_URL o no es de PostgreSQL.');
     return 2;

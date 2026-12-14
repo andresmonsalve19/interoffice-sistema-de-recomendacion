@@ -72,6 +72,7 @@ jobs:
       DATABASE_URL: postgresql://ci_app:ci_app@localhost:5432/interoffice
       API_PUERTO: 4000
       NODE_ENV: production
+      PROXY_CONFIABLE: loopback # obligatorio en producción; en la CI no hay Caddy delante
       ADMIN_ORIGEN: https://admin.ci.invalid
       # Obligatoria en producción; las pruebas de punta a punta usan su propia carpeta temporal.
       IMAGENES_DIR: /tmp/interoffice-imagenes

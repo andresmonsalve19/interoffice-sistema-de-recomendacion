@@ -1,10 +1,13 @@
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import {
   IMAGENES_DIR_DESARROLLO,
   IMPORTACIONES_DIR_DESARROLLO,
   leerEntorno,
   TURNSTILE_SECRETO_PRUEBA,
+  variablesConSecretos,
 } from './entorno.js';
 
 /** Clave de prueba: 32 bytes en cero. */
@@ -16,6 +19,8 @@ const CLIENTE = {
   TURNSTILE_SECRET: '0x4AAAAAAAsecretoReal',
   SMTP_URL: 'smtps://usuario:clave@smtp.ejemplo.co:465',
   CORREO_REMITENTE: 'Interoffice <no-responder@ejemplo.co>',
+  // La IP fija de Caddy en la red del borde (infra/docker-compose.yml).
+  PROXY_CONFIABLE: '172.30.10.10',
 };
 
 describe('leerEntorno', () => {
@@ -257,5 +262,84 @@ describe('leerEntorno', () => {
         IMPORTACIONES_DIR: '/data/imagenes-viejas',
       }),
     ).not.toThrow();
+  });
+
+  it('fuera de producción confía en la máquina local y las redes privadas', () => {
+    expect(leerEntorno(BASE).PROXY_CONFIABLE).toEqual(['loopback', 'uniquelocal']);
+  });
+
+  it('en producción exige el proxy de confianza', () => {
+    const fuerte = Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString('base64');
+    const sinProxy = { ...CLIENTE, PROXY_CONFIABLE: undefined };
+    const produccion = {
+      ...BASE,
+      NODE_ENV: 'production',
+      MASTER_KEY: fuerte,
+      ...sinProxy,
+      ADMIN_ORIGEN: 'https://admin.ejemplo.co',
+      IMAGENES_DIR: '/data/imagenes',
+      IMPORTACIONES_DIR: '/data/importaciones',
+    };
+    expect(() => leerEntorno(produccion)).toThrow(
+      /^Variables de entorno inválidas o faltantes: PROXY_CONFIABLE$/,
+    );
+    expect(leerEntorno({ ...produccion, PROXY_CONFIABLE: '172.30.10.10' }).PROXY_CONFIABLE).toEqual(
+      ['172.30.10.10'],
+    );
+  });
+
+  it('acepta IP, rangos y grupos con nombre separados por comas', () => {
+    expect(
+      leerEntorno({ ...BASE, PROXY_CONFIABLE: ' 172.30.10.10, 10.0.0.0/8,fd00::/8 ,loopback,' })
+        .PROXY_CONFIABLE,
+    ).toEqual(['172.30.10.10', '10.0.0.0/8', 'fd00::/8', 'loopback']);
+  });
+
+  it.each(['', ',', 'caddy', '172.30.10.10/33', '::1/129', '10.0.0.0/8/1', '10.0.0.0/x', '*'])(
+    'rechaza %j como proxy de confianza',
+    (valor) => {
+      expect(() => leerEntorno({ ...BASE, PROXY_CONFIABLE: valor })).toThrow(
+        /^Variables de entorno inválidas o faltantes: PROXY_CONFIABLE/,
+      );
+    },
+  );
+
+  describe('secretos en archivos (docs/03 §8 P4)', () => {
+    const carpeta = mkdtempSync(join(tmpdir(), 'entorno-api-'));
+    afterAll(() => rmSync(carpeta, { recursive: true, force: true }));
+    const archivo = (nombre: string, contenido: string) => {
+      const ruta = join(carpeta, nombre);
+      writeFileSync(ruta, contenido);
+      return ruta;
+    };
+
+    it('lee DATABASE_URL, MASTER_KEY, TURNSTILE_SECRET y SMTP_URL de sus archivos', () => {
+      const entorno = leerEntorno({
+        DATABASE_URL_FILE: archivo('url', `${BASE.DATABASE_URL}\n`),
+        MASTER_KEY_FILE: archivo('clave', `${CLAVE}\n`),
+        TURNSTILE_SECRET_FILE: archivo('turnstile', '0x4AAAAAAAsecretoReal'),
+        SMTP_URL_FILE: archivo('smtp', 'smtps://u:c@smtp.ejemplo.co:465\n'),
+      });
+      expect(entorno.DATABASE_URL).toBe(BASE.DATABASE_URL);
+      expect(entorno.MASTER_KEY).toEqual(Buffer.alloc(32));
+      expect(entorno.TURNSTILE_SECRET).toBe('0x4AAAAAAAsecretoReal');
+      expect(entorno.SMTP_URL).toBe('smtps://u:c@smtp.ejemplo.co:465');
+    });
+
+    it('falla si un archivo no existe o si vienen el valor y el archivo', () => {
+      expect(() =>
+        leerEntorno({ ...BASE, MASTER_KEY: undefined, MASTER_KEY_FILE: join(carpeta, 'no') }),
+      ).toThrow('No se pudo leer el archivo de MASTER_KEY_FILE.');
+      expect(() => leerEntorno({ ...BASE, MASTER_KEY_FILE: archivo('doble', CLAVE) })).toThrow(
+        'MASTER_KEY y MASTER_KEY_FILE no pueden venir juntas.',
+      );
+    });
+
+    it('las consolas reciben las variables con los secretos ya leídos', () => {
+      const variables = variablesConSecretos({
+        DATABASE_URL_FILE: archivo('url2', 'postgres://x'),
+      });
+      expect(variables).toEqual({ DATABASE_URL: 'postgres://x' });
+    });
   });
 });

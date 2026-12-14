@@ -170,7 +170,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 **Pendiente (no bloquea):**
 
 - Una prueba que recorra las rutas y exija `ValidacionZod` en todo `@Body`, `@Query` y `@Param`, y que prohíba `looseObject`, `passthrough` y `record` en las entradas (tarea 3.4, cuando haya rutas).
-- `trustProxy` confía en cualquier IP privada (P5, §8): ninguna URL absoluta (p. ej. un enlace en un correo) se arma con `request.host`; sale de la configuración.
+- `trustProxy` sale de `PROXY_CONFIABLE` (obligatoria en producción): en el despliegue, solo la IP fija de Caddy en la red `borde`; en local y en las pruebas, `loopback,uniquelocal` (P5, §8, tarea 8.3). Igual, ninguna URL absoluta (p. ej. un enlace en un correo) se arma con `request.host`; sale de la configuración.
 - Límite de tasa por IP (fase 3.6): la validación de un cuerpo de 64 KB malicioso cuesta unos milisegundos de CPU.
 - Mientras la API se apaga, Fastify responde 503 con su propio formato (`return503OnClosing`).
 

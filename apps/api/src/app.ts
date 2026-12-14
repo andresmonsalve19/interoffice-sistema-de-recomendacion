@@ -115,9 +115,10 @@ export async function crearAppCon(
 ): Promise<NestFastifyApplication> {
   const adaptador = new FastifyAdapter({
     ...opcionesDeRegistro(entorno, destinoDeRegistro),
-    // Detrás de Caddy (red interna de Docker): solo se confía en IP locales o privadas.
-    // Caddy, a su vez, solo acepta X-Forwarded-For de los rangos de Cloudflare.
-    trustProxy: ['loopback', 'uniquelocal'],
+    // Solo Caddy dice la IP del cliente (en producción, su IP fija en la red del borde,
+    // docs/03 §8 P5). Caddy, a su vez, solo la toma de CF-Connecting-IP si quien conecta es
+    // Cloudflare.
+    trustProxy: entorno.PROXY_CONFIABLE,
     bodyLimit: TOPE_CUERPO,
     requestTimeout: TOPE_RECEPCION_MS,
     // Como el de Fastify, pero con el formato propio y sin mensajes en inglés.
