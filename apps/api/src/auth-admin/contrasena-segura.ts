@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { ErrorApi, ErrorNoDisponible } from '../comun/error-api.js';
+import { leerRespuestaConTope } from '../comun/leer-cuerpo.js';
 import { MAX_CONTRASENA, MIN_CONTRASENA } from './contrasenas.js';
 
 /**
  * Revisión de la contraseña nueva de un admin (ASVS 5.0 6.2.4, 6.2.11 y 6.2.12, docs/03 §41):
- * no se apoya en palabras del contexto y no aparece en filtraciones conocidas. Solo aplica al
- * cambio de contraseña del panel: la consola genera contraseñas al azar de 144 bits.
+ * no se apoya en palabras del contexto y no aparece en filtraciones conocidas. Aplica a las que
+ * escribe la persona (Mi cuenta y la activación del TOTP); la consola genera al azar 144 bits.
  */
 
 /** La contraseña nueva en el cuerpo: entre 12 y 256 puntos de código (contrasenas.ts). */
@@ -133,14 +134,14 @@ export class PwnedPasswords implements VerificadorFiltradas {
         this.registro.warn(`Pwned Passwords respondió ${respuesta.status}`);
         throw sinRevision();
       }
-      texto = await respuesta.text();
+      // Con tope al leer, no después: una respuesta enorme no llega entera a memoria.
+      texto = await leerRespuestaConTope(respuesta, MAX_RESPUESTA, () => {
+        this.registro.warn('Pwned Passwords respondió más de lo esperado');
+        return sinRevision();
+      });
     } catch (error) {
       if (error instanceof ErrorApi) throw error;
       this.registro.warn(`Pwned Passwords no respondió: ${(error as Error).name}`);
-      throw sinRevision();
-    }
-    if (texto.length > MAX_RESPUESTA) {
-      this.registro.warn('Pwned Passwords respondió más de lo esperado');
       throw sinRevision();
     }
     return texto.split('\n').some((linea) => {

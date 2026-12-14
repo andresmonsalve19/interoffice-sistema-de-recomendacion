@@ -1,6 +1,7 @@
 import { createPublicKey, type KeyObject, verify } from 'node:crypto';
 import { z } from 'zod';
 import { ErrorApi, ErrorNoDisponible } from '../comun/error-api.js';
+import { leerRespuestaConTope } from '../comun/leer-cuerpo.js';
 
 /**
  * Validación del JWT de Cloudflare Access (tarea 8.2, ADR-032, docs/03 §38). Cloudflare manda
@@ -128,29 +129,6 @@ function leerParte(parte: string): unknown {
 
 const demasiadoGrande = () => new Error('El documento de claves es demasiado grande');
 
-/** Lee el cuerpo sin pasar de `tope` bytes: corta la descarga en cuanto lo supera. */
-async function leerConTope(respuesta: Response, tope: number): Promise<string> {
-  if (Number(respuesta.headers.get('content-length') ?? 0) > tope) {
-    await respuesta.body?.cancel();
-    throw demasiadoGrande();
-  }
-  if (!respuesta.body) return '';
-  const lector: ReadableStreamDefaultReader<Uint8Array> = respuesta.body.getReader();
-  const partes: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await lector.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > tope) {
-      await lector.cancel();
-      throw demasiadoGrande();
-    }
-    partes.push(value);
-  }
-  return Buffer.concat(partes).toString('utf8');
-}
-
 /** Descarga con tiempo y tamaño acotados, sin seguir redirecciones. */
 export async function descargarClaves(url: string): Promise<unknown> {
   const respuesta = await fetch(url, {
@@ -162,7 +140,9 @@ export async function descargarClaves(url: string): Promise<unknown> {
     await respuesta.body?.cancel();
     throw new Error(`Las claves de Access respondieron ${respuesta.status}`);
   }
-  return JSON.parse(await leerConTope(respuesta, TOPE_DOCUMENTO)) as unknown;
+  return JSON.parse(
+    await leerRespuestaConTope(respuesta, TOPE_DOCUMENTO, demasiadoGrande),
+  ) as unknown;
 }
 
 /** Solo claves RSA para firmar con RS256 y de al menos 2048 bits; las demás se saltan. */

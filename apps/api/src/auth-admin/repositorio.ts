@@ -64,7 +64,10 @@ export interface NuevaSesion {
 /** Una sesión abierta de la persona, para «Mi cuenta» (ASVS 7.5.2). */
 export interface SesionAbierta {
   id: string;
+  /** Cuándo entró: la reautenticación cambia el token, no esta fecha. */
   createdAt: Date;
+  /** `null` si es una sesión pendiente: alguien escribió la contraseña y no el código. */
+  mfaVerificadaAt: Date | null;
   lastSeenAt: Date;
   expiresAt: Date;
   ip: string;
@@ -104,8 +107,9 @@ export interface RepositorioAuthAdmin {
   revocarSesion(id: string, ahora: Date): Promise<boolean>;
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
   /**
-   * Las sesiones completas (con el segundo factor) de la persona que siguen vivas: sin revocar,
-   * sin vencer y usadas en los últimos `inactivaDesde`. Las más recientes primero, hasta 50.
+   * Las sesiones de la persona que siguen vivas, también las pendientes (sin el segundo factor:
+   * así se ve un login con la contraseña que no fue suyo): sin revocar, sin vencer y usadas en
+   * los últimos `inactivaDesde`. Las más recientes primero, hasta 50.
    */
   listarSesionesAbiertas(
     adminId: string,

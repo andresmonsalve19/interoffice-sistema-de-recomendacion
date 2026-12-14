@@ -174,15 +174,15 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
         (s) =>
           s.adminId === adminId &&
           !s.revokedAt &&
-          s.mfaVerificadaAt &&
           s.expiresAt > ahora &&
           s.lastSeenAt > inactivaDesde,
       )
       .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
       .slice(0, 50)
-      .map(({ id, createdAt, lastSeenAt, expiresAt, ip, userAgent }) => ({
+      .map(({ id, createdAt, mfaVerificadaAt, lastSeenAt, expiresAt, ip, userAgent }) => ({
         id,
         createdAt,
+        mfaVerificadaAt,
         lastSeenAt,
         expiresAt,
         ip,
@@ -225,7 +225,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
       id,
       adminId: vieja.adminId,
       tokenHash: nuevoTokenHash,
-      createdAt: ahora,
+      createdAt: vieja.createdAt,
       lastSeenAt: ahora,
       expiresAt: vieja.expiresAt,
       mfaVerificadaAt: vieja.mfaVerificadaAt,

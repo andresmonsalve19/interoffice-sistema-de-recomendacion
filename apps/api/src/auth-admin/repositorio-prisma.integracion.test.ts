@@ -104,7 +104,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaciÃ
   });
 
   it('enrola y activa el TOTP solo con el mismo secreto, una vez, y consume cÃ³digos', async () => {
-    await enTransaccion(async (repositorio, _tx, id) => {
+    await enTransaccion(async (repositorio, tx, id) => {
       const secreto = Buffer.from('secreto-cifrado-1');
       expect(await repositorio.guardarTotpPendiente(id, secreto, 1)).toBe(true);
       expect(await repositorio.leerTotp(id)).toEqual({
@@ -116,10 +116,16 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaciÃ
       expect(
         await repositorio.activarTotp(id, Buffer.from('otro'), 10, ['a', 'b'], 'hash-nuevo', AHORA),
       ).toBe(false);
+      const contrasena = async () =>
+        (await tx.adminUser.findUniqueOrThrow({ where: { id }, omit: { passwordHash: false } }))
+          .passwordHash;
+      expect(await contrasena()).not.toBe('hash-nuevo');
       expect(await repositorio.activarTotp(id, secreto, 10, ['a', 'b'], 'hash-nuevo', AHORA)).toBe(
         true,
       );
+      expect(await contrasena()).toBe('hash-nuevo');
       expect(await repositorio.activarTotp(id, secreto, 11, ['c'], 'otro-hash', AHORA)).toBe(false);
+      expect(await contrasena()).toBe('hash-nuevo');
       expect(await repositorio.guardarTotpPendiente(id, Buffer.from('nuevo'), 1)).toBe(false);
       // El paso de la activaciÃ³n ya cuenta como usado.
       expect(await repositorio.usarPasoTotp(id, 10)).toBe(false);
@@ -169,7 +175,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaciÃ
 
   const CONTEXTO = { ip: '10.0.0.9', userAgent: 'otro navegador' };
 
-  it('lista solo las sesiones completas y vivas, y cierra solo las de la persona', async () => {
+  it('lista las sesiones vivas, pendientes incluidas, y cierra solo las de la persona', async () => {
     await enTransaccion(async (repositorio, tx, id) => {
       const base = { adminId: id, expiresAt: minutos(480), ip: '127.0.0.1', userAgent: 'vitest' };
       const crear = (n: string, datos: { lastSeenAt: Date; mfaVerificadaAt: Date | null }) =>
@@ -198,22 +204,24 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaciÃ
       const [dos, uno] = await Promise.all(
         ['2', '1'].map(async (n) => (await repositorio.buscarSesion(n.repeat(64)))!.id),
       );
-      expect(abiertas.map((s) => s.id)).toEqual([dos, uno]);
+      const tres = (await repositorio.buscarSesion('3'.repeat(64)))!.id;
+      expect(abiertas.map((s) => s.id)).toEqual([tres, dos, uno]);
+      expect(abiertas.map((s) => s.mfaVerificadaAt)).toEqual([null, AHORA, AHORA]);
       expect(abiertas[0]).toMatchObject({ ip: '127.0.0.1', userAgent: 'vitest' });
       expect(Object.keys(abiertas[0]!).sort()).toEqual(
-        ['createdAt', 'expiresAt', 'id', 'ip', 'lastSeenAt', 'userAgent'].sort(),
+        ['createdAt', 'expiresAt', 'id', 'ip', 'lastSeenAt', 'mfaVerificadaAt', 'userAgent'].sort(),
       );
 
       expect(await repositorio.revocarSesionDe(id, ajena.id, AHORA)).toBe(false);
       expect((await repositorio.buscarSesion('6'.repeat(64)))!.revokedAt).toBeNull();
       expect(await repositorio.revocarSesionDe(id, uno!, AHORA)).toBe(true);
       expect(await repositorio.revocarSesionDe(id, uno!, AHORA)).toBe(false);
-      expect((await repositorio.listarSesionesAbiertas(id, AHORA, minutos(-30))).length).toBe(1);
+      expect((await repositorio.listarSesionesAbiertas(id, AHORA, minutos(-30))).length).toBe(2);
     });
   });
 
-  it('reautenticar rota la sesiÃ³n: misma vigencia, token nuevo y la vieja revocada', async () => {
-    await enTransaccion(async (repositorio, _tx, id) => {
+  it('reautenticar rota la sesiÃ³n: misma vigencia e inicio, token nuevo y la vieja revocada', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
       const base = { adminId: id, lastSeenAt: AHORA, ip: '127.0.0.1', userAgent: 'vitest' };
       await repositorio.crearSesion({
         ...base,
@@ -238,6 +246,15 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaciÃ
         revokedAt: null,
       });
       expect(nueva.id).not.toBe(vieja.id);
+      // Â«EntrÃ³ elÂ» en Mi cuenta sigue siendo el ingreso, no la reautenticaciÃ³n.
+      const inicio = async (sesionId: string) =>
+        (
+          await tx.adminSession.findUniqueOrThrow({
+            where: { id: sesionId },
+            select: { createdAt: true },
+          })
+        ).createdAt;
+      expect(await inicio(nueva.id)).toEqual(await inicio(vieja.id));
       // La revocada ya no rota.
       expect(
         await repositorio.rotarConReautenticacion(vieja.id, 't'.repeat(64), minutos(2), CONTEXTO),

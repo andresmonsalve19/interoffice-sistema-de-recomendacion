@@ -138,13 +138,13 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
       where: {
         adminId,
         revokedAt: null,
-        mfaVerificadaAt: { not: null },
         expiresAt: { gt: ahora },
         lastSeenAt: { gt: inactivaDesde },
       },
       select: {
         id: true,
         createdAt: true,
+        mfaVerificadaAt: true,
         lastSeenAt: true,
         expiresAt: true,
         ip: true,
@@ -186,12 +186,12 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         SET "revokedAt" = ${t}
         WHERE id = ${sesionId}::uuid AND "revokedAt" IS NULL AND "expiresAt" > ${t}
           AND "mfaVerificadaAt" IS NOT NULL
-        RETURNING "adminId", "expiresAt", "mfaVerificadaAt"
+        RETURNING "adminId", "createdAt", "expiresAt", "mfaVerificadaAt"
       )
       INSERT INTO "AdminSession"
         (id, "adminId", "tokenHash", "createdAt", "lastSeenAt", "expiresAt", "mfaVerificadaAt",
          "reauthAt", ip, "userAgent")
-      SELECT gen_random_uuid(), "adminId", ${nuevoTokenHash}, ${t}, ${t}, "expiresAt",
+      SELECT gen_random_uuid(), "adminId", ${nuevoTokenHash}, "createdAt", ${t}, "expiresAt",
         "mfaVerificadaAt", ${t}, ${contexto.ip}, ${contexto.userAgent}
       FROM vieja
       RETURNING id`;

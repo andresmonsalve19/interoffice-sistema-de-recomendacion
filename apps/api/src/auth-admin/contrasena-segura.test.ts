@@ -88,4 +88,23 @@ describe('Pwned Passwords (ASVS 6.2.12)', () => {
     expect((error as ErrorApi).codigo).toBe('revision_no_disponible');
     expect((error as ErrorApi).getStatus()).toBe(503);
   });
+
+  it('corta una respuesta sin fin en el tope, sin leerla entera', async () => {
+    let leidas = 0;
+    let cancelada = false;
+    const sinFin = new ReadableStream<Uint8Array>({
+      pull(control) {
+        leidas++;
+        control.enqueue(new Uint8Array(64 * 1024));
+      },
+      cancel() {
+        cancelada = true;
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(sinFin)));
+    const error = await new PwnedPasswords().filtrada(CONTRASENA).catch((e: unknown) => e);
+    expect((error as ErrorApi).codigo).toBe('revision_no_disponible');
+    expect(cancelada).toBe(true);
+    expect(leidas).toBeLessThan(10); // 256 KiB de tope: 5 partes de 64 KiB y algo de búfer
+  });
 });

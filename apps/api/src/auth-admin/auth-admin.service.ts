@@ -321,6 +321,9 @@ export class AuthAdminService {
     const admin = await this.adminParaSegundoPaso(sesion, false);
     const totp = await this.secretoTotp(admin.id);
     if (!totp) throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero genere el código QR.');
+    // Lo que sigue gasta dos Argon2 y una consulta a Pwned Passwords sin contar como fallo: con
+    // tope por cuenta, quien insiste no llena la cola de Argon2 (auditoría de la 8.6).
+    await this.limites.consumir([{ regla: REGLAS_LOGIN.contrasenaNueva, valor: admin.id }]);
     // La contraseña que entregó la consola no se queda (ASVS 6.4.1): se cambia al activar. Se
     // revisa y se calcula antes de reservar el intento, para que un rechazo no cuente como fallo.
     if (await verificarContrasena(admin.passwordHash, nueva)) {
@@ -583,13 +586,14 @@ export class AuthAdminService {
       vence: s.expiresAt.toISOString(),
       ip: s.ip,
       navegador: s.userAgent,
+      segundoFactor: s.mfaVerificadaAt !== null,
       actual: s.id === sesion.sesionId,
     }));
   }
 
   /** Cierra otra sesión de la persona (con reautenticación, ASVS 7.5.2). La actual sale con «Salir». */
   async cerrarOtraSesion(sesion: SesionAdmin, id: string, contexto: Contexto) {
-    if (id === sesion.sesionId) {
+    if (id.toLowerCase() === sesion.sesionId.toLowerCase()) {
       throw new ErrorApi(400, 'sesion_actual', 'Para cerrar esta sesión use «Salir».');
     }
     if (!(await this.repositorio.revocarSesionDe(sesion.adminId, id, this.ahora()))) {
