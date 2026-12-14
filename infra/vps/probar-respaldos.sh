@@ -517,6 +517,19 @@ sleep 1
 pasa "una prueba después del backup fallido" bash "$R" probar
 aviso_es down "pero el último respaldo falló" "una prueba buena no tapa un respaldo fallido"
 
+touch "$DATOS/backup_incompleto"
+pasa "un backup incompleto con el aviso" bash "$R" respaldar
+aviso_es down "incompleto: restic no pudo leer algunos archivos" "un backup incompleto baja el monitor"
+rm "$DATOS/backup_incompleto"
+rm -f "$DATOS/aviso"
+exec 8>"$TRABAJO/.candado"
+flock -n 8
+falla_con "una prueba que espera a un respaldo en curso" "en curso desde hace más de 1 s" \
+  bash "$R" probar
+[[ ! -f "$DATOS/aviso" ]] && ok "esperar el candado no baja el monitor" ||
+  no "esperar el candado avisó a Kuma: $(tr '\n' '|' <"$DATOS/aviso")"
+exec 8>&-
+
 nuevo
 con_ficha
 touch "$DATOS/sin_kuma"

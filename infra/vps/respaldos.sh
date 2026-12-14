@@ -239,8 +239,11 @@ respaldar() {
     restic check || fallar "restic check encontró problemas."
   fi
   bien "Retención aplicada y repositorio revisado."
-  # Mientras la última prueba de restauración siga fallando, el monitor queda caído.
-  if ultima_fallo ultima-prueba ultima-falla-prueba; then
+  # Mientras la última prueba de restauración siga fallando, el monitor queda caído. Un backup
+  # incompleto también lo baja: falta algo y hay que mirarlo (revisión de la 8.5).
+  if [[ -n "$nota" ]]; then
+    avisar_kuma down "Backup $instantanea incompleto: restic no pudo leer algunos archivos." || true
+  elif ultima_fallo ultima-prueba ultima-falla-prueba; then
     avisar_kuma down "Backup $instantanea$nota bien, pero la última prueba de restauración falló." || true
   else
     avisar_kuma up "Backup $instantanea$nota" || true
@@ -297,9 +300,11 @@ limpiar_prueba() {
 probar() {
   local imagen contenedor destino volcado esperado obtenido i esperadas restauradas
   ANOTAR_FALLA="$TRABAJO/ultima-falla-prueba"
-  AVISAR_KUMA=1
   cargar_restic
   candado "$ESPERA_CANDADO_S"
+  # Se avisa a Kuma solo después del candado: si espera a un respaldo en curso, no baja el monitor
+  # (el respaldo avisa lo suyo). Si la prueba no corre, el monitor se cae solo sin latidos.
+  AVISAR_KUMA=1
   # Lo que dejó una prueba que murió sin limpiar (SIGKILL, falta de memoria o un reinicio).
   find "$TRABAJO" -maxdepth 1 -name 'prueba.*' -exec rm -rf {} +
   # La misma imagen de PostgreSQL que corre en producción; sin ella, la de IMAGEN_BD.
