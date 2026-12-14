@@ -95,7 +95,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - name: Clave maestra efímera (cada corrida genera la suya; nada queda en el repo)
-        run: echo "MASTER_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+        run: |
+          CLAVE="$(openssl rand -base64 32)"
+          echo "::add-mask::${CLAVE}"
+          echo "MASTER_KEY=${CLAVE}" >> "$GITHUB_ENV"
       - name: Crea el rol de aplicación (mismo script que Docker)
         env:
           PGHOST: localhost
@@ -157,11 +160,20 @@ jobs:
           cat api.log >&2
           exit 1
       - name: El worker inicia pg-boss contra la base real
+        env:
+          # Producción exige el servidor de correo y el remitente, como en la API. El arranque no
+          # se conecta al SMTP: solo crea el transporte.
+          SMTP_URL: smtp://localhost:1025
+          CORREO_REMITENTE: no-responder@interoffice.localhost
         run: |
           node apps/worker/dist/main.js > worker.log 2>&1 &
           PID=$!
           for i in $(seq 1 30); do
-            if grep -q "pg-boss iniciado" worker.log; then kill -TERM $PID; wait $PID; exit 0; fi
+            if grep -q "pg-boss iniciado" worker.log; then
+              kill -TERM $PID
+              wait $PID || { echo "El worker no se detuvo bien" >&2; cat worker.log >&2; exit 1; }
+              exit 0
+            fi
             if ! kill -0 $PID 2>/dev/null; then break; fi
             sleep 1
           done

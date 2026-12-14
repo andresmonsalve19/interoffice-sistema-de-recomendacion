@@ -608,10 +608,31 @@ if [[ -n "$RESTIC_REAL" ]]; then
   pasa "un backup" bash "$R" respaldar
   grep -Eq '^[0-9TZ:-]+ [0-9a-f]{8,64}$' "$TRABAJO/ultimo-respaldo" && ok "saca el id de la instantánea" ||
     no "no sacó el id de la instantánea ($(cat "$TRABAJO/ultimo-respaldo" 2>/dev/null))"
+  id_de() { awk '{print $2}' "$TRABAJO/ultimo-respaldo"; }
+  primero="$(id_de)"
   pasa "un segundo backup, con la retención y el check" bash "$R" respaldar
-  [[ "$(env -u RESTIC_PASSWORD -u RESTIC_PASSWORD_COMMAND "$RESTIC_REAL" -r "$ESC/repo" \
-    --password-file "$CONF/clave" snapshots --json | grep -o '"id"' | wc -l)" == 1 ]] &&
-    ok "la retención deja un backup por día" || no "la retención no dejó un solo backup del día"
+  medio="$(id_de)"
+  pasa "un tercer backup el mismo día" bash "$R" respaldar
+  ultimo="$(id_de)"
+  instantaneas() {
+    env -u RESTIC_PASSWORD -u RESTIC_PASSWORD_COMMAND "$RESTIC_REAL" -r "$ESC/repo" \
+      --password-file "$CONF/clave" snapshots "$@"
+  }
+  # Se compara el campo "id": el de "parent" del tercero nombra al intermedio.
+  # restic 0.16.4 (verificado en snapshot_policy.go) guarda el más reciente de cada día y, mientras
+  # a --keep-daily le queden cupos, también el más antiguo del grupo: quedan el primero y el último.
+  # Si cambia la versión de restic del runner, revisar esta regla. Si los backups cruzan la
+  # medianoche UTC quedarían 3; tardan segundos, así que no se cubre.
+  json="$(instantaneas --json)"
+  if [[ -n "$primero" && -n "$medio" && -n "$ultimo" ]] &&
+    (($(grep -o '"short_id"' <<<"$json" | wc -l) == 2)) && grep -qF "\"id\":\"$primero" <<<"$json" &&
+    grep -qF "\"id\":\"$ultimo" <<<"$json" && ! grep -qF "\"id\":\"$medio" <<<"$json"; then
+    ok "la retención borra los backups intermedios del día"
+  else
+    no "la retención no borró el backup intermedio del día"
+    echo "esperados: primero=$primero y último=$ultimo; borrado: intermedio=$medio" >&2
+    instantaneas --compact >&2 || true
+  fi
   pasa "la prueba de restauración" bash "$R" probar
   contiene "$TMP/salida" "Imágenes restauradas: 2" "restaura las imágenes"
   if grep -q -- --retry-lock <<<"$("$RESTIC_REAL" snapshots --help 2>/dev/null)"; then
