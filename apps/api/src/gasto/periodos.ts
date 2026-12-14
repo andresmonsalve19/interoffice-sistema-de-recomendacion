@@ -1,7 +1,12 @@
 import { DESFASE_COLOMBIA_MS } from '../comun/fecha-colombia.js';
 
 export { DESFASE_COLOMBIA_MS, ZONA_HORARIA } from '../comun/fecha-colombia.js';
-export { alertasAlcanzadas, topeAlcanzado } from '@interoffice/shared';
+export {
+  alertasAlcanzadas,
+  TECHO_DEGRADAR,
+  techoDegradar,
+  topeAlcanzado,
+} from '@interoffice/shared';
 
 /** Días y meses del tablero de gasto (4.5) en la hora de Colombia (`comun/fecha-colombia`). */
 const DIA_MS = 24 * 60 * 60_000;
@@ -60,15 +65,4 @@ export function redondearUsd(valor: number): number {
 /** Porcentaje del tope usado, con un decimal. */
 export function porcentajeUsado(costoMes: number, topeUsd: number): number {
   return topeUsd > 0 ? Math.round((costoMes / topeUsd) * 1000) / 10 : 0;
-}
-
-/**
- * Con `DEGRADAR`, el modelo económico sigue gastando pasado el tope; al llegar a este múltiplo
- * del tope la IA se detiene igual, como con `BLOQUEAR` (provisional, context/12 B51).
- */
-export const TECHO_DEGRADAR = 2;
-
-/** El techo duro de `DEGRADAR` en dólares: `TECHO_DEGRADAR` veces el tope. */
-export function techoDegradar(topeUsd: number): number {
-  return redondearUsd(topeUsd * TECHO_DEGRADAR);
 }

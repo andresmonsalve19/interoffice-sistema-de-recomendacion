@@ -82,6 +82,26 @@ describe('leerEntorno (worker)', () => {
     expect(leerEntornoCorreo({ ...base, SMTP_SIN_TLS_LOCAL: 'si' }).SMTP_EXIGE_TLS).toBe(false);
   });
 
+  it('SENTRY_DSN y VERSION_APP (8.5): vacías cuentan como ausentes y se validan', () => {
+    const url = 'postgresql://u:p@localhost:5432/db';
+    const dsn = 'https://abc123def456@o1.ingest.sentry.io/42';
+    const vacias = leerEntornoCorreo({ DATABASE_URL: url, SENTRY_DSN: '', VERSION_APP: '' });
+    expect(vacias.SENTRY_DSN).toBe(undefined);
+    expect(vacias.VERSION_APP).toBe(undefined);
+    const llenas = leerEntornoCorreo({
+      DATABASE_URL: url,
+      SENTRY_DSN: dsn,
+      VERSION_APP: 'abc1234',
+    });
+    expect([llenas.SENTRY_DSN, llenas.VERSION_APP]).toEqual([dsn, 'abc1234']);
+    expect(() => leerEntornoCorreo({ DATABASE_URL: url, SENTRY_DSN: 'http://a@b.co/1' })).toThrow(
+      /SENTRY_DSN/,
+    );
+    expect(() => leerEntornoCorreo({ DATABASE_URL: url, VERSION_APP: 'v 1' })).toThrow(
+      /VERSION_APP/,
+    );
+  });
+
   it('en producción exige el servidor y el remitente, sin mostrar la URL', () => {
     const url = 'postgresql://u:p@db:5432/x';
     expect(() => leerEntornoCorreo({ DATABASE_URL: url, NODE_ENV: 'production' })).toThrow(

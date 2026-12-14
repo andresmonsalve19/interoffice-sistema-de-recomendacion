@@ -29,7 +29,17 @@ function enviadorDePrueba() {
 
 async function preparar(
   bd: ClientePrisma,
-  { tope = 50, alertasPct = [50, 80], accion = 'BLOQUEAR' as const } = {},
+  {
+    tope = 50,
+    alertasPct = [50, 80],
+    accion = 'BLOQUEAR',
+    economico = null,
+  }: {
+    tope?: number;
+    alertasPct?: number[];
+    accion?: 'BLOQUEAR' | 'DEGRADAR';
+    economico?: { proveedor: 'OPENAI'; modelo: string } | null;
+  } = {},
 ) {
   await bd.budgetAlert.deleteMany({});
   await bd.adminUser.updateMany({ data: { activo: false } });
@@ -39,11 +49,14 @@ async function preparar(
   await bd.adminUser.create({
     data: { email: 'inactivo@prueba.test', nombre: 'Prueba', passwordHash: 'x', activo: false },
   });
-  await bd.budgetConfig.upsert({
-    where: { id: 1 },
-    create: { id: 1, topeMensualUsd: tope, alertasPct, accionAlTope: accion },
-    update: { topeMensualUsd: tope, alertasPct, accionAlTope: accion },
-  });
+  const datos = {
+    topeMensualUsd: tope,
+    alertasPct,
+    accionAlTope: accion,
+    proveedorEconomico: economico?.proveedor ?? null,
+    modeloEconomico: economico?.modelo ?? null,
+  };
+  await bd.budgetConfig.upsert({ where: { id: 1 }, create: { id: 1, ...datos }, update: datos });
 }
 
 function gastar(bd: ClientePrisma, costoUsd: number, createdAt = AHORA) {
@@ -174,6 +187,110 @@ describe.skipIf(!conBd)('alertas del gasto contra la BD', { timeout: 30_000 }, (
       expect(enviados).toHaveLength(0);
     }));
 
+  it('si el admin cambia el tope, los umbrales del tope nuevo avisan otra vez', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd);
+      await gastar(bd, 30);
+      const { enviador, enviados } = enviadorDePrueba();
+      await revisarAlertasDeGasto(bd, enviador, AHORA);
+      expect(enviados.map((e) => e.asunto)).toEqual([
+        'Gasto de la IA: 50 % del tope de marzo de 2031',
+      ]);
+      await bd.budgetConfig.update({ where: { id: 1 }, data: { topeMensualUsd: 60 } });
+      expect(await revisarAlertasDeGasto(bd, enviador, AHORA)).toEqual({
+        estado: 'ENVIADAS',
+        enviadas: 1,
+      });
+      expect(enviados[1]?.texto).toContain('50 % del tope (US$ 30,00 de US$ 60,00)');
+    }));
+
+  it('con DEGRADAR y modelo económico: el tope avisa que sigue, el techo que se detuvo', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd, {
+        alertasPct: [80],
+        accion: 'DEGRADAR',
+        economico: { proveedor: 'OPENAI', modelo: 'modelo-economico' },
+      });
+      await gastar(bd, 50);
+      const { enviador, enviados } = enviadorDePrueba();
+      await revisarAlertasDeGasto(bd, enviador, AHORA);
+      expect(enviados[0]?.asunto).toBe('Gasto de la IA: se alcanzó el tope de marzo de 2031');
+      expect(enviados[0]?.texto).toContain(
+        'la IA usa el modelo económico (OPENAI/modelo-economico)',
+      );
+      expect(enviados[0]?.texto).not.toContain('detenida');
+
+      await gastar(bd, 50);
+      expect(await revisarAlertasDeGasto(bd, enviador, AHORA)).toEqual({
+        estado: 'ENVIADAS',
+        enviadas: 1,
+      });
+      expect(enviados[1]?.asunto).toBe('Gasto de la IA: llegó a 2 veces el tope de marzo de 2031');
+      expect(enviados[1]?.texto).toContain('la IA está detenida');
+    }));
+
+  it('con DEGRADAR sin modelo económico, el tope avisa que la IA se detuvo', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd, { alertasPct: [80], accion: 'DEGRADAR' });
+      await gastar(bd, 50);
+      const { enviador, enviados } = enviadorDePrueba();
+      await revisarAlertasDeGasto(bd, enviador, AHORA);
+      expect(enviados[0]?.texto).toContain(
+        'sin un modelo económico configurado, la IA está detenida',
+      );
+    }));
+
+  it('con BLOQUEAR no hay umbral de techo', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd, { alertasPct: [80] });
+      await gastar(bd, 120);
+      const { enviador } = enviadorDePrueba();
+      await revisarAlertasDeGasto(bd, enviador, AHORA);
+      const alertas = await bd.budgetAlert.findMany({ orderBy: { pct: 'asc' } });
+      expect(alertas.map((a) => a.pct)).toEqual([80, 100]);
+    }));
+
+  it('al empezar el mes revisa el gasto de los últimos minutos del anterior', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd);
+      // El 31 de marzo a las 23:55 en Colombia, después de la última vuelta de marzo.
+      await gastar(bd, 50, new Date('2031-04-01T04:55:00Z'));
+      const { enviador, enviados } = enviadorDePrueba();
+      // El 1 de abril a las 00:05 en Colombia.
+      const abril = new Date('2031-04-01T05:05:00Z');
+      expect(await revisarAlertasDeGasto(bd, enviador, abril)).toEqual({
+        estado: 'ENVIADAS',
+        enviadas: 3,
+      });
+      expect(enviados[0]?.asunto).toBe('Gasto de la IA: se alcanzó el tope de marzo de 2031');
+      // Es un aviso de marzo: no dice que la IA esté detenida en abril.
+      expect(enviados[0]?.texto).not.toContain('detenida');
+      // Pasados los 15 minutos ya no se mira marzo.
+      await bd.budgetAlert.deleteMany({});
+      expect(await revisarAlertasDeGasto(bd, enviador, new Date('2031-04-01T05:20:00Z'))).toEqual({
+        estado: 'AL_DIA',
+        nuevas: 0,
+      });
+    }));
+
+  it('un tope de un mes anterior que no salió se avisa sin decir lo de hoy', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd);
+      await bd.budgetAlert.create({
+        data: { mes: '2031-02', pct: 100, gastoUsd: 50, topeUsd: 50 },
+      });
+      await gastar(bd, 25);
+      const { enviador, enviados } = enviadorDePrueba();
+      expect(await revisarAlertasDeGasto(bd, enviador, AHORA)).toEqual({
+        estado: 'ENVIADAS',
+        enviadas: 2,
+      });
+      expect(enviados[0]?.asunto).toBe('Gasto de la IA: se alcanzó el tope de febrero de 2031');
+      expect(enviados[0]?.texto).toContain('- febrero de 2031: 100 % del tope');
+      expect(enviados[0]?.texto).toContain('- marzo de 2031: 50 % del tope');
+      expect(enviados[0]?.texto).toContain('Al llegar al tope, la IA se detiene.');
+    }));
+
   it('la BD rechaza un mes o un porcentaje fuera de forma', () =>
     enTransaccion(async (bd) => {
       await expect(
@@ -186,5 +303,12 @@ describe.skipIf(!conBd)('alertas del gasto contra la BD', { timeout: 30_000 }, (
           t.budgetAlert.create({ data: { mes: '2031-03', pct: 0, gastoUsd: 1, topeUsd: 2 } }),
         ),
       ).rejects.toThrow();
+      await expect(
+        bd.$transaction((t) =>
+          t.budgetAlert.create({ data: { mes: '2031-03', pct: 150, gastoUsd: 1, topeUsd: 2 } }),
+        ),
+      ).rejects.toThrow();
+      // El techo de DEGRADAR (200 %) sí vale.
+      await bd.budgetAlert.create({ data: { mes: '2031-03', pct: 200, gastoUsd: 4, topeUsd: 2 } });
     }));
 });

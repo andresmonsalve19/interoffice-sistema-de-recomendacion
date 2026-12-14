@@ -1,8 +1,7 @@
-/**
- * La hora de Colombia. Bogotá está en UTC−5 todo el año (no hay horario de verano desde 1993):
- * el desfase fijo evita depender de la zona del servidor, que en Docker es UTC.
- */
-export const DESFASE_COLOMBIA_MS = 5 * 60 * 60_000;
+import { DESFASE_COLOMBIA_MS } from '@interoffice/shared';
+
+/** La hora de Colombia: el desfase fijo es el de `@interoffice/shared`, que usa también el worker. */
+export { DESFASE_COLOMBIA_MS };
 export const ZONA_HORARIA = 'America/Bogota';
 
 /** El día en Colombia de un instante, `AAAA-MM-DD`. */

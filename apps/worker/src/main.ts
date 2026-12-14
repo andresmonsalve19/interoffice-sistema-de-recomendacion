@@ -18,10 +18,10 @@ import { leerEntornoCorreo } from './entorno.js';
 const entorno = leerEntornoCorreo();
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
 iniciarErroresRemotos({
-  dsn: process.env['SENTRY_DSN'],
+  dsn: entorno.SENTRY_DSN,
   servicio: 'worker',
   entorno: entorno.NODE_ENV,
-  version: process.env['VERSION_APP'],
+  version: entorno.VERSION_APP,
 });
 const bd = crearClientePrisma(entorno.DATABASE_URL, { maxConexiones: 3 });
 const transporte = crearTransporte(entorno);
@@ -56,12 +56,16 @@ try {
     enviadorSmtp(transporte, entorno.CORREO_REMITENTE),
     (texto) => console.info(texto),
   );
+  // Las alertas son un aviso: si no arrancan, las cotizaciones siguen saliendo (revisión 8.5).
   await iniciarAlertasDeGasto(
     boss,
     bd,
     enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
     (texto) => console.info(texto),
-  );
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudieron iniciar las alertas de gasto:', mensaje(error));
+    reportarError(error, { origen: 'alertas-gasto' });
+  });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));
@@ -84,6 +88,8 @@ async function detener(senal: string): Promise<void> {
     process.exit(0);
   } catch (error) {
     console.error('[worker] error al detener pg-boss:', mensaje(error));
+    reportarError(error, { origen: 'detener' });
+    await cerrarErroresRemotos();
     process.exit(1);
   }
 }
