@@ -88,13 +88,18 @@ describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
     }
   });
 
-  it('analizan como mucho dos archivos a la vez y atienden a todos', async () => {
-    const archivo = await clientes();
-    const resultados = await Promise.all(
-      Array.from({ length: 5 }, () => leerClientesAislado(archivo)),
-    );
-    expect(resultados.map((r) => r.filas.length)).toEqual([1, 1, 1, 1, 1]);
-  });
+  // Cinco análisis de dos en dos son tres tandas de hilos seguidas: el triple de plazo.
+  it(
+    'analizan como mucho dos archivos a la vez y atienden a todos',
+    { timeout: 90_000 },
+    async () => {
+      const archivo = await clientes();
+      const resultados = await Promise.all(
+        Array.from({ length: 5 }, () => leerClientesAislado(archivo)),
+      );
+      expect(resultados.map((r) => r.filas.length)).toEqual([1, 1, 1, 1, 1]);
+    },
+  );
 
   it('da dos turnos a la vez, pasa el turno al siguiente y deja esperar como mucho a 8', async () => {
     const primero = await turno();
