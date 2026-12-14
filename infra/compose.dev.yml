@@ -1,4 +1,5 @@
-# Entorno completo de desarrollo: PostgreSQL + pgvector, Mailpit, API, worker, web y admin.
+# Entorno completo de desarrollo: PostgreSQL + pgvector, Mailpit, API, worker, web, admin y un
+# Caddy local (borde) que los pone en el mismo origen, como en producción.
 # Uso (desde la raíz del repo):  pnpm docker:dev     (equivale a:
 #   docker compose -f infra/compose.dev.yml --env-file .env up -d --build --wait)
 # Todos los puertos se publican SOLO en 127.0.0.1 (no quedan expuestos a la red local).
@@ -55,9 +56,10 @@ services:
     environment:
       NODE_ENV: production # igual que en el despliegue
       API_PUERTO: 4000
-      # En local la API recibe de las apps por la red de Docker; en el despliegue, solo la IP fija
-      # de Caddy (docs/03 §8, P5).
-      PROXY_CONFIABLE: loopback,uniquelocal
+      # En local la API recibe de las apps por la red de Docker (su rango fijo, abajo); en el
+      # despliegue, solo la IP fija de Caddy (docs/03 §8, P5). Con NODE_ENV=production no se
+      # aceptan los grupos con nombre (`loopback`, `uniquelocal`) ni rangos de menos de /16.
+      PROXY_CONFIABLE: 172.29.0.0/24
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
       MASTER_KEY: ${MASTER_KEY:?Falta MASTER_KEY en .env (openssl rand -base64 32)}
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
@@ -163,8 +165,7 @@ services:
       # TURNSTILE_PRUEBA_LOCAL permite la clave de prueba en este build de producción local.
       TURNSTILE_SITE_KEY: 1x00000000000000000000AA
       TURNSTILE_PRUEBA_LOCAL: 'si'
-    ports:
-      - '127.0.0.1:3000:3000'
+    # Sin puerto propio: se entra por el borde (http://localhost:3000).
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
@@ -187,8 +188,7 @@ services:
       PORT: 3002
       # Clave pública de prueba de Turnstile (siempre pasa); la API usa el secreto de prueba.
       TURNSTILE_SITE_KEY: 1x00000000000000000000AA
-    ports:
-      - '127.0.0.1:3002:3002'
+    # Sin puerto propio: se entra por el borde (http://localhost:3002).
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
@@ -201,8 +201,32 @@ services:
           "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
 
+  # Caddy local: /api/cliente y /admin-api a la API en el mismo origen de la web y del panel, igual
+  # que el Caddyfile de producción, pero solo HTTP en 127.0.0.1 (infra/caddy/Caddyfile.dev). Es la
+  # misma imagen fijada del despliegue.
+  borde:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    volumes:
+      - ./caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+    ports:
+      - '127.0.0.1:3000:3000'
+      - '127.0.0.1:3002:3002'
+    depends_on:
+      web: { condition: service_healthy }
+      admin: { condition: service_healthy }
+    healthcheck:
+      <<: *salud-http
+      # La salud de la API vista a través del borde: prueba el enrutamiento de punta a punta.
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+
 networks:
+  # Rango fijo para que la API confíe solo en esta red (PROXY_CONFIABLE). Si choca con otra red
+  # de la máquina, cambiar los dos valores a la vez.
   default:
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
   # Sin salida a internet: solo PostgreSQL y el worker de importaciones.
   importaciones:
     internal: true

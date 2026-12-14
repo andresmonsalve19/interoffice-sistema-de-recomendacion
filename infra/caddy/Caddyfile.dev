@@ -1,0 +1,49 @@
+# Caddy del entorno local (infra/compose.dev.yml): enruta igual que el Caddyfile de producción
+# para que la web y el panel llamen a la API en su mismo origen (cookies `__Host-` y `Origin`
+# exacto, docs/03 §15), pero solo por HTTP en 127.0.0.1, sin Cloudflare, sin Access y sin TLS.
+# Nunca se usa en el despliegue.
+{
+	admin off
+	auto_https off
+}
+
+# Igual que en producción: la IP del cliente en X-Forwarded-For y sin búfer (SSE del chat y del
+# tablero). La API confía solo en la red local (PROXY_CONFIABLE de compose.dev).
+(a_la_api) {
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-For {client_ip}
+		flush_interval -1
+	}
+}
+
+# Web del cliente (http://localhost:3000).
+http://:3000 {
+	handle /api/cliente/* {
+		import a_la_api
+	}
+	handle /api/health {
+		import a_la_api
+	}
+	handle /api/* {
+		respond 404
+	}
+	handle /admin-api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# Panel admin (http://localhost:3002). En producción, además, Cloudflare Access (ADR-032).
+http://:3002 {
+	handle /admin-api/* {
+		import a_la_api
+	}
+	handle /api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy admin:3002
+	}
+}
