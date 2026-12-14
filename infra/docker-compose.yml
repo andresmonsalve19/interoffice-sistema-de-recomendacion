@@ -1,11 +1,17 @@
 # Despliegue de producción en el VPS (tarea 8.3, docs/05 §5-§7, ADR-031).
-# No se usa a mano: lo corre infra/scripts/desplegar.sh, que agrega el .env del servidor
-# (/opt/interoffice/.env, sin secretos), el TAG de la versión y los rangos de Cloudflare.
+# No se usa a mano: lo corre infra/scripts/desplegar.sh (o interoffice-compose), que agrega el
+# .env del servidor (/opt/interoffice/.env, sin secretos), los rangos de Cloudflare y el
+# despliegue.env de la versión, que escribe desplegar.sh al verificar las firmas:
+#   IMAGEN_*            cada imagen propia por digest (repo@sha256:…), la que se verificó
+#   ARCHIVOS_CADDY      carpeta del Caddyfile y ARCHIVOS_POSTGRES la de los scripts de inicio,
+#                       con la huella del contenido en el nombre: Caddy y PostgreSQL solo se
+#                       recrean cuando su configuración cambia, no en cada versión.
 #
 # - Solo Caddy publica puertos (80 y 443 en TCP); el filtro de Cloudflare va en DOCKER-USER
 #   (infra/vps/endurecer.sh, ADR-030).
-# - Redes separadas: `borde` (Caddy con las apps), `datos` (PostgreSQL), `importaciones` y
-#   `salida` (internet, solo para la API y el worker). Las internas no tienen salida.
+# - Redes separadas: `borde-web`, `borde-admin` y `borde-api` (Caddy con cada app, que no se
+#   ven entre sí), `datos` (PostgreSQL), `importaciones` y `salida` (internet: la API, el worker
+#   y la herramienta de embeddings). Las internas no tienen salida.
 # - CARPETA (por defecto /opt/interoffice) solo cambia para probar el compose en otra máquina.
 # - Contraseñas y claves como secretos de Docker (archivos en /opt/interoffice/secretos, que crea
 #   infra/scripts/crear-secretos.sh): no aparecen en `docker inspect` (docs/03 §8, P4).
@@ -48,7 +54,7 @@ services:
       - '80:80/tcp'
       - '443:443/tcp'
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${ARCHIVOS_CADDY:?Falta ARCHIVOS_CADDY (lo pone desplegar.sh)}/Caddyfile:/etc/caddy/Caddyfile:ro
       # Certificado de origen de Cloudflare (docs/05 §4): la llave, del UID 10080 y modo 400.
       - ${CARPETA:-/opt/interoffice}/certs:/certs:ro
     tmpfs:
@@ -57,7 +63,9 @@ services:
       - /tmp:size=8m,uid=10080,gid=10080,mode=0700
     networks:
       publica:
-      borde:
+      borde-web:
+      borde-admin:
+      borde-api:
         # La API solo cree en X-Forwarded-For si viene de esta IP (PROXY_CONFIABLE).
         ipv4_address: 172.30.10.10
     mem_limit: 256m
@@ -84,15 +92,19 @@ services:
     secrets: [postgres_clave, app_db_clave]
     volumes:
       - postgres-datos:/var/lib/postgresql/data
-      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ${ARCHIVOS_POSTGRES:?Falta ARCHIVOS_POSTGRES (lo pone desplegar.sh)}:/docker-entrypoint-initdb.d:ro
     tmpfs:
       - /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775
       - /tmp:size=64m,uid=999,gid=999,mode=0700
     networks: [datos, importaciones]
+    # Tiempo para cerrar limpio (sin SIGKILL a los 10 s) cuando se recrea o se apaga.
+    stop_grace_period: 60s
     mem_limit: 2g
     pids_limit: 256
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      # Por TCP: mientras corren los scripts de inicio, PostgreSQL solo escucha en el socket, y
+      # las migraciones (que llegan por la red) no deben arrancar antes de que terminen.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -104,7 +116,7 @@ services:
     <<: *endurecido
     restart: 'no'
     profiles: [migraciones]
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-migraciones:${TAG:?Falta TAG}
+    image: ${IMAGEN_MIGRACIONES:?Falta IMAGEN_MIGRACIONES (lo pone desplegar.sh)}
     entrypoint:
       - sh
       - -c
@@ -121,7 +133,7 @@ services:
 
   api:
     <<: *endurecido
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-api:${TAG:?Falta TAG}
+    image: ${IMAGEN_API:?Falta IMAGEN_API (lo pone desplegar.sh)}
     environment:
       NODE_ENV: production
       API_PUERTO: 4000
@@ -147,7 +159,7 @@ services:
       - ${CARPETA:-/opt/interoffice}/data/importaciones:/data/importaciones
     tmpfs: ['/tmp:size=64m']
     # Salida a internet: proveedores de IA, Turnstile y el correo.
-    networks: [borde, datos, salida]
+    networks: [borde-api, datos, salida]
     mem_limit: 1g
     pids_limit: 256
     depends_on:
@@ -164,7 +176,7 @@ services:
 
   worker:
     <<: *endurecido
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-worker:${TAG:?Falta TAG}
+    image: ${IMAGEN_WORKER:?Falta IMAGEN_WORKER (lo pone desplegar.sh)}
     environment:
       NODE_ENV: production
       DATABASE_URL_FILE: /run/secrets/database_url_app
@@ -182,7 +194,7 @@ services:
     # Analiza y aplica las importaciones por Excel (ADR-009), aparte: un archivo hostil no tumba
     # la API ni las colas de correo. Solo ve PostgreSQL: sin internet.
     <<: *endurecido
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-worker:${TAG:?Falta TAG}
+    image: ${IMAGEN_WORKER:?Falta IMAGEN_WORKER (lo pone desplegar.sh)}
     command: ['node', 'dist/importaciones.js']
     environment:
       NODE_ENV: production
@@ -204,7 +216,7 @@ services:
     <<: *endurecido
     restart: 'no'
     profiles: [herramientas]
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-worker:${TAG:?Falta TAG}
+    image: ${IMAGEN_WORKER:?Falta IMAGEN_WORKER (lo pone desplegar.sh)}
     entrypoint: ['node', 'dist/embeddings/cli.js']
     environment:
       NODE_ENV: production
@@ -220,7 +232,7 @@ services:
 
   web:
     <<: *endurecido
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-web:${TAG:?Falta TAG}
+    image: ${IMAGEN_WEB:?Falta IMAGEN_WEB (lo pone desplegar.sh)}
     environment:
       PORT: 3000
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Falta TURNSTILE_SITE_KEY}
@@ -228,7 +240,7 @@ services:
       - /tmp:size=32m
       - /app/apps/web/.next/cache:size=64m,uid=1000,gid=1000
     # Solo Caddy le habla; el navegador llega a la API por Caddy, no por la web.
-    networks: [borde]
+    networks: [borde-web]
     mem_limit: 512m
     pids_limit: 128
     healthcheck:
@@ -243,14 +255,14 @@ services:
 
   admin:
     <<: *endurecido
-    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-admin:${TAG:?Falta TAG}
+    image: ${IMAGEN_ADMIN:?Falta IMAGEN_ADMIN (lo pone desplegar.sh)}
     environment:
       PORT: 3002
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Falta TURNSTILE_SITE_KEY}
     tmpfs:
       - /tmp:size=32m
       - /app/apps/admin/.next/cache:size=64m,uid=1000,gid=1000
-    networks: [borde]
+    networks: [borde-admin]
     mem_limit: 384m
     pids_limit: 128
     healthcheck:
@@ -266,11 +278,17 @@ services:
 networks:
   # La única con puertos publicados: solo Caddy.
   publica:
-  borde:
+  borde-web:
+    internal: true
+  borde-admin:
+    internal: true
+  borde-api:
     internal: true
     ipam:
       config:
+        # Docker reparte las IP desde la mitad alta: la .10 de Caddy nunca le toca a otro.
         - subnet: 172.30.10.0/24
+          ip_range: 172.30.10.128/25
   datos:
     internal: true
   importaciones:

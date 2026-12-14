@@ -55,10 +55,15 @@ escribir() {
     fallar "$nombre quedó vacío."
   }
   chmod 444 "$temporal"
-  # -n: si otro proceso lo creó entretanto, gana el suyo.
-  mv -n "$temporal" "$archivo"
-  rm -f "$temporal"
-  echo "✔ $nombre creado."
+  # -n: si otro proceso lo creó entretanto, gana el suyo (y el temporal sigue ahí).
+  # coreutils 9.2 a 9.4 terminan con error cuando -n no mueve nada: lo que manda es el temporal.
+  mv -n "$temporal" "$archivo" || true
+  if [[ -e "$temporal" ]]; then
+    rm -f "$temporal"
+    echo "· $nombre ya existía: no se tocó."
+  else
+    echo "✔ $nombre creado."
+  fi
 }
 
 # Lee un secreto del archivo (para armar las URL con las claves que ya existen).
@@ -99,8 +104,10 @@ APP_DB_USER="$(leer_env APP_DB_USER)"
 POSTGRES_DB="$(leer_env POSTGRES_DB)"
 [[ "$POSTGRES_USER" != "$APP_DB_USER" ]] || fallar "POSTGRES_USER y APP_DB_USER deben ser distintos."
 
+if [[ -e "$DESTINO" && ! -O "$DESTINO" ]]; then
+  fallar "$DESTINO no es de $(id -un): corra el script como deploy."
+fi
 install -d -m 700 "$DESTINO"
-[[ -O "$DESTINO" ]] || fallar "$DESTINO no es de $(id -un): corra el script como deploy."
 
 al_azar_hex | escribir postgres_clave
 al_azar_hex | escribir app_db_clave

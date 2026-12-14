@@ -38,49 +38,85 @@ pasa() {
 }
 
 # ── docker de mentira ─────────────────────────────────────────────────────────────────────
-# Registra en $LOG. Fallas a pedido con archivos en $DATOS:
-#   sin_firma (apps), migra_falla / up_falla (tags), sin_imagen (tags), borradas (refs).
+# Registra en $LOG. Las imágenes «locales» están en $DATOS/locales (pull agrega, image rm quita).
+# Fallas a pedido con archivos en $DATOS: sin_firma, dos_digests y pull_falla (apps); sin_imagen
+# (tags); migra_falla, up_falla, inestable, tercero_sin_digest y politica_mala (versiones);
+# sin_archivos y con_enlace (cualquiera). caddyfile cambia el contenido del Caddyfile.
 mkdir -p "$TMP/bin" "$TMP/datos"
 cat >"$TMP/bin/docker" <<'FALSO'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "docker $*" >>"$LOG"
 en() { [[ -f "$DATOS/$1" ]] && grep -qxF -- "$2" "$DATOS/$1"; }
+huella() { printf '%s' "$1" | sha256sum | cut -c1-64; }
 case "$1" in
   pull)
-    ref="${*: -1}"; en sin_imagen "${ref##*:}" && exit 1; exit 0 ;;
+    ref="${*: -1}"; app="${ref%@*}"; app="${app##*/interoffice-}"
+    en pull_falla "$app" && exit 1
+    echo "$ref" >>"$DATOS/locales"; exit 0 ;;
   image)
+    ref="${*: -1}"
     case "$2" in
-      inspect)
-        ref="${*: -1}"; en borradas "$ref" && exit 1
-        if [[ "$*" == *RepoDigests* ]]; then
-          repo="${ref%:*}"
-          printf '%s@sha256:%064d\n' "otro.registro/x" 1
-          printf '%s@sha256:%s\n' "$repo" "$(printf '%s' "$ref" | sha256sum | cut -c1-64)"
-        fi
-        exit 0 ;;
-      rm) echo "${*: -1}" >>"$DATOS/borradas"; exit 0 ;;
+      inspect) en locales "$ref" && exit 0; exit 1 ;;
+      rm)
+        grep -vxF -- "$ref" "$DATOS/locales" >"$DATOS/locales.x" || true
+        mv "$DATOS/locales.x" "$DATOS/locales"
+        echo "$ref" >>"$DATOS/borradas"; exit 0 ;;
     esac ;;
   run)
-    # cosign verify … <repo@digest>: falla si la app está en sin_firma.
-    ref="${*: -1}"; app="${ref%@*}"; app="${app##*/interoffice-}"
-    en sin_firma "$app" && exit 1; exit 0 ;;
-  tag | rm) exit 0 ;;
+    # cosign verify … -a app=<app> -a sha=<sha> <repo:tag o repo@digest>
+    ref="${*: -1}"
+    if [[ "$ref" == *@* ]]; then repo="${ref%@*}"; digest="${ref#*@}"; else
+      repo="${ref%:*}"
+      en sin_imagen "${ref##*:}" && { echo "MANIFEST_UNKNOWN" >&2; exit 1; }
+      digest="sha256:$(huella "$ref")"
+    fi
+    app="${repo##*/interoffice-}"
+    en sin_firma "$app" && { echo "no matching signatures" >&2; exit 1; }
+    printf '[{"critical":{"image":{"docker-manifest-digest":"%s"}}}' "$digest"
+    en dos_digests "$app" && printf ',{"critical":{"image":{"docker-manifest-digest":"sha256:%064d"}}}' 7
+    echo "]"; exit 0 ;;
+  rm) exit 0 ;;
   create) echo c0ffee ;;
   cp)
     [[ -f "$DATOS/sin_archivos" ]] && exit 1
     origen="$3"; destino="$4"
     case "${origen#*:}" in
       /docker-compose.yml) echo "services: {}" >"$destino/docker-compose.yml" ;;
-      /caddy) mkdir -p "$destino/caddy" && touch "$destino/caddy/Caddyfile" ;;
-      /postgres) mkdir -p "$destino/postgres/init" ;;
+      /caddy)
+        mkdir -p "$destino/caddy"
+        cat "$DATOS/caddyfile" >"$destino/caddy/Caddyfile" 2>/dev/null || echo base >"$destino/caddy/Caddyfile"
+        [[ -f "$DATOS/con_enlace" ]] && ln -s /etc "$destino/caddy/fuera"
+        exit 0 ;;
+      /postgres) mkdir -p "$destino/postgres/init" && echo '#!/bin/sh' >"$destino/postgres/init/02-roles.sh" ;;
     esac ;;
   compose)
+    args=("$@"); ver=""
+    for ((i = 0; i < ${#args[@]}; i++)); do
+      [[ "${args[i]}" == --project-directory ]] && ver="$(basename "${args[i + 1]}")"
+    done
     for sub in config run up ps exec logs; do [[ " $* " == *" $sub "* ]] && break; done
-    echo "compose $sub TAG=$TAG RANGOS=${RANGOS_CLOUDFLARE:-} CARPETA=$CARPETA" >>"$LOG"
-    [[ "$sub" == run ]] && en migra_falla "$TAG" && exit 1
-    [[ "$sub" == up ]] && en up_falla "$TAG" && exit 1
-    [[ "$sub" == ps ]] && echo "SERVICE STATE HEALTH"
+    echo "compose $sub VER=$ver RANGOS=${RANGOS_CLOUDFLARE:-} CARPETA=$CARPETA" >>"$LOG"
+    case "$sub" in
+      config)
+        if [[ " $* " == *" --images "* ]]; then
+          if en tercero_sin_digest "$ver"; then echo "caddy:2.11.9-alpine"; else
+            printf 'caddy:2@sha256:%064d\n' 1
+          fi
+          printf 'pgvector/pgvector:pg16@sha256:%064d\n' 2
+          echo "ghcr.io/dueno/interoffice-api@sha256:$(huella x)"
+        else
+          printf 'services:\n  api:\n    read_only: true\n'
+          en politica_mala "$ver" && printf '    privileged: true\n'
+        fi ;;
+      run) en migra_falla "$ver" && exit 1 ;;
+      up) en up_falla "$ver" && exit 1 ;;
+      ps)
+        if [[ " $* " == *table* ]]; then echo "SERVICE STATE HEALTH"; else
+          echo "api running"
+          if en inestable "$ver"; then echo "worker restarting"; else echo "worker running"; fi
+        fi ;;
+    esac
     exit 0 ;;
 esac
 exit 0
@@ -89,8 +125,9 @@ chmod +x "$TMP/bin/docker"
 
 C="$TMP/opt"
 export LOG="$TMP/log" DATOS="$TMP/datos" CARPETA="$C" RANGOS="$TMP/rangos" DOCKER_CONFIG="$TMP/dc"
-export PATH="$TMP/bin:$PATH"
+export PATH="$TMP/bin:$PATH" ESPERA_ESTABLE=0
 mkdir -p "$C" "$DOCKER_CONFIG"
+touch "$DATOS/locales"
 printf '# comentario\n173.245.48.0/20 2400:cb00::/32\n' >"$RANGOS"
 printf 'GHCR_OWNER=dueno\nDOMINIO_WEB=x\n' >"$C/.env"
 echo "llave" >"$C/cosign.pub"
@@ -101,6 +138,8 @@ A="$(printf 'a%.0s' {1..40})"
 B="$(printf 'b%.0s' {1..40})"
 actual() { basename "$(readlink "$C/actual" 2>/dev/null || echo ninguna)"; }
 anterior() { basename "$(readlink "$C/anterior" 2>/dev/null || echo ninguna)"; }
+digest_de() { printf 'sha256:%s' "$(printf '%s' "ghcr.io/dueno/interoffice-$1:$2" | sha256sum | cut -c1-64)"; }
+de_version() { grep "^$2=" "$C/versiones/$1/despliegue.env" | cut -d= -f2-; }
 
 echo "▶ desplegar.sh: órdenes"
 falla_con "sin orden" "Orden no permitida" desplegar
@@ -110,6 +149,8 @@ falla_con "sha en mayúsculas" "Orden no permitida" por_ssh "desplegar ${A^^}"
 falla_con "orden con algo más" "Orden no permitida" por_ssh "desplegar $A; rm -rf /"
 falla_con "orden con salto de línea" "Orden no permitida" por_ssh "desplegar $A"$'\n'"estado"
 falla_con "revertir con argumento" "Orden no permitida" por_ssh "revertir $A"
+falla_con "la orden interna no va por SSH" "Orden no permitida" por_ssh "__separado desplegar $A"
+falla_con "orden interna mal formada" "Orden interna no permitida" desplegar __separado desplegar "$A" x
 falla_con "otra orden" "Orden no permitida" por_ssh "bash"
 no_contiene "$TMP/salida" "bash" "no repite la orden recibida"
 [[ ! -s "$LOG" ]] && ok "ninguna orden rechazada llamó a docker" || no "llamó a docker"
@@ -136,38 +177,91 @@ echo "▶ desplegar.sh: primer despliegue"
 pasa "despliega A" por_ssh "desplegar $A"
 iguales "$(actual)" "$A" "actual → A"
 iguales "$(anterior)" "ninguna" "sin anterior"
-iguales "$(grep -c '^docker pull -q ghcr.io/dueno/interoffice-' "$LOG")" 6 "trae las 6 imágenes"
-iguales "$(grep -c "^docker run .*verify --key /cosign.pub --insecure-ignore-tlog=true ghcr.io/dueno/interoffice-[a-z]*@sha256:" "$LOG")" 6 \
-  "verifica la firma de cada digest del registro (no el de otro)"
-iguales "$(grep -c "^docker tag ghcr.io/dueno/interoffice-[a-z]*@sha256:[0-9a-f]* ghcr.io/dueno/interoffice-[a-z]*:$A$" "$LOG")" 6 \
-  "la etiqueta local apunta al digest verificado"
+iguales "$(grep -c "^docker run .*verify --key /cosign.pub --insecure-ignore-tlog=true -a app=\([a-z]*\) -a sha=$A ghcr.io/dueno/interoffice-\1:$A$" "$LOG")" 6 \
+  "verifica la firma de cada app, atada a la app y al commit"
+iguales "$(grep -c '^docker pull -q ghcr.io/dueno/interoffice-[a-z]*@sha256:[0-9a-f]\{64\}$' "$LOG")" 6 \
+  "trae por digest las 6 imágenes verificadas"
+contiene "$LOG" "docker pull -q ghcr.io/dueno/interoffice-api@$(digest_de api "$A")" \
+  "trae justo el digest que firmó la CI"
+no_contiene "$LOG" "docker tag" "no usa etiquetas locales"
 contiene "$LOG" "--user $(id -u):$(id -g)" "cosign corre con el usuario de deploy"
 contiene "$LOG" "--cap-drop ALL" "cosign sin capacidades"
-orden="$(grep -oE '^compose (config|run|up)' "$LOG" | cut -d' ' -f2 | tr '\n' ' ')"
-iguales "$orden" "config run up " "valida, migra y después levanta"
-contiene "$LOG" "compose up TAG=$A RANGOS=173.245.48.0/20 2400:cb00::/32 CARPETA=$C" \
-  "pasa TAG, los rangos en una línea y CARPETA"
+E="$C/versiones/$A/despliegue.env"
+iguales "$(grep -c '^IMAGEN_[A-Z]*=ghcr.io/dueno/interoffice-[a-z]*@sha256:[0-9a-f]\{64\}$' "$E")" 6 \
+  "despliegue.env con las 6 imágenes por digest"
+iguales "$(de_version "$A" IMAGEN_API)" "ghcr.io/dueno/interoffice-api@$(digest_de api "$A")" \
+  "el digest de despliegue.env es el verificado"
+CADDY_A="$(de_version "$A" ARCHIVOS_CADDY)"
+PG_A="$(de_version "$A" ARCHIVOS_POSTGRES)"
+[[ "$CADDY_A" =~ ^$C/archivos/caddy-[0-9a-f]{16}$ && -f "$CADDY_A/Caddyfile" ]] &&
+  ok "el Caddyfile queda en una carpeta con la huella del contenido" || no "ARCHIVOS_CADDY mal: $CADDY_A"
+[[ "$PG_A" =~ ^$C/archivos/postgres-[0-9a-f]{16}$ && -f "$PG_A/02-roles.sh" ]] &&
+  ok "los scripts de PostgreSQL también" || no "ARCHIVOS_POSTGRES mal: $PG_A"
+contiene "$LOG" "--env-file $C/.env --env-file $C/versiones/$A/despliegue.env" \
+  "compose con el .env y el despliegue.env de la versión"
+contiene "$LOG" "docker pull -q caddy:2@sha256:" "trae Caddy por digest"
+contiene "$LOG" "docker pull -q pgvector/pgvector:pg16@sha256:" "trae PostgreSQL por digest"
+orden="$(grep -oE '^compose (config|run|up|ps)' "$LOG" | cut -d' ' -f2 | tr '\n' ' ')"
+iguales "$orden" "config config run up ps " "revisa, migra, levanta y mira que siga corriendo"
+contiene "$LOG" "--profile migraciones --profile herramientas config" "revisa el compose con todos los perfiles"
+contiene "$LOG" "compose up VER=$A RANGOS=173.245.48.0/20 2400:cb00::/32 CARPETA=$C" \
+  "pasa los rangos en una línea y CARPETA"
 contiene "$LOG" "--pull never" "levanta sin volver a traer imágenes"
 contiene "$LOG" "--profile migraciones run --rm --pull never migraciones" "migra con su perfil"
-[[ -f "$C/versiones/$A/docker-compose.yml" && -f "$C/versiones/$A/caddy/Caddyfile" &&
-  -d "$C/versiones/$A/postgres/init" ]] && ok "copia los archivos de la imagen despliegue" ||
-  no "faltan archivos en versiones/$A"
+[[ -f "$C/versiones/$A/docker-compose.yml" && -f "$C/versiones/$A/caddy/Caddyfile" ]] &&
+  ok "copia los archivos de la imagen despliegue" || no "faltan archivos en versiones/$A"
 contiene "$C/despliegues.log" "ok $A" "deja constancia en despliegues.log"
+[[ -n "$(grep -lF "Versión $A desplegada" "$C"/registros/*-desplegar.log 2>/dev/null)" ]] &&
+  ok "la salida queda en registros/" || no "sin bitácora en registros/"
 
-echo "▶ desplegar.sh: segundo despliegue y fallas"
+echo "▶ desplegar.sh: segundo despliegue"
 : >"$LOG"
 pasa "despliega B" por_ssh "desplegar $B"
 iguales "$(actual)" "$B" "actual → B"
 iguales "$(anterior)" "$A" "anterior → A"
+iguales "$(de_version "$B" ARCHIVOS_CADDY)" "$CADDY_A" "mismo Caddyfile, misma carpeta (Caddy no se recrea)"
+iguales "$(de_version "$B" ARCHIVOS_POSTGRES)" "$PG_A" "mismos scripts, misma carpeta (PostgreSQL no se recrea)"
+no_contiene "$LOG" "docker pull -q caddy" "no vuelve a traer la imagen de Caddy"
 
+echo "▶ desplegar.sh: fallas"
 S1="$(printf 'c%.0s' {1..40})"
 echo worker >"$DATOS/sin_firma"
 : >"$LOG"
-falla_con "firma inválida" "no tiene una firma válida" por_ssh "desplegar $S1"
-contiene "$DATOS/borradas" "ghcr.io/dueno/interoffice-worker:$S1" "borra la imagen sin firma"
+falla_con "firma inválida" "no tiene una firma válida de la CI para worker" por_ssh "desplegar $S1"
+contiene "$TMP/salida" "no matching signatures" "muestra por qué falló cosign"
+no_contiene "$LOG" "docker pull -q ghcr.io/dueno/interoffice-worker" "sin firma no trae esa imagen"
 no_contiene "$LOG" "compose" "sin firma no llega al compose"
 iguales "$(actual)" "$B" "sigue B"
 rm "$DATOS/sin_firma"
+
+echo api >"$DATOS/dos_digests"
+falla_con "firma con dos digests" "no dice un único digest" por_ssh "desplegar $S1"
+rm "$DATOS/dos_digests"
+echo web >"$DATOS/pull_falla"
+falla_con "no se puede traer" "No se pudo traer ghcr.io/dueno/interoffice-web@sha256:" por_ssh "desplegar $S1"
+rm "$DATOS/pull_falla"
+S4="$(printf 'f%.0s' {1..40})"
+echo "$S4" >"$DATOS/sin_imagen"
+falla_con "imagen que no existe" "MANIFEST_UNKNOWN" por_ssh "desplegar $S4"
+
+S5="$(printf '1%.0s' {1..40})"
+touch "$DATOS/sin_archivos"
+falla_con "imagen despliegue sin archivos" "no trae los archivos esperados" por_ssh "desplegar $S5"
+rm "$DATOS/sin_archivos"
+touch "$DATOS/con_enlace"
+falla_con "imagen despliegue con un enlace" "trae enlaces" por_ssh "desplegar $S5"
+rm "$DATOS/con_enlace"
+[[ ! -d "$C/versiones/$S5" ]] && ok "sin carpeta de versión si los archivos no sirven" || no "creó versiones/$S5"
+
+echo "$S5" >"$DATOS/tercero_sin_digest"
+: >"$LOG"
+falla_con "imagen de terceros sin digest" "caddy:2.11.9-alpine del compose de $S5 no va fijada por digest" \
+  por_ssh "desplegar $S5"
+no_contiene "$LOG" "compose run" "sin digest no migra ni levanta"
+S6="$(printf '2%.0s' {1..40})"
+echo "$S6" >"$DATOS/politica_mala"
+falla_con "compose con privilegios" "pide privilegios" por_ssh "desplegar $S6"
+iguales "$(actual)" "$B" "sigue B"
 
 S2="$(printf 'd%.0s' {1..40})"
 echo "$S2" >"$DATOS/migra_falla"
@@ -180,31 +274,52 @@ S3="$(printf 'e%.0s' {1..40})"
 echo "$S3" >"$DATOS/up_falla"
 : >"$LOG"
 falla_con "versión que no queda sana" "sigue $B" por_ssh "desplegar $S3"
-contiene "$LOG" "compose up TAG=$B" "vuelve a levantar B"
+contiene "$LOG" "compose up VER=$B" "vuelve a levantar B"
+contiene "$LOG" "-a app=api -a sha=$B ghcr.io/dueno/interoffice-api@$(digest_de api "$B")" \
+  "antes de volver, verifica otra vez las firmas de B"
 iguales "$(actual)" "$B" "actual sigue en B"
 iguales "$(anterior)" "$A" "anterior sigue en A"
 
-S4="$(printf 'f%.0s' {1..40})"
-echo "$S4" >"$DATOS/sin_imagen"
-falla_con "imagen que no existe" "No se pudo traer" por_ssh "desplegar $S4"
-touch "$DATOS/sin_archivos"
-S5="$(printf '1%.0s' {1..40})"
-falla_con "imagen despliegue sin archivos" "no trae los archivos esperados" por_ssh "desplegar $S5"
-rm "$DATOS/sin_archivos"
-[[ ! -d "$C/versiones/$S5" ]] && ok "sin carpeta de versión para la imagen sin archivos" || no "creó versiones/$S5"
+S7="$(printf '3%.0s' {1..40})"
+echo "$S7" >"$DATOS/inestable"
+falla_con "contenedor que se reinicia en bucle" "worker restarting" por_ssh "desplegar $S7"
+contiene "$TMP/salida" "sigue $B" "y vuelve a B"
+iguales "$(actual)" "$B" "actual sigue en B"
 
 echo "▶ desplegar.sh: revertir y estado"
 : >"$LOG"
 pasa "revertir" por_ssh "revertir"
 iguales "$(actual)" "$A" "actual → A"
 iguales "$(anterior)" "$B" "anterior → B"
-contiene "$LOG" "compose up TAG=$A" "levanta A"
+contiene "$LOG" "compose up VER=$A" "levanta A"
+contiene "$LOG" "-a app=worker -a sha=$A ghcr.io/dueno/interoffice-worker@$(digest_de worker "$A")" \
+  "revertir verifica otra vez las firmas"
 no_contiene "$LOG" "docker pull" "revertir no trae nada"
+[[ -n "$(find "$C/registros" -name '*-revertir.log')" ]] && ok "revertir también deja bitácora" ||
+  no "revertir sin bitácora"
 pasa "revertir otra vez" por_ssh "revertir"
 iguales "$(actual)" "$B" "vuelve a B"
-echo "ghcr.io/dueno/interoffice-api:$A" >>"$DATOS/borradas"
+
+printf '%s\n%s\n' "$S3" "$B" >"$DATOS/up_falla"
+falla_con "volver a desplegar B y que no quede sana" "sigue $A" por_ssh "desplegar $B"
+iguales "$(actual)" "$A" "vuelve a la anterior, A"
+iguales "$(anterior)" "$B" "y B queda de anterior"
+echo "$S3" >"$DATOS/up_falla"
+pasa "revertir a B" por_ssh "revertir"
+iguales "$(actual)" "$B" "actual → B"
+
+echo worker >"$DATOS/sin_firma"
+falla_con "revertir sin firma válida" "La imagen worker de $A no tiene una firma válida" por_ssh "revertir"
+rm "$DATOS/sin_firma"
+cp "$C/versiones/$A/despliegue.env" "$TMP/env.A"
+sed -i 's|^IMAGEN_WEB=.*|IMAGEN_WEB=ghcr.io/otro/interoffice-web:latest|' "$C/versiones/$A/despliegue.env"
+falla_con "revertir con un despliegue.env cambiado" "no trae la imagen web por digest" por_ssh "revertir"
+cp "$TMP/env.A" "$C/versiones/$A/despliegue.env"
+REF_API_A="$(de_version "$A" IMAGEN_API)"
+grep -vxF "$REF_API_A" "$DATOS/locales" >"$DATOS/locales.x" || true
+mv "$DATOS/locales.x" "$DATOS/locales"
 falla_con "revertir sin la imagen" "Falta la imagen api de $A" por_ssh "revertir"
-iguales "$(actual)" "$B" "sin la imagen no cambia nada"
+iguales "$(actual)" "$B" "si no se puede volver, no cambia nada"
 pasa "estado" por_ssh "estado"
 contiene "$TMP/salida" "actual:   $B" "estado dice la versión actual"
 contiene "$TMP/salida" "SERVICE STATE HEALTH" "estado muestra los contenedores"
@@ -215,9 +330,23 @@ flock -n 8
 falla_con "otro despliegue en curso" "Ya hay un despliegue en curso" por_ssh "desplegar $A"
 exec 8>&-
 
+echo "▶ desplegar.sh: si se corta la conexión"
+X="$(printf '9%.0s' {1..40})"
+SSH_ORIGINAL_COMMAND="desplegar $X" ESPERA_ESTABLE=2 setsid bash "$DIR/desplegar.sh" >"$TMP/corte" 2>&1 &
+padre=$!
+for _ in $(seq 100); do grep -q "firma verificada" "$TMP/corte" && break; sleep 0.1; done
+# Muere la sesión SSH (el script y su tail), como cuando se cae la conexión o la CI se rinde.
+kill -TERM -- -"$padre" 2>/dev/null || true
+wait "$padre" 2>/dev/null || true
+flock -w 30 "$C/.desplegar.lock" true
+iguales "$(actual)" "$X" "el despliegue termina aunque se corte la conexión"
+contiene "$C/despliegues.log" "ok $X" "y queda en despliegues.log"
+
 echo "▶ desplegar.sh: solo guarda 5 versiones"
 : >"$DATOS/borradas"
-rm -f "$DATOS/up_falla" "$DATOS/migra_falla" "$DATOS/sin_imagen"
+rm -f "$DATOS"/{up_falla,migra_falla,sin_imagen,inestable,politica_mala,tercero_sin_digest}
+REF_API_B="$(de_version "$B" IMAGEN_API)"
+echo otro >"$DATOS/caddyfile"
 for i in 2 3 4 5 6 7 8; do
   t="$(printf "$i%.0s" {1..40})"
   por_ssh "desplegar $t" >/dev/null 2>&1 || no "falló el despliegue $t"
@@ -228,20 +357,30 @@ iguales "$(actual)" "$T8" "actual → la última"
 iguales "$(anterior)" "$T7" "anterior → la penúltima"
 n="$(find "$C/versiones" -mindepth 1 -maxdepth 1 -type d -name '[0-9a-f]*' | wc -l)"
 iguales "$n" 5 "quedan 5 carpetas de versión"
-contiene "$DATOS/borradas" "ghcr.io/dueno/interoffice-api:$A" "borra las imágenes de una versión vieja"
+contiene "$DATOS/borradas" "$REF_API_B" "borra por digest las imágenes de una versión vieja"
 [[ ! -d "$C/versiones/$A" ]] && ok "borra la carpeta de una versión vieja" || no "quedó versiones/$A"
+[[ ! -d "$CADDY_A" ]] && ok "borra la carpeta del Caddyfile que ya nadie usa" || no "quedó $CADDY_A"
+[[ -d "$(de_version "$T8" ARCHIVOS_CADDY)" && -d "$PG_A" ]] && ok "deja las que se usan" ||
+  no "borró una carpeta en uso"
+n="$(find "$C/registros" -name '*.log' | wc -l)"
+((n <= 20)) && ok "guarda a lo sumo 20 bitácoras ($n)" || no "quedaron $n bitácoras"
 
 echo "▶ compose.sh"
 componer() { bash "$DIR/compose.sh" "$@"; }
 falla_con "sin orden" "Falta la orden" componer
 falla_con "up no va por aquí" "interoffice-desplegar" componer up -d
 falla_con "down no va por aquí" "interoffice-desplegar" componer down
+falla_con "up después de opciones tampoco" "«up» no va por aquí" componer --profile herramientas up -d
 : >"$LOG"
 pasa "exec sobre la versión actual" componer exec api node dist/auth-admin/cli.js
-contiene "$LOG" "-f $C/versiones/$(actual)/docker-compose.yml --env-file $C/.env exec api" \
-  "usa el compose de la versión actual y el .env"
-contiene "$LOG" "compose exec TAG=$(actual) RANGOS=173.245.48.0/20 2400:cb00::/32 CARPETA=$C" \
-  "pasa el TAG actual, los rangos y la carpeta"
+contiene "$LOG" "-f $C/versiones/$(actual)/docker-compose.yml --env-file $C/.env --env-file $C/versiones/$(actual)/despliegue.env exec api" \
+  "usa el compose, el .env y el despliegue.env de la versión actual"
+contiene "$LOG" "compose exec VER=$(actual) RANGOS=173.245.48.0/20 2400:cb00::/32 CARPETA=$C" \
+  "pasa los rangos y la carpeta"
+pasa "logs -f pasa" componer logs -f api
+mv "$C/versiones/$(actual)/despliegue.env" "$TMP/env.x"
+falla_con "versión sin despliegue.env" "no apunta a una versión válida" componer ps
+mv "$TMP/env.x" "$C/versiones/$(actual)/despliegue.env"
 mv "$C/actual" "$C/actual.x"
 falla_con "sin versión desplegada" "Todavía no hay" componer ps
 ln -sfn "versiones/../../etc" "$C/actual"
@@ -260,6 +399,7 @@ falla_con "rol inválido" "APP_DB_USER" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=
 printf 'POSTGRES_USER=duenio\nAPP_DB_USER=app\nPOSTGRES_DB=interoffice\n' >"$S/.env"
 pasa "crea los secretos" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=si bash "$DIR/crear-secretos.sh"
 no_contiene "$TMP/salida" "$(cat "$S/secretos/postgres_clave")" "no muestra la clave"
+contiene "$TMP/salida" "master_key creado" "dice lo que creó"
 iguales "$(stat -c %a "$S/secretos")" 700 "carpeta 700"
 iguales "$(stat -c %a "$S/secretos/master_key")" 444 "archivos 444"
 [[ "$(cat "$S/secretos/postgres_clave")" =~ ^[0-9a-f]{64}$ ]] && ok "clave de 32 bytes en hex" || no "clave mal"
