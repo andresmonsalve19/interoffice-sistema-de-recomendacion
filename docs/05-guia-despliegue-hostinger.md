@@ -48,7 +48,7 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
   - le copia las llaves de root sin las opciones del principio (`command=…`, que cloud-init pone para mostrar un aviso y cortar la sesión), sin borrar las que ya tenga;
   - deja SSH solo con llave en el 22 y en el 2222, con root solo por llave y sin reenvíos (`DisableForwarding`), en `/etc/ssh/sshd_config.d/00-interoffice.conf`, que gana sobre el de cloud-init;
   - valida la configuración con `sshd -t`: si no sirve, vuelve a la anterior. Luego reinicia `ssh.socket`;
-  - activa UFW (2222 y 22 con `limit`, 80 y 443), fail2ban para SSH (bloqueos crecientes, con tope de un día) y las actualizaciones automáticas de seguridad, con reinicio a las 04:30 si una actualización de seguridad lo pide;
+  - activa UFW (2222 y 22 con `limit`; el 80 y el 443 no van en UFW: Docker los pasa por `FORWARD`, no por `INPUT`), fail2ban para SSH (bloqueos crecientes, con tope de un día) y las actualizaciones automáticas de seguridad, con reinicio a las 04:30 si una actualización de seguridad lo pide;
   - aplica el sysctl, deja la zona horaria America/Bogota con NTP (el TOTP del panel depende de la hora);
   - instala Docker del repositorio oficial si falta, después de comprobar la huella de su llave, y lo retiene con `apt-mark hold`. Lo deja con registros con tope, `live-restore`, `no-new-privileges` y sin `userland-proxy`, para que Caddy vea la IP real;
   - instala el filtro de Cloudflare (abajo) y crea las carpetas de `/opt/interoffice` (§5).
@@ -61,14 +61,16 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
   - Después, `preparar` se niega a correr (volvería a abrir el 22).
 - Repetir cualquiera de los dos no cambia lo que ya está bien, y solo reinicia un servicio si su configuración cambió (salvo SSH en `cerrar`).
 - **Filtro de Cloudflare.** Docker publica el 80 y el 443 con reglas propias que van antes que las de UFW, así que UFW no puede limitarlos. El script pone el filtro en la cadena `DOCKER-USER`, que Docker sí respeta: solo los rangos de `infra/vps/rangos-cloudflare` llegan a esos puertos.
-  - Lo aplica el servicio `interoffice-filtro-cloudflare`, cada vez que arranca Docker.
+  - Lo aplica el servicio `interoffice-filtro-cloudflare`, cada vez que arranca Docker. Entre el arranque de Docker y el del servicio, y mientras el servicio rehace la cadena, hay unos milisegundos sin filtro; Caddy rechaza igual lo que no venga de Cloudflare.
+  - El script rechaza rangos de más de /8 en IPv4 o de /16 en IPv6 (un `0.0.0.0/0` abriría el sitio a todo internet).
   - El mismo archivo lo usa Caddy (`trusted_proxies` y el rechazo de lo que no venga de Cloudflare).
   - Los rangos se revisan cada tres meses en cloudflare.com/ips. Si cambian, se actualiza el archivo en el repo, se copia la carpeta y se corre `sudo bash /root/vps/endurecer.sh rangos`. Después se despliega Caddy.
 - **`verificar.sh`** solo lee y sale con 1 si algo falla. Revisa:
   - SSH tal como lo aplica `sshd -T`, también para root y `deploy` con `-C` (los bloques `Match`), y que SSH se haya reiniciado después del último cambio;
   - el usuario, UFW con el protocolo de cada regla (una regla sin `/tcp` abre también UDP), fail2ban, las actualizaciones y sus timers, NTP y el sysctl;
   - que Docker responda y que solo Caddy publique puertos, y solo 80/tcp y 443/tcp, en cualquier IP: `ss` no ve lo que publica Docker, así que revisa los contenedores y las reglas DNAT;
-  - que el filtro de Cloudflare esté en `DOCKER-USER` y que nada más escuche en la red, en TCP y en UDP.
+  - que el filtro de Cloudflare esté en `DOCKER-USER` (también en `ip6tables`, si Docker tiene IPv6) con exactamente los rangos de `/etc/interoffice/rangos-cloudflare`;
+  - que nada más escuche en la red, en TCP y en UDP, tampoco en el 80 ni en el 443 (Docker los publica sin un proceso que escuche), y que `deploy` tenga UID 2000 o más.
 - Las pruebas corren sin VPS: simulación, funciones probadas una por una y comandos de mentira. La CI también las corre, con `shellcheck`.
   - En Linux: `docker run --rm -v "$PWD/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`.
   - En Git Bash: `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`.

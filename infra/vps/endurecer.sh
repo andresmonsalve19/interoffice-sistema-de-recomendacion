@@ -91,8 +91,8 @@ escribir() {
 
 comprobar_modo() {
   if [[ "$SIMULAR" == 1 ]]; then
-    RAIZ="${RAIZ%"${RAIZ##*[!/]}"}" # sin barras al final
-    [[ "$RAIZ" == /?* ]] ||
+    # realpath -m resuelve «/.», «/tmp/..» y las barras de más sin exigir que la carpeta exista.
+    [[ "$RAIZ" == /* ]] && RAIZ="$(realpath -m -- "$RAIZ")" && [[ "$RAIZ" != / ]] ||
       fallar "Con SIMULAR=1, RAIZ debe ser una carpeta absoluta distinta de /: ahí van los archivos."
   else
     [[ "$SIMULAR" == 0 ]] || fallar "SIMULAR solo puede ser 0 o 1."
@@ -276,12 +276,12 @@ crear_usuario() {
       for llave in "${nuevas[@]}"; do
         ssh-keygen -lf - <<<"$llave" || fallar "Una llave de root no es válida (ssh-keygen -l)."
       done
-      if [[ -t 0 ]]; then
-        local respuesta
-        read -r -p "¿Son tuyas todas? [s/N] " respuesta
-        [[ "$respuesta" == [sS] ]] ||
-          fallar "Quita de /root/.ssh/authorized_keys las que no reconozcas y corre 'preparar' otra vez."
-      fi
+      [[ -t 0 ]] ||
+        fallar "Sin terminal no se pueden confirmar las llaves de root: corre 'preparar' en una sesión SSH."
+      local respuesta
+      read -r -p "¿Son tuyas todas? [s/N] " respuesta || respuesta=""
+      [[ "$respuesta" == [sS] ]] ||
+        fallar "Quita de /root/.ssh/authorized_keys las que no reconozcas y corre 'preparar' otra vez."
     fi
     printf '%s\n' "${nuevas[@]}" >>"$archivo"
   fi
@@ -345,10 +345,9 @@ config_ufw() {
     quitar_reglas_22
   fi
   correr ufw limit "$PUERTO/tcp" comment "SSH"
-  # 80 y 443 los publica Caddy. Docker los abre por su cuenta (sus reglas van antes que las de
-  # UFW): el filtro de Cloudflare va en la cadena DOCKER-USER (config_filtro_cloudflare).
-  correr ufw allow 80/tcp comment "HTTP (Caddy)"
-  correr ufw allow 443/tcp comment "HTTPS (Caddy)"
+  # Sin reglas para el 80 y el 443: los publica Caddy por Docker, que los redirige (DNAT) y los
+  # pasa por FORWARD, no por INPUT. El filtro de Cloudflare va en DOCKER-USER
+  # (config_filtro_cloudflare). Un proceso del host en esos puertos queda cerrado.
   correr ufw --force enable
 }
 
@@ -499,6 +498,15 @@ config_filtro_cloudflare() {
     fallar "$origen no trae rangos IPv4."
   ! grep -Evqx '([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}|[0-9a-fA-F:]+/[0-9]{1,3}' <<<"$rangos" ||
     fallar "$origen trae algo que no es un rango IP."
+  # Un rango de más de /8 (IPv4) o /16 (IPv6), o 0.0.0.0/0, abriría el sitio a todo internet.
+  local amplios
+  amplios="$(awk -F/ '
+    /\./ { split($1, o, ".")
+      if (o[1] + 0 > 255 || o[2] + 0 > 255 || o[3] + 0 > 255 || o[4] + 0 > 255 ||
+        $2 + 0 < 8 || $2 + 0 > 32) print; next }
+    { if ($2 + 0 < 16 || $2 + 0 > 128) print }' <<<"$rangos" | tr '\n' ' ')"
+  [[ -z "$amplios" ]] ||
+    fallar "$origen trae rangos demasiado amplios o que no existen: ${amplios% }"
   escribir /etc/interoffice/rangos-cloudflare 644 <"$origen"
   local cambio_rangos=$CAMBIO
   escribir /usr/local/sbin/interoffice-filtro-cloudflare 755 <<'EOF'

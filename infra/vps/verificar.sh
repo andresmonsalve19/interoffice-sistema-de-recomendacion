@@ -28,8 +28,10 @@ mal() { echo "✘ $*"; FALLAS=$((FALLAS + 1)); }
 aviso() { echo "⚠ $*"; }
 
 ETC_SSH=/etc/ssh
+RANGOS=/etc/interoffice/rangos-cloudflare
 if [[ "${VERIFICAR_SIN_ROOT:-0}" == 1 ]]; then
   ETC_SSH="${ETC_SSH_PRUEBA:-/etc/ssh}" # solo para probar.sh
+  RANGOS="${RANGOS_PRUEBA:-$RANGOS}"
 elif ((EUID != 0)); then
   uso "Corre el script con sudo: sshd -T, ufw status e iptables lo necesitan."
 fi
@@ -89,6 +91,10 @@ if id "$USUARIO" >/dev/null 2>&1; then
   [[ "$grupos" == *" sudo "* ]] && bien "$USUARIO está en sudo" || mal "$USUARIO no está en sudo"
   [[ "$grupos" == *" docker "* ]] && bien "$USUARIO está en docker" ||
     mal "$USUARIO no está en docker"
+  # El UID 1000 es el de los contenedores (usuario node): deploy no debe coincidir con él.
+  uid="$(id -u "$USUARIO")"
+  [[ "$uid" =~ ^[0-9]+$ ]] && ((uid >= 2000)) && bien "$USUARIO tiene UID $uid (desde 2000)" ||
+    mal "$USUARIO tiene UID $uid: se espera 2000 o más (el 1000 es el de los contenedores)"
 else
   mal "No existe el usuario $USUARIO"
 fi
@@ -101,7 +107,8 @@ if estado_ufw="$(ufw status verbose 2>/dev/null)"; then
   # Reglas de entrada (ALLOW o LIMIT) con su protocolo: una regla sin /tcp abre también UDP.
   abiertos="$(awk '/ (ALLOW|LIMIT) IN / { print $1 }' <<<"$estado_ufw" | sort -u | tr '\n' ' ' |
     sed 's/ $//')"
-  esperado="$(printf '%s\n' 80/tcp 443/tcp "$PUERTO/tcp" | sort -u | tr '\n' ' ' | sed 's/ $//')"
+  # El 80 y el 443 no van en UFW: los publica Docker por FORWARD (endurecer.sh, config_ufw).
+  esperado="$PUERTO/tcp"
   [[ "$abiertos" == "$esperado" ]] && bien "UFW solo abre $esperado" ||
     mal "UFW abre: $abiertos (se espera $esperado; sin /tcp también abre UDP)"
 else
@@ -184,12 +191,36 @@ else
     mal "No se pudo leer la cadena DOCKER de iptables (nat)"
   fi
 
-  # Filtro de Cloudflare (endurecer.sh, ADR-030).
-  saltos="$(iptables -w -S DOCKER-USER 2>/dev/null | grep -c -- '-j INTEROFFICE-CLOUDFLARE')"
-  if ((saltos >= 2)) && iptables -w -S INTEROFFICE-CLOUDFLARE 2>/dev/null | grep -q -- '-j DROP$'; then
-    bien "Solo Cloudflare llega al 80 y al 443 (DOCKER-USER)"
+  # Filtro de Cloudflare (endurecer.sh, ADR-030): los saltos desde DOCKER-USER y una cadena con
+  # exactamente los rangos del archivo, en su orden, y el DROP al final.
+  if [[ -s "$RANGOS" ]]; then
+    todos="$(grep -v '^[[:space:]]*#' "$RANGOS" | tr -s ' \t' '\n\n' | grep . || true)"
+    for familia in 4 6; do
+      ipt=iptables
+      patron='([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}'
+      if ((familia == 6)); then
+        ipt=ip6tables
+        patron='[0-9a-fA-F:]+/[0-9]{1,3}'
+        if ! "$ipt" -w -S DOCKER-USER >/dev/null 2>&1; then
+          aviso "ip6tables no tiene DOCKER-USER (Docker sin IPv6): Docker no publica en IPv6"
+          continue
+        fi
+      fi
+      esperada="$( (grep -Ex "$patron" <<<"$todos" || true) |
+        awk '{ print "-A INTEROFFICE-CLOUDFLARE -s " $0 " -j RETURN" }'
+        echo "-A INTEROFFICE-CLOUDFLARE -j DROP")"
+      saltos="$("$ipt" -w -S DOCKER-USER 2>/dev/null | grep -c -- '-j INTEROFFICE-CLOUDFLARE')"
+      cadena="$("$ipt" -w -S INTEROFFICE-CLOUDFLARE 2>/dev/null | grep -- '^-A ')"
+      if ((saltos < 2)) || [[ -z "$cadena" ]]; then
+        mal "Falta el filtro de Cloudflare en DOCKER-USER ($ipt): systemctl status interoffice-filtro-cloudflare"
+      elif [[ "$cadena" != "$esperada" ]]; then
+        mal "El filtro de Cloudflare ($ipt) no coincide con $RANGOS: endurecer.sh rangos"
+      else
+        bien "Solo Cloudflare llega al 80 y al 443 ($ipt, DOCKER-USER)"
+      fi
+    done
   else
-    mal "Falta el filtro de Cloudflare en DOCKER-USER: systemctl status interoffice-filtro-cloudflare"
+    mal "Falta $RANGOS: no se corrió endurecer.sh"
   fi
 fi
 
@@ -198,7 +229,8 @@ extranos() {
   awk '{ print $4 }' | grep -vE '^(127\.|\[::1\]|::1)' | sed 's/.*://' | sort -un |
     grep -vxE "$1" | tr '\n' ' ' | sed 's/ $//'
 }
-tcp="$(ss -H -tln 2>/dev/null | extranos "($PUERTO|80|443)")"
+# El 80 y el 443 tampoco: los publica Docker sin un proceso que escuche (userland-proxy apagado).
+tcp="$(ss -H -tln 2>/dev/null | extranos "($PUERTO)")"
 [[ -z "$tcp" ]] && bien "Nada más escucha en la red (TCP)" || mal "Escuchan en la red otros puertos TCP: $tcp"
 # 68 y 546 son los clientes DHCP (IPv4 e IPv6) de la red del VPS.
 udp="$(ss -H -uln 2>/dev/null | extranos "(68|546)")"
