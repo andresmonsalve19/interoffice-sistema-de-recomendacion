@@ -88,7 +88,7 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
    - `asesor.<dominio>` → IP del VPS
    - `<subdominio-admin-no-obvio>.<dominio>` → IP del VPS
 3. SSL/TLS → modo **Full (strict)** con un **Origin Certificate** de Cloudflare para los dos hosts (§5). Let's Encrypt no llega al origen por el filtro de §3.
-4. **WAF**: reglas administradas gratis + regla de rate limit para `/api/identify` y `/api/otp/*`.
+4. **WAF**: reglas administradas gratis + regla de rate limit para `/api/cliente/identificar`, `/api/cliente/registro` y `/api/cliente/codigo/*` (la API tiene sus propios límites, docs/03 §15). **Bot Fight Mode** puede responder con un desafío a la revisión de salud de la CI (§6): se tolera, pero conviene una regla que deje pasar `/api/health`.
 5. **Turnstile**: crea un sitio y guarda `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET`. Agrega al widget **los dos hosts**, el de la web y el del panel: la API verifica que el token venga del host de `WEB_ORIGEN` (identificación del cliente) o de `ADMIN_ORIGEN` (login del admin), y con uno solo el otro responde 403.
 6. **Zero Trust → Access → Application** (self-hosted) para el subdominio del admin: política "Allow" para los correos del equipo, con un código de un solo uso por correo o SSO.
 7. Registros de correo del proveedor (SPF, DKIM, DMARC).
@@ -100,7 +100,7 @@ Todo como `deploy`, en `/opt/interoffice` (la creó `endurecer.sh`, §3). Nada d
 ssh -p 2222 deploy@IP
 cd /opt/interoffice
 # Desde tu PC, antes: scp -P 2222 infra/.env.example infra/scripts/{crear-secretos,desplegar,compose}.sh deploy@IP:/tmp/
-install -m 640 /tmp/.env.example .env && nano .env      # sin secretos: hosts, correo, usuarios de la BD
+install -m 600 /tmp/.env.example .env && nano .env      # sin secretos: hosts, correo, usuarios de la BD
 bash /tmp/crear-secretos.sh                                # crea secretos/ (700) con un archivo por secreto
 sudo install -o root -g root -m 755 /tmp/desplegar.sh /usr/local/bin/interoffice-desplegar
 sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-compose
@@ -115,7 +115,7 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
   sudo install -o 10080 -g 10080 -m 400 origen.pem origen.key /opt/interoffice/certs/
   ```
 - **Llave pública de cosign** (§6): `install -m 644 cosign.pub /opt/interoffice/cosign.pub`.
-- **Registro de imágenes**: un PAT clásico de GitHub solo con `read:packages`, de la cuenta dueña del repositorio, con vencimiento: `docker login ghcr.io -u <usuario>` y pegarlo cuando lo pida (queda en `~deploy/.docker/config.json`). Al vencer, se repite.
+- **Registro de imágenes**: un PAT clásico de GitHub solo con `read:packages`, con vencimiento: `docker login ghcr.io -u <usuario>` y pegarlo cuando lo pida (queda en `~deploy/.docker/config.json`). Al vencer, se repite. Mejor si es de una **cuenta de máquina** con acceso de solo lectura al repositorio que de la cuenta dueña: un PAT clásico con `read:packages` lee todos los paquetes a los que llega su cuenta.
 - **Llave de la CI**: una llave ed25519 nueva, solo para desplegar. Su pública va en `~deploy/.ssh/authorized_keys` con el comando forzado, así no abre una terminal ni corre otra cosa:
   ```
   restrict,command="/usr/local/bin/interoffice-desplegar" ssh-ed25519 AAAA… ci-despliegue
@@ -126,29 +126,36 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
 ## 6. CI/CD con GitHub Actions
 Desplegar es **crear un tag `vX.Y.Z` en `main`** (con la autorización del usuario, [docs/08 §5](08-flujo-git-y-versionado.md)). Se puede repetir a mano desde Actions → Despliegue, eligiendo el tag; desde una rama no corre. Detalle y razones en [ADR-031](adr/031-despliegue-a-produccion.md).
 
-**Lo que crea el usuario** en Settings → Environments → **`produccion`** (con revisores obligatorios y solo para tags `v*`):
+**Lo que configura el usuario en GitHub:**
+- Settings → Rules → **ruleset de tags** para `v*`: crear, mover y borrar solo para los administradores (el bypass), así nadie más puede disparar un despliegue con un tag.
+- Settings → Environments → **`produccion`**: revisores obligatorios con **«Prevent self-review»** (quien empuja el tag no aprueba su propio despliegue) y despliegue solo desde tags `v*`.
+
+En ese entorno van:
 - Secretos `COSIGN_PRIVATE_KEY` y `COSIGN_PASSWORD`: el par se crea una vez en tu PC con cosign (`cosign generate-key-pair`, con una contraseña larga del gestor). La pública `cosign.pub` va al VPS (§5) y puede ir al repo; la privada y la contraseña solo a GitHub y al gestor de contraseñas.
-- Secretos `VPS_HOST`, `VPS_SSH_KEY` (la privada de la llave de la CI, §5) y `VPS_KNOWN_HOSTS` (salida de `ssh-keyscan -p 2222 IP`, comparada con la huella que muestra la consola de Hostinger).
+- Secretos `VPS_HOST`, `VPS_SSH_KEY` (la privada de la llave de la CI, §5) y `VPS_KNOWN_HOSTS` (salida de `ssh-keyscan -p 2222 IP`, comparada con la huella que muestra la consola de Hostinger). `VPS_HOST` tiene que ser exactamente el nombre o la IP que se usó en `ssh-keyscan`; si no, ssh no encuentra el host conocido y el despliegue falla.
 - Variables `VPS_PUERTO=2222` y `DOMINIO_WEB`.
 
 **Workflow [`deploy.yml`](../.github/workflows/deploy.yml):**
-1. **construir** (una por imagen: api, worker, web, admin, migraciones y `despliegue`, que trae el compose, el Caddyfile y los scripts de PostgreSQL): construye sin caché, con SBOM y procedencia, y sube `ghcr.io/<dueño>/interoffice-<app>:<sha>`.
-2. **Trivy** (fijado por digest) revisa cada imagen y frena la versión si hay vulnerabilidades altas o críticas con arreglo.
-3. **desplegar** (entorno `produccion`): firma los 6 digests con cosign, con la llave propia y sin el registro público (el repositorio es privado y el registro mostraría su nombre), y corre por SSH `desplegar <sha>`.
-4. En el VPS, `interoffice-desplegar` ([`infra/scripts/desplegar.sh`](../infra/scripts/desplegar.sh)):
-   - toma un candado (un despliegue a la vez), trae cada imagen, saca su digest y **verifica la firma con `cosign.pub`**; si una falla, la borra y no sigue;
-   - saca el compose de la imagen `despliegue` a `versiones/<sha>/` y lo valida;
-   - corre las **migraciones** (`migrate deploy`) y luego `up -d --wait`; si algo no queda sano, vuelve a levantar la versión que estaba;
+1. **comprobar**: el commit del tag tiene que estar en `main` y la CI (`ci.yml`) tiene que haber pasado en ese mismo commit; si sigue corriendo, espera hasta 30 minutos.
+2. **construir** (una por imagen: api, worker, web, admin, migraciones y `despliegue`, que trae el compose, el Caddyfile y los scripts de PostgreSQL): construye sin caché, con SBOM y procedencia, y sube `ghcr.io/<dueño>/interoffice-<app>:<sha>`.
+3. **revisar**: Trivy (fijado por digest), en un job que solo puede leer paquetes, frena la versión si hay vulnerabilidades altas o críticas con arreglo.
+4. **desplegar** (entorno `produccion`): firma los 6 digests con cosign, con la llave propia, sin el registro público (el repositorio es privado y el registro mostraría su nombre) y con la app y el commit como anotaciones, y corre por SSH `desplegar <sha>`.
+5. En el VPS, `interoffice-desplegar` ([`infra/scripts/desplegar.sh`](../infra/scripts/desplegar.sh)), en su propia sesión (si se corta el SSH, termina igual):
+   - toma un candado (un despliegue a la vez) y, por cada imagen, **verifica la firma con `cosign.pub`** (app y commit incluidos) y trae justo el digest firmado; si una falla, no sigue;
+   - saca los archivos de la imagen `despliegue` a `versiones/<sha>/` y escribe `despliegue.env` con los seis digests; el Caddyfile y los scripts de PostgreSQL quedan en `archivos/<nombre>-<huella>`;
+   - revisa que el compose no pida privilegios y que Caddy y PostgreSQL vayan por digest, y los trae;
+   - corre las **migraciones** (`migrate deploy`), luego `up -d --wait` y, al rato, mira que nada se esté reiniciando; si algo no queda sano, vuelve a la versión que estaba, verificando otra vez sus firmas;
    - mueve los enlaces `actual` y `anterior` y guarda las últimas 5 versiones (carpetas e imágenes).
-5. **Verificación**: `curl https://<DOMINIO_WEB>/api/health` por Cloudflare, con reintentos. Si falla, la CI pide `revertir`.
+6. **Verificación**: `/api/health` por Cloudflare, con reintentos. Si falla, la CI pide `revertir`. Si Cloudflare responde con un desafío (`cf-mitigated`, Bot Fight Mode), queda un aviso y no se revierte: el VPS ya revisó los contenedores.
 
 - Las migraciones corren antes del arranque y **no se deshacen** al revertir: cada migración debe dejar funcionando la versión anterior (agregar antes de quitar).
 - Quien robe la llave de la CI o el PAT no puede levantar nada que la CI no haya firmado; sí volver a desplegar una versión firmada más vieja.
-- Desde el VPS: `interoffice-desplegar estado`, `interoffice-desplegar revertir` o `interoffice-desplegar desplegar <sha>` (también sirve para volver a crear los contenedores tras cambiar el `.env`). Registro en `/opt/interoffice/despliegues.log`.
+- Desde el VPS: `interoffice-desplegar estado`, `interoffice-desplegar revertir` o `interoffice-desplegar desplegar <sha>` (también sirve para volver a crear los contenedores tras cambiar el `.env`). Resumen de cada despliegue en `/opt/interoffice/despliegues.log` y la salida completa en `/opt/interoffice/registros/` (las últimas 20).
+- Si la CI se cayó a mitad de un despliegue, `interoffice-desplegar estado` y la última bitácora de `registros/` dicen cómo terminó.
 - Pruebas sin VPS (también en la CI, con `shellcheck`): `docker run --rm -v "$PWD/infra/scripts:/s:ro" node:24-bookworm-slim bash /s/probar-despliegue.sh`.
 
 ## 7. Primer arranque
-Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la versión `actual`, con el `.env`, el TAG y los rangos). `up`, `down` y `pull` no van por ahí: para eso está `interoffice-desplegar`.
+Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la versión `actual`, con el `.env`, su `despliegue.env` y los rangos). `up`, `down`, `pull`, `build`, `rm` y `create` no van por ahí: para eso está `interoffice-desplegar`.
 
 1. Crear el primer tag (§6) y aprobar el despliegue en GitHub. Revisar `interoffice-desplegar estado` y `interoffice-compose logs --tail 100`.
    - El primer `up` crea la BD: la extensión `vector` y los roles salen de `postgres/init/` (dueño para las migraciones y uno sin privilegios para la app). La extensión no es *trusted*: en una base restaurada con un dueño sin superusuario, `CREATE EXTENSION vector` se corre a mano primero ([ADR-005](adr/005-embeddings-del-catalogo.md)).
@@ -182,9 +189,10 @@ Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la vers
 - [ ] SSH solo con llave, sin root, puerto alternativo; UFW y fail2ban activos: `sudo bash verificar.sh` sin fallas (§3).
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
-- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls*) o Caddy valida el JWT de Access; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
+- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls* por zona) y **la API valida la firma del JWT de Access** (tarea 8.2; hoy Caddy solo exige que venga la cabecera); Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
 - [x] Todos los servicios del compose de producción con `read_only`, `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`, sin root y con límites de memoria; secretos como archivos (docs/03 §8).
 - [ ] La CI firma las imágenes y el VPS las verifica: un despliegue con una imagen sin firmar falla (ADR-031).
+- [ ] Ruleset de tags `v*` y entorno `produccion` con revisores y «Prevent self-review» (§6).
 - [ ] Headers de seguridad en A+ (securityheaders.com) y TLS en A+ (SSL Labs).
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
 - [ ] Backups ejecutándose y **una restauración probada**.

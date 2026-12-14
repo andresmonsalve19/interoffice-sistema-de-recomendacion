@@ -94,10 +94,13 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 
 - P2: todos los servicios de `infra/docker-compose.yml` con `no-new-privileges`, `cap_drop: [ALL]`, `read_only` con `tmpfs`, `init`, sin root (Caddy con el UID 10080) y límites de memoria y procesos. Imágenes de terceros fijadas por digest.
 - P4: contraseñas, URL de la BD, `MASTER_KEY`, secreto de Turnstile, `SMTP_URL` y clave de OpenAI como secretos de Docker (`secretos/`, carpeta 700 y archivos 444, de `infra/scripts/crear-secretos.sh`), leídos con variables `*_FILE`; `docker inspect` solo muestra las rutas. Cada contenedor recibe solo los suyos.
-- P5: la API confía en `X-Forwarded-For` solo si viene de la IP fija de Caddy (`PROXY_CONFIABLE=172.30.10.10`, red interna `borde`).
-- P6: `deploy.yml` construye las seis imágenes sin caché con SBOM y procedencia, Trivy frena las vulnerabilidades altas o críticas con arreglo y cosign firma cada digest con una llave propia (sin Rekor: el repositorio es privado). El VPS verifica las firmas antes de levantar nada.
+- P5: la API confía en `X-Forwarded-For` solo si viene de la IP fija de Caddy (`PROXY_CONFIABLE=172.30.10.10`, red interna `borde-api`). En producción no arranca con un proxy de confianza más amplio que un /16 (IPv4) o un /64 (IPv6), ni con grupos con nombre como `uniquelocal`.
+- P6: `deploy.yml` solo despliega un commit de `main` con la CI en verde; construye las seis imágenes sin caché con SBOM y procedencia (BuildKit y el frontend de los Dockerfiles por digest), Trivy frena en un job de solo lectura las vulnerabilidades altas o críticas con arreglo y cosign firma cada digest con una llave propia (sin Rekor: el repositorio es privado), con la app y el commit como anotaciones. El VPS verifica las firmas, trae justo el digest firmado y levanta por digest (`despliegue.env`); revertir vuelve a verificarlas. El compose no puede pedir privilegios y las imágenes de terceros van por digest.
+- Redes del borde separadas por app (`borde-web`, `borde-admin`, `borde-api`): web y admin no se ven entre sí. Caddy registra las peticiones sin el JWT de Access, cookies ni `Authorization`.
 
-**Riesgos aceptados en la 8.3:** una llave de la CI o un PAT robados permiten volver a desplegar una versión firmada más vieja; revertir no deshace migraciones (se exigen migraciones compatibles hacia atrás); el worker llega a la API por la red `datos`.
+**Riesgos aceptados en la 8.3:** una llave de la CI o un PAT robados permiten volver a desplegar una versión firmada más vieja; revertir no deshace migraciones (se exigen migraciones compatibles hacia atrás); el worker llega a la API por la red `datos`; las migraciones corren con el dueño de la BD (superusuario), en un contenedor firmado que corre una vez por versión.
+
+**Pendiente obligatorio antes de abrir producción (8.2):** Caddy solo exige que venga la cabecera `Cf-Access-Jwt-Assertion` en el host del panel; nadie valida su firma todavía. La API tiene que validar el JWT de Cloudflare Access (firma, `aud`, `iss` y vencimiento) y el origen tiene que exigir el certificado de Cloudflare por zona (Authenticated Origin Pulls).
 
 ## 9. Importación de Excel: estado tras las tareas 2.3 a 2.5
 
@@ -172,7 +175,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 **Pendiente (no bloquea):**
 
 - Una prueba que recorra las rutas y exija `ValidacionZod` en todo `@Body`, `@Query` y `@Param`, y que prohíba `looseObject`, `passthrough` y `record` en las entradas (tarea 3.4, cuando haya rutas).
-- `trustProxy` sale de `PROXY_CONFIABLE` (obligatoria en producción): en el despliegue, solo la IP fija de Caddy en la red `borde`; en local y en las pruebas, `loopback,uniquelocal` (P5, §8, tarea 8.3). Igual, ninguna URL absoluta (p. ej. un enlace en un correo) se arma con `request.host`; sale de la configuración.
+- `trustProxy` sale de `PROXY_CONFIABLE` (obligatoria en producción): en el despliegue, solo la IP fija de Caddy en la red `borde-api` (en producción no se acepta un rango más amplio que un /16 o un /64); en local y en las pruebas, `loopback,uniquelocal` (P5, §8, tarea 8.3). Igual, ninguna URL absoluta (p. ej. un enlace en un correo) se arma con `request.host`; sale de la configuración.
 - Límite de tasa por IP (fase 3.6): la validación de un cuerpo de 64 KB malicioso cuesta unos milisegundos de CPU.
 - Mientras la API se apaga, Fastify responde 503 con su propio formato (`return503OnClosing`).
 
