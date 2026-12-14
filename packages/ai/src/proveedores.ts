@@ -64,6 +64,15 @@ export function esModeloValido(proveedor: ProveedorIA, modelo: string): boolean 
   return (proveedor === 'GOOGLE' ? MODELO_GOOGLE : MODELO_SIN_RUTA).test(modelo);
 }
 
+/**
+ * `fetch` que no sigue redirecciones (ASVS 15.3.2): el SDK manda la clave en cada solicitud, y una
+ * redirección la llevaría a otro host. Con una, la llamada falla como un error de red. Toma el
+ * `fetch` global en cada llamada (las pruebas lo reemplazan).
+ */
+export function sinRedirecciones(base?: typeof globalThis.fetch): typeof globalThis.fetch {
+  return (entrada, init) => (base ?? globalThis.fetch)(entrada, { ...init, redirect: 'error' });
+}
+
 /** Crea el modelo de lenguaje de un proveedor con la clave dada. */
 export type FabricaDeModelos = (
   proveedor: ProveedorIA,
@@ -80,7 +89,7 @@ export const crearModeloDeProveedor: FabricaDeModelos = (proveedor, modelo, clav
   if (!esModeloValido(proveedor, modelo)) {
     throw new TypeError('El nombre del modelo no es válido.');
   }
-  const opciones = { apiKey: clave, baseURL: URL_PROVEEDOR[proveedor] };
+  const opciones = { apiKey: clave, baseURL: URL_PROVEEDOR[proveedor], fetch: sinRedirecciones() };
   switch (proveedor) {
     case 'OPENAI':
       // Sin retención y una sola respuesta por paso (middleware-openai.ts).

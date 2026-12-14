@@ -13,13 +13,18 @@ const vector = (semilla: number, dimensiones: number = MODELO_EMBEDDINGS.dimensi
 
 /** Responde como la API de embeddings de OpenAI y guarda lo que recibió. */
 function openaiFalso(respuesta: (cuerpo: { input: string[] }) => Response) {
-  const llamadas: { url: string; headers: Headers; cuerpo: { input: string[]; model: string } }[] =
-    [];
+  const llamadas: {
+    url: string;
+    headers: Headers;
+    redirect?: RequestInit['redirect'];
+    cuerpo: { input: string[]; model: string };
+  }[] = [];
   const fetch = vi.fn((url: string | URL | Request, init?: RequestInit) => {
     const cuerpo = JSON.parse(init?.body as string) as { input: string[]; model: string };
     llamadas.push({
       url: url instanceof Request ? url.url : url.toString(),
       headers: new Headers(init?.headers),
+      ...(init?.redirect ? { redirect: init.redirect } : {}),
       cuerpo,
     });
     return Promise.resolve(respuesta(cuerpo));
@@ -55,6 +60,7 @@ describe('crearGeneradorOpenAI', () => {
     expect(llamadas).toHaveLength(1);
     expect(llamadas[0]?.url).toMatch(/\/embeddings$/);
     expect(llamadas[0]?.cuerpo.model).toBe('text-embedding-3-small');
+    expect(llamadas[0]?.redirect).toBe('error');
     expect(llamadas[0]?.cuerpo.input).toEqual(['silla cajero', 'aro descansapies']);
     expect(llamadas[0]?.headers.get('authorization')).toBe(`Bearer ${CLAVE}`);
   });

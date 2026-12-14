@@ -1,5 +1,6 @@
 import { createOpenAI } from '@ai-sdk/openai';
 import { embedMany } from 'ai';
+import { sinRedirecciones } from './proveedores.js';
 
 /**
  * Embeddings para la búsqueda semántica del catálogo (tarea 2.6, ADR-005). El modelo lo eligió el
@@ -67,7 +68,7 @@ export function crearGeneradorOpenAI(opciones: OpcionesOpenAI): GeneradorDeEmbed
     apiKey: opciones.clave,
     // Fija: si no, el SDK toma OPENAI_BASE_URL del entorno y la clave podría ir a otro host.
     baseURL: URL_OPENAI,
-    ...(opciones.fetch ? { fetch: opciones.fetch } : {}),
+    fetch: sinRedirecciones(opciones.fetch),
   });
   const modelo = proveedor.embedding(MODELO_EMBEDDINGS.id);
   const tiempoMaximoMs = opciones.tiempoMaximoMs ?? 30_000;
