@@ -130,7 +130,7 @@ fail2ban-client status sshd >/dev/null 2>&1 && bien "fail2ban vigila SSH" ||
   mal "fail2ban no tiene la cárcel sshd activa"
 
 # --- Actualizaciones automáticas ---
-apt-config dump 2>/dev/null | grep -q '^APT::Periodic::Unattended-Upgrade "1";' &&
+grep -q '^APT::Periodic::Unattended-Upgrade "1";' <<<"$(apt-config dump 2>/dev/null)" &&
   systemctl is-enabled --quiet unattended-upgrades 2>/dev/null &&
   systemctl is-enabled --quiet apt-daily.timer 2>/dev/null &&
   systemctl is-enabled --quiet apt-daily-upgrade.timer 2>/dev/null &&

@@ -1,0 +1,67 @@
+# Caddy del entorno local (infra/compose.dev.yml): enruta igual que el Caddyfile de producción
+# para que la web y el panel llamen a la API en su mismo origen (cookies `__Host-` y `Origin`
+# exacto, docs/03 §15), pero solo por HTTP en 127.0.0.1, sin Cloudflare, sin Access y sin TLS.
+# Nunca se usa en el despliegue (despliegue.Dockerfile copia solo el Caddyfile).
+#
+# Solo copia las rutas y la IP del cliente. No tiene el endurecimiento de producción (topes del
+# cuerpo, cabeceras, Cloudflare, filtro del log): eso lo prueba infra/caddy/probar.sh.
+{
+	admin off
+	auto_https off
+}
+
+# Igual que en producción: la IP del cliente en X-Forwarded-For y sin búfer (SSE del chat y del
+# tablero). La API confía solo en la red local (PROXY_CONFIABLE de compose.dev).
+# Como en producción: TRACE y TRACK no pasan a nadie.
+(sin_trace) {
+	@trace method TRACE TRACK
+	handle @trace {
+		respond 405
+	}
+}
+
+(a_la_api) {
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-For {client_ip}
+		flush_interval -1
+	}
+}
+
+# Web del cliente (http://localhost:3000). Solo esos nombres, no cualquier Host (DNS rebinding).
+http://localhost:3000, http://127.0.0.1:3000 {
+	import sin_trace
+	handle /api/cliente/* {
+		import a_la_api
+	}
+	handle /api/health {
+		import a_la_api
+	}
+	handle /api/* {
+		respond 404
+	}
+	handle /admin-api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# Panel admin (http://localhost:3002). En producción, además, Cloudflare Access (ADR-032).
+http://localhost:3002, http://127.0.0.1:3002 {
+	import sin_trace
+	handle /admin-api/* {
+		import a_la_api
+	}
+	handle /api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy admin:3002
+	}
+}
+
+# Cualquier otro Host (como `:80` en producción): se corta sin responder.
+http://:3000, http://:3002 {
+	abort
+}

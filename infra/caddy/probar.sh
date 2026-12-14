@@ -38,8 +38,7 @@ levantar() {
 # Solicitud al panel con todo lo que no debe quedar en el log. Reintenta mientras Caddy arranca.
 # $1: archivo para las cabeceras de la respuesta.
 pedir_panel() {
-  local i
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     if curl -sk --max-time 10 --resolve "admin.prueba.test:$PUERTO:127.0.0.1" -D "$1" -o /dev/null \
       -H "Cf-Access-Jwt-Assertion: JWT-SECRETO-DE-PRUEBA" \
       -H "Cf-Access-Authenticated-User-Email: persona@ejemplo.co" \
@@ -88,7 +87,7 @@ sin_fugas "con handle_errors"
 grep -v '^[[:space:]]*import errores$' "$RAIZ/infra/caddy/Caddyfile" >"$TMP/sin_errores/Caddyfile"
 levantar "$TMP/sin_errores"
 pedir_panel "$TMP/cab2" || { no "Caddy no respondió (sin handle_errors)"; exit 1; }
-docker logs "$NOMBRE" 2>&1 | grep -q '"logger":"http.log.error' && ok "sin handle_errors hay log de error" ||
+grep -q '"logger":"http.log.error' <<<"$(docker logs "$NOMBRE" 2>&1)" && ok "sin handle_errors hay log de error" ||
   no "sin handle_errors no apareció el log de error"
 sin_fugas "sin handle_errors"
 

@@ -7,9 +7,9 @@ CI: necesitan PostgreSQL con la semilla ficticia (`pnpm db:semilla`) y Mailpit.
 ## Cómo correrlas
 
 1. Levantar PostgreSQL y Mailpit (`infra/`, Docker Compose de desarrollo).
-2. Levantar la API con el `.env` del repositorio. Si el contenedor `web` de Docker ocupa el
-   puerto 3000, detenerlo: la API solo acepta solicitudes con el origen `WEB_ORIGEN`
-   (`http://localhost:3000` en desarrollo).
+2. Levantar la API con el `.env` del repositorio. Si el Caddy local de Docker (`borde`) ocupa el
+   puerto 3000, detenerlo (`docker compose -f infra/compose.dev.yml --env-file .env stop borde`): la API solo
+   acepta solicitudes con el origen `WEB_ORIGEN` (`http://localhost:3000` en desarrollo).
 3. Levantar la web: `API_DESARROLLO_URL=http://localhost:<puerto de la API> pnpm --filter @interoffice/web dev`.
 4. Correr: `pnpm --filter @interoffice/web e2e`.
 

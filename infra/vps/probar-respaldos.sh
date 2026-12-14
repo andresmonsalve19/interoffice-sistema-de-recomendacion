@@ -614,7 +614,7 @@ if [[ -n "$RESTIC_REAL" ]]; then
     ok "la retención deja un backup por día" || no "la retención no dejó un solo backup del día"
   pasa "la prueba de restauración" bash "$R" probar
   contiene "$TMP/salida" "Imágenes restauradas: 2" "restaura las imágenes"
-  if "$RESTIC_REAL" snapshots --help 2>/dev/null | grep -q -- --retry-lock; then
+  if grep -q -- --retry-lock <<<"$("$RESTIC_REAL" snapshots --help 2>/dev/null)"; then
     pasa "estado" bash "$R" estado
     contiene "$TMP/salida" "Prueba de restauración, último éxito: " "estado con el restic de verdad"
   else

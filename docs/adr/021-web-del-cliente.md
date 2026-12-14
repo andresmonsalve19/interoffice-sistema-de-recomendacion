@@ -58,4 +58,4 @@ Se descartó `sessionStorage` para el paso de la identificación, y eso sigue ig
 - **El nombre solo se ve con código.** La lista 1 entra sin código, así que la API no da su nombre y la web saluda «Hola» a secas (B55).
 - **El e2e crea un cliente de prueba por corrida** en la BD de desarrollo y gasta intentos del límite por IP (B56). Solo corre contra `localhost`.
 - **Contacto a la vista.** Un pie con los teléfonos y el correo de comercial (context/01) en todas las páginas, para quien prefiera hablar con una persona o no pueda identificarse.
-- **Producción depende de Caddy:** `/api/cliente/*` debe ir a la API en el mismo host de la web, para que la cookie `__Host-` y el origen funcionen (fase 8).
+- **Producción depende de Caddy:** `/api/cliente/*` debe ir a la API en el mismo host de la web, para que la cookie `__Host-` y el origen funcionen (fase 8). Con `pnpm docker:dev`, que corre los builds de producción, lo hace el Caddy local `borde` (`infra/caddy/Caddyfile.dev`, solo HTTP en `127.0.0.1`).
