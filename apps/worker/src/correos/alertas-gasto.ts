@@ -9,6 +9,7 @@
  * económico. El correo no lleva datos de clientes: solo el mes, el gasto y el tope.
  */
 import type { ClientePrisma } from '@interoffice/db';
+import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   alertasAlcanzadas,
   COLA_ALERTAS_GASTO,
@@ -192,6 +193,7 @@ export async function iniciarAlertasDeGasto(
       if (r.estado === 'SIN_DESTINATARIOS') log('[gasto] hay alertas y ningún admin activo.');
     } catch (error) {
       log(`[gasto] no se pudieron revisar o enviar las alertas: ${nombreError(error)}`);
+      reportarError(error, { cola: COLA_ALERTAS_GASTO });
     }
   });
   await boss.schedule(COLA_ALERTAS_GASTO, CRON_ALERTAS, null, { tz: 'America/Bogota' });

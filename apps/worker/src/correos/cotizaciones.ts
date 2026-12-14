@@ -11,6 +11,7 @@ import {
   nombreArchivo,
 } from '@interoffice/cotizacion';
 import type { ClientePrisma } from '@interoffice/db';
+import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   COLA_ENVIAR_COTIZACION,
   CORREO_COMERCIAL,
@@ -174,6 +175,10 @@ export async function iniciarColaCotizaciones(
           log(
             `[correos] cotización ${id}: falló el intento ${job.retryCount + 1} (${tipo(error)}).`,
           );
+          // A Sentry solo la falla definitiva: los reintentos son esperables (SMTP caído un rato).
+          if (esUltimoIntento(job.retryCount)) {
+            reportarError(error, { cola: COLA_ENVIAR_COTIZACION });
+          }
           throw error;
         }
       }

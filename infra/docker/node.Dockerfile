@@ -46,4 +46,8 @@ COPY --from=build /salida .
 # (ADR-009): un volumen nuevo hereda este dueño.
 RUN mkdir -p /data/uploads /data/importaciones && chown node:node /data/uploads /data/importaciones
 USER node
+# El commit de la versión (deploy.yml): Sentry la usa como release (8.5, ADR-034). Al final para no
+# invalidar la caché de las capas de arriba.
+ARG VERSION=local
+ENV VERSION_APP=$VERSION
 CMD ["node", "dist/main.js"]

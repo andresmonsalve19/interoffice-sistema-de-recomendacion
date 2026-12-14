@@ -5,6 +5,7 @@ import {
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
+import { reportarError } from '@interoffice/shared/errores-remotos';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { type CuerpoError, ErrorApi, ErrorNoDisponible } from './error-api.js';
 
@@ -70,11 +71,15 @@ export function cuerpoDeError(
   return { estado, cuerpo: { error: codigo, mensaje, solicitud } };
 }
 
-/** Responde un error y, si es del servidor, lo registra completo en el log. */
+/**
+ * Responde un error y, si es del servidor, lo registra completo en el log y lo reporta a Sentry
+ * (8.5: solo el tipo, el código y la pila, con el id de la solicitud para buscarla en el log).
+ */
 export function responderError(error: unknown, peticion: FastifyRequest, respuesta: FastifyReply) {
   const { estado, cuerpo } = cuerpoDeError(error, peticion.id);
   if (estado >= 500 && !(error instanceof ErrorNoDisponible)) {
     peticion.log.error({ err: error }, 'Error al atender la solicitud');
+    reportarError(error, { solicitud: String(peticion.id) });
   }
   // Un controlador que ya respondió y luego falla: queda el log, no se responde dos veces.
   if (respuesta.sent) return respuesta;

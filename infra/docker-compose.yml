@@ -156,6 +156,8 @@ services:
       IMAGENES_DIR: /data/uploads/imagenes
       IMPORTACIONES_DIR: /data/importaciones
       # Apagados hasta que context/12 B68, B70 y B72 se cierren (docs/05 §7).
+      # Sentry (8.5, ADR-034): vacío lo deja apagado.
+      SENTRY_DSN: ${SENTRY_DSN:-}
       EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-no}
       OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-no}
       MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-no}
@@ -189,6 +191,7 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url_app
       SMTP_URL_FILE: /run/secrets/smtp_url
       CORREO_REMITENTE: ${CORREO_REMITENTE:?Falta CORREO_REMITENTE}
+      SENTRY_DSN: ${SENTRY_DSN:-}
     secrets: [database_url_app, smtp_url]
     tmpfs: ['/tmp:size=32m']
     networks: [datos, salida]
