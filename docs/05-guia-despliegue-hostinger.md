@@ -114,26 +114,32 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
   sudo install -d -o 10080 -g 10080 -m 500 /opt/interoffice/certs
   sudo install -o 10080 -g 10080 -m 400 origen.pem origen.key /opt/interoffice/certs/
   ```
-- **Authenticated Origin Pulls por zona** (8.2, [ADR-032](adr/032-cloudflare-access-y-origin-pulls.md)): Cloudflare se presenta ante Caddy con un certificado de cliente de esta zona, firmado por una CA que solo existe para esto. Sin él Caddy no hace el saludo TLS, y si falta `aop-ca.pem` no arranca. El certificado global de Cloudflare no sirve: es el mismo para todas las zonas, así que no distingue esta de la de otro cliente. En tu PC, no en el VPS:
+- **Authenticated Origin Pulls por zona** (8.2, [ADR-032](adr/032-cloudflare-access-y-origin-pulls.md)): Cloudflare se presenta ante Caddy con un certificado de cliente de esta zona, firmado por una CA que solo existe para esto. Sin él Caddy no hace el saludo TLS, y si falta `aop-ca.pem` no arranca. El certificado global de Cloudflare no sirve: es el mismo para todas las zonas, así que no distingue esta de la de otro cliente. En tu PC, no en el VPS, en una terminal de Linux, macOS o WSL. En Git Bash de Windows, corre antes `export MSYS_NO_PATHCONV=1` (si no, Git Bash convierte `-subj "/CN=…"` en una ruta de Windows y openssl falla):
   ```bash
-  # La CA (10 años) y un certificado de cliente (825 días) firmado por ella
-  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Interoffice AOP CA" \
-    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  # Una CA (10 años) que solo firma hojas, y un certificado de cliente (825 días) firmado por ella
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Interoffice AOP CA $(date +%Y-%m)" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -keyout aop-ca.key -out aop-ca.pem
   openssl req -newkey rsa:2048 -nodes -subj "/CN=cloudflare-aop" -keyout aop-cliente.key -out aop-cliente.csr
   printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n' > aop-cliente.ext
   openssl x509 -req -in aop-cliente.csr -CA aop-ca.pem -CAkey aop-ca.key -CAcreateserial -days 825 \
     -extfile aop-cliente.ext -out aop-cliente.pem
   openssl verify -purpose sslclient -CAfile aop-ca.pem aop-cliente.pem   # aop-cliente.pem: OK
+  rm aop-ca.key aop-cliente.csr aop-cliente.ext aop-ca.srl   # la CA no firma nada más
   ```
-  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`).
-  2. Activa Authenticated Origin Pulls **de zona** (no el global): página **Origin Server** → pestaña **Authenticated Origin Pulls** → sección **Zone-level** en **On**, o el endpoint «Set Enablement for Zone». Exige el modo SSL/TLS Full o más alto. Mientras el origen no pida el certificado, activarlo no cambia nada.
+  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`). Después borra `aop-cliente.key`: solo Cloudflare la necesita.
+  2. Activa Authenticated Origin Pulls **de zona** (no el global): página **Origin Server** → pestaña **Authenticated Origin Pulls** → sección **Zone-level** en **On**, o el endpoint «Set Enablement for Zone». Exige el modo SSL/TLS Full o más alto. Mientras el origen no pida el certificado, activarlo no cambia nada. **Los dos hosts** (`DOMINIO_WEB` y `DOMINIO_ADMIN`) tienen que estar en una zona con esto activo: si están en zonas distintas, sube el certificado y actívalo en las dos.
   3. Instala solo el certificado de la CA en el VPS y despliega (o vuelve a desplegar el mismo tag) para que Caddy lo cargue. Desde ese momento Caddy lo exige: si el paso 2 no quedó bien, el sitio deja de responder.
      ```bash
      sudo install -o 10080 -g 10080 -m 400 aop-ca.pem /opt/interoffice/certs/
      ```
-  4. Guarda `aop-ca.key`, `aop-cliente.key` y los `.pem` en el gestor de contraseñas de la empresa y bórralos del PC. La llave de la CA nunca va al VPS.
-  5. **Antes de que venza** el certificado (825 días), firma uno nuevo con la misma CA, súbelo, espera a que quede activo y borra el viejo en Cloudflare. Si cambia la CA, primero instala la nueva en el VPS.
+  4. Guarda `aop-ca.pem` y `aop-cliente.pem` (son públicos) con la documentación del servidor. Ninguna llave se guarda: ni la de la CA ni la de la hoja.
+  5. **Renovar** (antes de que venzan los 825 días) se hace con una CA nueva, sin cortar el sitio:
+     1. Repite los comandos de arriba en otra carpeta: CA y hoja nuevas.
+     2. Junta las dos CA en el VPS y despliega: `cat aop-ca.pem nueva/aop-ca.pem > ambas.pem` e instálalo como `/opt/interoffice/certs/aop-ca.pem`. Caddy acepta hojas de cualquiera de las dos.
+     3. Sube la hoja nueva a Cloudflare, espera a que quede activa y borra la vieja.
+     4. Instala solo la CA nueva como `aop-ca.pem` y despliega otra vez.
+  6. **Si se filtra** la llave de una hoja (o la de una CA que no se borró), haz el paso 5 de inmediato: quien la tenga puede presentarse como Cloudflare ante el origen y saltarse el WAF (el panel sigue pidiendo el JWT de Access). Con el paso 5.4 la CA vieja deja de valer.
 - **Llave pública de cosign** (§6): `install -m 644 cosign.pub /opt/interoffice/cosign.pub`.
 - **Registro de imágenes**: un PAT clásico de GitHub solo con `read:packages`, con vencimiento: `docker login ghcr.io -u <usuario>` y pegarlo cuando lo pida (queda en `~deploy/.docker/config.json`). Al vencer, se repite. Mejor si es de una **cuenta de máquina** con acceso de solo lectura al repositorio que de la cuenta dueña: un PAT clásico con `read:packages` lee todos los paquetes a los que llega su cuenta.
 - **Llave de la CI**: una llave ed25519 nueva, solo para desplegar. Su pública va en `~deploy/.ssh/authorized_keys` con el comando forzado, así no abre una terminal ni corre otra cosa:
@@ -209,7 +215,7 @@ Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la vers
 - [ ] SSH solo con llave, sin root, puerto alternativo; UFW y fail2ban activos: `sudo bash verificar.sh` sin fallas (§3).
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
-- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls* por zona activado en Cloudflare, §5) y la API valida el JWT de Access con `ACCESS_EQUIPO` y `ACCESS_AUD` (8.2, ADR-032): sin pasar por Access, `/admin-api/auth/sesion` responde 403; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
+- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls* por zona activado en Cloudflare, §5) y la API valida el JWT de Access con `ACCESS_EQUIPO` y `ACCESS_AUD` (8.2, ADR-032): sin pasar por Access, `/admin-api/auth/sesion` responde 403. Desde Internet no se puede probar (Cloudflare pide el ingreso antes), así que se prueba en el VPS: `interoffice-compose exec caddy wget -S -O- http://api:4000/admin-api/auth/sesion` debe responder `403 Forbidden`, y `openssl s_client -connect 127.0.0.1:443 -servername <DOMINIO_WEB> </dev/null` debe terminar con la alerta `certificate required` (y lo mismo con `<DOMINIO_ADMIN>`); Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
 - [x] Todos los servicios del compose de producción con `read_only`, `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`, sin root y con límites de memoria; secretos como archivos (docs/03 §8).
 - [ ] La CI firma las imágenes y el VPS las verifica: un despliegue con una imagen sin firmar falla (ADR-031).
 - [ ] Ruleset de tags `v*` y entorno `produccion` con revisores y «Prevent self-review» (§6).
