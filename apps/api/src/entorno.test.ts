@@ -286,6 +286,14 @@ describe('leerEntorno', () => {
     expect(leerEntorno({ ...produccion, PROXY_CONFIABLE: '172.30.10.10' }).PROXY_CONFIABLE).toEqual(
       ['172.30.10.10'],
     );
+    expect(
+      leerEntorno({ ...produccion, PROXY_CONFIABLE: '172.30.10.0/24,fd00:1::/64' }).PROXY_CONFIABLE,
+    ).toEqual(['172.30.10.0/24', 'fd00:1::/64']);
+    for (const amplio of ['uniquelocal', 'loopback', '10.0.0.0/8', '0.0.0.0/0', 'fd00::/8']) {
+      expect(() =>
+        leerEntorno({ ...produccion, PROXY_CONFIABLE: `172.30.10.10,${amplio}` }),
+      ).toThrow(/^Variables de entorno inválidas o faltantes: PROXY_CONFIABLE$/);
+    }
   });
 
   it('acepta IP, rangos y grupos con nombre separados por comas', () => {

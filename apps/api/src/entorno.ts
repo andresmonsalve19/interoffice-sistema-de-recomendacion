@@ -80,6 +80,17 @@ function esProxyValido(texto: string): boolean {
 }
 
 /**
+ * En producción, solo IP o rangos acotados: nada de grupos con nombre ni rangos amplios (menos
+ * de /16 en IPv4 o de /64 en IPv6), que abarcarían otros contenedores o redes.
+ */
+export function esProxyAcotado(texto: string): boolean {
+  if (PROXIES_CON_NOMBRE.has(texto)) return false;
+  const [ip = '', prefijo] = texto.split('/');
+  if (prefijo === undefined) return true;
+  return Number(prefijo) >= (isIP(ip) === 4 ? 16 : 64);
+}
+
+/**
  * Quién puede decir la IP del cliente con X-Forwarded-For (docs/03 §8 P5): IP, rangos CIDR o
  * `loopback`, `linklocal` y `uniquelocal`, separados por comas. En producción, la IP fija de
  * Caddy en la red del borde (infra/docker-compose.yml): ningún otro contenedor puede hacerse
@@ -222,6 +233,11 @@ const esquemaEntorno = z
     // contenedor dijera ser cualquier cliente.
     (entorno) => entorno.NODE_ENV !== 'production' || entorno.PROXY_CONFIABLE !== undefined,
     { path: ['PROXY_CONFIABLE'], message: 'Falta el proxy de confianza' },
+  )
+  .refine(
+    (entorno) =>
+      entorno.NODE_ENV !== 'production' || (entorno.PROXY_CONFIABLE ?? []).every(esProxyAcotado),
+    { path: ['PROXY_CONFIABLE'], message: 'Proxy de confianza demasiado amplio' },
   )
   .refine(
     // Sin valor por defecto en producción: falla al arrancar y no con un 403 en cada cambio.
