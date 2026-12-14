@@ -619,15 +619,18 @@ if [[ -n "$RESTIC_REAL" ]]; then
       --password-file "$CONF/clave" snapshots "$@"
   }
   # Se compara el campo "id": el de "parent" del tercero nombra al intermedio.
-  # restic guarda el más reciente de cada día y, mientras a --keep-daily le queden cupos, también
-  # el más antiguo de todos (snapshot_policy.go). Del día quedan el primero y el último.
+  # restic 0.16.4 (verificado en snapshot_policy.go) guarda el más reciente de cada día y, mientras
+  # a --keep-daily le queden cupos, también el más antiguo del grupo: quedan el primero y el último.
+  # Si cambia la versión de restic del runner, revisar esta regla. Si los backups cruzan la
+  # medianoche UTC quedarían 3; tardan segundos, así que no se cubre.
   json="$(instantaneas --json)"
   if [[ -n "$primero" && -n "$medio" && -n "$ultimo" ]] &&
-    [[ "$(grep -o '"short_id"' <<<"$json" | wc -l)" == 2 ]] && grep -q "\"id\":\"$primero" <<<"$json" &&
-    grep -q "\"id\":\"$ultimo" <<<"$json" && ! grep -q "\"id\":\"$medio" <<<"$json"; then
+    (($(grep -o '"short_id"' <<<"$json" | wc -l) == 2)) && grep -qF "\"id\":\"$primero" <<<"$json" &&
+    grep -qF "\"id\":\"$ultimo" <<<"$json" && ! grep -qF "\"id\":\"$medio" <<<"$json"; then
     ok "la retención borra los backups intermedios del día"
   else
     no "la retención no borró el backup intermedio del día"
+    echo "esperados: primero=$primero y último=$ultimo; borrado: intermedio=$medio" >&2
     instantaneas --compact >&2 || true
   fi
   pasa "la prueba de restauración" bash "$R" probar
