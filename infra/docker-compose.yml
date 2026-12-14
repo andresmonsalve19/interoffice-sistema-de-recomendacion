@@ -145,6 +145,9 @@ services:
       SMTP_URL_FILE: /run/secrets/smtp_url
       WEB_ORIGEN: https://${DOMINIO_WEB:?Falta DOMINIO_WEB}
       ADMIN_ORIGEN: https://${DOMINIO_ADMIN:?Falta DOMINIO_ADMIN}
+      # Cloudflare Access (8.2, ADR-032): la API exige su JWT en todo /admin-api.
+      ACCESS_EQUIPO: ${ACCESS_EQUIPO:?Falta ACCESS_EQUIPO}
+      ACCESS_AUD: ${ACCESS_AUD:?Falta ACCESS_AUD}
       CORREO_REMITENTE: ${CORREO_REMITENTE:?Falta CORREO_REMITENTE}
       IMAGENES_DIR: /data/uploads/imagenes
       IMPORTACIONES_DIR: /data/importaciones
