@@ -33,7 +33,7 @@ Correo, contraseña y el código de 6 dígitos de la app. Si no tiene la app a m
 |---|---|
 | 30 minutos sin usar el panel | La sesión se cierra |
 | 8 horas desde que entró | La sesión se cierra aunque la esté usando |
-| 5 códigos equivocados (de la app o de recuperación, también al confirmar su identidad) | La cuenta se bloquea 15 minutos; si sigue fallando, cada vez más tiempo, hasta 24 horas |
+| 5 códigos o contraseñas equivocados con la sesión abierta (al entrar con el código, al confirmar su identidad o al cambiar la contraseña) | La cuenta se bloquea 15 minutos; si sigue fallando, cada vez más tiempo, hasta 24 horas |
 | 5 contraseñas equivocadas desde un mismo equipo | Hay que esperar 15 minutos |
 
 Si sigue sin poder entrar con la contraseña correcta, pida que desbloqueen su cuenta desde la consola del servidor.
@@ -145,7 +145,7 @@ La tabla **Agentes de IA** muestra para cada agente:
 En la página de cada agente puede hacer lo siguiente:
 
 - **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
-  - Cambiar el proveedor o el modelo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
+  - Cambiar el proveedor o el modelo, principal o de respaldo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
 - **Probar el modelo**: «Probar» manda un mensaje corto, sin el prompt ni datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens, que cuentan en el gasto y quedan en la auditoría. «Probar el modelo económico» hace lo mismo con el modelo del presupuesto.
 - **Prompt**: las instrucciones del agente, guardadas por versiones.
   - «Nuevo borrador» y luego «Crear borrador» abren una versión nueva, que se edita con «Guardar borrador».
@@ -207,10 +207,10 @@ En **Propuestas del optimizador**, abra la propuesta y revise:
 
 Después decida:
 
-- **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida (plazo provisional, [context/12 B71](../context/12-pendientes-y-preguntas.md)). Además, desde la medición no pueden haber cambiado los prompts activos de ningún agente, los modelos, el set dorado ni la memoria de casos. Si algo cambió, el panel lo indica y hay que medir de nuevo.
+- **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida (plazo provisional, [context/12 B71](../context/12-pendientes-y-preguntas.md)). Además, desde la medición no pueden haber cambiado los prompts activos de ningún agente, los modelos, el set dorado ni la memoria de casos. Si algo cambió, el panel lo indica: recházela y pida que corran el optimizador otra vez.
 - **«Rechazar»** descarta la versión. El prompt activo no cambia.
 
-Si una versión aprobada no funciona bien, en la página del agente se vuelve a la anterior en un clic.
+Si una versión aprobada no funciona bien, en la página del agente se vuelve a la anterior con «Volver a la versión N».
 
 ### Memoria de casos exitosos
 
@@ -225,7 +225,7 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
   - no escriba **precios, descuentos, plazos ni garantías**.
 - Los casos no se editan. Si algo cambió, quítelo con «Retirar» y escriba otro.
 - Caben hasta 200 casos activos (tope provisional, B72). Si la memoria está llena, retire uno antes de guardar otro.
-- Crear o retirar un caso cambia lo que el asesor recibe: las propuestas pendientes del optimizador quedan sin poder aprobarse y hay que medirlas de nuevo.
+- Crear o retirar un caso cambia lo que el asesor recibe: las propuestas pendientes del optimizador quedan sin poder aprobarse y hay que correr el optimizador otra vez.
 
 ### Evaluador
 
