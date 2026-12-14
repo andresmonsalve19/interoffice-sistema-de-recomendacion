@@ -90,12 +90,14 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 
 **Riesgo aceptado:** el `Dockerfile` usa `pnpm dlx turbo@2.11.13` (versión fija) para `turbo prune`; solo corre en la etapa de construcción.
 
-**Pendiente para la fase 8** (Compose de producción y CD):
+**Resueltos en la tarea 8.3** (compose de producción y CD, [ADR-031](adr/031-despliegue-a-produccion.md)):
 
-- P2: `security_opt: no-new-privileges`, `cap_drop: [ALL]`, `read_only` con `tmpfs` y límites de memoria y CPU.
-- P4: contraseñas fuera de variables de entorno visibles en `docker inspect` (secretos de Docker o archivos con permisos 600).
-- P5: `trustProxy` de la API limitado a la IP fija de Caddy en una red interna, en lugar de `loopback` y `uniquelocal`.
-- P6: CI que construya las imágenes, las escanee (Trivy), las firme (cosign) y genere SBOM.
+- P2: todos los servicios de `infra/docker-compose.yml` con `no-new-privileges`, `cap_drop: [ALL]`, `read_only` con `tmpfs`, `init`, sin root (Caddy con el UID 10080) y límites de memoria y procesos. Imágenes de terceros fijadas por digest.
+- P4: contraseñas, URL de la BD, `MASTER_KEY`, secreto de Turnstile, `SMTP_URL` y clave de OpenAI como secretos de Docker (`secretos/`, carpeta 700 y archivos 444, de `infra/scripts/crear-secretos.sh`), leídos con variables `*_FILE`; `docker inspect` solo muestra las rutas. Cada contenedor recibe solo los suyos.
+- P5: la API confía en `X-Forwarded-For` solo si viene de la IP fija de Caddy (`PROXY_CONFIABLE=172.30.10.10`, red interna `borde`).
+- P6: `deploy.yml` construye las seis imágenes sin caché con SBOM y procedencia, Trivy frena las vulnerabilidades altas o críticas con arreglo y cosign firma cada digest con una llave propia (sin Rekor: el repositorio es privado). El VPS verifica las firmas antes de levantar nada.
+
+**Riesgos aceptados en la 8.3:** una llave de la CI o un PAT robados permiten volver a desplegar una versión firmada más vieja; revertir no deshace migraciones (se exigen migraciones compatibles hacia atrás); el worker llega a la API por la red `datos`.
 
 ## 9. Importación de Excel: estado tras las tareas 2.3 a 2.5
 

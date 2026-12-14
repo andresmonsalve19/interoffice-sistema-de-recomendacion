@@ -78,7 +78,7 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
 - Activa también el **firewall del panel de Hostinger** con las mismas reglas (doble capa): primero el 2222 y, después de `cerrar`, quita el 22.
 - ⚠️ En el `docker-compose.yml` **solo Caddy** publica puertos, y solo el 80 y el 443 en TCP. Postgres y la API no publican puertos.
 - ⚠️ Con el filtro, Let's Encrypt no llega al origen por HTTP-01. Caddy usa el certificado de origen de Cloudflare (o DNS-01).
-- Sin reenvíos: no hay túneles SSH hacia Postgres. Para consultar la BD: `docker compose exec postgres psql …`.
+- Sin reenvíos: no hay túneles SSH hacia Postgres. Para consultar la BD: `interoffice-compose exec postgres psql …` (§7).
 - **Actualizar Docker** (retenido), en una ventana de mantenimiento: `sudo apt-mark unhold docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin`, `sudo apt-get install --only-upgrade` de esos paquetes, `sudo apt-mark hold` otra vez y `verificar.sh`.
 - `ufw limit` corta una IP que abre más de 6 conexiones en 30 segundos. El despliegue usa una sola sesión SSH (§6).
 
@@ -87,85 +87,89 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
 2. Registros `A` (proxy **naranja activado**):
    - `asesor.<dominio>` → IP del VPS
    - `<subdominio-admin-no-obvio>.<dominio>` → IP del VPS
-3. SSL/TLS → modo **Full (strict)**. Caddy emite el certificado de origen (o se usa un *Origin Certificate* de Cloudflare).
+3. SSL/TLS → modo **Full (strict)** con un **Origin Certificate** de Cloudflare para los dos hosts (§5). Let's Encrypt no llega al origen por el filtro de §3.
 4. **WAF**: reglas administradas gratis + regla de rate limit para `/api/identify` y `/api/otp/*`.
 5. **Turnstile**: crea un sitio y guarda `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET`. Agrega al widget **los dos hosts**, el de la web y el del panel: la API verifica que el token venga del host de `WEB_ORIGEN` (identificación del cliente) o de `ADMIN_ORIGEN` (login del admin), y con uno solo el otro responde 403.
 6. **Zero Trust → Access → Application** (self-hosted) para el subdominio del admin: política "Allow" para los correos del equipo, con un código de un solo uso por correo o SSO.
 7. Registros de correo del proveedor (SPF, DKIM, DMARC).
 
 ## 5. Preparar el servidor para la app
+Todo como `deploy`, en `/opt/interoffice` (la creó `endurecer.sh`, §3). Nada de esto va en Git.
+
 ```bash
 ssh -p 2222 deploy@IP
-# Las carpetas ya las creó endurecer.sh (§3): /opt/interoffice y backups para deploy,
-# data/uploads y data/importaciones para el usuario `node` de los contenedores (UID 1000).
 cd /opt/interoffice
-# Copiar infra/docker-compose.yml e infra/Caddyfile (los copia el workflow o un git clone de solo-infra)
-nano .env    # variables de producción (ver abajo)
-chmod 600 .env
+# Desde tu PC, antes: scp -P 2222 infra/.env.example infra/scripts/{crear-secretos,desplegar,compose}.sh deploy@IP:/tmp/
+install -m 640 /tmp/.env.example .env && nano .env      # sin secretos: hosts, correo, usuarios de la BD
+bash /tmp/crear-secretos.sh                                # crea secretos/ (700) con un archivo por secreto
+sudo install -o root -g root -m 755 /tmp/desplegar.sh /usr/local/bin/interoffice-desplegar
+sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-compose
 ```
-Variables (`.env`, **nunca en Git**). El repo tendrá un `infra/.env.example`:
-```
-NODE_ENV=production
-DOMAIN_WEB=asesor.<dominio>
-DOMAIN_ADMIN=<panel>.<dominio>
-POSTGRES_USER=… POSTGRES_PASSWORD=<aleatoria 32+> POSTGRES_DB=interoffice
-DATABASE_URL=postgresql://…@postgres:5432/interoffice
-MASTER_KEY=<32 bytes base64: openssl rand -base64 32>      # cifra el TOTP del admin y las claves de IA
-MASTER_KEY_VERSION=1                                         # súbala al rotar la clave
-ADMIN_ORIGEN=https://<panel>.<dominio>                       # origen exacto del panel (CSRF, docs/03 §12)
-IMAGENES_DIR=/data/uploads/imagenes                          # imágenes de los productos (volumen, ADR-008)
-IMPORTACIONES_DIR=/data/importaciones                        # Excel por importar: API y worker-importaciones (ADR-009)
-SESSION_SECRET=<openssl rand -base64 48>
-TURNSTILE_SITE_KEY=… TURNSTILE_SECRET=…
-EMAIL_PROVIDER=resend  EMAIL_API_KEY=…  EMAIL_FROM=cotizaciones@<dominio>
-QUOTE_CC=comercial@interoffice.com.co                         # validar con Interoffice
-SENTRY_DSN=…
-GHCR_OWNER=<usuario u org GitHub>
-```
-> Las claves de IA **no** van aquí: se cargan cifradas desde el admin.
+
+- **`.env`** ([`infra/.env.example`](../infra/.env.example)) solo lleva lo que no es secreto: `GHCR_OWNER` (en minúsculas), `DOMINIO_WEB`, `DOMINIO_ADMIN`, `MODO_TLS=origen`, `CORREO_REMITENTE`, `TURNSTILE_SITE_KEY`, los usuarios de la BD (dueño y aplicación, distintos), `MASTER_KEY_VERSION` y las tres banderas en `no` (§7).
+- **Secretos** (`crear-secretos.sh`): genera las claves de PostgreSQL, las dos `DATABASE_URL` y la `MASTER_KEY`; pide sin mostrarlos el secreto de Turnstile, la `SMTP_URL` del proveedor de correo (`smtps://usuario:clave@host:465`) y, opcional, la clave de OpenAI de los embeddings. Quedan en `secretos/` con modo 444 dentro de una carpeta 700; los contenedores los leen como secretos de Docker (`/run/secrets/…` y variables `*_FILE`), así que no salen en `docker inspect`. Nunca sobrescribe uno que exista: para cambiarlo se borra el archivo y se vuelve a correr.
+- ⚠️ **`secretos/master_key`** descifra los TOTP del admin y las claves de IA: se guarda también en el gestor de contraseñas de la empresa (§8).
+- **Certificado de origen** de Cloudflare (SSL/TLS → Origin Server), para los dos hosts. Caddy corre con el UID 10080:
+  ```bash
+  sudo install -d -o 10080 -g 10080 -m 500 /opt/interoffice/certs
+  sudo install -o 10080 -g 10080 -m 400 origen.pem origen.key /opt/interoffice/certs/
+  ```
+- **Llave pública de cosign** (§6): `install -m 644 cosign.pub /opt/interoffice/cosign.pub`.
+- **Registro de imágenes**: un PAT clásico de GitHub solo con `read:packages`, de la cuenta dueña del repositorio, con vencimiento: `docker login ghcr.io -u <usuario>` y pegarlo cuando lo pida (queda en `~deploy/.docker/config.json`). Al vencer, se repite.
+- **Llave de la CI**: una llave ed25519 nueva, solo para desplegar. Su pública va en `~deploy/.ssh/authorized_keys` con el comando forzado, así no abre una terminal ni corre otra cosa:
+  ```
+  restrict,command="/usr/local/bin/interoffice-desplegar" ssh-ed25519 AAAA… ci-despliegue
+  ```
+  La privada va al secreto `VPS_SSH_KEY` de GitHub y no se guarda en ningún otro lado.
+- Las claves de IA **no** van en el servidor: se cargan cifradas desde el admin.
 
 ## 6. CI/CD con GitHub Actions
-**Secrets del repositorio** (Settings → Secrets and variables → Actions):
-- `VPS_HOST`, `VPS_PORT=2222`, `VPS_USER=deploy`
-- `VPS_SSH_KEY`: llave privada de una llave **dedicada al despliegue**, cuya pública se agrega a `authorized_keys` de `deploy`
-- `VPS_KNOWN_HOSTS`: salida de `ssh-keyscan -p 2222 IP`
+Desplegar es **crear un tag `vX.Y.Z` en `main`** (con la autorización del usuario, [docs/08 §5](08-flujo-git-y-versionado.md)). Se puede repetir a mano desde Actions → Despliegue, eligiendo el tag; desde una rama no corre. Detalle y razones en [ADR-031](adr/031-despliegue-a-produccion.md).
 
-**Workflow `deploy.yml`** (resumen):
-1. `on: push: branches: [main]` (y `workflow_dispatch`).
-2. Job **ci**: `pnpm install --frozen-lockfile` → lint → typecheck → test → build.
-3. Job **build-push**: `docker/build-push-action` construye `web`, `admin`, `api` y `worker` y los publica en `ghcr.io/<owner>/interoffice-<app>:<sha>` y `:latest`.
-4. Job **deploy** (environment `production`, con aprobación manual opcional), por SSH:
-   ```bash
-   cd /opt/interoffice
-   echo $GHCR_TOKEN | docker login ghcr.io -u <owner> --password-stdin   # token de solo lectura de paquetes
-   export TAG=<sha>
-   docker compose pull
-   docker compose run --rm api pnpm prisma migrate deploy
-   docker compose up -d --remove-orphans
-   docker image prune -f
-   ```
-5. **Verificación**: `curl -fsS https://asesor.<dominio>/api/health`. Si falla, se reinstala el `TAG` anterior (**rollback**).
+**Lo que crea el usuario** en Settings → Environments → **`produccion`** (con revisores obligatorios y solo para tags `v*`):
+- Secretos `COSIGN_PRIVATE_KEY` y `COSIGN_PASSWORD`: el par se crea una vez en tu PC con cosign (`cosign generate-key-pair`, con una contraseña larga del gestor). La pública `cosign.pub` va al VPS (§5) y puede ir al repo; la privada y la contraseña solo a GitHub y al gestor de contraseñas.
+- Secretos `VPS_HOST`, `VPS_SSH_KEY` (la privada de la llave de la CI, §5) y `VPS_KNOWN_HOSTS` (salida de `ssh-keyscan -p 2222 IP`, comparada con la huella que muestra la consola de Hostinger).
+- Variables `VPS_PUERTO=2222` y `DOMINIO_WEB`.
+
+**Workflow [`deploy.yml`](../.github/workflows/deploy.yml):**
+1. **construir** (una por imagen: api, worker, web, admin, migraciones y `despliegue`, que trae el compose, el Caddyfile y los scripts de PostgreSQL): construye sin caché, con SBOM y procedencia, y sube `ghcr.io/<dueño>/interoffice-<app>:<sha>`.
+2. **Trivy** (fijado por digest) revisa cada imagen y frena la versión si hay vulnerabilidades altas o críticas con arreglo.
+3. **desplegar** (entorno `produccion`): firma los 6 digests con cosign, con la llave propia y sin el registro público (el repositorio es privado y el registro mostraría su nombre), y corre por SSH `desplegar <sha>`.
+4. En el VPS, `interoffice-desplegar` ([`infra/scripts/desplegar.sh`](../infra/scripts/desplegar.sh)):
+   - toma un candado (un despliegue a la vez), trae cada imagen, saca su digest y **verifica la firma con `cosign.pub`**; si una falla, la borra y no sigue;
+   - saca el compose de la imagen `despliegue` a `versiones/<sha>/` y lo valida;
+   - corre las **migraciones** (`migrate deploy`) y luego `up -d --wait`; si algo no queda sano, vuelve a levantar la versión que estaba;
+   - mueve los enlaces `actual` y `anterior` y guarda las últimas 5 versiones (carpetas e imágenes).
+5. **Verificación**: `curl https://<DOMINIO_WEB>/api/health` por Cloudflare, con reintentos. Si falla, la CI pide `revertir`.
+
+- Las migraciones corren antes del arranque y **no se deshacen** al revertir: cada migración debe dejar funcionando la versión anterior (agregar antes de quitar).
+- Quien robe la llave de la CI o el PAT no puede levantar nada que la CI no haya firmado; sí volver a desplegar una versión firmada más vieja.
+- Desde el VPS: `interoffice-desplegar estado`, `interoffice-desplegar revertir` o `interoffice-desplegar desplegar <sha>` (también sirve para volver a crear los contenedores tras cambiar el `.env`). Registro en `/opt/interoffice/despliegues.log`.
+- Pruebas sin VPS (también en la CI, con `shellcheck`): `docker run --rm -v "$PWD/infra/scripts:/s:ro" node:24-bookworm-slim bash /s/probar-despliegue.sh`.
 
 ## 7. Primer arranque
-1. `docker compose up -d` → comprobar `docker compose ps` y los logs.
-2. Migraciones: `docker compose run --rm api pnpm prisma migrate deploy`. La extensión `vector` la crea el superusuario de PostgreSQL antes (`infra/postgres/init/01-extensiones.sql`, al crear el volumen): no es *trusted*, así que en una base nueva o restaurada con un dueño sin superusuario, `CREATE EXTENSION vector` se corre a mano primero ([ADR-005](adr/005-embeddings-del-catalogo.md)).
-   - **Embeddings** (hasta la fase 5): `OPENAI_API_KEY` va solo en el entorno del worker, con un `env_file` de permisos 600 o un secreto de Docker; nunca en el YAML de Compose ni en el contenedor de la API. Se calculan con `docker compose run --rm worker node dist/embeddings/cli.js productos`.
+Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la versión `actual`, con el `.env`, el TAG y los rangos). `up`, `down` y `pull` no van por ahí: para eso está `interoffice-desplegar`.
+
+1. Crear el primer tag (§6) y aprobar el despliegue en GitHub. Revisar `interoffice-desplegar estado` y `interoffice-compose logs --tail 100`.
+   - El primer `up` crea la BD: la extensión `vector` y los roles salen de `postgres/init/` (dueño para las migraciones y uno sin privilegios para la app). La extensión no es *trusted*: en una base restaurada con un dueño sin superusuario, `CREATE EXTENSION vector` se corre a mano primero ([ADR-005](adr/005-embeddings-del-catalogo.md)).
+2. **Embeddings**: `interoffice-compose --profile herramientas run --rm embeddings productos`. Usa `secretos/openai_api_key`, que solo ve ese contenedor.
 3. **Datos del piloto**: el seed ficticio (`pnpm db:semilla`) **no corre en el VPS**: solo acepta `NODE_ENV=development|test` y una base local. Cómo se cargan los datos del piloto (tarea 8.7) está por decidir con el usuario (ver [context/12](../context/12-pendientes-y-preguntas.md)).
-4. Crear la **cuenta del admin** (un solo rol; es la única forma de crear cuentas): `docker compose exec api node dist/auth-admin/cli.js crear --correo … --nombre "…"`. Muestra una contraseña al azar **una sola vez**; en el primer ingreso se configura la app autenticadora y se reciben 10 códigos de recuperación. Si alguien pierde el celular y los códigos: `… cli.js restablecer --correo …` ([docs/03 §11](03-seguridad.md)).
+4. Crear la **cuenta del admin** (un solo rol; es la única forma de crear cuentas): `interoffice-compose exec api node dist/auth-admin/cli.js crear --correo … --nombre "…"`. Muestra una contraseña al azar **una sola vez**; en el primer ingreso se configura la app autenticadora y se reciben 10 códigos de recuperación. Si alguien pierde el celular y los códigos: `… cli.js restablecer --correo …` ([docs/03 §11](03-seguridad.md)).
 5. Entrar al admin (pasando por Cloudflare Access), configurar el TOTP, cargar la **clave de IA**, el modelo por agente y el **tope de gasto**.
-   - **Prompts iniciales:** `docker compose exec api node dist/ia/cli.js prompts-iniciales --activar` crea y activa la versión 1 de cada agente que no tenga ninguna ([ADR-018](adr/018-agentes-y-set-dorado.md)). Repetirlo no cambia nada.
-   - **Evaluador** ([ADR-025](adr/025-evaluador-asincrono.md)): elegir en el panel el modelo del agente EVALUADOR (uno económico) y activar su prompt (lo hace el paso anterior); luego `EVALUADOR_ACTIVO=si` en el entorno de la API y reiniciarla. **No activarlo en producción mientras [context/12 B68](../context/12-pendientes-y-preguntas.md) siga abierta** (autorización de datos para esta finalidad y retención de resúmenes y motivos). Califica cada 5 minutos las conversaciones inactivas hace más de 30 minutos y su gasto entra en el tope. Para una pasada a mano: `docker compose exec api node dist/evaluador/cli.js --confirmar`.
-   - **Set dorado** (opcional, gasta tokens): `docker compose exec api node dist/evaluacion/cli.js --concurrencia 4 --confirmar` corre los 62 casos con el modelo configurado y guarda el puntaje en `EvalRun`. En producción no corre sin `--confirmar`. Crea y borra sus propias sesiones de prueba; Ctrl+C corta y limpia.
-   - **Optimizador** (opcional, gasta unas dos corridas del set dorado, [ADR-027](adr/027-optimizador.md)): elegir en el panel el modelo del agente OPTIMIZADOR (uno de gama alta) y luego `docker compose exec api node dist/optimizador/cli.js --confirmar` (fuera de una BD local la consola se niega sin `--confirmar` y muestra a qué BD apunta). Deja una propuesta PENDIENTE solo si el set dorado mejora; no activa nada. No corre si el gasto del mes pasó el 80 % del tope. `OPTIMIZADOR_COMENTARIOS` (por defecto `no`) decide si los comentarios de los 👎 van al proveedor: **dejarlo en `no` hasta que el aviso de privacidad cubra esa finalidad** (B70). Frecuencia por decidir ([context/12 B70](../context/12-pendientes-y-preguntas.md)).
+   - **Prompts iniciales:** `interoffice-compose exec api node dist/ia/cli.js prompts-iniciales --activar` crea y activa la versión 1 de cada agente que no tenga ninguna ([ADR-018](adr/018-agentes-y-set-dorado.md)). Repetirlo no cambia nada.
+   - **Evaluador** ([ADR-025](adr/025-evaluador-asincrono.md)): elegir en el panel el modelo del agente EVALUADOR (uno económico) y activar su prompt (lo hace el paso anterior); luego `EVALUADOR_ACTIVO=si` en el `.env` e `interoffice-desplegar desplegar <sha actual>`. **No activarlo en producción mientras [context/12 B68](../context/12-pendientes-y-preguntas.md) siga abierta** (autorización de datos para esta finalidad y retención de resúmenes y motivos). Califica cada 5 minutos las conversaciones inactivas hace más de 30 minutos y su gasto entra en el tope. Para una pasada a mano: `interoffice-compose exec api node dist/evaluador/cli.js --confirmar`.
+   - **Set dorado** (opcional, gasta tokens): `interoffice-compose exec api node dist/evaluacion/cli.js --concurrencia 4 --confirmar` corre los 62 casos con el modelo configurado y guarda el puntaje en `EvalRun`. En producción no corre sin `--confirmar`. Crea y borra sus propias sesiones de prueba; Ctrl+C corta y limpia.
+   - **Optimizador** (opcional, gasta unas dos corridas del set dorado, [ADR-027](adr/027-optimizador.md)): elegir en el panel el modelo del agente OPTIMIZADOR (uno de gama alta) y luego `interoffice-compose exec api node dist/optimizador/cli.js --confirmar` (fuera de una BD local la consola se niega sin `--confirmar` y muestra a qué BD apunta). Deja una propuesta PENDIENTE solo si el set dorado mejora; no activa nada. No corre si el gasto del mes pasó el 80 % del tope. `OPTIMIZADOR_COMENTARIOS` (por defecto `no`) decide si los comentarios de los 👎 van al proveedor: **dejarlo en `no` hasta que el aviso de privacidad cubra esa finalidad** (B70). Frecuencia por decidir ([context/12 B70](../context/12-pendientes-y-preguntas.md)).
    - **Memoria de casos** ([ADR-029](adr/029-memoria-de-casos.md)): los casos escritos a mano funcionan sin configurar nada. `MEMORIA_DESDE_CONVERSACION` (por defecto `no`) decide si el panel puede guardar una conversación como caso: **dejarla en `no` hasta que el aviso de privacidad cubra esa finalidad** ([context/12 B72](../context/12-pendientes-y-preguntas.md)).
 6. Probar el flujo completo con un cliente ficticio de lista 1 y con uno de lista 2 al que se le pone tu correo.
+7. Consultar la BD (sin túneles SSH, §3): `interoffice-compose exec postgres psql -U <POSTGRES_USER> <POSTGRES_DB>`.
 
 ## 8. Backups
 - **Base de datos**: cron diario a las 2:00 → `pg_dump -Fc` → **restic** (cifrado) → B2 o R2. Retención: 7 diarios, 4 semanales y 6 mensuales.
 - **Imágenes** (`/opt/interoffice/data/uploads`): el mismo restic.
-- **El `.env` no va al backup.** Tiene la `MASTER_KEY` que descifra las claves de IA y los secretos TOTP (docs/03 §20): se guarda aparte, en el gestor de contraseñas de la empresa. Un backup robado sin el `.env` no deja leer las claves.
+- **La carpeta `secretos/` no va al backup.** Tiene la `MASTER_KEY` que descifra las claves de IA y los secretos TOTP (docs/03 §20): se guarda aparte, en el gestor de contraseñas de la empresa, con la llave privada de cosign. Un backup robado sin ella no deja leer las claves.
 - **Excel por importar** (`/opt/interoffice/data/importaciones`): **no** va al backup. Son archivos de paso con datos personales que se borran al terminar cada importación (docs/03 §14).
-- **.env**: copia cifrada fuera del servidor, en un gestor de contraseñas.
+- **`.env`** (sin secretos) y `cosign.pub`: copia en el gestor de contraseñas o en el repo de operación.
 - **Prueba de restauración mensual** en un contenedor aparte (script `infra/scripts/restore-test.sh`).
 
 ## 9. Monitoreo
@@ -179,7 +183,8 @@ GHCR_OWNER=<usuario u org GitHub>
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
 - [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls*) o Caddy valida el JWT de Access; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
-- [ ] El servicio `api` del compose de producción con `read_only`, `tmpfs` en `/tmp`, `cap_drop: [ALL]` y `no-new-privileges`, como en `infra/compose.dev.yml` (docs/03 §13).
+- [x] Todos los servicios del compose de producción con `read_only`, `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`, sin root y con límites de memoria; secretos como archivos (docs/03 §8).
+- [ ] La CI firma las imágenes y el VPS las verifica: un despliegue con una imagen sin firmar falla (ADR-031).
 - [ ] Headers de seguridad en A+ (securityheaders.com) y TLS en A+ (SSL Labs).
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
 - [ ] Backups ejecutándose y **una restauración probada**.
