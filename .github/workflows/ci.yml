@@ -44,6 +44,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Scripts del VPS (sintaxis y simulación, tarea 8.1)
+        run: |
+          shellcheck -S error infra/vps/*.sh
+          bash infra/vps/probar.sh
 
   integracion:
     name: Integración (API + PostgreSQL/pgvector)
