@@ -60,3 +60,8 @@ http://localhost:3002, http://127.0.0.1:3002 {
 		reverse_proxy admin:3002
 	}
 }
+
+# Cualquier otro Host (como `:80` en producción): se corta sin responder.
+http://:3000, http://:3002 {
+	abort
+}

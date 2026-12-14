@@ -62,7 +62,9 @@ Requiere el `.env` copiado desde `.env.example`.
 - Los puertos se publican **solo en `127.0.0.1`**.
 - Mailpit captura los correos de desarrollo en http://localhost:8025.
 - Web y admin son builds de producción: no reenvían `/api/cliente` ni `/admin-api` a la API (eso solo lo hace `next dev`). Por eso se entra por el **borde**, un Caddy solo HTTP con [`infra/caddy/Caddyfile.dev`](infra/caddy/Caddyfile.dev) que enruta como el de producción, sin Cloudflare, Access ni TLS. Turnstile usa las claves de prueba (siempre pasa).
-- Las fotos del catálogo ficticio no van en la imagen. Para verlas en las tarjetas del chat, copiarlas una vez al volumen de la API (en Git Bash, con `MSYS_NO_PATHCONV=1`): `docker compose -f infra/compose.dev.yml exec api mkdir -p /data/uploads/imagenes/catalogo` y `docker compose -f infra/compose.dev.yml cp context/catalogo/imagenes api:/data/uploads/imagenes/catalogo/`.
+- Se entra por `localhost`, no por `127.0.0.1`: la API exige el origen exacto (`WEB_ORIGEN`, `ADMIN_ORIGEN`). Usar Chrome o Firefox, que guardan las cookies `__Host-` en `http://localhost`.
+- La red de Docker tiene un rango fijo (`172.29.0.0/24`). Si `pnpm docker:dev` se queja de la red de una versión anterior, correr antes `pnpm docker:down`.
+- Las fotos del catálogo ficticio no van en la imagen. Para verlas en las tarjetas del chat, copiarlas una vez al volumen de la API (en Git Bash, con `MSYS_NO_PATHCONV=1`): `docker compose -f infra/compose.dev.yml --env-file .env exec api mkdir -p /data/uploads/imagenes/catalogo` y `docker compose -f infra/compose.dev.yml --env-file .env cp context/catalogo/imagenes api:/data/uploads/imagenes/catalogo/`.
 - Cuenta del panel: `docker compose -f infra/compose.dev.yml --env-file .env exec api node dist/auth-admin/cli.js crear --correo <correo> --nombre "<nombre>"`. La contraseña temporal sale una sola vez en la terminal; en el primer ingreso se enrola la app autenticadora ([docs/03 §11](docs/03-seguridad.md)).
 - Imágenes: `infra/docker/node.Dockerfile` (api, worker) y `infra/docker/next.Dockerfile` (web, admin). Son multi-etapa, corren con un usuario sin privilegios y solo llevan dependencias de producción.
 
