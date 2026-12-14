@@ -744,7 +744,7 @@ describe('autenticación del admin (HTTP)', () => {
         despues: { metodo: 'codigo_recuperacion', codigosRestantes: 9 },
       });
       expect((await usar(codigos[0]!)).statusCode).toBe(401);
-      expect((await usar('AAAA-AAAA-AAAA-AAAA')).statusCode).toBe(401);
+      expect((await usar('AAAA-AAAA-AAAA-AAAA-AAAA-AAAA')).statusCode).toBe(401);
       expect((await usar('no es un código')).statusCode).toBe(400);
     });
 

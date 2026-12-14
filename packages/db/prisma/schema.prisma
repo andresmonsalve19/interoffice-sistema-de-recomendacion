@@ -44,7 +44,7 @@ model AdminUser {
   /// Último paso de 30 s en que se aceptó un código TOTP: un código no sirve dos veces
   /// (RFC 6238 §5.2). Se actualiza con una condición atómica (`< paso`).
   totpUltimoPaso    Int?
-  /// SHA-256 de cada código de recuperación (80 bits). Se consume con `array_remove` en una
+  /// SHA-256 de cada código de recuperación (120 bits). Se consume con `array_remove` en una
   /// sola actualización condicional, para que un código no sirva dos veces.
   recoveryCodesHash String[]
   /// Intentos fallidos seguidos (contraseña o código). Se reserva el intento ANTES de

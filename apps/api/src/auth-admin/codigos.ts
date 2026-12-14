@@ -19,20 +19,23 @@ export function sha256(texto: string): string {
 }
 
 /**
- * Código de recuperación de 80 bits (16 caracteres de base32), en grupos de cuatro para leerlo
- * y copiarlo sin errores: `ABCD-EFGH-IJKL-MNOP`. Base32 no usa 0, 1, 8 ni 9 (no se confunden
- * con O, I, B o g).
+ * Código de recuperación de 120 bits (24 caracteres de base32), en grupos de cuatro para leerlo
+ * y copiarlo sin errores: `ABCD-EFGH-IJKL-MNOP-QRST-UVWX`. Base32 no usa 0, 1, 8 ni 9 (no se
+ * confunden con O, I, B o g). Con 112 bits o más basta un hash simple para guardarlo (ASVS 5.0
+ * 6.5.2); por debajo haría falta un hash de contraseñas con sal.
  */
+export const CARACTERES_CODIGO = 24;
+
 export function nuevosCodigosRecuperacion(): string[] {
   return Array.from({ length: CANTIDAD_CODIGOS }, () =>
-    (base32(randomBytes(10)).match(/.{4}/g) ?? []).join('-'),
+    (base32(randomBytes((CARACTERES_CODIGO * 5) / 8)).match(/.{4}/g) ?? []).join('-'),
   );
 }
 
 /** Quita guiones y espacios y pasa a mayúsculas; `null` si no tiene la forma de un código. */
 export function normalizarCodigoRecuperacion(codigo: string): string | null {
   const limpio = codigo.replace(/[\s-]/g, '').toUpperCase();
-  return /^[A-Z2-7]{16}$/.test(limpio) ? limpio : null;
+  return limpio.length === CARACTERES_CODIGO && /^[A-Z2-7]+$/.test(limpio) ? limpio : null;
 }
 
 /** Hash que se guarda (sobre la forma normalizada). */

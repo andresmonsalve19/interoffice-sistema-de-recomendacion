@@ -67,9 +67,9 @@ export function esTotpValido(texto: string): boolean {
   return /^\d{6}$/.test(normalizarTotp(texto));
 }
 
-/** Código de recuperación: 16 caracteres de base32, con o sin guiones (codigos.ts de la API). */
+/** Código de recuperación: 24 caracteres de base32, con o sin guiones (codigos.ts de la API). */
 export function esCodigoRecuperacionValido(texto: string): boolean {
-  return /^[A-Z2-7]{16}$/.test(texto.replace(/[\s-]/g, '').toUpperCase());
+  return /^[A-Z2-7]{24}$/.test(texto.replace(/[\s-]/g, '').toUpperCase());
 }
 
 /** Largo en caracteres visibles, como lo cuenta la API (`[...texto].length`). */

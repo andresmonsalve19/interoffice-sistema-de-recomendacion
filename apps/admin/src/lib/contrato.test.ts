@@ -18,9 +18,10 @@ describe('códigos', () => {
   });
 
   it('recuperación: como la normaliza la API', () => {
-    expect(esCodigoRecuperacionValido('ABCD-EFGH-IJKL-MNOP')).toBe(true);
-    expect(esCodigoRecuperacionValido('abcd efgh ijkl mnop')).toBe(true);
-    expect(esCodigoRecuperacionValido('ABCD-EFGH-IJKL-MNO0')).toBe(false);
+    expect(esCodigoRecuperacionValido('ABCD-EFGH-IJKL-MNOP-QRST-UVWX')).toBe(true);
+    expect(esCodigoRecuperacionValido('abcd efgh ijkl mnop qrst uvwx')).toBe(true);
+    expect(esCodigoRecuperacionValido('ABCD-EFGH-IJKL-MNOP-QRST-UVW0')).toBe(false);
+    expect(esCodigoRecuperacionValido('ABCD-EFGH-IJKL-MNOP')).toBe(false);
     expect(esCodigoRecuperacionValido('ABCD')).toBe(false);
   });
 

@@ -293,7 +293,7 @@ export function FormularioIngreso({
         codigo:
           modo === 'app'
             ? ERROR_TOTP
-            : 'Un código de recuperación tiene 16 letras y números, como ABCD-EFGH-IJKL-MNOP.',
+            : 'Un código de recuperación tiene 24 letras y números, como ABCD-EFGH-IJKL-MNOP-QRST-UVWX.',
       });
       campoCodigo.current?.focus();
       return;
