@@ -1,0 +1,408 @@
+#!/usr/bin/env bash
+# Backups cifrados fuera del VPS y prueba de restauración (tarea 8.4, docs/05 §8, ADR-033).
+#
+# Instalar, una vez, como root en el VPS (después de endurecer.sh y del primer despliegue):
+#   sudo bash /root/vps/respaldos.sh instalar
+# Instala restic (de Ubuntu), pide el repositorio y sus llaves, genera la contraseña de restic,
+# se copia a /usr/local/sbin/interoffice-respaldos y deja dos timers de systemd:
+#   - interoffice-respaldo.timer: todos los días a las 02:00 (hora de Colombia), `respaldar`.
+#   - interoffice-prueba-restauracion.timer: el día 1 de cada mes a las 03:30, `probar`.
+#
+# Órdenes (como root):
+#   interoffice-respaldos respaldar   pg_dump de la BD + imágenes + .env → restic, y retención
+#   interoffice-respaldos probar      restaura el último backup en una BD desechable y la revisa
+#   interoffice-respaldos estado      últimos backups y resultado del último respaldo y prueba
+#   interoffice-respaldos restaurar <carpeta> [instantánea]
+#                                     solo extrae los archivos de un backup en <carpeta> (vacía);
+#                                     cargarlos en producción es a mano (docs/05 §8)
+#
+# Qué va al backup: el volcado de la BD (pg_dump -Fc, con el esquema de pg-boss), un manifiesto
+# (migraciones y filas por tabla), /opt/interoffice/data/uploads, el .env y cosign.pub. Qué no va:
+# secretos/ (con la MASTER_KEY), certs/ (llaves de TLS) e importaciones/ (archivos de paso con
+# datos personales). La contraseña de restic no está en el backup: sin ella no se lee nada, así que
+# va también en el gestor de contraseñas de la empresa.
+#
+# Pruebas sin un VPS: probar-respaldos.sh, con docker, restic y systemctl de mentira. Las rutas
+# se cambian con variables (CONF, TRABAJO, CARPETA, UNIDADES, BINARIO).
+set -euo pipefail
+export LC_ALL=C
+PATH="$PATH:/usr/sbin:/sbin"
+umask 077
+
+CARPETA="${CARPETA:-/opt/interoffice}"
+CONF="${CONF:-/etc/interoffice/respaldos}"
+TRABAJO="${TRABAJO:-/var/lib/interoffice-respaldos}"
+CACHE="${CACHE:-/var/cache/interoffice-respaldos}"
+UNIDADES="${UNIDADES:-/etc/systemd/system}"
+BINARIO="${BINARIO:-/usr/local/sbin/interoffice-respaldos}"
+PROYECTO=interoffice
+HOST_RESTIC=interoffice
+ETIQUETA=interoffice
+# Retención (docs/05 §8): 7 diarios, 4 semanales y 6 mensuales.
+RETENCION=(--keep-daily 7 --keep-weekly 4 --keep-monthly 6)
+# Los domingos se leen y se comprueban de verdad datos del repositorio, no solo su índice.
+LEER_LOS_DOMINGOS=10%
+ESPERA_BD_S="${ESPERA_BD_S:-120}"
+CONTENEDOR_PRUEBA=interoffice-prueba-restauracion
+SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+
+fallar() {
+  echo "✖ $*" >&2
+  exit 1
+}
+aviso() { echo "· $*"; }
+bien() { echo "✔ $*"; }
+
+# Una variable de un archivo KEY=valor, sin ejecutarlo.
+leer_de() {
+  grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- || true
+}
+
+# Carga el repositorio y sus llaves de $CONF/restic.env, solo las variables conocidas.
+cargar_restic() {
+  local archivo="$CONF/restic.env" variable valor
+  [[ -f "$archivo" ]] || fallar "Falta $archivo: corra 'respaldos.sh instalar'."
+  [[ -f "$CONF/clave" ]] || fallar "Falta $CONF/clave, la contraseña de restic."
+  for variable in RESTIC_REPOSITORY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION; do
+    valor="$(leer_de "$archivo" "$variable")"
+    if [[ -n "$valor" ]]; then export "$variable=$valor"; else unset "$variable"; fi
+  done
+  [[ -n "${RESTIC_REPOSITORY:-}" ]] || fallar "Falta RESTIC_REPOSITORY en $archivo."
+  export RESTIC_PASSWORD_FILE="$CONF/clave" RESTIC_CACHE_DIR="$CACHE"
+  unset RESTIC_PASSWORD RESTIC_PASSWORD_COMMAND
+}
+
+# Un solo respaldo, prueba o restauración a la vez.
+candado() {
+  mkdir -p "$TRABAJO"
+  chmod 700 "$TRABAJO"
+  exec 9>"$TRABAJO/.candado"
+  flock -n 9 || fallar "Ya hay un respaldo o una prueba en curso."
+}
+
+# El contenedor de PostgreSQL que está corriendo en el proyecto.
+contenedor_bd() {
+  local ids
+  ids="$(docker ps -q --filter "label=com.docker.compose.project=$PROYECTO" \
+    --filter "label=com.docker.compose.service=postgres" --filter status=running)"
+  [[ -n "$ids" ]] || fallar "No hay un contenedor de PostgreSQL corriendo en el proyecto $PROYECTO."
+  [[ "$(wc -l <<<"$ids")" == 1 ]] || fallar "Hay más de un contenedor de PostgreSQL en $PROYECTO."
+  printf '%s' "$ids"
+}
+
+# Migraciones aplicadas y filas por tabla (fuera de los esquemas del sistema), ordenadas.
+CONSULTA_MANIFIESTO="SELECT 'migracion ' || migration_name FROM _prisma_migrations
+  WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY 1;
+SELECT 'tabla ' || table_schema || '.' || table_name || ' ' ||
+  (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I',
+    table_schema, table_name), false, true, '')))[1]::text
+  FROM information_schema.tables WHERE table_type = 'BASE TABLE'
+  AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1;"
+
+manifiesto_de() {
+  local contenedor="$1" usuario="$2" bd="$3"
+  docker exec "$contenedor" psql -X -v ON_ERROR_STOP=1 -U "$usuario" -d "$bd" -At \
+    -c "$CONSULTA_MANIFIESTO"
+}
+
+# Cuántos archivos hay en una carpeta (0 si no existe).
+contar_archivos() {
+  if [[ -d "$1" ]]; then find "$1" -type f | wc -l | tr -d ' '; else echo 0; fi
+}
+
+respaldar() {
+  local contenedor usuario bd volcado manifiesto rutas=() salida instantanea
+  [[ -f "$CARPETA/.env" ]] || fallar "Falta $CARPETA/.env."
+  usuario="$(leer_de "$CARPETA/.env" POSTGRES_USER)"
+  bd="$(leer_de "$CARPETA/.env" POSTGRES_DB)"
+  [[ "$usuario" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fallar "POSTGRES_USER en $CARPETA/.env no es válido."
+  [[ "$bd" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fallar "POSTGRES_DB en $CARPETA/.env no es válido."
+  cargar_restic
+  candado
+  contenedor="$(contenedor_bd)"
+  volcado="$TRABAJO/bd.dump"
+  manifiesto="$TRABAJO/manifiesto.txt"
+  rm -f "$volcado" "$manifiesto"
+  trap 'rm -f "$TRABAJO/bd.dump" "$TRABAJO/manifiesto.txt"' EXIT
+
+  # Por el socket del contenedor (confianza local de la imagen): no hace falta la contraseña.
+  docker exec "$contenedor" pg_dump -U "$usuario" -d "$bd" -Fc >"$volcado" ||
+    fallar "pg_dump falló."
+  [[ -s "$volcado" ]] || fallar "El volcado quedó vacío."
+  docker exec -i "$contenedor" pg_restore --list <"$volcado" >/dev/null ||
+    fallar "El volcado no se puede leer con pg_restore."
+  {
+    echo "# Manifiesto del backup de Interoffice ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
+    echo "# Las filas se cuentan justo después del volcado: pueden diferir un poco."
+    manifiesto_de "$contenedor" "$usuario" "$bd" || fallar "No se pudo leer el manifiesto de la BD."
+    echo "imagenes $(contar_archivos "$CARPETA/data/uploads")"
+  } >"$manifiesto"
+
+  rutas=("$volcado" "$manifiesto" "$CARPETA/.env")
+  [[ -d "$CARPETA/data/uploads" ]] && rutas+=("$CARPETA/data/uploads")
+  [[ -f "$CARPETA/cosign.pub" ]] && rutas+=("$CARPETA/cosign.pub")
+  salida="$(restic backup --json --quiet --host "$HOST_RESTIC" --tag "$ETIQUETA" "${rutas[@]}")" ||
+    fallar "restic backup falló."
+  instantanea="$(grep -o '"snapshot_id":"[0-9a-f]*"' <<<"$salida" | tail -n 1 | cut -d'"' -f4)"
+  [[ -n "$instantanea" ]] || fallar "restic no devolvió la instantánea."
+  bien "Backup $instantanea"
+
+  restic forget --quiet --host "$HOST_RESTIC" --tag "$ETIQUETA" --group-by host,tags \
+    "${RETENCION[@]}" --prune || fallar "restic forget falló (el backup sí quedó)."
+  if [[ "$(date +%u)" == 7 ]]; then
+    restic check --read-data-subset "$LEER_LOS_DOMINGOS" || fallar "restic check encontró problemas."
+  else
+    restic check || fallar "restic check encontró problemas."
+  fi
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$instantanea" >"$TRABAJO/ultimo-respaldo"
+  bien "Retención aplicada y repositorio revisado."
+}
+
+# Lo que cambió entre dos manifiestos: las migraciones y las tablas tienen que coincidir; las
+# filas pueden diferir un poco (se cuentan después del volcado) y solo se avisan.
+comparar_manifiestos() {
+  local esperado="$1" obtenido="$2" problemas=0
+  if ! diff <(grep '^migracion ' "$esperado") <(grep '^migracion ' "$obtenido") >/dev/null; then
+    echo "✘ Las migraciones de la BD restaurada no son las del backup."
+    problemas=1
+  fi
+  if ! diff <(grep '^tabla ' "$esperado" | cut -d' ' -f2) \
+    <(grep '^tabla ' "$obtenido" | cut -d' ' -f2) >/dev/null; then
+    echo "✘ Las tablas de la BD restaurada no son las del backup."
+    problemas=1
+  fi
+  if ((problemas == 0)) && ! diff <(grep '^tabla ' "$esperado") <(grep '^tabla ' "$obtenido") >/dev/null; then
+    aviso "Algunas tablas tienen otro número de filas (se contaron después del volcado):"
+    diff <(grep '^tabla ' "$esperado") <(grep '^tabla ' "$obtenido") | grep '^[<>]' | sed 's/^/    /' || true
+  fi
+  return "$problemas"
+}
+
+limpiar_prueba() {
+  docker rm -f -v "$CONTENEDOR_PRUEBA" >/dev/null 2>&1 || true
+  [[ -n "${DESTINO_PRUEBA:-}" ]] && rm -rf "$DESTINO_PRUEBA"
+}
+
+probar() {
+  local imagen contenedor destino volcado esperado obtenido i esperadas restauradas
+  cargar_restic
+  candado
+  # La misma imagen de PostgreSQL que corre en producción; sin ella, la de --imagen.
+  imagen="${IMAGEN_BD:-}"
+  if [[ -z "$imagen" ]]; then
+    contenedor="$(contenedor_bd)"
+    imagen="$(docker inspect -f '{{.Image}}' "$contenedor")"
+  fi
+  [[ "$imagen" =~ ^(sha256:[0-9a-f]{64}|[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64})$ ]] ||
+    fallar "La imagen de PostgreSQL debe ir por digest: $imagen"
+
+  DESTINO_PRUEBA="$(mktemp -d "$TRABAJO/prueba.XXXXXX")"
+  destino="$DESTINO_PRUEBA"
+  trap limpiar_prueba EXIT
+  docker rm -f -v "$CONTENEDOR_PRUEBA" >/dev/null 2>&1 || true
+
+  restic restore latest --quiet --host "$HOST_RESTIC" --tag "$ETIQUETA" --target "$destino" ||
+    fallar "restic restore falló."
+  volcado="$destino$TRABAJO/bd.dump"
+  esperado="$destino$TRABAJO/manifiesto.txt"
+  [[ -s "$volcado" ]] || fallar "El backup no trae el volcado de la BD."
+  [[ -s "$esperado" ]] || fallar "El backup no trae el manifiesto."
+  bien "Backup restaurado en $destino"
+
+  # Una BD desechable: sin red, sin capacidades, disco de solo lectura salvo un volumen anónimo
+  # que se borra con el contenedor. Confianza local porque nadie más llega a ella.
+  docker run -d --name "$CONTENEDOR_PRUEBA" --network none --user 999:999 --cap-drop ALL \
+    --security-opt no-new-privileges --read-only \
+    --tmpfs /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775 \
+    --tmpfs /tmp:size=64m,uid=999,gid=999,mode=0700 \
+    -v /var/lib/postgresql/data --memory 1g --pids-limit 256 \
+    -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=prueba "$imagen" >/dev/null ||
+    fallar "No se pudo levantar la BD de prueba."
+  # Por TCP: mientras corren los scripts de inicio, PostgreSQL solo escucha en el socket.
+  for ((i = 0; i < ESPERA_BD_S; i++)); do
+    docker exec "$CONTENEDOR_PRUEBA" pg_isready -q -h 127.0.0.1 -U postgres -d prueba && break
+    sleep 1
+  done
+  ((i < ESPERA_BD_S)) || fallar "La BD de prueba no arrancó en $ESPERA_BD_S s."
+
+  docker exec -i "$CONTENEDOR_PRUEBA" pg_restore -U postgres -d prueba --no-owner --no-privileges \
+    --exit-on-error <"$volcado" || fallar "pg_restore falló: el backup no se puede cargar."
+  obtenido="$destino/manifiesto-restaurado.txt"
+  manifiesto_de "$CONTENEDOR_PRUEBA" postgres prueba >"$obtenido" ||
+    fallar "No se pudo leer la BD restaurada."
+  grep -q '^migracion ' "$obtenido" || fallar "La BD restaurada no tiene migraciones aplicadas."
+  comparar_manifiestos "$esperado" "$obtenido" || fallar "La BD restaurada no coincide con el backup."
+  bien "BD restaurada: $(grep -c '^migracion ' "$obtenido") migraciones y $(grep -c '^tabla ' "$obtenido") tablas."
+
+  esperadas="$(grep '^imagenes ' "$esperado" | cut -d' ' -f2)"
+  restauradas="$(contar_archivos "$destino$CARPETA/data/uploads")"
+  if [[ "$esperadas" == "$restauradas" ]]; then
+    bien "Imágenes restauradas: $restauradas."
+  else
+    aviso "Imágenes restauradas: $restauradas; el manifiesto dice ${esperadas:-?} (se contaron aparte)."
+  fi
+  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ok >"$TRABAJO/ultima-prueba"
+  bien "Prueba de restauración superada."
+}
+
+estado() {
+  cargar_restic
+  restic snapshots --host "$HOST_RESTIC" --tag "$ETIQUETA" --compact || fallar "No se pudo leer el repositorio."
+  echo "Último respaldo: $(cat "$TRABAJO/ultimo-respaldo" 2>/dev/null || echo 'ninguno')"
+  echo "Última prueba de restauración: $(cat "$TRABAJO/ultima-prueba" 2>/dev/null || echo 'ninguna')"
+}
+
+restaurar() {
+  local destino="${1:-}" instantanea="${2:-latest}"
+  [[ -n "$destino" ]] || fallar "Uso: interoffice-respaldos restaurar <carpeta vacía> [instantánea]"
+  [[ "$instantanea" =~ ^(latest|[0-9a-f]{8,64})$ ]] || fallar "Instantánea no válida: $instantanea"
+  if [[ -e "$destino" ]]; then
+    [[ -d "$destino" && -z "$(ls -A "$destino")" ]] || fallar "$destino existe y no está vacía."
+  fi
+  case "$(readlink -m "$destino")" in
+    / | "$CARPETA" | "$CARPETA"/*) fallar "No se restaura sobre $CARPETA: hágalo en otra carpeta." ;;
+  esac
+  cargar_restic
+  candado
+  restic restore "$instantanea" --host "$HOST_RESTIC" --tag "$ETIQUETA" --target "$destino" ||
+    fallar "restic restore falló."
+  bien "Archivos en $destino (el volcado en $destino$TRABAJO/bd.dump). Cargarlo es a mano: docs/05 §8."
+}
+
+# ── Instalación ───────────────────────────────────────────────────────────────────────────
+
+escribir_unidades() {
+  cat >"$UNIDADES/interoffice-respaldo.service" <<EOF
+[Unit]
+Description=Backup de Interoffice (BD e imágenes) con restic
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=$BINARIO respaldar
+Nice=10
+IOSchedulingClass=idle
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=interoffice-respaldos
+StateDirectoryMode=0700
+CacheDirectory=interoffice-respaldos
+CacheDirectoryMode=0700
+TimeoutStartSec=3h
+EOF
+  cat >"$UNIDADES/interoffice-respaldo.timer" <<'EOF'
+[Unit]
+Description=Backup diario de Interoffice
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  sed -e 's/^Description=.*/Description=Prueba de restauración del backup de Interoffice/' \
+    -e "s#^ExecStart=.*#ExecStart=$BINARIO probar#" \
+    "$UNIDADES/interoffice-respaldo.service" >"$UNIDADES/interoffice-prueba-restauracion.service"
+  cat >"$UNIDADES/interoffice-prueba-restauracion.timer" <<'EOF'
+[Unit]
+Description=Prueba mensual de restauración del backup de Interoffice
+
+[Timer]
+OnCalendar=*-*-01 03:30:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  chmod 644 "$UNIDADES"/interoffice-respaldo.{service,timer} \
+    "$UNIDADES"/interoffice-prueba-restauracion.{service,timer}
+}
+
+# Pide el repositorio y sus llaves (sin mostrarlas) y escribe restic.env.
+pedir_repositorio() {
+  local repositorio llave secreto
+  echo "Repositorio de restic, compatible con S3, con el bucket al final. Por ejemplo:"
+  echo "  s3:https://<cuenta>.r2.cloudflarestorage.com/<bucket>    (Cloudflare R2)"
+  echo "  s3:https://s3.<región>.backblazeb2.com/<bucket>          (Backblaze B2)"
+  read -r -p "RESTIC_REPOSITORY: " repositorio
+  [[ "$repositorio" =~ ^s3:https://[a-z0-9.-]+(:[0-9]+)?/[a-z0-9][a-z0-9._-]{1,62}(/[A-Za-z0-9._-]+)*$ ]] ||
+    fallar "El repositorio debe ser s3:https://<host>/<bucket>[/carpeta]."
+  read -r -p "Llave de acceso (AWS_ACCESS_KEY_ID): " llave
+  read -r -s -p "Llave secreta (AWS_SECRET_ACCESS_KEY, no se muestra): " secreto
+  echo
+  [[ "$llave" =~ ^[A-Za-z0-9]{8,128}$ ]] || fallar "La llave de acceso no parece válida."
+  [[ "$secreto" =~ ^[A-Za-z0-9/+=]{16,128}$ ]] || fallar "La llave secreta no parece válida."
+  printf 'RESTIC_REPOSITORY=%s\nAWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' \
+    "$repositorio" "$llave" "$secreto" >"$CONF/restic.env.nuevo"
+  chmod 600 "$CONF/restic.env.nuevo"
+  mv "$CONF/restic.env.nuevo" "$CONF/restic.env"
+}
+
+instalar() {
+  ((EUID == 0)) || [[ "${RESPALDOS_SIN_ROOT:-0}" == 1 ]] || fallar "Corra 'instalar' con sudo."
+  if ! command -v restic >/dev/null; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq restic >/dev/null || fallar "No se pudo instalar restic."
+  fi
+  bien "restic: $(restic version | head -n 1)"
+  mkdir -p "$CONF" "$TRABAJO" "$CACHE"
+  chmod 700 "$CONF" "$TRABAJO" "$CACHE"
+  if [[ -f "$CONF/restic.env" ]]; then
+    aviso "Ya existe $CONF/restic.env: se deja. Para cambiarlo, bórrelo y vuelva a instalar."
+  else
+    pedir_repositorio
+  fi
+  if [[ -f "$CONF/clave" ]]; then
+    aviso "Ya existe $CONF/clave: se deja."
+  else
+    openssl rand -base64 48 | tr -d '\n' >"$CONF/clave"
+    chmod 400 "$CONF/clave"
+    echo "⚠ Contraseña de restic nueva en $CONF/clave. Sin ella los backups no se pueden leer:"
+    echo "  guárdela YA en el gestor de contraseñas de la empresa (sudo cat $CONF/clave)."
+  fi
+  cargar_restic
+  if restic cat config >/dev/null 2>&1; then
+    bien "El repositorio ya existe y la contraseña lo abre."
+  else
+    restic init || fallar "restic init falló: revise el repositorio, las llaves o la contraseña."
+    bien "Repositorio creado."
+  fi
+  if [[ "$SCRIPT" != "$(readlink -m "$BINARIO")" ]]; then
+    install -o "${DUENO_BINARIO:-root}" -g "${DUENO_BINARIO:-root}" -m 755 "$SCRIPT" "$BINARIO"
+  fi
+  escribir_unidades
+  systemctl daemon-reload
+  systemctl enable --now interoffice-respaldo.timer interoffice-prueba-restauracion.timer
+  bien "Timers activos. Primer backup ahora: sudo systemctl start interoffice-respaldo.service"
+  echo "  y revíselo con: journalctl -u interoffice-respaldo.service -n 50"
+}
+
+uso() {
+  echo "Uso: $0 instalar | respaldar | probar | estado | restaurar <carpeta> [instantánea]" >&2
+  exit 2
+}
+
+principal() {
+  (($# > 0)) || uso
+  case "$1" in
+    instalar) instalar ;;
+    respaldar) respaldar ;;
+    probar) probar ;;
+    estado) estado ;;
+    restaurar) shift; restaurar "$@" ;;
+    *) uso ;;
+  esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if ((EUID != 0)) && [[ "${RESPALDOS_SIN_ROOT:-0}" != 1 ]]; then
+    fallar "Corra el script con sudo: lee $CONF y usa Docker."
+  fi
+  principal "$@"
+fi

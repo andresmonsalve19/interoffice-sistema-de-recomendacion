@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# Pruebas de respaldos.sh sin un VPS, Docker ni restic: comandos de mentira registran cada
+# llamada y fallan cuando la prueba lo pide. Desde la raíz del repo, en Linux:
+#   bash infra/vps/probar-respaldos.sh
+# En Git Bash (Windows), dentro de un contenedor:
+#   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)/infra/vps:/v:ro" node:24-bookworm-slim \
+#     bash /v/probar-respaldos.sh
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+FALLAS=0
+ok() { echo "  ✔ $*"; }
+no() {
+  echo "  ✘ $*"
+  FALLAS=$((FALLAS + 1))
+}
+contiene() { grep -qF -- "$2" "$1" && ok "$3" || no "$3 (falta «$2» en $1)"; }
+no_contiene() { grep -qF -- "$2" "$1" && no "$3 (sobra «$2» en $1)" || ok "$3"; }
+falla_con() {
+  local desc="$1" texto="$2"
+  shift 2
+  if "$@" >"$TMP/salida" 2>&1; then
+    no "$desc: no falló"
+  else
+    contiene "$TMP/salida" "$texto" "$desc"
+  fi
+}
+pasa() {
+  local desc="$1"
+  shift
+  if "$@" >"$TMP/salida" 2>&1; then ok "$desc"; else
+    no "$desc: falló"
+    sed 's/^/      /' "$TMP/salida"
+  fi
+}
+
+# ── Comandos de mentira ───────────────────────────────────────────────────────────────────
+# Registran en $LOG. Fallas a pedido con archivos en $DATOS: sin_bd, dos_bd, dump_falla,
+# backup_falla, forget_falla, restore_falla, pg_restore_falla, no_arranca, otra_migracion,
+# otra_tabla, otras_filas y repo_existe (cat config).
+mkdir -p "$TMP/bin"
+cat >"$TMP/bin/docker" <<'FALSO'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "docker $*" >>"$LOG"
+hay() { [[ -f "$DATOS/$1" ]]; }
+manifiesto() {
+  local migracion=20261201000000_inicial tabla=public.Producto filas=2
+  if [[ "$1" == prueba ]]; then
+    hay otra_migracion && migracion=20261202000000_otra
+    hay otra_tabla && tabla=public.Otra
+    hay otras_filas && filas=3
+  fi
+  printf 'migracion %s\ntabla %s %s\ntabla public._prisma_migrations 1\n' "$migracion" "$tabla" "$filas"
+}
+case "$1" in
+  ps)
+    hay sin_bd && exit 0
+    echo bd1
+    hay dos_bd && echo bd2
+    exit 0 ;;
+  inspect) echo "sha256:$(printf 'a%.0s' {1..64})"; exit 0 ;;
+  run) touch "$DATOS/prueba_corriendo"; echo contenedor; exit 0 ;;
+  rm) rm -f "$DATOS/prueba_corriendo"; exit 0 ;;
+  exec)
+    shift
+    [[ "$1" == -i ]] && shift
+    contenedor="$1"
+    shift
+    case "$1" in
+      pg_dump) hay dump_falla && exit 1; printf 'VOLCADO'; exit 0 ;;
+      pg_restore)
+        entrada="$(cat)"
+        [[ "$entrada" == VOLCADO ]] || exit 1
+        [[ "$*" == *--list* ]] && exit 0
+        hay pg_restore_falla && exit 1
+        exit 0 ;;
+      pg_isready) hay no_arranca && exit 1; exit 0 ;;
+      psql)
+        if [[ "$contenedor" == interoffice-prueba-restauracion ]]; then manifiesto prueba; else manifiesto bd; fi
+        exit 0 ;;
+    esac ;;
+esac
+echo "docker de mentira: no sé hacer «$*»" >&2
+exit 1
+FALSO
+
+cat >"$TMP/bin/restic" <<'FALSO'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "restic $* | repo=${RESTIC_REPOSITORY:-} clave=${RESTIC_PASSWORD_FILE:-} llave=${AWS_ACCESS_KEY_ID:-} cache=${RESTIC_CACHE_DIR:-} otra=${RESTIC_PASSWORD:-}${PATH_MALO:-} |" >>"$LOG"
+hay() { [[ -f "$DATOS/$1" ]]; }
+case "$1" in
+  version) echo "restic 0.0.0 de mentira"; exit 0 ;;
+  cat) hay repo_existe && exit 0; exit 1 ;;
+  init) touch "$DATOS/repo_existe"; exit 0 ;;
+  backup)
+    hay backup_falla && exit 1
+    destino="$DATOS/repo"
+    rm -rf "$destino"
+    mkdir -p "$destino"
+    for ruta in "$@"; do
+      [[ "$ruta" == /* ]] && cp -a --parents "$ruta" "$destino/"
+    done
+    echo '{"message_type":"summary","files_new":3,"snapshot_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}'
+    exit 0 ;;
+  restore)
+    hay restore_falla && exit 1
+    destino=""
+    while (($# > 0)); do [[ "$1" == --target ]] && destino="$2"; shift; done
+    cp -a "$DATOS/repo/." "$destino/"
+    exit 0 ;;
+  forget) hay forget_falla && exit 1; exit 0 ;;
+  check | snapshots) exit 0 ;;
+esac
+echo "restic de mentira: no sé hacer «$*»" >&2
+exit 1
+FALSO
+
+for comando in systemctl apt-get; do
+  printf '#!/usr/bin/env bash\necho "%s $*" >>"$LOG"\n' "$comando" >"$TMP/bin/$comando"
+done
+printf '#!/usr/bin/env bash\necho "openssl $*" >>"$LOG"\nprintf "clave-de-mentira\\n"\n' >"$TMP/bin/openssl"
+# install sin cambiar el dueño (las pruebas no corren como root).
+cat >"$TMP/bin/install" <<'FALSO'
+#!/usr/bin/env bash
+echo "install $*" >>"$LOG"
+args=()
+while (($# > 0)); do
+  case "$1" in -o | -g | -m) shift 2 ;; *) args+=("$1"); shift ;; esac
+done
+cp "${args[@]}"
+FALSO
+chmod +x "$TMP/bin"/*
+
+# Un escenario limpio: carpetas de la app, configuración de restic y registro vacío.
+nuevo() {
+  ESC="$TMP/esc$RANDOM$RANDOM"
+  mkdir -p "$ESC"/{datos,app/data/uploads/imagenes,app/data/importaciones,app/secretos,conf,trabajo,cache,unidades,sbin}
+  export LOG="$ESC/log" DATOS="$ESC/datos" CARPETA="$ESC/app" CONF="$ESC/conf" TRABAJO="$ESC/trabajo"
+  export CACHE="$ESC/cache" UNIDADES="$ESC/unidades" BINARIO="$ESC/sbin/interoffice-respaldos"
+  export RESPALDOS_SIN_ROOT=1 ESPERA_BD_S=3 PATH="$TMP/bin:$PATH"
+  unset IMAGEN_BD
+  : >"$LOG"
+  printf 'POSTGRES_USER=dueno\nPOSTGRES_DB=interoffice\nGHCR_OWNER=x\n' >"$CARPETA/.env"
+  echo llave-publica >"$CARPETA/cosign.pub"
+  echo imagen >"$CARPETA/data/uploads/imagenes/a.webp"
+  echo imagen >"$CARPETA/data/uploads/imagenes/b.webp"
+  echo excel >"$CARPETA/data/importaciones/clientes.xlsx"
+  echo MASTER >"$CARPETA/secretos/master_key"
+  printf 'RESTIC_REPOSITORY=s3:https://cuenta.r2.cloudflarestorage.com/respaldos\nAWS_ACCESS_KEY_ID=llave1234\nAWS_SECRET_ACCESS_KEY=secreto1234567890\nRESTIC_PASSWORD=no-debe-pasar\nPATH_MALO=no-debe-pasar\n' >"$CONF/restic.env"
+  echo clave >"$CONF/clave"
+  touch "$DATOS/repo_existe"
+}
+R="$DIR/respaldos.sh"
+
+echo "respaldar"
+nuevo
+pasa "un backup completo" bash "$R" respaldar
+contiene "$LOG" "pg_dump -U dueno -d interoffice -Fc" "vuelca la BD del .env con pg_dump -Fc"
+contiene "$LOG" "pg_restore --list" "revisa que el volcado se pueda leer"
+contiene "$LOG" "restic backup --json --quiet --host interoffice --tag interoffice" "sube con host y etiqueta fijos"
+contiene "$LOG" "$CARPETA/data/uploads" "las imágenes van al backup"
+contiene "$LOG" "$CARPETA/.env" "el .env va al backup"
+contiene "$LOG" "$CARPETA/cosign.pub" "cosign.pub va al backup"
+no_contiene "$LOG" "secretos" "secretos/ no va al backup"
+no_contiene "$LOG" "importaciones" "importaciones/ no va al backup"
+no_contiene "$LOG" "certs" "certs/ no va al backup"
+contiene "$LOG" "--group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune" "retención 7/4/6"
+contiene "$LOG" "restic check" "revisa el repositorio"
+contiene "$LOG" "repo=s3:https://cuenta.r2.cloudflarestorage.com/respaldos clave=$CONF/clave llave=llave1234 cache=$CACHE otra= |" \
+  "restic recibe el repositorio, la contraseña por archivo, la llave y la caché; nada más del archivo"
+contiene "$TRABAJO/ultimo-respaldo" "0123456789abcdef" "anota la última instantánea"
+[[ ! -e "$TRABAJO/bd.dump" && ! -e "$TRABAJO/manifiesto.txt" ]] && ok "borra el volcado local al terminar" ||
+  no "el volcado local quedó en $TRABAJO"
+contiene "$DATOS/repo$TRABAJO/manifiesto.txt" "migracion 20261201000000_inicial" "el manifiesto lleva las migraciones"
+contiene "$DATOS/repo$TRABAJO/manifiesto.txt" "tabla public.Producto 2" "el manifiesto lleva las filas por tabla"
+contiene "$DATOS/repo$TRABAJO/manifiesto.txt" "imagenes 2" "el manifiesto lleva cuántas imágenes hay"
+[[ "$(stat -c %a "$TRABAJO")" == 700 ]] && ok "la carpeta de trabajo queda en 700" || no "la carpeta de trabajo no es 700"
+
+nuevo
+touch "$DATOS/sin_bd"
+falla_con "sin PostgreSQL corriendo" "No hay un contenedor de PostgreSQL" bash "$R" respaldar
+no_contiene "$LOG" "restic backup" "sin BD no sube nada"
+nuevo
+touch "$DATOS/dos_bd"
+falla_con "con dos PostgreSQL" "más de un contenedor" bash "$R" respaldar
+nuevo
+touch "$DATOS/dump_falla"
+falla_con "si pg_dump falla" "pg_dump falló" bash "$R" respaldar
+no_contiene "$LOG" "restic backup" "sin volcado no sube nada"
+nuevo
+touch "$DATOS/backup_falla"
+falla_con "si restic backup falla" "restic backup falló" bash "$R" respaldar
+[[ ! -e "$TRABAJO/ultimo-respaldo" ]] && ok "sin backup no anota el último" || no "anotó un backup que falló"
+nuevo
+touch "$DATOS/forget_falla"
+falla_con "si la retención falla" "restic forget falló" bash "$R" respaldar
+nuevo
+rm "$CONF/restic.env"
+falla_con "sin restic.env" "Falta $CONF/restic.env" bash "$R" respaldar
+nuevo
+rm "$CONF/clave"
+falla_con "sin la contraseña de restic" "Falta $CONF/clave" bash "$R" respaldar
+nuevo
+printf 'POSTGRES_USER=due;no\nPOSTGRES_DB=interoffice\n' >"$CARPETA/.env"
+falla_con "con un POSTGRES_USER raro" "POSTGRES_USER" bash "$R" respaldar
+nuevo
+exec 8>"$TRABAJO/.candado"
+flock -n 8
+falla_con "con otro respaldo en curso" "Ya hay un respaldo" bash "$R" respaldar
+exec 8>&-
+
+echo "probar"
+nuevo
+bash "$R" respaldar >/dev/null
+: >"$LOG"
+pasa "la prueba de restauración" bash "$R" probar
+contiene "$LOG" "restic restore latest --quiet --host interoffice --tag interoffice --target $TRABAJO/prueba." "restaura el último backup en la carpeta de trabajo"
+contiene "$LOG" "docker run -d --name interoffice-prueba-restauracion --network none --user 999:999 --cap-drop ALL" \
+  "la BD de prueba va sin red, sin root y sin capacidades"
+contiene "$LOG" "--read-only" "la BD de prueba con disco de solo lectura"
+contiene "$LOG" "sha256:aaaa" "con la misma imagen que corre en producción (por digest)"
+contiene "$LOG" "pg_restore -U postgres -d prueba --no-owner --no-privileges --exit-on-error" "carga el volcado y frena al primer error"
+contiene "$LOG" "docker rm -f -v interoffice-prueba-restauracion" "borra la BD de prueba y su volumen"
+[[ ! -e "$DATOS/prueba_corriendo" ]] && ok "no deja la BD de prueba corriendo" || no "la BD de prueba quedó corriendo"
+[[ -z "$(find "$TRABAJO" -maxdepth 1 -name 'prueba.*')" ]] && ok "borra lo restaurado" || no "lo restaurado quedó en $TRABAJO"
+contiene "$TRABAJO/ultima-prueba" "ok" "anota la última prueba"
+contiene "$TMP/salida" "Imágenes restauradas: 2" "cuenta las imágenes restauradas"
+
+nuevo
+bash "$R" respaldar >/dev/null
+touch "$DATOS/otras_filas"
+pasa "con otro número de filas solo avisa" bash "$R" probar
+contiene "$TMP/salida" "otro número de filas" "avisa las filas distintas"
+nuevo
+bash "$R" respaldar >/dev/null
+touch "$DATOS/otra_migracion"
+falla_con "con otras migraciones" "no coincide con el backup" bash "$R" probar
+[[ ! -e "$TRABAJO/ultima-prueba" ]] && ok "una prueba fallida no se anota" || no "anotó una prueba fallida"
+[[ ! -e "$DATOS/prueba_corriendo" ]] && ok "también borra la BD de prueba si falla" || no "la BD de prueba quedó corriendo"
+nuevo
+bash "$R" respaldar >/dev/null
+touch "$DATOS/otra_tabla"
+falla_con "con otras tablas" "Las tablas de la BD restaurada" bash "$R" probar
+nuevo
+bash "$R" respaldar >/dev/null
+touch "$DATOS/pg_restore_falla"
+falla_con "si pg_restore falla" "pg_restore falló" bash "$R" probar
+nuevo
+bash "$R" respaldar >/dev/null
+touch "$DATOS/no_arranca"
+falla_con "si la BD de prueba no arranca" "no arrancó" bash "$R" probar
+nuevo
+bash "$R" respaldar >/dev/null
+falla_con "con una imagen sin digest" "por digest" env IMAGEN_BD=postgres:16 bash "$R" probar
+nuevo
+bash "$R" respaldar >/dev/null
+touch "$DATOS/sin_bd"
+pasa "sin PostgreSQL corriendo, con la imagen por digest" \
+  env IMAGEN_BD="pgvector/pgvector:1.0.0-pg16@sha256:$(printf 'b%.0s' {1..64})" bash "$R" probar
+nuevo
+mkdir -p "$DATOS/repo"
+falla_con "un backup sin volcado" "no trae el volcado" bash "$R" probar
+
+echo "restaurar"
+nuevo
+bash "$R" respaldar >/dev/null
+pasa "en una carpeta nueva" bash "$R" restaurar "$ESC/restaurado"
+[[ -s "$ESC/restaurado$TRABAJO/bd.dump" ]] && ok "extrae el volcado" || no "no extrajo el volcado"
+mkdir -p "$ESC/lleno" && touch "$ESC/lleno/x"
+falla_con "en una carpeta con archivos" "no está vacía" bash "$R" restaurar "$ESC/lleno"
+falla_con "sobre la carpeta de la app" "No se restaura sobre" bash "$R" restaurar "$CARPETA/data/nuevo"
+falla_con "con una instantánea rara" "Instantánea no válida" bash "$R" restaurar "$ESC/otro" "latest;rm"
+falla_con "sin carpeta" "Uso:" bash "$R" restaurar
+
+echo "instalar"
+nuevo
+pasa "con todo ya creado" bash "$R" instalar
+no_contiene "$LOG" "restic init" "no crea un repositorio que ya existe"
+no_contiene "$LOG" "apt-get" "no reinstala restic"
+contiene "$LOG" "systemctl enable --now interoffice-respaldo.timer interoffice-prueba-restauracion.timer" "activa los dos timers"
+contiene "$UNIDADES/interoffice-respaldo.service" "ExecStart=$BINARIO respaldar" "el servicio corre el script instalado"
+contiene "$UNIDADES/interoffice-respaldo.service" "ProtectSystem=strict" "el servicio con el sistema de solo lectura"
+contiene "$UNIDADES/interoffice-respaldo.timer" "OnCalendar=*-*-* 02:00:00" "backup diario a las 02:00"
+contiene "$UNIDADES/interoffice-prueba-restauracion.service" "ExecStart=$BINARIO probar" "la prueba corre 'probar'"
+contiene "$UNIDADES/interoffice-prueba-restauracion.timer" "OnCalendar=*-*-01 03:30:00" "prueba el día 1 de cada mes"
+cmp -s "$R" "$BINARIO" && ok "se copia como interoffice-respaldos" || no "no se copió el script"
+contiene "$CONF/clave" "clave" "deja la contraseña que ya existía"
+
+nuevo
+rm "$DATOS/repo_existe" "$CONF/clave" "$CONF/restic.env"
+printf 's3:https://s3.us-west-004.backblazeb2.com/interoffice-respaldos\nllave1234\nsecreto1234567890abc\n' >"$ESC/entrada"
+if bash "$R" instalar <"$ESC/entrada" >"$TMP/salida" 2>&1; then ok "desde cero"; else
+  no "desde cero: falló"
+  sed 's/^/      /' "$TMP/salida"
+fi
+contiene "$LOG" "restic init" "crea el repositorio"
+contiene "$CONF/restic.env" "RESTIC_REPOSITORY=s3:https://s3.us-west-004.backblazeb2.com/interoffice-respaldos" "guarda el repositorio"
+[[ "$(stat -c %a "$CONF/restic.env")" == 600 ]] && ok "restic.env en 600" || no "restic.env no es 600"
+[[ "$(stat -c %a "$CONF/clave")" == 400 ]] && ok "la contraseña en 400" || no "la contraseña no es 400"
+contiene "$TMP/salida" "gestor de contraseñas" "pide guardar la contraseña en el gestor"
+no_contiene "$TMP/salida" "secreto1234567890abc" "no muestra la llave secreta"
+
+nuevo
+rm "$CONF/restic.env"
+printf 'http://inseguro.example/x\n' >"$ESC/entrada"
+falla_con "un repositorio sin https" "s3:https://" bash "$R" instalar <"$ESC/entrada"
+
+echo
+if ((FALLAS)); then
+  echo "✘ $FALLAS pruebas fallaron"
+  exit 1
+fi
+echo "✔ Todas las pruebas de respaldos.sh pasaron"
