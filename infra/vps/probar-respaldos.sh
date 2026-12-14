@@ -608,17 +608,27 @@ if [[ -n "$RESTIC_REAL" ]]; then
   pasa "un backup" bash "$R" respaldar
   grep -Eq '^[0-9TZ:-]+ [0-9a-f]{8,64}$' "$TRABAJO/ultimo-respaldo" && ok "saca el id de la instantánea" ||
     no "no sacó el id de la instantánea ($(cat "$TRABAJO/ultimo-respaldo" 2>/dev/null))"
+  id_de() { awk '{print $2}' "$TRABAJO/ultimo-respaldo"; }
+  primero="$(id_de)"
   pasa "un segundo backup, con la retención y el check" bash "$R" respaldar
+  medio="$(id_de)"
+  pasa "un tercer backup el mismo día" bash "$R" respaldar
+  ultimo="$(id_de)"
   instantaneas() {
     env -u RESTIC_PASSWORD -u RESTIC_PASSWORD_COMMAND "$RESTIC_REAL" -r "$ESC/repo" \
       --password-file "$CONF/clave" snapshots "$@"
   }
-  if [[ "$(instantaneas --json | grep -o '"id"' | wc -l)" == 1 ]]; then
-    ok "la retención deja un backup por día"
+  # Se compara el campo "id": el de "parent" del tercero nombra al intermedio.
+  # restic guarda el más reciente de cada día y, mientras a --keep-daily le queden cupos, también
+  # el más antiguo de todos (snapshot_policy.go). Del día quedan el primero y el último.
+  json="$(instantaneas --json)"
+  if [[ -n "$primero" && -n "$medio" && -n "$ultimo" ]] &&
+    [[ "$(grep -o '"short_id"' <<<"$json" | wc -l)" == 2 ]] && grep -q "\"id\":\"$primero" <<<"$json" &&
+    grep -q "\"id\":\"$ultimo" <<<"$json" && ! grep -q "\"id\":\"$medio" <<<"$json"; then
+    ok "la retención borra los backups intermedios del día"
   else
-    no "la retención no dejó un solo backup del día"
+    no "la retención no borró el backup intermedio del día"
     instantaneas --compact >&2 || true
-    grep -F "restic forget" "$LOG" >&2 || true
   fi
   pasa "la prueba de restauración" bash "$R" probar
   contiene "$TMP/salida" "Imágenes restauradas: 2" "restaura las imágenes"
