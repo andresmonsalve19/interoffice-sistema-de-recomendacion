@@ -38,6 +38,10 @@ falla_con "RAIZ=/" "RAIZ debe ser una carpeta absoluta" \
   env SIMULAR=1 RAIZ=/ bash "$DIR/endurecer.sh" preparar
 falla_con "RAIZ=//" "RAIZ debe ser una carpeta absoluta" \
   env SIMULAR=1 RAIZ=// bash "$DIR/endurecer.sh" preparar
+falla_con "RAIZ=/." "RAIZ debe ser una carpeta absoluta" \
+  env SIMULAR=1 RAIZ=/. bash "$DIR/endurecer.sh" preparar
+falla_con "RAIZ=/tmp/.." "RAIZ debe ser una carpeta absoluta" \
+  env SIMULAR=1 RAIZ=/tmp/.. bash "$DIR/endurecer.sh" preparar
 falla_con "RAIZ relativa" "RAIZ debe ser una carpeta absoluta" \
   env SIMULAR=1 RAIZ=tmp/vps bash "$DIR/endurecer.sh" preparar
 falla_con "RAIZ sin SIMULAR" "RAIZ solo se usa con SIMULAR=1" \
@@ -86,6 +90,8 @@ mkdir -p "$RAIZ/root/.ssh" "$RAIZ/home/deploy/.ssh"
 printf 'ssh-ed25519 AAAAC3NzaPROPIA mia' >"$RAIZ/home/deploy/.ssh/authorized_keys"
 SIMULAR=1 RAIZ="$RAIZ" endurecer preparar --puerto 2222 >"$TMP/p1" 2>&1
 SSH="$RAIZ/etc/ssh/sshd_config.d/00-interoffice.conf"
+contiene "$TMP/p1" "ufw limit 2222/tcp" "UFW limita el puerto nuevo de SSH"
+no_contiene "$TMP/p1" "ufw allow" "UFW no abre el 80 ni el 443 (los pasa Docker por FORWARD)"
 LLAVES="$RAIZ/home/deploy/.ssh/authorized_keys"
 linea "$SSH" "Port 22" "SSH sigue en el 22 mientras se prueba"
 linea "$SSH" "Port 2222" "SSH en el puerto nuevo"
@@ -174,6 +180,12 @@ contiene "$RAIZ/etc/interoffice/rangos-cloudflare" "# rangos nuevos" "copia los 
 echo "hola" >>"$TMP/copia/rangos-cloudflare"
 falla_con "rechaza un archivo de rangos con basura" "no es un rango IP" \
   env SIMULAR=1 RAIZ="$RAIZ" bash "$TMP/copia/endurecer.sh" rangos
+for amplio in 0.0.0.0/0 10.0.0.0/7 300.1.2.3/24 ::/0 2400::/15; do
+  cp "$DIR/rangos-cloudflare" "$TMP/copia/"
+  echo "$amplio" >>"$TMP/copia/rangos-cloudflare"
+  falla_con "rechaza el rango $amplio" "demasiado amplios o que no existen: $amplio" \
+    env SIMULAR=1 RAIZ="$RAIZ" bash "$TMP/copia/endurecer.sh" rangos
+done
 
 echo "▶ cerrar sin simular se niega fuera de un Ubuntu 24.04 con root"
 if RAIZ='' SIMULAR=0 timeout 20 bash "$DIR/endurecer.sh" cerrar >/dev/null 2>&1; then
@@ -390,6 +402,16 @@ case "$*" in
   *) exit 1 ;;
 esac
 EOF
+  # Sin datos/docker-user6, ip6tables no tiene DOCKER-USER (Docker sin IPv6).
+  cat >"$dir/ip6tables" <<'EOF'
+#!/bin/sh
+D="$(dirname "$0")/datos"
+case "$*" in
+  "-w -S DOCKER-USER") [ -f "$D/docker-user6" ] && cat "$D/docker-user6" || exit 1 ;;
+  "-w -S INTEROFFICE-CLOUDFLARE") [ -f "$D/cadena6" ] && cat "$D/cadena6" || exit 1 ;;
+  *) exit 1 ;;
+esac
+EOF
   cat >"$dir/ss" <<'EOF'
 #!/bin/sh
 case "$2" in -tln) cat "$(dirname "$0")/datos/tcp" ;; -uln) cat "$(dirname "$0")/datos/udp" ;; esac
@@ -400,8 +422,12 @@ EOF
     >"$dir/sysctl"
   printf '#!/bin/sh\nexit 0\n' >"$dir/fail2ban-client"
   printf '#!/bin/sh\necho %s\n' "'APT::Periodic::Unattended-Upgrade \"1\";'" >"$dir/apt-config"
-  printf '#!/bin/sh\n[ "$1" = "-nG" ] && echo "deploy sudo docker"; exit 0\n' >"$dir/id"
-  chmod +x "$dir"/sshd "$dir"/systemctl "$dir"/docker "$dir"/iptables "$dir"/ss "$dir"/ufw \
+  cat >"$dir/id" <<'EOF'
+#!/bin/sh
+case "$1" in -nG) echo "deploy sudo docker" ;; -u) cat "$(dirname "$0")/datos/uid" ;; esac
+exit 0
+EOF
+  chmod +x "$dir"/sshd "$dir"/systemctl "$dir"/docker "$dir"/iptables "$dir"/ip6tables "$dir"/ss "$dir"/ufw \
     "$dir"/timedatectl "$dir"/sysctl "$dir"/fail2ban-client "$dir"/apt-config "$dir"/id
   mkdir -p "$dir/etc-ssh/sshd_config.d"
   echo "# prueba" >"$dir/etc-ssh/sshd_config.d/00-interoffice.conf"
@@ -422,12 +448,10 @@ Default: deny (incoming), allow (outgoing), deny (routed)
 To                         Action      From
 --                         ------      ----
 2222/tcp                   LIMIT IN    Anywhere                   # SSH
-80/tcp                     ALLOW IN    Anywhere                   # HTTP (Caddy)
-443/tcp                    ALLOW IN    Anywhere                   # HTTPS (Caddy)
 2222/tcp (v6)              LIMIT IN    Anywhere (v6)              # SSH
-80/tcp (v6)                ALLOW IN    Anywhere (v6)              # HTTP (Caddy)
-443/tcp (v6)               ALLOW IN    Anywhere (v6)              # HTTPS (Caddy)
 EOF
+  echo 2000 >"$d/uid"
+  printf '%s\n' "# rangos de prueba" "173.245.48.0/20 2400:cb00::/32" >"$d/rangos"
   echo yes >"$d/ntp"
   echo 2 >"$d/kptr"
   printf 'c1\nc2\nc3\n' >"$d/ps"
@@ -460,7 +484,7 @@ EOF
 verificar() { # carpeta de mentiras, salida, opciones…
   local dir="$1" salida="$2"
   shift 2
-  PATH="$dir:$PATH" VERIFICAR_SIN_ROOT=1 ETC_SSH_PRUEBA="$dir/etc-ssh" \
+  PATH="$dir:$PATH" VERIFICAR_SIN_ROOT=1 ETC_SSH_PRUEBA="$dir/etc-ssh" RANGOS_PRUEBA="$dir/datos/rangos" \
     timeout 20 bash "$DIR/verificar.sh" "$@" >"$salida" 2>&1
 }
 
@@ -478,6 +502,34 @@ datos_en_orden "$TMP/bien"
 if verificar "$TMP/bien" "$TMP/v1"; then ok "sale con 0"; else
   no "falló con todo en orden:"
   cat "$TMP/v1"
+fi
+contiene "$TMP/v1" "Docker sin IPv6" "sin DOCKER-USER en ip6tables, solo avisa"
+
+echo "▶ verificar.sh con IPv6 en Docker"
+falsos "$TMP/v6"
+datos_en_orden "$TMP/v6"
+cp "$TMP/v6/datos/docker-user" "$TMP/v6/datos/docker-user6"
+printf '%s\n' "-N INTEROFFICE-CLOUDFLARE" \
+  "-A INTEROFFICE-CLOUDFLARE -s 2400:cb00::/32 -j RETURN" "-A INTEROFFICE-CLOUDFLARE -j DROP" \
+  >"$TMP/v6/datos/cadena6"
+if verificar "$TMP/v6" "$TMP/v1b"; then ok "sale con 0 con el filtro en ip6tables"; else
+  no "falló con el filtro en ip6tables:"
+  cat "$TMP/v1b"
+fi
+contiene "$TMP/v1b" "Solo Cloudflare llega al 80 y al 443 (ip6tables" "revisa el filtro en ip6tables"
+
+echo "▶ verificar.sh con un filtro que no coincide con los rangos"
+falsos "$TMP/otro"
+datos_en_orden "$TMP/otro"
+printf '%s\n' "-N INTEROFFICE-CLOUDFLARE" "-A INTEROFFICE-CLOUDFLARE -s 173.245.48.0/20 -j RETURN" \
+  "-A INTEROFFICE-CLOUDFLARE -s 0.0.0.0/0 -j RETURN" "-A INTEROFFICE-CLOUDFLARE -j DROP" \
+  >"$TMP/otro/datos/cadena"
+if verificar "$TMP/otro" "$TMP/v5"; then no "salió con 0 con un rango de más"; else
+  contiene "$TMP/v5" "El filtro de Cloudflare (iptables) no coincide" "ve un rango de más en el filtro"
+fi
+rm "$TMP/otro/datos/rangos"
+if verificar "$TMP/otro" "$TMP/v5b"; then no "salió con 0 sin el archivo de rangos"; else
+  contiene "$TMP/v5b" "datos/rangos: no se corrió endurecer.sh" "ve que falta el archivo de rangos"
 fi
 
 echo "▶ verificar.sh con fallas"
@@ -505,7 +557,11 @@ cat >>"$D/nat" <<'EOF'
 -A DOCKER ! -i br-datos -p tcp -m tcp --dport 6379 -j DNAT --to-destination 172.21.0.3:6379
 EOF
 printf '%s\n' "-N DOCKER-USER" "-A DOCKER-USER -j RETURN" >"$D/docker-user"
-echo "LISTEN 0 4096 0.0.0.0:3306 0.0.0.0:*" >>"$D/tcp"
+cp "$TMP/v6/datos/docker-user6" "$D/docker-user6"
+printf '%s\n' "-N INTEROFFICE-CLOUDFLARE" "-A INTEROFFICE-CLOUDFLARE -s ::/0 -j RETURN" \
+  "-A INTEROFFICE-CLOUDFLARE -j DROP" >"$D/cadena6"
+echo 1000 >"$D/uid"
+printf '%s\n' "LISTEN 0 4096 0.0.0.0:3306 0.0.0.0:*" "LISTEN 0 4096 [::]:443 [::]:*" >>"$D/tcp"
 echo "UNCONN 0 0 0.0.0.0:51820 0.0.0.0:*" >>"$D/udp"
 if verificar "$TMP/mal" "$TMP/v2"; then no "salió con 0 con fallas"; else ok "sale con 1"; fi
 contiene "$TMP/v2" "SSH escucha en: 22 2222" "ve el 22 abierto en SSH"
@@ -515,8 +571,9 @@ contiene "$TMP/v2" "Para deploy, sshd aplica: passwordauthentication=yes" \
   "ve contraseñas encendidas por un Match"
 contiene "$TMP/v2" "Para root, sshd aplica: permitrootlogin=prohibit-password" "ve el ingreso de root"
 contiene "$TMP/v2" "SSH no se reinició" "ve que SSH corre con una configuración vieja"
-contiene "$TMP/v2" "UFW abre: 2222/tcp 443 443/tcp 5432/tcp 80/tcp 80/udp" \
+contiene "$TMP/v2" "UFW abre: 2222/tcp 443 5432/tcp 80/udp" \
   "ve en UFW el puerto de más, el 443 sin protocolo y el 80/udp"
+contiene "$TMP/v2" "deploy tiene UID 1000" "ve a deploy con el UID de los contenedores"
 contiene "$TMP/v2" "no está sincronizado por NTP" "ve el reloj sin NTP"
 contiene "$TMP/v2" "sysctl de endurecer.sh no está aplicado" "ve el sysctl sin aplicar"
 contiene "$TMP/v2" "interoffice-caddy-1 publica hacia afuera: 0.0.0.0:443/tcp 0.0.0.0:443/udp" \
@@ -526,8 +583,9 @@ contiene "$TMP/v2" "interoffice-postgres-1 publica hacia afuera: 203.0.113.5:543
 contiene "$TMP/v2" "interoffice-redis-1 publica hacia afuera: :::6379/tcp" "ve un puerto en IPv6"
 contiene "$TMP/v2" "interoffice-herramienta-1 usa la red del host" "ve la red del host"
 contiene "$TMP/v2" "Docker redirige desde afuera los puertos: 5432 6379" "ve las reglas DNAT de más"
-contiene "$TMP/v2" "Falta el filtro de Cloudflare" "ve que falta el filtro"
-contiene "$TMP/v2" "otros puertos TCP: 3306" "ve lo que escucha de más en TCP"
+contiene "$TMP/v2" "Falta el filtro de Cloudflare en DOCKER-USER (iptables)" "ve que falta el filtro"
+contiene "$TMP/v2" "El filtro de Cloudflare (ip6tables) no coincide" "ve ::/0 en el filtro de IPv6"
+contiene "$TMP/v2" "otros puertos TCP: 443 3306" "ve lo que escucha de más en TCP, también el 443"
 contiene "$TMP/v2" "puertos UDP: 51820" "ve lo que escucha en UDP"
 
 echo "▶ verificar.sh con Docker caído"
