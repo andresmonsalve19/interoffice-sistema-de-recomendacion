@@ -566,7 +566,7 @@ EOF
 
 carpetas_app() {
   # docs/05 §5. Las imágenes y los Excel los escribe el usuario `node` del contenedor (UID 1000).
-  correr install -d -o "$USUARIO" -g "$USUARIO" -m 750 /opt/interoffice /opt/interoffice/backups
+  correr install -d -o "$USUARIO" -g "$USUARIO" -m 750 /opt/interoffice
   correr install -d -o "$USUARIO" -g "$USUARIO" -m 750 /opt/interoffice/data
   correr install -d -o 1000 -g 1000 -m 750 /opt/interoffice/data/uploads \
     /opt/interoffice/data/importaciones

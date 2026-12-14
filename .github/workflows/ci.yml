@@ -44,12 +44,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - name: Scripts del VPS y del despliegue (sintaxis y simulación, tareas 8.1 y 8.3)
+      - name: Scripts del VPS, del despliegue y de los respaldos (sintaxis y simulación, 8.1, 8.3 y 8.4)
         run: |
           shellcheck --version
           shellcheck -S warning -x infra/vps/*.sh infra/scripts/*.sh infra/postgres/init/*.sh
           bash infra/vps/probar.sh
           bash infra/scripts/probar-despliegue.sh
+          # Con el restic de Ubuntu, también contra un repositorio local de verdad.
+          sudo apt-get install -y -qq restic >/dev/null
+          bash infra/vps/probar-respaldos.sh
 
   integracion:
     name: Integración (API + PostgreSQL/pgvector)
