@@ -13,7 +13,13 @@ import {
   nuevoToken,
   sha256,
 } from './codigos.js';
-import { hashContrasena, verificarContrasena } from './contrasenas.js';
+import {
+  palabrasDelContexto,
+  quedaCortaSinContexto,
+  VERIFICADOR_FILTRADAS,
+  type VerificadorFiltradas,
+} from './contrasena-segura.js';
+import { hashContrasena, MIN_CONTRASENA, verificarContrasena } from './contrasenas.js';
 import { LIMITES_LOGIN, type LimitesLogin, REGLAS_LOGIN, TURNSTILE_LOGIN } from './limites.js';
 import {
   REPOSITORIO_AUTH,
@@ -98,6 +104,7 @@ export class AuthAdminService {
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(LIMITES_LOGIN) private readonly limites: LimitesLogin,
     @Inject(TURNSTILE_LOGIN) private readonly turnstile: VerificadorTurnstile,
+    @Inject(VERIFICADOR_FILTRADAS) private readonly filtradas: VerificadorFiltradas,
   ) {}
 
   private ahora() {
@@ -457,6 +464,22 @@ export class AuthAdminService {
     await this.repositorio.limpiarIntentos(admin.id);
     if (nueva === actual) {
       throw new ErrorApi(400, 'contrasena_repetida', 'La contraseña nueva es igual a la actual.');
+    }
+    // Después de la contraseña actual: sin ella, nadie usa esto para consultar Pwned Passwords.
+    if (quedaCortaSinContexto(nueva, palabrasDelContexto(admin.email, admin.nombre))) {
+      throw new ErrorApi(
+        400,
+        'contrasena_adivinable',
+        'La contraseña se apoya en palabras fáciles de adivinar (la empresa, la ciudad, su nombre ' +
+          `o su correo). Sin ellas debe tener al menos ${MIN_CONTRASENA} caracteres.`,
+      );
+    }
+    if (await this.filtradas.filtrada(nueva)) {
+      throw new ErrorApi(
+        400,
+        'contrasena_filtrada',
+        'Esta contraseña aparece en filtraciones de datos conocidas. Elija otra.',
+      );
     }
     const ahora = this.ahora();
     const cerradas = await this.repositorio.cambiarContrasena(

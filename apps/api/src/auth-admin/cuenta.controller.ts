@@ -4,15 +4,10 @@ import { z } from 'zod';
 import { ValidacionZod } from '../comun/validacion.js';
 import { contextoDe } from './auth-admin.controller.js';
 import { AuthAdminService, type SesionAdmin } from './auth-admin.service.js';
-import { MAX_CONTRASENA } from './contrasenas.js';
+import { MAX_CONTRASENA, MIN_CONTRASENA } from './contrasenas.js';
 import { Reautenticacion, SesionActual } from './guardia.js';
 
-/**
- * Mínimo de 12 caracteres: con el TOTP obligatorio basta (NIST SP 800-63B pide 8 con un
- * segundo factor). Se cuentan puntos de código, no unidades UTF-16. Sin reglas de
- * composición: una frase larga es mejor que una contraseña corta con símbolos.
- */
-export const MIN_CONTRASENA = 12;
+export { MIN_CONTRASENA };
 
 const esquemaContrasena = z.strictObject({
   actual: z.string().min(1).max(MAX_CONTRASENA),

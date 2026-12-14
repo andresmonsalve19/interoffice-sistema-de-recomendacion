@@ -85,6 +85,14 @@ function CambioContrasena() {
         setActual('');
         setErrores({ actual: MENSAJE_ACTUAL_ERRADA });
         campoActual.current?.focus();
+      } else if (
+        esError(error, 'contrasena_adivinable') ||
+        esError(error, 'contrasena_filtrada') ||
+        esError(error, 'contrasena_repetida')
+      ) {
+        // El problema es la contraseña nueva: el mensaje de la API va junto a ese campo.
+        setErrores({ nueva: error.message });
+        campoNueva.current?.focus();
       } else {
         setResultado(mensajeCuenta(error));
       }

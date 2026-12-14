@@ -4,6 +4,7 @@ import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crearAppCon } from '../app.js';
 import { descifrar } from '../comun/cifrado.js';
+import { ErrorNoDisponible } from '../comun/error-api.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { ENTORNO, PRISMA, RELOJ } from '../configuracion.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
@@ -36,6 +37,9 @@ const limites = new LimitesMemoria(() => ahora);
 /** Lo que responde el Turnstile falso, y con qué acción se le preguntó. */
 let turnstileValido = true;
 const accionesTurnstile: string[] = [];
+/** Lo que responde el falso Pwned Passwords: filtrada, limpia o caído (503). */
+let filtrada: boolean | 'caido' = false;
+const revisadas: string[] = [];
 
 @Global()
 @Module({
@@ -108,6 +112,15 @@ class RutasPrueba {
             return Promise.resolve(turnstileValido);
           },
         },
+        filtradas: {
+          filtrada: (contrasena) => {
+            revisadas.push(contrasena);
+            if (filtrada === 'caido') {
+              return Promise.reject(new ErrorNoDisponible('revision_no_disponible', 'caído'));
+            }
+            return Promise.resolve(filtrada);
+          },
+        },
         tiempoMinimoMs: 0,
       },
     ),
@@ -140,6 +153,8 @@ describe('autenticación del admin (HTTP)', () => {
     limites.anotados.clear();
     turnstileValido = true;
     accionesTurnstile.length = 0;
+    filtrada = false;
+    revisadas.length = 0;
     ahora = Date.parse('2026-12-11T15:00:00Z');
     admin = repositorio.agregarAdmin({
       email: CORREO,
@@ -1151,6 +1166,36 @@ describe('autenticación del admin (HTTP)', () => {
     it('acepta 12 caracteres aunque sean emojis', async () => {
       const token = await reautenticada((await enrolar()).token);
       expect((await cambiar(token, '😀'.repeat(12))).statusCode).toBe(204);
+    });
+
+    it('rechaza una que se apoya en el contexto, sin consultar Pwned Passwords', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      const respuesta = await cambiar(token, 'Interoffice2026!');
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe('contrasena_adivinable');
+      expect(revisadas).toEqual([]);
+      // El correo de la persona también cuenta (ana@ejemplo.co).
+      expect((await cambiar(token, 'Ana-Ejemplo-2026')).statusCode).toBe(400);
+    });
+
+    it('rechaza una filtrada y deja la reautenticación para otro intento', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      filtrada = true;
+      const respuesta = await cambiar(token);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe('contrasena_filtrada');
+      expect(revisadas).toEqual([NUEVA]);
+      filtrada = false;
+      expect((await cambiar(token)).statusCode).toBe(204);
+    });
+
+    it('si Pwned Passwords no responde, no la cambia (503)', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      filtrada = 'caido';
+      const respuesta = await cambiar(token);
+      expect(respuesta.statusCode).toBe(503);
+      expect(respuesta.json<{ error: string }>().error).toBe('revision_no_disponible');
+      expect((await login()).statusCode).toBe(200);
     });
 
     it('rechaza la misma contraseña', async () => {
