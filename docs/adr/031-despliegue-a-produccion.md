@@ -49,6 +49,6 @@ Hay cuatro riesgos:
 - El primer despliegue tarda más: construye seis imágenes sin caché. Cada versión guarda sus imágenes en el disco del VPS (5 versiones).
 - Cambiar el `.env` exige volver a desplegar el mismo sha para recrear los contenedores.
 - El worker llega a la api por la red `datos`: se acepta, la api exige sesión en todo lo que no es público.
-- **Cloudflare Access todavía no protege el panel por sí solo.** Caddy solo exige que venga la cabecera `Cf-Access-Jwt-Assertion`; nadie valida su firma. Validar el JWT en la API y el certificado de origen por zona (Authenticated Origin Pulls) es la tarea 8.2, obligatoria antes de abrir producción (B74).
+- **Cloudflare Access:** Caddy solo exige que venga la cabecera `Cf-Access-Jwt-Assertion`. La firma, la audiencia y la vigencia del JWT las valida la API, y el origen exige el certificado de cliente de Cloudflare por zona (Authenticated Origin Pulls): tarea 8.2, [ADR-032](032-cloudflare-access-y-origin-pulls.md).
 - Las migraciones corren con el dueño de la BD (superusuario de PostgreSQL). Un rol de migraciones sin superusuario queda diferido: hoy solo lo usa un contenedor firmado que corre una vez por versión (B74).
 - Cambiar el Caddyfile o los scripts de PostgreSQL recrea ese contenedor en el despliegue siguiente; cambiar solo el código, no.

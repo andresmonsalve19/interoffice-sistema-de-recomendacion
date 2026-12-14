@@ -90,7 +90,7 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
 3. SSL/TLS → modo **Full (strict)** con un **Origin Certificate** de Cloudflare para los dos hosts (§5). Let's Encrypt no llega al origen por el filtro de §3.
 4. **WAF**: reglas administradas gratis + regla de rate limit para `/api/cliente/identificar`, `/api/cliente/registro` y `/api/cliente/codigo/*` (la API tiene sus propios límites, docs/03 §15). **Bot Fight Mode** puede responder con un desafío a la revisión de salud de la CI (§6): se tolera, pero conviene una regla que deje pasar `/api/health`.
 5. **Turnstile**: crea un sitio y guarda `TURNSTILE_SITE_KEY` y `TURNSTILE_SECRET`. Agrega al widget **los dos hosts**, el de la web y el del panel: la API verifica que el token venga del host de `WEB_ORIGEN` (identificación del cliente) o de `ADMIN_ORIGEN` (login del admin), y con uno solo el otro responde 403.
-6. **Zero Trust → Access → Application** (self-hosted) para el subdominio del admin: política "Allow" para los correos del equipo, con un código de un solo uso por correo o SSO.
+6. **Zero Trust → Access → Application** (self-hosted) para el subdominio del admin, **el host completo, sin rutas**: política "Allow" para los correos del equipo, con un código de un solo uso por correo o SSO. Anota dos datos para el `.env` (§5), que no son secretos: el **dominio del equipo**, `<nombre-del-equipo>.cloudflareaccess.com` con el nombre del equipo de Cloudflare One, va en `ACCESS_EQUIPO`, y la **etiqueta AUD** de la aplicación (Zero Trust → Access controls → Applications → Edit → Additional settings → «Application Audience (AUD) Tag») va en `ACCESS_AUD`. La API rechaza toda solicitud a `/admin-api` sin un JWT de Access válido para esa aplicación ([ADR-032](adr/032-cloudflare-access-y-origin-pulls.md)).
 7. Registros de correo del proveedor (SPF, DKIM, DMARC).
 
 ## 5. Preparar el servidor para la app
@@ -106,7 +106,7 @@ sudo install -o root -g root -m 755 /tmp/desplegar.sh /usr/local/bin/interoffice
 sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-compose
 ```
 
-- **`.env`** ([`infra/.env.example`](../infra/.env.example)) solo lleva lo que no es secreto: `GHCR_OWNER` (en minúsculas), `DOMINIO_WEB`, `DOMINIO_ADMIN`, `MODO_TLS=origen`, `CORREO_REMITENTE`, `TURNSTILE_SITE_KEY`, los usuarios de la BD (dueño y aplicación, distintos), `MASTER_KEY_VERSION` y las tres banderas en `no` (§7).
+- **`.env`** ([`infra/.env.example`](../infra/.env.example)) solo lleva lo que no es secreto: `GHCR_OWNER` (en minúsculas), `DOMINIO_WEB`, `DOMINIO_ADMIN`, `MODO_TLS=origen`, `CORREO_REMITENTE`, `TURNSTILE_SITE_KEY`, `ACCESS_EQUIPO` y `ACCESS_AUD` (§4, paso 6), los usuarios de la BD (dueño y aplicación, distintos), `MASTER_KEY_VERSION` y las tres banderas en `no` (§7).
 - **Secretos** (`crear-secretos.sh`): genera las claves de PostgreSQL, las dos `DATABASE_URL` y la `MASTER_KEY`; pide sin mostrarlos el secreto de Turnstile, la `SMTP_URL` del proveedor de correo (`smtps://usuario:clave@host:465`) y, opcional, la clave de OpenAI de los embeddings. Quedan en `secretos/` con modo 444 dentro de una carpeta 700; los contenedores los leen como secretos de Docker (`/run/secrets/…` y variables `*_FILE`), así que no salen en `docker inspect`. Nunca sobrescribe uno que exista: para cambiarlo se borra el archivo y se vuelve a correr.
 - ⚠️ **`secretos/master_key`** descifra los TOTP del admin y las claves de IA: se guarda también en el gestor de contraseñas de la empresa (§8).
 - **Certificado de origen** de Cloudflare (SSL/TLS → Origin Server), para los dos hosts. Caddy corre con el UID 10080:
@@ -114,6 +114,26 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
   sudo install -d -o 10080 -g 10080 -m 500 /opt/interoffice/certs
   sudo install -o 10080 -g 10080 -m 400 origen.pem origen.key /opt/interoffice/certs/
   ```
+- **Authenticated Origin Pulls por zona** (8.2, [ADR-032](adr/032-cloudflare-access-y-origin-pulls.md)): Cloudflare se presenta ante Caddy con un certificado de cliente de esta zona, firmado por una CA que solo existe para esto. Sin él Caddy no hace el saludo TLS, y si falta `aop-ca.pem` no arranca. El certificado global de Cloudflare no sirve: es el mismo para todas las zonas, así que no distingue esta de la de otro cliente. En tu PC, no en el VPS:
+  ```bash
+  # La CA (10 años) y un certificado de cliente (825 días) firmado por ella
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Interoffice AOP CA" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout aop-ca.key -out aop-ca.pem
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=cloudflare-aop" -keyout aop-cliente.key -out aop-cliente.csr
+  printf 'basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n' > aop-cliente.ext
+  openssl x509 -req -in aop-cliente.csr -CA aop-ca.pem -CAkey aop-ca.key -CAcreateserial -days 825 \
+    -extfile aop-cliente.ext -out aop-cliente.pem
+  openssl verify -purpose sslclient -CAfile aop-ca.pem aop-cliente.pem   # aop-cliente.pem: OK
+  ```
+  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`).
+  2. Activa Authenticated Origin Pulls **de zona** (no el global): página **Origin Server** → pestaña **Authenticated Origin Pulls** → sección **Zone-level** en **On**, o el endpoint «Set Enablement for Zone». Exige el modo SSL/TLS Full o más alto. Mientras el origen no pida el certificado, activarlo no cambia nada.
+  3. Instala solo el certificado de la CA en el VPS y despliega (o vuelve a desplegar el mismo tag) para que Caddy lo cargue. Desde ese momento Caddy lo exige: si el paso 2 no quedó bien, el sitio deja de responder.
+     ```bash
+     sudo install -o 10080 -g 10080 -m 400 aop-ca.pem /opt/interoffice/certs/
+     ```
+  4. Guarda `aop-ca.key`, `aop-cliente.key` y los `.pem` en el gestor de contraseñas de la empresa y bórralos del PC. La llave de la CA nunca va al VPS.
+  5. **Antes de que venza** el certificado (825 días), firma uno nuevo con la misma CA, súbelo, espera a que quede activo y borra el viejo en Cloudflare. Si cambia la CA, primero instala la nueva en el VPS.
 - **Llave pública de cosign** (§6): `install -m 644 cosign.pub /opt/interoffice/cosign.pub`.
 - **Registro de imágenes**: un PAT clásico de GitHub solo con `read:packages`, con vencimiento: `docker login ghcr.io -u <usuario>` y pegarlo cuando lo pida (queda en `~deploy/.docker/config.json`). Al vencer, se repite. Mejor si es de una **cuenta de máquina** con acceso de solo lectura al repositorio que de la cuenta dueña: un PAT clásico con `read:packages` lee todos los paquetes a los que llega su cuenta.
 - **Llave de la CI**: una llave ed25519 nueva, solo para desplegar. Su pública va en `~deploy/.ssh/authorized_keys` con el comando forzado, así no abre una terminal ni corre otra cosa:
@@ -189,7 +209,7 @@ Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la vers
 - [ ] SSH solo con llave, sin root, puerto alternativo; UFW y fail2ban activos: `sudo bash verificar.sh` sin fallas (§3).
 - [ ] Solo Caddy publica puertos; Postgres no es accesible desde fuera (`nmap` desde otra máquina).
 - [ ] Cloudflare en Full (strict), WAF y rate limit activos; el admin está detrás de Access.
-- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls* por zona) y **la API valida la firma del JWT de Access** (tarea 8.2; hoy Caddy solo exige que venga la cabecera); Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
+- [ ] El origen no se puede saltar: solo acepta tráfico de Cloudflare (filtro en `DOCKER-USER` con los rangos de Cloudflare, de `endurecer.sh`, y *authenticated origin pulls* por zona activado en Cloudflare, §5) y la API valida el JWT de Access con `ACCESS_EQUIPO` y `ACCESS_AUD` (8.2, ADR-032): sin pasar por Access, `/admin-api/auth/sesion` responde 403; Caddy enruta `/admin-api/*` solo en el host del panel y pone `request_body max_size` en la subida de imágenes (docs/03 §13).
 - [x] Todos los servicios del compose de producción con `read_only`, `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges`, sin root y con límites de memoria; secretos como archivos (docs/03 §8).
 - [ ] La CI firma las imágenes y el VPS las verifica: un despliegue con una imagen sin firmar falla (ADR-031).
 - [ ] Ruleset de tags `v*` y entorno `produccion` con revisores y «Prevent self-review» (§6).
@@ -203,6 +223,8 @@ Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la vers
 - [ ] Rollback probado al menos una vez.
 
 ## Fuentes consultadas
+- Cloudflare: validar el JWT de Access: https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/
+- Cloudflare: Authenticated Origin Pulls por zona: https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/set-up/zone-level/
 - Hostinger: despliegue de Node.js: https://www.hostinger.com/support/how-to-deploy-a-nodejs-website-in-hostinger/
 - Hostinger docs: crear una app Node.js: https://docs.hostinger.com/node.js/creating-an-app
 - Precios del VPS de Hostinger: https://www.hostinger.com/pricing/vps-hosting/1 · https://www.hostinger.com/vps-hosting.md
