@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Controller, Delete, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
@@ -881,6 +882,106 @@ describe('autenticación del admin (HTTP)', () => {
         accion: 'admin.logout_todas',
         despues: { sesionesCerradas: 2 },
       });
+    });
+  });
+
+  // ─── Sesiones abiertas (ASVS 7.5.2) ───
+
+  describe('sesiones abiertas', () => {
+    interface Abierta {
+      id: string;
+      actual: boolean;
+      ip: string;
+      navegador: string;
+      inicio: string;
+      ultimoUso: string;
+      vence: string;
+    }
+    const listar = async (token: string) => {
+      const respuesta = await enviar('GET', '/admin-api/cuenta/sesiones', token);
+      expect(respuesta.statusCode).toBe(200);
+      return respuesta.json<{ sesiones: Abierta[] }>().sesiones;
+    };
+
+    it('lista las sesiones completas y vivas de la persona, con la actual marcada', async () => {
+      const { token: uno } = await enrolar();
+      const pendiente = tokenDe(await login()); // sin segundo factor: no aparece
+      const dos = await entrar();
+      ahora += 60_000;
+      const sesiones = await listar(dos);
+      expect(sesiones).toHaveLength(2);
+      expect(sesiones.map((s) => s.actual)).toEqual([true, false]);
+      expect(sesiones[0]).toMatchObject({ ip: '127.0.0.1', navegador: 'lightMyRequest' });
+      expect(Object.keys(sesiones[0]!).sort()).toEqual(
+        ['actual', 'id', 'inicio', 'ip', 'navegador', 'ultimoUso', 'vence'].sort(),
+      );
+      expect(pendiente).not.toBe(uno);
+    });
+
+    it('cerrar otra exige reautenticación, deja la actual abierta y lo audita', async () => {
+      const { token: uno } = await enrolar();
+      let dos = await entrar();
+      const otra = (await listar(dos)).find((s) => !s.actual)!;
+      const sinReautenticar = await enviar(
+        'POST',
+        `/admin-api/cuenta/sesiones/${otra.id}/cerrar`,
+        dos,
+      );
+      expect(sinReautenticar.statusCode).toBe(403);
+      expect((await enviar('GET', '/admin-api/auth/sesion', uno)).statusCode).toBe(200);
+
+      dos = await reautenticada(dos);
+      const cerrada = await enviar('POST', `/admin-api/cuenta/sesiones/${otra.id}/cerrar`, dos);
+      expect(cerrada.statusCode).toBe(204);
+      expect((await enviar('GET', '/admin-api/auth/sesion', uno)).statusCode).toBe(401);
+      expect((await enviar('GET', '/admin-api/auth/sesion', dos)).statusCode).toBe(200);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.sesion_cerrada',
+        despues: { sesionCerrada: otra.id },
+      });
+      expect((await listar(dos)).map((s) => s.actual)).toEqual([true]);
+
+      // Ya cerrada, la actual o una que no existe: no se cierra nada más.
+      const otraVez = await enviar('POST', `/admin-api/cuenta/sesiones/${otra.id}/cerrar`, dos);
+      expect(otraVez.statusCode).toBe(404);
+      const actual = (await listar(dos))[0]!;
+      const propia = await enviar('POST', `/admin-api/cuenta/sesiones/${actual.id}/cerrar`, dos);
+      expect(propia.statusCode).toBe(400);
+      expect(propia.json<{ error: string }>().error).toBe('sesion_actual');
+      const invalida = await enviar('POST', '/admin-api/cuenta/sesiones/no-es-uuid/cerrar', dos);
+      expect(invalida.statusCode).toBe(400);
+    });
+
+    it('no cierra la sesión de otra persona', async () => {
+      const { token } = await enrolar();
+      const otroAdmin = repositorio.agregarAdmin({
+        email: 'otra@ejemplo.co',
+        passwordHash: hash,
+        enrolarAntesDe: new Date(ahora + 3_600_000),
+      });
+      const ajena = randomUUID();
+      repositorio.sesiones.set(ajena, {
+        id: ajena,
+        adminId: otroAdmin.id,
+        tokenHash: 'ajeno',
+        createdAt: new Date(ahora),
+        lastSeenAt: new Date(ahora),
+        expiresAt: new Date(ahora + 3_600_000),
+        mfaVerificadaAt: new Date(ahora),
+        reauthAt: null,
+        revokedAt: null,
+        ip: '10.0.0.9',
+        userAgent: 'otro',
+      });
+      const reautenticado = await reautenticada(token);
+      expect((await listar(reautenticado)).map((s) => s.id)).not.toContain(ajena);
+      const respuesta = await enviar(
+        'POST',
+        `/admin-api/cuenta/sesiones/${ajena}/cerrar`,
+        reautenticado,
+      );
+      expect(respuesta.statusCode).toBe(404);
+      expect(repositorio.sesiones.get(ajena)?.revokedAt).toBeNull();
     });
   });
 

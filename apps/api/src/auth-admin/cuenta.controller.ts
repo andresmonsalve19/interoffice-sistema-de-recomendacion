@@ -1,6 +1,7 @@
-import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { pipeId } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { contextoDe } from './auth-admin.controller.js';
 import { AuthAdminService, type SesionAdmin } from './auth-admin.service.js';
@@ -33,6 +34,24 @@ export class CuentaController {
     @Req() peticion: FastifyRequest,
   ) {
     await this.auth.cambiarContrasena(sesion, cuerpo.actual, cuerpo.nueva, contextoDe(peticion));
+  }
+
+  /** Las sesiones abiertas de la persona (ASVS 7.5.2). */
+  @Get('sesiones')
+  async sesiones(@SesionActual() sesion: SesionAdmin) {
+    return { sesiones: await this.auth.sesionesAbiertas(sesion) };
+  }
+
+  /** Cierra otra sesión de la persona; exige reautenticación, que no se gasta. */
+  @Post('sesiones/:id/cerrar')
+  @HttpCode(204)
+  @Reautenticacion()
+  async cerrarSesion(
+    @Param('id', pipeId) id: string,
+    @SesionActual() sesion: SesionAdmin,
+    @Req() peticion: FastifyRequest,
+  ) {
+    await this.auth.cerrarOtraSesion(sesion, id, contextoDe(peticion));
   }
 
   /** Gasta la reautenticación. Los anteriores dejan de servir; los nuevos se muestran una vez. */

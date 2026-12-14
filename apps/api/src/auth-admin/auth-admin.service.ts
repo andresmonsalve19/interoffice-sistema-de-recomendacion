@@ -565,6 +565,47 @@ export class AuthAdminService {
     );
   }
 
+  /**
+   * Las sesiones abiertas de la persona, con la actual marcada (ASVS 7.5.2). Muestra la IP y el
+   * navegador que ella misma usó: no son datos de otra persona.
+   */
+  async sesionesAbiertas(sesion: SesionAdmin) {
+    const ahora = this.ahora();
+    const abiertas = await this.repositorio.listarSesionesAbiertas(
+      sesion.adminId,
+      ahora,
+      new Date(ahora.getTime() - INACTIVIDAD_MS),
+    );
+    return abiertas.map((s) => ({
+      id: s.id,
+      inicio: s.createdAt.toISOString(),
+      ultimoUso: s.lastSeenAt.toISOString(),
+      vence: s.expiresAt.toISOString(),
+      ip: s.ip,
+      navegador: s.userAgent,
+      actual: s.id === sesion.sesionId,
+    }));
+  }
+
+  /** Cierra otra sesión de la persona (con reautenticación, ASVS 7.5.2). La actual sale con «Salir». */
+  async cerrarOtraSesion(sesion: SesionAdmin, id: string, contexto: Contexto) {
+    if (id === sesion.sesionId) {
+      throw new ErrorApi(400, 'sesion_actual', 'Para cerrar esta sesión use «Salir».');
+    }
+    if (!(await this.repositorio.revocarSesionDe(sesion.adminId, id, this.ahora()))) {
+      throw new ErrorApi(404, 'no_encontrado', 'Esa sesión ya se cerró o no es suya.');
+    }
+    await this.auditar(
+      {
+        actorId: sesion.adminId,
+        accion: 'admin.sesion_cerrada',
+        entidadId: sesion.adminId,
+        despues: { sesionCerrada: id },
+      },
+      contexto,
+    );
+  }
+
   /** Cierra todas las sesiones de la persona (p. ej. si cree que alguien más entró). */
   async cerrarTodas(sesion: SesionAdmin, contexto: Contexto) {
     const cerradas = await this.repositorio.revocarSesionesDe(sesion.adminId, this.ahora());

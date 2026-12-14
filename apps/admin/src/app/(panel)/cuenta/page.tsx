@@ -3,14 +3,18 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { CodigosRecuperacion } from '../../../componentes/codigos-recuperacion';
 import { Aviso, Boton, Campo, RegionMensaje, Tarjeta } from '../../../componentes/ui';
+import { fechaHora } from '../../../lib/catalogo';
+import { useConsulta } from '../../../lib/datos';
 import { esError, mensajeDe, REAUTENTICACION_CANCELADA } from '../../../lib/api';
 import {
   largoContrasena,
   MAX_CONTRASENA,
   MIN_CONTRASENA,
   type RespuestaCodigos,
+  type SesionAbierta,
 } from '../../../lib/contrato';
 import { useSesion } from '../../../lib/sesion';
+import { describirNavegador } from '../../../lib/sesiones';
 
 type Resultado = { texto: string; tono: 'error' | 'info' | 'exito' };
 
@@ -280,6 +284,101 @@ function CodigosNuevos() {
   );
 }
 
+function SesionesAbiertas() {
+  const { pedir } = useSesion();
+  const consulta = useConsulta<{ sesiones: SesionAbierta[] }>('cuenta/sesiones');
+  const sesiones = consulta.datos?.sesiones ?? null;
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const [resultado, setResultado] = useState<Resultado | null>(null);
+  const [cerrando, setCerrando] = useState<string | null>(null);
+  const cerrandoRef = useRef(false);
+
+  async function cerrar(sesion: SesionAbierta) {
+    if (cerrandoRef.current) return;
+    cerrandoRef.current = true;
+    setCerrando(sesion.id);
+    setResultado(null);
+    try {
+      await pedir<void>(`cuenta/sesiones/${encodeURIComponent(sesion.id)}/cerrar`, {
+        metodo: 'POST',
+        accion: 'cerrar la sesión de otro equipo',
+      });
+      setResultado({ texto: 'Sesión cerrada.', tono: 'exito' });
+    } catch (error) {
+      setResultado(mensajeCuenta(error));
+    } finally {
+      cerrandoRef.current = false;
+      setCerrando(null);
+      // El botón desaparece con la fila: el foco vuelve al título de la sección.
+      titulo.current?.focus();
+      // La reautenticación rota la sesión actual: la lista se pide de nuevo.
+      consulta.recargar();
+    }
+  }
+
+  return (
+    <Tarjeta>
+      <h2
+        ref={titulo}
+        tabIndex={-1}
+        className="text-lg font-semibold text-neutral-900 focus:outline-none"
+      >
+        Sesiones abiertas
+      </h2>
+      <p className="mt-1 text-sm text-neutral-700">
+        Equipos donde entró a su cuenta y que siguen activos. Si no reconoce uno, ciérrelo y cambie
+        la contraseña. Se le pedirá confirmar su identidad.
+      </p>
+      <div className="mt-4 flex flex-col gap-3">
+        <RegionMensaje
+          mensaje={resultado?.texto ?? consulta.error}
+          tono={resultado?.tono ?? 'error'}
+        />
+        {sesiones === null ? (
+          consulta.error ? null : (
+            <p className="text-sm text-neutral-700">Cargando las sesiones…</p>
+          )
+        ) : (
+          <ul className="flex flex-col divide-y divide-neutral-200">
+            {sesiones.map((sesion) => (
+              <li
+                key={sesion.id}
+                className="flex flex-wrap items-center justify-between gap-3 py-3"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-neutral-900">
+                    {describirNavegador(sesion.navegador)}
+                    {sesion.actual ? (
+                      <span className="ml-2 rounded bg-emerald-50 px-2 py-0.5 text-sm font-normal text-emerald-900">
+                        Este equipo
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="text-sm text-neutral-700">
+                    IP {sesion.ip} · entró el {fechaHora(sesion.inicio)} · último uso el{' '}
+                    {fechaHora(sesion.ultimoUso)}
+                  </p>
+                </div>
+                {sesion.actual ? null : (
+                  <Boton
+                    variante="secundario"
+                    onClick={() => void cerrar(sesion)}
+                    ocupado={cerrando === sesion.id}
+                    textoOcupado="Cerrando…"
+                    aria-label={`Cerrar la sesión de ${describirNavegador(sesion.navegador)}, IP ${sesion.ip}`}
+                  >
+                    Cerrar
+                  </Boton>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Tarjeta>
+  );
+}
+
 function Sesiones() {
   const { salir } = useSesion();
   const botonAbrir = useRef<HTMLButtonElement>(null);
@@ -374,6 +473,7 @@ export default function PaginaCuenta() {
       <h1 className="text-2xl font-semibold text-neutral-900">Mi cuenta</h1>
       <CambioContrasena />
       <CodigosNuevos />
+      <SesionesAbiertas />
       <Sesiones />
     </div>
   );

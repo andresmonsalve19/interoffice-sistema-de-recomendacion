@@ -24,6 +24,7 @@ export interface AdminEnMemoria extends AdminGuardado {
 
 interface SesionEnMemoria extends NuevaSesion {
   id: string;
+  createdAt: Date;
   reauthAt: Date | null;
   revokedAt: Date | null;
 }
@@ -117,7 +118,13 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
 
   crearSesion(sesion: NuevaSesion) {
     const id = randomUUID();
-    this.sesiones.set(id, { ...sesion, id, reauthAt: null, revokedAt: null });
+    this.sesiones.set(id, {
+      ...sesion,
+      id,
+      createdAt: sesion.lastSeenAt,
+      reauthAt: null,
+      revokedAt: null,
+    });
     return Promise.resolve();
   }
 
@@ -161,6 +168,36 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     return Promise.resolve(cerradas);
   }
 
+  listarSesionesAbiertas(adminId: string, ahora: Date, inactivaDesde: Date) {
+    const abiertas = [...this.sesiones.values()]
+      .filter(
+        (s) =>
+          s.adminId === adminId &&
+          !s.revokedAt &&
+          s.mfaVerificadaAt &&
+          s.expiresAt > ahora &&
+          s.lastSeenAt > inactivaDesde,
+      )
+      .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
+      .slice(0, 50)
+      .map(({ id, createdAt, lastSeenAt, expiresAt, ip, userAgent }) => ({
+        id,
+        createdAt,
+        lastSeenAt,
+        expiresAt,
+        ip,
+        userAgent,
+      }));
+    return Promise.resolve(abiertas);
+  }
+
+  revocarSesionDe(adminId: string, id: string, ahora: Date) {
+    const sesion = this.sesiones.get(id);
+    if (!sesion || sesion.adminId !== adminId || sesion.revokedAt) return Promise.resolve(false);
+    sesion.revokedAt = ahora;
+    return Promise.resolve(true);
+  }
+
   revocarPendientesDe(adminId: string, ahora: Date) {
     let cerradas = 0;
     for (const sesion of this.sesiones.values()) {
@@ -188,6 +225,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
       id,
       adminId: vieja.adminId,
       tokenHash: nuevoTokenHash,
+      createdAt: ahora,
       lastSeenAt: ahora,
       expiresAt: vieja.expiresAt,
       mfaVerificadaAt: vieja.mfaVerificadaAt,

@@ -133,6 +133,36 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     return count;
   }
 
+  listarSesionesAbiertas(adminId: string, ahora: Date, inactivaDesde: Date) {
+    return this.bd.adminSession.findMany({
+      where: {
+        adminId,
+        revokedAt: null,
+        mfaVerificadaAt: { not: null },
+        expiresAt: { gt: ahora },
+        lastSeenAt: { gt: inactivaDesde },
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        lastSeenAt: true,
+        expiresAt: true,
+        ip: true,
+        userAgent: true,
+      },
+      orderBy: { lastSeenAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  async revocarSesionDe(adminId: string, id: string, ahora: Date): Promise<boolean> {
+    const { count } = await this.bd.adminSession.updateMany({
+      where: { id, adminId, revokedAt: null },
+      data: { revokedAt: ahora },
+    });
+    return count === 1;
+  }
+
   async revocarPendientesDe(adminId: string, ahora: Date): Promise<number> {
     const { count } = await this.bd.adminSession.updateMany({
       where: { adminId, revokedAt: null, mfaVerificadaAt: null },

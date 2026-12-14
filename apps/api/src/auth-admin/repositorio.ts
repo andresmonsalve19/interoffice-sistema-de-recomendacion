@@ -61,6 +61,16 @@ export interface NuevaSesion {
   userAgent: string;
 }
 
+/** Una sesión abierta de la persona, para «Mi cuenta» (ASVS 7.5.2). */
+export interface SesionAbierta {
+  id: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  ip: string;
+  userAgent: string;
+}
+
 /** Fila de auditoría: solo campos no sensibles (ni correos, ni códigos, ni hashes). */
 export interface EventoAuditoria {
   actorId: string | null;
@@ -93,6 +103,17 @@ export interface RepositorioAuthAdmin {
   /** `false` si ya estaba revocada: así una sesión pendiente solo se canjea una vez. */
   revocarSesion(id: string, ahora: Date): Promise<boolean>;
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
+  /**
+   * Las sesiones completas (con el segundo factor) de la persona que siguen vivas: sin revocar,
+   * sin vencer y usadas en los últimos `inactivaDesde`. Las más recientes primero, hasta 50.
+   */
+  listarSesionesAbiertas(
+    adminId: string,
+    ahora: Date,
+    inactivaDesde: Date,
+  ): Promise<SesionAbierta[]>;
+  /** Revoca una sesión solo si es de la persona; `false` si no existe, no es suya o ya se cerró. */
+  revocarSesionDe(adminId: string, id: string, ahora: Date): Promise<boolean>;
   /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
   revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
   /**

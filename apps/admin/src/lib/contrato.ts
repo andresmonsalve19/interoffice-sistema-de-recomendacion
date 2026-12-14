@@ -42,6 +42,18 @@ export interface RespuestaCodigos {
   codigosRecuperacion: string[];
 }
 
+/** Una sesión abierta de la persona (GET cuenta/sesiones). Fechas en ISO 8601. */
+export interface SesionAbierta {
+  id: string;
+  inicio: string;
+  ultimoUso: string;
+  vence: string;
+  ip: string;
+  navegador: string;
+  /** La de esta pestaña: se cierra con «Salir», no desde la lista. */
+  actual: boolean;
+}
+
 /** Mismos límites que la API (contrasenas.ts y cuenta.controller.ts). */
 export const MIN_CONTRASENA = 12;
 export const MAX_CONTRASENA = 256;

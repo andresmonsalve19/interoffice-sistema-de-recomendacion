@@ -1,6 +1,7 @@
 import { crearClientePrisma } from '@interoffice/db';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  cerrarSesiones,
   crearAdmin,
   type ConsultasConsola,
   desbloquearAdmin,
@@ -168,6 +169,62 @@ describe.skipIf(!conBd)('cuentas del admin desde la consola (rol de la aplicaci√
       ).toMatchObject({ actorId: null, despues: { origen: 'consola', intentosBorrados: 2 } });
 
       await expect(desbloquearAdmin(tx, 'nadie@ejemplo.co')).rejects.toThrow(
+        'No existe una cuenta con ese correo.',
+      );
+    });
+  });
+
+  it('cierra las sesiones de un admin, o todas las del panel y de los clientes', async () => {
+    await enTransaccion(async (tx) => {
+      const ahora = new Date('2026-12-11T15:00:00.000Z');
+      const { id: uno } = await crearAdmin(tx, { correo: 'uno@ejemplo.co', nombre: 'Uno' });
+      const { id: dos } = await crearAdmin(tx, { correo: 'dos@ejemplo.co', nombre: 'Dos' });
+      const sesion = (adminId: string, n: string) => ({
+        adminId,
+        tokenHash: n.repeat(64),
+        expiresAt: new Date(Date.now() + 3_600_000),
+        mfaVerificadaAt: new Date(),
+        ip: '127.0.0.1',
+        userAgent: 'vitest',
+      });
+      await tx.adminSession.createMany({
+        data: [sesion(uno, 'a'), sesion(uno, 'b'), sesion(dos, 'c')],
+      });
+      const filaAntes = await tx.adminUser.findUniqueOrThrow({
+        where: { id: uno },
+        omit: { passwordHash: false },
+      });
+
+      expect(await cerrarSesiones(tx, { correo: 'uno@ejemplo.co' }, ahora)).toEqual({
+        sesionesAdmin: 2,
+        sesionesClientes: 0,
+      });
+      const abiertas = await tx.adminSession.findMany({
+        where: { adminId: { in: [uno, dos] }, revokedAt: null },
+        select: { adminId: true },
+      });
+      expect(abiertas).toEqual([{ adminId: dos }]);
+      // La contrase√±a no cambia.
+      const filaDespues = await tx.adminUser.findUniqueOrThrow({
+        where: { id: uno },
+        omit: { passwordHash: false },
+      });
+      expect(filaDespues.passwordHash).toBe(filaAntes.passwordHash);
+      expect(
+        await tx.auditLog.findFirstOrThrow({
+          where: { entidadId: uno, accion: 'admin.sesiones_cerradas' },
+        }),
+      ).toMatchObject({ actorId: null, despues: { origen: 'consola', sesionesCerradas: 2 } });
+
+      const resultado = await cerrarSesiones(tx, { todas: true }, ahora);
+      expect(resultado.sesionesAdmin).toBeGreaterThanOrEqual(1);
+      expect(await tx.adminSession.count({ where: { revokedAt: null } })).toBe(0);
+      expect(await tx.clientSession.count({ where: { revokedAt: null } })).toBe(0);
+      expect(
+        await tx.auditLog.findFirstOrThrow({ where: { accion: 'sesiones.cerradas_todas' } }),
+      ).toMatchObject({ actorId: null, entidad: 'Sesiones', despues: { origen: 'consola' } });
+
+      await expect(cerrarSesiones(tx, { correo: 'nadie@ejemplo.co' })).rejects.toThrow(
         'No existe una cuenta con ese correo.',
       );
     });
