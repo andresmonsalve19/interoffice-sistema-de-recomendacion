@@ -175,7 +175,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 **Pendiente (no bloquea):**
 
 - Una prueba que recorra las rutas y exija `ValidacionZod` en todo `@Body`, `@Query` y `@Param`, y que prohíba `looseObject`, `passthrough` y `record` en las entradas (tarea 3.4, cuando haya rutas).
-- `trustProxy` sale de `PROXY_CONFIABLE` (obligatoria en producción): en el despliegue, solo la IP fija de Caddy en la red `borde-api` (en producción no se acepta un rango más amplio que un /16 o un /64); en `infra/compose.dev.yml`, el rango fijo de su red (`172.29.0.0/24`), y en la CI, `127.0.0.1,::1`, porque las dos corren con `NODE_ENV=production`; fuera de producción y en las pruebas, `loopback,uniquelocal` (P5, §8, tarea 8.3). Igual, ninguna URL absoluta (p. ej. un enlace en un correo) se arma con `request.host`; sale de la configuración.
+- `trustProxy` sale de `PROXY_CONFIABLE` (obligatoria en producción): en el despliegue, solo la IP fija de Caddy en la red `borde-api` (en producción no se acepta un rango más amplio que un /16 o un /64); en `infra/compose.dev.yml`, igual, la IP fija de su Caddy local (`borde`, `172.29.0.10`), y en la CI, `127.0.0.1,::1`, porque las dos corren con `NODE_ENV=production`; fuera de producción y en las pruebas, `loopback,uniquelocal` (P5, §8, tarea 8.3). Igual, ninguna URL absoluta (p. ej. un enlace en un correo) se arma con `request.host`; sale de la configuración.
 - Límite de tasa por IP (fase 3.6): la validación de un cuerpo de 64 KB malicioso cuesta unos milisegundos de CPU.
 - Mientras la API se apaga, Fastify responde 503 con su propio formato (`return503OnClosing`).
 

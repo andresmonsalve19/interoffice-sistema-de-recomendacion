@@ -56,10 +56,10 @@ services:
     environment:
       NODE_ENV: production # igual que en el despliegue
       API_PUERTO: 4000
-      # En local la API recibe de las apps por la red de Docker (su rango fijo, abajo); en el
-      # despliegue, solo la IP fija de Caddy (docs/03 §8, P5). Con NODE_ENV=production no se
-      # aceptan los grupos con nombre (`loopback`, `uniquelocal`) ni rangos de menos de /16.
-      PROXY_CONFIABLE: 172.29.0.0/24
+      # Como en el despliegue, la API solo cree en X-Forwarded-For si viene de la IP fija del
+      # Caddy local (borde, abajo; docs/03 §8, P5). Con NODE_ENV=production no se aceptan los
+      # grupos con nombre (`loopback`, `uniquelocal`) ni rangos de menos de /16.
+      PROXY_CONFIABLE: 172.29.0.10
       DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
       MASTER_KEY: ${MASTER_KEY:?Falta MASTER_KEY en .env (openssl rand -base64 32)}
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
@@ -212,6 +212,10 @@ services:
     ports:
       - '127.0.0.1:3000:3000'
       - '127.0.0.1:3002:3002'
+    networks:
+      default:
+        # La API solo cree en X-Forwarded-For si viene de esta IP (PROXY_CONFIABLE).
+        ipv4_address: 172.29.0.10
     depends_on:
       web: { condition: service_healthy }
       admin: { condition: service_healthy }
@@ -221,12 +225,14 @@ services:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
 
 networks:
-  # Rango fijo para que la API confíe solo en esta red (PROXY_CONFIABLE). Si choca con otra red
-  # de la máquina, cambiar los dos valores a la vez.
+  # Rango fijo para darle al borde una IP fija (PROXY_CONFIABLE de la API). Si choca con otra red
+  # de la máquina, cambiar el rango, la IP del borde y PROXY_CONFIABLE a la vez.
   default:
     ipam:
       config:
+        # Docker reparte las IP desde la mitad alta: la .10 del borde nunca le toca a otro.
         - subnet: 172.29.0.0/24
+          ip_range: 172.29.0.128/25
   # Sin salida a internet: solo PostgreSQL y el worker de importaciones.
   importaciones:
     internal: true
