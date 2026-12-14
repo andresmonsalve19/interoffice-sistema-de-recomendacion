@@ -23,6 +23,9 @@
 		}
 		# Cloudflare llega al origen por HTTP/1.1 y HTTP/2; sin HTTP/3.
 		protocols h1 h2
+		# El Host tiene que ser el mismo nombre del saludo TLS (SNI). Caddy ya lo hace solo con
+		# client_auth; va explícito para que no dependa de eso (auditoría de la 8.2).
+		strict_sni_host on
 	}
 	log {
 		output stdout
@@ -63,12 +66,15 @@
 }
 
 # Registro de cada petición en JSON, sin lo que da acceso: el JWT de Cloudflare Access, las cookies
-# de sesión y cualquier Authorization. La IP del cliente sí queda, para investigar abusos.
+# de sesión y cualquier Authorization. Tampoco el correo que Access agrega (un dato personal del
+# equipo, Ley 1581): el de quien ingresa queda en la auditoría de la API. La IP del cliente sí
+# queda, para investigar abusos.
 (registro) {
 	log {
 		output stdout
 		format filter {
 			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cf-Access-Authenticated-User-Email delete
 			request>headers>Cookie delete
 			request>headers>Authorization delete
 			resp_headers>Set-Cookie delete
@@ -164,8 +170,11 @@
 	handle /api/* {
 		respond 404
 	}
+	# Las páginas del panel no necesitan el JWT: solo la API lo revisa.
 	handle {
-		reverse_proxy admin:3002
+		reverse_proxy admin:3002 {
+			header_up -Cf-Access-Jwt-Assertion
+		}
 	}
 }
 
