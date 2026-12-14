@@ -6,7 +6,6 @@
 # infra/scripts/desplegar.sh desde el archivo que valida e instala infra/vps/endurecer.sh, el mismo
 # del filtro de red: Caddy expande la variable antes de separar los tokens, cosa que `import` no
 # hace en medio de una directiva.
-
 {
 	# Sin panel de administración de Caddy ni certificados automáticos: el certificado de origen
 	# de Cloudflare va montado en /certs (Full strict, context/12 B74).
@@ -44,12 +43,28 @@
 
 # Quien no llega por Cloudflare (alguien que conoce la IP del VPS) no pasa: así no se salta el
 # WAF ni, en el panel, Cloudflare Access. UFW no sirve para esto porque Docker se lo salta.
-# Va en un `handle` y antes que los demás: Caddy evalúa `handle` antes que `abort` y `respond`,
-# y entre varios `handle` gana el primero que coincide.
+# Va en un `handle` porque Caddy evalúa `handle` antes que `abort` y `respond`. Entre varios
+# `handle` gana uno solo, y Caddy los ordena: primero los de un matcher con nombre, en el orden en
+# que aparecen (este y luego @sin_access), después los de ruta, de la más específica a la más
+# general, y al final el que no tiene matcher. Comprobado con `caddy adapt`.
 (solo_cloudflare) {
 	@fuera_de_cloudflare not remote_ip {$RANGOS_CLOUDFLARE}
 	handle @fuera_de_cloudflare {
 		abort
+	}
+}
+
+# Registro de cada petición en JSON, sin lo que da acceso: el JWT de Cloudflare Access, las cookies
+# de sesión y cualquier Authorization. La IP del cliente sí queda, para investigar abusos.
+(registro) {
+	log {
+		output stdout
+		format filter {
+			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			resp_headers>Set-Cookie delete
+		}
 	}
 }
 
@@ -77,6 +92,7 @@
 	import tls_{$MODO_TLS:origen}
 	import solo_cloudflare
 	import cabeceras_comunes
+	import registro
 
 	# La web del cliente solo manda JSON pequeño a la API (la API tiene su propio tope de 64 KB).
 	request_body {
@@ -105,9 +121,12 @@
 	import tls_{$MODO_TLS:origen}
 	import solo_cloudflare
 	import cabeceras_comunes
+	import registro
 
-	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga;
-	# la firma se valida en la API (tarea 8.2, context/12 B74).
+	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga: la
+	# firma todavía no la valida nadie, así que esto no basta contra quien llegue por Cloudflare
+	# con una cabecera inventada. Validar el JWT en la API y el certificado de origen por zona
+	# es la tarea 8.2, obligatoria antes de abrir producción (context/12 B74).
 	@sin_access not header Cf-Access-Jwt-Assertion *
 	handle @sin_access {
 		respond 403
