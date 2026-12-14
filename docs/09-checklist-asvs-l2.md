@@ -2,7 +2,7 @@
 
 Revisión de la tarea 8.6 (2026-12-14) contra los requisitos **L1 y L2** de [OWASP ASVS 5.0.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/en), capítulos V1 a V16. Las descripciones son paráfrasis cortas en español, no el texto del estándar: para el texto exacto, el capítulo de cada sección.
 
-Lo que la revisión corrigió va en [docs/03 §41](03-seguridad.md). Los riesgos aceptados están en [context/12 B78](../context/12-pendientes-y-preguntas.md).
+Lo que la revisión corrigió va en [docs/03 §41](03-seguridad.md) y las decisiones de diseño en [ADR-035](adr/035-revision-asvs-l2.md). Los riesgos aceptados están en [context/12 B78](../context/12-pendientes-y-preguntas.md).
 
 **Estados:**
 
@@ -72,10 +72,10 @@ Rutas cortas: `api/` es `apps/api/src/`, `web/` es `apps/web/src/`, `admin/` es 
 | 3.3.2 | L2 | `SameSite` según el propósito | Cumple | `SameSite=Strict` en las dos |
 | 3.3.3 | L2 | Prefijo `__Host-` | Cumple | Igual que 3.3.1 |
 | 3.3.4 | L2 | `HttpOnly` | Cumple | Las dos cookies; el CSRF del panel vive en memoria (docs/03 §17) |
-| 3.4.1 | L1 | HSTS de al menos un año en toda respuesta | Cumple | `max-age=31536000; includeSubDomains` en Caddy (`infra/caddy/Caddyfile`); sin `preload` |
+| 3.4.1 | L1 | HSTS de al menos un año en toda respuesta | Cumple | `max-age=31536000; includeSubDomains` en Caddy (`infra/caddy/Caddyfile`), también en sus propios errores (`handle_errors`); sin `preload`. La CI lo prueba con Caddy de verdad (`infra/caddy/probar.sh`) |
 | 3.4.2 | L1 | `Access-Control-Allow-Origin` fijo o validado | Cumple | No se envían cabeceras CORS: la web y el panel llaman a su API en el mismo host |
 | 3.4.3 | L2 | CSP global con `object-src` y `base-uri` en `'none'` y nonce | Cumple | `web/lib/csp.ts` y `admin/lib/csp.ts` |
-| 3.4.4 | L2 | `nosniff` en toda respuesta | Cumple | Caddy, Next y la API |
+| 3.4.4 | L2 | `nosniff` en toda respuesta | Cumple | Caddy (también en sus errores, `infra/caddy/probar.sh`), Next y la API |
 | 3.4.5 | L2 | Política de Referrer | Cumple | `strict-origin-when-cross-origin` en la web; `no-referrer` en el panel y en Caddy (Kuma) |
 | 3.4.6 | L2 | `frame-ancestors` en la CSP | Cumple | `frame-ancestors 'none'` en las tres |
 | 3.5.1 | L1 | Solicitudes de otro origen a funciones sensibles validadas | Cumple | `Origin` exacto y token CSRF en todo cambio del panel; `Sec-Fetch-Site` de otro sitio rechazado (docs/03 §12) |
@@ -132,9 +132,9 @@ Rutas cortas: `api/` es `apps/api/src/`, `web/` es `apps/web/src/`, `admin/` es 
 | 6.2.10 | L2 | Sin rotación periódica | Cumple | No vence |
 | 6.2.11 | L2 | Palabras del contexto aplicadas al crear | Cumple | `contrasena-segura.ts`, con sustituciones típicas; docs/03 §41 |
 | 6.2.12 | L2 | Contra contraseñas filtradas | Cumple | Pwned Passwords por k-anonimato con relleno; falla cerrado (503, B78) |
-| 6.3.1 | L1 | Controles contra credential stuffing y fuerza bruta | Cumple | Límites por conexión, correo y conexión y correo; bloqueo progresivo (docs/03 §11) |
+| 6.3.1 | L1 | Controles contra credential stuffing y fuerza bruta | Cumple | Límites por conexión, correo y conexión y correo; bloqueo progresivo (docs/03 §11). Al activar el TOTP, 10 contraseñas nuevas por cuenta cada 15 min (docs/03 §41) |
 | 6.3.2 | L1 | Sin cuentas por defecto | Cumple | Las cuentas solo las crea la consola, con contraseña al azar que vence en 24 h |
-| 6.3.3 | L2 | MFA o justificación documentada | Cumple | Admin: contraseña + TOTP detrás de Access. Cliente: documento + código al correo para la lista 2, por decisión del negocio (CLAUDE.md regla 5, ADR-010) |
+| 6.3.3 | L2 | MFA o justificación documentada | Riesgo aceptado | Admin: contraseña + TOTP detrás de Access (cumple). Cliente: la lista 2 se abre con el documento y el código al correo, un solo factor, por decisión del negocio (CLAUDE.md regla 5, ADR-010, B78) |
 | 6.3.4 | L2 | Sin vías no documentadas | Cumple | `GuardiaAdmin` global protege toda ruta nueva; el JWT de Access se exige en todo `/admin-api` (ADR-032) |
 | 6.4.1 | L1 | Secretos iniciales al azar y de vida corta | Cumple | Contraseña de la consola de 144 bits, 24 h para enrolar y cambio obligatorio al activar el TOTP (docs/03 §41) |
 | 6.4.2 | L1 | Sin pistas ni preguntas secretas | Cumple | No existen |
@@ -144,7 +144,7 @@ Rutas cortas: `api/` es `apps/api/src/`, `web/` es `apps/web/src/`, `admin/` es 
 | 6.5.2 | L2 | Respaldo de menos de 112 bits con hash y sal | Cumple | Códigos de 120 bits con SHA-256 (`api/auth-admin/codigos.ts`, docs/03 §11) |
 | 6.5.3 | L2 | Generados con CSPRNG | Cumple | `randomBytes` |
 | 6.5.4 | L2 | Al menos 20 bits | Cumple | Código al correo de 6 dígitos (unos 20 bits; anotado en B78) |
-| 6.5.5 | L2 | Fuera de banda 10 min; TOTP 30 s | Cumple | `VIGENCIA_CODIGO_MS` de 10 min; TOTP de 30 s con ±1 paso |
+| 6.5.5 | L2 | Fuera de banda 10 min; TOTP 30 s | Riesgo aceptado | `VIGENCIA_CODIGO_MS` de 10 min (cumple). TOTP de 30 s con ±1 paso por el reloj del celular: un código vale hasta unos 90 s, una sola vez (`totpUltimoPaso`, B78) |
 | 6.6.1 | L2 | SMS o voz con teléfono validado | No aplica | Sin SMS ni voz |
 | 6.6.2 | L2 | Código atado a su solicitud y de un uso | Cumple | HMAC del código atado a su sesión (docs/03 §15) |
 | 6.6.3 | L2 | Códigos con límite de intentos | Cumple | 5 intentos reservados y límite por IP (docs/03 §15) |
@@ -170,9 +170,9 @@ Rutas cortas: `api/` es `apps/api/src/`, `web/` es `apps/web/src/`, `admin/` es 
 | 7.4.2 | L1 | Al desactivar una cuenta se cierran sus sesiones | Cumple | Cliente: `clientes.service.ts` llama a `cerrarSesionesDe`. Admin: no hay baja; se retira de Access y con `restablecer`, que cierra sus sesiones |
 | 7.4.3 | L2 | Tras cambiar un factor, cerrar las demás sesiones | Cumple | El cambio de contraseña las cierra sin preguntar; `restablecer` también |
 | 7.4.4 | L2 | Salir visible | Cumple | Salir desde el marco del panel (`admin/componentes/marco-panel.tsx`) y desde el chat (`web/app/asesor/asesor.tsx`) |
-| 7.4.5 | L2 | El admin cierra sesiones de una cuenta o de todas | Cumple | `cerrar-sesiones --correo` y `--todas` (`api/auth-admin/cli.ts`) |
+| 7.4.5 | L2 | El admin cierra sesiones de una cuenta o de todas | Cumple | `cerrar-sesiones --correo` y `--todas --confirmar` (`api/auth-admin/cli.ts`) |
 | 7.5.1 | L2 | Reautenticación antes de cambiar datos sensibles | Cumple | `@Reautenticacion` en contraseña, códigos, claves de IA y lo demás de docs/03 §12 |
-| 7.5.2 | L2 | Ver y cerrar sesiones propias con reautenticación | Cumple | «Sesiones abiertas» en Mi cuenta (`admin/app/(panel)/cuenta/page.tsx`) |
+| 7.5.2 | L2 | Ver y cerrar sesiones propias con reautenticación | Cumple | «Sesiones abiertas» en Mi cuenta (`admin/app/(panel)/cuenta/page.tsx`), también las pendientes, marcadas sin el código de la app (ADR-035). «Cerrar la sesión en todos los equipos» no pide reautenticación: solo cierra las propias, incluida la actual |
 | 7.6.1 | L2 | Vida entre la app y el IdP documentada | Cumple | ADR-032 |
 | 7.6.2 | L2 | Crear una sesión exige una acción del usuario | Cumple | Ingreso explícito; Access no abre la sesión del panel |
 
@@ -312,7 +312,7 @@ El sistema no es cliente, servidor de autorización ni proveedor OAuth u OIDC. C
 | --- | --- | --- | --- | --- |
 | 14.1.1 | L2 | Datos sensibles clasificados | Cumple | docs/03 §1 |
 | 14.1.2 | L2 | Requisitos por nivel (cifrado, retención) | Pendiente del usuario | Cifrado y acceso en docs/03 §2 y §4; la retención espera la política de datos (B31) |
-| 14.2.1 | L1 | Datos sensibles nunca en la URL | Cumple | Documento, correo y código van en el cuerpo; Caddy y la API no guardan la consulta. Queda en B78 la `q` de búsqueda del panel en el historial del navegador |
+| 14.2.1 | L1 | Datos sensibles nunca en la URL | Riesgo aceptado | Documento, correo y código van en el cuerpo; Caddy y la API no guardan la consulta. Queda en B78 la `q` de búsqueda del panel en el historial del navegador |
 | 14.2.2 | L2 | Sin caché de datos sensibles en el servidor | Cumple | `Cache-Control: no-store` en la API |
 | 14.2.3 | L2 | Sin datos sensibles a terceros no confiables | Cumple | Sin analítica; a la IA y a Sentry no van datos personales (docs/03 §26 y §40) |
 | 14.2.4 | L2 | Controles según el nivel | Cumple | docs/03 §2 |
@@ -356,7 +356,7 @@ Las fuentes son Dependabot, `pnpm audit` en la CI y Trivy en `deploy.yml`, que d
 | --- | --- | --- | --- | --- |
 | 16.1.1 | L2 | Inventario de registros | Cumple | Abajo |
 | 16.2.1 | L2 | Cuándo, dónde, quién y qué | Cumple | Logs de pino con hora, ruta, estado e id; `AuditLog` con actor, IP, acción, entidad, antes y después |
-| 16.2.2 | L2 | Relojes sincronizados y UTC | Cumple | `timedatectl set-ntp true` (`infra/vps/endurecer.sh`); hora en epoch ms y `timestamptz` |
+| 16.2.2 | L2 | Relojes sincronizados y UTC | Cumple | `timedatectl set-ntp true` (`infra/vps/endurecer.sh`); hora en epoch ms; las columnas son `TIMESTAMP(3)` sin zona, siempre en UTC por convención (Prisma escribe las fechas en UTC) |
 | 16.2.3 | L2 | Solo destinos del inventario | Cumple | Abajo |
 | 16.2.4 | L2 | Formato común | Cumple | JSON en la API, el worker y Caddy |
 | 16.3.1 | L2 | Autenticación exitosa y fallida con el factor | Cumple | `admin.login` con el método y `admin.login_fallido` con el motivo (docs/03 §11); intentos del cliente en §15 |
@@ -374,7 +374,7 @@ Las fuentes son Dependabot, `pnpm audit` en la CI y Trivy en `deploy.yml`, que d
 
 | Capa | Qué registra | Formato | Dónde | Quién lo ve | Retención |
 | --- | --- | --- | --- | --- | --- |
-| Caddy | Acceso: método, URI **sin la consulta**, estado, duración e IP; sin cookies, `Authorization`, `Referer` ni cabeceras de Access | JSON | Logs de Docker (driver `local`, 5 × 10 MB) | root del VPS | Rotación de Docker |
+| Caddy | Acceso y errores: método, URI **sin la consulta**, estado, duración e IP; sin cookies, `Authorization`, `Referer` ni cabeceras de Access. El filtro va en el log por defecto, así que también cubre el de errores (`infra/caddy/probar.sh` lo prueba) | JSON | Logs de Docker (driver `local`, 5 × 10 MB) | root del VPS | Rotación de Docker |
 | API | Una línea por solicitud con el **patrón** de la ruta, estado, duración e id; errores con lista blanca; datos sensibles ocultos (docs/03 §10 y §11) | JSON de pino | Logs de Docker | root del VPS | Rotación de Docker |
 | Worker | Trabajos de pg-boss, importaciones, correo y evaluador | JSON de pino | Logs de Docker | root del VPS | Rotación de Docker |
 | Auditoría | Acciones del admin y de la consola con antes y después; lecturas sensibles (docs/03 §5, §12 y §22) | Filas de `AuditLog` | PostgreSQL | Admins, en el visor | Pendiente (B31) |
