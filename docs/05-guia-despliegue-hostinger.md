@@ -198,12 +198,61 @@ Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la vers
 7. Consultar la BD (sin túneles SSH, §3): `interoffice-compose exec postgres psql -U <POSTGRES_USER> <POSTGRES_DB>`.
 
 ## 8. Backups
-- **Base de datos**: cron diario a las 2:00 → `pg_dump -Fc` → **restic** (cifrado) → B2 o R2. Retención: 7 diarios, 4 semanales y 6 mensuales.
-- **Imágenes** (`/opt/interoffice/data/uploads`): el mismo restic.
+Los hace `infra/vps/respaldos.sh` (tarea 8.4, [ADR-033](adr/033-respaldos-y-prueba-de-restauracion.md)), que se instala como `interoffice-respaldos` y corre como root con dos timers de systemd:
+
+- **Todos los días a las 2:00:** `pg_dump -Fc` de la BD (con el esquema de pg-boss) → **restic** (cifrado en el VPS) → B2 o R2. Van también las imágenes (`/opt/interoffice/data/uploads`), el `.env` (sin secretos), `cosign.pub` y un manifiesto con las migraciones y las filas por tabla. Después aplica la retención (7 diarios, 4 semanales y 6 mensuales) y revisa el repositorio; los domingos lee además el 10 % de los datos.
+- **El día 1 de cada mes a las 3:30, la prueba de restauración:** baja el último backup, lo carga en una BD desechable sin red y compara las migraciones, las tablas y las imágenes con el manifiesto.
 - **La carpeta `secretos/` no va al backup.** Tiene la `MASTER_KEY` que descifra las claves de IA y los secretos TOTP (docs/03 §20): se guarda aparte, en el gestor de contraseñas de la empresa, con la llave privada de cosign. Un backup robado sin ella no deja leer las claves.
-- **Excel por importar** (`/opt/interoffice/data/importaciones`): **no** va al backup. Son archivos de paso con datos personales que se borran al terminar cada importación (docs/03 §14).
-- **`.env`** (sin secretos) y `cosign.pub`: copia en el gestor de contraseñas o en el repo de operación.
-- **Prueba de restauración mensual** en un contenedor aparte (script `infra/scripts/restore-test.sh`).
+- **Excel por importar** (`/opt/interoffice/data/importaciones`): **no** va al backup. Son archivos de paso con datos personales que se borran al terminar cada importación (docs/03 §14). Tampoco `certs/`: los certificados se vuelven a emitir.
+- **La contraseña de restic** tampoco está en el backup. Sin ella no se lee ninguno: va en el gestor de contraseñas.
+- Los snapshots de Hostinger (§2) son un complemento: quedan en el mismo proveedor que el VPS.
+
+**Instalar (una vez, después del primer despliegue, §7).** Antes, crea el bucket **privado** en B2 o R2 y una llave de aplicación que solo pueda usar ese bucket ([context/12 B76](../context/12-pendientes-y-preguntas.md)). El repositorio se escribe así:
+- B2: `s3:https://s3.<región>.backblazeb2.com/<bucket>` (la región sale del endpoint del bucket, por ejemplo `us-west-004`);
+- R2: `s3:https://<ID de la cuenta>.r2.cloudflarestorage.com/<bucket>`.
+
+```bash
+# Desde tu PC, si la carpeta no está ya en el VPS (§3): scp -P 2222 -r infra/vps deploy@IP:/tmp/vps
+sudo bash /tmp/vps/respaldos.sh instalar     # pide el repositorio y la llave (la secreta no se ve)
+sudo cat /etc/interoffice/respaldos/clave     # guárdala YA en el gestor de contraseñas y limpia la pantalla
+sudo systemctl start interoffice-respaldo.service             # el primer backup, sin esperar a las 2:00
+sudo systemctl start interoffice-prueba-restauracion.service  # y la primera prueba de restauración
+sudo interoffice-respaldos estado
+```
+
+`instalar` instala restic de Ubuntu, genera la contraseña (si `/etc/interoffice/respaldos/clave` ya existe, la deja), crea el repositorio si no existe y activa los timers. Se puede repetir sin perder nada.
+
+**Revisar.** `sudo interoffice-respaldos estado` muestra los últimos backups y el resultado del último respaldo y de la última prueba. El detalle está en `journalctl -u interoffice-respaldo -u interoffice-prueba-restauracion`. Revisarlo cada semana hasta que el monitoreo de la 8.5 avise solo; la prueba mensual la revisa la persona que se defina en B76.
+
+**Restaurar en producción.** Es a mano: nunca lo hace un timer. Trabaja dentro de `tmux`.
+1. **Si el VPS se perdió**, prepara uno nuevo (§2, §3 y §5) con dos cambios:
+   - antes de `crear-secretos.sh`, pon la `MASTER_KEY` del gestor de contraseñas, para que las claves de IA y los TOTP restaurados se puedan leer (el script no toca un secreto que ya existe):
+     ```bash
+     install -d -m 700 /opt/interoffice/secretos
+     (umask 333; cat > /opt/interoffice/secretos/master_key)   # 444, como los demás: pega la clave sin salto de línea y Ctrl+D dos veces
+     ```
+   - antes de `instalar`, pon la contraseña de restic del gestor: `sudo install -d -m 700 /etc/interoffice/respaldos` y luego `sudo sh -c 'umask 277; cat > /etc/interoffice/respaldos/clave'`. Luego `instalar`, con el mismo repositorio y la misma llave.
+
+   Despliega el mismo commit que corría (o uno más nuevo) para que la BD y los roles existan. El `.env` del backup sirve para comparar el nuevo con el anterior.
+2. Extrae el backup en una carpeta vacía fuera de `/opt/interoffice`. Para otra instantánea que no sea la última, `sudo interoffice-respaldos estado` muestra sus id:
+   ```bash
+   sudo interoffice-respaldos restaurar /root/restaurado        # o: restaurar /root/restaurado <id>
+   sudo cat /root/restaurado/var/lib/interoffice-respaldos/manifiesto.txt
+   ```
+3. Detén lo que escribe en la BD: `interoffice-compose stop api worker worker-importaciones web admin`.
+4. Carga el volcado. Reemplaza toda la BD en una sola transacción: si algo falla, queda como estaba. `POSTGRES_USER` y `POSTGRES_DB` son los del `.env`:
+   ```bash
+   sudo cat /root/restaurado/var/lib/interoffice-respaldos/bd.dump |
+     interoffice-compose exec -T postgres pg_restore -U <POSTGRES_USER> -d <POSTGRES_DB> \
+       --clean --if-exists --single-transaction --exit-on-error
+   ```
+5. Copia las imágenes (los contenedores de la app usan el UID 1000):
+   ```bash
+   sudo cp -a /root/restaurado/opt/interoffice/data/uploads/. /opt/interoffice/data/uploads/
+   sudo chown -R 1000:1000 /opt/interoffice/data/uploads
+   ```
+6. Vuelve a desplegar el commit actual: `interoffice-desplegar desplegar <sha>` corre las migraciones que falten y levanta todo. Revisa `interoffice-compose logs --tail 100 api`, entra al panel y abre el catálogo.
+7. Borra lo restaurado, que tiene datos personales: `sudo rm -rf /root/restaurado`.
 
 ## 9. Monitoreo
 - **Uptime Kuma** (contenedor, detrás de Access) vigila `/api/health`, la web y el admin, con alertas por correo o Telegram.
@@ -221,7 +270,7 @@ Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la vers
 - [ ] Ruleset de tags `v*` y entorno `produccion` con revisores y «Prevent self-review» (§6).
 - [ ] Headers de seguridad en A+ (securityheaders.com) y TLS en A+ (SSL Labs).
 - [ ] TOTP obligatorio funcionando y códigos de recuperación guardados.
-- [ ] Backups ejecutándose y **una restauración probada**.
+- [ ] Backups ejecutándose y **una restauración probada** (§8): `sudo interoffice-respaldos estado` muestra un backup de las últimas 24 h y una prueba de restauración `ok`, la contraseña de restic y la `MASTER_KEY` están en el gestor de contraseñas y la restauración a mano se ensayó al menos una vez en un VPS de prueba.
 - [ ] Tope de gasto de IA configurado (también en el panel del proveedor).
 - [ ] **El chat del cliente no se abre al público sin los guardarraíles de la 5.4** (el guardián y el filtro de precios y términos sobre el texto y las partes de herramientas del flujo, docs/03 §25).
 - [ ] La API corre en **una sola instancia**: el candado de un turno por sesión vive en su memoria (ADR-018).
