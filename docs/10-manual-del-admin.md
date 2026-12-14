@@ -18,8 +18,10 @@ Guía para las personas de Comercializadora Interoffice que administran el aseso
 1. Abra el panel y escriba su correo y la contraseña temporal. Resuelva la verificación de seguridad y pulse «Continuar».
    - Si tarda más de 10 minutos entre este paso y el código, hay que empezar de nuevo.
 2. Configure una **app autenticadora** en su celular (Google Authenticator, Microsoft Authenticator u otra parecida): escanee el código QR y escriba el código de 6 dígitos que muestra la app.
-3. Elija **su propia contraseña**, de 12 caracteres o más. El panel rechaza las que aparecen en filtraciones conocidas y las que se arman con palabras obvias, como el nombre de la empresa, la ciudad o su propio nombre o correo. La contraseña temporal deja de servir.
-4. Guarde los **10 códigos de recuperación** en un lugar seguro, fuera del celular: sirven para entrar si pierde la app. Cada código se usa una sola vez.
+3. En el mismo formulario, elija **su propia contraseña**, de 12 caracteres o más, repítala y pulse «Activar». Escriba el código de la app al final, porque cambia cada 30 segundos. La contraseña temporal deja de servir.
+   - El panel rechaza las contraseñas que aparecen en filtraciones conocidas.
+   - Tampoco acepta las que, sin palabras obvias como el nombre de la empresa, la ciudad o su propio nombre o correo, quedan con menos de 12 caracteres.
+4. Guarde los **10 códigos de recuperación** en un lugar seguro: sirven para entrar si pierde la app. Cada código se usa una sola vez. Conviene guardarlos lejos del celular, para no perder ambos a la vez.
 
 ### Ingresos siguientes
 
@@ -31,11 +33,14 @@ Correo, contraseña y el código de 6 dígitos de la app. Si no tiene la app a m
 |---|---|
 | 30 minutos sin usar el panel | La sesión se cierra |
 | 8 horas desde que entró | La sesión se cierra aunque la esté usando |
-| Varios códigos o contraseñas equivocados seguidos | La cuenta se bloquea 15 minutos |
+| 5 códigos equivocados (de la app o de recuperación, también al confirmar su identidad) | La cuenta se bloquea 15 minutos; si sigue fallando, cada vez más tiempo, hasta 24 horas |
+| 5 contraseñas equivocadas desde un mismo equipo | Hay que esperar 15 minutos |
+
+Si sigue sin poder entrar con la contraseña correcta, pida que desbloqueen su cuenta desde la consola del servidor.
 
 ### Confirmar su identidad
 
-Los cambios delicados le piden de nuevo la contraseña y un código de la app. Por ejemplo: aplicar una importación de precios o de clientes, cambiar una clave o un modelo de IA, activar un prompt, aprobar una propuesta o suprimir los datos de un cliente. Después de confirmar tiene **5 minutos** para hacer otros cambios de ese tipo sin que se lo vuelva a pedir.
+Los cambios delicados le piden de nuevo la contraseña y un código de la app. Por ejemplo: aplicar una importación de precios o de clientes, cambiar una clave de IA o el modelo de un agente, activar un prompt, guardar el presupuesto, registrar el precio de un modelo, aprobar una propuesta, crear un caso o suprimir los datos de un cliente. Después de confirmar tiene **5 minutos** para hacer otros cambios de ese tipo sin que se lo vuelva a pedir.
 
 ### Mi cuenta
 
@@ -44,6 +49,7 @@ En **Mi cuenta** (arriba a la derecha) puede:
 - «Cambiar la contraseña»: se cierran sus sesiones en los demás equipos.
 - «Generar códigos nuevos» de recuperación: los anteriores dejan de servir.
 - Ver las **Sesiones abiertas** y cerrar las de los equipos que no reconozca. Si ve una que no es suya, ciérrela y cambie la contraseña.
+- «Cerrar la sesión en todos los equipos»: cierra todas sus sesiones, incluida esta. Se confirma con «Sí, cerrar todas».
 
 ### Si pierde el celular y los códigos
 
@@ -71,11 +77,13 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
    | Stock | Actualiza el stock de los productos del archivo, que ya deben existir. Los demás no cambian. | No aplica: el stock siempre se agrega y actualiza. |
    | Precios de una lista | Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir. Los demás precios quedan igual. | Además, **quita** de la lista los precios que no estén en el archivo. |
 
-4. Pulse «Subir y revisar». El panel revisa el archivo; puede tardar unos segundos.
+4. Pulse «Subir y revisar». El panel revisa el archivo; puede tardar hasta un minuto.
 5. **Lea la vista previa**:
    - Si hay **errores**, aparecen con el número de fila del Excel. Corríjalos en el archivo y súbalo de nuevo: no se cambió nada.
    - Si no hay errores, verá cuántos registros son nuevos, cuántos se modifican y cuántos se quitan o desactivan, y la tabla «Lo que cambiaría».
-6. Pulse «Aplicar». Todo se aplica junto: si algo falla, no queda nada a medias. **No se puede deshacer desde el panel.** Para corregir, suba otro archivo.
+6. Pulse «Aplicar la importación» y confirme con «Aplicar». Todo se aplica junto: si algo falla, no queda nada a medias. **No se puede deshacer desde el panel.** Para corregir, suba otro archivo.
+   - Si los datos cambiaron desde la revisión, no se aplica nada y hay que subir el archivo de nuevo.
+   - «Descartar» deja la importación sin aplicar.
 
 ### Tenga en cuenta
 
@@ -107,13 +115,15 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 - El **documento** del cliente define su lista de precios.
 - La ficha permite cambiar el nombre, el tipo, el documento, el correo, la lista y si está activo. Cambiar el documento, el correo o la lista, o desactivarlo, cierra sus sesiones abiertas.
 - Si un cliente que se registró solo en el sitio pasa a una lista con verificación sin haber verificado su correo, el panel lo advierte antes de guardar.
-- **Códigos equivocados**: si un cliente quedó bloqueado por escribir mal el código de su correo, y no fue él, «Poner en cero» le devuelve los intentos.
-- **Suprimir los datos**: cuando el cliente lo pide (Ley 1581 de habeas data), «Suprimir» borra sus datos para siempre y anonimiza sus conversaciones. Puede pedirle confirmar su identidad. Si solo quiere que deje de entrar, desactívelo.
+- **Códigos equivocados**: muestra cuántos códigos equivocados se escribieron con el documento del cliente y si está bloqueado.
+  - Si el cliente confirma, por teléfono u otro medio, que fue él quien se equivocó, «Poner en cero» le devuelve los intentos.
+  - Si no fue él, **no lo ponga en cero**: le daría más intentos a otra persona.
+- **Suprimir los datos**: cuando el cliente lo pide (Ley 1581 de habeas data), «Suprimir datos…» y luego «Suprimir» borran sus datos para siempre. Sus conversaciones se anonimizan y sus cotizaciones quedan sin cliente. Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Si solo quiere que deje de entrar, desactívelo.
 - Desde la ficha se abren las conversaciones, las cotizaciones y el historial de cambios del cliente.
 
 ## 4. Inteligencia artificial
 
-Todo está en **Inteligencia artificial**.
+Todo está en el menú **IA** (página «Inteligencia artificial»).
 
 ### Claves de los proveedores
 
@@ -135,12 +145,13 @@ La tabla **Agentes de IA** muestra para cada agente:
 En la página de cada agente puede hacer lo siguiente:
 
 - **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
-- **Probar el modelo**: «Probar» manda un mensaje corto, sin datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens.
+  - Cambiar el proveedor o el modelo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
+- **Probar el modelo**: «Probar» manda un mensaje corto, sin el prompt ni datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens, que cuentan en el gasto y quedan en la auditoría. «Probar el modelo económico» hace lo mismo con el modelo del presupuesto.
 - **Prompt**: las instrucciones del agente, guardadas por versiones.
-  - «Nuevo borrador» crea una versión nueva, que se puede editar con «Guardar borrador».
-  - «Activar» la pone en uso.
-  - La versión anterior queda archivada y se puede volver a ella con «Volver a la versión N».
-  - Activar pide confirmar su identidad.
+  - «Nuevo borrador» y luego «Crear borrador» abren una versión nueva, que se edita con «Guardar borrador».
+  - «Activar esta versión», confirmado con «Activar», la pone en uso. Pide confirmar su identidad.
+  - La versión anterior queda archivada. Desde ella se puede «Copiar a un borrador nuevo» o «Volver a esta versión».
+  - Un borrador que no sirve se quita con «Borrar borrador».
 
 Al editar un prompt, recuerde:
 
@@ -162,7 +173,9 @@ En **Presupuesto mensual** se fija:
 - **Alertas (% del tope).** Al pasar cada porcentaje, los admins reciben un correo.
 - **Al llegar al tope**, una de dos opciones:
   - «Detener la IA»: el asesor deja de responder.
-  - «Seguir con un modelo más económico»: hay que elegir ese modelo, que debe tener su clave y su precio registrados. Si falta, el panel lo advierte y al llegar al tope la IA se detiene.
+  - «Seguir con un modelo más económico»: todos los agentes pasan a ese modelo, **sin respaldo**. Su proveedor debe tener una clave registrada y el modelo un precio vigente: sin ellos el panel no deja guardar. Si no se elige modelo, la IA se detiene. Si después se quita la clave o el precio, la página avisa «El modelo económico no serviría hoy».
+- Aun con el modelo económico, **si el gasto llega al doble del tope, la IA se detiene**.
+- «Guardar presupuesto» pide confirmar su identidad.
 - Si se llega al tope, la página lo muestra con la acción elegida.
 
 > Fije el tope en el primer ingreso, antes de abrir el sitio a los clientes ([docs/05 §7](05-guia-despliegue-hostinger.md)).
@@ -170,7 +183,8 @@ En **Presupuesto mensual** se fija:
 ### Precios de los modelos
 
 - El gasto se calcula con los precios que se registran en **Precios de los modelos**: dólares por millón de tokens, copiados de la página de precios de cada proveedor.
-- Un precio no se edita: para cambiarlo, registre otro con la fecha desde la que rige.
+- En «Registrar un precio», llene los datos y pulse «Revisar y registrar». Pide confirmar su identidad.
+- Un precio no se edita: para cambiarlo, registre otro con la fecha desde la que rige («Rige desde (opcional)»).
 - El gasto ya medido no cambia.
 - Sin el precio de un modelo, su gasto no se puede medir.
 
@@ -193,7 +207,7 @@ En **Propuestas del optimizador**, abra la propuesta y revise:
 
 Después decida:
 
-- **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida, y solo si desde entonces no cambiaron el prompt activo, los modelos ni el set dorado. Si algo cambió, el panel lo indica y hay que medir de nuevo.
+- **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida (plazo provisional, [context/12 B71](../context/12-pendientes-y-preguntas.md)). Además, desde la medición no pueden haber cambiado los prompts activos de ningún agente, los modelos, el set dorado ni la memoria de casos. Si algo cambió, el panel lo indica y hay que medir de nuevo.
 - **«Rechazar»** descarta la versión. El prompt activo no cambia.
 
 Si una versión aprobada no funciona bien, en la página del agente se vuelve a la anterior en un clic.
@@ -204,11 +218,14 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
 - Cuando un cliente escribe algo parecido, el asesor recibe hasta 2 de estos casos como ejemplo.
 - Para crear uno:
   - a mano, en **Memoria de casos exitosos → Escribir un caso nuevo**;
-  - desde una conversación, con «Guardar esta conversación como caso exitoso». Este botón está **apagado** hasta que el aviso de privacidad cubra ese uso ([context/12 B72](../context/12-pendientes-y-preguntas.md)).
+  - desde una conversación, con «Guardar esta conversación como caso exitoso». Este botón no aparece hasta que el aviso de privacidad cubra ese uso ([context/12 B72](../context/12-pendientes-y-preguntas.md)).
+- Guardar un caso pide confirmar su identidad.
 - Antes de guardar:
   - quite **nombres de personas y empresas, direcciones y cualquier dato del cliente**, porque el texto se envía al proveedor de IA;
   - no escriba **precios, descuentos, plazos ni garantías**.
-- Un caso se puede «Retirar» cuando deje de servir.
+- Los casos no se editan. Si algo cambió, quítelo con «Retirar» y escriba otro.
+- Caben hasta 200 casos activos (tope provisional, B72). Si la memoria está llena, retire uno antes de guardar otro.
+- Crear o retirar un caso cambia lo que el asesor recibe: las propuestas pendientes del optimizador quedan sin poder aprobarse y hay que medirlas de nuevo.
 
 ### Evaluador
 
@@ -246,4 +263,4 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
 | Frecuencia del optimizador | Pendiente de decidir ([B70](../context/12-pendientes-y-preguntas.md)) |
 | Encendido del evaluador | Pendiente de decidir ([B68](../context/12-pendientes-y-preguntas.md)) |
 | Guardar una conversación como caso | Pendiente del aviso de privacidad ([B72](../context/12-pendientes-y-preguntas.md)) |
-| Crear cuentas de admin, restablecer cuentas y cerrar todas las sesiones | Desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)) |
+| Crear, restablecer o desbloquear cuentas de admin, y cerrar las sesiones de todos (admins y clientes) | Desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)) |
