@@ -5,7 +5,8 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { AppModule, type OpcionesApp } from './app.module.js';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AuthAdminService } from './auth-admin/auth-admin.service.js';
-import { verificarAcceso } from './auth-admin/guardia.js';
+import { CABECERA_ACCESS, VerificadorAccess } from './auth-admin/access.js';
+import { esRutaDelAdmin, verificarAcceso } from './auth-admin/guardia.js';
 import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
 import { TOPE_ARCHIVO_IMPORTACION } from '@interoffice/shared';
 import { MENSAJE_OCUPADO, TIPOS_IMAGEN, TOPE_IMAGEN } from './catalogo/imagen.js';
@@ -112,6 +113,8 @@ export async function crearAppCon(
   modulo: Type | DynamicModule,
   entorno: Entorno,
   destinoDeRegistro?: DestinoDeRegistro,
+  /** Solo las pruebas: un verificador de Cloudflare Access con claves y reloj propios. */
+  verificadorAccess?: VerificadorAccess,
 ): Promise<NestFastifyApplication> {
   const adaptador = new FastifyAdapter({
     ...opcionesDeRegistro(entorno, destinoDeRegistro),
@@ -162,6 +165,21 @@ export async function crearAppCon(
     ponerCabeceras(peticion, respuesta);
     listo();
   });
+  // Cloudflare Access (8.2, ADR-032): todo /admin-api exige su JWT antes de cualquier otra
+  // cosa, incluso el login. Se mira la ruta registrada y también la URL tal como llegó, para
+  // que una ruta inexistente bajo /admin-api no responda distinto con o sin Access.
+  const access =
+    verificadorAccess ??
+    (entorno.ACCESS &&
+      new VerificadorAccess(entorno.ACCESS, { avisar: (mensaje) => fastify.log.warn(mensaje) }));
+  if (access) {
+    fastify.addHook('onRequest', async (peticion) => {
+      const ruta = peticion.url.split('?', 1)[0] ?? '';
+      if (esRutaDelAdmin(peticion.routeOptions.url ?? '') || esRutaDelAdmin(ruta)) {
+        await access.verificar(peticion.headers[CABECERA_ACCESS]);
+      }
+    });
+  }
   fastify.addHook('onResponse', (peticion, respuesta, listo) => {
     registrarSolicitud(peticion, respuesta);
     listo();
