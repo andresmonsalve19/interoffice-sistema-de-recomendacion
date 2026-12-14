@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Imagen de las apps Node sin frontend (api, worker). Uso:
 #   docker build -f infra/docker/node.Dockerfile --build-arg APP=api -t interoffice-api .
 

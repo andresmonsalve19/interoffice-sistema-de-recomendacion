@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # Imagen que aplica las migraciones de Prisma (`prisma migrate deploy`) en el despliegue (8.3).
 # La API no lleva el CLI de Prisma (solo dependencias de producción): esta imagen sí, y nada más.
 # Corre con el rol DUEÑO de las tablas (MIGRATION_DATABASE_URL), nunca con el de la aplicación.
