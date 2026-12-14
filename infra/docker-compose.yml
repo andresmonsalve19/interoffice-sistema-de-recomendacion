@@ -1,0 +1,300 @@
+# Despliegue de producción en el VPS (tarea 8.3, docs/05 §5-§7, ADR-031).
+# No se usa a mano: lo corre infra/scripts/desplegar.sh, que agrega el .env del servidor
+# (/opt/interoffice/.env, sin secretos), el TAG de la versión y los rangos de Cloudflare.
+#
+# - Solo Caddy publica puertos (80 y 443 en TCP); el filtro de Cloudflare va en DOCKER-USER
+#   (infra/vps/endurecer.sh, ADR-030).
+# - Redes separadas: `borde` (Caddy con las apps), `datos` (PostgreSQL), `importaciones` y
+#   `salida` (internet, solo para la API y el worker). Las internas no tienen salida.
+# - CARPETA (por defecto /opt/interoffice) solo cambia para probar el compose en otra máquina.
+# - Contraseñas y claves como secretos de Docker (archivos en /opt/interoffice/secretos, que crea
+#   infra/scripts/crear-secretos.sh): no aparecen en `docker inspect` (docs/03 §8, P4).
+# - Todo contenedor corre sin root, sin capacidades, sin escalar privilegios y con el sistema de
+#   archivos de solo lectura, con topes de memoria y de procesos (docs/03 §8, P2).
+name: interoffice
+
+x-endurecido: &endurecido
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  init: true
+
+x-salud-http: &salud-http
+  interval: 15s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+
+services:
+  caddy:
+    <<: *endurecido
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # Sin root: Docker deja a los contenedores escuchar en puertos bajos
+    # (net.ipv4.ip_unprivileged_port_start=0), así que no hace falta NET_BIND_SERVICE.
+    user: '10080:10080'
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    environment:
+      DOMINIO_WEB: ${DOMINIO_WEB:?Falta DOMINIO_WEB}
+      DOMINIO_ADMIN: ${DOMINIO_ADMIN:?Falta DOMINIO_ADMIN}
+      MODO_TLS: ${MODO_TLS:-origen}
+      # Los mismos rangos del filtro de red (/etc/interoffice/rangos-cloudflare): los pasa
+      # desplegar.sh, porque el Caddyfile no puede importar un archivo dentro de una directiva.
+      RANGOS_CLOUDFLARE: ${RANGOS_CLOUDFLARE:?Falta RANGOS_CLOUDFLARE (lo pone desplegar.sh)}
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    ports:
+      - '80:80/tcp'
+      - '443:443/tcp'
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificado de origen de Cloudflare (docs/05 §4): la llave, del UID 10080 y modo 400.
+      - ${CARPETA:-/opt/interoffice}/certs:/certs:ro
+    tmpfs:
+      - /data:size=8m,uid=10080,gid=10080,mode=0700
+      - /config:size=1m,uid=10080,gid=10080,mode=0700
+      - /tmp:size=8m,uid=10080,gid=10080,mode=0700
+    networks:
+      publica:
+      borde:
+        # La API solo cree en X-Forwarded-For si viene de esta IP (PROXY_CONFIABLE).
+        ipv4_address: 172.30.10.10
+    mem_limit: 256m
+    pids_limit: 128
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+      admin: { condition: service_healthy }
+
+  postgres:
+    <<: *endurecido
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    # El usuario postgres de la imagen: así el entrypoint no necesita chown ni gosu (sin
+    # capacidades). El volumen nuevo hereda el dueño de la carpeta de la imagen.
+    user: '999:999'
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_clave
+      # Rol sin privilegios para la API y los workers (lo crea init/02-roles.sh).
+      APP_DB_USER: ${APP_DB_USER:?Falta APP_DB_USER}
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_clave
+    secrets: [postgres_clave, app_db_clave]
+    volumes:
+      - postgres-datos:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775
+      - /tmp:size=64m,uid=999,gid=999,mode=0700
+    networks: [datos, importaciones]
+    mem_limit: 2g
+    pids_limit: 256
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  migraciones:
+    # Solo corre en el despliegue, antes de levantar la nueva versión (desplegar.sh). Usa el rol
+    # dueño de las tablas; la API y los workers no lo tienen.
+    <<: *endurecido
+    restart: 'no'
+    profiles: [migraciones]
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-migraciones:${TAG:?Falta TAG}
+    entrypoint:
+      - sh
+      - -c
+      - 'MIGRATION_DATABASE_URL="$$(cat /run/secrets/database_url_migraciones)" exec node_modules/.bin/prisma "$$@"'
+      - prisma
+    command: ['migrate', 'deploy']
+    secrets: [database_url_migraciones]
+    tmpfs: ['/tmp:size=32m']
+    networks: [datos]
+    mem_limit: 512m
+    pids_limit: 64
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *endurecido
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-api:${TAG:?Falta TAG}
+    environment:
+      NODE_ENV: production
+      API_PUERTO: 4000
+      PROXY_CONFIABLE: 172.30.10.10
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      MASTER_KEY_FILE: /run/secrets/master_key
+      MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
+      TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
+      SMTP_URL_FILE: /run/secrets/smtp_url
+      WEB_ORIGEN: https://${DOMINIO_WEB:?Falta DOMINIO_WEB}
+      ADMIN_ORIGEN: https://${DOMINIO_ADMIN:?Falta DOMINIO_ADMIN}
+      CORREO_REMITENTE: ${CORREO_REMITENTE:?Falta CORREO_REMITENTE}
+      IMAGENES_DIR: /data/uploads/imagenes
+      IMPORTACIONES_DIR: /data/importaciones
+      # Apagados hasta que context/12 B68, B70 y B72 se cierren (docs/05 §7).
+      EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-no}
+      OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-no}
+      MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-no}
+    secrets: [database_url_app, master_key, turnstile_secret, smtp_url]
+    volumes:
+      # Carpetas que crea endurecer.sh para el usuario `node` (UID 1000).
+      - ${CARPETA:-/opt/interoffice}/data/uploads:/data/uploads
+      - ${CARPETA:-/opt/interoffice}/data/importaciones:/data/importaciones
+    tmpfs: ['/tmp:size=64m']
+    # Salida a internet: proveedores de IA, Turnstile y el correo.
+    networks: [borde, datos, salida]
+    mem_limit: 1g
+    pids_limit: 256
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      <<: *salud-http
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  worker:
+    <<: *endurecido
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-worker:${TAG:?Falta TAG}
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      SMTP_URL_FILE: /run/secrets/smtp_url
+      CORREO_REMITENTE: ${CORREO_REMITENTE:?Falta CORREO_REMITENTE}
+    secrets: [database_url_app, smtp_url]
+    tmpfs: ['/tmp:size=32m']
+    networks: [datos, salida]
+    mem_limit: 512m
+    pids_limit: 128
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker-importaciones:
+    # Analiza y aplica las importaciones por Excel (ADR-009), aparte: un archivo hostil no tumba
+    # la API ni las colas de correo. Solo ve PostgreSQL: sin internet.
+    <<: *endurecido
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-worker:${TAG:?Falta TAG}
+    command: ['node', 'dist/importaciones.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      IMPORTACIONES_DIR: /data/importaciones
+    secrets: [database_url_app]
+    volumes:
+      - ${CARPETA:-/opt/interoffice}/data/importaciones:/data/importaciones
+    tmpfs: ['/tmp:size=64m']
+    networks: [importaciones]
+    mem_limit: 768m
+    pids_limit: 128
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  embeddings:
+    # Herramienta a mano (docs/05 §7): docker compose --profile herramientas run --rm embeddings
+    # productos. La clave de OpenAI solo la ve este contenedor.
+    <<: *endurecido
+    restart: 'no'
+    profiles: [herramientas]
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-worker:${TAG:?Falta TAG}
+    entrypoint: ['node', 'dist/embeddings/cli.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    secrets: [database_url_app, openai_api_key]
+    tmpfs: ['/tmp:size=32m']
+    networks: [datos, salida]
+    mem_limit: 512m
+    pids_limit: 64
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *endurecido
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-web:${TAG:?Falta TAG}
+    environment:
+      PORT: 3000
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Falta TURNSTILE_SITE_KEY}
+    tmpfs:
+      - /tmp:size=32m
+      - /app/apps/web/.next/cache:size=64m,uid=1000,gid=1000
+    # Solo Caddy le habla; el navegador llega a la API por Caddy, no por la web.
+    networks: [borde]
+    mem_limit: 512m
+    pids_limit: 128
+    healthcheck:
+      <<: *salud-http
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  admin:
+    <<: *endurecido
+    image: ghcr.io/${GHCR_OWNER:?Falta GHCR_OWNER}/interoffice-admin:${TAG:?Falta TAG}
+    environment:
+      PORT: 3002
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Falta TURNSTILE_SITE_KEY}
+    tmpfs:
+      - /tmp:size=32m
+      - /app/apps/admin/.next/cache:size=64m,uid=1000,gid=1000
+    networks: [borde]
+    mem_limit: 384m
+    pids_limit: 128
+    healthcheck:
+      <<: *salud-http
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+networks:
+  # La única con puertos publicados: solo Caddy.
+  publica:
+  borde:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  datos:
+    internal: true
+  importaciones:
+    internal: true
+  salida:
+
+volumes:
+  postgres-datos:
+
+# Archivos que crea infra/scripts/crear-secretos.sh (carpeta 700 de deploy, archivos 444).
+secrets:
+  postgres_clave:
+    file: ${CARPETA:-/opt/interoffice}/secretos/postgres_clave
+  app_db_clave:
+    file: ${CARPETA:-/opt/interoffice}/secretos/app_db_clave
+  database_url_app:
+    file: ${CARPETA:-/opt/interoffice}/secretos/database_url_app
+  database_url_migraciones:
+    file: ${CARPETA:-/opt/interoffice}/secretos/database_url_migraciones
+  master_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/master_key
+  turnstile_secret:
+    file: ${CARPETA:-/opt/interoffice}/secretos/turnstile_secret
+  smtp_url:
+    file: ${CARPETA:-/opt/interoffice}/secretos/smtp_url
+  openai_api_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/openai_api_key

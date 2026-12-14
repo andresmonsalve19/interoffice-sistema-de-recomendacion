@@ -1,0 +1,153 @@
+# Caddy de producción (tareas 8.2 y 8.3, docs/05 §4 y §6, ADR-030). Único contenedor que publica
+# puertos (80 y 443). Recibe solo tráfico de Cloudflare y lo reparte por host:
+#   {$DOMINIO_WEB}:   /api/cliente/* y /api/health → api · lo demás → web
+#   {$DOMINIO_ADMIN}: /admin-api/*                 → api · lo demás → admin
+# Las variables vienen del .env del servidor (infra/.env.example). RANGOS_CLOUDFLARE la exporta
+# infra/scripts/desplegar.sh desde el archivo que valida e instala infra/vps/endurecer.sh, el mismo
+# del filtro de red: Caddy expande la variable antes de separar los tokens, cosa que `import` no
+# hace en medio de una directiva.
+
+{
+	# Sin panel de administración de Caddy ni certificados automáticos: el certificado de origen
+	# de Cloudflare va montado en /certs (Full strict, context/12 B74).
+	admin off
+	auto_https disable_redirects
+	servers {
+		# La IP real del cliente: solo se cree en CF-Connecting-IP si quien conecta es Cloudflare.
+		trusted_proxies static {$RANGOS_CLOUDFLARE}
+		client_ip_headers CF-Connecting-IP
+		trusted_proxies_strict
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+		# Cloudflare llega al origen por HTTP/1.1 y HTTP/2; sin HTTP/3.
+		protocols h1 h2
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Certificado de origen de Cloudflare (15 años, solo lo acepta Cloudflare).
+(tls_origen) {
+	tls /certs/origen.pem /certs/origen.key
+}
+
+# Solo para probar el compose en una máquina local (MODO_TLS=interno): certificado de la CA
+# interna de Caddy, que guarda en /data (tmpfs). Nunca en el VPS.
+(tls_interno) {
+	tls internal
+}
+
+# Quien no llega por Cloudflare (alguien que conoce la IP del VPS) no pasa: así no se salta el
+# WAF ni, en el panel, Cloudflare Access. UFW no sirve para esto porque Docker se lo salta.
+# Va en un `handle` y antes que los demás: Caddy evalúa `handle` antes que `abort` y `respond`,
+# y entre varios `handle` gana el primero que coincide.
+(solo_cloudflare) {
+	@fuera_de_cloudflare not remote_ip {$RANGOS_CLOUDFLARE}
+	handle @fuera_de_cloudflare {
+		abort
+	}
+}
+
+(cabeceras_comunes) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+		-X-Powered-By
+	}
+}
+
+# Hacia la API: la IP del cliente en X-Forwarded-For (la API solo confía en Caddy, docs/03 §8 P5),
+# sin las cabeceras de Cloudflare, y sin esperar a llenar el búfer (chat y tablero en vivo por SSE).
+(a_la_api) {
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-For {client_ip}
+		header_up -CF-Connecting-IP
+		header_up -True-Client-IP
+		header_up -X-Real-IP
+		flush_interval -1
+	}
+}
+
+{$DOMINIO_WEB} {
+	import tls_{$MODO_TLS:origen}
+	import solo_cloudflare
+	import cabeceras_comunes
+
+	# La web del cliente solo manda JSON pequeño a la API (la API tiene su propio tope de 64 KB).
+	request_body {
+		max_size 1MB
+	}
+
+	handle /api/cliente/* {
+		import a_la_api
+	}
+	handle /api/health {
+		import a_la_api
+	}
+	# Nada más de la API se ve desde la web, en especial /admin-api.
+	handle /api/* {
+		respond 404
+	}
+	handle /admin-api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+{$DOMINIO_ADMIN} {
+	import tls_{$MODO_TLS:origen}
+	import solo_cloudflare
+	import cabeceras_comunes
+
+	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga;
+	# la firma se valida en la API (tarea 8.2, context/12 B74).
+	@sin_access not header Cf-Access-Jwt-Assertion *
+	handle @sin_access {
+		respond 403
+	}
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+	}
+
+	# Topes por ruta, un poco por encima de los de la API (imagen 5 MB, Excel 10 MB, docs/03 §13).
+	@subida_imagen path_regexp ^/admin-api/productos/[^/]+/imagenes$
+	request_body @subida_imagen {
+		max_size 6MB
+	}
+	@subida_excel path /admin-api/importaciones
+	request_body @subida_excel {
+		max_size 11MB
+	}
+	@resto not path_regexp ^/admin-api/(productos/[^/]+/imagenes|importaciones)$
+	request_body @resto {
+		max_size 1MB
+	}
+
+	handle /admin-api/* {
+		import a_la_api
+	}
+	# La API del cliente no se ve desde el panel.
+	handle /api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy admin:3002
+	}
+}
+
+# Por la IP o un host desconocido: nada.
+:443 {
+	import tls_{$MODO_TLS:origen}
+	abort
+}
+:80 {
+	abort
+}
