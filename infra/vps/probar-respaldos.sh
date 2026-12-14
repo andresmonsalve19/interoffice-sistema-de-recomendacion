@@ -42,7 +42,8 @@ pasa() {
 # ── Comandos de mentira ───────────────────────────────────────────────────────────────────
 # Registran en $LOG. Fallas a pedido con archivos en $DATOS: sin_bd, dos_bd, dump_falla,
 # backup_falla, forget_falla, restore_falla, pg_restore_falla, no_arranca, otra_migracion,
-# otra_tabla, otras_filas, stats_falla y repo_existe (cat config; init falla si ya existe).
+# otra_tabla, otras_filas, stats_falla, check_falla, backup_incompleto (sale con 3), bd_arrancando
+# (pg_isready falla en la BD de producción) y repo_existe (cat config; init falla si ya existe).
 # Con RESTIC_DE_VERDAD, el restic de mentira registra la llamada y le pasa todo al de verdad.
 mkdir -p "$TMP/bin"
 cat >"$TMP/bin/docker" <<'FALSO'
@@ -85,7 +86,10 @@ case "$1" in
         [[ "$*" == *--list* ]] && exit 0
         hay pg_restore_falla && exit 1
         exit 0 ;;
-      pg_isready) hay no_arranca && exit 1; exit 0 ;;
+      pg_isready)
+        if [[ "$contenedor" == interoffice-prueba-restauracion ]]; then hay no_arranca && exit 1
+        else hay bd_arrancando && exit 1; fi
+        exit 0 ;;
       psql)
         if [[ "$contenedor" == interoffice-prueba-restauracion ]]; then manifiesto prueba; else manifiesto bd; fi
         exit 0 ;;
@@ -116,6 +120,7 @@ case "$1" in
       [[ "$ruta" == /* ]] && (cd / && cp -a --parents "${ruta#/}" "$destino/")
     done
     echo '{"message_type":"summary","files_new":3,"snapshot_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}'
+    hay backup_incompleto && exit 3
     exit 0 ;;
   restore)
     hay restore_falla && exit 1
@@ -124,7 +129,8 @@ case "$1" in
     cp -a "$DATOS/repo/." "$destino/"
     exit 0 ;;
   forget) hay forget_falla && exit 1; exit 0 ;;
-  check | snapshots) exit 0 ;;
+  check) hay check_falla && exit 1; exit 0 ;;
+  snapshots) echo "instantáneas de mentira"; exit 0 ;;
 esac
 echo "restic de mentira: no sé hacer «$*»" >&2
 exit 1
@@ -149,11 +155,13 @@ chmod +x "$TMP/bin"/*
 # Un escenario limpio: carpetas de la app, configuración de restic y registro vacío.
 nuevo() {
   ESC="$TMP/esc$RANDOM$RANDOM"
-  mkdir -p "$ESC"/{datos,app/data/uploads/imagenes,app/data/importaciones,app/secretos,conf,trabajo,cache,unidades,sbin,docker}
+  mkdir -p "$ESC"/{datos,app/data/uploads/imagenes,app/data/importaciones,app/secretos,app/certs,conf,trabajo,cache,unidades,sbin,docker}
   export LOG="$ESC/log" DATOS="$ESC/datos" CARPETA="$ESC/app" CONF="$ESC/conf" TRABAJO="$ESC/trabajo"
   export CACHE="$ESC/cache" UNIDADES="$ESC/unidades" BINARIO="$ESC/sbin/interoffice-respaldos"
   export RESPALDOS_SIN_ROOT=1 ESPERA_BD_S=3 ESPERA_CANDADO_S=1 MARGEN_DISCO_BYTES=0
-  export DIR_DOCKER="$ESC/docker"
+  export DIR_DOCKER="$ESC/docker" DIA_SEMANA=3
+  # Si el script no las quitara, restic las vería (el registro dice otra=).
+  export RESTIC_PASSWORD=no-debe-pasar RESTIC_PASSWORD_COMMAND=no-debe-pasar
   [[ ":$PATH:" == *":$TMP/bin:"* ]] || export PATH="$TMP/bin:$PATH"
   unset IMAGEN_BD RESTIC_DE_VERDAD
   : >"$LOG"
@@ -163,6 +171,7 @@ nuevo() {
   echo imagen >"$CARPETA/data/uploads/imagenes/b.webp"
   echo excel >"$CARPETA/data/importaciones/clientes.xlsx"
   echo MASTER >"$CARPETA/secretos/master_key"
+  echo LLAVE-TLS >"$CARPETA/certs/origen.key"
   printf 'RESTIC_REPOSITORY=s3:https://cuenta.r2.cloudflarestorage.com/respaldos\nAWS_ACCESS_KEY_ID=llave1234\nAWS_SECRET_ACCESS_KEY=secreto1234567890\nRESTIC_PASSWORD=no-debe-pasar\nPATH_MALO=no-debe-pasar\n' >"$CONF/restic.env"
   echo clave >"$CONF/clave"
   touch "$DATOS/repo_existe"
@@ -182,7 +191,8 @@ no_contiene "$LOG" "secretos" "secretos/ no va al backup"
 no_contiene "$LOG" "importaciones" "importaciones/ no va al backup"
 no_contiene "$LOG" "certs" "certs/ no va al backup"
 contiene "$LOG" "--group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune" "retención 7/4/6"
-contiene "$LOG" "restic check" "revisa el repositorio"
+contiene "$LOG" "restic check |" "revisa el índice del repositorio entre semana"
+no_contiene "$LOG" "--read-data-subset" "entre semana no lee los datos"
 contiene "$LOG" "repo=s3:https://cuenta.r2.cloudflarestorage.com/respaldos clave=$CONF/clave llave=llave1234 cache=$CACHE otra= |" \
   "restic recibe el repositorio, la contraseña por archivo, la llave y la caché; nada más del archivo"
 contiene "$TRABAJO/ultimo-respaldo" "0123456789abcdef" "anota la última instantánea"
@@ -192,6 +202,38 @@ contiene "$DATOS/repo$TRABAJO/manifiesto.txt" "migracion 20261201000000_inicial"
 contiene "$DATOS/repo$TRABAJO/manifiesto.txt" "tabla public.Producto 2" "el manifiesto lleva las filas por tabla"
 contiene "$DATOS/repo$TRABAJO/manifiesto.txt" "imagenes 2" "el manifiesto lleva cuántas imágenes hay"
 [[ "$(stat -c %a "$TRABAJO")" == 700 ]] && ok "la carpeta de trabajo queda en 700" || no "la carpeta de trabajo no es 700"
+contiene "$LOG" "pg_isready -q -U dueno -d interoffice" "espera a que PostgreSQL responda antes del volcado"
+pasa "estado después de un backup" bash "$R" estado
+contiene "$LOG" "restic snapshots --retry-lock 5m --host interoffice --tag interoffice --compact" \
+  "estado espera si el repositorio está tomado"
+contiene "$TMP/salida" "Respaldo, último éxito: " "estado muestra el último respaldo"
+contiene "$TMP/salida" "Prueba de restauración, último éxito: ninguno" "estado dice que aún no hay prueba"
+no_contiene "$TMP/salida" "⚠" "estado sin fallas no avisa"
+touch "$DATOS/check_falla"
+falla_con "si el check falla" "restic check encontró problemas" bash "$R" respaldar
+contiene "$TRABAJO/ultimo-respaldo" "0123456789abcdef" "el backup que sí quedó se anota igual"
+contiene "$TRABAJO/ultima-falla-respaldo" "restic check encontró problemas" "anota la falla"
+bash "$R" estado >"$TMP/salida" 2>&1 || true
+contiene "$TMP/salida" "⚠ Respaldo: la última corrida falló" "estado avisa que la última corrida falló"
+rm "$DATOS/check_falla"
+sleep 1
+bash "$R" respaldar >/dev/null 2>&1
+bash "$R" estado >"$TMP/salida" 2>&1 || true
+no_contiene "$TMP/salida" "⚠" "un éxito después de la falla ya no avisa"
+
+nuevo
+: >"$LOG"
+pasa "un domingo" env DIA_SEMANA=7 bash "$R" respaldar
+contiene "$LOG" "restic check --read-data-subset 10%" "los domingos lee el 10 % de los datos"
+nuevo
+touch "$DATOS/backup_incompleto"
+pasa "si restic no pudo leer algún archivo (sale con 3)" bash "$R" respaldar
+contiene "$TMP/salida" "quedó sin ellos" "avisa que el backup quedó incompleto"
+contiene "$TRABAJO/ultimo-respaldo" "incompleto" "lo anota como incompleto"
+nuevo
+touch "$DATOS/bd_arrancando"
+falla_con "con PostgreSQL arrancando" "PostgreSQL no responde después de 3 s" bash "$R" respaldar
+no_contiene "$LOG" "pg_dump" "no vuelca una BD que no responde"
 
 nuevo
 touch "$DATOS/sin_bd"
@@ -223,6 +265,7 @@ falla_con "si restic backup falla" "restic backup falló" bash "$R" respaldar
 nuevo
 touch "$DATOS/forget_falla"
 falla_con "si la retención falla" "restic forget falló" bash "$R" respaldar
+contiene "$TRABAJO/ultimo-respaldo" "0123456789abcdef" "si la retención falla, el backup se anota igual"
 nuevo
 rm "$CONF/restic.env"
 falla_con "sin restic.env" "Falta $CONF/restic.env" bash "$R" respaldar
@@ -249,7 +292,9 @@ contiene "$LOG" "restic restore latest --quiet --host interoffice --tag interoff
 contiene "$LOG" "docker run -d --name interoffice-prueba-restauracion --network none --user 999:999 --cap-drop ALL" \
   "la BD de prueba va sin red, sin root y sin capacidades"
 contiene "$LOG" "--read-only" "la BD de prueba con disco de solo lectura"
-contiene "$LOG" "--memory 1g --cpus 1 --pids-limit 256" "la BD de prueba con topes de memoria, CPU y procesos"
+contiene "$LOG" "--memory 1g --cpus 1 --pids-limit 256 --shm-size 256m" \
+  "la BD de prueba con topes de memoria, CPU y procesos, y la memoria compartida de producción"
+contiene "$LOG" "-v /var/lib/postgresql/data " "la BD de prueba en un volumen anónimo"
 contiene "$LOG" "restic stats latest --host interoffice --tag interoffice --mode restore-size --json" \
   "mide el último backup antes de restaurarlo"
 contiene "$LOG" "sha256:aaaa" "con la misma imagen que corre en producción (por digest)"
@@ -269,7 +314,10 @@ nuevo
 bash "$R" respaldar >/dev/null
 touch "$DATOS/otra_migracion"
 falla_con "con otras migraciones" "no coincide con el backup" bash "$R" probar
-[[ ! -e "$TRABAJO/ultima-prueba" ]] && ok "una prueba fallida no se anota" || no "anotó una prueba fallida"
+[[ ! -e "$TRABAJO/ultima-prueba" ]] && ok "una prueba fallida no cuenta como éxito" || no "anotó una prueba fallida"
+contiene "$TRABAJO/ultima-falla-prueba" "no coincide con el backup" "anota la falla de la prueba"
+bash "$R" estado >"$TMP/salida" 2>&1 || true
+contiene "$TMP/salida" "⚠ Prueba de restauración: la última corrida falló" "estado avisa la prueba fallida"
 [[ ! -e "$DATOS/prueba_corriendo" ]] && ok "también borra la BD de prueba si falla" || no "la BD de prueba quedó corriendo"
 nuevo
 bash "$R" respaldar >/dev/null
@@ -336,6 +384,12 @@ contiene "$UNIDADES/interoffice-respaldo.service" \
 contiene "$UNIDADES/interoffice-respaldo.service" "UMask=0077" "el servicio crea archivos solo para root"
 contiene "$UNIDADES/interoffice-respaldo.service" "SystemCallFilter=@system-service" "el servicio con filtro de llamadas"
 contiene "$UNIDADES/interoffice-prueba-restauracion.service" "InaccessiblePaths=" "la prueba con el mismo endurecimiento"
+contiene "$UNIDADES/interoffice-respaldo.service" "Restart=on-failure" "reintenta un fallo pasajero"
+contiene "$UNIDADES/interoffice-respaldo.service" "StartLimitBurst=3" "con un tope de reintentos"
+contiene "$UNIDADES/interoffice-prueba-restauracion.service" \
+  "After=network-online.target docker.service interoffice-respaldo.service" \
+  "la prueba espera al respaldo si los dos arrancan juntos"
+no_contiene "$UNIDADES/interoffice-respaldo.service" "interoffice-respaldo.service" "el respaldo no se espera a sí mismo"
 contiene "$UNIDADES/interoffice-respaldo.timer" "OnCalendar=*-*-* 02:00:00" "backup diario a las 02:00"
 contiene "$UNIDADES/interoffice-prueba-restauracion.service" "ExecStart=$BINARIO probar" "la prueba corre 'probar'"
 contiene "$UNIDADES/interoffice-prueba-restauracion.timer" "OnCalendar=*-*-01 03:30:00" "prueba el día 1 de cada mes"
@@ -379,6 +433,26 @@ nuevo
 rm "$CONF/restic.env"
 printf 'http://inseguro.example/x\n' >"$ESC/entrada"
 falla_con "un repositorio sin https" "s3:https://" bash "$R" instalar <"$ESC/entrada"
+nuevo
+rm "$CONF/restic.env"
+printf 's3:https://cuenta.r2.cloudflarestorage.com/respaldos\nllave con espacios\nsecreto1234567890abc\n' >"$ESC/entrada"
+falla_con "una llave de acceso inválida" "llave de acceso no parece válida" bash "$R" instalar <"$ESC/entrada"
+[[ ! -e "$CONF/restic.env" ]] && ok "no guarda una llave inválida" || no "guardó una llave inválida"
+nuevo
+rm "$CONF/restic.env"
+printf 's3:https://cuenta.r2.cloudflarestorage.com/respaldos\nllave1234\ncorto\n' >"$ESC/entrada"
+falla_con "una llave secreta inválida" "llave secreta no parece válida" bash "$R" instalar <"$ESC/entrada"
+nuevo
+rm "$CONF/restic.env"
+printf 's3:https://cuenta.r2.cloudflarestorage.com/respaldos\nllave1234\nsecreto1234567890abc\n' >"$ESC/entrada"
+# Como si restic no estuviera instalado (en la CI sí lo está): `command -v restic` falla.
+# shellcheck disable=SC2317
+command() { [[ "$*" == "-v restic" ]] && return 1; builtin command "$@"; }
+export -f command
+bash "$R" instalar <"$ESC/entrada" >"$TMP/salida" 2>&1 || true
+unset -f command
+contiene "$LOG" "apt-get update -qq" "sin restic, actualiza la lista de paquetes"
+contiene "$LOG" "apt-get install -y -qq restic" "y lo instala de Ubuntu"
 
 echo "con restic de verdad"
 if [[ -n "$RESTIC_REAL" ]]; then
@@ -391,10 +465,17 @@ if [[ -n "$RESTIC_REAL" ]]; then
   grep -Eq '^[0-9TZ:-]+ [0-9a-f]{8,64}$' "$TRABAJO/ultimo-respaldo" && ok "saca el id de la instantánea" ||
     no "no sacó el id de la instantánea ($(cat "$TRABAJO/ultimo-respaldo" 2>/dev/null))"
   pasa "un segundo backup, con la retención y el check" bash "$R" respaldar
-  [[ "$("$RESTIC_REAL" -r "$ESC/repo" --password-file "$CONF/clave" snapshots --json | grep -o '"id"' | wc -l)" == 1 ]] &&
+  [[ "$(env -u RESTIC_PASSWORD -u RESTIC_PASSWORD_COMMAND "$RESTIC_REAL" -r "$ESC/repo" \
+    --password-file "$CONF/clave" snapshots --json | grep -o '"id"' | wc -l)" == 1 ]] &&
     ok "la retención deja un backup por día" || no "la retención no dejó un solo backup del día"
   pasa "la prueba de restauración" bash "$R" probar
   contiene "$TMP/salida" "Imágenes restauradas: 2" "restaura las imágenes"
+  if "$RESTIC_REAL" snapshots --help 2>/dev/null | grep -q -- --retry-lock; then
+    pasa "estado" bash "$R" estado
+    contiene "$TMP/salida" "Prueba de restauración, último éxito: " "estado con el restic de verdad"
+  else
+    echo "  (este restic no tiene --retry-lock, que llegó en la 0.16: estado se salta)"
+  fi
   pasa "restaurar en una carpeta nueva" bash "$R" restaurar "$ESC/restaurado"
   contiene "$ESC/restaurado$TRABAJO/bd.dump" "VOLCADO" "extrae el volcado"
   [[ ! -e "$ESC/restaurado$CARPETA/secretos" && ! -e "$ESC/restaurado$CARPETA/data/importaciones" ]] &&

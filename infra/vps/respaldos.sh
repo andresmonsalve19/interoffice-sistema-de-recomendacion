@@ -12,7 +12,7 @@
 # Órdenes (como root):
 #   interoffice-respaldos respaldar   pg_dump de la BD + imágenes + .env → restic, y retención
 #   interoffice-respaldos probar      restaura el último backup en una BD desechable y la revisa
-#   interoffice-respaldos estado      últimos backups y resultado del último respaldo y prueba
+#   interoffice-respaldos estado      últimos backups, último éxito y última falla de cada orden
 #   interoffice-respaldos restaurar <carpeta> [instantánea]
 #                                     solo extrae los archivos de un backup en <carpeta> (vacía);
 #                                     cargarlos en producción es a mano (docs/05 §8)
@@ -54,8 +54,14 @@ DIR_DOCKER="${DIR_DOCKER:-/var/lib/docker}"
 CONTENEDOR_PRUEBA=interoffice-prueba-restauracion
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
 
+# Si respaldar o probar fallan, queda anotado en $ANOTAR_FALLA (lo muestra `estado`): sin eso, la
+# revisión semanal solo vería el último éxito.
+ANOTAR_FALLA=""
 fallar() {
   echo "✖ $*" >&2
+  if [[ -n "$ANOTAR_FALLA" && -d "$TRABAJO" ]]; then
+    printf '%s falla: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >"$ANOTAR_FALLA" 2>/dev/null || true
+  fi
   exit 1
 }
 aviso() { echo "· $*"; }
@@ -124,8 +130,20 @@ contar_archivos() {
   if [[ -d "$1" ]]; then find "$1" -type f | wc -l | tr -d ' '; else echo 0; fi
 }
 
+# Espera a que PostgreSQL acepte conexiones: después de un reinicio, el timer (Persistent=true)
+# puede correr con el contenedor en marcha pero todavía arrancando.
+esperar_bd() {
+  local contenedor="$1" usuario="$2" bd="$3" i
+  for ((i = 0; i < ESPERA_BD_S; i++)); do
+    docker exec "$contenedor" pg_isready -q -U "$usuario" -d "$bd" && return 0
+    sleep 1
+  done
+  fallar "PostgreSQL no responde después de $ESPERA_BD_S s."
+}
+
 respaldar() {
-  local contenedor usuario bd volcado manifiesto rutas=() salida instantanea
+  local contenedor usuario bd volcado manifiesto rutas=() salida instantanea codigo=0 nota=""
+  ANOTAR_FALLA="$TRABAJO/ultima-falla-respaldo"
   [[ -f "$CARPETA/.env" ]] || fallar "Falta $CARPETA/.env."
   usuario="$(leer_de "$CARPETA/.env" POSTGRES_USER)"
   bd="$(leer_de "$CARPETA/.env" POSTGRES_DB)"
@@ -134,6 +152,7 @@ respaldar() {
   cargar_restic
   candado "$ESPERA_CANDADO_S"
   contenedor="$(contenedor_bd)"
+  esperar_bd "$contenedor" "$usuario" "$bd"
   volcado="$TRABAJO/bd.dump"
   manifiesto="$TRABAJO/manifiesto.txt"
   rm -f "$volcado" "$manifiesto"
@@ -155,20 +174,28 @@ respaldar() {
   rutas=("$volcado" "$manifiesto" "$CARPETA/.env")
   [[ -d "$CARPETA/data/uploads" ]] && rutas+=("$CARPETA/data/uploads")
   [[ -f "$CARPETA/cosign.pub" ]] && rutas+=("$CARPETA/cosign.pub")
+  # restic sale con 3 si no pudo leer algún archivo (p. ej. una imagen borrada a mitad del backup):
+  # la instantánea queda, sin ese archivo.
   salida="$(restic backup --json --quiet --host "$HOST_RESTIC" --tag "$ETIQUETA" "${rutas[@]}")" ||
-    fallar "restic backup falló."
+    codigo=$?
+  ((codigo == 0 || codigo == 3)) || fallar "restic backup falló."
   instantanea="$(grep -o '"snapshot_id":"[0-9a-f]*"' <<<"$salida" | tail -n 1 | cut -d'"' -f4)"
   [[ -n "$instantanea" ]] || fallar "restic no devolvió la instantánea."
+  if ((codigo == 3)); then
+    nota=" incompleto"
+    aviso "restic no pudo leer algunos archivos: el backup $instantanea quedó sin ellos."
+  fi
+  # Se anota ya: si la retención o el check fallan, el backup igual existe.
+  printf '%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$instantanea" "$nota" >"$TRABAJO/ultimo-respaldo"
   bien "Backup $instantanea"
 
   restic forget --quiet --host "$HOST_RESTIC" --tag "$ETIQUETA" --group-by host,tags \
     "${RETENCION[@]}" --prune || fallar "restic forget falló (el backup sí quedó)."
-  if [[ "$(date +%u)" == 7 ]]; then
+  if [[ "${DIA_SEMANA:-$(date +%u)}" == 7 ]]; then
     restic check --read-data-subset "$LEER_LOS_DOMINGOS" || fallar "restic check encontró problemas."
   else
     restic check || fallar "restic check encontró problemas."
   fi
-  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$instantanea" >"$TRABAJO/ultimo-respaldo"
   bien "Retención aplicada y repositorio revisado."
 }
 
@@ -221,11 +248,12 @@ limpiar_prueba() {
 
 probar() {
   local imagen contenedor destino volcado esperado obtenido i esperadas restauradas
+  ANOTAR_FALLA="$TRABAJO/ultima-falla-prueba"
   cargar_restic
   candado "$ESPERA_CANDADO_S"
   # Lo que dejó una prueba que murió sin limpiar (SIGKILL, falta de memoria o un reinicio).
   find "$TRABAJO" -maxdepth 1 -name 'prueba.*' -exec rm -rf {} +
-  # La misma imagen de PostgreSQL que corre en producción; sin ella, la de --imagen.
+  # La misma imagen de PostgreSQL que corre en producción; sin ella, la de IMAGEN_BD.
   imagen="${IMAGEN_BD:-}"
   if [[ -z "$imagen" ]]; then
     contenedor="$(contenedor_bd)"
@@ -254,7 +282,7 @@ probar() {
     --security-opt no-new-privileges --read-only \
     --tmpfs /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775 \
     --tmpfs /tmp:size=64m,uid=999,gid=999,mode=0700 \
-    -v /var/lib/postgresql/data --memory 1g --cpus 1 --pids-limit 256 \
+    -v /var/lib/postgresql/data --memory 1g --cpus 1 --pids-limit 256 --shm-size 256m \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=prueba "$imagen" >/dev/null ||
     fallar "No se pudo levantar la BD de prueba."
   # Por TCP: mientras corren los scripts de inicio, PostgreSQL solo escucha en el socket.
@@ -284,11 +312,29 @@ probar() {
   bien "Prueba de restauración superada."
 }
 
+# El último éxito y la última falla de una orden; avisa si la falla es la más reciente.
+mostrar_resultado() {
+  local nombre="$1" exito falla
+  exito="$(cat "$TRABAJO/$2" 2>/dev/null || true)"
+  falla="$(cat "$TRABAJO/$3" 2>/dev/null || true)"
+  echo "$nombre, último éxito: ${exito:-ninguno}"
+  [[ -z "$falla" ]] && return 0
+  echo "$nombre, última falla: $falla"
+  # Fechas ISO en UTC: se comparan como texto. Un backup que quedó pero cuyo check falló anota
+  # los dos en el mismo segundo: el empate cuenta como falla.
+  if ! [[ "${exito%% *}" > "${falla%% *}" ]]; then
+    echo "⚠ $nombre: la última corrida falló. Detalle: journalctl -u $4 -n 100"
+  fi
+}
+
 estado() {
   cargar_restic
-  restic snapshots --host "$HOST_RESTIC" --tag "$ETIQUETA" --compact || fallar "No se pudo leer el repositorio."
-  echo "Último respaldo: $(cat "$TRABAJO/ultimo-respaldo" 2>/dev/null || echo 'ninguno')"
-  echo "Última prueba de restauración: $(cat "$TRABAJO/ultima-prueba" 2>/dev/null || echo 'ninguna')"
+  # Espera si la retención o el check tienen el repositorio tomado.
+  restic snapshots --retry-lock 5m --host "$HOST_RESTIC" --tag "$ETIQUETA" --compact ||
+    fallar "No se pudo leer el repositorio."
+  mostrar_resultado "Respaldo" ultimo-respaldo ultima-falla-respaldo interoffice-respaldo.service
+  mostrar_resultado "Prueba de restauración" ultima-prueba ultima-falla-prueba \
+    interoffice-prueba-restauracion.service
 }
 
 restaurar() {
@@ -317,10 +363,15 @@ Description=Backup de Interoffice (BD e imágenes) con restic
 Wants=network-online.target
 After=network-online.target docker.service
 Requires=docker.service
+# Con un fallo pasajero (la red, el bucket) se reintenta: hasta 3 corridas en 12 h.
+StartLimitIntervalSec=12h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
 ExecStart=$BINARIO respaldar
+Restart=on-failure
+RestartSec=15min
 Nice=10
 IOSchedulingClass=idle
 PrivateTmp=yes
@@ -359,6 +410,7 @@ WantedBy=timers.target
 EOF
   sed -e 's/^Description=.*/Description=Prueba de restauración del backup de Interoffice/' \
     -e "s#^ExecStart=.*#ExecStart=$BINARIO probar#" \
+    -e 's/^After=.*/& interoffice-respaldo.service/' \
     "$UNIDADES/interoffice-respaldo.service" >"$UNIDADES/interoffice-prueba-restauracion.service"
   cat >"$UNIDADES/interoffice-prueba-restauracion.timer" <<'EOF'
 [Unit]
@@ -407,6 +459,7 @@ pedir_repositorio() {
 instalar() {
   ((EUID == 0)) || [[ "${RESPALDOS_SIN_ROOT:-0}" == 1 ]] || fallar "Corra 'instalar' con sudo."
   if ! command -v restic >/dev/null; then
+    apt-get update -qq >/dev/null || fallar "No se pudo actualizar la lista de paquetes."
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq restic >/dev/null || fallar "No se pudo instalar restic."
   fi
   bien "restic: $(restic version | head -n 1)"
