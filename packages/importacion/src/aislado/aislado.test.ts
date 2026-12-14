@@ -25,8 +25,9 @@ async function clientes(): Promise<Uint8Array> {
   return new Uint8Array(await wb.xlsx.writeBuffer());
 }
 
-// Cada prueba arranca un hilo con tsx: más lento que las demás.
-describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
+// Cada prueba arranca un hilo con tsx, sin caché: ~4 s sola, pero bajo `turbo test` (todos los
+// paquetes en paralelo) el archivo tarda unas 4 veces más y 30 s no alcanzaban.
+describe('lectores aislados en un hilo', { timeout: 60_000 }, () => {
   it('devuelven lo mismo que el lector directo', async () => {
     const archivo = await clientes();
     const directo = await leerClientes(archivo);
@@ -91,7 +92,7 @@ describe('lectores aislados en un hilo', { timeout: 30_000 }, () => {
   // Cinco análisis de dos en dos son tres tandas de hilos seguidas: el triple de plazo.
   it(
     'analizan como mucho dos archivos a la vez y atienden a todos',
-    { timeout: 90_000 },
+    { timeout: 180_000 },
     async () => {
       const archivo = await clientes();
       const resultados = await Promise.all(
