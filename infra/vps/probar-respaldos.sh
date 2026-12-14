@@ -609,9 +609,17 @@ if [[ -n "$RESTIC_REAL" ]]; then
   grep -Eq '^[0-9TZ:-]+ [0-9a-f]{8,64}$' "$TRABAJO/ultimo-respaldo" && ok "saca el id de la instantánea" ||
     no "no sacó el id de la instantánea ($(cat "$TRABAJO/ultimo-respaldo" 2>/dev/null))"
   pasa "un segundo backup, con la retención y el check" bash "$R" respaldar
-  [[ "$(env -u RESTIC_PASSWORD -u RESTIC_PASSWORD_COMMAND "$RESTIC_REAL" -r "$ESC/repo" \
-    --password-file "$CONF/clave" snapshots --json | grep -o '"id"' | wc -l)" == 1 ]] &&
-    ok "la retención deja un backup por día" || no "la retención no dejó un solo backup del día"
+  instantaneas() {
+    env -u RESTIC_PASSWORD -u RESTIC_PASSWORD_COMMAND "$RESTIC_REAL" -r "$ESC/repo" \
+      --password-file "$CONF/clave" snapshots "$@"
+  }
+  if [[ "$(instantaneas --json | grep -o '"id"' | wc -l)" == 1 ]]; then
+    ok "la retención deja un backup por día"
+  else
+    no "la retención no dejó un solo backup del día"
+    instantaneas --compact >&2 || true
+    grep -F "restic forget" "$LOG" >&2 || true
+  fi
   pasa "la prueba de restauración" bash "$R" probar
   contiene "$TMP/salida" "Imágenes restauradas: 2" "restaura las imágenes"
   if grep -q -- --retry-lock <<<"$("$RESTIC_REAL" snapshots --help 2>/dev/null)"; then
