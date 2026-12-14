@@ -36,6 +36,8 @@ export interface OpcionesErroresRemotos {
   version?: string | undefined;
   /** Tope de eventos por hora del proceso (el plan gratis de Sentry tiene un cupo al mes). */
   topePorHora?: number | undefined;
+  /** Tope de eventos por día del proceso: un error que se repite no agota el cupo del mes. */
+  topePorDia?: number | undefined;
   /** Para las pruebas: cómo se envía cada sobre. */
   enviar?: (
     url: string,
@@ -49,19 +51,35 @@ export type EtiquetasError = Readonly<Record<string, string>>;
 
 const ETIQUETA = /^[a-z_]{1,32}$/;
 const VALOR_ETIQUETA = /^[A-Za-z0-9_.:-]{1,200}$/;
-const CODIGO = /^[A-Za-z0-9_.-]{1,40}$/;
+// Empieza con una letra: un «código» de solo dígitos puede ser una cédula o un NIT.
+const CODIGO = /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/;
 const TIPO = /^[A-Za-z_$][A-Za-z0-9_$.]{0,99}$/;
 const MAX_MARCOS = 50;
+/** Un marco de la pila: una ruta de archivo y un nombre de función, nunca texto libre. */
+const ARCHIVO = /^(?:\/|node:|file:\/\/|[A-Za-z]:[\\/])[\w./\\@:+-]{1,300}$/;
+const FUNCION = /^(?:\?|(?:new |async )?[\w$.<>]{1,150}(?: \[as [\w$.]{1,80}\])?)$/;
+const MODULO = /^[\w$.@:/-]{1,200}$/;
+const LINEA_DE_PILA = /^\s+at /;
+/** El mismo tipo y código no se reporta dos veces en 10 minutos. */
+const REPETIDO_MS = 10 * 60_000;
+const MAX_VISTOS = 200;
+const analizarPila = createStackParser(nodeStackLineParser());
 
 let cliente: ServerRuntimeClient | undefined;
 let etiquetasFijas: Record<string, string> = {};
-let tope = 60;
-let ventana = { desde: 0, enviados: 0 };
+let tope = { hora: 30, dia: 100 };
+let ventanas = { hora: { desde: 0, enviados: 0 }, dia: { desde: 0, enviados: 0 } };
+let vistos = new Map<string, number>();
 
 /** ¿Es un DSN que Sentry acepta, con https? */
 export function esDsnValido(dsn: string): boolean {
   if (!/^https:\/\//.test(dsn)) return false;
   return makeDsn(dsn) !== undefined;
+}
+
+/** ¿Es una versión que puede ir como `release` (el commit de la imagen)? */
+export function esVersionValida(version: string): boolean {
+  return VALOR_ETIQUETA.test(version);
 }
 
 /** Envía un sobre con `fetch`, con un tope de 10 s. Devuelve el estado HTTP. */
@@ -101,8 +119,13 @@ export function iniciarErroresRemotos(opciones: OpcionesErroresRemotos): boolean
     console.warn('[errores] SENTRY_DSN no es un DSN https válido: el reporte queda apagado.');
     return false;
   }
-  tope = opciones.topePorHora ?? 60;
-  ventana = { desde: 0, enviados: 0 };
+  // Un segundo arranque no deja vivo el cliente anterior (sus envíos pendientes salen solos).
+  const anterior = cliente;
+  cliente = undefined;
+  if (anterior) void Promise.resolve(anterior.close(0)).catch(() => false);
+  tope = { hora: opciones.topePorHora ?? 30, dia: opciones.topePorDia ?? 100 };
+  ventanas = { hora: { desde: 0, enviados: 0 }, dia: { desde: 0, enviados: 0 } };
+  vistos = new Map();
   etiquetasFijas = { servicio: opciones.servicio };
   cliente = new ServerRuntimeClient({
     dsn: opciones.dsn,
@@ -114,21 +137,34 @@ export function iniciarErroresRemotos(opciones: OpcionesErroresRemotos): boolean
     runtime: { name: 'node', version: process.version },
     integrations: [dedupeIntegration()],
     transport: transporte(opciones.enviar ?? enviarConFetch),
-    stackParser: createStackParser(nodeStackLineParser()),
+    stackParser: analizarPila,
     sendDefaultPii: false,
     sendClientReports: false,
     maxBreadcrumbs: 0,
-    beforeSend: (evento, pista) => (dentroDelTope() ? eventoSinDatos(evento, pista) : null),
+    beforeSend: (evento, pista) => {
+      const limpio = eventoSinDatos(evento, pista);
+      return admitir(limpio.exception?.values?.[0]?.value ?? '') ? limpio : null;
+    },
   });
   cliente.init();
   return true;
 }
 
-/** Cuenta el evento en la hora actual; falso si ya se llegó al tope. */
-function dentroDelTope(ahora = Date.now()): boolean {
-  if (ahora - ventana.desde >= 3_600_000) ventana = { desde: ahora, enviados: 0 };
-  if (ventana.enviados >= tope) return false;
-  ventana.enviados += 1;
+/**
+ * ¿Sale este evento? No, si el mismo tipo y código ya salió hace menos de 10 minutos, o si ya se
+ * llegó al tope de la hora o del día: un 500 que alguien provoca desde afuera, o un SMTP caído que
+ * falla cada 10 minutos, no agotan el cupo del mes y dejan ver los errores nuevos.
+ */
+function admitir(clave: string, ahora = Date.now()): boolean {
+  const ultimo = vistos.get(clave);
+  if (ultimo !== undefined && ahora - ultimo < REPETIDO_MS) return false;
+  if (ahora - ventanas.hora.desde >= 3_600_000) ventanas.hora = { desde: ahora, enviados: 0 };
+  if (ahora - ventanas.dia.desde >= 86_400_000) ventanas.dia = { desde: ahora, enviados: 0 };
+  if (ventanas.hora.enviados >= tope.hora || ventanas.dia.enviados >= tope.dia) return false;
+  ventanas.hora.enviados += 1;
+  ventanas.dia.enviados += 1;
+  if (vistos.size >= MAX_VISTOS) vistos = new Map();
+  vistos.set(clave, ahora);
   return true;
 }
 
@@ -156,6 +192,43 @@ function codigoDe(error: unknown): string | undefined {
   return typeof codigo === 'string' && CODIGO.test(codigo) ? codigo : undefined;
 }
 
+/**
+ * Los marcos de la pila, leídos otra vez del error y no del evento: el analizador de Sentry toma
+ * cualquier línea con «at » del mensaje («chat de ventas, cédula …») como un marco. Aquí se quita
+ * el mensaje, solo cuentan las líneas que empiezan con «at » y cada marco necesita una ruta, una
+ * línea y una columna (auditoría de la 8.5).
+ */
+function marcosDe(error: unknown) {
+  if (!(error instanceof Error) || typeof error.stack !== 'string') return [];
+  let pila = error.stack;
+  if (error.message !== '') {
+    const inicio = pila.indexOf(error.message);
+    if (inicio >= 0) pila = pila.slice(inicio + error.message.length);
+  }
+  const lineas = pila.split('\n').filter((linea) => LINEA_DE_PILA.test(linea));
+  const marcos = analizarPila(lineas.join('\n')).flatMap(
+    ({ filename, module: modulo, function: funcion, lineno, colno, in_app }) =>
+      filename !== undefined &&
+      ARCHIVO.test(filename) &&
+      lineno !== undefined &&
+      colno !== undefined &&
+      (funcion === undefined || FUNCION.test(funcion)) &&
+      (modulo === undefined || MODULO.test(modulo))
+        ? [
+            {
+              filename,
+              ...(modulo !== undefined && { module: modulo }),
+              ...(funcion !== undefined && { function: funcion }),
+              lineno,
+              colno,
+              ...(in_app !== undefined && { in_app }),
+            },
+          ]
+        : [],
+  );
+  return marcos.slice(-MAX_MARCOS);
+}
+
 function tipoDe(error: unknown, tipoDelEvento: string | undefined): string {
   if (error instanceof Error && TIPO.test(error.name)) return error.name;
   if (tipoDelEvento && TIPO.test(tipoDelEvento)) return tipoDelEvento;
@@ -171,14 +244,7 @@ export function eventoSinDatos(evento: ErrorEvent, pista: EventHint): ErrorEvent
   const excepcion = evento.exception?.values?.at(-1);
   const tipo = tipoDe(original, excepcion?.type);
   const codigo = codigoDe(original);
-  const marcos = (excepcion?.stacktrace?.frames ?? []).slice(-MAX_MARCOS).map((marco) => ({
-    ...(marco.filename !== undefined && { filename: marco.filename }),
-    ...(marco.module !== undefined && { module: marco.module }),
-    ...(marco.function !== undefined && { function: marco.function }),
-    ...(marco.lineno !== undefined && { lineno: marco.lineno }),
-    ...(marco.colno !== undefined && { colno: marco.colno }),
-    ...(marco.in_app !== undefined && { in_app: marco.in_app }),
-  }));
+  const marcos = marcosDe(original);
   const etiquetas: Record<string, string> = { ...etiquetasFijas };
   const pedidas = (pista.data as { etiquetas?: unknown } | undefined)?.etiquetas;
   if (pedidas && typeof pedidas === 'object') {

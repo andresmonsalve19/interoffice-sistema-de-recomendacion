@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cerrarErroresRemotos,
   esDsnValido,
+  esVersionValida,
   iniciarErroresRemotos,
   reportarError,
 } from './errores-remotos.js';
@@ -15,7 +16,9 @@ interface Sobre {
   evento: Record<string, unknown>;
 }
 
-function prender(opciones: { topePorHora?: number; version?: string; falla?: boolean } = {}) {
+function prender(
+  opciones: { topePorHora?: number; topePorDia?: number; version?: string; falla?: boolean } = {},
+) {
   const sobres: Sobre[] = [];
   const activo = iniciarErroresRemotos({
     dsn: DSN,
@@ -23,6 +26,7 @@ function prender(opciones: { topePorHora?: number; version?: string; falla?: boo
     entorno: 'production',
     version: opciones.version,
     topePorHora: opciones.topePorHora,
+    topePorDia: opciones.topePorDia,
     enviar: (url, cuerpo, cabeceras) => {
       if (opciones.falla) return Promise.reject(new Error('sin red'));
       const texto = typeof cuerpo === 'string' ? cuerpo : new TextDecoder().decode(cuerpo);
@@ -43,6 +47,13 @@ function errorConDatos(mensaje = 'Fallo') {
   error.name = 'PrismaClientKnownRequestError';
   error.code = 'P2002';
   error.meta = { target: ['correo'], valor: 'ana.perez@correo.co' };
+  return error;
+}
+
+/** Un error de otro tipo, para que no cuente como repetido. */
+function errorDeTipo(nombre: string) {
+  const error = new Error('x');
+  error.name = nombre;
   return error;
 }
 
@@ -131,6 +142,8 @@ describe('errores remotos', () => {
   it('lo que no es un Error sale solo con su tipo', async () => {
     const { sobres } = prender();
     reportarError({ correo: 'ana@correo.co', clave: 'secreta' });
+    // Mismo tipo y sin código: cuenta como repetido (se revisa en otra prueba).
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000);
     reportarError('texto con ana@correo.co');
     await cerrarErroresRemotos();
     expect(sobres.map((s) => s.texto).join('\n')).not.toMatch(/ana@correo|secreta/);
@@ -142,11 +155,90 @@ describe('errores remotos', () => {
     ).toEqual(['Error', 'Error']);
   });
 
-  it('respeta el tope por hora', async () => {
+  it('respeta el tope por hora y el del día', async () => {
     const { sobres } = prender({ topePorHora: 2 });
-    for (const n of [1, 2, 3, 4]) reportarError(new Error(`distinto ${n}`));
+    for (const n of [1, 2, 3, 4]) reportarError(errorDeTipo(`Tipo${n}`));
     await cerrarErroresRemotos();
     expect(sobres).toHaveLength(2);
+
+    const otro = prender({ topePorHora: 10, topePorDia: 3 });
+    for (const n of [1, 2, 3, 4, 5]) reportarError(errorDeTipo(`Tipo${n}`));
+    await cerrarErroresRemotos();
+    expect(otro.sobres).toHaveLength(3);
+  });
+
+  it('el mismo tipo y código sale una vez cada 10 minutos', async () => {
+    const reloj = vi.spyOn(Date, 'now').mockReturnValue(1_000_000_000);
+    const { sobres } = prender();
+    reportarError(errorConDatos('uno'));
+    reportarError(errorConDatos('dos'));
+    reportarError(errorDeTipo('OtroTipo'));
+    reloj.mockReturnValue(1_000_000_000 + 10 * 60_000);
+    reportarError(errorConDatos('tres'));
+    await cerrarErroresRemotos();
+    expect(sobres.map((s) => (s.evento as { tags: { codigo?: string } }).tags.codigo)).toEqual([
+      'P2002',
+      undefined,
+      'P2002',
+    ]);
+  });
+
+  it('el mensaje no se cuela por los marcos de la pila, aunque tenga varias líneas', async () => {
+    const { sobres } = prender();
+    // Como un PrismaClientValidationError: el mensaje trae los argumentos con sus valores.
+    const error = new Error(
+      [
+        'Invalid `prisma.message.create()` invocation:',
+        '  texto: "quiero una silla para mi chat de ventas, cédula 1234567890",',
+        '    at falso (/app/ana.perez@correo.co:1:2)',
+        'what about that format at x',
+      ].join('\n'),
+    );
+    reportarError(error);
+    await cerrarErroresRemotos();
+    const texto = sobres[0]!.texto;
+    expect(texto).not.toMatch(/ventas|1234567890|ana\.perez|falso|format|about/);
+    const marcos = (
+      sobres[0]!.evento as {
+        exception: { values: [{ stacktrace: { frames: Array<Record<string, unknown>> } }] };
+      }
+    ).exception.values[0].stacktrace.frames;
+    expect(marcos.length).toBeGreaterThan(0);
+    for (const marco of marcos) {
+      expect(marco['filename']).toMatch(/^(\/|node:|file:\/\/|[A-Za-z]:[\\/])/);
+      expect(marco).toHaveProperty('lineno');
+      expect(marco).toHaveProperty('colno');
+    }
+  });
+
+  it('un código de solo dígitos (una cédula) no sale', async () => {
+    const { sobres } = prender();
+    const error = Object.assign(new Error('x'), { code: '1234567890' });
+    reportarError(error);
+    await cerrarErroresRemotos();
+    expect(sobres[0]!.texto).not.toContain('1234567890');
+    expect((sobres[0]!.evento as { tags: Record<string, string> }).tags).toEqual({
+      servicio: 'api',
+    });
+  });
+
+  it('un segundo arranque cierra el cliente anterior', async () => {
+    const primero = prender();
+    const segundo = prender();
+    reportarError(new Error('x'));
+    await cerrarErroresRemotos();
+    expect(primero.sobres).toHaveLength(0);
+    expect(segundo.sobres).toHaveLength(1);
+  });
+
+  it('cerrar sin haber prendido el reporte no falla', async () => {
+    await expect(cerrarErroresRemotos()).resolves.toBeUndefined();
+  });
+
+  it('la versión solo puede llevar letras, dígitos y _.:-', () => {
+    expect(esVersionValida('0123abcdef0123abcdef0123abcdef0123abcdef')).toBe(true);
+    expect(esVersionValida('v 1')).toBe(false);
+    expect(esVersionValida('')).toBe(false);
   });
 
   it('una falla al enviar no se propaga', async () => {
