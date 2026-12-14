@@ -38,6 +38,7 @@ export const NOMBRE_ENTIDAD: Record<string, string> = {
   Quote: 'Cotización',
   Feedback: 'Retroalimentación',
   Semilla: 'Datos de prueba',
+  Sesiones: 'Sesiones',
 };
 
 export function nombreEntidad(entidad: string): string {
@@ -57,6 +58,9 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'admin.acceso_bloqueado': 'Acceso bloqueado por intentos',
   'admin.logout': 'Salida del panel',
   'admin.logout_todas': 'Cierre de todas las sesiones',
+  'admin.sesion_cerrada': 'Cierre de otra sesión',
+  'admin.sesiones_cerradas': 'Sesiones cerradas desde la consola',
+  'sesiones.cerradas_todas': 'Cierre de todas las sesiones del sitio (consola)',
   'admin.reautenticacion': 'Confirmación de identidad',
   'admin.creado': 'Administrador creado',
   'admin.editado': 'Administrador editado',

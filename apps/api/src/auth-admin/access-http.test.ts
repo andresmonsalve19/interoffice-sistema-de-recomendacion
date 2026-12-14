@@ -1,4 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { type AddressInfo, connect } from 'node:net';
 import { Body, Controller, Get, Module, Post, Req } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { FastifyRequest } from 'fastify';
@@ -229,6 +230,33 @@ describe('Cloudflare Access para Uptime Kuma (8.5)', () => {
       expect((await app.inject({ method: 'POST', url: RUTA_ACCESS_MONITOREO })).statusCode).toBe(
         404,
       );
+      // Caddy solo enruta /api/cliente/*, /api/health y /admin-api/* (ASVS 13.4.5). Con segmentos
+      // `..`, crudos o codificados, la ruta interna no se alcanza desde ellas: la API no resuelve
+      // los puntos. Va por un socket porque `inject` normaliza la URL antes de llegar a Fastify.
+      await app.listen(0, '127.0.0.1');
+      const { port } = app.getHttpServer().address() as AddressInfo;
+      const crudo = (ruta: string) =>
+        new Promise<string>((resolver, rechazar) => {
+          const socket = connect(port, '127.0.0.1', () => {
+            socket.write(
+              `GET ${ruta} HTTP/1.1\r\nHost: localhost\r\n` +
+                `${CABECERA_ACCESS}: ${token(AUD_MONITOREO)}\r\nConnection: close\r\n\r\n`,
+            );
+          });
+          let texto = '';
+          socket.on('data', (parte: Buffer) => (texto += parte.toString('latin1')));
+          socket.on('end', () => resolver(texto.split('\r\n')[0] ?? ''));
+          socket.on('error', rechazar);
+        });
+      expect(await crudo(RUTA_ACCESS_MONITOREO)).toBe('HTTP/1.1 204 No Content');
+      for (const ruta of [
+        '/api/cliente/../../interno/access/monitoreo',
+        '/api/cliente/%2e%2e/%2e%2e/interno/access/monitoreo',
+        '/admin-api/..%2finterno/access/monitoreo',
+        '/api/cliente/%2F..%2F..%2Finterno%2Faccess%2Fmonitoreo',
+      ]) {
+        expect(await crudo(ruta), ruta).not.toMatch(/ 204 /);
+      }
     } finally {
       await app.close();
     }

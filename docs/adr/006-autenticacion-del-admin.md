@@ -13,7 +13,7 @@ El panel admin gestiona precios, clientes y claves de IA: el usuario pidió que 
 4. **TOTP implementado en el proyecto** (RFC 6238, HMAC-SHA1, 6 dígitos, 30 s, ±1 paso), unas 60 líneas probadas con los vectores de los RFC 4226 y 6238. El secreto va cifrado con AES-256-GCM, la `MASTER_KEY` del entorno y `tabla:columna:id` como datos asociados; se guarda la versión de la clave. El último paso usado (`totpUltimoPaso`) impide repetir un código.
 5. **Bloqueo con el intento reservado antes de verificar**: una sola actualización suma el intento, fija el bloqueo desde el quinto (15 min, luego el doble hasta 24 h) y olvida los fallos de más de 24 h. Si la contraseña es correcta, el intento se devuelve. Una ráfaga simultánea no consigue más de 5 verificaciones (probado con 10 conexiones).
 6. **Guardia global que protege por defecto**: toda ruta bajo `/admin-api` exige sesión completa salvo que declare `@AccesoAdmin('publico' | 'pendiente')`.
-7. **Primer ingreso por consola**: la cuenta se crea (o se restablece) con una contraseña al azar que se muestra una vez, y hay 24 h para entrar y enrolar el TOTP (`enrolarAntesDe`).
+7. **Primer ingreso por consola**: la cuenta se crea (o se restablece) con una contraseña al azar que se muestra una vez, y hay 24 h para entrar y enrolar el TOTP (`enrolarAntesDe`). Desde la revisión ASVS L2, al enrolar la persona cambia esa contraseña por una propia ([ADR-035](035-revision-asvs-l2.md)).
 8. **El repositorio es una interfaz**: Prisma con SQL crudo donde la atomicidad importa, y un doble en memoria con la misma semántica para las pruebas de HTTP. El SQL se prueba contra PostgreSQL con el rol de la aplicación.
 
 ## Alternativas consideradas

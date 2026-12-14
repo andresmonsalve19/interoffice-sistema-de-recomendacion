@@ -42,7 +42,21 @@ export interface RespuestaCodigos {
   codigosRecuperacion: string[];
 }
 
-/** Mismos límites que la API (contrasenas.ts y cuenta.controller.ts). */
+/** Una sesión abierta de la persona (GET cuenta/sesiones). Fechas en ISO 8601. */
+export interface SesionAbierta {
+  id: string;
+  inicio: string;
+  ultimoUso: string;
+  vence: string;
+  ip: string;
+  navegador: string;
+  /** `false` si alguien escribió la contraseña y no el código (sesión pendiente). */
+  segundoFactor: boolean;
+  /** La de esta pestaña: se cierra con «Salir», no desde la lista. */
+  actual: boolean;
+}
+
+/** Mismos límites que la API (`api/auth-admin/contrasenas.ts`). */
 export const MIN_CONTRASENA = 12;
 export const MAX_CONTRASENA = 256;
 
@@ -55,9 +69,9 @@ export function esTotpValido(texto: string): boolean {
   return /^\d{6}$/.test(normalizarTotp(texto));
 }
 
-/** Código de recuperación: 16 caracteres de base32, con o sin guiones (codigos.ts de la API). */
+/** Código de recuperación: 24 caracteres de base32, con o sin guiones (codigos.ts de la API). */
 export function esCodigoRecuperacionValido(texto: string): boolean {
-  return /^[A-Z2-7]{16}$/.test(texto.replace(/[\s-]/g, '').toUpperCase());
+  return /^[A-Z2-7]{24}$/.test(texto.replace(/[\s-]/g, '').toUpperCase());
 }
 
 /** Largo en caracteres visibles, como lo cuenta la API (`[...texto].length`). */

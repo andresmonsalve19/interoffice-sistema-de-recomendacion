@@ -104,7 +104,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
   });
 
   it('enrola y activa el TOTP solo con el mismo secreto, una vez, y consume códigos', async () => {
-    await enTransaccion(async (repositorio, _tx, id) => {
+    await enTransaccion(async (repositorio, tx, id) => {
       const secreto = Buffer.from('secreto-cifrado-1');
       expect(await repositorio.guardarTotpPendiente(id, secreto, 1)).toBe(true);
       expect(await repositorio.leerTotp(id)).toEqual({
@@ -113,11 +113,19 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
         activadoAt: null,
       });
       // Otra solicitud cambió el secreto: no se activa el que la persona no tiene.
-      expect(await repositorio.activarTotp(id, Buffer.from('otro'), 10, ['a', 'b'], AHORA)).toBe(
-        false,
+      expect(
+        await repositorio.activarTotp(id, Buffer.from('otro'), 10, ['a', 'b'], 'hash-nuevo', AHORA),
+      ).toBe(false);
+      const contrasena = async () =>
+        (await tx.adminUser.findUniqueOrThrow({ where: { id }, omit: { passwordHash: false } }))
+          .passwordHash;
+      expect(await contrasena()).not.toBe('hash-nuevo');
+      expect(await repositorio.activarTotp(id, secreto, 10, ['a', 'b'], 'hash-nuevo', AHORA)).toBe(
+        true,
       );
-      expect(await repositorio.activarTotp(id, secreto, 10, ['a', 'b'], AHORA)).toBe(true);
-      expect(await repositorio.activarTotp(id, secreto, 11, ['c'], AHORA)).toBe(false);
+      expect(await contrasena()).toBe('hash-nuevo');
+      expect(await repositorio.activarTotp(id, secreto, 11, ['c'], 'otro-hash', AHORA)).toBe(false);
+      expect(await contrasena()).toBe('hash-nuevo');
       expect(await repositorio.guardarTotpPendiente(id, Buffer.from('nuevo'), 1)).toBe(false);
       // El paso de la activación ya cuenta como usado.
       expect(await repositorio.usarPasoTotp(id, 10)).toBe(false);
@@ -167,8 +175,53 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
 
   const CONTEXTO = { ip: '10.0.0.9', userAgent: 'otro navegador' };
 
-  it('reautenticar rota la sesión: misma vigencia, token nuevo y la vieja revocada', async () => {
-    await enTransaccion(async (repositorio, _tx, id) => {
+  it('lista las sesiones vivas, pendientes incluidas, y cierra solo las de la persona', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
+      const base = { adminId: id, expiresAt: minutos(480), ip: '127.0.0.1', userAgent: 'vitest' };
+      const crear = (n: string, datos: { lastSeenAt: Date; mfaVerificadaAt: Date | null }) =>
+        repositorio.crearSesion({ ...base, ...datos, tokenHash: n.repeat(64) });
+      await crear('1', { lastSeenAt: minutos(-5), mfaVerificadaAt: AHORA });
+      await crear('2', { lastSeenAt: minutos(-1), mfaVerificadaAt: AHORA });
+      await crear('3', { lastSeenAt: AHORA, mfaVerificadaAt: null }); // pendiente
+      await crear('4', { lastSeenAt: minutos(-40), mfaVerificadaAt: AHORA }); // inactiva
+      await crear('5', { lastSeenAt: AHORA, mfaVerificadaAt: AHORA });
+      const cerrada = (await repositorio.buscarSesion('5'.repeat(64)))!;
+      await repositorio.revocarSesion(cerrada.id, AHORA);
+      const otro = await tx.adminUser.create({
+        data: { email: 'otra-integracion@ejemplo.co', nombre: 'Otra', passwordHash: 'x' },
+        select: { id: true },
+      });
+      await repositorio.crearSesion({
+        ...base,
+        adminId: otro.id,
+        lastSeenAt: AHORA,
+        mfaVerificadaAt: AHORA,
+        tokenHash: '6'.repeat(64),
+      });
+      const ajena = (await repositorio.buscarSesion('6'.repeat(64)))!;
+
+      const abiertas = await repositorio.listarSesionesAbiertas(id, AHORA, minutos(-30));
+      const [dos, uno] = await Promise.all(
+        ['2', '1'].map(async (n) => (await repositorio.buscarSesion(n.repeat(64)))!.id),
+      );
+      const tres = (await repositorio.buscarSesion('3'.repeat(64)))!.id;
+      expect(abiertas.map((s) => s.id)).toEqual([tres, dos, uno]);
+      expect(abiertas.map((s) => s.mfaVerificadaAt)).toEqual([null, AHORA, AHORA]);
+      expect(abiertas[0]).toMatchObject({ ip: '127.0.0.1', userAgent: 'vitest' });
+      expect(Object.keys(abiertas[0]!).sort()).toEqual(
+        ['createdAt', 'expiresAt', 'id', 'ip', 'lastSeenAt', 'mfaVerificadaAt', 'userAgent'].sort(),
+      );
+
+      expect(await repositorio.revocarSesionDe(id, ajena.id, AHORA)).toBe(false);
+      expect((await repositorio.buscarSesion('6'.repeat(64)))!.revokedAt).toBeNull();
+      expect(await repositorio.revocarSesionDe(id, uno!, AHORA)).toBe(true);
+      expect(await repositorio.revocarSesionDe(id, uno!, AHORA)).toBe(false);
+      expect((await repositorio.listarSesionesAbiertas(id, AHORA, minutos(-30))).length).toBe(2);
+    });
+  });
+
+  it('reautenticar rota la sesión: misma vigencia e inicio, token nuevo y la vieja revocada', async () => {
+    await enTransaccion(async (repositorio, tx, id) => {
       const base = { adminId: id, lastSeenAt: AHORA, ip: '127.0.0.1', userAgent: 'vitest' };
       await repositorio.crearSesion({
         ...base,
@@ -193,6 +246,15 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
         revokedAt: null,
       });
       expect(nueva.id).not.toBe(vieja.id);
+      // «Entró el» en Mi cuenta sigue siendo el ingreso, no la reautenticación.
+      const inicio = async (sesionId: string) =>
+        (
+          await tx.adminSession.findUniqueOrThrow({
+            where: { id: sesionId },
+            select: { createdAt: true },
+          })
+        ).createdAt;
+      expect(await inicio(nueva.id)).toEqual(await inicio(vieja.id));
       // La revocada ya no rota.
       expect(
         await repositorio.rotarConReautenticacion(vieja.id, 't'.repeat(64), minutos(2), CONTEXTO),

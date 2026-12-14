@@ -28,9 +28,19 @@
 		# client_auth; va explícito para que no dependa de eso (auditoría de la 8.2).
 		strict_sni_host on
 	}
+	# El registro por defecto, donde caen los errores de cada solicitud (un 502 mientras la API se
+	# reinicia, un 413), con los mismos campos fuera que el de acceso (ver `registro`, abajo): el
+	# filtro del sitio solo cubre el log de acceso (auditoría de la 8.6, ASVS 14.2.1).
 	log {
 		output stdout
-		format json
+		format filter {
+			request>uri regexp [?#].*$ ""
+			request>headers>Referer delete
+			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cf-Access-Authenticated-User-Email delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
 	}
 }
 
@@ -57,7 +67,7 @@
 # WAF ni, en el panel, Cloudflare Access. UFW no sirve para esto porque Docker se lo salta.
 # Va en un `handle` porque Caddy evalúa `handle` antes que `abort` y `respond`. Entre varios
 # `handle` gana uno solo, y Caddy los ordena: primero los de un matcher con nombre, en el orden en
-# que aparecen (este y luego @sin_access), después los de ruta, de la más específica a la más
+# que aparecen (este, @trace y @sin_access), después los de ruta, de la más específica a la más
 # general, y al final el que no tiene matcher. Comprobado con `caddy adapt`.
 (solo_cloudflare) {
 	@fuera_de_cloudflare not remote_ip {$RANGOS_CLOUDFLARE}
@@ -69,11 +79,15 @@
 # Registro de cada petición en JSON, sin lo que da acceso: el JWT de Cloudflare Access, las cookies
 # de sesión y cualquier Authorization. Tampoco el correo que Access agrega (un dato personal del
 # equipo, Ley 1581): el de quien ingresa queda en la auditoría de la API. La IP del cliente sí
-# queda, para investigar abusos.
+# queda, para investigar abusos. La URI queda sin la consulta, como en los logs de la API
+# (`rutaSinConsulta`): la búsqueda de clientes del panel lleva ahí un nombre, un correo o un
+# documento (ASVS 14.2.1). El Referer tampoco, por la misma razón.
 (registro) {
 	log {
 		output stdout
 		format filter {
+			request>uri regexp [?#].*$ ""
+			request>headers>Referer delete
 			request>headers>Cf-Access-Jwt-Assertion delete
 			request>headers>Cf-Access-Authenticated-User-Email delete
 			request>headers>Cookie delete
@@ -83,11 +97,32 @@
 	}
 }
 
+# TRACE y TRACK no se usan y devuelven la solicitud tal como llegó (ASVS 13.4.4): 405 sin pasar a
+# nadie. Va en un `handle` con matcher con nombre, como el de solo_cloudflare (ver arriba).
+(sin_trace) {
+	@trace method TRACE TRACK
+	handle @trace {
+		respond 405
+	}
+}
+
 (cabeceras_comunes) {
 	header {
-		Strict-Transport-Security "max-age=31536000"
+		# Con includeSubDomains (ASVS 3.4.1): ningún subdominio se sirve sin HTTPS. Si DOMINIO_WEB
+		# es el dominio raíz, antes hay que comprobar que todos sus subdominios tienen HTTPS (docs/05 §4).
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
 		-Server
 		-X-Powered-By
+	}
+}
+
+# Los errores que genera Caddy (502 si la API no responde, 413 por el tope del cuerpo) salen con las
+# mismas cabeceras: sin esto, el `header` diferido (borra Server) no se aplica a ellos (ASVS 3.4.1).
+(errores) {
+	handle_errors {
+		import cabeceras_comunes
+		respond {err.status_code}
 	}
 }
 
@@ -106,7 +141,9 @@
 {$DOMINIO_WEB} {
 	import tls_{$MODO_TLS:origen}
 	import solo_cloudflare
+	import sin_trace
 	import cabeceras_comunes
+	import errores
 	import registro
 
 	# La web del cliente solo manda JSON pequeño a la API (la API tiene su propio tope de 64 KB).
@@ -135,7 +172,9 @@
 {$DOMINIO_ADMIN} {
 	import tls_{$MODO_TLS:origen}
 	import solo_cloudflare
+	import sin_trace
 	import cabeceras_comunes
+	import errores
 	import registro
 
 	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga, para
@@ -188,7 +227,9 @@
 {$DOMINIO_MONITOREO} {
 	import tls_{$MODO_TLS:origen}
 	import solo_cloudflare
+	import sin_trace
 	import cabeceras_comunes
+	import errores
 	import registro
 
 	@sin_access not header Cf-Access-Jwt-Assertion *

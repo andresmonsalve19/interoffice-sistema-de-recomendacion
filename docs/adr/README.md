@@ -38,6 +38,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [032](032-cloudflare-access-y-origin-pulls.md) | Cloudflare Access validado en la API y Authenticated Origin Pulls por zona | Propuesta | 2026-12-14 |
 | [033](033-respaldos-y-prueba-de-restauracion.md) | Respaldos cifrados con restic y prueba mensual de restauración | Propuesta | 2026-12-14 |
 | [034](034-monitoreo.md) | Monitoreo con Uptime Kuma, Sentry sin datos y alertas del gasto por correo | Propuesta | 2026-12-14 |
+| [035](035-revision-asvs-l2.md) | Revisión ASVS L2: contraseña al enrolar, Pwned Passwords y sesiones abiertas | Propuesta | 2026-12-14 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

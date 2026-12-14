@@ -13,7 +13,13 @@ import {
   nuevoToken,
   sha256,
 } from './codigos.js';
-import { hashContrasena, verificarContrasena } from './contrasenas.js';
+import {
+  palabrasDelContexto,
+  quedaCortaSinContexto,
+  VERIFICADOR_FILTRADAS,
+  type VerificadorFiltradas,
+} from './contrasena-segura.js';
+import { hashContrasena, MIN_CONTRASENA, verificarContrasena } from './contrasenas.js';
 import { LIMITES_LOGIN, type LimitesLogin, REGLAS_LOGIN, TURNSTILE_LOGIN } from './limites.js';
 import {
   REPOSITORIO_AUTH,
@@ -98,6 +104,7 @@ export class AuthAdminService {
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(LIMITES_LOGIN) private readonly limites: LimitesLogin,
     @Inject(TURNSTILE_LOGIN) private readonly turnstile: VerificadorTurnstile,
+    @Inject(VERIFICADOR_FILTRADAS) private readonly filtradas: VerificadorFiltradas,
   ) {}
 
   private ahora() {
@@ -310,10 +317,24 @@ export class AuthAdminService {
    * Enrolamiento, paso 2: el primer código confirma que la app quedó bien configurada. Activa
    * el TOTP, entrega los 10 códigos de recuperación (se muestran UNA vez) y completa el ingreso.
    */
-  async activarTotp(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
+  async activarTotp(sesion: SesionAdmin, codigo: string, nueva: string, contexto: Contexto) {
     const admin = await this.adminParaSegundoPaso(sesion, false);
     const totp = await this.secretoTotp(admin.id);
     if (!totp) throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero genere el código QR.');
+    // Lo que sigue gasta dos Argon2 y una consulta a Pwned Passwords sin contar como fallo: con
+    // tope por cuenta, quien insiste no llena la cola de Argon2 (auditoría de la 8.6).
+    await this.limites.consumir([{ regla: REGLAS_LOGIN.contrasenaNueva, valor: admin.id }]);
+    // La contraseña que entregó la consola no se queda (ASVS 6.4.1): se cambia al activar. Se
+    // revisa y se calcula antes de reservar el intento, para que un rechazo no cuente como fallo.
+    if (await verificarContrasena(admin.passwordHash, nueva)) {
+      throw new ErrorApi(
+        400,
+        'contrasena_repetida',
+        'La contraseña nueva debe ser distinta de la que le entregaron.',
+      );
+    }
+    await this.revisarContrasenaNueva(admin, nueva);
+    const hashNuevo = await hashContrasena(nueva);
     const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
     const paso = verificarTotp(totp.secreto, codigo, this.reloj());
     if (paso === null) {
@@ -326,6 +347,7 @@ export class AuthAdminService {
       totp.enc,
       paso,
       codigos.map(hashCodigoRecuperacion),
+      hashNuevo,
       this.ahora(),
     );
     if (!activado) {
@@ -333,7 +355,12 @@ export class AuthAdminService {
       throw new ErrorApi(409, 'conflicto', 'El código QR cambió. Genérelo de nuevo.');
     }
     await this.auditar(
-      { actorId: admin.id, accion: 'admin.totp_activado', entidadId: admin.id },
+      {
+        actorId: admin.id,
+        accion: 'admin.totp_activado',
+        entidadId: admin.id,
+        despues: { contrasenaCambiada: true },
+      },
       contexto,
     );
     const emitida = await this.entrar(admin, sesion, contexto, { metodo: 'totp_enrolado' });
@@ -458,6 +485,8 @@ export class AuthAdminService {
     if (nueva === actual) {
       throw new ErrorApi(400, 'contrasena_repetida', 'La contraseña nueva es igual a la actual.');
     }
+    // Después de la contraseña actual: sin ella, nadie usa esto para consultar Pwned Passwords.
+    await this.revisarContrasenaNueva(admin, nueva);
     const ahora = this.ahora();
     const cerradas = await this.repositorio.cambiarContrasena(
       admin.id,
@@ -477,6 +506,28 @@ export class AuthAdminService {
       },
       contexto,
     );
+  }
+
+  /**
+   * Palabras del contexto y Pwned Passwords (docs/03 §41). La llaman el cambio de contraseña y la
+   * activación del TOTP, siempre con la contraseña ya comprobada (la actual o la de la consola).
+   */
+  private async revisarContrasenaNueva(admin: { email: string; nombre: string }, nueva: string) {
+    if (quedaCortaSinContexto(nueva, palabrasDelContexto(admin.email, admin.nombre))) {
+      throw new ErrorApi(
+        400,
+        'contrasena_adivinable',
+        'La contraseña se apoya en palabras fáciles de adivinar (la empresa, la ciudad, su nombre ' +
+          `o su correo). Sin ellas debe tener al menos ${MIN_CONTRASENA} caracteres.`,
+      );
+    }
+    if (await this.filtradas.filtrada(nueva)) {
+      throw new ErrorApi(
+        400,
+        'contrasena_filtrada',
+        'Esta contraseña aparece en filtraciones de datos conocidas. Elija otra.',
+      );
+    }
   }
 
   /**
@@ -513,6 +564,48 @@ export class AuthAdminService {
     await this.repositorio.revocarSesion(sesion.sesionId, this.ahora());
     await this.auditar(
       { actorId: sesion.adminId, accion: 'admin.logout', entidadId: sesion.adminId },
+      contexto,
+    );
+  }
+
+  /**
+   * Las sesiones abiertas de la persona, con la actual marcada (ASVS 7.5.2). Muestra la IP y el
+   * navegador que ella misma usó: no son datos de otra persona.
+   */
+  async sesionesAbiertas(sesion: SesionAdmin) {
+    const ahora = this.ahora();
+    const abiertas = await this.repositorio.listarSesionesAbiertas(
+      sesion.adminId,
+      ahora,
+      new Date(ahora.getTime() - INACTIVIDAD_MS),
+    );
+    return abiertas.map((s) => ({
+      id: s.id,
+      inicio: s.createdAt.toISOString(),
+      ultimoUso: s.lastSeenAt.toISOString(),
+      vence: s.expiresAt.toISOString(),
+      ip: s.ip,
+      navegador: s.userAgent,
+      segundoFactor: s.mfaVerificadaAt !== null,
+      actual: s.id === sesion.sesionId,
+    }));
+  }
+
+  /** Cierra otra sesión de la persona (con reautenticación, ASVS 7.5.2). La actual sale con «Salir». */
+  async cerrarOtraSesion(sesion: SesionAdmin, id: string, contexto: Contexto) {
+    if (id.toLowerCase() === sesion.sesionId.toLowerCase()) {
+      throw new ErrorApi(400, 'sesion_actual', 'Para cerrar esta sesión use «Salir».');
+    }
+    if (!(await this.repositorio.revocarSesionDe(sesion.adminId, id, this.ahora()))) {
+      throw new ErrorApi(404, 'no_encontrado', 'Esa sesión ya se cerró o no es suya.');
+    }
+    await this.auditar(
+      {
+        actorId: sesion.adminId,
+        accion: 'admin.sesion_cerrada',
+        entidadId: sesion.adminId,
+        despues: { sesionCerrada: id },
+      },
       contexto,
     );
   }

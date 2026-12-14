@@ -1,27 +1,17 @@
-import { Body, Controller, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { pipeId } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { contextoDe } from './auth-admin.controller.js';
 import { AuthAdminService, type SesionAdmin } from './auth-admin.service.js';
+import { esquemaContrasenaNueva } from './contrasena-segura.js';
 import { MAX_CONTRASENA } from './contrasenas.js';
 import { Reautenticacion, SesionActual } from './guardia.js';
 
-/**
- * Mínimo de 12 caracteres: con el TOTP obligatorio basta (NIST SP 800-63B pide 8 con un
- * segundo factor). Se cuentan puntos de código, no unidades UTF-16. Sin reglas de
- * composición: una frase larga es mejor que una contraseña corta con símbolos.
- */
-export const MIN_CONTRASENA = 12;
-
 const esquemaContrasena = z.strictObject({
   actual: z.string().min(1).max(MAX_CONTRASENA),
-  nueva: z
-    .string()
-    .max(MAX_CONTRASENA)
-    .refine((texto) => [...texto].length >= MIN_CONTRASENA, {
-      message: `Debe tener al menos ${MIN_CONTRASENA} caracteres.`,
-    }),
+  nueva: esquemaContrasenaNueva,
 });
 
 /**
@@ -42,6 +32,24 @@ export class CuentaController {
     @Req() peticion: FastifyRequest,
   ) {
     await this.auth.cambiarContrasena(sesion, cuerpo.actual, cuerpo.nueva, contextoDe(peticion));
+  }
+
+  /** Las sesiones abiertas de la persona (ASVS 7.5.2). */
+  @Get('sesiones')
+  async sesiones(@SesionActual() sesion: SesionAdmin) {
+    return { sesiones: await this.auth.sesionesAbiertas(sesion) };
+  }
+
+  /** Cierra otra sesión de la persona; exige reautenticación, que no se gasta. */
+  @Post('sesiones/:id/cerrar')
+  @HttpCode(204)
+  @Reautenticacion()
+  async cerrarSesion(
+    @Param('id', pipeId) id: string,
+    @SesionActual() sesion: SesionAdmin,
+    @Req() peticion: FastifyRequest,
+  ) {
+    await this.auth.cerrarOtraSesion(sesion, id, contextoDe(peticion));
   }
 
   /** Gasta la reautenticación. Los anteriores dejan de servir; los nuevos se muestran una vez. */

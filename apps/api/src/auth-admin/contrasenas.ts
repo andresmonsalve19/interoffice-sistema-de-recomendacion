@@ -14,6 +14,13 @@ const BYTES_HASH = 32;
 export const MAX_CONTRASENA = 256;
 
 /**
+ * Mínimo de 12 caracteres: con el TOTP obligatorio basta (NIST SP 800-63B pide 8 con un
+ * segundo factor). Se cuentan puntos de código, no unidades UTF-16. Sin reglas de
+ * composición: una frase larga es mejor que una contraseña corta con símbolos.
+ */
+export const MIN_CONTRASENA = 12;
+
+/**
  * Cada cálculo usa 64 MiB y un hilo del threadpool de libuv, que comparte con `dns.lookup`
  * (conexiones a la BD), `fs` y `sharp`. Por eso hay tope de cálculos simultáneos (2, con
  * `UV_THREADPOOL_SIZE=8` en la imagen) y de solicitudes en espera: pasado el tope se responde

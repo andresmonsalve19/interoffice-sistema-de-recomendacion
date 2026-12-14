@@ -62,7 +62,11 @@ describe('TurnstileCloudflare', () => {
     const llamada = respuesta({ success: true, hostname: 'www.prueba.co', action: 'registro' });
     vi.stubGlobal('fetch', llamada);
     expect(await verificador.verificar('tok', '198.51.100.7', 'registro')).toBe(true);
-    const cuerpo = (llamada.mock.calls[0] as [string, { body: URLSearchParams }])[1].body;
+    const opciones = (
+      llamada.mock.calls[0] as [string, RequestInit & { body: URLSearchParams }]
+    )[1];
+    expect(opciones.redirect).toBe('error');
+    const cuerpo = opciones.body;
     expect(Object.fromEntries(cuerpo)).toEqual({
       secret: 'clave-real-de-prueba',
       response: 'tok',

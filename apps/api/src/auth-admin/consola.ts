@@ -11,7 +11,7 @@ import { HORAS_PARA_ENROLAR } from './repositorio.js';
  */
 export type ConsultasConsola = Pick<
   ClientePrisma,
-  'adminUser' | 'adminSession' | 'auditLog' | 'rateLimitHit'
+  'adminUser' | 'adminSession' | 'auditLog' | 'rateLimitHit' | 'clientSession'
 >;
 
 /** 144 bits al azar: se muestra una sola vez para guardarla en un gestor de contraseñas. */
@@ -98,6 +98,60 @@ export async function desbloquearAdmin(
     },
   });
   return { id: admin.id, intentosBorrados };
+}
+
+/**
+ * Cierra sesiones abiertas (ASVS 7.4.5), sin tocar contraseñas ni TOTP: las de un admin, por su
+ * correo, o todas (las del panel y las de los clientes), p. ej. ante una sospecha de robo de
+ * sesiones. Las de un solo cliente se cierran en el panel al desactivarlo (docs/03 §13).
+ */
+export async function cerrarSesiones(
+  bd: ConsultasConsola,
+  alcance: { correo: string } | { todas: true },
+  ahora = new Date(),
+): Promise<{ sesionesAdmin: number; sesionesClientes: number }> {
+  if ('correo' in alcance) {
+    const admin = await bd.adminUser.findUnique({
+      where: { email: alcance.correo },
+      select: { id: true },
+    });
+    if (!admin) throw new ErrorDeConsola('No existe una cuenta con ese correo.');
+    const { count } = await bd.adminSession.updateMany({
+      where: { adminId: admin.id, revokedAt: null },
+      data: { revokedAt: ahora },
+    });
+    await bd.auditLog.create({
+      data: {
+        actorId: null,
+        accion: 'admin.sesiones_cerradas',
+        entidad: 'AdminUser',
+        entidadId: admin.id,
+        despues: { origen: 'consola', sesionesCerradas: count },
+      },
+    });
+    return { sesionesAdmin: count, sesionesClientes: 0 };
+  }
+  const admins = await bd.adminSession.updateMany({
+    where: { revokedAt: null },
+    data: { revokedAt: ahora },
+  });
+  const clientes = await bd.clientSession.updateMany({
+    where: { revokedAt: null },
+    data: { revokedAt: ahora },
+  });
+  await bd.auditLog.create({
+    data: {
+      actorId: null,
+      accion: 'sesiones.cerradas_todas',
+      entidad: 'Sesiones',
+      despues: {
+        origen: 'consola',
+        sesionesAdmin: admins.count,
+        sesionesClientes: clientes.count,
+      },
+    },
+  });
+  return { sesionesAdmin: admins.count, sesionesClientes: clientes.count };
 }
 
 /**

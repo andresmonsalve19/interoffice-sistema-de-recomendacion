@@ -55,6 +55,8 @@ export class TurnstileCloudflare implements VerificadorTurnstile {
       const respuesta = await fetch(URL_VERIFICACION, {
         method: 'POST',
         body: cuerpo,
+        // Una redirección llevaría la clave secreta a otra URL (ASVS 15.3.2): falla cerrado.
+        redirect: 'error',
         signal: AbortSignal.timeout(TOPE_MS),
       });
       if (!respuesta.ok) {

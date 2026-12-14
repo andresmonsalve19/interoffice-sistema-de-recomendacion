@@ -61,6 +61,19 @@ export interface NuevaSesion {
   userAgent: string;
 }
 
+/** Una sesión abierta de la persona, para «Mi cuenta» (ASVS 7.5.2). */
+export interface SesionAbierta {
+  id: string;
+  /** Cuándo entró: la reautenticación cambia el token, no esta fecha. */
+  createdAt: Date;
+  /** `null` si es una sesión pendiente: alguien escribió la contraseña y no el código. */
+  mfaVerificadaAt: Date | null;
+  lastSeenAt: Date;
+  expiresAt: Date;
+  ip: string;
+  userAgent: string;
+}
+
 /** Fila de auditoría: solo campos no sensibles (ni correos, ni códigos, ni hashes). */
 export interface EventoAuditoria {
   actorId: string | null;
@@ -93,6 +106,18 @@ export interface RepositorioAuthAdmin {
   /** `false` si ya estaba revocada: así una sesión pendiente solo se canjea una vez. */
   revocarSesion(id: string, ahora: Date): Promise<boolean>;
   revocarSesionesDe(adminId: string, ahora: Date): Promise<number>;
+  /**
+   * Las sesiones de la persona que siguen vivas, también las pendientes (sin el segundo factor:
+   * así se ve un login con la contraseña que no fue suyo): sin revocar, sin vencer y usadas en
+   * los últimos `inactivaDesde`. Las más recientes primero, hasta 50.
+   */
+  listarSesionesAbiertas(
+    adminId: string,
+    ahora: Date,
+    inactivaDesde: Date,
+  ): Promise<SesionAbierta[]>;
+  /** Revoca una sesión solo si es de la persona; `false` si no existe, no es suya o ya se cerró. */
+  revocarSesionDe(adminId: string, id: string, ahora: Date): Promise<boolean>;
   /** Revoca las sesiones pendientes (sin segundo factor) de la persona. */
   revocarPendientesDe(adminId: string, ahora: Date): Promise<number>;
   /**
@@ -126,13 +151,15 @@ export interface RepositorioAuthAdmin {
   guardarTotpPendiente(adminId: string, secretoEnc: Buffer, version: number): Promise<boolean>;
   /**
    * Activa el TOTP solo si sigue pendiente con ESE secreto (si otra solicitud lo cambió en el
-   * medio, no se activa uno que la persona no tiene) y guarda los códigos de recuperación.
+   * medio, no se activa uno que la persona no tiene), guarda los códigos de recuperación y cambia
+   * la contraseña de la consola por la que eligió la persona (ASVS 6.4.1).
    */
   activarTotp(
     adminId: string,
     secretoEnc: Uint8Array,
     paso: number,
     hashesCodigos: string[],
+    passwordHash: string,
     ahora: Date,
   ): Promise<boolean>;
   /** Marca el paso como usado si es posterior al último: `false` si el código ya se usó. */

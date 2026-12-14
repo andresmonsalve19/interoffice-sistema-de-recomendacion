@@ -133,6 +133,36 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     return count;
   }
 
+  listarSesionesAbiertas(adminId: string, ahora: Date, inactivaDesde: Date) {
+    return this.bd.adminSession.findMany({
+      where: {
+        adminId,
+        revokedAt: null,
+        expiresAt: { gt: ahora },
+        lastSeenAt: { gt: inactivaDesde },
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        mfaVerificadaAt: true,
+        lastSeenAt: true,
+        expiresAt: true,
+        ip: true,
+        userAgent: true,
+      },
+      orderBy: { lastSeenAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  async revocarSesionDe(adminId: string, id: string, ahora: Date): Promise<boolean> {
+    const { count } = await this.bd.adminSession.updateMany({
+      where: { id, adminId, revokedAt: null },
+      data: { revokedAt: ahora },
+    });
+    return count === 1;
+  }
+
   async revocarPendientesDe(adminId: string, ahora: Date): Promise<number> {
     const { count } = await this.bd.adminSession.updateMany({
       where: { adminId, revokedAt: null, mfaVerificadaAt: null },
@@ -156,12 +186,12 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         SET "revokedAt" = ${t}
         WHERE id = ${sesionId}::uuid AND "revokedAt" IS NULL AND "expiresAt" > ${t}
           AND "mfaVerificadaAt" IS NOT NULL
-        RETURNING "adminId", "expiresAt", "mfaVerificadaAt"
+        RETURNING "adminId", "createdAt", "expiresAt", "mfaVerificadaAt"
       )
       INSERT INTO "AdminSession"
         (id, "adminId", "tokenHash", "createdAt", "lastSeenAt", "expiresAt", "mfaVerificadaAt",
          "reauthAt", ip, "userAgent")
-      SELECT gen_random_uuid(), "adminId", ${nuevoTokenHash}, ${t}, ${t}, "expiresAt",
+      SELECT gen_random_uuid(), "adminId", ${nuevoTokenHash}, "createdAt", ${t}, "expiresAt",
         "mfaVerificadaAt", ${t}, ${contexto.ip}, ${contexto.userAgent}
       FROM vieja
       RETURNING id`;
@@ -251,6 +281,7 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     secretoEnc: Uint8Array,
     paso: number,
     hashesCodigos: string[],
+    passwordHash: string,
     ahora: Date,
   ): Promise<boolean> {
     const { count } = await this.bd.adminUser.updateMany({
@@ -259,7 +290,12 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         totpActivadoAt: null,
         totpSecretEnc: { equals: new Uint8Array(secretoEnc) },
       },
-      data: { totpActivadoAt: ahora, totpUltimoPaso: paso, recoveryCodesHash: hashesCodigos },
+      data: {
+        totpActivadoAt: ahora,
+        totpUltimoPaso: paso,
+        recoveryCodesHash: hashesCodigos,
+        passwordHash,
+      },
     });
     return count === 1;
   }

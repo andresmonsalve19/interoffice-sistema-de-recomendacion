@@ -31,6 +31,13 @@ export const REGLAS_LOGIN = {
     ventanaMs: 24 * 60 * MINUTO,
     mensaje: 'Demasiados intentos con esta cuenta. Intente más tarde.',
   },
+  /** Contraseñas nuevas revisadas al activar el TOTP, por cuenta (dos Argon2 y Pwned Passwords). */
+  contrasenaNueva: {
+    nombre: 'admin-contrasena-nueva',
+    max: 10,
+    ventanaMs: 15 * MINUTO,
+    mensaje: 'Demasiados intentos. Espere unos minutos.',
+  },
   /** Un solo `admin.acceso_bloqueado` en la auditoría por cuenta y motivo en esta ventana. */
   avisoBloqueo: {
     nombre: 'admin-aviso-bloqueo',

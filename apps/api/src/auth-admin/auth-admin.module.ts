@@ -9,6 +9,11 @@ import { Limitador } from '../identificacion/limitador.js';
 import { TurnstileCloudflare, type VerificadorTurnstile } from '../identificacion/turnstile.js';
 import { AuthAdminController } from './auth-admin.controller.js';
 import { AuthAdminService } from './auth-admin.service.js';
+import {
+  PwnedPasswords,
+  VERIFICADOR_FILTRADAS,
+  type VerificadorFiltradas,
+} from './contrasena-segura.js';
 import { CuentaController } from './cuenta.controller.js';
 import { GuardiaAdmin } from './guardia.js';
 import {
@@ -22,6 +27,8 @@ import {
 export interface OpcionesAuthAdmin {
   limites?: LimitesLogin;
   turnstile?: VerificadorTurnstile;
+  /** Sin Pwned Passwords: las pruebas no salen a internet. */
+  filtradas?: VerificadorFiltradas;
   tiempoMinimoMs?: number;
 }
 
@@ -50,6 +57,9 @@ export class AuthAdminModule {
         opciones.turnstile
           ? { provide: TURNSTILE_LOGIN, useValue: opciones.turnstile }
           : { provide: TURNSTILE_LOGIN, useClass: TurnstileCloudflare },
+        opciones.filtradas
+          ? { provide: VERIFICADOR_FILTRADAS, useValue: opciones.filtradas }
+          : { provide: VERIFICADOR_FILTRADAS, useClass: PwnedPasswords },
         {
           provide: TIEMPO_MINIMO_LOGIN,
           useValue: opciones.tiempoMinimoMs ?? TIEMPO_MINIMO_RESPUESTA_MS,

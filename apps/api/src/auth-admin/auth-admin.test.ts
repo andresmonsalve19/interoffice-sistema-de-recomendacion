@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { Controller, Delete, Get, Global, HttpCode, Module, Post } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crearAppCon } from '../app.js';
 import { descifrar } from '../comun/cifrado.js';
+import { ErrorNoDisponible } from '../comun/error-api.js';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { ENTORNO, PRISMA, RELOJ } from '../configuracion.js';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
@@ -27,6 +29,8 @@ import { hotp, pasoTotp } from './totp.js';
 
 const CORREO = 'ana@ejemplo.co';
 const CONTRASENA = 'una contraseña de prueba bastante larga';
+/** La que elige la persona al activar el TOTP, en lugar de la que le entregó la consola. */
+const ELEGIDA = 'la frase que eligió para el primer ingreso';
 const MENSAJE_CREDENCIALES =
   'Correo, contraseña o código incorrectos. Tras varios intentos fallidos deberá esperar un tiempo.';
 
@@ -36,6 +40,9 @@ const limites = new LimitesMemoria(() => ahora);
 /** Lo que responde el Turnstile falso, y con qué acción se le preguntó. */
 let turnstileValido = true;
 const accionesTurnstile: string[] = [];
+/** Lo que responde el falso Pwned Passwords: filtrada, limpia o caído (503). */
+let filtrada: boolean | 'caido' = false;
+const revisadas: string[] = [];
 
 @Global()
 @Module({
@@ -108,6 +115,15 @@ class RutasPrueba {
             return Promise.resolve(turnstileValido);
           },
         },
+        filtradas: {
+          filtrada: (contrasena) => {
+            revisadas.push(contrasena);
+            if (filtrada === 'caido') {
+              return Promise.reject(new ErrorNoDisponible('revision_no_disponible', 'caído'));
+            }
+            return Promise.resolve(filtrada);
+          },
+        },
         tiempoMinimoMs: 0,
       },
     ),
@@ -140,6 +156,8 @@ describe('autenticación del admin (HTTP)', () => {
     limites.anotados.clear();
     turnstileValido = true;
     accionesTurnstile.length = 0;
+    filtrada = false;
+    revisadas.length = 0;
     ahora = Date.parse('2026-12-11T15:00:00Z');
     admin = repositorio.agregarAdmin({
       email: CORREO,
@@ -217,10 +235,15 @@ describe('autenticación del admin (HTTP)', () => {
     expect((await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente)).statusCode).toBe(200);
     const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
       codigo: codigo(),
+      nueva: ELEGIDA,
     });
     expect(activada.statusCode).toBe(200);
     const { codigosRecuperacion } = activada.json<{ codigosRecuperacion: string[] }>();
     ahora += 30_000; // el código de la activación ya no sirve
+    // El cambio de contraseña al activar se prueba en «enrolamiento»; el resto de las pruebas
+    // sigue con CONTRASENA para no repetir el cambio en cada una.
+    admin.passwordHash = hash;
+    revisadas.length = 0;
     return { token: tokenDe(activada), codigos: codigosRecuperacion };
   }
 
@@ -528,6 +551,7 @@ describe('autenticación del admin (HTTP)', () => {
 
       const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
         codigo: codigo(),
+        nueva: ELEGIDA,
       });
       expect(activada.statusCode).toBe(200);
       const cuerpo = activada.json<{
@@ -560,23 +584,117 @@ describe('autenticación del admin (HTTP)', () => {
         'admin.totp_activado',
         'admin.login',
       ]);
+      expect(repositorio.auditoria[1]?.despues).toEqual({ contrasenaCambiada: true });
+
+      // La contraseña de la consola ya no sirve (ASVS 6.4.1); la elegida sí.
+      ahora += 30_000;
+      expect((await login()).statusCode).toBe(401);
+      expect(revisadas).toEqual([ELEGIDA]);
+      expect((await login(ELEGIDA)).statusCode).toBe(200);
     });
 
-    it('un código errado no activa el TOTP', async () => {
+    it('un código errado no activa el TOTP ni cambia la contraseña', async () => {
       const pendiente = tokenDe(await login());
       await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
       const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
         codigo: codigo(3),
+        nueva: ELEGIDA,
       });
       expect(respuesta.statusCode).toBe(401);
       expect(admin.totpActivadoAt).toBeNull();
       expect(admin.failedAttempts).toBe(1);
+      expect(admin.passwordHash).toBe(hash);
+    });
+
+    it.each([
+      ['sin contraseña nueva', { codigo: '123456' }, 'entrada_invalida'],
+      ['corta', { codigo: '123456', nueva: 'corta' }, 'entrada_invalida'],
+      ['la misma de la consola', { codigo: '123456', nueva: CONTRASENA }, 'contrasena_repetida'],
+      [
+        'apoyada en el contexto',
+        { codigo: '123456', nueva: 'Interoffice Barranquilla' },
+        'contrasena_adivinable',
+      ],
+    ])('rechaza la activación %s, sin contar un intento', async (_caso, cuerpo, error) => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, cuerpo);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe(error);
+      expect(admin.totpActivadoAt).toBeNull();
+      expect(admin.failedAttempts).toBe(0);
+      expect(admin.passwordHash).toBe(hash);
+    });
+
+    it('una contraseña filtrada no activa el TOTP; con otra sí', async () => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      filtrada = true;
+      const rechazada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(rechazada.statusCode).toBe(400);
+      expect(rechazada.json<{ error: string }>().error).toBe('contrasena_filtrada');
+      expect(admin.totpActivadoAt).toBeNull();
+      filtrada = false;
+      const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(activada.statusCode).toBe(200);
+    });
+
+    it('si Pwned Passwords no responde, no activa ni cambia la contraseña (503)', async () => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      filtrada = 'caido';
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(respuesta.statusCode).toBe(503);
+      expect(respuesta.json<{ error: string }>().error).toBe('revision_no_disponible');
+      expect(admin.totpActivadoAt).toBeNull();
+      expect(admin.failedAttempts).toBe(0);
+      expect(admin.passwordHash).toBe(hash);
+    });
+
+    it('tope de 10 contraseñas por cuenta en 15 min al activar, aunque no cuenten como fallo', async () => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      for (let i = 0; i < REGLAS_LOGIN.contrasenaNueva.max; i++) {
+        const rechazada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+          codigo: codigo(),
+          nueva: 'Interoffice Barranquilla',
+        });
+        expect(rechazada.statusCode).toBe(400);
+      }
+      revisadas.length = 0;
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(respuesta.statusCode).toBe(429);
+      expect(revisadas).toEqual([]); // ni Argon2 ni Pwned Passwords
+      expect(admin.totpActivadoAt).toBeNull();
+      expect(admin.failedAttempts).toBe(0);
+      // Pasada la ventana (y vencida esa sesión pendiente de 10 min), con otro ingreso sí activa.
+      ahora += 15 * 60_000;
+      const otra = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', otra);
+      const activada = await enviar('POST', '/admin-api/auth/totp/activar', otra, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(activada.statusCode).toBe(200);
     });
 
     it('activar sin haber generado el QR responde 409 y no cuenta el intento', async () => {
       const pendiente = tokenDe(await login());
       const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
         codigo: '123456',
+        nueva: ELEGIDA,
       });
       expect(respuesta.statusCode).toBe(409);
       expect(respuesta.json<{ error: string }>().error).toBe('totp_sin_enrolar');
@@ -671,7 +789,7 @@ describe('autenticación del admin (HTTP)', () => {
         despues: { metodo: 'codigo_recuperacion', codigosRestantes: 9 },
       });
       expect((await usar(codigos[0]!)).statusCode).toBe(401);
-      expect((await usar('AAAA-AAAA-AAAA-AAAA')).statusCode).toBe(401);
+      expect((await usar('AAAA-AAAA-AAAA-AAAA-AAAA-AAAA')).statusCode).toBe(401);
       expect((await usar('no es un código')).statusCode).toBe(400);
     });
 
@@ -809,6 +927,127 @@ describe('autenticación del admin (HTTP)', () => {
         accion: 'admin.logout_todas',
         despues: { sesionesCerradas: 2 },
       });
+    });
+  });
+
+  // ─── Sesiones abiertas (ASVS 7.5.2) ───
+
+  describe('sesiones abiertas', () => {
+    interface Abierta {
+      id: string;
+      actual: boolean;
+      ip: string;
+      navegador: string;
+      inicio: string;
+      ultimoUso: string;
+      vence: string;
+      segundoFactor: boolean;
+    }
+    const listar = async (token: string) => {
+      const respuesta = await enviar('GET', '/admin-api/cuenta/sesiones', token);
+      expect(respuesta.statusCode).toBe(200);
+      return respuesta.json<{ sesiones: Abierta[] }>().sesiones;
+    };
+
+    it('lista las sesiones vivas de la persona, con la actual y las pendientes marcadas', async () => {
+      const { token: uno } = await enrolar();
+      const pendiente = tokenDe(await login()); // solo con la contraseña: aparece marcada
+      const dos = await entrar();
+      ahora += 60_000;
+      const sesiones = await listar(dos);
+      expect(sesiones).toHaveLength(3);
+      expect(sesiones.map((s) => s.actual)).toEqual([true, false, false]);
+      expect(sesiones.map((s) => s.segundoFactor)).toEqual([true, false, true]);
+      expect(sesiones[0]).toMatchObject({ ip: '127.0.0.1', navegador: 'lightMyRequest' });
+      expect(Object.keys(sesiones[0]!).sort()).toEqual(
+        ['actual', 'id', 'inicio', 'ip', 'navegador', 'segundoFactor', 'ultimoUso', 'vence'].sort(),
+      );
+      expect(pendiente).not.toBe(uno);
+    });
+
+    it('«inicio» es el del ingreso: no cambia al reautenticar', async () => {
+      const { token } = await enrolar();
+      const antes = (await listar(token))[0]!;
+      ahora += 5 * 60_000;
+      const reautenticado = await reautenticada(token);
+      const despues = (await listar(reautenticado))[0]!;
+      expect(despues.id).not.toBe(antes.id);
+      expect(despues.inicio).toBe(antes.inicio);
+      expect(despues.ultimoUso).not.toBe(antes.ultimoUso);
+    });
+
+    it('cerrar otra exige reautenticación, deja la actual abierta y lo audita', async () => {
+      const { token: uno } = await enrolar();
+      let dos = await entrar();
+      const otra = (await listar(dos)).find((s) => !s.actual)!;
+      const sinReautenticar = await enviar(
+        'POST',
+        `/admin-api/cuenta/sesiones/${otra.id}/cerrar`,
+        dos,
+      );
+      expect(sinReautenticar.statusCode).toBe(403);
+      expect((await enviar('GET', '/admin-api/auth/sesion', uno)).statusCode).toBe(200);
+
+      dos = await reautenticada(dos);
+      const cerrada = await enviar('POST', `/admin-api/cuenta/sesiones/${otra.id}/cerrar`, dos);
+      expect(cerrada.statusCode).toBe(204);
+      expect((await enviar('GET', '/admin-api/auth/sesion', uno)).statusCode).toBe(401);
+      expect((await enviar('GET', '/admin-api/auth/sesion', dos)).statusCode).toBe(200);
+      expect(repositorio.auditoria.at(-1)).toMatchObject({
+        accion: 'admin.sesion_cerrada',
+        despues: { sesionCerrada: otra.id },
+      });
+      expect((await listar(dos)).map((s) => s.actual)).toEqual([true]);
+
+      // Ya cerrada, la actual o una que no existe: no se cierra nada más.
+      const otraVez = await enviar('POST', `/admin-api/cuenta/sesiones/${otra.id}/cerrar`, dos);
+      expect(otraVez.statusCode).toBe(404);
+      const actual = (await listar(dos))[0]!;
+      const propia = await enviar('POST', `/admin-api/cuenta/sesiones/${actual.id}/cerrar`, dos);
+      expect(propia.statusCode).toBe(400);
+      expect(propia.json<{ error: string }>().error).toBe('sesion_actual');
+      // El mismo UUID en mayúsculas sigue siendo la actual (Postgres compara sin mayúsculas).
+      const mayusculas = await enviar(
+        'POST',
+        `/admin-api/cuenta/sesiones/${actual.id.toUpperCase()}/cerrar`,
+        dos,
+      );
+      expect(mayusculas.statusCode).toBe(400);
+      expect(mayusculas.json<{ error: string }>().error).toBe('sesion_actual');
+      const invalida = await enviar('POST', '/admin-api/cuenta/sesiones/no-es-uuid/cerrar', dos);
+      expect(invalida.statusCode).toBe(400);
+    });
+
+    it('no cierra la sesión de otra persona', async () => {
+      const { token } = await enrolar();
+      const otroAdmin = repositorio.agregarAdmin({
+        email: 'otra@ejemplo.co',
+        passwordHash: hash,
+        enrolarAntesDe: new Date(ahora + 3_600_000),
+      });
+      const ajena = randomUUID();
+      repositorio.sesiones.set(ajena, {
+        id: ajena,
+        adminId: otroAdmin.id,
+        tokenHash: 'ajeno',
+        createdAt: new Date(ahora),
+        lastSeenAt: new Date(ahora),
+        expiresAt: new Date(ahora + 3_600_000),
+        mfaVerificadaAt: new Date(ahora),
+        reauthAt: null,
+        revokedAt: null,
+        ip: '10.0.0.9',
+        userAgent: 'otro',
+      });
+      const reautenticado = await reautenticada(token);
+      expect((await listar(reautenticado)).map((s) => s.id)).not.toContain(ajena);
+      const respuesta = await enviar(
+        'POST',
+        `/admin-api/cuenta/sesiones/${ajena}/cerrar`,
+        reautenticado,
+      );
+      expect(respuesta.statusCode).toBe(404);
+      expect(repositorio.sesiones.get(ajena)?.revokedAt).toBeNull();
     });
   });
 
@@ -1151,6 +1390,36 @@ describe('autenticación del admin (HTTP)', () => {
     it('acepta 12 caracteres aunque sean emojis', async () => {
       const token = await reautenticada((await enrolar()).token);
       expect((await cambiar(token, '😀'.repeat(12))).statusCode).toBe(204);
+    });
+
+    it('rechaza una que se apoya en el contexto, sin consultar Pwned Passwords', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      const respuesta = await cambiar(token, 'Interoffice2026!');
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe('contrasena_adivinable');
+      expect(revisadas).toEqual([]);
+      // El correo de la persona también cuenta (ana@ejemplo.co).
+      expect((await cambiar(token, 'Ana-Ejemplo-2026')).statusCode).toBe(400);
+    });
+
+    it('rechaza una filtrada y deja la reautenticación para otro intento', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      filtrada = true;
+      const respuesta = await cambiar(token);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe('contrasena_filtrada');
+      expect(revisadas).toEqual([NUEVA]);
+      filtrada = false;
+      expect((await cambiar(token)).statusCode).toBe(204);
+    });
+
+    it('si Pwned Passwords no responde, no la cambia (503)', async () => {
+      const token = await reautenticada((await enrolar()).token);
+      filtrada = 'caido';
+      const respuesta = await cambiar(token);
+      expect(respuesta.statusCode).toBe(503);
+      expect(respuesta.json<{ error: string }>().error).toBe('revision_no_disponible');
+      expect((await login()).statusCode).toBe(200);
     });
 
     it('rechaza la misma contraseña', async () => {
