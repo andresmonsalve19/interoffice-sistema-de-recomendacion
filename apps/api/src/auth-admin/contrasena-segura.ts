@@ -1,13 +1,22 @@
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
+import { z } from 'zod';
 import { ErrorApi, ErrorNoDisponible } from '../comun/error-api.js';
-import { MIN_CONTRASENA } from './contrasenas.js';
+import { MAX_CONTRASENA, MIN_CONTRASENA } from './contrasenas.js';
 
 /**
  * Revisión de la contraseña nueva de un admin (ASVS 5.0 6.2.4, 6.2.11 y 6.2.12, docs/03 §41):
  * no se apoya en palabras del contexto y no aparece en filtraciones conocidas. Solo aplica al
  * cambio de contraseña del panel: la consola genera contraseñas al azar de 144 bits.
  */
+
+/** La contraseña nueva en el cuerpo: entre 12 y 256 puntos de código (contrasenas.ts). */
+export const esquemaContrasenaNueva = z
+  .string()
+  .max(MAX_CONTRASENA)
+  .refine((texto) => [...texto].length >= MIN_CONTRASENA, {
+    message: `Debe tener al menos ${MIN_CONTRASENA} caracteres.`,
+  });
 
 /**
  * Palabras del contexto: la empresa, la ciudad, el negocio y el panel. Se comparan sin tildes, en

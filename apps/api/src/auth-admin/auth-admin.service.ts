@@ -317,10 +317,21 @@ export class AuthAdminService {
    * Enrolamiento, paso 2: el primer código confirma que la app quedó bien configurada. Activa
    * el TOTP, entrega los 10 códigos de recuperación (se muestran UNA vez) y completa el ingreso.
    */
-  async activarTotp(sesion: SesionAdmin, codigo: string, contexto: Contexto) {
+  async activarTotp(sesion: SesionAdmin, codigo: string, nueva: string, contexto: Contexto) {
     const admin = await this.adminParaSegundoPaso(sesion, false);
     const totp = await this.secretoTotp(admin.id);
     if (!totp) throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero genere el código QR.');
+    // La contraseña que entregó la consola no se queda (ASVS 6.4.1): se cambia al activar. Se
+    // revisa y se calcula antes de reservar el intento, para que un rechazo no cuente como fallo.
+    if (await verificarContrasena(admin.passwordHash, nueva)) {
+      throw new ErrorApi(
+        400,
+        'contrasena_repetida',
+        'La contraseña nueva debe ser distinta de la que le entregaron.',
+      );
+    }
+    await this.revisarContrasenaNueva(admin, nueva);
+    const hashNuevo = await hashContrasena(nueva);
     const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
     const paso = verificarTotp(totp.secreto, codigo, this.reloj());
     if (paso === null) {
@@ -333,6 +344,7 @@ export class AuthAdminService {
       totp.enc,
       paso,
       codigos.map(hashCodigoRecuperacion),
+      hashNuevo,
       this.ahora(),
     );
     if (!activado) {
@@ -340,7 +352,12 @@ export class AuthAdminService {
       throw new ErrorApi(409, 'conflicto', 'El código QR cambió. Genérelo de nuevo.');
     }
     await this.auditar(
-      { actorId: admin.id, accion: 'admin.totp_activado', entidadId: admin.id },
+      {
+        actorId: admin.id,
+        accion: 'admin.totp_activado',
+        entidadId: admin.id,
+        despues: { contrasenaCambiada: true },
+      },
       contexto,
     );
     const emitida = await this.entrar(admin, sesion, contexto, { metodo: 'totp_enrolado' });
@@ -466,21 +483,7 @@ export class AuthAdminService {
       throw new ErrorApi(400, 'contrasena_repetida', 'La contraseña nueva es igual a la actual.');
     }
     // Después de la contraseña actual: sin ella, nadie usa esto para consultar Pwned Passwords.
-    if (quedaCortaSinContexto(nueva, palabrasDelContexto(admin.email, admin.nombre))) {
-      throw new ErrorApi(
-        400,
-        'contrasena_adivinable',
-        'La contraseña se apoya en palabras fáciles de adivinar (la empresa, la ciudad, su nombre ' +
-          `o su correo). Sin ellas debe tener al menos ${MIN_CONTRASENA} caracteres.`,
-      );
-    }
-    if (await this.filtradas.filtrada(nueva)) {
-      throw new ErrorApi(
-        400,
-        'contrasena_filtrada',
-        'Esta contraseña aparece en filtraciones de datos conocidas. Elija otra.',
-      );
-    }
+    await this.revisarContrasenaNueva(admin, nueva);
     const ahora = this.ahora();
     const cerradas = await this.repositorio.cambiarContrasena(
       admin.id,
@@ -500,6 +503,28 @@ export class AuthAdminService {
       },
       contexto,
     );
+  }
+
+  /**
+   * Palabras del contexto y Pwned Passwords (docs/03 §41). La llaman el cambio de contraseña y la
+   * activación del TOTP, siempre con la contraseña ya comprobada (la actual o la de la consola).
+   */
+  private async revisarContrasenaNueva(admin: { email: string; nombre: string }, nueva: string) {
+    if (quedaCortaSinContexto(nueva, palabrasDelContexto(admin.email, admin.nombre))) {
+      throw new ErrorApi(
+        400,
+        'contrasena_adivinable',
+        'La contraseña se apoya en palabras fáciles de adivinar (la empresa, la ciudad, su nombre ' +
+          `o su correo). Sin ellas debe tener al menos ${MIN_CONTRASENA} caracteres.`,
+      );
+    }
+    if (await this.filtradas.filtrada(nueva)) {
+      throw new ErrorApi(
+        400,
+        'contrasena_filtrada',
+        'Esta contraseña aparece en filtraciones de datos conocidas. Elija otra.',
+      );
+    }
   }
 
   /**

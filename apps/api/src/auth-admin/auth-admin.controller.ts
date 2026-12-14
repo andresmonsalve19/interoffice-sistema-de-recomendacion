@@ -5,6 +5,7 @@ import { conTiempoMinimo } from '../comun/tiempo-minimo.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { AuthAdminService, type Contexto, type SesionAdmin } from './auth-admin.service.js';
 import { normalizarCodigoRecuperacion } from './codigos.js';
+import { esquemaContrasenaNueva } from './contrasena-segura.js';
 import { MAX_CONTRASENA } from './contrasenas.js';
 import { tokenCsrf } from './csrf.js';
 import { galletaBorrada, galletaDeSesion, leerToken } from './galleta.js';
@@ -21,6 +22,9 @@ const esquemaLogin = z.strictObject({
 const esquemaTotp = z.strictObject({
   codigo: z.string().regex(/^\d{6}$/, 'Debe tener 6 dígitos.'),
 });
+
+/** Al activar el TOTP se cambia la contraseña que entregó la consola (ASVS 6.4.1). */
+const esquemaActivar = esquemaTotp.extend({ nueva: esquemaContrasenaNueva });
 
 const esquemaRecuperacion = z.strictObject({
   codigo: z
@@ -134,12 +138,17 @@ export class AuthAdminController {
   @HttpCode(200)
   @AccesoAdmin('pendiente')
   async activar(
-    @Body(new ValidacionZod(esquemaTotp)) cuerpo: z.output<typeof esquemaTotp>,
+    @Body(new ValidacionZod(esquemaActivar)) cuerpo: z.output<typeof esquemaActivar>,
     @SesionActual() sesion: SesionAdmin,
     @Req() peticion: FastifyRequest,
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
-    const resultado = await this.auth.activarTotp(sesion, cuerpo.codigo, contextoDe(peticion));
+    const resultado = await this.auth.activarTotp(
+      sesion,
+      cuerpo.codigo,
+      cuerpo.nueva,
+      contextoDe(peticion),
+    );
     return {
       nombre: resultado.nombre,
       csrf: emitir(respuesta, resultado),

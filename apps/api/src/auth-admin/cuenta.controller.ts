@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ValidacionZod } from '../comun/validacion.js';
 import { contextoDe } from './auth-admin.controller.js';
 import { AuthAdminService, type SesionAdmin } from './auth-admin.service.js';
+import { esquemaContrasenaNueva } from './contrasena-segura.js';
 import { MAX_CONTRASENA, MIN_CONTRASENA } from './contrasenas.js';
 import { Reautenticacion, SesionActual } from './guardia.js';
 
@@ -11,12 +12,7 @@ export { MIN_CONTRASENA };
 
 const esquemaContrasena = z.strictObject({
   actual: z.string().min(1).max(MAX_CONTRASENA),
-  nueva: z
-    .string()
-    .max(MAX_CONTRASENA)
-    .refine((texto) => [...texto].length >= MIN_CONTRASENA, {
-      message: `Debe tener al menos ${MIN_CONTRASENA} caracteres.`,
-    }),
+  nueva: esquemaContrasenaNueva,
 });
 
 /**

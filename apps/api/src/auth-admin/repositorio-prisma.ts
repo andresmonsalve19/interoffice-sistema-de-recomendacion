@@ -251,6 +251,7 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     secretoEnc: Uint8Array,
     paso: number,
     hashesCodigos: string[],
+    passwordHash: string,
     ahora: Date,
   ): Promise<boolean> {
     const { count } = await this.bd.adminUser.updateMany({
@@ -259,7 +260,12 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         totpActivadoAt: null,
         totpSecretEnc: { equals: new Uint8Array(secretoEnc) },
       },
-      data: { totpActivadoAt: ahora, totpUltimoPaso: paso, recoveryCodesHash: hashesCodigos },
+      data: {
+        totpActivadoAt: ahora,
+        totpUltimoPaso: paso,
+        recoveryCodesHash: hashesCodigos,
+        passwordHash,
+      },
     });
     return count === 1;
   }

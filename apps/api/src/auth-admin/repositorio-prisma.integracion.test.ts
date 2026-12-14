@@ -113,11 +113,13 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci�
         activadoAt: null,
       });
       // Otra solicitud cambió el secreto: no se activa el que la persona no tiene.
-      expect(await repositorio.activarTotp(id, Buffer.from('otro'), 10, ['a', 'b'], AHORA)).toBe(
-        false,
+      expect(
+        await repositorio.activarTotp(id, Buffer.from('otro'), 10, ['a', 'b'], 'hash-nuevo', AHORA),
+      ).toBe(false);
+      expect(await repositorio.activarTotp(id, secreto, 10, ['a', 'b'], 'hash-nuevo', AHORA)).toBe(
+        true,
       );
-      expect(await repositorio.activarTotp(id, secreto, 10, ['a', 'b'], AHORA)).toBe(true);
-      expect(await repositorio.activarTotp(id, secreto, 11, ['c'], AHORA)).toBe(false);
+      expect(await repositorio.activarTotp(id, secreto, 11, ['c'], 'otro-hash', AHORA)).toBe(false);
       expect(await repositorio.guardarTotpPendiente(id, Buffer.from('nuevo'), 1)).toBe(false);
       // El paso de la activación ya cuenta como usado.
       expect(await repositorio.usarPasoTotp(id, 10)).toBe(false);

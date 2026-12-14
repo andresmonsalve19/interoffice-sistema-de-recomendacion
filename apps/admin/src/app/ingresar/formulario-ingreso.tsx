@@ -10,7 +10,9 @@ import { esError, mensajeDe, pedirApi } from '../../lib/api';
 import {
   esCodigoRecuperacionValido,
   esTotpValido,
+  largoContrasena,
   MAX_CONTRASENA,
+  MIN_CONTRASENA,
   normalizarTotp,
   type RespuestaActivar,
   type RespuestaEnrolar,
@@ -53,6 +55,12 @@ const TEXTO_TURNSTILE: Record<EstadoTurnstile, string> = {
 };
 
 const ERROR_TOTP = 'Escriba los 6 dígitos que muestra su app autenticadora.';
+/** Rechazos de la contraseña nueva al activar: van en su campo (ASVS 6.4.1). */
+const ERRORES_CONTRASENA_NUEVA = [
+  'contrasena_repetida',
+  'contrasena_adivinable',
+  'contrasena_filtrada',
+] as const;
 const CORREO_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Agrupa el secreto de 4 en 4 para escribirlo a mano sin perderse. */
@@ -85,6 +93,8 @@ export function FormularioIngreso({
   const campoCorreo = useRef<HTMLInputElement>(null);
   const campoContrasena = useRef<HTMLInputElement>(null);
   const campoCodigo = useRef<HTMLInputElement>(null);
+  const campoNueva = useRef<HTMLInputElement>(null);
+  const campoConfirmacion = useRef<HTMLInputElement>(null);
   const enviandoRef = useRef(false);
   /** Ya se entró: el botón queda ocupado hasta que cargue el panel. */
   const navegando = useRef(false);
@@ -103,10 +113,14 @@ export function FormularioIngreso({
   const [estadoTurnstile, setEstadoTurnstile] = useState<EstadoTurnstile>('pendiente');
   const [reinicioTurnstile, setReinicioTurnstile] = useState(0);
   const [codigo, setCodigo] = useState('');
+  const [nueva, setNueva] = useState('');
+  const [confirmacion, setConfirmacion] = useState('');
   const [errores, setErrores] = useState<{
     correo?: string;
     contrasena?: string;
     codigo?: string;
+    nueva?: string;
+    confirmacion?: string;
   }>({});
 
   // Al cambiar de paso, el foco va al título: el lector de pantalla anuncia dónde está.
@@ -156,6 +170,8 @@ export function FormularioIngreso({
       void pedirApi('auth/logout', { metodo: 'POST', csrf: anterior }).catch(() => undefined);
     setCodigo('');
     setContrasena('');
+    setNueva('');
+    setConfirmacion('');
     setErrores({});
     setTokenTurnstile(null);
     setMensaje(texto ? { texto, tono: 'error' } : null);
@@ -310,23 +326,44 @@ export function FormularioIngreso({
     evento.preventDefault();
     if (enviandoRef.current) return;
     const escrito = valorDe(evento, 'codigo');
-    if (!esTotpValido(escrito)) {
-      setErrores({ codigo: ERROR_TOTP });
-      campoCodigo.current?.focus();
+    const nuevaEnviada = valorDe(evento, 'nueva');
+    const nuevos: typeof errores = {};
+    if (largoContrasena(nuevaEnviada) < MIN_CONTRASENA) {
+      nuevos.nueva = `Debe tener al menos ${MIN_CONTRASENA} caracteres.`;
+    }
+    if (valorDe(evento, 'confirmacion') !== nuevaEnviada) {
+      nuevos.confirmacion = 'No coincide con la contraseña nueva.';
+    }
+    if (!esTotpValido(escrito)) nuevos.codigo = ERROR_TOTP;
+    setErrores(nuevos);
+    if (nuevos.nueva || nuevos.confirmacion || nuevos.codigo) {
+      // El foco va al primer campo con error (WCAG 3.3.1).
+      (nuevos.nueva
+        ? campoNueva
+        : nuevos.confirmacion
+          ? campoConfirmacion
+          : campoCodigo
+      ).current?.focus();
       return;
     }
-    setErrores({});
     await conEnvio(async () => {
       try {
         const respuesta = await pedirApi<RespuestaActivar>('auth/totp/activar', {
-          cuerpo: { codigo: normalizarTotp(escrito) },
+          cuerpo: { codigo: normalizarTotp(escrito), nueva: nuevaEnviada },
           csrf: csrf.current,
         });
         csrf.current = null;
         setCodigo('');
+        setNueva('');
+        setConfirmacion('');
         setPaso({ tipo: 'codigos', codigos: respuesta.codigosRecuperacion });
       } catch (causa) {
         if (esError(causa, 'no_autenticado')) return volverAEmpezar(VENCIO_SEGUNDO_PASO);
+        if (ERRORES_CONTRASENA_NUEVA.some((codigoError) => esError(causa, codigoError))) {
+          setErrores({ nueva: mensajeDe(causa) });
+          campoNueva.current?.focus();
+          return;
+        }
         if (esError(causa, 'conflicto')) {
           // La clave cambió (se pidió otra, p. ej. en otra pestaña): se genera una nueva.
           pedirSecreto(
@@ -550,8 +587,38 @@ export function FormularioIngreso({
                     </Boton>
                   </div>
                 </li>
-                <li>Escriba el código de 6 dígitos que muestra la app.</li>
+                <li>
+                  Cambie la contraseña que le entregaron por una suya y escriba el código de 6
+                  dígitos que muestra la app.
+                </li>
               </ol>
+              <Campo
+                ref={campoNueva}
+                etiqueta="Contraseña nueva"
+                type="password"
+                name="nueva"
+                autoComplete="new-password"
+                required
+                maxLength={MAX_CONTRASENA}
+                ayuda={`La que le entregaron deja de servir. Al menos ${MIN_CONTRASENA} caracteres; una frase larga es más segura y fácil de recordar.`}
+                value={nueva}
+                onChange={(e) => setNueva(e.target.value)}
+                error={errores.nueva ?? null}
+                readOnly={enviando}
+              />
+              <Campo
+                ref={campoConfirmacion}
+                etiqueta="Repita la contraseña nueva"
+                type="password"
+                name="confirmacion"
+                autoComplete="new-password"
+                required
+                maxLength={MAX_CONTRASENA}
+                value={confirmacion}
+                onChange={(e) => setConfirmacion(e.target.value)}
+                error={errores.confirmacion ?? null}
+                readOnly={enviando}
+              />
               {campoTotp('El código cambia cada 30 segundos; escriba el que vea ahora.')}
               <Boton type="submit" ocupado={enviando} textoOcupado="Activando…" ancho>
                 Activar

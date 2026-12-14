@@ -126,13 +126,15 @@ export interface RepositorioAuthAdmin {
   guardarTotpPendiente(adminId: string, secretoEnc: Buffer, version: number): Promise<boolean>;
   /**
    * Activa el TOTP solo si sigue pendiente con ESE secreto (si otra solicitud lo cambió en el
-   * medio, no se activa uno que la persona no tiene) y guarda los códigos de recuperación.
+   * medio, no se activa uno que la persona no tiene), guarda los códigos de recuperación y cambia
+   * la contraseña de la consola por la que eligió la persona (ASVS 6.4.1).
    */
   activarTotp(
     adminId: string,
     secretoEnc: Uint8Array,
     paso: number,
     hashesCodigos: string[],
+    passwordHash: string,
     ahora: Date,
   ): Promise<boolean>;
   /** Marca el paso como usado si es posterior al último: `false` si el código ya se usó. */

@@ -271,6 +271,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     secretoEnc: Uint8Array,
     paso: number,
     hashesCodigos: string[],
+    passwordHash: string,
     ahora: Date,
   ) {
     const admin = this.admin(adminId);
@@ -281,6 +282,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
       totpActivadoAt: ahora,
       totpUltimoPaso: paso,
       recoveryCodesHash: [...hashesCodigos],
+      passwordHash,
     });
     return Promise.resolve(true);
   }

@@ -28,6 +28,8 @@ import { hotp, pasoTotp } from './totp.js';
 
 const CORREO = 'ana@ejemplo.co';
 const CONTRASENA = 'una contraseña de prueba bastante larga';
+/** La que elige la persona al activar el TOTP, en lugar de la que le entregó la consola. */
+const ELEGIDA = 'la frase que eligió para el primer ingreso';
 const MENSAJE_CREDENCIALES =
   'Correo, contraseña o código incorrectos. Tras varios intentos fallidos deberá esperar un tiempo.';
 
@@ -232,10 +234,15 @@ describe('autenticación del admin (HTTP)', () => {
     expect((await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente)).statusCode).toBe(200);
     const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
       codigo: codigo(),
+      nueva: ELEGIDA,
     });
     expect(activada.statusCode).toBe(200);
     const { codigosRecuperacion } = activada.json<{ codigosRecuperacion: string[] }>();
     ahora += 30_000; // el código de la activación ya no sirve
+    // El cambio de contraseña al activar se prueba en «enrolamiento»; el resto de las pruebas
+    // sigue con CONTRASENA para no repetir el cambio en cada una.
+    admin.passwordHash = hash;
+    revisadas.length = 0;
     return { token: tokenDe(activada), codigos: codigosRecuperacion };
   }
 
@@ -543,6 +550,7 @@ describe('autenticación del admin (HTTP)', () => {
 
       const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
         codigo: codigo(),
+        nueva: ELEGIDA,
       });
       expect(activada.statusCode).toBe(200);
       const cuerpo = activada.json<{
@@ -575,23 +583,72 @@ describe('autenticación del admin (HTTP)', () => {
         'admin.totp_activado',
         'admin.login',
       ]);
+      expect(repositorio.auditoria[1]?.despues).toEqual({ contrasenaCambiada: true });
+
+      // La contraseña de la consola ya no sirve (ASVS 6.4.1); la elegida sí.
+      ahora += 30_000;
+      expect((await login()).statusCode).toBe(401);
+      expect(revisadas).toEqual([ELEGIDA]);
+      expect((await login(ELEGIDA)).statusCode).toBe(200);
     });
 
-    it('un código errado no activa el TOTP', async () => {
+    it('un código errado no activa el TOTP ni cambia la contraseña', async () => {
       const pendiente = tokenDe(await login());
       await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
       const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
         codigo: codigo(3),
+        nueva: ELEGIDA,
       });
       expect(respuesta.statusCode).toBe(401);
       expect(admin.totpActivadoAt).toBeNull();
       expect(admin.failedAttempts).toBe(1);
+      expect(admin.passwordHash).toBe(hash);
+    });
+
+    it.each([
+      ['sin contraseña nueva', { codigo: '123456' }, 'entrada_invalida'],
+      ['corta', { codigo: '123456', nueva: 'corta' }, 'entrada_invalida'],
+      ['la misma de la consola', { codigo: '123456', nueva: CONTRASENA }, 'contrasena_repetida'],
+      [
+        'apoyada en el contexto',
+        { codigo: '123456', nueva: 'Interoffice Barranquilla' },
+        'contrasena_adivinable',
+      ],
+    ])('rechaza la activación %s, sin contar un intento', async (_caso, cuerpo, error) => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, cuerpo);
+      expect(respuesta.statusCode).toBe(400);
+      expect(respuesta.json<{ error: string }>().error).toBe(error);
+      expect(admin.totpActivadoAt).toBeNull();
+      expect(admin.failedAttempts).toBe(0);
+      expect(admin.passwordHash).toBe(hash);
+    });
+
+    it('una contraseña filtrada no activa el TOTP; con otra sí', async () => {
+      const pendiente = tokenDe(await login());
+      await enviar('POST', '/admin-api/auth/totp/enrolar', pendiente);
+      filtrada = true;
+      const rechazada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(rechazada.statusCode).toBe(400);
+      expect(rechazada.json<{ error: string }>().error).toBe('contrasena_filtrada');
+      expect(admin.totpActivadoAt).toBeNull();
+      filtrada = false;
+      const activada = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
+        codigo: codigo(),
+        nueva: ELEGIDA,
+      });
+      expect(activada.statusCode).toBe(200);
     });
 
     it('activar sin haber generado el QR responde 409 y no cuenta el intento', async () => {
       const pendiente = tokenDe(await login());
       const respuesta = await enviar('POST', '/admin-api/auth/totp/activar', pendiente, {
         codigo: '123456',
+        nueva: ELEGIDA,
       });
       expect(respuesta.statusCode).toBe(409);
       expect(respuesta.json<{ error: string }>().error).toBe('totp_sin_enrolar');
