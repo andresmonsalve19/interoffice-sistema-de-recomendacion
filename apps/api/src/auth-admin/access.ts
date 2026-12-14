@@ -1,6 +1,6 @@
 import { createPublicKey, type KeyObject, verify } from 'node:crypto';
 import { z } from 'zod';
-import { ErrorApi } from '../comun/error-api.js';
+import { ErrorApi, ErrorNoDisponible } from '../comun/error-api.js';
 
 /**
  * Validación del JWT de Cloudflare Access (tarea 8.2, ADR-032, docs/03 §38). Cloudflare manda
@@ -31,9 +31,18 @@ export interface DependenciasAccess {
   avisar?: (mensaje: string) => void;
 }
 
+/** Quién pasó por Access, según el token ya validado (para la auditoría del ingreso). */
+export interface IdentidadAccess {
+  correo?: string;
+  sub?: string;
+}
+
 /** Tolerancia con el reloj de Cloudflare al revisar `exp`, `nbf` e `iat`. */
 export const HOLGURA_RELOJ_S = 60;
-/** Las claves se vuelven a pedir cada hora (Cloudflare las rota con semanas de traslape). */
+/**
+ * Las claves se vuelven a pedir cada hora (Cloudflare las rota cada 6 semanas y la anterior
+ * sigue valiendo 7 días). Mientras tanto, una clave retirada sigue valiendo hasta 1 h.
+ */
 export const VIGENCIA_CLAVES_MS = 60 * 60 * 1000;
 /** Un `kid` desconocido no dispara más de una descarga cada 30 s. */
 export const ESPERA_RECARGA_MS = 30 * 1000;
@@ -49,9 +58,17 @@ const B64URL = /^[A-Za-z0-9_-]+$/;
 
 const rechazo = () => new ErrorApi(403, 'acceso_denegado', 'Solicitud rechazada.');
 const sinClaves = () =>
-  new ErrorApi(503, 'servicio_no_disponible', 'El servicio no está disponible. Intente de nuevo.');
+  new ErrorNoDisponible(
+    'servicio_no_disponible',
+    'El servicio no está disponible. Intente de nuevo.',
+  );
 
-const esquemaCabecera = z.object({ alg: z.literal('RS256'), kid: z.string().min(1).max(200) });
+// `crit` pide entender extensiones que este verificador no conoce (RFC 7515 §4.1.11).
+const esquemaCabecera = z.object({
+  alg: z.literal('RS256'),
+  kid: z.string().min(1).max(200),
+  crit: z.never().optional(),
+});
 
 const fechaNumerica = z.number().int().nonnegative();
 const esquemaCarga = z.object({
@@ -60,6 +77,8 @@ const esquemaCarga = z.object({
   exp: fechaNumerica,
   nbf: fechaNumerica.optional(),
   iat: fechaNumerica.optional(),
+  email: z.string().max(254).optional(),
+  sub: z.string().max(200).optional(),
 });
 
 const esquemaClaves = z.object({
@@ -77,6 +96,27 @@ const esquemaClaves = z.object({
     .max(20),
 });
 
+/**
+ * La URL tal como llegó, llevada a la forma en que la vería un proxy: sin esquema ni host
+ * (forma absoluta), sin la consulta, decodificada, en minúsculas, sin barras repetidas y sin
+ * parámetros `;`. Así una ruta inexistente bajo `/admin-api` responde 403 se escriba como se
+ * escriba, y no deja saber qué rutas existen.
+ */
+export function normalizarRuta(url: string): string {
+  let ruta = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '').split('?', 1)[0] ?? '';
+  try {
+    ruta = decodeURIComponent(ruta);
+  } catch {
+    // Una secuencia % inválida se deja como llegó.
+  }
+  return (
+    ruta
+      .toLowerCase()
+      .replace(/\/{2,}/g, '/')
+      .split(';', 1)[0] ?? ''
+  ).replace(/^(?!\/)/, '/');
+}
+
 /** Lee una parte del JWT (base64url) como JSON; `undefined` si no lo es. */
 function leerParte(parte: string): unknown {
   try {
@@ -86,30 +126,58 @@ function leerParte(parte: string): unknown {
   }
 }
 
+const demasiadoGrande = () => new Error('El documento de claves es demasiado grande');
+
+/** Lee el cuerpo sin pasar de `tope` bytes: corta la descarga en cuanto lo supera. */
+async function leerConTope(respuesta: Response, tope: number): Promise<string> {
+  if (Number(respuesta.headers.get('content-length') ?? 0) > tope) {
+    await respuesta.body?.cancel();
+    throw demasiadoGrande();
+  }
+  if (!respuesta.body) return '';
+  const lector: ReadableStreamDefaultReader<Uint8Array> = respuesta.body.getReader();
+  const partes: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await lector.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > tope) {
+      await lector.cancel();
+      throw demasiadoGrande();
+    }
+    partes.push(value);
+  }
+  return Buffer.concat(partes).toString('utf8');
+}
+
 /** Descarga con tiempo y tamaño acotados, sin seguir redirecciones. */
-async function descargarClaves(url: string): Promise<unknown> {
+export async function descargarClaves(url: string): Promise<unknown> {
   const respuesta = await fetch(url, {
     redirect: 'error',
     signal: AbortSignal.timeout(TIEMPO_DESCARGA_MS),
     headers: { accept: 'application/json' },
   });
-  if (!respuesta.ok) throw new Error(`Las claves de Access respondieron ${respuesta.status}`);
-  const texto = await respuesta.text();
-  if (texto.length > TOPE_DOCUMENTO) throw new Error('El documento de claves es demasiado grande');
-  return JSON.parse(texto) as unknown;
+  if (!respuesta.ok) {
+    await respuesta.body?.cancel();
+    throw new Error(`Las claves de Access respondieron ${respuesta.status}`);
+  }
+  return JSON.parse(await leerConTope(respuesta, TOPE_DOCUMENTO)) as unknown;
 }
 
-/** Solo claves RSA para firmar con RS256 y de al menos 2048 bits. */
+/** Solo claves RSA para firmar con RS256 y de al menos 2048 bits; las demás se saltan. */
 function importarClaves(documento: unknown): Map<string, KeyObject> {
   const claves = new Map<string, KeyObject>();
   for (const jwk of esquemaClaves.parse(documento).keys) {
     if (jwk.kty !== 'RSA' || !jwk.kid || !jwk.n || !jwk.e) continue;
     if (jwk.alg !== undefined && jwk.alg !== 'RS256') continue;
     if (jwk.use !== undefined && jwk.use !== 'sig') continue;
-    const clave = createPublicKey({
-      key: { kty: 'RSA', n: jwk.n, e: jwk.e },
-      format: 'jwk',
-    });
+    let clave: KeyObject;
+    try {
+      clave = createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
+    } catch {
+      continue;
+    }
     if ((clave.asymmetricKeyDetails?.modulusLength ?? 0) < BITS_MINIMOS) continue;
     claves.set(jwk.kid, clave);
   }
@@ -117,7 +185,7 @@ function importarClaves(documento: unknown): Map<string, KeyObject> {
   return claves;
 }
 
-export class VerificadorAccess {
+export class VerificadorCloudflareAccess {
   private readonly urlClaves: string;
   private readonly emisor: string;
   private readonly auds: ReadonlySet<string>;
@@ -139,10 +207,11 @@ export class VerificadorAccess {
   }
 
   /**
-   * Revisa el token de la cabecera. Lanza 403 si falta o no vale, y 503 si no hay claves con
-   * qué revisarlo. Nunca dice por qué se rechazó (el log tampoco lleva el token).
+   * Revisa el token de la cabecera y devuelve quién pasó por Access. Lanza 403 si falta o no
+   * vale, y 503 si no hay claves con qué revisarlo. Nunca dice por qué se rechazó (el log
+   * tampoco lleva el token).
    */
-  async verificar(cabecera: string | string[] | undefined): Promise<void> {
+  async verificar(cabecera: string | string[] | undefined): Promise<IdentidadAccess> {
     if (typeof cabecera !== 'string' || cabecera.length > TOPE_TOKEN) throw rechazo();
     const partes = cabecera.split('.');
     if (partes.length !== 3 || !partes.every((parte) => B64URL.test(parte))) throw rechazo();
@@ -158,7 +227,7 @@ export class VerificadorAccess {
 
     const carga = esquemaCarga.safeParse(leerParte(crudaCarga));
     if (!carga.success) throw rechazo();
-    const { iss, aud, exp, nbf, iat } = carga.data;
+    const { iss, aud, exp, nbf, iat, email, sub } = carga.data;
     if (iss !== this.emisor) throw rechazo();
     const audiencias = typeof aud === 'string' ? [aud] : aud;
     if (!audiencias.some((valor) => this.auds.has(valor))) throw rechazo();
@@ -166,18 +235,29 @@ export class VerificadorAccess {
     if (exp + HOLGURA_RELOJ_S <= segundos) throw rechazo();
     if (nbf !== undefined && nbf - HOLGURA_RELOJ_S > segundos) throw rechazo();
     if (iat !== undefined && iat - HOLGURA_RELOJ_S > segundos) throw rechazo();
+    return {
+      ...(email === undefined ? {} : { correo: email }),
+      ...(sub === undefined ? {} : { sub }),
+    };
   }
 
   /**
    * La clave del `kid`. Las claves se vuelven a pedir cada hora o ante un `kid` desconocido
    * (puede ser una rotación), pero nunca más de una vez cada 30 s: un token inventado con kids
-   * al azar, o Cloudflare caído, no convierten cada solicitud en una descarga.
+   * al azar, o Cloudflare caído, no convierten cada solicitud en una descarga. Con un `kid`
+   * conocido no se espera a Cloudflare: la recarga horaria va por detrás.
    */
   private async clave(kid: string): Promise<KeyObject | undefined> {
+    const ahora = this.ahora();
+    const puedeIntentar = ahora - this.ultimoIntento >= ESPERA_RECARGA_MS;
+    const vencidas = ahora - this.cargadasEn >= VIGENCIA_CLAVES_MS;
+    const conocida = this.claves.get(kid);
+    if (conocida && ahora - this.cargadasEn < MAXIMO_RANCIAS_MS) {
+      if (vencidas && puedeIntentar) void this.recargar();
+      return conocida;
+    }
     if (this.enCurso) await this.enCurso;
-    const puedeIntentar = this.ahora() - this.ultimoIntento >= ESPERA_RECARGA_MS;
-    const vencidas = this.ahora() - this.cargadasEn >= VIGENCIA_CLAVES_MS;
-    if (puedeIntentar && (vencidas || !this.claves.has(kid))) await this.recargar();
+    else if (puedeIntentar) await this.recargar();
     // Si Cloudflare no responde, las claves ya descargadas siguen valiendo hasta 24 h.
     if (this.ahora() - this.cargadasEn >= MAXIMO_RANCIAS_MS) this.claves = new Map();
     if (this.claves.size === 0) throw sinClaves();

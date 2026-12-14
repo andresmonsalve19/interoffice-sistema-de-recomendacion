@@ -46,7 +46,12 @@ const esquemaReautenticar = z.strictObject({
 
 /** Lo que se guarda de quien inicia sesión (docs/03 §2: IP y user-agent registrados). */
 export function contextoDe(peticion: FastifyRequest): Contexto {
-  return { ip: peticion.ip, userAgent: (peticion.headers['user-agent'] ?? '').slice(0, 300) };
+  const correoAccess = peticion.identidadAccess?.correo;
+  return {
+    ip: peticion.ip,
+    userAgent: (peticion.headers['user-agent'] ?? '').slice(0, 300),
+    ...(correoAccess === undefined ? {} : { correoAccess }),
+  };
 }
 
 /**

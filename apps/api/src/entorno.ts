@@ -219,7 +219,7 @@ const esquemaEntorno = z
      * Cloudflare Access delante del panel (tarea 8.2, ADR-032): dominio del equipo de Zero Trust
      * (`nombre.cloudflareaccess.com`) y etiquetas AUD de la aplicación, separadas por comas. Con
      * los dos, todo `/admin-api/*` exige un JWT de Access válido. Obligatorios en producción
-     * salvo con el panel en localhost (el Docker de desarrollo).
+     * salvo con la web y el panel en localhost (el Docker de desarrollo).
      */
     ACCESS_EQUIPO: z
       .string()
@@ -305,11 +305,15 @@ const esquemaEntorno = z
   )
   .refine(
     // Sin Access, el panel quedaría protegido solo por la contraseña y el TOTP si alguien llega
-    // al origen sin pasar por Cloudflare Access (docs/03 §38).
+    // al origen sin pasar por Cloudflare Access (docs/03 §38). Como con Turnstile, solo se omite
+    // si la web y el panel son locales (el Docker de desarrollo).
     (entorno) =>
       entorno.NODE_ENV !== 'production' ||
       entorno.ACCESS_EQUIPO !== undefined ||
-      (entorno.ADMIN_ORIGEN !== undefined && esOrigenLocal(entorno.ADMIN_ORIGEN)),
+      (entorno.ADMIN_ORIGEN !== undefined &&
+        esOrigenLocal(entorno.ADMIN_ORIGEN) &&
+        entorno.WEB_ORIGEN !== undefined &&
+        esOrigenLocal(entorno.WEB_ORIGEN)),
     { path: ['ACCESS_EQUIPO'], message: 'Falta Cloudflare Access para el panel' },
   )
   .transform(({ ACCESS_EQUIPO, ACCESS_AUD, ...entorno }) => ({

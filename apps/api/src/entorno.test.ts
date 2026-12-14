@@ -219,14 +219,22 @@ describe('leerEntorno', () => {
       ).toThrow(/^Variables de entorno inválidas o faltantes: TURNSTILE_SECRET$/);
     });
 
-    it('exige Cloudflare Access para el panel (8.2), salvo con el panel en localhost', () => {
+    it('exige Cloudflare Access para el panel (8.2), salvo con la web y el panel en localhost', () => {
       const sinAccess = { ...produccion, ACCESS_EQUIPO: undefined, ACCESS_AUD: undefined };
       expect(() => leerEntorno(sinAccess)).toThrow(
         /^Variables de entorno inválidas o faltantes: ACCESS_EQUIPO$/,
       );
-      expect(leerEntorno({ ...sinAccess, ADMIN_ORIGEN: 'http://localhost:3002' }).ACCESS).toBe(
-        undefined,
+      // Solo el panel local no basta: una web pública con el panel mal configurado.
+      expect(() => leerEntorno({ ...sinAccess, ADMIN_ORIGEN: 'http://localhost:3002' })).toThrow(
+        /^Variables de entorno inválidas o faltantes: ACCESS_EQUIPO$/,
       );
+      expect(
+        leerEntorno({
+          ...sinAccess,
+          ADMIN_ORIGEN: 'http://localhost:3002',
+          WEB_ORIGEN: 'http://localhost:3000',
+        }).ACCESS,
+      ).toBe(undefined);
       expect(leerEntorno(produccion).ACCESS).toEqual({
         equipo: 'equipo-prueba.cloudflareaccess.com',
         auds: ['a'.repeat(64)],

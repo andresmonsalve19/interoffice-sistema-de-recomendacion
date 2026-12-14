@@ -5,7 +5,12 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { AppModule, type OpcionesApp } from './app.module.js';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AuthAdminService } from './auth-admin/auth-admin.service.js';
-import { CABECERA_ACCESS, VerificadorAccess } from './auth-admin/access.js';
+import {
+  CABECERA_ACCESS,
+  type IdentidadAccess,
+  normalizarRuta,
+  VerificadorCloudflareAccess,
+} from './auth-admin/access.js';
 import { esRutaDelAdmin, verificarAcceso } from './auth-admin/guardia.js';
 import { RUTA_SUBIDA_IMAGEN } from './catalogo/imagenes.controller.js';
 import { TOPE_ARCHIVO_IMPORTACION } from '@interoffice/shared';
@@ -22,6 +27,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** El cuerpo quedó sin leer (error al recibir una imagen): no se reutiliza la conexión. */
     cerrarConexion?: boolean;
+    /** Quién pasó por Cloudflare Access (8.2), en las rutas de /admin-api. */
+    identidadAccess?: IdentidadAccess;
   }
 }
 
@@ -114,7 +121,7 @@ export async function crearAppCon(
   entorno: Entorno,
   destinoDeRegistro?: DestinoDeRegistro,
   /** Solo las pruebas: un verificador de Cloudflare Access con claves y reloj propios. */
-  verificadorAccess?: VerificadorAccess,
+  verificadorCloudflare?: VerificadorCloudflareAccess,
 ): Promise<NestFastifyApplication> {
   const adaptador = new FastifyAdapter({
     ...opcionesDeRegistro(entorno, destinoDeRegistro),
@@ -166,17 +173,23 @@ export async function crearAppCon(
     listo();
   });
   // Cloudflare Access (8.2, ADR-032): todo /admin-api exige su JWT antes de cualquier otra
-  // cosa, incluso el login. Se mira la ruta registrada y también la URL tal como llegó, para
+  // cosa, incluso el login. Se mira la ruta registrada y también la URL normalizada, para
   // que una ruta inexistente bajo /admin-api no responda distinto con o sin Access.
-  const access =
-    verificadorAccess ??
+  const cloudflareAccess =
+    verificadorCloudflare ??
     (entorno.ACCESS &&
-      new VerificadorAccess(entorno.ACCESS, { avisar: (mensaje) => fastify.log.warn(mensaje) }));
-  if (access) {
+      new VerificadorCloudflareAccess(entorno.ACCESS, {
+        avisar: (mensaje) => fastify.log.warn(mensaje),
+      }));
+  if (cloudflareAccess) {
     fastify.addHook('onRequest', async (peticion) => {
-      const ruta = peticion.url.split('?', 1)[0] ?? '';
-      if (esRutaDelAdmin(peticion.routeOptions.url ?? '') || esRutaDelAdmin(ruta)) {
-        await access.verificar(peticion.headers[CABECERA_ACCESS]);
+      const delAdmin =
+        esRutaDelAdmin(peticion.routeOptions.url ?? '') ||
+        esRutaDelAdmin(normalizarRuta(peticion.url));
+      if (delAdmin) {
+        peticion.identidadAccess = await cloudflareAccess.verificar(
+          peticion.headers[CABECERA_ACCESS],
+        );
       }
     });
   }
