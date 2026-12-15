@@ -84,7 +84,7 @@ Faltaba decidir cuatro cosas:
    - `identificar` responde `ACCESO`, `CODIGO_ENVIADO` (con el correo enmascarado, `a***@dominio`) o `NO_REGISTRADO`.
    - Las respuestas de identificar y del registro tardan al menos 400 ms, más un azar de hasta 100 ms.
    - Un cliente desactivado entra como visitante con la lista por defecto, sin aviso (provisional, B32).
-   - `GET /api/cliente/sesion` dice el estado. El nombre solo va con una sesión verificada con el código (punto 1).
+   - `GET /api/cliente/sesion` dice el estado. El nombre solo va con una sesión verificada con el código (punto 1). *Cambiado el 2026-12-15 (B55):* el nombre va también sin el código, para el saludo de Offi; el resto de los datos del cliente sigue pidiendo el código.
 10. **Registro.**
     - Exige `autorizaDatos: true`. Guarda `habeasDataAt` y la versión del texto (`VERSION_HABEAS_DATA`, hoy un borrador: B5).
     - Deja al cliente en la lista por defecto con origen `REGISTRO`. Nadie elige su lista.
