@@ -2,8 +2,9 @@
 # proveedor): levanta una BD desechable con el seed ficticio, guarda cifrada la clave del
 # secreto IA_CLAVE_<PROVEEDOR> (y la de IA_CLAVE_OPENAI para los embeddings de las búsquedas),
 # corre los casos y sube el reporte (JSON y markdown) como artefacto. Nada de producción entra
-# ni sale: ni la BD, ni los clientes, ni la MASTER_KEY. Los secretos viven en el environment
-# `evaluaciones`, con revisores obligatorios y solo para dev y main (context/12 B69).
+# ni sale: ni la BD, ni los clientes, ni la MASTER_KEY. Los secretos iban a vivir en el environment
+# `evaluaciones`, solo para dev y main (context/12 B69). En el plan Free (C5) ese environment no
+# existe: antes de usar el flujo se decide en B69 (ADR-026, «Cambios»).
 name: Evaluaciones (set dorado)
 
 on:
@@ -62,7 +63,7 @@ jobs:
     name: Set dorado (${{ inputs.proveedor }} ${{ inputs.modelo }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Los IA_CLAVE_* solo se entregan tras la aprobación de un revisor del environment.
+    # Con environments (no en Free, B69), los IA_CLAVE_* solo se entregan en dev y main.
     environment: evaluaciones
     services:
       postgres:
