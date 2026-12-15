@@ -1,0 +1,258 @@
+# Despliegue a producción (tarea 8.3, docs/05 §6, ADR-031). Solo con un tag v* (que sale de main
+# con la autorización del usuario) o a mano sobre ese tag. Comprueba que el commit esté en main y
+# que la CI pasó en él, construye las imágenes, las revisa con Trivy, las firma con cosign (con la
+# app y el commit como anotaciones) y le pide al VPS que las despliegue por SSH. El VPS verifica
+# cada firma antes de levantar nada (infra/scripts/desplegar.sh).
+#
+# Si se corta el SSH, el VPS termina solo (y vuelve atrás si hace falta): la CI no revierte.
+# El repositorio es privado y de una cuenta personal Free (context/12 C5): GitHub no ofrece ahí
+# entornos ni rulesets de tags, así que los secretos son del repositorio y la única aprobación es
+# crear el tag desde main (docs/05 §6, ADR-031). Riesgo aceptado mientras solo el usuario escriba.
+#
+# Lo que crea el usuario en GitHub (Settings → Secrets and variables → Actions, del repositorio):
+#   secretos  COSIGN_PRIVATE_KEY, COSIGN_PASSWORD, VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS
+#   variables VPS_PUERTO (2222), DOMINIO_WEB
+name: Despliegue
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: despliegue-produccion
+  cancel-in-progress: false
+
+env:
+  # El mismo cosign que infra/scripts/desplegar.sh verifica; al cambiarlo, cambiar los dos.
+  COSIGN_IMAGEN: ghcr.io/sigstore/cosign/cosign:v2.6.6@sha256:c0a27beac000421ab241a3e6e5a26e2abf4a1b33b984303f32712903a120b9d5
+  TRIVY_IMAGEN: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  comprobar:
+    name: El commit está en main y la CI pasó
+    # A mano también tiene que ser sobre un tag v*: nunca una rama.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Un tag sobre un commit que no está en main (una rama cualquiera) no se despliega.
+      - name: El commit está en main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$GITHUB_SHA no está en main."; exit 1; }
+      # La CI de ese mismo commit (el push a main) tiene que haber terminado en verde. Si sigue
+      # corriendo, se espera hasta 30 minutos.
+      - name: La CI pasó en este commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA"
+          for _ in $(seq 60); do
+            verdes="$(gh api "$runs&status=success" --jq '.total_count')"
+            if (( verdes > 0 )); then echo "La CI pasó en $GITHUB_SHA."; exit 0; fi
+            pendientes="$(gh api "$runs" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+            if (( pendientes == 0 )); then
+              echo "::error::La CI no ha pasado en $GITHUB_SHA (falló o no corrió)."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::error::La CI de $GITHUB_SHA no terminó a tiempo."
+          exit 1
+
+  construir:
+    name: Imagen ${{ matrix.app }}
+    needs: comprobar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { app: api, archivo: infra/docker/node.Dockerfile }
+          - { app: worker, archivo: infra/docker/node.Dockerfile }
+          - { app: web, archivo: infra/docker/next.Dockerfile }
+          - { app: admin, archivo: infra/docker/next.Dockerfile }
+          - { app: migraciones, archivo: infra/docker/migraciones.Dockerfile }
+          - { app: despliegue, archivo: infra/docker/despliegue.Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dueño en minúsculas (GHCR no acepta mayúsculas)
+        run: echo "DUENO=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # BuildKit fijado por digest (la etiqueta buildx-stable-1 se mueve).
+          driver-opts: image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Sin caché: una versión de producción se construye desde cero con las bases fijadas.
+      - id: imagen
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.archivo }}
+          # VERSION solo la usa node.Dockerfile (api y worker, para Sentry); las demás la ignoran.
+          build-args: |
+            APP=${{ matrix.app }}
+            VERSION=${{ github.sha }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ env.DUENO }}/interoffice-${{ matrix.app }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          provenance: true
+          sbom: true
+      - name: Guardar el digest
+        env:
+          DIGEST: ${{ steps.imagen.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p digests && printf '%s' "$DIGEST" > "digests/${{ matrix.app }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.app }}
+          path: digests/${{ matrix.app }}
+          retention-days: 1
+          if-no-files-found: error
+
+  # Trivy corre aparte, con un token que solo lee paquetes: no ve el que puede publicar.
+  revisar:
+    name: Trivy ${{ matrix.app }}
+    needs: construir
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # La imagen despliegue solo trae archivos de texto.
+        app: [api, worker, web, admin, migraciones]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-${{ matrix.app }}
+          path: digests
+      - name: Vulnerabilidades altas o críticas con arreglo
+        env:
+          APP: ${{ matrix.app }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          digest="$(cat "digests/$APP")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Digest inválido de $APP"; exit 1; }
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD "$TRIVY_IMAGEN" image \
+            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --no-progress "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/interoffice-$APP@$digest"
+
+  desplegar:
+    name: Firmar y desplegar
+    needs: [construir, revisar]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Solo este job lee los secretos de firma y del VPS. Sin entorno de GitHub (plan Free, C5): llega
+    # aquí solo con un tag v* cuyo commit está en main y pasó la CI (job comprobar).
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Dueño en minúsculas
+        run: echo "DUENO=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Cada firma dice qué app y qué commit es: el VPS no acepta una imagen firmada para otra app
+      # o para otro commit.
+      - name: Firmar las 6 imágenes (cosign, llave propia, sin registro público)
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for app in api worker web admin migraciones despliegue; do
+            digest="$(cat "digests/$app")"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Digest inválido de $app"; exit 1; }
+            docker run --rm --user "$(id -u):$(id -g)" --tmpfs /tmp -e HOME=/tmp \
+              -e DOCKER_CONFIG=/docker -v "$HOME/.docker:/docker:ro" \
+              -e COSIGN_PRIVATE_KEY -e COSIGN_PASSWORD "$COSIGN_IMAGEN" \
+              sign --yes --key env://COSIGN_PRIVATE_KEY --tlog-upload=false \
+              -a "app=$app" -a "sha=$GITHUB_SHA" "ghcr.io/$DUENO/interoffice-$app@$digest"
+          done
+      - name: Llave SSH y host conocido
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/despliegue && chmod 600 ~/.ssh/despliegue
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
+      # La llave solo puede correr desplegar.sh (comando forzado): aquí solo se elige la orden.
+      # VPS_HOST tiene que ser el mismo nombre o IP con que se sacó VPS_KNOWN_HOSTS (docs/05 §6).
+      - name: Desplegar en el VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PUERTO: ${{ vars.VPS_PUERTO }}
+        run: |
+          ssh -i ~/.ssh/despliegue -p "${VPS_PUERTO:-2222}" -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+            "deploy@$VPS_HOST" "desplegar $GITHUB_SHA"
+      # El VPS ya revisó la salud de cada contenedor; esto mira el camino completo por Cloudflare.
+      # Si Cloudflare responde con un desafío (Bot Fight Mode, cabecera cf-mitigated), la revisión
+      # no es concluyente: se avisa y no se vuelve atrás.
+      - name: Revisar la salud por Cloudflare
+        id: salud
+        env:
+          DOMINIO_WEB: ${{ vars.DOMINIO_WEB }}
+        run: |
+          set -uo pipefail
+          for _ in $(seq 10); do
+            codigo="$(curl -sS -o /dev/null -D cabeceras.txt -w '%{http_code}' --max-time 10 \
+              "https://$DOMINIO_WEB/api/health")"
+            if [[ "$codigo" == 200 ]]; then echo "La versión responde por Cloudflare."; exit 0; fi
+            if grep -qi '^cf-mitigated:' cabeceras.txt 2>/dev/null; then
+              echo "::warning::Cloudflare respondió con un desafío: la revisión no es concluyente."
+              exit 0
+            fi
+            echo "Respondió $codigo; se reintenta."
+            sleep 6
+          done
+          exit 1
+      - name: Volver a la versión anterior si no quedó sana
+        if: failure() && steps.salud.outcome == 'failure'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PUERTO: ${{ vars.VPS_PUERTO }}
+        run: |
+          ssh -i ~/.ssh/despliegue -p "${VPS_PUERTO:-2222}" -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes "deploy@$VPS_HOST" revertir
+      - name: Borrar la llave
+        if: always()
+        run: rm -f ~/.ssh/despliegue

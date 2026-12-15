@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Protecciones antes de cada commit:
+#  1. No se hace commit directo en main (salvo autorización: INTEROFFICE_ALLOW_MAIN=1).
+#  2. No se versionan secretos, .env, llaves ni las fuentes de assets/.
+#  3. No se suben archivos > 5 MB.
+#  4. Escaneo básico de secretos en las líneas agregadas.
+#  5. lint-staged (ESLint + Prettier sobre los archivos preparados), si el monorepo está instalado.
+set -euo pipefail
+
+RAMA="$(git symbolic-ref --short HEAD 2>/dev/null || echo '')"
+if [[ "$RAMA" == "main" && "${INTEROFFICE_ALLOW_MAIN:-0}" != "1" ]]; then
+  echo "✖ main está protegida: no se hacen commits directos." >&2
+  echo "  Trabaja en una rama (feature/…, fix/…) e intégrala en dev." >&2
+  echo "  Si el dueño del proyecto lo autorizó: INTEROFFICE_ALLOW_MAIN=1 git commit …" >&2
+  exit 1
+fi
+
+FALLO=0
+mapfile -t ARCHIVOS < <(git diff --cached --name-only --diff-filter=ACMR)
+
+for f in "${ARCHIVOS[@]}"; do
+  base="$(basename "$f")"
+  if [[ "$base" =~ ^\.env(\..+)?$ && "$base" != ".env.example" ]] \
+     || [[ "$f" =~ \.(pem|key|p12|pfx)$ ]] \
+     || [[ "$base" =~ ^id_(rsa|ed25519) ]] \
+     || [[ "$f" == ".claude/settings.local.json" ]] \
+     || [[ "$f" == assets/* ]]; then
+    echo "✖ Archivo bloqueado (secreto o fuente privada): $f" >&2
+    FALLO=1
+  fi
+  if [[ -f "$f" ]]; then
+    TAM=$(wc -c < "$f")
+    if (( TAM > 5 * 1024 * 1024 )); then
+      echo "✖ Archivo demasiado grande ($((TAM / 1024 / 1024)) MB > 5 MB): $f" >&2
+      FALLO=1
+    fi
+  fi
+done
+
+# Patrones de secretos (OpenAI, Anthropic, Google, GitHub, AWS, llaves privadas)
+PATRON='(sk-(proj-|ant-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+if git diff --cached -U0 --diff-filter=ACMR -- . ':(exclude).githooks/*' \
+   | grep -E '^\+' | grep -vE '^\+\+\+' | grep -qE "$PATRON"; then
+  echo "✖ Posible secreto en los cambios preparados. Revisa con: git diff --cached" >&2
+  FALLO=1
+fi
+
+if (( FALLO )); then
+  echo "" >&2
+  echo "Commit cancelado. Quita los archivos con: git restore --staged <archivo>" >&2
+  exit 1
+fi
+
+# lint-staged: corrige formato y lint solo en lo preparado. Se llama al binario local
+# (no a pnpm) para que funcione igual desde la terminal, VS Code o clientes gráficos.
+if [[ -f package.json ]]; then
+  if [[ -x node_modules/.bin/lint-staged ]]; then
+    node_modules/.bin/lint-staged || {
+      echo "✖ lint-staged encontró problemas. Corrígelos y vuelve a intentar el commit." >&2
+      exit 1
+    }
+  else
+    echo "⚠ lint-staged omitido: no hay dependencias instaladas (ejecuta 'pnpm install')." >&2
+  fi
+fi
+exit 0

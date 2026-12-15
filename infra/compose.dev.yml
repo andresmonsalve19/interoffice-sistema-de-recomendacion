@@ -1,0 +1,256 @@
+# Entorno completo de desarrollo: PostgreSQL + pgvector, Mailpit, API, worker, web, admin y un
+# Caddy local (borde) que los pone en el mismo origen, como en producción.
+# Uso (desde la raíz del repo):  pnpm docker:dev     (equivale a:
+#   docker compose -f infra/compose.dev.yml --env-file .env up -d --build --wait)
+# Todos los puertos se publican SOLO en 127.0.0.1 (no quedan expuestos a la red local).
+name: interoffice-dev
+
+x-salud-http: &salud-http
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 20s
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Falta POSTGRES_USER en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Falta POSTGRES_DB en .env}
+      # Rol sin privilegios para la API y el worker (lo crea init/02-roles.sh).
+      APP_DB_USER: ${APP_DB_USER:?Falta APP_DB_USER en .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD en .env}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-datos:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [default, importaciones]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    # Captura los correos de desarrollo (OTP, cotizaciones): http://localhost:8025
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8025:8025'
+      - '127.0.0.1:1025:1025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/node.Dockerfile
+      args: { APP: api }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production # igual que en el despliegue
+      API_PUERTO: 4000
+      # Como en el despliegue, la API solo cree en X-Forwarded-For si viene de la IP fija del
+      # Caddy local (borde, abajo; docs/03 §8, P5). Con NODE_ENV=production no se aceptan los
+      # grupos con nombre (`loopback`, `uniquelocal`) ni rangos de menos de /16.
+      PROXY_CONFIABLE: 172.29.0.10
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      MASTER_KEY: ${MASTER_KEY:?Falta MASTER_KEY en .env (openssl rand -base64 32)}
+      MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
+      ADMIN_ORIGEN: ${ADMIN_ORIGEN:-http://localhost:3002}
+      IMAGENES_DIR: /data/uploads/imagenes
+      IMPORTACIONES_DIR: /data/importaciones
+      # Identificación del cliente (3.6, ADR-010): web local, clave de prueba de Turnstile (solo
+      # se acepta con la web local) y los correos a Mailpit (http://localhost:8025).
+      WEB_ORIGEN: http://localhost:3000
+      TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
+      SMTP_URL: smtp://mailpit:1025
+      SMTP_SIN_TLS_LOCAL: 'si' # Mailpit no tiene TLS; nunca en el despliegue
+      CORREO_REMITENTE: Interoffice (desarrollo) <no-responder@interoffice.localhost>
+      # Evaluador asíncrono (7.1, ADR-025): apagado salvo que .env diga `si` (context/12 B68).
+      EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-no}
+      OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-no}
+      MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-no}
+    # Endurecimiento (docs/03 §2): sistema de archivos de solo lectura salvo el volumen de las
+    # imágenes y /tmp en memoria, sin capacidades de Linux ni escalada de privilegios.
+    read_only: true
+    tmpfs: ['/tmp:size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    volumes:
+      # Imágenes de los productos (docs/02), escritas por el usuario `node` (UID 1000).
+      - uploads:/data/uploads
+      # Excel subidos para importar (ADR-009): los lee y los borra worker-importaciones.
+      - importaciones:/data/importaciones
+    ports:
+      - '127.0.0.1:4000:4000'
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      <<: *salud-http
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/docker/node.Dockerfile
+      args: { APP: worker }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production # igual que en el despliegue
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Envía las cotizaciones por correo (tarea 6.3); en desarrollo, a Mailpit.
+      SMTP_URL: smtp://mailpit:1025
+      SMTP_SIN_TLS_LOCAL: 'si' # Mailpit no tiene TLS; nunca en el despliegue
+      CORREO_REMITENTE: Interoffice (desarrollo) <no-responder@interoffice.localhost>
+    depends_on:
+      postgres: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    # Como el de importaciones: sin escribir en la imagen, sin capacidades ni escalar privilegios.
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    tmpfs: ['/tmp:size=32m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+  worker-importaciones:
+    # Analiza y aplica las importaciones por Excel (ADR-009), aparte del worker de correos: un
+    # archivo hostil no tumba la API ni las colas de OTP. Un job a la vez.
+    build:
+      context: ..
+      dockerfile: infra/docker/node.Dockerfile
+      args: { APP: worker }
+    command: ['node', 'dist/importaciones.js']
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${APP_DB_USER}:${APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      IMPORTACIONES_DIR: /data/importaciones
+    # Tope de memoria del contenedor: los lectores aislados tienen el suyo por hilo.
+    mem_limit: 768m
+    pids_limit: 128
+    read_only: true
+    tmpfs: ['/tmp:size=64m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    volumes:
+      - importaciones:/data/importaciones
+    # Solo la red interna con PostgreSQL: sin salida a internet.
+    networks: [importaciones]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/docker/next.Dockerfile
+      args: { APP: web }
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      # Clave pública de prueba de Turnstile (siempre pasa); la API usa el secreto de prueba.
+      # TURNSTILE_PRUEBA_LOCAL permite la clave de prueba en este build de producción local.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_PRUEBA_LOCAL: 'si'
+    # Sin puerto propio: se entra por el borde (http://localhost:3000).
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      <<: *salud-http
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  admin:
+    build:
+      context: ..
+      dockerfile: infra/docker/next.Dockerfile
+      args: { APP: admin }
+    restart: unless-stopped
+    environment:
+      PORT: 3002
+      # Clave pública de prueba de Turnstile (siempre pasa); la API usa el secreto de prueba.
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+    # Sin puerto propio: se entra por el borde (http://localhost:3002).
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      <<: *salud-http
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+
+  # Caddy local: /api/cliente y /admin-api a la API en el mismo origen de la web y del panel, igual
+  # que el Caddyfile de producción, pero solo HTTP en 127.0.0.1 (infra/caddy/Caddyfile.dev). Es la
+  # misma imagen fijada del despliegue.
+  borde:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    # Endurecido como el Caddy de producción: sin root, solo lectura y sin capacidades. Los puertos
+    # 3000 y 3002 no son bajos; /data y /config en memoria (sin volúmenes anónimos).
+    user: '10080:10080'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    tmpfs:
+      - /data:size=8m,uid=10080,gid=10080,mode=0700
+      - /config:size=1m,uid=10080,gid=10080,mode=0700
+      - /tmp:size=8m,uid=10080,gid=10080,mode=0700
+    volumes:
+      - ./caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+    ports:
+      - '127.0.0.1:3000:3000'
+      - '127.0.0.1:3002:3002'
+    networks:
+      default:
+        # La API solo cree en X-Forwarded-For si viene de esta IP (PROXY_CONFIABLE).
+        ipv4_address: 172.29.0.10
+    depends_on:
+      web: { condition: service_healthy }
+      admin: { condition: service_healthy }
+    healthcheck:
+      <<: *salud-http
+      # La salud de la API vista a través del borde: prueba el enrutamiento de punta a punta.
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3000/api/health']
+
+networks:
+  # Rango fijo para darle al borde una IP fija (PROXY_CONFIABLE de la API). Si choca con otra red
+  # de la máquina, cambiar el rango, la IP del borde y PROXY_CONFIABLE a la vez.
+  default:
+    ipam:
+      config:
+        # Docker reparte las IP desde la mitad alta: la .10 del borde nunca le toca a otro.
+        - subnet: 172.29.0.0/24
+          ip_range: 172.29.0.128/25
+  # Sin salida a internet: solo PostgreSQL y el worker de importaciones.
+  importaciones:
+    internal: true
+
+volumes:
+  postgres-datos:
+  uploads:
+  importaciones:

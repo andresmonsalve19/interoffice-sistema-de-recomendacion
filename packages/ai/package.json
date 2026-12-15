@@ -1,0 +1,32 @@
+{
+  "name": "@interoffice/ai",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Gateway de IA multiproveedor (OpenAI, Anthropic, Google), embeddings del catálogo y herramientas del asesor.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
+  },
+  "dependencies": {
+    "@interoffice/shared": "workspace:*",
+    "@ai-sdk/anthropic": "^4.0.115",
+    "@ai-sdk/google": "^4.0.133",
+    "@ai-sdk/openai": "^4.0.129",
+    "@ai-sdk/provider": "^4.0.40",
+    "ai": "^7.1.0",
+    "zod": "^4.6.7"
+  }
+}

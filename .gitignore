@@ -1,0 +1,61 @@
+# ── Dependencias y builds ─────────────────────────────
+node_modules/
+.pnpm-store/
+dist/
+build/
+out/
+.next/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# ── Entorno y secretos (NUNCA versionar) ──────────────
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets/
+
+# ── Fuentes originales de Interoffice ────────────────
+# Se mantienen fuera del repo: los datos derivados viven en context/.
+# Ver docs/08-flujo-git-y-versionado.md §8 para incluirlos si se decide.
+assets/
+
+# ── Datos locales y subidas ──────────────────────────
+uploads/
+data/uploads/
+backups/
+*.dump
+*.sql.gz
+
+# ── Claude Code (config personal) ────────────────────
+.claude/settings.local.json
+.claude/worktrees/
+
+# ── Logs y SO / editores ─────────────────────────────
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+
+# ── Next.js (generado) ───────────────────────────────
+next-env.d.ts
+
+# ── Prisma (cliente generado) ────────────────────────
+packages/db/src/generated/
+
+# ── Plantillas llenas para guardar en Excel (context/12 B17) ──
+packages/importacion/pruebas/plantillas-para-guardar/

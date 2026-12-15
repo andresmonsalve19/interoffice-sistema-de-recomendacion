@@ -1,0 +1,34 @@
+{
+  "name": "@interoffice/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Esquemas (Zod) y reglas de dominio compartidas entre apps.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./secretos-en-archivo": {
+      "types": "./dist/secretos-en-archivo.d.ts",
+      "default": "./dist/secretos-en-archivo.js"
+    },
+    "./errores-remotos": {
+      "types": "./dist/errores-remotos.d.ts",
+      "default": "./dist/errores-remotos.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
+  },
+  "dependencies": {
+    "@sentry/core": "^11.23.0"
+  }
+}

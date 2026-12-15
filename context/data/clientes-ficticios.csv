@@ -1,0 +1,66 @@
+tipo,tipo_documento,numero_documento,dv,nombre_razon_social,correo,lista_precios,es_dato_prueba
+EMPRESA,NIT,999000001,2,ALMACÉN PROFESIONAL,almacen.profesional@example.com,2,SI
+PERSONA_NATURAL,CC,9990000001,,ANDRÉS MORALES,andres.morales@example.com,1,SI
+PERSONA_NATURAL,CC,9990000002,,CARLOS ANDRADE,carlos.andrade@example.com,1,SI
+EMPRESA,NIT,999000002,1,COMERCIAL DEL CARIBE,comercial.del.caribe@example.com,1,SI
+EMPRESA,NIT,999000003,7,COMERCIAL DEL NORTE,comercial.del.norte@example.com,1,SI
+EMPRESA,NIT,999000004,4,COMERCIALIZADORA ANDINA,comercializadora.andina@example.com,2,SI
+EMPRESA,NIT,999000005,1,COMERCIALIZADORA FÉNIX,comercializadora.fenix@example.com,1,SI
+EMPRESA,NIT,999000006,9,COMERCIALIZADORA PRISMA,comercializadora.prisma@example.com,2,SI
+EMPRESA,NIT,999000007,6,COMERCIALIZADORA SOL,comercializadora.sol@example.com,1,SI
+PERSONA_NATURAL,CC,9990000003,,DANIEL CASTRO,daniel.castro@example.com,1,SI
+EMPRESA,NIT,999000008,3,DISEÑO CORPORATIVO,diseno.corporativo@example.com,2,SI
+EMPRESA,NIT,999000009,0,DISTRIBUCIONES ARCO,distribuciones.arco@example.com,1,SI
+EMPRESA,NIT,999000010,9,DISTRIBUCIONES ÉXITO,distribuciones.exito@example.com,2,SI
+EMPRESA,NIT,999000011,6,DISTRIBUCIONES NOVA,distribuciones.nova@example.com,1,SI
+EMPRESA,NIT,999000012,3,DISTRIBUCIONES SIGMA,distribuciones.sigma@example.com,1,SI
+EMPRESA,NIT,999000013,0,DISTRIBUIDORA CENTRAL,distribuidora.central@example.com,1,SI
+EMPRESA,NIT,999000014,8,DISTRIBUIDORA PACÍFICO,distribuidora.pacifico@example.com,2,SI
+EMPRESA,NIT,999000015,5,EQUIPAMIENTO TOTAL,equipamiento.total@example.com,2,SI
+EMPRESA,NIT,999000016,2,EQUIPOS DEL NORTE,equipos.del.norte@example.com,1,SI
+EMPRESA,NIT,999000017,1,EQUIPOS Y MOBILIARIO,equipos.y.mobiliario@example.com,2,SI
+EMPRESA,NIT,999000018,7,EQUIPOS Y PROYECTOS,equipos.y.proyectos@example.com,1,SI
+EMPRESA,NIT,999000019,4,GRUPO ASESOR,grupo.asesor@example.com,2,SI
+EMPRESA,NIT,999000020,2,GRUPO ATLAS,grupo.atlas@example.com,1,SI
+EMPRESA,NIT,999000021,1,GRUPO EMPRESARIAL UNO,grupo.empresarial.uno@example.com,1,SI
+EMPRESA,NIT,999000022,7,GRUPO EQUIPAR,grupo.equipar@example.com,1,SI
+EMPRESA,NIT,999000023,4,GRUPO INNOVA,grupo.innova@example.com,2,SI
+EMPRESA,NIT,999000024,1,GRUPO VÉRTICE,grupo.vertice@example.com,1,SI
+EMPRESA,NIT,999000025,9,INVERSIONES BOREAL,inversiones.boreal@example.com,2,SI
+EMPRESA,NIT,999000026,6,INVERSIONES DELTA,inversiones.delta@example.com,1,SI
+EMPRESA,NIT,999000027,3,INVERSIONES HORIZONTE,inversiones.horizonte@example.com,1,SI
+EMPRESA,NIT,999000028,0,INVERSIONES ROBLE,inversiones.roble@example.com,2,SI
+PERSONA_NATURAL,CC,9990000004,,JULIÁN RIVERA,julian.rivera@example.com,1,SI
+EMPRESA,NIT,999000029,8,MOBILIARIA DEL SUR,mobiliaria.del.sur@example.com,1,SI
+EMPRESA,NIT,999000030,6,MOBILIARIO EXPRESS,mobiliario.express@example.com,1,SI
+EMPRESA,NIT,999000031,3,MOBILIARIO SELECTO,mobiliario.selecto@example.com,1,SI
+EMPRESA,NIT,999000032,0,MOBILIARIO URBANO,mobiliario.urbano@example.com,2,SI
+EMPRESA,NIT,999000033,8,MOBILIARIO Y DISEÑO,mobiliario.y.diseno@example.com,2,SI
+EMPRESA,NIT,999000034,5,MUEBLES CONTEMPORÁNEOS,muebles.contemporaneos@example.com,1,SI
+EMPRESA,NIT,999000035,2,MUEBLES DEL PACÍFICO,muebles.del.pacifico@example.com,2,SI
+EMPRESA,NIT,999000036,1,MUEBLES INTEGRALES,muebles.integrales@example.com,1,SI
+EMPRESA,NIT,999000037,7,MUEBLES Y ESPACIOS,muebles.y.espacios@example.com,1,SI
+EMPRESA,NIT,999000038,4,MUEBLES Y OFICINAS,muebles.y.oficinas@example.com,1,SI
+EMPRESA,NIT,999000039,1,MUNDO ERGONÓMICO,mundo.ergonomico@example.com,1,SI
+EMPRESA,NIT,999000040,1,OFI CENTER,ofi.center@example.com,1,SI
+EMPRESA,NIT,999000041,7,OFI MARKET,ofi.market@example.com,1,SI
+EMPRESA,NIT,999000042,4,OFI MUNDO,ofi.mundo@example.com,1,SI
+EMPRESA,NIT,999000043,1,OFI SOLUCIONES,ofi.soluciones@example.com,1,SI
+EMPRESA,NIT,999000044,9,OFICENTRO CARIBE,oficentro.caribe@example.com,2,SI
+EMPRESA,NIT,999000045,6,OFICENTRO PLUS,oficentro.plus@example.com,1,SI
+EMPRESA,NIT,999000046,3,OFICINA Y CONFORT,oficina.y.confort@example.com,2,SI
+EMPRESA,NIT,999000047,0,OFICINAS MODERNAS,oficinas.modernas@example.com,1,SI
+EMPRESA,NIT,999000048,8,OFIRED COMERCIAL,ofired.comercial@example.com,1,SI
+EMPRESA,NIT,999000049,5,PROVEEDORA INDUSTRIAL,proveedora.industrial@example.com,1,SI
+EMPRESA,NIT,999000050,3,PROYECTOS Y SUMINISTROS,proyectos.y.suministros@example.com,2,SI
+EMPRESA,NIT,999000051,0,SERVICIOS DEL CARIBE,servicios.del.caribe@example.com,1,SI
+EMPRESA,NIT,999000052,8,SERVICIOS INTEGRALES DEL VALLE,servicios.integrales.del.valle@example.com,2,SI
+EMPRESA,NIT,999000053,5,SOLUCIONES DEL NORTE,soluciones.del.norte@example.com,1,SI
+EMPRESA,NIT,999000054,2,SOLUCIONES EMPRESARIALES,soluciones.empresariales@example.com,1,SI
+EMPRESA,NIT,999000055,1,SOLUCIONES ORIÓN,soluciones.orion@example.com,2,SI
+EMPRESA,NIT,999000056,7,SUMINISTROS ALFA,suministros.alfa@example.com,2,SI
+EMPRESA,NIT,999000057,4,SUMINISTROS BETA,suministros.beta@example.com,1,SI
+EMPRESA,NIT,999000058,1,SUMINISTROS DEL LITORAL,suministros.del.litoral@example.com,2,SI
+EMPRESA,NIT,999000059,9,SUMINISTROS GAMMA,suministros.gamma@example.com,2,SI
+EMPRESA,NIT,999000060,7,SUMINISTROS METRO,suministros.metro@example.com,1,SI
+EMPRESA,NIT,999000061,4,TECNOLOGÍA Y OFICINA,tecnologia.y.oficina@example.com,1,SI

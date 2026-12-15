@@ -1,0 +1,44 @@
+{
+  "name": "@interoffice/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "API (NestJS + Fastify): catálogo, precios, clientes, OTP, admin e IA.",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "nest start --watch --env-file ../../.env",
+    "start": "node dist/main.js",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
+    "admin": "tsx --env-file-if-exists=../../.env src/auth-admin/cli.ts",
+    "ia": "tsx --env-file-if-exists=../../.env src/ia/cli.ts",
+    "evaluar": "tsx --env-file-if-exists=../../.env src/evaluacion/cli.ts",
+    "optimizar": "tsx --env-file-if-exists=../../.env src/optimizador/cli.ts",
+    "calificar": "tsx --env-file-if-exists=../../.env src/evaluador/cli.ts"
+  },
+  "dependencies": {
+    "@interoffice/ai": "workspace:*",
+    "@interoffice/cotizacion": "workspace:*",
+    "@interoffice/db": "workspace:*",
+    "@interoffice/importacion": "workspace:*",
+    "@interoffice/shared": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-fastify": "^12.6.3",
+    "fastify": "5.12.8",
+    "nodemailer": "^10.6.3",
+    "pg-boss": "^12.41.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^12.0.15",
+    "tsx": "^4.23.15"
+  }
+}

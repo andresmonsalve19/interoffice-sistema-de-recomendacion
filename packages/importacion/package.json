@@ -1,0 +1,37 @@
+{
+  "name": "@interoffice/importacion",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lectura y validación de los Excel que se importan desde el admin (listas, clientes) y plantillas descargables.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
+    "listas:csv": "tsx src/cli/listas-a-csv.ts",
+    "plantillas": "tsx src/cli/plantillas.ts",
+    "plantillas:llenas": "tsx src/cli/plantillas-llenas.prueba.ts",
+    "clientes:revisar": "tsx src/cli/revisar-clientes.ts",
+    "stock:revisar": "tsx src/cli/revisar-stock.ts"
+  },
+  "dependencies": {
+    "@interoffice/db": "workspace:*",
+    "@interoffice/shared": "workspace:*",
+    "exceljs": "4.4.0",
+    "saxes": "5.0.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

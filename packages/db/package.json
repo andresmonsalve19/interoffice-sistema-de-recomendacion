@@ -1,0 +1,48 @@
+{
+  "name": "@interoffice/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Acceso a PostgreSQL (+ pgvector): esquema Prisma, migraciones y cliente.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./normalizacion": {
+      "types": "./dist/normalizacion.d.ts",
+      "default": "./dist/normalizacion.js"
+    },
+    "./auditoria": {
+      "types": "./dist/auditoria.d.ts",
+      "default": "./dist/auditoria.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "generate": "prisma generate",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
+    "db:deriva": "prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code",
+    "db:semilla": "prisma generate && tsx semilla/ejecutar.ts",
+    "db:imagenes": "tsx semilla/imagenes.ts"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "prisma": "7.10.1",
+    "tsx": "^4.23.15"
+  }
+}

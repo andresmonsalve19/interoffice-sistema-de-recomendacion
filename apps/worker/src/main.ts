@@ -1,0 +1,107 @@
+import { crearClientePrisma } from '@interoffice/db';
+import {
+  cerrarErroresRemotos,
+  iniciarErroresRemotos,
+  reportarError,
+} from '@interoffice/shared/errores-remotos';
+import { CORREO_COMERCIAL } from '@interoffice/shared';
+import { PgBoss } from 'pg-boss';
+import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
+import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
+import { crearTransporte } from './correos/transporte.js';
+import { leerEntornoCorreo } from './entorno.js';
+
+/**
+ * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3) y las
+ * alertas del gasto de la IA a los admins (tarea 8.5). La importación de Excel corre aparte
+ * (`importaciones.ts`, ADR-009).
+ */
+const entorno = leerEntornoCorreo();
+// El piloto (context/12 C3) puede desviar las respuestas; se avisa para no olvidarlo en producción.
+// Sin la dirección: los logs no llevan correos.
+if (entorno.CORREO_RESPUESTAS !== CORREO_COMERCIAL) {
+  console.warn(
+    '[worker] las respuestas a las cotizaciones no van a comercial (CORREO_RESPUESTAS).',
+  );
+}
+// Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
+iniciarErroresRemotos({
+  dsn: entorno.SENTRY_DSN,
+  servicio: 'worker',
+  entorno: entorno.NODE_ENV,
+  version: entorno.VERSION_APP,
+});
+const bd = crearClientePrisma(entorno.DATABASE_URL, { maxConexiones: 3 });
+const transporte = crearTransporte(entorno);
+const boss = new PgBoss({
+  connectionString: entorno.DATABASE_URL,
+  // El esquema lo crea infra/postgres/init/02-roles.sh, propiedad del rol de aplicación,
+  // que no tiene CREATE sobre la base (mínimo privilegio).
+  schema: 'pgboss',
+  createSchema: false,
+});
+
+boss.on('error', (error: Error) => {
+  console.error('[worker] error de pg-boss:', mensaje(error));
+  reportarError(error, { origen: 'pg-boss' });
+});
+
+/**
+ * Solo el tipo y el código: el mensaje de la BD o del SMTP puede traer la URL con credenciales
+ * o el correo de un cliente.
+ */
+function mensaje(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error;
+  const codigo = (error as { code?: unknown }).code;
+  return typeof codigo === 'string' ? `${error.name} ${codigo}` : error.name;
+}
+
+try {
+  await boss.start();
+  await iniciarColaCotizaciones(
+    boss,
+    bd,
+    enviadorSmtp(transporte, entorno.CORREO_REMITENTE, entorno.CORREO_RESPUESTAS),
+    (texto) => console.info(texto),
+  );
+  // Las alertas son un aviso: si no arrancan, las cotizaciones siguen saliendo (revisión 8.5).
+  await iniciarAlertasDeGasto(
+    boss,
+    bd,
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    (texto) => console.info(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudieron iniciar las alertas de gasto:', mensaje(error));
+    reportarError(error, { origen: 'alertas-gasto' });
+  });
+  console.info('[worker] pg-boss iniciado; esperando trabajos.');
+} catch (error) {
+  console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));
+  reportarError(error, { origen: 'arranque' });
+  await cerrarErroresRemotos();
+  process.exit(1);
+}
+
+let deteniendo = false;
+async function detener(senal: string): Promise<void> {
+  if (deteniendo) return;
+  deteniendo = true;
+  console.info(`[worker] ${senal} recibida; deteniendo con gracia…`);
+  try {
+    // Un envío en curso (PDF y SMTP, con topes de 30 s) termina antes de salir.
+    await boss.stop({ graceful: true, timeout: 45_000 });
+    transporte.close();
+    await bd.$disconnect();
+    await cerrarErroresRemotos();
+    process.exit(0);
+  } catch (error) {
+    console.error('[worker] error al detener pg-boss:', mensaje(error));
+    reportarError(error, { origen: 'detener' });
+    await cerrarErroresRemotos();
+    process.exit(1);
+  }
+}
+
+for (const senal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(senal, () => void detener(senal));
+}

@@ -1,0 +1,280 @@
+# Caddy de producción (tareas 8.2 y 8.3, docs/05 §4 y §6, ADR-030). Único contenedor que publica
+# puertos (80 y 443). Recibe solo tráfico de Cloudflare y lo reparte por host:
+#   {$DOMINIO_WEB}:   /api/cliente/* y /api/health → api · lo demás → web
+#   {$DOMINIO_ADMIN}: /admin-api/*                 → api · lo demás → admin
+#   {$DOMINIO_MONITOREO}:   la API valida el JWT de Access → Uptime Kuma (8.5)
+# Las variables vienen del .env del servidor (infra/.env.example). RANGOS_CLOUDFLARE la exporta
+# infra/scripts/desplegar.sh desde el archivo que valida e instala infra/vps/endurecer.sh, el mismo
+# del filtro de red: Caddy expande la variable antes de separar los tokens, cosa que `import` no
+# hace en medio de una directiva.
+{
+	# Sin panel de administración de Caddy ni certificados automáticos: el certificado de origen
+	# de Cloudflare va montado en /certs (Full strict, context/12 B74).
+	admin off
+	auto_https disable_redirects
+	servers {
+		# La IP real del cliente: solo se cree en CF-Connecting-IP si quien conecta es Cloudflare.
+		trusted_proxies static {$RANGOS_CLOUDFLARE}
+		client_ip_headers CF-Connecting-IP
+		trusted_proxies_strict
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+		# Cloudflare llega al origen por HTTP/1.1 y HTTP/2; sin HTTP/3.
+		protocols h1 h2
+		# El Host tiene que ser el mismo nombre del saludo TLS (SNI). Caddy ya lo hace solo con
+		# client_auth; va explícito para que no dependa de eso (auditoría de la 8.2).
+		strict_sni_host on
+	}
+	# El registro por defecto, donde caen los errores de cada solicitud (un 502 mientras la API se
+	# reinicia, un 413), con los mismos campos fuera que el de acceso (ver `registro`, abajo): el
+	# filtro del sitio solo cubre el log de acceso (auditoría de la 8.6, ASVS 14.2.1).
+	log {
+		output stdout
+		format filter {
+			request>uri regexp [?#].*$ ""
+			request>headers>Referer delete
+			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cf-Access-Authenticated-User-Email delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
+}
+
+# Certificado de origen de Cloudflare (15 años, solo lo acepta Cloudflare) y Authenticated Origin
+# Pulls por zona (8.2): Cloudflare se presenta con un certificado de cliente propio de esta zona,
+# firmado por una CA que solo existe para esto (docs/05 §4). Sin él, no hay TLS: quien llegue a la
+# IP del VPS por otra zona de Cloudflare, u otra vía, no pasa del saludo.
+(tls_origen) {
+	tls /certs/origen.pem /certs/origen.key {
+		client_auth {
+			mode require_and_verify
+			trust_pool file /certs/aop-ca.pem
+		}
+	}
+}
+
+# Solo para probar el compose en una máquina local (MODO_TLS=interno): certificado de la CA
+# interna de Caddy, que guarda en /data (tmpfs). Nunca en el VPS.
+(tls_interno) {
+	tls internal
+}
+
+# Quien no llega por Cloudflare (alguien que conoce la IP del VPS) no pasa: así no se salta el
+# WAF ni, en el panel, Cloudflare Access. UFW no sirve para esto porque Docker se lo salta.
+# Va en un `handle` porque Caddy evalúa `handle` antes que `abort` y `respond`. Entre varios
+# `handle` gana uno solo, y Caddy los ordena: primero los de un matcher con nombre, en el orden en
+# que aparecen (este, @trace y @sin_access), después los de ruta, de la más específica a la más
+# general, y al final el que no tiene matcher. Comprobado con `caddy adapt`.
+(solo_cloudflare) {
+	@fuera_de_cloudflare not remote_ip {$RANGOS_CLOUDFLARE}
+	handle @fuera_de_cloudflare {
+		abort
+	}
+}
+
+# Registro de cada petición en JSON, sin lo que da acceso: el JWT de Cloudflare Access, las cookies
+# de sesión y cualquier Authorization. Tampoco el correo que Access agrega (un dato personal del
+# equipo, Ley 1581): el de quien ingresa queda en la auditoría de la API. La IP del cliente sí
+# queda, para investigar abusos. La URI queda sin la consulta, como en los logs de la API
+# (`rutaSinConsulta`): la búsqueda de clientes del panel lleva ahí un nombre, un correo o un
+# documento (ASVS 14.2.1). El Referer tampoco, por la misma razón.
+(registro) {
+	log {
+		output stdout
+		format filter {
+			request>uri regexp [?#].*$ ""
+			request>headers>Referer delete
+			request>headers>Cf-Access-Jwt-Assertion delete
+			request>headers>Cf-Access-Authenticated-User-Email delete
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			resp_headers>Set-Cookie delete
+		}
+	}
+}
+
+# TRACE y TRACK no se usan y devuelven la solicitud tal como llegó (ASVS 13.4.4): 405 sin pasar a
+# nadie. Va en un `handle` con matcher con nombre, como el de solo_cloudflare (ver arriba).
+(sin_trace) {
+	@trace method TRACE TRACK
+	handle @trace {
+		respond 405
+	}
+}
+
+(cabeceras_comunes) {
+	header {
+		# Con includeSubDomains (ASVS 3.4.1): ningún subdominio se sirve sin HTTPS. Si DOMINIO_WEB
+		# es el dominio raíz, antes hay que comprobar que todos sus subdominios tienen HTTPS (docs/05 §4).
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		-Server
+		-X-Powered-By
+	}
+}
+
+# Los errores que genera Caddy (502 si la API no responde, 413 por el tope del cuerpo) salen con las
+# mismas cabeceras: sin esto, el `header` diferido (borra Server) no se aplica a ellos (ASVS 3.4.1).
+(errores) {
+	handle_errors {
+		import cabeceras_comunes
+		respond {err.status_code}
+	}
+}
+
+# Hacia la API: la IP del cliente en X-Forwarded-For (la API solo confía en Caddy, docs/03 §8 P5),
+# sin las cabeceras de Cloudflare, y sin esperar a llenar el búfer (chat y tablero en vivo por SSE).
+(a_la_api) {
+	reverse_proxy api:4000 {
+		header_up X-Forwarded-For {client_ip}
+		header_up -CF-Connecting-IP
+		header_up -True-Client-IP
+		header_up -X-Real-IP
+		flush_interval -1
+	}
+}
+
+{$DOMINIO_WEB} {
+	import tls_{$MODO_TLS:origen}
+	import solo_cloudflare
+	import sin_trace
+	import cabeceras_comunes
+	import errores
+	import registro
+
+	# La web del cliente solo manda JSON pequeño a la API (la API tiene su propio tope de 64 KB).
+	request_body {
+		max_size 1MB
+	}
+
+	handle /api/cliente/* {
+		import a_la_api
+	}
+	handle /api/health {
+		import a_la_api
+	}
+	# Nada más de la API se ve desde la web, en especial /admin-api.
+	handle /api/* {
+		respond 404
+	}
+	handle /admin-api/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+{$DOMINIO_ADMIN} {
+	import tls_{$MODO_TLS:origen}
+	import solo_cloudflare
+	import sin_trace
+	import cabeceras_comunes
+	import errores
+	import registro
+
+	# Cloudflare Access agrega su JWT a todo lo que deja pasar. Aquí solo se exige que venga, para
+	# no servir ni las páginas del panel sin él; la firma, la audiencia y la vigencia las revisa
+	# la API en cada /admin-api (8.2, ADR-032), que es donde están los datos.
+	@sin_access not header Cf-Access-Jwt-Assertion *
+	handle @sin_access {
+		respond 403
+	}
+
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+	}
+
+	# Topes por ruta, un poco por encima de los de la API (imagen 5 MB, Excel 10 MB, docs/03 §13).
+	@subida_imagen path_regexp ^/admin-api/productos/[^/]+/imagenes$
+	request_body @subida_imagen {
+		max_size 6MB
+	}
+	@subida_excel path /admin-api/importaciones
+	request_body @subida_excel {
+		max_size 11MB
+	}
+	@resto not path_regexp ^/admin-api/(productos/[^/]+/imagenes|importaciones)$
+	request_body @resto {
+		max_size 1MB
+	}
+
+	handle /admin-api/* {
+		import a_la_api
+	}
+	# La API del cliente no se ve desde el panel.
+	handle /api/* {
+		respond 404
+	}
+	# Las páginas del panel no necesitan el JWT: solo la API lo revisa.
+	handle {
+		reverse_proxy admin:3002 {
+			header_up -Cf-Access-Jwt-Assertion
+		}
+	}
+}
+
+# Uptime Kuma (8.5, ADR-034), detrás de su propia aplicación de Cloudflare Access, con otra AUD que
+# la del panel. Kuma no sabe validar el JWT de Access, así que lo valida la API (`forward_auth`,
+# ACCESS_AUD_MONITOREO): sin la variable la ruta no existe y Kuma queda cerrado. Además, el
+# certificado de cliente de la zona (nadie más que Cloudflare llega hasta aquí) y el ingreso propio
+# de Kuma con contraseña y segundo factor (docs/05 §9). La ruta /interno/* no se enruta desde
+# ningún host: solo Caddy llega a ella por la red interna.
+{$DOMINIO_MONITOREO} {
+	import tls_{$MODO_TLS:origen}
+	import solo_cloudflare
+	import sin_trace
+	import cabeceras_comunes
+	import errores
+	import registro
+
+	@sin_access not header Cf-Access-Jwt-Assertion *
+	handle @sin_access {
+		respond 403
+	}
+
+	request_body {
+		max_size 1MB
+	}
+	header {
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		# Kuma no se muestra dentro de otra página (clickjacking); `>` gana a lo que mande Kuma.
+		>X-Frame-Options DENY
+		>Content-Security-Policy "frame-ancestors 'none'"
+	}
+	handle {
+		# Cada solicitud, también la del WebSocket: la API responde 204 o la rechaza (403).
+		forward_auth api:4000 {
+			uri /interno/access/monitoreo
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+			header_up -True-Client-IP
+			header_up -X-Real-IP
+		}
+		# Kuma no necesita el JWT, ni en la cabecera ni en la cookie, ni el correo de quien entra.
+		reverse_proxy kuma:3001 {
+			header_up -Cf-Access-Jwt-Assertion
+			header_up -Cf-Access-Authenticated-User-Email
+			header_up Cookie "CF_Authorization=[^;]*;?\s*" ""
+			header_up X-Forwarded-For {client_ip}
+			header_up -CF-Connecting-IP
+			header_up -True-Client-IP
+			header_up -X-Real-IP
+		}
+	}
+}
+
+# Por la IP o un host desconocido: nada.
+:443 {
+	import tls_{$MODO_TLS:origen}
+	abort
+}
+:80 {
+	abort
+}

@@ -1,0 +1,1401 @@
+'use client';
+
+import {
+  type CarritoCliente,
+  CORREO_COMERCIAL,
+  LARGO_MAXIMO_COMENTARIO,
+  LARGO_MAXIMO_MENSAJE_CHAT,
+  type TarjetaProducto as Datos,
+  type ValorRetroalimentacion,
+} from '@interoffice/shared';
+import { useRouter } from 'next/navigation';
+import {
+  type FormEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { Contacto } from '../../componentes/contacto';
+import { TextoAsesor } from '../../componentes/texto-asesor';
+import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
+import { ErrorApi, esError, mensajeDe } from '../../lib/api';
+import { cantidadesDe, fijarLinea, leerCarrito, unidades } from '../../lib/carrito';
+import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
+import { marcarFinSesion, olvidarFinSesion, tomarBorrador } from '../../lib/fin-sesion';
+import {
+  actividad,
+  idsRecomendados,
+  RESPUESTA_VACIA,
+  type Respuesta,
+  textos,
+} from '../../lib/flujo';
+import { textoPlano } from '../../lib/formato';
+import { calificar } from '../../lib/retroalimentacion';
+import { CANAL_SESION, leerSesion, MENSAJE_SALIDA, salir } from '../../lib/sesion';
+import { Carrito } from './carrito';
+import { Comparacion } from './comparacion';
+import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
+
+type EstadoSesion =
+  | { tipo: 'cargando' }
+  | { tipo: 'error'; mensaje: string }
+  | { tipo: 'listo'; nombre: string | null };
+
+type EstadoTarjetas = 'sin' | 'cargando' | 'listas' | 'error';
+
+type Mensaje =
+  | { id: string; rol: 'cliente'; texto: string }
+  | { id: string; rol: 'asesor'; respuesta: Respuesta; ids: string[]; tarjetas: EstadoTarjetas };
+
+type MensajeAsesor = Extract<Mensaje, { rol: 'asesor' }>;
+
+interface ErrorEnvio {
+  mensaje: string;
+  /** La conversación ya no sirve: se ofrece empezar otra. */
+  nueva: boolean;
+  /** El asesor no puede atender ahora: se muestran los teléfonos y el correo. */
+  contacto: boolean;
+}
+
+/** A esta distancia del final, la página sigue la respuesta mientras llega. */
+const MARGEN_SEGUIR_PX = 160;
+
+/** Avisa desde cuántos caracteres se muestra el contador. */
+const AVISO_LARGO = LARGO_MAXIMO_MENSAJE_CHAT - 200;
+
+/** Lo que se lee de una respuesta en el anuncio; el resto se lee en la conversación. */
+const LARGO_ANUNCIO = 600;
+
+/** Va igual mientras se lee la sesión y con ella lista: es el contenido más grande (LCP). */
+const INTRODUCCION =
+  'Cuéntenos qué necesita y le recomendamos productos con el precio de su lista.';
+
+const EJEMPLOS = [
+  'Busco una silla ergonómica para trabajar muchas horas',
+  'Necesito sillas para una sala de espera',
+  'Quiero comparar sillas de gerencia',
+] as const;
+
+const nuevoId = () => crypto.randomUUID();
+
+/** En pantallas táctiles no hay Mayús: Enter hace salto de línea y se envía con el botón. */
+const PUNTERO_TACTIL = '(pointer: coarse)';
+const esTactil = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia(PUNTERO_TACTIL).matches;
+const suscribirPuntero = (avisar: () => void) => {
+  if (typeof window.matchMedia !== 'function') return () => undefined;
+  const consulta = window.matchMedia(PUNTERO_TACTIL);
+  consulta.addEventListener('change', avisar);
+  return () => consulta.removeEventListener('change', avisar);
+};
+
+/** La activación vino del teclado (un clic de ratón o un toque tiene `detail` mayor que 0). */
+const conTeclado = (evento: { detail: number }) => evento.detail === 0;
+
+/** Sin desplazar la página: el foco solo no debe caer al <body>. */
+function enfocarSinDesplazar(destino: HTMLElement | null) {
+  destino?.focus({ preventScroll: true });
+}
+
+/** El texto de una respuesta para el lector de pantalla, sin Markdown y con tope. */
+function paraAnunciar(respuesta: Respuesta): string {
+  const dicho = textos(respuesta.partes)
+    .map((p) => textoPlano(p.texto))
+    .filter(Boolean)
+    .join(' ');
+  return dicho.length > LARGO_ANUNCIO
+    ? `${dicho.slice(0, LARGO_ANUNCIO).trimEnd()}… La respuesta sigue en la conversación.`
+    : dicho;
+}
+
+/** El anuncio de las tarjetas, que va junto con el de la respuesta. */
+function anuncioTarjetas(cuantas: number): string {
+  if (cuantas === 0) return '';
+  return cuantas === 1
+    ? 'Se muestra 1 producto con el precio de su lista.'
+    : `Se muestran ${cuantas} productos con el precio de su lista.`;
+}
+
+/** Lo que se toma del catálogo para «ver otra opción» (el admin escribe esos textos). */
+const LARGO_NOMBRE_OTRA = 120;
+const LARGO_REFERENCIA_OTRA = 60;
+const recorte = (texto: string, largo: number) =>
+  texto.length > largo ? `${texto.slice(0, largo).trimEnd()}…` : texto;
+
+/** Tiempo en que un segundo clic sobre Enviar no cuenta como «Detener» (doble clic). */
+const PAUSA_DETENER_MS = 400;
+
+/** Los errores que dejan la conversación sin uso. */
+const CONVERSACION_TERMINADA = new Set(['conversacion_llena', 'no_encontrado']);
+
+/** Los errores en los que conviene ofrecer hablar con una persona. */
+const CON_CONTACTO = new Set(['asesor_no_disponible', 'cupo_diario']);
+
+/**
+ * El asesor del cliente (tarea 6.2, ADR-022): chat con la respuesta en vivo, tarjetas de lo
+ * recomendado con el precio de su lista, comparación y «ver otra opción». La sesión y la lista
+ * las revisa la API en cada llamada (docs/03 §16); sin sesión, se vuelve al inicio.
+ */
+export function Asesor() {
+  const router = useRouter();
+  const idComposer = useId();
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const campo = useRef<HTMLTextAreaElement>(null);
+  const seccion = useRef<HTMLElement>(null);
+  // El botón que abrió la confirmación: al cancelar, el foco vuelve a él (WCAG 2.4.3).
+  const origenConfirmar = useRef<HTMLElement | null>(null);
+  const final = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLDivElement>(null);
+  const control = useRef<AbortController | null>(null);
+  // Sube con cada conversación nueva, salida o vuelta al inicio: lo que llega tarde de antes no
+  // toca la pantalla (ni el id de la conversación, ni anuncios, ni tarjetas).
+  const generacion = useRef(0);
+  const controlTarjetas = useRef<AbortController | null>(null);
+  const inicioEnvio = useRef(0);
+  const saliendoRef = useRef(false);
+  const conversacion = useRef<string | null>(null);
+  const seguir = useRef(true);
+
+  const [sesion, setSesion] = useState<EstadoSesion>({ tipo: 'cargando' });
+  const [intento, setIntento] = useState(0);
+  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
+  const [borrador, setBorrador] = useState('');
+  // El borrador volvió de la sesión anterior: se dice, con un botón para borrarlo (docs/03 §32).
+  const [recuperado, setRecuperado] = useState(false);
+  // De quién es lo escrito (la etiqueta del cliente) y lo último que hizo la persona: el borrador
+  // guardado al terminar la sesión solo vuelve al mismo cliente y dentro de 10 minutos.
+  const etiqueta = useRef<string | null>(null);
+  const actividad = useRef(0);
+  const [enCurso, setEnCurso] = useState(false);
+  const [errorEnvio, setErrorEnvio] = useState<ErrorEnvio | null>(null);
+  const [tarjetas, setTarjetas] = useState<Record<string, Datos>>({});
+  // Las ya cargadas, para no pedirlas otra vez desde un envío que empezó antes.
+  const cargadas = useRef<Record<string, Datos>>({});
+  const [ultimoMensaje, setUltimoMensaje] = useState<string | null>(null);
+  const [comparar, setComparar] = useState<string[]>([]);
+  const [comparacionAbierta, setComparacionAbierta] = useState(false);
+  const [anuncio, setAnuncioCrudo] = useState('');
+  const [saliendo, setSaliendo] = useState(false);
+  const [errorSalir, setErrorSalir] = useState<string | null>(null);
+  // El carrito de la sesión (tarea 6.3): lo cambian las tarjetas, el diálogo y el asesor.
+  const [carrito, setCarrito] = useState<CarritoCliente | null>(null);
+  // No se pudo leer el carrito: se ve en el diálogo, no en el chat.
+  const [errorCarrito, setErrorCarrito] = useState<string | null>(null);
+  // No se pudo agregar desde una tarjeta: se ve sobre el campo del mensaje.
+  const [errorAgregar, setErrorAgregar] = useState<string | null>(null);
+  const [carritoAbierto, setCarritoAbierto] = useState(false);
+  const [agregando, setAgregando] = useState(false);
+  // Empieza en `true`: la primera lectura sale apenas se confirma la sesión.
+  const [cargandoCarrito, setCargandoCarrito] = useState(true);
+  const controlCarrito = useRef<AbortController | null>(null);
+  // Confirmación antes de descartar la conversación (empezar otra o salir).
+  const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
+  const [contactoAbierto, setContactoAbierto] = useState(false);
+  const idContacto = useId();
+  const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
+
+  // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
+  const relojAnuncio = useRef<number | undefined>(undefined);
+  const setAnuncio = useCallback((texto: string) => {
+    window.clearTimeout(relojAnuncio.current);
+    setAnuncioCrudo('');
+    if (texto) relojAnuncio.current = window.setTimeout(() => setAnuncioCrudo(texto), 50);
+  }, []);
+  useEffect(() => () => window.clearTimeout(relojAnuncio.current), []);
+
+  /** Corta lo que esté en curso y borra las tarjetas guardadas (traen precios de la sesión). */
+  const olvidar = useCallback(() => {
+    generacion.current += 1;
+    const c = control.current;
+    control.current = null;
+    c?.abort();
+    controlTarjetas.current?.abort();
+    controlTarjetas.current = null;
+    controlCarrito.current?.abort();
+    controlCarrito.current = null;
+    setCargandoCarrito(false);
+    cargadas.current = {};
+  }, []);
+
+  /**
+   * Vuelve al inicio. Si la sesión terminó mientras se usaba (vence, otra pestaña sale o se
+   * identifica otra persona), el inicio lo avisa y lo escrito se recupera al volver (WCAG 2.2.1 y
+   * 3.3.7); al cargar sin sesión no hay nada que avisar.
+   */
+  const alInicio = useCallback(
+    (terminada = true, enviado = '') => {
+      // Al salir a propósito no se guarda nada: el aviso de `salir` a las otras pestañas también
+      // llega al canal de esta.
+      if (terminada && !saliendoRef.current) {
+        // Lo que no llegó a enviarse vuelve también al campo, antes de lo escrito después.
+        const escrito = campo.current?.value ?? '';
+        const texto = [enviado, escrito].filter((t) => t.trim()).join('\n\n');
+        marcarFinSesion(texto, { etiqueta: etiqueta.current, actividad: actividad.current });
+      }
+      olvidar();
+      setTarjetas({});
+      setCarrito(null);
+      router.replace('/');
+    },
+    [olvidar, router],
+  );
+  const alSinSesion = useCallback(() => alInicio(), [alInicio]);
+
+  // La huella de la sesión con la que se cargó la página: si cambia (otra identificación en otra
+  // pestaña), los precios a la vista ya no son de la lista de la sesión.
+  const huella = useRef<string | null>(null);
+
+  useEffect(() => {
+    const c = new AbortController();
+    leerSesion(c.signal)
+      .then((s) => {
+        if (s.estado === 'ACCESO') {
+          huella.current = s.huella;
+          etiqueta.current = s.etiqueta;
+          setSesion({ tipo: 'listo', nombre: s.nombre });
+          // Lo que este mismo cliente escribía cuando terminó su sesión anterior.
+          const guardado = tomarBorrador(s.etiqueta);
+          if (guardado) {
+            setBorrador(guardado);
+            setRecuperado(true);
+          }
+        } else alInicio(false);
+      })
+      .catch((e: unknown) => {
+        if (!c.signal.aborted) setSesion({ tipo: 'error', mensaje: mensajeDe(e) });
+      });
+    return () => c.abort();
+  }, [alInicio, intento]);
+
+  useEffect(() => {
+    if (sesion.tipo === 'listo') titulo.current?.focus();
+  }, [sesion.tipo]);
+
+  // Cada tecla y cada parte de una respuesta cuentan como actividad.
+  useEffect(() => {
+    actividad.current = Date.now();
+  }, [borrador, mensajes]);
+
+  /** Lee el carrito de la API; quien la llama marca la carga (la primera viene marcada). */
+  const leerCarritoApi = useCallback(() => {
+    controlCarrito.current?.abort();
+    const c = new AbortController();
+    controlCarrito.current = c;
+    const gen = generacion.current;
+    leerCarrito(c.signal)
+      .then((nuevo) => {
+        if (generacion.current !== gen || c.signal.aborted) return;
+        setCarrito(nuevo);
+        setErrorCarrito(null);
+      })
+      .catch((e: unknown) => {
+        if (generacion.current !== gen || c.signal.aborted) return;
+        if (esSinSesion(e)) return alInicio();
+        setErrorCarrito(mensajeDe(e));
+      })
+      .finally(() => {
+        // Una lectura más nueva lleva su propio estado de carga.
+        if (controlCarrito.current === c) {
+          controlCarrito.current = null;
+          setCargandoCarrito(false);
+        }
+      });
+  }, [alInicio]);
+
+  /** Vuelve a leer el carrito (tras cada respuesta del asesor y al abrir el diálogo). */
+  const recargarCarrito = useCallback(() => {
+    setCargandoCarrito(true);
+    // Sin el error anterior: si vuelve a fallar, el aviso aparece de nuevo y se anuncia.
+    setErrorCarrito(null);
+    leerCarritoApi();
+  }, [leerCarritoApi]);
+
+  /**
+   * Un cambio guardado manda: si había una lectura en camino, traería el carrito de antes del
+   * cambio y lo pisaría (revisión de la 6.3).
+   */
+  const aplicarCambio = useCallback((nuevo: CarritoCliente) => {
+    controlCarrito.current?.abort();
+    controlCarrito.current = null;
+    setCargandoCarrito(false);
+    setCarrito(nuevo);
+    setErrorCarrito(null);
+  }, []);
+
+  useEffect(() => {
+    if (sesion.tipo === 'listo') leerCarritoApi();
+  }, [sesion.tipo, leerCarritoApi]);
+
+  // Otra pestaña salió o se identificó, se volvió con «atrás» a una página guardada o se vuelve a
+  // la pestaña: se revisa la sesión. Si cambió, o no se puede revisar, se vuelve al inicio.
+  useEffect(() => {
+    const canal =
+      typeof BroadcastChannel === 'function' ? new BroadcastChannel(CANAL_SESION) : null;
+    if (canal) {
+      canal.onmessage = (evento: MessageEvent) => {
+        // Salir a propósito en otra pestaña: aquí tampoco queda nada de lo escrito.
+        if (evento.data === MENSAJE_SALIDA) {
+          olvidarFinSesion();
+          alInicio(false);
+        } else alInicio();
+      };
+    }
+    const revisar = () => {
+      if (huella.current === null) return;
+      leerSesion()
+        .then((s) => {
+          if (s.estado !== 'ACCESO' || s.huella !== huella.current) alInicio();
+        })
+        .catch(() => alInicio());
+    };
+    const alMostrar = (evento: PageTransitionEvent) => {
+      if (evento.persisted) revisar();
+    };
+    const alVolver = () => {
+      if (document.visibilityState === 'visible') revisar();
+    };
+    window.addEventListener('pageshow', alMostrar);
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      canal?.close();
+      window.removeEventListener('pageshow', alMostrar);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, [alInicio]);
+
+  useEffect(
+    () => () => {
+      control.current?.abort();
+      controlTarjetas.current?.abort();
+      controlCarrito.current?.abort();
+    },
+    [],
+  );
+
+  // La página sigue la respuesta solo si el cliente está al final (no le quita lo que lee).
+  useEffect(() => {
+    const alDesplazar = () => {
+      const { scrollY, innerHeight } = window;
+      seguir.current =
+        scrollY + innerHeight >= document.documentElement.scrollHeight - MARGEN_SEGUIR_PX;
+    };
+    window.addEventListener('scroll', alDesplazar, { passive: true });
+    return () => window.removeEventListener('scroll', alDesplazar);
+  }, []);
+
+  // Un desplazamiento por cuadro, no uno por trozo de la respuesta.
+  const cuadroSeguir = useRef(0);
+  useEffect(() => {
+    if (!seguir.current || cuadroSeguir.current) return;
+    cuadroSeguir.current = requestAnimationFrame(() => {
+      cuadroSeguir.current = 0;
+      if (seguir.current) final.current?.scrollIntoView({ block: 'end' });
+    });
+  }, [mensajes]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(cuadroSeguir.current);
+      // En modo estricto el efecto se monta dos veces: sin esto, no se desplazaría más.
+      cuadroSeguir.current = 0;
+    },
+    [],
+  );
+
+  // El alto del composer fijo, para que el desplazamiento (al tabular o al seguir la respuesta)
+  // no deje lo enfocado debajo de él (WCAG 2.4.11): lo usa `scroll-padding-bottom` en globals.css.
+  const listo = sesion.tipo === 'listo';
+  useEffect(() => {
+    const caja = composer.current;
+    if (!listo || !caja || typeof ResizeObserver !== 'function') return;
+    const raiz = document.documentElement;
+    const medir = () => {
+      const fijo = getComputedStyle(caja).position === 'sticky';
+      raiz.style.setProperty('--alto-composer', fijo ? `${caja.offsetHeight}px` : '0px');
+    };
+    const observador = new ResizeObserver(medir);
+    observador.observe(caja);
+    window.addEventListener('resize', medir);
+    medir();
+    return () => {
+      observador.disconnect();
+      window.removeEventListener('resize', medir);
+      raiz.style.removeProperty('--alto-composer');
+    };
+  }, [listo]);
+
+  const cambiarAsesor = (id: string, cambio: (m: MensajeAsesor) => MensajeAsesor) =>
+    setMensajes((lista) => lista.map((m) => (m.id === id && m.rol === 'asesor' ? cambio(m) : m)));
+
+  /** Carga las tarjetas que faltan y anuncia `previo` (la respuesta) junto con cuántas hay. */
+  async function cargarTarjetas(idMensaje: string, ids: string[], previo = '') {
+    const anunciar = (cuantas: number) =>
+      setAnuncio([previo, anuncioTarjetas(cuantas)].filter(Boolean).join(' '));
+    const faltan = ids.filter((id) => !cargadas.current[id]);
+    if (faltan.length === 0) {
+      cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'listas' }));
+      anunciar(ids.length);
+      return;
+    }
+    const gen = generacion.current;
+    controlTarjetas.current ??= new AbortController();
+    const senal = controlTarjetas.current.signal;
+    cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'cargando' }));
+    try {
+      const nuevas = await pedirTarjetas(faltan, senal);
+      if (generacion.current !== gen) return;
+      const todas = { ...cargadas.current };
+      for (const t of nuevas) todas[t.id] = t;
+      cargadas.current = todas;
+      setTarjetas(todas);
+      cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'listas' }));
+      anunciar(ids.filter((id) => todas[id]).length);
+    } catch (e) {
+      if (generacion.current !== gen) return;
+      if (esSinSesion(e)) return alInicio();
+      cambiarAsesor(idMensaje, (m) => ({ ...m, tarjetas: 'error' }));
+      setAnuncio([previo, 'No pudimos mostrar los productos.'].filter(Boolean).join(' '));
+    }
+  }
+
+  async function enviar(texto: string) {
+    const mensaje = texto.trim();
+    if (!mensaje || enCurso || mensaje.length > LARGO_MAXIMO_MENSAJE_CHAT) return;
+    const idCliente = nuevoId();
+    const idAsesor = nuevoId();
+    const c = new AbortController();
+    const gen = generacion.current;
+    control.current = c;
+    inicioEnvio.current = Date.now();
+    setUltimoMensaje(mensaje);
+    seguir.current = true;
+    setErrorEnvio(null);
+    setErrorAgregar(null);
+    setBorrador('');
+    setRecuperado(false);
+    setEnCurso(true);
+    setAnuncio('El asesor está respondiendo.');
+    setMensajes((lista) => [
+      ...lista,
+      { id: idCliente, rol: 'cliente', texto: mensaje },
+      { id: idAsesor, rol: 'asesor', respuesta: RESPUESTA_VACIA, ids: [], tarjetas: 'sin' },
+    ]);
+    try {
+      const respuesta = await enviarMensaje({
+        conversacionId: conversacion.current,
+        mensaje,
+        senal: c.signal,
+        alCambiar: (r) => {
+          if (generacion.current === gen) cambiarAsesor(idAsesor, (m) => ({ ...m, respuesta: r }));
+        },
+      });
+      // Se empezó otra conversación (o se salió) mientras llegaba: esta respuesta ya no cuenta.
+      if (generacion.current !== gen) return;
+      if (respuesta.conversacionId) conversacion.current = respuesta.conversacionId;
+      const ids = idsRecomendados(respuesta.partes);
+      cambiarAsesor(idAsesor, (m) => ({ ...m, respuesta, ids }));
+      const dicho = paraAnunciar(respuesta);
+      const anuncioFinal =
+        respuesta.fin === 'detenida'
+          ? 'Respuesta detenida.'
+          : respuesta.fin === 'error'
+            ? [
+                dicho ? `El asesor alcanzó a decir: ${dicho}` : '',
+                respuesta.error ?? 'El asesor no pudo terminar la respuesta.',
+              ]
+                .filter(Boolean)
+                .join(' ')
+            : `El asesor respondió: ${dicho}`;
+      // Con tarjetas, un solo anuncio cuando lleguen: dos seguidos se cortan entre sí.
+      if (ids.length > 0 && respuesta.fin !== 'error') {
+        void cargarTarjetas(idAsesor, ids, anuncioFinal);
+      } else setAnuncio(anuncioFinal);
+    } catch (e) {
+      if (generacion.current !== gen) return;
+      if (esSinSesion(e)) return alInicio(true, mensaje);
+      // No llegó a empezar: se quita el mensaje y el texto vuelve al campo.
+      setMensajes((lista) => lista.filter((m) => m.id !== idCliente && m.id !== idAsesor));
+      setBorrador(mensaje);
+      setAnuncio('');
+      setErrorEnvio({
+        mensaje: mensajeDe(e),
+        nueva: e instanceof ErrorApi && CONVERSACION_TERMINADA.has(e.codigo),
+        contacto: e instanceof ErrorApi && CON_CONTACTO.has(e.codigo),
+      });
+    } finally {
+      if (control.current === c) control.current = null;
+      setEnCurso(false);
+      // El asesor puede haber agregado o quitado productos (herramienta del cotizador).
+      if (generacion.current === gen) recargarCarrito();
+    }
+  }
+
+  /** Si el diálogo devolvió el foco a un botón que ya no está, el foco va al campo. */
+  const alCerrarComparacion = useCallback(() => {
+    setComparacionAbierta(false);
+    requestAnimationFrame(() => {
+      const enfocado = document.activeElement;
+      if (!enfocado || enfocado === document.body) campo.current?.focus();
+    });
+  }, []);
+
+  function nuevaConversacion(evento: { detail: number }) {
+    setConfirmar(null);
+    origenConfirmar.current = null;
+    olvidar();
+    conversacion.current = null;
+    setUltimoMensaje(null);
+    setTarjetas({});
+    setMensajes([]);
+    setComparar([]);
+    setErrorEnvio(null);
+    setErrorAgregar(null);
+    setBorrador('');
+    setAnuncio('Nueva conversación.');
+    // En táctil, el foco en el campo abriría el teclado: va a la conversación, salvo con teclado.
+    alQuitarControl(evento);
+  }
+
+  async function cerrar() {
+    if (saliendoRef.current) return;
+    saliendoRef.current = true;
+    setConfirmar(null);
+    setSaliendo(true);
+    setErrorSalir(null);
+    olvidar();
+    olvidarFinSesion();
+    // `salir` avisa a las otras pestañas.
+    if (await salir()) {
+      setMensajes([]);
+      setTarjetas({});
+      router.replace('/');
+      return;
+    }
+    saliendoRef.current = false;
+    setSaliendo(false);
+    setErrorSalir('No pudimos cerrar la sesión. Revise su conexión e intente de nuevo.');
+  }
+
+  function alEnviar(evento: FormEvent) {
+    evento.preventDefault();
+    void enviar(borrador);
+  }
+
+  const cerrarCarrito = useCallback(() => setCarritoAbierto(false), []);
+  const alComparar = useCallback((id: string, elegido: boolean) => {
+    setComparar((lista) =>
+      elegido
+        ? lista.includes(id) || lista.length >= MAX_COMPARAR
+          ? lista
+          : [...lista, id]
+        : lista.filter((x) => x !== id),
+    );
+  }, []);
+  const quitarDeComparacion = useCallback((id: string) => alComparar(id, false), [alComparar]);
+
+  // Las funciones que reciben las respuestas son estables (por referencia a la última versión):
+  // así, mientras llega el texto, solo se vuelve a pintar la respuesta en curso.
+  const ultimas = useRef({ enviar, cargarTarjetas });
+  useLayoutEffect(() => {
+    ultimas.current = { enviar, cargarTarjetas };
+  });
+  const otraOpcion = useCallback((t: Datos) => {
+    const nombre = recorte(t.nombre, LARGO_NOMBRE_OTRA);
+    const referencia = recorte(t.referencia, LARGO_REFERENCIA_OTRA);
+    void ultimas.current.enviar(`Muéstreme otra opción parecida a ${nombre} (${referencia}).`);
+  }, []);
+  const alOtraOpcion = enCurso ? null : otraOpcion;
+  const leerConversacion = useCallback(() => conversacion.current, []);
+
+  // Estables entre renders: así, mientras llega el texto, las respuestas ya dadas no se repintan.
+  const cantidades = useMemo(() => cantidadesDe(carrito), [carrito]);
+  const cantidadesRef = useRef(cantidades);
+  useLayoutEffect(() => {
+    cantidadesRef.current = cantidades;
+  });
+  const agregar = useCallback(
+    async (t: Datos) => {
+      const gen = generacion.current;
+      const cantidad = (cantidadesRef.current[t.id] ?? 0) + 1;
+      setAgregando(true);
+      setErrorAgregar(null);
+      try {
+        const nuevo = await fijarLinea(t, cantidad);
+        if (generacion.current !== gen) return;
+        aplicarCambio(nuevo);
+        setAnuncio(
+          `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
+        );
+      } catch (e) {
+        if (generacion.current !== gen) return;
+        if (esSinSesion(e)) return alInicio();
+        setErrorAgregar(mensajeDe(e));
+      } finally {
+        setAgregando(false);
+      }
+    },
+    [alInicio, aplicarCambio, setAnuncio],
+  );
+  // La cantidad que se pide sale del carrito que tiene la página: mientras el asesor responde
+  // (su herramienta puede cambiar el carrito) o se lee de nuevo, no se agrega, para no pisarlo.
+  const alAgregar = useMemo(
+    () => (agregando || enCurso || cargandoCarrito ? null : (t: Datos) => void agregar(t)),
+    [agregando, enCurso, cargandoCarrito, agregar],
+  );
+  const alReintentarTarjetas = useCallback((id: string, ids: string[]) => {
+    void ultimas.current.cargarTarjetas(id, ids);
+  }, []);
+
+  const alReintentar = useMemo(
+    () => (enCurso || !ultimoMensaje ? null : () => void ultimas.current.enviar(ultimoMensaje)),
+    [enCurso, ultimoMensaje],
+  );
+
+  /**
+   * Tras quitar el control enfocado, el foco no cae al <body> (WCAG 2.4.3): va al campo, salvo
+   * con un toque en táctil, donde abriría el teclado; ahí va a la conversación.
+   */
+  const alQuitarControl = (evento: { detail: number }) => {
+    if (conTeclado(evento) || !tactil) campo.current?.focus();
+    else enfocarSinDesplazar(seccion.current);
+  };
+
+  const vacio = !borrador.trim();
+
+  const enComparacion = useMemo(
+    () => comparar.flatMap((id) => tarjetas[id] ?? []),
+    [comparar, tarjetas],
+  );
+
+  if (sesion.tipo !== 'listo') {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="text-2xl font-semibold">Su asesor</h1>
+        {/* El mismo párrafo que con la sesión lista, en el HTML del servidor: el contenido más
+            grande se pinta sin esperar a leer la sesión (LCP, tarea 6.5). */}
+        {sesion.tipo === 'cargando' ? <p className="text-neutral-700">{INTRODUCCION}</p> : null}
+        <RegionMensaje mensaje={sesion.tipo === 'error' ? sesion.mensaje : null} />
+        {sesion.tipo === 'cargando' ? <p className="text-neutral-700">Cargando…</p> : null}
+        {sesion.tipo === 'error' ? (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Boton
+              onClick={() => {
+                setSesion({ tipo: 'cargando' });
+                setIntento((n) => n + 1);
+              }}
+            >
+              Intentar de nuevo
+            </Boton>
+            <Boton variante="secundario" onClick={() => router.push('/')}>
+              Volver al inicio
+            </Boton>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1
+            ref={titulo}
+            tabIndex={-1}
+            className={`rounded-sm text-2xl font-semibold text-balance ${FOCO}`}
+          >
+            {sesion.nombre ? `Hola, ${sesion.nombre}` : 'Su asesor'}
+          </h1>
+          <p className="text-neutral-700">{INTRODUCCION}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Boton
+            variante="secundario"
+            aria-expanded={contactoAbierto}
+            aria-controls={idContacto}
+            onClick={() => setContactoAbierto((abierto) => !abierto)}
+          >
+            Hablar con un asesor
+          </Boton>
+          <Boton
+            variante="secundario"
+            aria-haspopup="dialog"
+            onClick={() => {
+              recargarCarrito();
+              setErrorAgregar(null);
+              setCarritoAbierto(true);
+            }}
+          >
+            Cotización
+            {unidades(carrito) > 0 ? (
+              <span className="min-w-6 rounded-full bg-neutral-900 px-1.5 text-sm text-white tabular-nums">
+                {unidades(carrito)}
+                <span className="sr-only">{unidades(carrito) === 1 ? ' unidad' : ' unidades'}</span>
+              </span>
+            ) : null}
+          </Boton>
+          {mensajes.length > 0 ? (
+            <Boton
+              variante="secundario"
+              aria-expanded={confirmar === 'nueva'}
+              onClick={(e) => {
+                origenConfirmar.current = e.currentTarget;
+                setConfirmar(confirmar === 'nueva' ? null : 'nueva');
+              }}
+            >
+              Nueva conversación
+            </Boton>
+          ) : null}
+          <Boton
+            variante="secundario"
+            ocupado={saliendo}
+            textoOcupado="Saliendo…"
+            aria-expanded={mensajes.length > 0 ? confirmar === 'salir' : undefined}
+            onClick={(e) => {
+              origenConfirmar.current = e.currentTarget;
+              if (mensajes.length === 0) void cerrar();
+              else setConfirmar(confirmar === 'salir' ? null : 'salir');
+            }}
+          >
+            Salir
+          </Boton>
+        </div>
+      </div>
+      <div id={idContacto} hidden={!contactoAbierto}>
+        {contactoAbierto ? (
+          <div className="rounded-lg border border-neutral-300 bg-white p-4">
+            <h2 className="font-medium">Hablar con una persona del equipo comercial</h2>
+            <Contacto className="mt-1" />
+          </div>
+        ) : null}
+      </div>
+      {confirmar ? (
+        <Confirmacion
+          texto={
+            confirmar === 'nueva'
+              ? 'Se borra esta conversación de la pantalla. ¿Empezar una nueva?'
+              : 'Se borra esta conversación y se cierra la sesión. ¿Salir?'
+          }
+          accion={confirmar === 'nueva' ? 'Sí, empezar otra' : 'Sí, salir'}
+          alConfirmar={(e) => (confirmar === 'nueva' ? nuevaConversacion(e) : void cerrar())}
+          alCancelar={() => {
+            setConfirmar(null);
+            const origen = origenConfirmar.current;
+            requestAnimationFrame(() => {
+              if (origen?.isConnected) origen.focus();
+            });
+          }}
+        />
+      ) : null}
+      <RegionMensaje mensaje={errorSalir} />
+
+      {/* Anuncios para lector de pantalla: el progreso y la respuesta completa, no cada letra. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {anuncio}
+      </div>
+
+      <section
+        ref={seccion}
+        tabIndex={-1}
+        aria-label="Conversación"
+        className="flex flex-1 flex-col gap-4 outline-none"
+      >
+        {mensajes.length === 0 ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-400 p-4">
+            <p className="font-medium">Puede empezar con una de estas preguntas:</p>
+            <ul className="flex flex-col gap-2">
+              {EJEMPLOS.map((ejemplo) => (
+                <li key={ejemplo}>
+                  <Boton
+                    variante="secundario"
+                    ancho
+                    onClick={(e) => {
+                      alQuitarControl(e);
+                      void enviar(ejemplo);
+                    }}
+                  >
+                    <span className="w-full text-left">{ejemplo}</span>
+                  </Boton>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {mensajes.map((m, i) =>
+          m.rol === 'cliente' ? (
+            <div key={m.id} className="flex justify-end">
+              <div className="max-w-[85%] rounded-lg bg-neutral-900 px-4 py-2 text-white">
+                <h2 className="sr-only">Su mensaje {Math.floor(i / 2) + 1}</h2>
+                <p className="break-words whitespace-pre-wrap">{m.texto}</p>
+              </div>
+            </div>
+          ) : (
+            <RespuestaAsesor
+              key={m.id}
+              numero={Math.floor(i / 2) + 1}
+              alReintentar={i === mensajes.length - 1 ? alReintentar : null}
+              mensaje={m}
+              tarjetas={tarjetas}
+              comparar={comparar}
+              alComparar={alComparar}
+              alOtraOpcion={alOtraOpcion}
+              alReintentarTarjetas={alReintentarTarjetas}
+              cantidades={cantidades}
+              alAgregar={alAgregar}
+              alSinSesion={alSinSesion}
+            />
+          ),
+        )}
+        <div ref={final} />
+      </section>
+
+      {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. */}
+      <div
+        ref={composer}
+        className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-neutral-200 bg-neutral-50/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur [@media(max-height:30rem)]:static"
+      >
+        <RegionMensaje
+          mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
+          className="has-[>div>*]:mb-1"
+        />
+        {errorEnvio?.contacto ? <Contacto className="text-sm" /> : null}
+        {errorEnvio?.nueva ? (
+          <div>
+            <Boton variante="secundario" onClick={nuevaConversacion}>
+              Empezar una conversación nueva
+            </Boton>
+          </div>
+        ) : null}
+
+        {comparar.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span>
+              {comparar.length} de {MAX_COMPARAR} para comparar
+            </span>
+            <Boton
+              variante="enlace"
+              aria-disabled={comparar.length < 2 || undefined}
+              aria-describedby={comparar.length < 2 ? `${idComposer}-minimo` : undefined}
+              onClick={() => {
+                if (comparar.length >= 2) setComparacionAbierta(true);
+              }}
+            >
+              Comparar
+            </Boton>
+            <Boton
+              variante="enlace"
+              onClick={(e) => {
+                alQuitarControl(e);
+                setComparar([]);
+              }}
+            >
+              Quitar todos
+            </Boton>
+            {comparar.length < 2 ? (
+              <span id={`${idComposer}-minimo`} className="text-neutral-700">
+                Elija al menos 2.
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        <form onSubmit={alEnviar} className="flex flex-col gap-1">
+          <label htmlFor={idComposer} className="text-sm font-medium">
+            Escriba su mensaje
+          </label>
+          {recuperado && borrador ? (
+            <div className="flex flex-wrap items-center gap-x-3 text-sm text-neutral-700">
+              <p id={`${idComposer}-recuperado`}>Recuperamos lo que estaba escribiendo.</p>
+              <Boton
+                type="button"
+                variante="enlace"
+                onClick={() => {
+                  setBorrador('');
+                  setRecuperado(false);
+                  campo.current?.focus();
+                }}
+              >
+                Borrarlo
+              </Boton>
+            </div>
+          ) : null}
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={campo}
+              id={idComposer}
+              value={borrador}
+              rows={2}
+              maxLength={LARGO_MAXIMO_MENSAJE_CHAT}
+              aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
+              enterKeyHint={tactil ? 'enter' : 'send'}
+              onChange={(e) => {
+                const texto = e.target.value;
+                if (texto.length >= AVISO_LARGO && borrador.length < AVISO_LARGO) {
+                  setAnuncio(`Puede escribir hasta ${LARGO_MAXIMO_MENSAJE_CHAT} caracteres.`);
+                }
+                setBorrador(texto);
+              }}
+              onKeyDown={(e) => {
+                // Safari confirma la composición (IME) con un Enter que trae keyCode 229.
+                const componiendo = e.nativeEvent.isComposing || e.keyCode === 229;
+                if (e.key === 'Enter' && !e.shiftKey && !componiendo && !tactil) {
+                  e.preventDefault();
+                  void enviar(borrador);
+                }
+              }}
+              className={`max-h-40 min-h-11 flex-1 resize-y rounded-md border border-neutral-500 bg-white px-3 py-2 text-base ${FOCO}`}
+            />
+            {/* Un solo botón que cambia de acción: así el foco no se pierde al cambiar. */}
+            <Boton
+              type={enCurso ? 'button' : 'submit'}
+              variante={enCurso ? 'secundario' : 'principal'}
+              aria-disabled={(!enCurso && vacio) || undefined}
+              onClick={(e) => {
+                if (enCurso) {
+                  e.preventDefault();
+                  // El segundo clic de un doble clic sobre Enviar no detiene lo recién enviado.
+                  if (Date.now() - inicioEnvio.current < PAUSA_DETENER_MS) return;
+                  control.current?.abort();
+                } else if (vacio) e.preventDefault();
+              }}
+            >
+              {enCurso ? 'Detener' : 'Enviar'}
+            </Boton>
+          </div>
+          <p id={`${idComposer}-ayuda`} className="text-xs text-neutral-700">
+            {tactil
+              ? 'Envíe con el botón Enviar.'
+              : 'Enter envía; Mayús + Enter hace un salto de línea.'}
+            {borrador.length >= AVISO_LARGO
+              ? ` ${borrador.length} de ${LARGO_MAXIMO_MENSAJE_CHAT} caracteres.`
+              : null}
+          </p>
+        </form>
+      </div>
+
+      <Carrito
+        abierto={carritoAbierto}
+        carrito={carrito}
+        errorCarga={errorCarrito}
+        cargando={cargandoCarrito}
+        leerConversacion={leerConversacion}
+        alCerrar={cerrarCarrito}
+        alCambiar={aplicarCambio}
+        alRecargar={recargarCarrito}
+        alSinSesion={alSinSesion}
+      />
+
+      <Comparacion
+        tarjetas={enComparacion}
+        abierta={comparacionAbierta}
+        alCerrar={alCerrarComparacion}
+        alQuitar={quitarDeComparacion}
+      />
+    </div>
+  );
+}
+
+function esSinSesion(error: unknown): boolean {
+  return esError(error, 'sin_sesion') || (error instanceof ErrorApi && error.estado === 401);
+}
+
+type PropsRespuesta = {
+  numero: number;
+  /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
+  alReintentar: (() => void) | null;
+  mensaje: MensajeAsesor;
+  tarjetas: Record<string, Datos>;
+  comparar: string[];
+  alComparar: (id: string, elegido: boolean) => void;
+  alOtraOpcion: ((t: Datos) => void) | null;
+  alReintentarTarjetas: (id: string, ids: string[]) => void;
+  /** Unidades de cada producto en la cotización, por id. */
+  cantidades: Record<string, number>;
+  alAgregar: ((t: Datos) => void) | null;
+  /** La sesión se perdió al calificar: vuelve al inicio. */
+  alSinSesion: () => void;
+};
+
+/** Pide confirmar sin un diálogo del navegador; el foco va a la acción y Escape cancela. */
+function Confirmacion({
+  texto,
+  accion,
+  alConfirmar,
+  alCancelar,
+}: {
+  texto: string;
+  accion: string;
+  alConfirmar: (evento: { detail: number }) => void;
+  alCancelar: () => void;
+}) {
+  const boton = useRef<HTMLButtonElement>(null);
+  const idTexto = useId();
+  useEffect(() => boton.current?.focus(), []);
+  // El texto nombra el grupo y describe la acción: el foco llega directo al botón y sin esto el
+  // lector no diría qué se borra (WCAG 1.3.1).
+  return (
+    <div
+      role="group"
+      aria-labelledby={idTexto}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') alCancelar();
+      }}
+      className="flex flex-wrap items-center gap-3 rounded-md border border-amber-700 bg-amber-50 px-3 py-2 text-amber-950"
+    >
+      <p id={idTexto} className="text-sm">
+        {texto}
+      </p>
+      <div className="flex gap-2">
+        <Boton ref={boton} variante="principal" aria-describedby={idTexto} onClick={alConfirmar}>
+          {accion}
+        </Boton>
+        <Boton variante="secundario" onClick={alCancelar}>
+          Cancelar
+        </Boton>
+      </div>
+    </div>
+  );
+}
+
+const RespuestaAsesor = memo(function RespuestaAsesor({
+  numero,
+  alReintentar,
+  mensaje,
+  tarjetas,
+  comparar,
+  alComparar,
+  alOtraOpcion,
+  alReintentarTarjetas,
+  cantidades,
+  alAgregar,
+  alSinSesion,
+}: PropsRespuesta) {
+  const { respuesta } = mensaje;
+  const partes = textos(respuesta.partes);
+  const ahora = actividad(respuesta);
+  const lista = mensaje.ids.flatMap((id) => tarjetas[id] ?? []);
+  return (
+    <article className="flex flex-col gap-3" aria-busy={respuesta.fin === 'abierta' || undefined}>
+      <h2 className="sr-only">Respuesta {numero} del asesor</h2>
+      {/* El id de una parte de texto se repite entre pasos: la clave es la posición. */}
+      {partes.map((p, i) =>
+        p.guardian ? (
+          <Aviso key={i} tono="info">
+            <TextoAsesor texto={p.texto} />
+          </Aviso>
+        ) : (
+          <div
+            key={i}
+            className="max-w-[95%] rounded-lg bg-white px-4 py-3 shadow-sm ring-1 ring-neutral-200"
+          >
+            <TextoAsesor texto={p.texto} />
+          </div>
+        ),
+      )}
+      {ahora ? (
+        <p className="flex items-center gap-2 text-sm text-neutral-700">
+          <span
+            aria-hidden="true"
+            className="size-2 rounded-full bg-neutral-500 motion-safe:animate-pulse"
+          />
+          {ahora}
+        </p>
+      ) : null}
+      {respuesta.fin === 'detenida' ? (
+        <p className="text-sm text-neutral-700">Respuesta detenida.</p>
+      ) : null}
+      {respuesta.fin === 'error' ? (
+        <Aviso tono="error">
+          {respuesta.error}
+          {/* El mensaje de la API ya trae el contacto; los de la web no. */}
+          {respuesta.error?.includes(CORREO_COMERCIAL) ? null : <Contacto className="mt-1" />}
+        </Aviso>
+      ) : null}
+      {alReintentar && (respuesta.fin === 'error' || respuesta.fin === 'detenida') ? (
+        <div>
+          <Boton variante="enlace" onClick={alReintentar}>
+            Enviar de nuevo su último mensaje
+          </Boton>
+        </div>
+      ) : null}
+      {mensaje.tarjetas === 'cargando' ? (
+        <p className="text-sm text-neutral-700">Cargando los productos…</p>
+      ) : null}
+      {mensaje.tarjetas === 'error' ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span>No pudimos mostrar los productos.</span>
+          <Boton variante="enlace" onClick={() => alReintentarTarjetas(mensaje.id, mensaje.ids)}>
+            Intentar de nuevo
+          </Boton>
+        </div>
+      ) : null}
+      {lista.length > 0 ? (
+        // role="list": Safari quita la semántica de lista a un <ul> sin viñetas.
+        <ul role="list" aria-label="Productos recomendados" className="grid gap-3 sm:grid-cols-2">
+          {lista.map((t) => (
+            <li key={t.id} className="flex">
+              <TarjetaProducto
+                tarjeta={t}
+                comparando={comparar.includes(t.id)}
+                compararLleno={comparar.length >= MAX_COMPARAR}
+                alComparar={alComparar}
+                alOtraOpcion={alOtraOpcion}
+                enCotizacion={cantidades[t.id] ?? 0}
+                alAgregar={alAgregar}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {/* Una respuesta sin texto queda guardada vacía y no se puede calificar. */}
+      {respuesta.fin === 'terminada' &&
+      respuesta.conversacionId &&
+      respuesta.mensajeId &&
+      partes.some((p) => p.texto.trim()) ? (
+        <Calificacion
+          numero={numero}
+          conversacionId={respuesta.conversacionId}
+          mensajeId={respuesta.mensajeId}
+          alSinSesion={alSinSesion}
+        />
+      ) : null}
+    </article>
+  );
+}, mismasProps);
+
+/**
+ * Cómo se compara cada prop de una respuesta. `satisfies` obliga a decidirlo para cada prop
+ * nueva: una que no se compare dejaría la respuesta sin actualizar.
+ */
+const COMO_COMPARAR = {
+  numero: 'referencia',
+  alReintentar: 'referencia',
+  mensaje: 'referencia',
+  alComparar: 'referencia',
+  alOtraOpcion: 'referencia',
+  alReintentarTarjetas: 'referencia',
+  alAgregar: 'referencia',
+  alSinSesion: 'referencia',
+  // Solo lo de los productos de la respuesta (y si la comparación está llena).
+  tarjetas: 'por producto',
+  comparar: 'por producto',
+  cantidades: 'por producto',
+} as const satisfies Record<keyof PropsRespuesta, 'referencia' | 'por producto'>;
+
+const PROPS_POR_REFERENCIA = (Object.keys(COMO_COMPARAR) as (keyof PropsRespuesta)[]).filter(
+  (k) => COMO_COMPARAR[k] === 'referencia',
+);
+
+/**
+ * Una respuesta solo se vuelve a pintar si cambia lo suyo: elegir para comparar o agregar a la
+ * cotización un producto de otra respuesta no repinta toda la conversación (INP, tarea 6.5).
+ */
+function mismasProps(a: PropsRespuesta, b: PropsRespuesta): boolean {
+  if (PROPS_POR_REFERENCIA.some((k) => a[k] !== b[k])) return false;
+  if (a.comparar.length >= MAX_COMPARAR !== b.comparar.length >= MAX_COMPARAR) return false;
+  return b.mensaje.ids.every(
+    (id) =>
+      a.tarjetas[id] === b.tarjetas[id] &&
+      a.comparar.includes(id) === b.comparar.includes(id) &&
+      (a.cantidades[id] ?? 0) === (b.cantidades[id] ?? 0),
+  );
+}
+
+const ERROR_COMENTARIO_VACIO = 'Escriba qué le faltó para enviar el comentario.';
+
+/**
+ * 👍/👎 de una respuesta terminada (6.4, ADR-024). Votar otra vez reemplaza el voto; tras 👎
+ * se puede dejar un comentario. El voto queda en la pantalla solo si la API lo guardó.
+ */
+function Calificacion({
+  numero,
+  conversacionId,
+  mensajeId,
+  alSinSesion,
+}: {
+  numero: number;
+  conversacionId: string;
+  mensajeId: string;
+  alSinSesion: () => void;
+}) {
+  const [voto, setVoto] = useState<ValorRetroalimentacion | null>(null);
+  const [enviando, setEnviando] = useState<ValorRetroalimentacion | 'comentario' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [gracias, setGracias] = useState('');
+  const [comentario, setComentario] = useState('');
+  const [comentado, setComentado] = useState(false);
+  const idComentario = useId();
+  const agradecimiento = useRef<HTMLParagraphElement>(null);
+  const campoComentario = useRef<HTMLTextAreaElement>(null);
+  const formulario = useRef<HTMLFormElement>(null);
+
+  // Tras 👎, el formulario puede quedar bajo el campo de mensaje fijo (en el celular): se
+  // desplaza hasta él, sin animación y sin enfocarlo (no abre el teclado).
+  useEffect(() => {
+    if (voto === 'DOWN' && !comentado) formulario.current?.scrollIntoView({ block: 'nearest' });
+  }, [voto, comentado]);
+
+  const mandar = async (valor: ValorRetroalimentacion, texto?: string): Promise<boolean> => {
+    setError(null);
+    try {
+      await calificar({
+        conversacionId,
+        mensajeId,
+        valor,
+        ...(texto ? { comentario: texto } : {}),
+      });
+      return true;
+    } catch (e) {
+      // El agradecimiento anterior contradiría el error: se quita.
+      setGracias('');
+      if (esSinSesion(e)) alSinSesion();
+      else setError(mensajeDe(e));
+      return false;
+    }
+  };
+
+  const votar = async (valor: ValorRetroalimentacion) => {
+    if (enviando) return;
+    if (valor === voto) {
+      setError(null);
+      setGracias('Ya calificó esta respuesta. Puede cambiar su voto con el otro botón.');
+      return;
+    }
+    setEnviando(valor);
+    const guardado = await mandar(valor);
+    setEnviando(null);
+    if (!guardado) return;
+    setVoto(valor);
+    setComentado(false);
+    setComentario('');
+    setGracias(
+      valor === 'UP'
+        ? 'Gracias por su opinión.'
+        : 'Gracias por su opinión. Si quiere, cuéntenos qué le faltó.',
+    );
+  };
+
+  const comentar = async (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    if (enviando) return;
+    const texto = comentario.trim();
+    if (!texto) {
+      setGracias('');
+      setError(ERROR_COMENTARIO_VACIO);
+      campoComentario.current?.focus();
+      return;
+    }
+    setEnviando('comentario');
+    const guardado = await mandar('DOWN', texto);
+    setEnviando(null);
+    if (!guardado) return;
+    // El formulario desaparece con el botón enfocado: el foco pasa al agradecimiento, que se
+    // queda, y no cae al <body> (WCAG 2.4.3).
+    agradecimiento.current?.focus();
+    setComentado(true);
+    setGracias('Gracias, recibimos su comentario.');
+  };
+
+  // El error del comentario vacío queda atado al campo (WCAG 3.3.1).
+  const vacioInvalido = error === ERROR_COMENTARIO_VACIO;
+
+  return (
+    <div className="flex flex-col text-sm">
+      <div
+        role="group"
+        aria-label={`¿Le sirvió la respuesta ${numero}?`}
+        className="flex flex-col gap-1"
+      >
+        <span aria-hidden="true" className="text-neutral-700">
+          ¿Le sirvió esta respuesta?
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['UP', '👍', 'Me sirvió'],
+              ['DOWN', '👎', 'No me sirvió'],
+            ] as const
+          ).map(([valor, icono, etiqueta]) => (
+            <Boton
+              key={valor}
+              variante="secundario"
+              aria-pressed={voto === valor}
+              ocupado={enviando === valor}
+              textoOcupado="Enviando…"
+              onClick={() => void votar(valor)}
+            >
+              <span aria-hidden="true">{icono}</span>
+              {etiqueta}
+              {/* El voto elegido se ve también sin el color (WCAG 1.4.1). */}
+              {voto === valor ? <span aria-hidden="true">✓</span> : null}
+            </Boton>
+          ))}
+        </div>
+      </div>
+      {/* Una región para el agradecimiento y otra para el error; vacías no ocupan lugar. */}
+      <p
+        ref={agradecimiento}
+        tabIndex={-1}
+        role="status"
+        aria-atomic="true"
+        className={`w-fit rounded-sm text-neutral-700 [&:not(:empty)]:mt-2 ${FOCO}`}
+      >
+        {gracias}
+      </p>
+      <div role="alert" aria-atomic="true" className="[&:not(:empty)]:mt-2">
+        {error ? (
+          <Aviso tono="error">
+            <span id={`${idComentario}-error`}>{error}</span>
+          </Aviso>
+        ) : null}
+      </div>
+      {voto === 'DOWN' && !comentado ? (
+        <form
+          ref={formulario}
+          onSubmit={(e) => void comentar(e)}
+          className="mt-2 flex scroll-mb-44 flex-col gap-2"
+        >
+          <label htmlFor={idComentario} className="font-medium">
+            ¿Qué le faltó?
+          </label>
+          <p id={`${idComentario}-ayuda`} className="text-neutral-700">
+            Opcional: su voto ya quedó guardado.
+          </p>
+          <textarea
+            ref={campoComentario}
+            id={idComentario}
+            value={comentario}
+            maxLength={LARGO_MAXIMO_COMENTARIO}
+            rows={3}
+            onChange={(e) => {
+              setComentario(e.target.value);
+              if (vacioInvalido) setError(null);
+            }}
+            aria-invalid={vacioInvalido || undefined}
+            aria-describedby={`${vacioInvalido ? `${idComentario}-error ` : ''}${idComentario}-ayuda ${idComentario}-largo`}
+            className={`w-full rounded-md border bg-white px-3 py-2 text-base ${vacioInvalido ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+          />
+          <p id={`${idComentario}-largo`} className="text-neutral-700 tabular-nums">
+            {comentario.length} de {LARGO_MAXIMO_COMENTARIO} caracteres
+          </p>
+          <div>
+            <Boton
+              type="submit"
+              variante="secundario"
+              ocupado={enviando === 'comentario'}
+              textoOcupado="Enviando…"
+            >
+              Enviar comentario
+            </Boton>
+          </div>
+        </form>
+      ) : null}
+    </div>
+  );
+}

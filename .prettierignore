@@ -1,0 +1,21 @@
+# Generados y dependencias
+node_modules/
+dist/
+.next/
+.turbo/
+coverage/
+**/src/generated/
+pnpm-lock.yaml
+
+# Markdown fuera de Prettier: context/04–06 contienen texto literal del PDF
+# y no debe reescribirse (reglas 3 y 6 de CLAUDE.md).
+**/*.md
+
+# Datos y fuentes
+assets/
+context/
+
+# Configuración de Claude Code y skills de terceros (instaladas, no se reformatean)
+.claude/
+.agents/
+skills-lock.json

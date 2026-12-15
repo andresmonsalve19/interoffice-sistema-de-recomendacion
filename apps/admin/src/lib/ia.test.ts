@@ -1,0 +1,322 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AGENTE,
+  AGENTES,
+  errorDeClave,
+  erroresDeLargo,
+  LARGOS_CASO,
+  resumenCaso,
+  errorDePrompt,
+  esAgente,
+  esModeloValido,
+  huellaDe,
+  limpiarClave,
+  lineasDelDiff,
+  textoDelta,
+  MAX_PROMPT,
+  textoTemperatura,
+  describirPrueba,
+  validarAgente,
+} from './ia';
+
+const VALIDO = {
+  proveedor: 'OPENAI',
+  modelo: 'gpt-5-mini',
+  temperatura: '0,3',
+  maxTokens: '800',
+  proveedorRespaldo: '',
+  modeloRespaldo: '',
+};
+
+describe('configuración de IA en el panel', () => {
+  it('tiene nombre y tarea para cada agente de docs/04', () => {
+    expect(AGENTES).toHaveLength(6);
+    for (const agente of AGENTES) expect(AGENTE[agente].nombre).toBeTruthy();
+    expect(esAgente('ASESOR')).toBe(true);
+    expect(esAgente('asesor')).toBe(false);
+  });
+
+  it('acepta una clave pegada con espacios en los extremos y rechaza las que no sirven', () => {
+    const clave = `sk-proj-${'a'.repeat(40)}`;
+    expect(errorDeClave(`  ${clave}\n`)).toBeNull();
+    expect(limpiarClave(`  ${clave}\n`)).toBe(clave);
+    expect(errorDeClave('')).toMatch(/Pegue/);
+    expect(errorDeClave(`sk proj ${'a'.repeat(30)}`)).toMatch(/espacios/);
+    expect(errorDeClave('corta')).toMatch(/20 a 300/);
+    expect(errorDeClave(`ñ${'a'.repeat(30)}`)).toMatch(/tildes/);
+  });
+
+  it('valida el agente con coma decimal y separador de miles', () => {
+    expect(validarAgente(VALIDO).datos).toEqual({
+      proveedor: 'OPENAI',
+      modelo: 'gpt-5-mini',
+      temperatura: 0.3,
+      maxTokens: 800,
+      respaldo: null,
+    });
+    expect(
+      validarAgente({ ...VALIDO, temperatura: '0.45', maxTokens: '4.096' }).datos,
+    ).toMatchObject({
+      temperatura: 0.45,
+      maxTokens: 4096,
+    });
+    expect(validarAgente({ ...VALIDO, maxTokens: '128.000' }).datos).toMatchObject({
+      maxTokens: 128_000,
+    });
+    expect(validarAgente({ ...VALIDO, temperatura: '2' }).datos).toMatchObject({ temperatura: 2 });
+  });
+
+  it('no lee «1.5» como 15 tokens ni redondea una temperatura con más decimales', () => {
+    for (const malo of ['1.5', '1.50', '12.34.567', '4,096', '1 000', '-5', '1e3']) {
+      expect(validarAgente({ ...VALIDO, maxTokens: malo }).errores, malo).toHaveProperty(
+        'maxTokens',
+      );
+    }
+    for (const mala of ['0,456', '-0,1', '2,01', '1e0', '.5', ',5', '10']) {
+      expect(validarAgente({ ...VALIDO, temperatura: mala }).errores, mala).toHaveProperty(
+        'temperatura',
+      );
+    }
+  });
+
+  it('valida el nombre del modelo según el proveedor, sin barras que cambien la URL', () => {
+    expect(esModeloValido('GOOGLE', 'models/gemini-3-pro')).toBe(true);
+    expect(esModeloValido('GOOGLE', 'gemini-3-pro')).toBe(true);
+    expect(esModeloValido('GOOGLE', 'models/x/../files')).toBe(false);
+    expect(esModeloValido('OPENAI', 'models/gpt')).toBe(false);
+    expect(esModeloValido('ANTHROPIC', 'claude..x')).toBe(false);
+    expect(
+      validarAgente({ ...VALIDO, proveedor: 'GOOGLE', modelo: 'models/gemini-3-pro' }).datos,
+    ).toMatchObject({ modelo: 'models/gemini-3-pro' });
+    expect(validarAgente({ ...VALIDO, modelo: 'org/modelo' }).errores?.['modelo']).toMatch(
+      /barras/,
+    );
+  });
+
+  it('marca cada campo malo del agente', () => {
+    const { errores } = validarAgente({
+      proveedor: 'MISTRAL',
+      modelo: 'gpt 5',
+      temperatura: '3',
+      maxTokens: '1,5',
+      proveedorRespaldo: 'MISTRAL',
+      modeloRespaldo: 'x',
+    });
+    expect(Object.keys(errores ?? {}).sort()).toEqual(
+      ['maxTokens', 'modelo', 'proveedor', 'proveedorRespaldo', 'temperatura'].sort(),
+    );
+    expect(validarAgente({ ...VALIDO, temperatura: '' }).errores).toHaveProperty('temperatura');
+    expect(validarAgente({ ...VALIDO, maxTokens: '0' }).errores).toHaveProperty('maxTokens');
+    expect(validarAgente({ ...VALIDO, maxTokens: '128001' }).errores).toHaveProperty('maxTokens');
+    expect(validarAgente({ ...VALIDO, modelo: ' ' }).errores).toHaveProperty('modelo');
+  });
+
+  it('valida el respaldo: los dos o ninguno, y otro modelo distinto del principal', () => {
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'ANTHROPIC', modeloRespaldo: ' claude-x ' })
+        .datos,
+    ).toMatchObject({ respaldo: { proveedor: 'ANTHROPIC', modelo: 'claude-x' } });
+    expect(validarAgente({ ...VALIDO, modeloRespaldo: 'claude-x' }).errores).toHaveProperty(
+      'proveedorRespaldo',
+    );
+    expect(validarAgente({ ...VALIDO, proveedorRespaldo: 'GOOGLE' }).errores).toHaveProperty(
+      'modeloRespaldo',
+    );
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'GOOGLE', modeloRespaldo: 'models/x/../y' })
+        .errores,
+    ).toHaveProperty('modeloRespaldo');
+    expect(
+      validarAgente({ ...VALIDO, proveedorRespaldo: 'OPENAI', modeloRespaldo: 'gpt-5-mini' })
+        .errores?.['modeloRespaldo'],
+    ).toMatch(/otro modelo/);
+  });
+
+  it('describe la prueba del modelo económico', () => {
+    const economico = { economico: true };
+    expect(
+      describirPrueba(
+        {
+          ok: true,
+          respondio: { proveedor: 'OPENAI', modelo: 'gpt-mini', respaldo: false },
+          tokensEntrada: 10,
+          tokensSalida: 2,
+          duracionMs: 500,
+          sinPrecio: false,
+        },
+        economico,
+      ).titulo,
+    ).toBe('El modelo económico responde');
+    expect(
+      describirPrueba(
+        { ok: false, codigo: 'SIN_CONFIGURACION', mensaje: 'x', duracionMs: 1, intentos: [] },
+        economico,
+      ),
+    ).toEqual({
+      tono: 'error',
+      titulo: 'No hay un modelo económico guardado',
+      lineas: ['Elíjalo en el presupuesto, en Gasto de la IA.'],
+    });
+    expect(
+      describirPrueba(
+        { ok: false, codigo: 'PROVEEDOR', mensaje: 'x', duracionMs: 1, intentos: [] },
+        economico,
+      ).titulo,
+    ).toBe('El modelo económico no respondió');
+  });
+
+  it('describe el resultado de probar un agente sin mostrar el error del proveedor', () => {
+    expect(
+      describirPrueba({
+        ok: true,
+        respondio: { proveedor: 'OPENAI', modelo: 'gpt-x', respaldo: false },
+        tokensEntrada: 10,
+        tokensSalida: 2,
+        duracionMs: 1234,
+        sinPrecio: false,
+      }),
+    ).toEqual({
+      tono: 'exito',
+      titulo: 'El agente responde',
+      lineas: ['Respondió OpenAI · gpt-x en 1,2 s.'],
+    });
+    expect(
+      describirPrueba({
+        ok: true,
+        respondio: { proveedor: 'GOOGLE', modelo: 'gemini-x', respaldo: true },
+        tokensEntrada: 10,
+        tokensSalida: 2,
+        duracionMs: 800,
+        sinPrecio: false,
+      }).tono,
+    ).toBe('advertencia');
+    const fallo = describirPrueba({
+      ok: false,
+      codigo: 'PROVEEDOR',
+      mensaje: 'x',
+      duracionMs: 10,
+      intentos: [
+        { proveedor: 'OPENAI', modelo: 'gpt-x', motivo: 'http', estadoHttp: 503, llamadas: 3 },
+        {
+          proveedor: 'ANTHROPIC',
+          modelo: 'claude-x',
+          motivo: 'http',
+          estadoHttp: 401,
+          llamadas: 1,
+        },
+        { proveedor: 'GOOGLE', modelo: 'gemini-x', motivo: 'sin_clave', llamadas: 0 },
+      ],
+    });
+    expect(fallo.titulo).toBe('Ningún modelo respondió');
+    expect(fallo.lineas).toEqual([
+      'OpenAI · gpt-x: el proveedor tuvo una falla (HTTP 503), tras 3 intentos.',
+      'Anthropic · claude-x: el proveedor rechazó la clave (HTTP 401).',
+      expect.stringMatching(/^Google · gemini-x: no hay una clave guardada/),
+    ]);
+  });
+
+  it('advierte si el modelo no tiene precio y explica plazos, claves ilegibles y modelos inválidos', () => {
+    const sinPrecio = describirPrueba({
+      ok: true,
+      respondio: { proveedor: 'OPENAI', modelo: 'gpt-x', respaldo: false },
+      tokensEntrada: 10,
+      tokensSalida: 2,
+      duracionMs: 500,
+      sinPrecio: true,
+    });
+    expect(sinPrecio.tono).toBe('advertencia');
+    expect(sinPrecio.lineas[1]).toMatch(/no tiene precio/);
+    const tiempo = describirPrueba({
+      ok: false,
+      codigo: 'TIEMPO',
+      mensaje: 'x',
+      duracionMs: 50_000,
+      intentos: [
+        { proveedor: 'OPENAI', modelo: 'gpt-x', motivo: 'tiempo', llamadas: 1 },
+        { proveedor: 'GOOGLE', modelo: 'models/x', motivo: 'modelo_invalido', llamadas: 0 },
+        { proveedor: 'ANTHROPIC', modelo: 'claude-x', motivo: 'clave_ilegible', llamadas: 0 },
+      ],
+    });
+    expect(tiempo.titulo).toBe('Ningún modelo contestó a tiempo');
+    expect(tiempo.lineas).toEqual([
+      'OpenAI · gpt-x: el proveedor no contestó a tiempo.',
+      'Google · models/x: el nombre del modelo no es válido: corríjalo y guarde.',
+      'Anthropic · claude-x: la clave guardada no se puede leer: regístrela de nuevo.',
+    ]);
+  });
+
+  it('valida el texto del prompt y muestra la temperatura con coma', () => {
+    expect(errorDePrompt('  ')).toMatch(/Escriba/);
+    expect(errorDePrompt('x'.repeat(MAX_PROMPT))).toBeNull();
+    expect(errorDePrompt('x'.repeat(MAX_PROMPT + 1))).toMatch(/pasa de/);
+    expect(textoTemperatura(0.3)).toBe('0,3');
+  });
+
+  it('rechaza antes de enviar un prompt que la API no aceptaría', () => {
+    // 21 000 caracteres de 3 bytes: menos de 30 000 caracteres, pero más de 60 000 bytes.
+    expect(errorDePrompt('€'.repeat(21_000))).toMatch(/demasiado largo/);
+    // Saltos de línea: dos bytes cada uno en el cuerpo JSON.
+    expect(errorDePrompt('a\n'.repeat(14_999) + 'a')).toBeNull();
+    // 60 000 bytes justos, pero cada comilla ocupa dos en el JSON: el cuerpo pasaría de 64 KiB.
+    expect(errorDePrompt('€'.repeat(15_000) + '"'.repeat(15_000))).toMatch(/demasiado largo/);
+    expect(errorDePrompt(`Use sk-proj-${'a'.repeat(30)} siempre`)).toMatch(/clave de API/);
+    expect(errorDePrompt(`Use AIza${'b'.repeat(35)}`)).toMatch(/clave de API/);
+  });
+
+  it('calcula la huella del texto igual que la API (SHA-256 en hex)', async () => {
+    expect(await huellaDe('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    expect(await huellaDe('ñ')).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('propuestas del optimizador en el panel', () => {
+  it('clasifica las líneas del diff y resalta solo las agregadas que marcó la API', () => {
+    const diff = '@@ -1,2 +1,2 @@\n contexto\n-quitada\n+agregada de la garantía\n+otra';
+    const lineas = lineasDelDiff(diff, [2, 3]);
+    expect(lineas.map((l) => l.tipo)).toEqual([
+      'encabezado',
+      'contexto',
+      'quitada',
+      'agregada',
+      'agregada',
+    ]);
+    // La 2 es quitada: aunque venga marcada, no se resalta.
+    expect(lineas.filter((l) => l.politica).map((l) => l.numero)).toEqual([3]);
+    expect(lineasDelDiff('', [0])).toEqual([]);
+  });
+
+  it('escribe el cambio de puntaje con su signo', () => {
+    expect(textoDelta(6.5)).toBe('+6,5 puntos');
+    expect(textoDelta(-1)).toBe('−1 punto');
+    expect(textoDelta(0)).toBe('0 puntos');
+    expect(textoDelta(null)).toBe('Sin dato');
+  });
+});
+
+describe('erroresDeLargo', () => {
+  it('pide los mínimos y avisa del máximo, con el texto sin espacios de los bordes', () => {
+    expect(erroresDeLargo({ consulta: '  Silla   ', respuesta: 'Corta.' })).toEqual({
+      consulta: 'Escriba al menos 10 caracteres.',
+      respuesta: 'Escriba al menos 20 caracteres.',
+    });
+    expect(
+      erroresDeLargo({
+        consulta: 'x'.repeat(601),
+        respuesta: 'y'.repeat(LARGOS_CASO.respuesta.maximo),
+      }),
+    ).toEqual({ consulta: 'Tiene 601 caracteres; el máximo es 600.' });
+    expect(erroresDeLargo({ consulta: 'x'.repeat(10), respuesta: 'y'.repeat(20) })).toEqual({});
+  });
+});
+
+describe('resumenCaso', () => {
+  it('deja un texto corto igual y corta uno largo sin partir la última palabra', () => {
+    expect(resumenCaso('  Silla   para\nla oficina ')).toBe('Silla para la oficina');
+    const largo = `${'palabra '.repeat(30)}fin`;
+    const resumen = resumenCaso(largo, 50);
+    expect(resumen.endsWith('palabra…')).toBe(true);
+    expect(resumen.length).toBeLessThanOrEqual(51);
+  });
+});

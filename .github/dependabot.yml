@@ -1,0 +1,75 @@
+# Dependabot: PRs de actualización hacia dev (nunca a main). Nada se une solo:
+# cada PR pasa CI y revisión como cualquier otro cambio (docs/08 §7).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    open-pull-requests-limit: 5
+    # Espera 7 días tras cada publicación: evita versiones comprometidas recién subidas.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      menores-y-parches:
+        update-types: [minor, patch]
+    ignore:
+      # TS 7 aún no es compatible con typescript-eslint ni con @nestjs/cli (ADR-001).
+      # Quitar cuando ambos lo soporten.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # Node 24 LTS por decisión del dueño (ADR-001); los tipos siguen la versión del runtime.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    commit-message:
+      prefix: ci
+    groups:
+      acciones:
+        patterns: ['*']
+
+  # Imágenes base fijadas por digest en Dockerfiles y Compose.
+  - package-ecosystem: docker
+    directory: /infra/docker
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    cooldown:
+      default-days: 7
+    ignore:
+      # Node 24 LTS por decisión del dueño (ADR-001): solo parches y menores de la 24.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+    commit-message:
+      prefix: build
+
+  - package-ecosystem: docker-compose
+    directory: /infra
+    target-branch: dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: America/Bogota
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build

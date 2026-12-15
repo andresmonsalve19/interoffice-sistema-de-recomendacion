@@ -1,0 +1,29 @@
+{
+  "name": "@interoffice/admin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Panel admin (separado del sitio público): catálogo, precios, clientes, stock, IA y costos.",
+  "type": "module",
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev -H 127.0.0.1 --port 3002",
+    "start": "next start --port 3002",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run --passWithNoTests --fsModuleCachePath node_modules/.vitest-cache"
+  },
+  "dependencies": {
+    "next": "^16.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "uqr": "^0.1.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5"
+  }
+}

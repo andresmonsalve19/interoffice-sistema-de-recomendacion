@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Valida el formato de commits del proyecto (Conventional Commits en español).
+#   <tipo>(<alcance>)!: <resumen>        ← obligatorio, máx. 72 caracteres
+#   <línea en blanco>
+#   - <cambio corto>                     ← al menos una viñeta
+#   <pies opcionales: Co-Authored-By:, Refs:, BREAKING CHANGE:>
+set -euo pipefail
+
+MSG_FILE="$1"
+TIPOS="feat|fix|perf|build|ci|docs|refactor|style|test"
+
+# Quita comentarios y líneas de diff de --verbose
+mapfile -t LINEAS < <(sed -e '/^# ------------------------ >8 ------------------------$/,$d' -e '/^#/d' "$MSG_FILE")
+
+# Recorta líneas vacías finales
+while ((${#LINEAS[@]})) && [[ -z "${LINEAS[-1]// }" ]]; do unset 'LINEAS[-1]'; done
+
+error() {
+  echo "" >&2
+  echo "✖ Commit rechazado: $1" >&2
+  echo "" >&2
+  echo "  Formato esperado:" >&2
+  echo "    <tipo>(<alcance opcional>): <resumen corto>" >&2
+  echo "" >&2
+  echo "    - <cambio 1>" >&2
+  echo "    - <cambio 2>" >&2
+  echo "" >&2
+  echo "  Tipos: ${TIPOS//|/, }" >&2
+  echo "  Guía: docs/08-flujo-git-y-versionado.md" >&2
+  exit 1
+}
+
+((${#LINEAS[@]})) || error "el mensaje está vacío."
+CABECERA="${LINEAS[0]}"
+
+# Mensajes generados por git: merges, reverts y autosquash
+if [[ "$CABECERA" =~ ^(Merge\ |Revert\ \"|fixup!\ |squash!\ |amend!\ ) ]]; then
+  exit 0
+fi
+
+if ! [[ "$CABECERA" =~ ^($TIPOS)(\([a-z0-9._/-]+\))?!?:\ [^[:space:]].*$ ]]; then
+  error "la primera línea debe ser '<tipo>(<alcance>): <resumen>' con un tipo válido."
+fi
+(( ${#CABECERA} <= 72 )) || error "la primera línea tiene ${#CABECERA} caracteres (máx. 72)."
+[[ "$CABECERA" != *. ]] || error "la primera línea no debe terminar en punto."
+
+(( ${#LINEAS[@]} >= 3 )) || error "falta la lista de cambios debajo del resumen (líneas que empiecen con '- ')."
+[[ -z "${LINEAS[1]// }" ]] || error "la segunda línea debe estar en blanco."
+
+VINETAS=0
+for ((i = 2; i < ${#LINEAS[@]}; i++)); do
+  L="${LINEAS[$i]}"
+  [[ "$L" =~ ^-\ [^[:space:]] ]] && VINETAS=$((VINETAS + 1))
+  if (( ${#L} > 100 )) && ! [[ "$L" =~ ^[A-Za-z-]+:\  ]]; then
+    error "la línea $((i + 1)) supera 100 caracteres; resume más."
+  fi
+done
+(( VINETAS >= 1 )) || error "agrega al menos una viñeta '- ' con los cambios."
+
+exit 0

@@ -1,0 +1,36 @@
+# Nada de secretos, dependencias locales ni fuentes privadas en el contexto de build.
+# Los patrones con **/ aplican en cualquier carpeta (no solo en la raíz).
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+**/next-env.d.ts
+
+# Secretos
+**/.env
+**/.env.*
+!**/.env.example
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/secrets
+
+# No se necesitan para construir
+.git
+.github
+.githooks
+scripts
+assets
+context
+docs
+.claude
+.agents
+backups
+uploads
+**/*.log

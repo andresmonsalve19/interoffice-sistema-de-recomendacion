@@ -1,0 +1,197 @@
+import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import { DIGITOS_CODIGO, VERSION_HABEAS_DATA } from '@interoffice/shared';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { origenValido, sitioPermitido } from '../auth-admin/csrf.js';
+import {
+  GALLETA_CLIENTE,
+  galletaBorrada,
+  galletaDeSesion,
+  leerToken,
+} from '../auth-admin/galleta.js';
+import { campos, problemasDeIdentidad } from '../clientes/clientes.esquemas.js';
+import { ErrorApi } from '../comun/error-api.js';
+import { conTiempoMinimo } from '../comun/tiempo-minimo.js';
+import { ValidacionZod } from '../comun/validacion.js';
+import { ENTORNO } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
+import { type Contexto, type Galleta, IdentificacionService } from './identificacion.service.js';
+import { TIEMPO_MINIMO } from './tokens.js';
+
+/** El token del widget de Turnstile (hasta 2048 caracteres, según Cloudflare). */
+const turnstile = z.string().min(1).max(2048);
+
+const esquemaIdentificar = z
+  .strictObject({
+    tipoDoc: campos.tipoDoc,
+    documento: campos.documento,
+    dv: campos.dv.default(null),
+    turnstile,
+  })
+  .superRefine((valor, ctx) => {
+    // Las reglas del DV (context/08: el NIT se valida con su DV). El tipo no se pide aquí: con
+    // PERSONA_NATURAL solo se revisa el DV.
+    for (const { campo, mensaje } of problemasDeIdentidad({ ...valor, tipo: 'PERSONA_NATURAL' })) {
+      ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
+    }
+  });
+
+const esquemaRegistro = z
+  .strictObject({
+    tipo: campos.tipo,
+    tipoDoc: campos.tipoDoc,
+    documento: campos.documento,
+    dv: campos.dv.default(null),
+    nombre: campos.nombre,
+    correo: campos.correo,
+    /** Autorización de tratamiento de datos (Ley 1581): sin ella no hay registro. */
+    autorizaDatos: z.literal(true, { error: 'Debe autorizar el tratamiento de sus datos.' }),
+    /** Versión del texto que vio la persona: debe ser la vigente (docs/03 §28). */
+    versionAutorizacion: z.string().min(1).max(64),
+    turnstile,
+  })
+  .superRefine((valor, ctx) => {
+    for (const { campo, mensaje } of problemasDeIdentidad(valor)) {
+      ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
+    }
+  });
+
+const esquemaCodigo = z.strictObject({
+  codigo: z
+    .string()
+    .regex(new RegExp(`^\\d{${DIGITOS_CODIGO}}$`), `Debe tener ${DIGITOS_CODIGO} dígitos.`),
+});
+
+/**
+ * Identificación del cliente (tarea 3.6, ADR-010). Públicas, desde la web: cada cambio exige
+ * el `Origin` exacto de la web (WEB_ORIGEN) y ninguna solicitud de otro sitio, además de la
+ * cookie `__Host-` con SameSite=Strict y de aceptar solo JSON.
+ */
+@Controller('api/cliente')
+export class IdentificacionController {
+  constructor(
+    @Inject(IdentificacionService) private readonly servicio: IdentificacionService,
+    @Inject(ENTORNO) private readonly entorno: Entorno,
+    @Inject(TIEMPO_MINIMO) private readonly tiempoMinimo: number,
+  ) {}
+
+  @Post('identificar')
+  @HttpCode(200)
+  identificar(
+    @Body(new ValidacionZod(esquemaIdentificar)) cuerpo: z.output<typeof esquemaIdentificar>,
+    @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
+  ) {
+    return this.responder(peticion, respuesta, (contexto) =>
+      this.servicio.identificar(
+        { tipoDoc: cuerpo.tipoDoc, documento: cuerpo.documento },
+        cuerpo.turnstile,
+        contexto,
+      ),
+    );
+  }
+
+  @Post('registro')
+  @HttpCode(200)
+  registro(
+    @Body(new ValidacionZod(esquemaRegistro)) cuerpo: z.output<typeof esquemaRegistro>,
+    @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
+  ) {
+    // Una web desfasada (otro despliegue) mostró otro texto: no se guarda una autorización que
+    // no corresponde. Se revisa antes de Turnstile y de los límites: no gasta intentos.
+    if (cuerpo.versionAutorizacion !== VERSION_HABEAS_DATA) {
+      throw new ErrorApi(
+        409,
+        'autorizacion_desactualizada',
+        'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
+      );
+    }
+    // `autorizaDatos` ya es `true` (lo exige el esquema): queda en habeasDataAt y la versión.
+    const datos = {
+      tipo: cuerpo.tipo,
+      tipoDoc: cuerpo.tipoDoc,
+      documento: cuerpo.documento,
+      dv: cuerpo.dv,
+      nombre: cuerpo.nombre,
+      correo: cuerpo.correo,
+    };
+    return this.responder(peticion, respuesta, (contexto) =>
+      this.servicio.registrar(datos, cuerpo.turnstile, contexto),
+    );
+  }
+
+  @Post('codigo/verificar')
+  @HttpCode(200)
+  verificar(
+    @Body(new ValidacionZod(esquemaCodigo)) cuerpo: z.output<typeof esquemaCodigo>,
+    @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
+  ) {
+    return this.responder(peticion, respuesta, (contexto) =>
+      this.servicio.verificarCodigo(cuerpo.codigo, contexto),
+    );
+  }
+
+  @Post('codigo/reenviar')
+  @HttpCode(200)
+  reenviar(@Req() peticion: FastifyRequest, @Res({ passthrough: true }) respuesta: FastifyReply) {
+    return this.responder(peticion, respuesta, (contexto) =>
+      this.servicio.reenviarCodigo(contexto),
+    );
+  }
+
+  @Post('salir')
+  @HttpCode(200)
+  salir(@Req() peticion: FastifyRequest, @Res({ passthrough: true }) respuesta: FastifyReply) {
+    this.exigirOrigen(peticion);
+    return this.servicio
+      .salir(contextoDe(peticion))
+      .then((resultado) => aplicar(respuesta, resultado.galleta, resultado.respuesta));
+  }
+
+  @Get('sesion')
+  sesion(@Req() peticion: FastifyRequest) {
+    if (!sitioPermitido(peticion)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
+    return this.servicio.estado(leerToken(peticion.headers.cookie, GALLETA_CLIENTE));
+  }
+
+  /**
+   * Revisa el origen, corre la operación con un tiempo mínimo de respuesta (docs/03 §2: que
+   * la demora no delate si el documento existe) y pone o borra la cookie.
+   */
+  private async responder<T>(
+    peticion: FastifyRequest,
+    respuesta: FastifyReply,
+    operacion: (contexto: Contexto) => Promise<{ respuesta: T; galleta: Galleta }>,
+  ): Promise<T> {
+    this.exigirOrigen(peticion);
+    const resultado = await conTiempoMinimo(this.tiempoMinimo, () =>
+      operacion(contextoDe(peticion)),
+    );
+    return aplicar(respuesta, resultado.galleta, resultado.respuesta);
+  }
+
+  private exigirOrigen(peticion: FastifyRequest) {
+    if (!origenValido(peticion, this.entorno.WEB_ORIGEN)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
+  }
+}
+
+function contextoDe(peticion: FastifyRequest): Contexto {
+  return { ip: peticion.ip, token: leerToken(peticion.headers.cookie, GALLETA_CLIENTE) };
+}
+
+function aplicar<T>(respuesta: FastifyReply, galleta: Galleta, cuerpo: T): T {
+  if (galleta === 'borrar') respuesta.header('set-cookie', galletaBorrada(GALLETA_CLIENTE));
+  else if (galleta) {
+    respuesta.header(
+      'set-cookie',
+      galletaDeSesion(galleta.token, galleta.segundos, GALLETA_CLIENTE),
+    );
+  }
+  return cuerpo;
+}

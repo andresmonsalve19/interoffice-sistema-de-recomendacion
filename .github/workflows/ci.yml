@@ -1,0 +1,202 @@
+# Integración continua: calidad (formato, lint, tipos, pruebas, build), integración
+# con PostgreSQL real y escaneo de secretos. Corre en PRs y pushes a dev y main.
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# Mínimo privilegio: el token de Actions solo puede leer el código.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+  NEXT_TELEMETRY_DISABLED: 1
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: 0
+
+jobs:
+  calidad:
+    name: Calidad (formato, lint, tipos, pruebas, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Vulnerabilidades conocidas en dependencias de producción
+        run: pnpm audit --prod --audit-level=high
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - name: Scripts del VPS, del despliegue y de los respaldos (sintaxis y simulación, 8.1, 8.3 y 8.4)
+        run: |
+          shellcheck --version
+          shellcheck -S warning -x infra/vps/*.sh infra/scripts/*.sh infra/postgres/init/*.sh infra/caddy/*.sh
+          bash infra/vps/probar.sh
+          bash infra/scripts/probar-despliegue.sh
+          # Con el restic de Ubuntu, también contra un repositorio local de verdad.
+          sudo apt-get install -y -qq restic >/dev/null
+          bash infra/vps/probar-respaldos.sh
+      - name: Caddyfile con Caddy de verdad (cabeceras de los errores y logs sin datos, 8.6)
+        run: bash infra/caddy/probar.sh
+
+  integracion:
+    name: Integración (API + PostgreSQL/pgvector)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+        env:
+          # Credenciales efímeras de CI (contenedor desechable, sin datos reales).
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: interoffice
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d interoffice"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # La API y el worker usan el rol sin privilegios, igual que en Docker.
+      DATABASE_URL: postgresql://ci_app:ci_app@localhost:5432/interoffice
+      API_PUERTO: 4000
+      NODE_ENV: production
+      # Obligatorio en producción, que no acepta los grupos con nombre (`loopback`): en la CI no
+      # hay Caddy delante, así que solo la máquina misma.
+      PROXY_CONFIABLE: 127.0.0.1,::1
+      ADMIN_ORIGEN: https://admin.ci.invalid
+      # Obligatoria en producción; las pruebas de punta a punta usan su propia carpeta temporal.
+      IMAGENES_DIR: /tmp/interoffice-imagenes
+      IMPORTACIONES_DIR: /tmp/interoffice-importaciones
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Clave maestra efímera (cada corrida genera la suya; nada queda en el repo)
+        run: |
+          CLAVE="$(openssl rand -base64 32)"
+          echo "::add-mask::${CLAVE}"
+          echo "MASTER_KEY=${CLAVE}" >> "$GITHUB_ENV"
+      - name: Crea el rol de aplicación (mismo script que Docker)
+        env:
+          PGHOST: localhost
+          PGPASSWORD: ci
+          POSTGRES_USER: ci
+          POSTGRES_DB: interoffice
+          APP_DB_USER: ci_app
+          APP_DB_PASSWORD: ci_app
+        run: bash infra/postgres/init/02-roles.sh
+      - run: pnpm install --frozen-lockfile
+      - name: Aplica las migraciones y comprueba que el esquema no tiene cambios sin migrar
+        env:
+          MIGRATION_DATABASE_URL: postgresql://ci:ci@localhost:5432/interoffice
+        run: |
+          pnpm db:deploy
+          pnpm db:deriva
+      - name: Permisos del rol de aplicación y reglas de integridad
+        run: bash scripts/db/verificar-permisos.sh
+      - name: El seed ficticio carga y es idempotente (rol de la app)
+        env:
+          NODE_ENV: test
+        run: |
+          pnpm db:semilla
+          pnpm db:semilla
+      - name: El seed dejó los conteos esperados y las guardas rechazan producción
+        run: bash scripts/db/verificar-semilla.sh
+      - run: pnpm turbo run build --filter=@interoffice/api... --filter=@interoffice/worker...
+      - name: Embeddings contra pgvector con el rol de la app (generador falso, sin red)
+        env:
+          PRUEBAS_BD: '1'
+          NODE_ENV: test
+        run: pnpm --filter @interoffice/worker exec vitest run src/embeddings
+      - name: Alertas del gasto por correo con el rol de la app (enviador falso)
+        env:
+          PRUEBAS_BD: '1'
+          NODE_ENV: test
+        run: pnpm --filter @interoffice/worker exec vitest run src/correos/alertas-gasto
+      - name: Autenticación, consola y CRUD del admin de punta a punta (rol de la app)
+        env:
+          PRUEBAS_BD: '1'
+          NODE_ENV: test
+        run: pnpm --filter @interoffice/api exec vitest run integracion
+      - name: /api/health responde 200 con la base de datos real
+        env:
+          # Producción exige estas variables. Con la web y el panel locales vale la clave de prueba
+          # de Turnstile; el arranque no se conecta al SMTP.
+          WEB_ORIGEN: http://localhost:3000
+          ADMIN_ORIGEN: http://localhost:3001
+          SMTP_URL: smtp://localhost:1025
+          CORREO_REMITENTE: no-responder@interoffice.localhost
+          TURNSTILE_SECRET: 1x0000000000000000000000000000000AA
+        run: |
+          node apps/api/dist/main.js > api.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/health; then echo; exit 0; fi
+            sleep 1
+          done
+          echo "La API no quedó sana en 30 s" >&2
+          cat api.log >&2
+          exit 1
+      - name: El worker inicia pg-boss contra la base real
+        env:
+          # Producción exige el servidor de correo y el remitente, como en la API. El arranque no
+          # se conecta al SMTP: solo crea el transporte.
+          SMTP_URL: smtp://localhost:1025
+          CORREO_REMITENTE: no-responder@interoffice.localhost
+        run: |
+          node apps/worker/dist/main.js > worker.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 30); do
+            if grep -q "pg-boss iniciado" worker.log; then
+              kill -TERM $PID
+              wait $PID || { echo "El worker no se detuvo bien" >&2; cat worker.log >&2; exit 1; }
+              exit 0
+            fi
+            if ! kill -0 $PID 2>/dev/null; then break; fi
+            sleep 1
+          done
+          echo "El worker no inició" >&2
+          cat worker.log >&2
+          exit 1
+
+  secretos:
+    name: Escaneo de secretos (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Instala gitleaks (binario oficial, verificado por SHA-256)
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSLo gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Escanea todo el historial
+        run: ./gitleaks git --redact --verbose --exit-code 1 .
