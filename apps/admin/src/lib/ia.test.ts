@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENTE,
   AGENTES,
+  SUGERIDO_AGENTE,
+  textoEntero,
+  vistaCampoModelo,
   errorDeClave,
   erroresDeLargo,
   LARGOS_CASO,
@@ -318,5 +321,73 @@ describe('resumenCaso', () => {
     const resumen = resumenCaso(largo, 50);
     expect(resumen.endsWith('palabra…')).toBe(true);
     expect(resumen.length).toBeLessThanOrEqual(51);
+  });
+});
+
+describe('vistaCampoModelo', () => {
+  const base = { datos: null, falloCarga: false, valor: '', escribir: false, ayuda: 'Ayuda.' };
+  const lista = { estado: 'ok' as const, modelos: ['gpt-a', 'gpt-b'] };
+
+  it('sin proveedor o mientras carga, un desplegable en espera (nada que escribir y perder)', () => {
+    expect(vistaCampoModelo({ ...base, proveedor: '' })).toEqual({
+      tipo: 'espera',
+      texto: 'Elija primero el proveedor',
+    });
+    expect(vistaCampoModelo({ ...base, proveedor: 'OPENAI' })).toEqual({
+      tipo: 'espera',
+      texto: 'Cargando los modelos…',
+    });
+  });
+
+  it('con la lista, el desplegable; un modelo guardado que no está sale como «Otro»', () => {
+    expect(vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista })).toEqual({
+      tipo: 'lista',
+      modelos: ['gpt-a', 'gpt-b'],
+      otro: false,
+    });
+    expect(
+      vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista, valor: 'gpt-b' }),
+    ).toMatchObject({ otro: false });
+    expect(
+      vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista, valor: 'gpt-viejo' }),
+    ).toMatchObject({ otro: true });
+    expect(
+      vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista, escribir: true }),
+    ).toMatchObject({ otro: true });
+  });
+
+  it('sin clave, con la clave rechazada, con la lista vacía o si falla, el campo de texto', () => {
+    const texto = (entrada: Partial<Parameters<typeof vistaCampoModelo>[0]>) =>
+      vistaCampoModelo({ ...base, proveedor: 'ANTHROPIC', ...entrada });
+    expect(texto({ datos: { estado: 'sin_clave', modelos: [] } })).toEqual({
+      tipo: 'texto',
+      ayuda: 'Guarde la clave de Anthropic para elegir el modelo de una lista. Ayuda.',
+    });
+    expect(texto({ datos: { estado: 'clave_rechazada', modelos: [] } })).toMatchObject({
+      tipo: 'texto',
+      ayuda: expect.stringContaining('rechazó la clave') as string,
+    });
+    expect(texto({ datos: { estado: 'no_disponible', modelos: [] } })).toMatchObject({
+      tipo: 'texto',
+    });
+    expect(texto({ datos: { estado: 'ok', modelos: [] } })).toMatchObject({ tipo: 'texto' });
+    expect(texto({ falloCarga: true })).toMatchObject({ tipo: 'texto' });
+  });
+});
+
+describe('SUGERIDO_AGENTE', () => {
+  it('los valores sugeridos pasan la validación del formulario', () => {
+    for (const agente of AGENTES) {
+      const sugerido = SUGERIDO_AGENTE[agente];
+      const resultado = validarAgente({
+        proveedor: 'OPENAI',
+        modelo: 'gpt-prueba',
+        temperatura: textoTemperatura(sugerido.temperatura),
+        maxTokens: textoEntero(sugerido.maxTokens),
+        proveedorRespaldo: '',
+        modeloRespaldo: '',
+      });
+      expect(resultado.datos).toMatchObject(sugerido);
+    }
   });
 });

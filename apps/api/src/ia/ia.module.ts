@@ -6,6 +6,7 @@ import { GatewayIaService, OPCIONES_GATEWAY, type OpcionesGateway } from './gate
 import {
   AgentesController,
   ClavesController,
+  ModelosController,
   PreciosController,
   PromptsController,
   PropuestasController,
@@ -39,6 +40,7 @@ export class IaModule {
       imports: [AuditoriaModule],
       controllers: [
         ClavesController,
+        ModelosController,
         AgentesController,
         PromptsController,
         PreciosController,
