@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bloquea pushes a main (y borrados de main/dev) sin autorización explícita.
+# Bloquea pushes a main y de tags v* (desplegar, ADR-031), y borrados de main/dev, sin autorización explícita.
 set -euo pipefail
 CERO="0000000000000000000000000000000000000000"
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -8,6 +8,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       if [[ "${INTEROFFICE_ALLOW_MAIN:-0}" != "1" ]]; then
         echo "✖ Push a main bloqueado: requiere autorización del dueño del proyecto." >&2
         echo "  Con autorización: INTEROFFICE_ALLOW_MAIN=1 git push origin main" >&2
+        exit 1
+      fi ;;
+    refs/tags/v*)
+      # En el plan Free no hay entorno que apruebe: el tag es la aprobación del despliegue.
+      if [[ "${INTEROFFICE_ALLOW_MAIN:-0}" != "1" ]]; then
+        echo "✖ Push del tag ${remote_ref#refs/tags/} bloqueado: despliega a producción y requiere autorización." >&2
+        echo "  Con autorización: INTEROFFICE_ALLOW_MAIN=1 git push origin main --follow-tags" >&2
         exit 1
       fi ;;
   esac

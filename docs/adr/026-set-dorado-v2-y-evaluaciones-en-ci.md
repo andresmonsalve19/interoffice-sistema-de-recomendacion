@@ -40,3 +40,7 @@ Correr el set gasta en el proveedor (unos 17.600 tokens por caso medidos con `gp
 - **El puntaje varía entre corridas.** Un cambio se juzga con 2 o 3 corridas, no con una.
 - **Las corridas viejas no se comparan** con las nuevas: su `versionSet` es nulo.
 - **Sin `IA_CLAVE_OPENAI`, el asesor busca solo por palabras**, distinto de producción; el resumen de la corrida lo avisa.
+
+## Cambios
+
+- **2026-12-15. El environment `evaluaciones` no existe en el plan Free (context/12 C5).** El repositorio es privado y de una cuenta Free, donde GitHub no ofrece environments. Los revisores obligatorios y la restricción a dev y main de la decisión 6 no aplican hoy. Antes de usar el flujo se decide en B69: GitHub Pro, o los `IA_CLAVE_*` como secretos del repositorio (los lee cualquier flujo del repo) con claves propias de evaluación y un tope de gasto bajo en el proveedor.

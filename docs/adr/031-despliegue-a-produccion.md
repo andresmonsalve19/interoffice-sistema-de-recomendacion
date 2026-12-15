@@ -37,7 +37,7 @@ Hay cuatro riesgos:
 - **Mandar el compose por SSH (tar por stdin).** Más simple, pero una llave robada podría mandar un compose con `privileged` o con el disco del host montado.
 - **`docker compose pull && up` sin verificar.** Es lo que pedía el plan original; confía en el registro y en el token.
 - **Desplegar con cada merge a `main`.** El plan decía eso, pero un tag deja claro qué versión está en producción y exige el paso autorizado a `main` (docs/08).
-- **Watchtower o un agente en el VPS que hale las imágenes.** Quita el SSH, pero agrega un servicio con acceso al socket de Docker y sin la aprobación del entorno.
+- **Watchtower o un agente en el VPS que hale las imágenes.** Quita el SSH, pero agrega un servicio con acceso al socket de Docker que despliega sin un paso autorizado (hoy, crear el tag).
 - **Secretos de Docker Swarm.** Cifrados en reposo, pero exigen Swarm para un solo servidor.
 
 ## Consecuencias
