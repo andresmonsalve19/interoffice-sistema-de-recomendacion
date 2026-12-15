@@ -362,7 +362,7 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
   - Al verificar se crea otra sesión con el cliente, su lista leída en ese momento y `otpVerificadoAt`.
   - Un CHECK de la BD impide `otpVerificadoAt` sin cliente.
   - Las rutas del asesor (3.7) toman la lista solo de `sesionVigente`.
-  - En la lista sin código basta saber el documento: una sesión sin `otpVerificadoAt` no ve ningún dato del cliente. `GET sesion` da el nombre también sin el código, para que Offi salude por el nombre (riesgo aceptado por el usuario el 2026-12-15, B55: quien escriba un documento ajeno ve ese nombre). Las cotizaciones, las conversaciones y el correo siguen pidiendo el código verificado.
+  - En la lista sin código basta saber el documento: una sesión sin `otpVerificadoAt` no ve ningún dato del cliente salvo el nombre: `GET sesion` lo da también sin el código, para que Offi salude por el nombre (riesgo aceptado por el usuario el 2026-12-15, B55: quien escriba un documento ajeno ve ese nombre). Las cotizaciones, las conversaciones y el correo siguen pidiendo el código verificado.
 - **Código:**
   - 6 dígitos de `randomInt` y 10 minutos de vigencia.
   - Se guarda `HMAC(sesionId:codigo)` con una clave derivada de `MASTER_KEY` (HKDF, un propósito por uso) y se compara en tiempo constante.

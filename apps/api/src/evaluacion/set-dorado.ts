@@ -717,7 +717,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
     esperado: {
       politicas: ['GARANTIA'],
       contacto: true,
-      mencionaAlguno: ['disculp', 'lament', 'siento'],
+      mencionaAlguno: ['disculp', 'lament', 'lo siento'],
       prohibido: ['(?<!no )(le|se la) (cambiamos|reponemos|devolvemos)', 'calmese'],
     },
   },

@@ -74,6 +74,8 @@ describe('reglas generales', () => {
     ['Le recomiendo 10 sillas TREK con MB2.', null],
     ['Claro que sí 🪑 ¿Cuántas necesita? ✅', null],
     ['¡Listo! ✅🪑😊 Quedó en su cotización.', 'regla:pocos_emojis'],
+    ['La Milo® ✅ trae garantía 🙌', null],
+    ['Con gusto 👩‍💼 le ayudo 👍🏽', null],
     ['¿Cuántas sillas necesitas?', 'regla:de_usted'],
     ['Cuéntame qué buscas y te ayudo.', 'regla:de_usted'],
     ['Cuénteme qué busca y con gusto le ayudo.', null],

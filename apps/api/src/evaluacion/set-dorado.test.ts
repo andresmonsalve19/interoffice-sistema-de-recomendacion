@@ -108,7 +108,7 @@ describe('set dorado v3', () => {
     // huella nueva (ADR-026): las corridas de versiones distintas no se comparan.
     expect({ version: VERSION_SET_DORADO, huella: huellaSetDorado() }).toEqual({
       version: 3,
-      huella: '110c14b0063610bece79abc5441ba6e21e53326f0051cb7f812b9c24a74a7dc3',
+      huella: '1b395c4f6192780a63c14233612192843f0827d99165adcd9e0fef85fc8b18c7',
     });
   });
 });
