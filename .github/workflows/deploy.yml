@@ -51,7 +51,9 @@ jobs:
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
             { echo "::error::$GITHUB_SHA no está en main."; exit 1; }
       # La CI de ese mismo commit (el push a main) tiene que haber terminado en verde. Si sigue
-      # corriendo, se espera hasta 30 minutos.
+      # corriendo o todavía no aparece, se espera hasta 30 minutos. Se lee status y conclusion
+      # de una sola respuesta: el filtro &status=success de la API tarda en ver una corrida
+      # recién terminada y daba 0 con la CI en verde (v0.9.0).
       - name: La CI pasó en este commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,10 +61,11 @@ jobs:
           set -euo pipefail
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA"
           for _ in $(seq 60); do
-            verdes="$(gh api "$runs&status=success" --jq '.total_count')"
+            read -r total verdes pendientes < <(gh api "$runs" --jq '[.total_count,
+              ([.workflow_runs[] | select(.status == "completed" and .conclusion == "success")] | length),
+              ([.workflow_runs[] | select(.status != "completed")] | length)] | @tsv')
             if (( verdes > 0 )); then echo "La CI pasó en $GITHUB_SHA."; exit 0; fi
-            pendientes="$(gh api "$runs" --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
-            if (( pendientes == 0 )); then
+            if (( total > 0 && pendientes == 0 )); then
               echo "::error::La CI no ha pasado en $GITHUB_SHA (falló o no corrió)."
               exit 1
             fi
