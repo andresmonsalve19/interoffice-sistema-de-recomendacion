@@ -1,7 +1,7 @@
 # 01 · Plan maestro
 
 > Proyecto: **Asesor IA de Comercializadora Interoffice**. La memoria del negocio está en [`context/`](../context/README.md) y los requerimientos en [`context/10`](../context/10-requerimientos-sistema.md).
-> Estado: **Fase 0 completada.** **Fase 1:** tareas 1.1–1.4 y 1.6 completas; la 1.5 (cuentas) depende del usuario. **Fase 2:** 2.1–2.5 completas (falta la plantilla de productos, context/12 B14).
+> Estado (2026-12-15): **fases 0 a 7 completas**. **Fase 8:** la app está en producción en `asesor.noevia.tech` desde la v0.9.2 (primer despliegue en verde, detrás de Cloudflare); 8.1–8.3 aplicadas, 8.4 y 8.5 preparadas a la espera de lo que crea el usuario, 8.6 hecha y 8.7 (piloto con datos ficticios) en curso. **Fase 9:** 9.1 hecha; 9.2–9.4 dependen del usuario. Falta la plantilla de productos (context/12 B14).
 
 ## 1. Visión
 Un asesor comercial con IA, disponible 24/7, que reemplace el ir y venir de catálogos por WhatsApp (20–30 consultas diarias). El asesor:
@@ -61,7 +61,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | ✅ 1.2 TypeScript estricto, ESLint, Prettier, Vitest; lint-staged en el hook `pre-commit` de `.githooks/` (sin Husky: ver ADR-002) | `pnpm lint typecheck test` en verde | arquitecto-planificador |
 | ✅ 1.3 CI en GitHub Actions (lint, typecheck, test, build) + Dependabot + escaneo de secretos | El PR muestra los checks | devops-hostinger |
 | ✅ 1.4 Docker Compose de desarrollo: Postgres + pgvector, Mailpit, API, web, admin y worker | `docker compose up` levanta todo y hay un healthcheck en verde | devops-hostinger |
-| ⏳ 1.5 Checklist de cuentas ([07](07-checklist-cuentas-y-requisitos.md)): dominio, Cloudflare, VPS, correo y clave de IA | Cuentas creadas por el usuario | usuario + devops |
+| ⏳ 1.5 Checklist de cuentas ([07](07-checklist-cuentas-y-requisitos.md)): dominio, Cloudflare, VPS, correo y clave de IA | Cuentas creadas por el usuario. Avance (2026-12-15): dominio de pruebas `noevia.tech` en Cloudflare, VPS KVM 2, GitHub y correo listos y en uso por el despliegue; la clave de IA se carga en el panel en el primer ingreso | usuario + devops |
 | ✅ 1.6 ADR-001 stack y ADR-002 estructura | Archivos en `docs/adr/` | arquitecto-planificador |
 
 ### Fase 2 · Datos
@@ -126,13 +126,14 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ### Fase 8 · Endurecimiento y salida a producción
 | Tarea | Criterios de aceptación | Agente |
 |---|---|---|
-| 8.1 VPS endurecido: usuario sin root, solo llaves, UFW, fail2ban, actualizaciones automáticas | Checklist en [05](05-guia-despliegue-hostinger.md). **Preparada:** `infra/vps/endurecer.sh` (con el filtro de Cloudflare en `DOCKER-USER`), `verificar.sh` y `probar.sh` en la CI; se aplica cuando exista el VPS (1.5), decisiones en [ADR-030](adr/030-endurecimiento-del-vps.md) y context/12 B73 | devops-hostinger |
-| 8.2 Cloudflare: DNS, proxy, WAF, Turnstile y Access para el admin | El admin no abre sin pasar por Access. **Preparada:** la API valida el JWT de Access en todo `/admin-api` y Caddy exige el certificado de cliente de Cloudflare por zona (Authenticated Origin Pulls); la configuración en Cloudflare la hace el usuario (docs/05 §4–§5), decisiones en [ADR-032](adr/032-cloudflare-access-y-origin-pulls.md) y context/12 B75 | devops-hostinger |
-| 8.3 CD: GHCR → SSH → imágenes firmadas y verificadas + migraciones ([ADR-031](adr/031-despliegue-a-produccion.md)) | Desplegar es crear un tag `v*` en `main` (con autorización); se revierte con una orden | devops-hostinger |
+| ✅ 8.1 VPS endurecido: usuario sin root, solo llaves, UFW, fail2ban, actualizaciones automáticas | Checklist en [05](05-guia-despliegue-hostinger.md). **Aplicada (2026-12-15)** en el VPS: SSH en el 2222 con llave y el filtro de Cloudflare en `DOCKER-USER`. Lección: el firewall de hPanel bota todo lo que no tenga regla; sin el 443 y el 80, Cloudflare respondía 522 (docs/05 §3). **Preparada:** `infra/vps/endurecer.sh` (con el filtro de Cloudflare en `DOCKER-USER`), `verificar.sh` y `probar.sh` en la CI; se aplica cuando exista el VPS (1.5), decisiones en [ADR-030](adr/030-endurecimiento-del-vps.md) y context/12 B73 | devops-hostinger |
+| 8.2 Cloudflare: DNS, proxy, WAF, Turnstile y Access para el admin | El admin no abre sin pasar por Access. **Aplicada (2026-12-15):** DNS con proxy, Turnstile, Access y el certificado de cliente en uso por el despliegue; falta probar el ingreso al panel con el admin. **Preparada:** la API valida el JWT de Access en todo `/admin-api` y Caddy exige el certificado de cliente de Cloudflare por zona (Authenticated Origin Pulls); la configuración en Cloudflare la hace el usuario (docs/05 §4–§5), decisiones en [ADR-032](adr/032-cloudflare-access-y-origin-pulls.md) y context/12 B75 | devops-hostinger |
+| ✅ 8.3 CD: GHCR → SSH → imágenes firmadas y verificadas + migraciones ([ADR-031](adr/031-despliegue-a-produccion.md)) | Desplegar es crear un tag `v*` en `main` (con autorización); se revierte con una orden. Resultado (2026-12-15): la v0.9.2 desplegó en verde (construir, Trivy, firma, migraciones y salud 200 por Cloudflare). Trivy frenó la v0.9.1 por parches de Debian (corregido con `apt-get upgrade` en la etapa final) y la revisión de salud ahora reintenta cuando curl no conecta | devops-hostinger |
 | 8.4 Backups cifrados fuera del VPS + **prueba de restauración** | Restauración documentada. **Preparada:** `infra/vps/respaldos.sh` (restic hacia B2 o R2, timers de systemd, prueba mensual en una BD desechable sin red y restauración a mano en docs/05 §8) y `probar-respaldos.sh` en la CI; se instala cuando exista el VPS y el bucket, decisiones en [ADR-033](adr/033-respaldos-y-prueba-de-restauracion.md) y context/12 B76 | devops-hostinger |
 | 8.5 Monitoreo: Uptime Kuma, Sentry, alertas de gasto | Una caída, un respaldo fallido y un error del servidor avisan. **Preparada:** Uptime Kuma en el compose detrás de Access, los respaldos le avisan por `docker exec`, Sentry en la API y el worker sin datos personales y las alertas del gasto por correo desde el worker; la cuenta de Kuma, los monitores, las notificaciones y Sentry los crea el usuario (docs/05 §9), decisiones en [ADR-034](adr/034-monitoreo.md) y context/12 B77 | devops-hostinger |
 | 8.6 Pentest con checklist OWASP ASVS L2 + revisión final ([ADR-035](adr/035-revision-asvs-l2.md)) | Cero críticos o altos abiertos. **Hecha:** checklist ASVS 5.0.0 L2 en [docs/09](09-checklist-asvs-l2.md); la revisión de seguridad final no dejó críticos ni altos abiertos y los riesgos aceptados quedan en context/12 B78. El escaneo externo espera el VPS | auditor-seguridad |
-| 8.7 Piloto con datos ficticios junto a Interoffice | Retroalimentación registrada | usuario |
+| ⏳ 8.7 Piloto con datos ficticios junto a Interoffice | Retroalimentación registrada. Avance (2026-12-15): el usuario eligió los datos ficticios (context/12 C7). `scripts/db/datos-piloto.sh` arma el SQL y las fotos, y la carga se niega si la BD ya tiene catálogo o clientes (docs/05 §7). Después: crear el admin, cargar la clave de IA, los prompts y los embeddings, y probar con un cliente de lista 1 y uno de lista 2 | usuario |
+| ✅ 8.8 Las listas 1 y 2 existen siempre ([ADR-008](adr/008-crud-del-admin-e-imagenes.md)) | Resultado (2026-12-15): en la BD nueva de producción, el registro del cliente respondía «Ocurrió un error interno» porque faltaba la lista por defecto y el panel no puede crearla. La migración `listas_base` crea la 1 (por defecto, sin OTP) y la 2 (con OTP) si faltan, el seed ya no las marca como prueba y las 276 pruebas de integración pasan | backend-api |
 
 > Además, el endurecimiento de contenedores y CI que la auditoría de la fase 1 dejó para esta fase: ver [03 §8](03-seguridad.md).
 
@@ -152,4 +153,6 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | Enumeración de NIT para ver la lista 2 | OTP, Turnstile, límites por IP y documento, mensajes genéricos |
 | Datos de catálogo incompletos (peso, medidas, compatibilidades) | Pendientes con Interoffice; la IA remite a comercial |
 | Un VPS único es punto de falla | Backups probados, monitoreo y una guía de recuperación |
+| Un firewall externo (hPanel) bloquea a Cloudflare y el sitio da 522 | Reglas del 443 y el 80 en docs/05 §3; la salud por Cloudflare del despliegue lo detecta y revierte |
+| Una BD nueva sin datos base deja fallar un flujo | Lo estructural (listas 1 y 2) lo crean las migraciones, no el seed |
 | El alcance supera el SLA de 20 días | El MVP por fases se acuerda con el usuario |
