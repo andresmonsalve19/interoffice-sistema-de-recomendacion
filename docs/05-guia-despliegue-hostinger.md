@@ -117,6 +117,7 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
   sudo install -d -o 10080 -g 10080 -m 500 /opt/interoffice/certs
   sudo install -o 10080 -g 10080 -m 400 origen.pem origen.key /opt/interoffice/certs/
   ```
+  `origen.key` es secreta: después de instalarla, guárdala en el gestor de contraseñas o bórrala del PC (si se pierde, se emite otro certificado de origen). `origen.pem` es público.
 - **Authenticated Origin Pulls por zona** (8.2, [ADR-032](adr/032-cloudflare-access-y-origin-pulls.md)): Cloudflare se presenta ante Caddy con un certificado de cliente de esta zona, firmado por una CA que solo existe para esto. Sin él Caddy no hace el saludo TLS, y si falta `aop-ca.pem` no arranca. El certificado global de Cloudflare no sirve: es el mismo para todas las zonas, así que no distingue esta de la de otro cliente. En tu PC, no en el VPS, en una terminal de Linux, macOS o WSL. En Git Bash de Windows, corre antes `export MSYS_NO_PATHCONV=1` (si no, Git Bash convierte `-subj "/CN=…"` en una ruta de Windows y openssl falla):
   ```bash
   # Una CA (10 años) que solo firma hojas, y un certificado de cliente (825 días) firmado por ella
@@ -130,13 +131,24 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
   openssl verify -purpose sslclient -CAfile aop-ca.pem aop-cliente.pem   # aop-cliente.pem: OK
   rm aop-ca.key aop-cliente.csr aop-cliente.ext aop-ca.srl   # la CA no firma nada más
   ```
-  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`). Después borra `aop-cliente.key`: solo Cloudflare la necesita.
+  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`). Hace falta un token de la API temporal (Profile → API Tokens → *Zone policy* solo con *SSL and Certificates: Edit* en la zona, 7 días) y el Zone ID (Overview de la zona, sección API). Desde Windows PowerShell 5.1, en la carpeta donde quedaron los archivos (si los generaste en WSL, `\\wsl$\<distro>\…`), lee los archivos con `[IO.File]::ReadAllText` y no con `Get-Content`: `ConvertTo-Json` agrega las propiedades del archivo y Cloudflare responde 400.
+     ```powershell
+     $zona = Read-Host "Zone ID"
+     $s = Read-Host "Token" -AsSecureString
+     $token = [System.Net.NetworkCredential]::new('', $s).Password
+     $cuerpo = @{ certificate = [IO.File]::ReadAllText("$PWD\aop-cliente.pem"); private_key = [IO.File]::ReadAllText("$PWD\aop-cliente.key") } | ConvertTo-Json
+     $r = $null
+     try { $r = Invoke-RestMethod -Method Post -Uri "https://api.cloudflare.com/client/v4/zones/$zona/origin_tls_client_auth" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body $cuerpo } catch { $_.ErrorDetails.Message }
+     $r.result | Select-Object id, status, expires_on   # pending_deployment y luego active
+     Remove-Variable token, s, cuerpo
+     ```
+     Después borra `aop-cliente.key` (solo Cloudflare la necesita) y el token de la API.
   2. Activa Authenticated Origin Pulls **de zona** (no el global): página **Origin Server** → pestaña **Authenticated Origin Pulls** → sección **Zone-level** en **On**, o el endpoint «Set Enablement for Zone». Exige el modo SSL/TLS Full o más alto. Mientras el origen no pida el certificado, activarlo no cambia nada. **Los dos hosts** (`DOMINIO_WEB` y `DOMINIO_ADMIN`) tienen que estar en una zona con esto activo: si están en zonas distintas, sube el certificado y actívalo en las dos.
   3. Instala solo el certificado de la CA en el VPS y despliega (o vuelve a desplegar el mismo tag) para que Caddy lo cargue. Desde ese momento Caddy lo exige: si el paso 2 no quedó bien, el sitio deja de responder.
      ```bash
      sudo install -o 10080 -g 10080 -m 400 aop-ca.pem /opt/interoffice/certs/
      ```
-  4. Guarda `aop-ca.pem` y `aop-cliente.pem` (son públicos) con la documentación del servidor. Ninguna llave se guarda: ni la de la CA ni la de la hoja.
+  4. Guarda `aop-ca.pem` y `aop-cliente.pem` (son públicos) fuera del repo, en una carpeta de tu PC (la misma donde guardes `origen.pem`; ahí van solo los `.pem`), con una copia en el gestor de contraseñas o en una nube privada. Sirven para saber qué CA está instalada y cuándo vence la hoja; si se pierden no pasa nada (la CA también está en el VPS y Cloudflare muestra la hoja). Ninguna llave se guarda: ni la de la CA ni la de la hoja.
   5. **Renovar** (antes de que venzan los 825 días) se hace con una CA nueva, sin cortar el sitio:
      1. Repite los comandos de arriba en otra carpeta: CA y hoja nuevas.
      2. Junta las dos CA en el VPS y despliega: `cat aop-ca.pem nueva/aop-ca.pem > ambas.pem` e instálalo como `/opt/interoffice/certs/aop-ca.pem`. Caddy acepta hojas de cualquiera de las dos.
