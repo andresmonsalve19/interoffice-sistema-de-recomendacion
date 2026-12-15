@@ -39,8 +39,10 @@ ENV NODE_ENV=production \
     PORT=3000 \
     APP=${APP}
 WORKDIR /app
-# Sin gestores de paquetes en la imagen final (menos superficie tras un RCE).
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+# Parches de seguridad de Debian que la imagen base fijada todavía no trae (Trivy frenó la v0.9.1).
+# Sin gestores de paquetes de Node en la imagen final (menos superficie tras un RCE).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # Código de root y solo lectura; solo la caché de Next es escribible por el usuario de la app.
 COPY --from=build /repo/apps/${APP}/.next/standalone .
