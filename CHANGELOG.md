@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-15
+
 ### Agregado
 - Flujo de Git: ramas `main` (protegida), `dev` y ramas de trabajo; hooks de formato de commits, protección de `main` y detección de secretos; scripts de ramas, integración y release; agente `git-github`.
 - Memoria del proyecto en `context/`: empresa, reunión, catálogo (87 productos con imagen), condiciones, garantía, advertencias, listas de precios, clientes e inventario ficticios, requerimientos, glosario, pendientes y mapeo catálogo ↔ lista.
