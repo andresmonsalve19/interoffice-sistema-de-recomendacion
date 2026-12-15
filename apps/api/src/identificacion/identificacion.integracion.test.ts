@@ -99,11 +99,11 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(sesion).toMatchObject({ clientId: cliente.id, priceListId: cliente.priceListId });
         expect(sesion?.ipHash).toMatch(/^[0-9a-f]{64}$/);
 
-        // Con solo el documento no se sabe de quién es: el nombre no sale (ADR-010).
+        // Offi saluda por el nombre también sin código (context/12 B55); nada más del cliente.
         const estado = await web('GET', '/api/cliente/sesion', undefined, { galleta: galleta! });
         expect(cuerpo(estado)).toEqual({
           estado: 'ACCESO',
-          nombre: null,
+          nombre: 'Cliente de prueba',
           huella: HUELLA,
           etiqueta: ETIQUETA,
         });

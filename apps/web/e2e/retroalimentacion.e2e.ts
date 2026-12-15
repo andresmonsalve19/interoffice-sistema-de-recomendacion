@@ -89,7 +89,7 @@ async function simular(pagina: Page, respuestas: Respuesta[] = []) {
 
 async function entrarYPreguntar(pagina: Page) {
   await pagina.goto('/asesor');
-  await expect(pagina.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await expect(pagina.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   await pagina.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
   await pagina.getByRole('button', { name: 'Enviar' }).click();
   return pagina.getByRole('group', { name: '¿Le sirvió la respuesta 1?' });
@@ -200,7 +200,7 @@ test('si la sesión vence al enviar, el mensaje vuelve al campo al entrar de nue
 }) => {
   const { conSesion, vencerAlEnviar } = await simular(page);
   await page.goto('/asesor');
-  await expect(page.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   vencerAlEnviar();
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco sillas de visita');
   await page.getByRole('button', { name: 'Enviar' }).click();
@@ -219,7 +219,7 @@ test('lo que escribió un cliente no pasa a otro que se identifique en la misma 
 }) => {
   const { comoOtroCliente, vencerAlEnviar } = await simular(page);
   await page.goto('/asesor');
-  await expect(page.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   vencerAlEnviar();
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Mi celular es 3001234567');
   await page.getByRole('button', { name: 'Enviar' }).click();
@@ -227,7 +227,7 @@ test('lo que escribió un cliente no pasa a otro que se identifique en la misma 
 
   comoOtroCliente();
   await page.goto('/asesor');
-  await expect(page.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Escriba su mensaje' })).toHaveValue('');
   expect(await page.evaluate(() => sessionStorage.getItem('interoffice.borrador'))).toBeNull();
 });
@@ -240,7 +240,7 @@ test('salir en otra pestaña no deja aviso ni borrador en esta', async ({ contex
   const otra = await context.newPage();
   await simular(otra);
   await otra.goto('/asesor');
-  await expect(otra.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await expect(otra.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   primera.conSesion(false);
   await otra.getByRole('button', { name: 'Salir' }).click();
   await expect(otra).toHaveURL(/\/$/);
@@ -267,7 +267,7 @@ test('al salir a propósito no queda aviso ni borrador', async ({ page }) => {
 
   conSesion(true);
   await page.goto('/asesor');
-  await expect(page.getByRole('heading', { name: 'Hola, DANIEL CASTRO' })).toBeVisible();
+  await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Escriba su mensaje' })).toHaveValue('');
 });
 

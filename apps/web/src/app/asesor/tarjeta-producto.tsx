@@ -50,7 +50,7 @@ export function Foto({
       <div
         aria-hidden="true"
         style={{ width: tamano, height: tamano }}
-        className="flex shrink-0 items-center justify-center rounded-md bg-neutral-100 p-2 text-center text-xs text-neutral-700"
+        className="flex shrink-0 items-center justify-center rounded-md bg-arena-clara p-2 text-center text-xs text-suave"
       >
         Sin foto
       </div>
@@ -65,7 +65,7 @@ export function Foto({
       // Las sirve la API ya en su tamaño; el optimizador de Next no hace falta.
       unoptimized
       loading="lazy"
-      className="shrink-0 rounded-md bg-neutral-50 object-contain"
+      className="shrink-0 rounded-md object-contain"
       style={{ width: tamano, height: tamano }}
     />
   );
@@ -90,37 +90,41 @@ export const TarjetaProducto = memo(function TarjetaProducto({
   return (
     <article
       aria-labelledby={`${id}-titulo`}
-      className="flex flex-col gap-3 rounded-lg border border-neutral-300 bg-white p-3 shadow-sm"
+      className="flex w-full flex-col gap-3 rounded-tarjeta border border-filete bg-white p-4 shadow-tarjeta"
     >
-      <div className="flex gap-3">
-        <Foto tarjeta={tarjeta} tamano={96} />
-        <div className="flex min-w-0 flex-col gap-1">
-          <h3 id={`${id}-titulo`} className="font-semibold text-balance break-words">
-            {tarjeta.nombre}
-          </h3>
-          <p className="text-sm break-words text-neutral-700">
-            {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
-            {tarjeta.referencia}
-            {tarjeta.codigo ? (
-              <>
-                {' '}
-                <span aria-hidden="true">·</span> Código{' '}
-                <span className="whitespace-nowrap">{tarjeta.codigo}</span>
-              </>
-            ) : null}
-          </p>
-          <p className="text-sm text-neutral-700">{tarjeta.categoria}</p>
-          <Estado tarjeta={tarjeta} />
-        </div>
+      {/* La foto sobre el piso arena del diseño «Luz del Caribe». */}
+      <div className="flex h-44 items-end justify-center rounded-[10px] bg-[linear-gradient(180deg,#fff_0_62%,var(--color-arena)_62%)] pb-2">
+        <Foto tarjeta={tarjeta} tamano={152} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-1">
+        <h3
+          id={`${id}-titulo`}
+          className="text-lg leading-snug font-bold text-balance break-words text-indigo"
+        >
+          {tarjeta.nombre}
+        </h3>
+        <p className="text-sm break-words text-suave">
+          {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
+          {tarjeta.referencia}
+          {tarjeta.codigo ? (
+            <>
+              {' '}
+              <span aria-hidden="true">·</span> Código{' '}
+              <span className="whitespace-nowrap">{tarjeta.codigo}</span>
+            </>
+          ) : null}
+        </p>
+        <p className="text-sm text-suave">{tarjeta.categoria}</p>
+        <Estado tarjeta={tarjeta} />
       </div>
 
       {tarjeta.items.length > 0 ? (
         <div className="text-sm">
           <p className="font-medium">Incluye</p>
-          <ul className="list-disc pl-5 text-neutral-800">
+          <ul className="list-disc pl-5 text-tinta">
             {tarjeta.items.map((item) => (
               <li key={item.id}>
-                {item.nombre} <span className="text-neutral-700">({item.referencia})</span>
+                {item.nombre} <span className="text-suave">({item.referencia})</span>
               </li>
             ))}
           </ul>
@@ -128,7 +132,7 @@ export const TarjetaProducto = memo(function TarjetaProducto({
       ) : null}
 
       {tarjeta.caracteristicas.length > 0 ? (
-        <ul className="list-disc pl-5 text-sm text-neutral-800">
+        <ul className="list-disc pl-5 text-sm text-tinta">
           {tarjeta.caracteristicas.slice(0, 3).map((c, i) => (
             <li key={i}>{c}</li>
           ))}
@@ -140,7 +144,6 @@ export const TarjetaProducto = memo(function TarjetaProducto({
       {esCotizable(tarjeta) ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Boton
-            variante="secundario"
             aria-disabled={alAgregar ? undefined : true}
             aria-describedby={enCotizacion > 0 ? `${id}-en-cotizacion` : undefined}
             onClick={() => alAgregar?.(tarjeta)}
@@ -151,7 +154,7 @@ export const TarjetaProducto = memo(function TarjetaProducto({
             </span>
           </Boton>
           {enCotizacion > 0 ? (
-            <span id={`${id}-en-cotizacion`} className="text-sm text-neutral-800">
+            <span id={`${id}-en-cotizacion`} className="text-sm text-tinta">
               {enCotizacion === 1 ? '1 en la cotización' : `${enCotizacion} en la cotización`}
             </span>
           ) : null}
@@ -160,7 +163,7 @@ export const TarjetaProducto = memo(function TarjetaProducto({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <label
-          className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-neutral-600' : ''}`}
+          className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-suave' : ''}`}
         >
           <input
             type="checkbox"
@@ -171,14 +174,14 @@ export const TarjetaProducto = memo(function TarjetaProducto({
               if (sinCupo) return;
               alComparar(tarjeta.id, e.target.checked);
             }}
-            className={`size-5 accent-neutral-900 ${sinCupo ? 'opacity-50' : ''} ${FOCO}`}
+            className={`size-5 accent-accion ${sinCupo ? 'opacity-50' : ''} ${FOCO}`}
           />
           <span>
             Comparar<span className="sr-only"> {tarjeta.nombre}</span>
           </span>
         </label>
         {sinCupo ? (
-          <span id={`${id}-lleno`} className="text-xs text-neutral-700">
+          <span id={`${id}-lleno`} className="text-xs text-suave">
             Ya eligió {MAX_COMPARAR} para comparar.
           </span>
         ) : null}

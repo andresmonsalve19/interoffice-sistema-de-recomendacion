@@ -31,6 +31,12 @@ const config: NextConfig = {
         source: '/((?!_next/static|_next/image).*)',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
+      // Las fotos de la entrada y el logo no cambian entre visitas: un día de caché (va después,
+      // así que reemplaza el no-store; no llevan hash, por eso no es «immutable»).
+      {
+        source: '/:carpeta(entrada|marca)/:archivo*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400' }],
+      },
     ]);
   },
 };

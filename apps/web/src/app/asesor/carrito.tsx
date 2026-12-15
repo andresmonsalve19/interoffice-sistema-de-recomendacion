@@ -239,9 +239,9 @@ function PanelCarrito({
       ref={dialogo}
       aria-labelledby={`${id}-titulo`}
       onClose={cerrar}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl flex-col rounded-lg bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-900/50 open:flex"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl flex-col rounded-tarjeta bg-white p-0 text-tinta shadow-tarjeta backdrop:bg-tinta/55 open:flex"
     >
-      <div className="flex items-center justify-between gap-4 border-b border-neutral-200 px-4 py-3">
+      <div className="flex items-center justify-between gap-4 border-b border-filete px-4 py-3">
         <h2 id={`${id}-titulo`} className="text-lg font-semibold">
           Su cotización
         </h2>
@@ -256,7 +256,7 @@ function PanelCarrito({
       </div>
 
       {/* Fuera de la zona con aria-busy y con su línea reservada: se anuncia y no mueve la lista. */}
-      <div role="status" className="min-h-5 px-4 pt-2 text-sm text-neutral-700">
+      <div role="status" className="min-h-5 px-4 pt-2 text-sm text-suave">
         {cargando ? (carrito ? 'Actualizando…' : 'Cargando…') : null}
       </div>
 
@@ -271,7 +271,7 @@ function PanelCarrito({
         ) : null}
 
         {carrito && todas.length === 0 ? (
-          <p ref={vacio} tabIndex={-1} className={`rounded-sm text-neutral-800 ${FOCO}`}>
+          <p ref={vacio} tabIndex={-1} className={`rounded-sm text-tinta ${FOCO}`}>
             Aún no hay productos. Use «Agregar a la cotización» en un producto recomendado o
             pídaselo al asesor.
           </p>
@@ -300,22 +300,22 @@ function PanelCarrito({
         {carrito && todas.length > 0 ? (
           <>
             <dl className="ml-auto grid w-full max-w-xs grid-cols-[1fr_auto] gap-y-1 tabular-nums [&_dd]:pl-4">
-              <dt className="text-neutral-800">Subtotal</dt>
+              <dt className="text-tinta">Subtotal</dt>
               <dd className="text-right">{pesos(carrito.totales.subtotal)}</dd>
-              <dt className="text-neutral-800">IVA {TASA_IVA} %</dt>
+              <dt className="text-tinta">IVA {TASA_IVA} %</dt>
               <dd className="text-right">{pesos(carrito.totales.iva)}</dd>
-              <dt className="border-t border-neutral-300 pt-1 font-semibold">Total</dt>
-              <dd className="border-t border-neutral-300 pt-1 text-right font-semibold">
+              <dt className="border-t border-filete pt-1 font-semibold">Total</dt>
+              <dd className="border-t border-filete pt-1 text-right font-semibold">
                 {pesos(carrito.totales.total)}
               </dd>
             </dl>
             {/* Las agotadas con precio sí suman: el aviso es solo para las que no tienen. */}
             {todas.some((l) => l.precioSinIva === null) ? (
-              <p className="text-right text-sm text-neutral-700">
+              <p className="text-right text-sm text-suave">
                 El subtotal no incluye las líneas sin precio.
               </p>
             ) : null}
-            {marcadas ? <p className="text-sm text-neutral-800">{NOTA_CONFIRMACION}</p> : null}
+            {marcadas ? <p className="text-sm text-tinta">{NOTA_CONFIRMACION}</p> : null}
           </>
         ) : null}
 
@@ -363,7 +363,7 @@ function PanelCarrito({
         {carrito && todas.length > 0 ? (
           <form onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-3">
             {carrito.destino.tipo === 'registrado' ? (
-              <p className="text-sm text-neutral-800">
+              <p className="text-sm text-tinta">
                 La enviamos a su correo registrado:{' '}
                 <span className="font-medium break-all">{carrito.destino.correo}</span>
               </p>
@@ -388,7 +388,7 @@ function PanelCarrito({
             {/* El error del envío, junto al botón: en un celular, arriba no se vería. */}
             <RegionMensaje mensaje={error} />
             {!carrito.cotizable ? (
-              <p id={`${id}-bloqueo`} className="text-sm font-medium text-red-800">
+              <p id={`${id}-bloqueo`} className="text-sm font-medium text-error">
                 {bloqueantes.length > 0
                   ? `Para enviar la cotización, quite ${lista.format(bloqueantes.map((l) => l.nombre))}.`
                   : 'Por ahora no se puede enviar esta cotización.'}
@@ -474,7 +474,7 @@ function Linea({
   return (
     <article
       aria-labelledby={`${id}-nombre`}
-      className={`flex flex-col gap-2 rounded-md border p-3 ${bloquear ? 'border-red-700' : confirmarCantidad ? 'border-amber-700' : 'border-neutral-300'}`}
+      className={`flex flex-col gap-2 rounded-boton border p-3 ${bloquear ? 'border-error' : confirmarCantidad ? 'border-aviso' : 'border-filete'}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={`${id}-nombre`} className="font-semibold break-words">
@@ -487,12 +487,12 @@ function Linea({
         </h3>
         <p className="font-semibold tabular-nums">
           {linea.precioSinIva === null ? (
-            <span className="text-sm font-medium text-neutral-800">Precio a consultar</span>
+            <span className="text-sm font-medium text-tinta">Precio a consultar</span>
           ) : (
             <>
               <span className="sr-only">Valor de la línea: </span>
               {pesos(linea.precioSinIva * linea.cantidad)}
-              <span aria-hidden="true" className="ml-1 text-sm font-medium text-neutral-700">
+              <span aria-hidden="true" className="ml-1 text-sm font-medium text-suave">
                 + IVA {TASA_IVA} %
               </span>
               <span className="sr-only"> más IVA del {TASA_IVA} %</span>
@@ -500,7 +500,7 @@ function Linea({
           )}
         </p>
       </div>
-      <p className="text-sm break-words text-neutral-700">
+      <p className="text-sm break-words text-suave">
         {linea.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
         {linea.referencia}
         {linea.codigo ? (
@@ -524,7 +524,7 @@ function Linea({
       {nota ? (
         <p
           id={`${id}-nota`}
-          className={`text-sm font-medium ${bloquear ? 'text-red-800' : 'text-amber-950'}`}
+          className={`text-sm font-medium ${bloquear ? 'text-error' : 'text-aviso-texto'}`}
         >
           <span className="sr-only">Nota: </span>
           {nota}
@@ -572,7 +572,7 @@ function Linea({
               confirmar();
             }
           }}
-          className={`min-h-11 w-20 rounded-md border bg-white px-2 text-center text-base tabular-nums read-only:bg-neutral-100 ${errorLinea ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+          className={`min-h-11 w-20 rounded-boton border bg-white px-2 text-center text-base tabular-nums read-only:bg-arena-clara ${errorLinea ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         />
         <Boton
           variante="secundario"
@@ -596,10 +596,10 @@ function Linea({
         >
           Quitar<span className="sr-only"> {linea.nombre}</span>
         </Boton>
-        {ocupada ? <span className="text-sm text-neutral-700">Guardando…</span> : null}
+        {ocupada ? <span className="text-sm text-suave">Guardando…</span> : null}
       </div>
       {errorLinea ? (
-        <p id={`${id}-error`} className="text-sm font-medium text-red-800">
+        <p id={`${id}-error`} className="text-sm font-medium text-error">
           {errorLinea}
         </p>
       ) : null}
