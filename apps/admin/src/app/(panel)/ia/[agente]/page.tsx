@@ -331,9 +331,13 @@ function FormularioModelo({
         opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
         value={valores.proveedor}
         onChange={(e) => {
-          // El modelo de un proveedor no sirve en otro: al cambiarlo se vuelve a elegir.
-          if (e.target.value !== valores.proveedor) cambiar('modelo', '');
-          cambiar('proveedor', e.target.value);
+          // El modelo de un proveedor no sirve en otro: al cambiarlo se vuelve a elegir, y al
+          // volver al proveedor guardado vuelve su modelo.
+          const elegido = e.target.value;
+          if (elegido !== valores.proveedor) {
+            cambiar('modelo', elegido === config?.proveedor ? config.modelo : '');
+          }
+          cambiar('proveedor', elegido);
         }}
         error={errores['proveedor'] ?? null}
       />
@@ -379,8 +383,16 @@ function FormularioModelo({
           opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
           value={valores.proveedorRespaldo}
           onChange={(e) => {
-            if (e.target.value !== valores.proveedorRespaldo) cambiar('modeloRespaldo', '');
-            cambiar('proveedorRespaldo', e.target.value);
+            const elegido = e.target.value;
+            if (elegido !== valores.proveedorRespaldo) {
+              cambiar(
+                'modeloRespaldo',
+                elegido !== '' && elegido === config?.proveedorRespaldo
+                  ? (config.modeloRespaldo ?? '')
+                  : '',
+              );
+            }
+            cambiar('proveedorRespaldo', elegido);
           }}
           error={errores['proveedorRespaldo'] ?? null}
         />

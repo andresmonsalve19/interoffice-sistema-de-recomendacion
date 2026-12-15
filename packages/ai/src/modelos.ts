@@ -23,7 +23,16 @@ const OPENAI_CHAT = /^(gpt-|o\d|chatgpt-)/;
 /** Error al pedir la lista: el panel la reemplaza por el campo de texto. */
 export class ErrorListaModelos extends Error {
   override readonly name = 'ErrorListaModelos';
+  /** El proveedor rechazó la clave (401 o 403): el panel lo dice aparte. */
+  readonly claveRechazada: boolean;
+  constructor(mensaje: string, claveRechazada = false) {
+    super(mensaje);
+    this.claveRechazada = claveRechazada;
+  }
 }
+
+/** Modelos de Google que generan contenido pero no sirven a un agente (sin herramientas). */
+const GOOGLE_NO_AGENTE = /(gemma|image|embedding|tts|audio|live|aqa|learnlm)/;
 
 /**
  * Pide al proveedor los modelos que la clave puede usar y deja solo los de conversación, en
@@ -49,10 +58,12 @@ export async function listarModelos(
   }
   if (!respuesta.ok) {
     await respuesta.body?.cancel().catch(() => undefined);
-    throw new ErrorListaModelos(`El proveedor respondió ${respuesta.status}.`);
+    throw new ErrorListaModelos(
+      `El proveedor respondió ${respuesta.status}.`,
+      respuesta.status === 401 || respuesta.status === 403,
+    );
   }
-  const texto = await respuesta.text();
-  if (texto.length > MAXIMO_BYTES) throw new ErrorListaModelos('La lista es demasiado grande.');
+  const texto = await leerConTope(respuesta);
   let cuerpo: unknown;
   try {
     cuerpo = JSON.parse(texto);
@@ -61,6 +72,39 @@ export async function listarModelos(
   }
   const nombres = extraer(proveedor, cuerpo).filter((nombre) => esModeloValido(proveedor, nombre));
   return [...new Set(nombres)].sort((a, b) => a.localeCompare(b, 'en')).slice(0, MAXIMO_MODELOS);
+}
+
+/**
+ * Lee el cuerpo sin pasar de `MAXIMO_BYTES`: corta apenas lo supera, sin acumular el resto.
+ * Un corte o la espera vencida mientras se lee también salen como `ErrorListaModelos`.
+ */
+async function leerConTope(respuesta: Response): Promise<string> {
+  const declarado = Number(respuesta.headers.get('content-length'));
+  if (Number.isFinite(declarado) && declarado > MAXIMO_BYTES) {
+    await respuesta.body?.cancel().catch(() => undefined);
+    throw new ErrorListaModelos('La lista es demasiado grande.');
+  }
+  if (!respuesta.body) return '';
+  const lector: ReadableStreamDefaultReader<Uint8Array> = respuesta.body.getReader();
+  const decodificador = new TextDecoder();
+  let texto = '';
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAXIMO_BYTES) {
+        await lector.cancel().catch(() => undefined);
+        throw new ErrorListaModelos('La lista es demasiado grande.');
+      }
+      texto += decodificador.decode(value, { stream: true });
+    }
+  } catch (error) {
+    if (error instanceof ErrorListaModelos) throw error;
+    throw new ErrorListaModelos('El proveedor no respondió.');
+  }
+  return texto + decodificador.decode();
 }
 
 function solicitud(proveedor: ProveedorIA, clave: string) {
@@ -97,7 +141,8 @@ function extraer(proveedor: ProveedorIA, cuerpo: unknown): string[] {
       const metodos = modelo['supportedGenerationMethods'];
       if (!Array.isArray(metodos) || !metodos.includes('generateContent')) return [];
       // El panel guarda el nombre sin `models/` (también lo acepta con él).
-      return [modelo['name'].replace(/^models\//, '')];
+      const nombre = modelo['name'].replace(/^models\//, '');
+      return GOOGLE_NO_AGENTE.test(nombre) ? [] : [nombre];
     });
   }
   const datos = Array.isArray(cuerpo['data']) ? cuerpo['data'] : [];

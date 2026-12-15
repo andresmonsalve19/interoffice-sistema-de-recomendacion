@@ -19,6 +19,8 @@ import {
   type FabricaEmbeddings,
   GatewayIaService,
   type ResultadoPrueba,
+  VIGENCIA_FALLA_MODELOS_MS,
+  VIGENCIA_LISTA_MODELOS_MS,
 } from './gateway.service.js';
 import { ESPERA_PRUEBA_MS, PRUEBAS_POR_HORA } from './ia.controller.js';
 
@@ -61,12 +63,12 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
       doStream: () => Promise.reject(new Error('sin flujo en estas pruebas')),
     };
   };
-  /** La lista de modelos que daría OpenAI (sin red); `caidaModelos` la hace fallar. */
-  let caidaModelos = false;
+  /** La lista de modelos que daría OpenAI (sin red), o un error del proveedor (`falloModelos`). */
+  let falloModelos: number | null = null;
   const fetchModelos = vi.fn<typeof globalThis.fetch>(() =>
     Promise.resolve(
-      caidaModelos
-        ? new Response('{}', { status: 500 })
+      falloModelos !== null
+        ? new Response('{}', { status: falloModelos })
         : Response.json({
             data: [
               { id: 'gpt-prueba-b' },
@@ -579,7 +581,7 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
       prisma,
       async (contexto) => {
         const { enviar, bd } = contexto;
-        caidaModelos = false;
+        falloModelos = null;
         fetchModelos.mockClear();
         await preparar(contexto);
         await bd.aIProviderConfig.deleteMany({ where: { proveedor: 'ANTHROPIC' } });
@@ -601,11 +603,19 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
         // Sin clave no llama a nadie.
         expect(await listar('ANTHROPIC')).toEqual({ estado: 'sin_clave', modelos: [] });
         expect(fetchModelos).toHaveBeenCalledTimes(1);
-        // Si el proveedor falla, lo dice y no guarda la falla.
-        caidaModelos = true;
+        // Si el proveedor falla lo dice, y recuerda la falla solo un minuto.
+        falloModelos = 500;
         expect(await listar('GOOGLE')).toEqual({ estado: 'no_disponible', modelos: [] });
-        caidaModelos = false;
+        falloModelos = null;
+        expect((await listar('GOOGLE')).estado).toBe('no_disponible');
+        expect(fetchModelos).toHaveBeenCalledTimes(2);
+        vi.setSystemTime(Date.now() + VIGENCIA_FALLA_MODELOS_MS + 1);
         expect((await listar('GOOGLE')).estado).toBe('ok');
+        // Una clave que el proveedor rechaza se dice aparte (pasados los 10 minutos de la lista).
+        vi.setSystemTime(Date.now() + VIGENCIA_LISTA_MODELOS_MS + 1);
+        falloModelos = 401;
+        expect(await listar('OPENAI')).toEqual({ estado: 'clave_rechazada', modelos: [] });
+        falloModelos = null;
         // Un proveedor que no existe es un error de validación.
         const otro = await enviar('GET', '/admin-api/ia/modelos?proveedor=OTRO');
         expect(otro.statusCode).toBe(400);

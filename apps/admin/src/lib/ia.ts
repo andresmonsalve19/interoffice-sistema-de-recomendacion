@@ -215,10 +215,59 @@ export const SUGERIDO_AGENTE: Record<Agente, { temperatura: number; maxTokens: n
 
 /** La lista de modelos de un proveedor (`GET /admin-api/ia/modelos`). */
 export type ListaModelos =
-  { estado: 'ok'; modelos: string[] } | { estado: 'sin_clave' | 'no_disponible'; modelos: [] };
+  | { estado: 'ok'; modelos: string[] }
+  | { estado: 'sin_clave' | 'clave_rechazada' | 'no_disponible'; modelos: [] };
 
 /** La opción del desplegable para escribir un modelo que no está en la lista. */
 export const OTRO_MODELO = '__otro__';
+
+/**
+ * Qué muestra el campo del modelo: un desplegable desactivado mientras no hay lista (sin
+ * proveedor o cargando: no hay dónde escribir algo que se pierda al llegar la lista), el
+ * desplegable con «Otro», o el campo de texto si no hay lista que mostrar.
+ */
+export type VistaCampoModelo =
+  | { tipo: 'espera'; texto: string }
+  | { tipo: 'lista'; modelos: string[]; otro: boolean }
+  | { tipo: 'texto'; ayuda: string };
+
+export function vistaCampoModelo(entrada: {
+  proveedor: string;
+  datos: ListaModelos | null;
+  falloCarga: boolean;
+  valor: string;
+  /** La persona eligió «Otro». */
+  escribir: boolean;
+  ayuda: string;
+}): VistaCampoModelo {
+  const { proveedor, datos, valor, ayuda } = entrada;
+  if (!esProveedor(proveedor)) return { tipo: 'espera', texto: 'Elija primero el proveedor' };
+  const nombre = NOMBRE_PROVEEDOR[proveedor];
+  if (datos === null && !entrada.falloCarga) {
+    return { tipo: 'espera', texto: 'Cargando los modelos…' };
+  }
+  if (datos?.estado === 'sin_clave') {
+    return {
+      tipo: 'texto',
+      ayuda: `Guarde la clave de ${nombre} para elegir el modelo de una lista. ${ayuda}`,
+    };
+  }
+  if (datos?.estado === 'clave_rechazada') {
+    return {
+      tipo: 'texto',
+      ayuda: `${nombre} rechazó la clave guardada: revísela en Inteligencia artificial. ${ayuda}`,
+    };
+  }
+  if (datos === null || datos.estado !== 'ok' || datos.modelos.length === 0) {
+    return {
+      tipo: 'texto',
+      ayuda: `No se pudo leer la lista de modelos de ${nombre}: escriba el nombre. ${ayuda}`,
+    };
+  }
+  // Un modelo guardado que ya no está en la lista se muestra como «Otro», con su nombre.
+  const otro = entrada.escribir || (valor !== '' && !datos.modelos.includes(valor));
+  return { tipo: 'lista', modelos: datos.modelos, otro };
+}
 
 /** La ayuda del campo del nombre de un modelo, igual en todos los formularios. */
 export const AYUDA_MODELO =

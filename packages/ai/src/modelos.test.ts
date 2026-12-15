@@ -55,6 +55,7 @@ describe('listarModelos', () => {
         models: [
           { name: 'models/gemini-3-flash', supportedGenerationMethods: ['generateContent'] },
           { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+          { name: 'models/gemma-3-27b-it', supportedGenerationMethods: ['generateContent'] },
         ],
       }),
     );
@@ -82,9 +83,44 @@ describe('listarModelos', () => {
     await expect(listarModelos('OPENAI', 'k', { fetch: caido })).rejects.toBeInstanceOf(
       ErrorListaModelos,
     );
+    const rechazada = vi.fn<typeof globalThis.fetch>().mockResolvedValue(json({}, 401));
+    await expect(listarModelos('OPENAI', 'k', { fetch: rechazada })).rejects.toMatchObject({
+      claveRechazada: true,
+    });
     const raro = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('<html>'));
     await expect(listarModelos('OPENAI', 'k', { fetch: raro })).rejects.toBeInstanceOf(
       ErrorListaModelos,
     );
+  });
+
+  it('corta una lista de más de 2 MB, aunque no diga su tamaño', async () => {
+    const trozo = new Uint8Array(512 * 1024).fill(32);
+    let enviados = 0;
+    const sinFin = new ReadableStream<Uint8Array>({
+      pull(control) {
+        enviados += 1;
+        control.enqueue(trozo);
+      },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(sinFin));
+    await expect(listarModelos('OPENAI', 'k', { fetch })).rejects.toThrow('demasiado grande');
+    expect(enviados).toBeLessThan(10);
+    const declarado = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response('{}', { headers: { 'content-length': '5000000' } }));
+    await expect(listarModelos('OPENAI', 'k', { fetch: declarado })).rejects.toThrow(
+      'demasiado grande',
+    );
+  });
+
+  it('un corte mientras se lee el cuerpo también es ErrorListaModelos', async () => {
+    const cortado = new ReadableStream<Uint8Array>({
+      start(control) {
+        control.enqueue(new TextEncoder().encode('{"data":['));
+        control.error(new TypeError('terminated'));
+      },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(cortado));
+    await expect(listarModelos('OPENAI', 'k', { fetch })).rejects.toBeInstanceOf(ErrorListaModelos);
   });
 });

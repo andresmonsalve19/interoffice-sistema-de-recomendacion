@@ -10,6 +10,7 @@ import {
   type FabricaDeModelos,
   type GatewayIA,
   type GeneradorDeEmbeddings,
+  ErrorListaModelos,
   type IntentoFallido,
   listarModelos,
   type ModeloElegido,
@@ -44,10 +45,16 @@ export interface OpcionesGateway {
 
 /** Cuánto se guarda la lista de modelos de un proveedor antes de volver a pedirla. */
 export const VIGENCIA_LISTA_MODELOS_MS = 10 * 60_000;
+/**
+ * Cuánto se recuerda que el proveedor no dio la lista: con el proveedor caído, abrir el panel no
+ * espera otra vez los 10 s de la solicitud, y al minuto se vuelve a intentar.
+ */
+export const VIGENCIA_FALLA_MODELOS_MS = 60_000;
 
 /** La lista de modelos que el panel ofrece para un proveedor (`GatewayIaService.modelos`). */
 export type ListaModelos =
-  { estado: 'ok'; modelos: string[] } | { estado: 'sin_clave' | 'no_disponible'; modelos: [] };
+  | { estado: 'ok'; modelos: string[] }
+  | { estado: 'sin_clave' | 'clave_rechazada' | 'no_disponible'; modelos: [] };
 
 /**
  * Crea el generador de embeddings con la clave de OpenAI del panel; `alMedir` recibe los tokens
@@ -451,23 +458,30 @@ export class GatewayIaService {
       const lista = listarModelos(proveedor, clave, {
         ...(this.fetchModelos ? { fetch: this.fetchModelos } : {}),
       });
-      guardada = { huella, hasta: ahora + VIGENCIA_LISTA_MODELOS_MS, lista };
-      this.listas.set(proveedor, guardada);
-      // Una falla no se guarda: la próxima vez se vuelve a pedir.
-      const esta = guardada;
-      lista.catch(() => {
-        if (this.listas.get(proveedor) === esta) this.listas.delete(proveedor);
+      const nueva = { huella, hasta: ahora + VIGENCIA_LISTA_MODELOS_MS, lista };
+      this.listas.set(proveedor, nueva);
+      // Una falla se recuerda solo un minuto, y se registra una vez (no en cada consulta).
+      lista.catch((error: unknown) => {
+        nueva.hasta = Math.min(nueva.hasta, Date.now() + VIGENCIA_FALLA_MODELOS_MS);
+        this.registro.warn({
+          evento: 'ia.lista_modelos_fallo',
+          proveedor,
+          // Texto fijo de `listarModelos` con el estado HTTP, nunca la clave ni el cuerpo.
+          error: error instanceof ErrorListaModelos ? error.message : 'desconocido',
+        });
       });
+      guardada = nueva;
     }
     try {
       return { estado: 'ok', modelos: await guardada.lista };
     } catch (error) {
-      this.registro.warn({
-        evento: 'ia.lista_modelos_fallo',
-        proveedor,
-        error: error instanceof Error ? error.message : 'desconocido',
-      });
-      return { estado: 'no_disponible', modelos: [] };
+      return {
+        estado:
+          error instanceof ErrorListaModelos && error.claveRechazada
+            ? 'clave_rechazada'
+            : 'no_disponible',
+        modelos: [],
+      };
     }
   }
 
