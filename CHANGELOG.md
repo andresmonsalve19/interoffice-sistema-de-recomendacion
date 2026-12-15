@@ -62,6 +62,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Guía de despliegue (docs/05 §5): subir el certificado de Authenticated Origin Pulls desde Windows PowerShell con un token temporal de la API, y dónde guardar los certificados y las llaves en el PC.
 
 ### Corregido
+- Despliegue: la revisión de la CI lee el estado de las corridas del push a `main` sin el filtro `&status=success` de la API, que tardaba en ver la CI en verde y frenó la v0.9.0; reintenta si la API falla y avisa en 5 minutos si la CI no corrió.
 - CI: la prueba de arranque de la API (`/api/health`) define las variables que exige desde la 3.6 (`WEB_ORIGEN`, `ADMIN_ORIGEN`, `SMTP_URL`, `CORREO_REMITENTE`, `TURNSTILE_SECRET`); fallaba en `dev` desde esa integración.
 
 ### Seguridad
