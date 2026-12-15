@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Cambiado
+- Guía de despliegue (docs/05 §2): el firewall de hPanel necesita reglas para el 443 y el 80, además del 2222; sin el 443, Cloudflare responde 522.
+
 ### Corregido
 - Despliegue: la revisión de salud por Cloudflare reintenta cuando curl no logra conectar; antes `bash -e` cortaba el paso al primer intento.
 

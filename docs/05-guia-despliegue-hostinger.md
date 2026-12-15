@@ -23,6 +23,7 @@
 3. Agrega tu **llave SSH pública** en el panel (hPanel → VPS → SSH keys). Define una contraseña root fuerte (luego se deshabilita).
 4. Anota la **IP pública**.
 5. En hPanel, activa los **snapshots y backups semanales** del VPS si el plan los incluye (son complementarios a los backups propios).
+6. Si usas el **firewall de hPanel** (VPS → Seguridad → Firewall), bota todo lo que no tenga una regla. Agrega «Accept, TCP, Any» para el **2222** (SSH), el **443** y el **80**, encima del «Drop» final. Sin el 443, Cloudflare responde **522** aunque todo esté sano en el servidor. El origen «Any» basta: dentro del VPS, el filtro `INTEROFFICE-CLOUDFLARE` solo deja pasar a Cloudflare.
 
 ## 3. Endurecer el servidor (una vez)
 Lo hace `infra/vps/endurecer.sh` (tarea 8.1, [ADR-030](adr/030-endurecimiento-del-vps.md)), en dos pasos para no quedarte por fuera. Copia la carpeta `infra/vps` completa: el script necesita `rangos-cloudflare` a su lado. Trabaja dentro de `tmux`, así un corte de la conexión no deja el script a medias.
