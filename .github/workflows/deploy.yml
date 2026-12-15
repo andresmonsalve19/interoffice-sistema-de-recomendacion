@@ -248,8 +248,10 @@ jobs:
         run: |
           set -uo pipefail
           for _ in $(seq 10); do
+            # Con bash -e, un curl que no conecta cortaba el paso al primer intento: con
+            # «|| true» queda el 000 que escribe -w y se reintenta (v0.9.2).
             codigo="$(curl -sS -o /dev/null -D cabeceras.txt -w '%{http_code}' --max-time 10 \
-              "https://$DOMINIO_WEB/api/health")"
+              "https://$DOMINIO_WEB/api/health" || true)"
             if [[ "$codigo" == 200 ]]; then echo "La versión responde por Cloudflare."; exit 0; fi
             if grep -qi '^cf-mitigated:' cabeceras.txt 2>/dev/null; then
               echo "::warning::Cloudflare respondió con un desafío: la revisión no es concluyente."

@@ -32,3 +32,7 @@ La tarea 3.4 abre el CRUD del catálogo, las listas, los clientes y el stock. Ha
 - La identificación del cliente (3.6) debe tratar al cliente inactivo como no registrado (lista por defecto).
 - Cambiar el inventario a DISPONIBLE no borra `disponibleDesde`: el asesor solo usa esa fecha con PROXIMAMENTE (context/12 B18).
 - La importación de listas (3.5) depende de B26: con códigos repetidos, dos paquetes distintos podrían tener la misma clave.
+
+## Cambios
+
+- **2026-12-15. Las listas 1 y 2 las crea una migración.** En producción la BD empezó vacía y el registro del cliente respondía 500: la identificación necesita la lista por defecto y el panel no puede crearla. La migración `20261224090000_listas_base` inserta la lista 1 (CLIENTE FINAL, por defecto y sin OTP) y la 2 (CLIENTE FINAL REPETITIVO, con OTP), con los nombres de context/07 y `esPrueba = false`, si no existen, y les quita la marca de prueba que les ponía el seed en las BD de desarrollo. Son estructura: el seed ficticio falla si faltan, solo les pone la vigencia, y sus precios de prueba se borran por el producto o el paquete de prueba. Así, borrar lo de prueba (tarea 9.2) nunca se lleva las listas. La importación de listas (ADR-009) les carga los precios reales.

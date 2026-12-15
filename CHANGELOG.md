@@ -5,9 +5,27 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-15
+
+### Agregado
+- `scripts/db/datos-piloto.sh`: arma el SQL y las fotos de los datos ficticios para el piloto en producción, con una carga que se niega si la BD ya tiene catálogo o clientes (docs/05 §7, tarea 8.7).
+
+### Cambiado
+- Guía de despliegue (docs/05 §3): el firewall de hPanel necesita reglas para el 443 y el 80, además del 2222; sin el 443, Cloudflare responde 522.
+
+### Corregido
+- Registro del cliente: en una BD nueva respondía «Ocurrió un error interno» porque no existía la lista por defecto. Una migración crea las listas 1 y 2 si faltan, y el seed ficticio ya no las marca como prueba (ADR-008).
+- Despliegue: la revisión de salud por Cloudflare reintenta cuando curl no logra conectar; antes `bash -e` cortaba el paso al primer intento.
+
 ## [0.9.2] - 2026-12-15
 
+### Seguridad
+- Imágenes de producción: la etapa final instala los parches de seguridad de Debian 12 que la imagen base de Node todavía no trae (zlib, glibc, util-linux, PAM y zstd); Trivy frenó la v0.9.1 con 16 vulnerabilidades altas con arreglo.
+
 ## [0.9.1] - 2026-12-15
+
+### Corregido
+- Despliegue: la revisión de la CI lee el estado de las corridas del push a `main` sin el filtro `&status=success` de la API, que tardaba en ver la CI en verde y frenó la v0.9.0; reintenta si la API falla y avisa en 5 minutos si la CI no corrió.
 
 ## [0.9.0] - 2026-12-15
 
@@ -66,11 +84,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Guía de despliegue (docs/05 §5): subir el certificado de Authenticated Origin Pulls desde Windows PowerShell con un token temporal de la API, y dónde guardar los certificados y las llaves en el PC.
 
 ### Corregido
-- Despliegue: la revisión de la CI lee el estado de las corridas del push a `main` sin el filtro `&status=success` de la API, que tardaba en ver la CI en verde y frenó la v0.9.0; reintenta si la API falla y avisa en 5 minutos si la CI no corrió.
 - CI: la prueba de arranque de la API (`/api/health`) define las variables que exige desde la 3.6 (`WEB_ORIGEN`, `ADMIN_ORIGEN`, `SMTP_URL`, `CORREO_REMITENTE`, `TURNSTILE_SECRET`); fallaba en `dev` desde esa integración.
 
 ### Seguridad
-- Imágenes de producción: la etapa final instala los parches de seguridad de Debian 12 que la imagen base de Node todavía no trae (zlib, glibc, util-linux, PAM y zstd); Trivy frenó la v0.9.1 con 16 vulnerabilidades altas con arreglo.
 - Panel admin (4.1, docs/03 §17): CSP con nonce por solicitud y `strict-dynamic` (sin `unsafe-inline` en los scripts ni `unsafe-eval` en producción); token CSRF solo en memoria; la clave de Turnstile se lee al pedir la página y, si falta en producción, la página falla en vez de usar la de prueba; solo `no_autenticado` y `segundo_factor_pendiente` cierran la sesión en el panel.
 - Panel admin (4.1, revisión): `rutaApi` rechaza rutas que salgan de `/admin-api/` (`..`, `%2e`, `\`, `%5c`) y cada pedido espera a lo sumo 30 s; reintento único ante `csrf_invalido`; salida con respaldo local (`POST /salir` borra la cookie si la API no responde); los _rewrites_ solo existen en desarrollo y `next dev` escucha en `127.0.0.1`; la CSP también se aplica a las precargas y quita `blob:` de `img-src`; el servidor no arranca en producción sin `TURNSTILE_SITE_KEY`; una prueba impide páginas del panel con datos generados en el servidor.
 - Rol de base de datos de la app sin privilegios; imágenes fijadas por digest, sin root ni gestores de paquetes; dependencias con 7 días de madurez.
