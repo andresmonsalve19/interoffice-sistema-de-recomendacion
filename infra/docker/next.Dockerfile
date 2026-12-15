@@ -2,7 +2,8 @@
 # Imagen de las apps Next.js (web, admin) con salida standalone. Uso:
 #   docker build -f infra/docker/next.Dockerfile --build-arg APP=web -t interoffice-web .
 
-# Imagen base fijada por versión y digest (builds reproducibles; Dependabot la actualiza).
+# Imagen base fijada por versión y digest (Dependabot la actualiza); la etapa final suma los
+# parches de Debian del día del build.
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -41,7 +42,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 # Parches de seguridad de Debian que la imagen base fijada todavía no trae (Trivy frenó la v0.9.1).
 # Sin gestores de paquetes de Node en la imagen final (menos superficie tras un RCE).
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+RUN export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # Código de root y solo lectura; solo la caché de Next es escribible por el usuario de la app.
