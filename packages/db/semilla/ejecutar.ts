@@ -25,23 +25,11 @@ const RAIZ = new URL('../../../', import.meta.url);
 const envRaiz = new URL('.env', RAIZ);
 if (existsSync(envRaiz)) process.loadEnvFile(envRaiz);
 
-/** Hojas del Excel de origen (context/07). */
-const LISTAS = [
-  {
-    numero: 1,
-    nombre: 'CLIENTE FINAL',
-    descripcion: 'Lista por defecto: clientes no registrados o recién registrados.',
-    esDefault: true,
-    requiereOtp: false,
-  },
-  {
-    numero: 2,
-    nombre: 'CLIENTE FINAL REPETITIVO',
-    descripcion: 'Clientes repetitivos asignados por Interoffice. Exige OTP al correo registrado.',
-    esDefault: false,
-    requiereOtp: true,
-  },
-] as const;
+/**
+ * Hojas del Excel de origen (context/07). Las listas las crea la migración `listas_base`: si
+ * faltan, el seed falla, para que la CI note una migración que dejó de crearlas.
+ */
+const LISTAS = [1, 2] as const;
 const VIGENCIA = 'ABRIL 2026';
 
 async function main() {
@@ -85,13 +73,15 @@ async function main() {
           categoriaId.set(c.slug, r.id);
         }
         const listaId = new Map<number, string>();
-        for (const l of LISTAS) {
-          const r = await tx.priceList.upsert({
-            where: { numero: l.numero },
-            create: { ...l, vigencia: VIGENCIA },
-            update: { vigencia: VIGENCIA },
-          });
-          listaId.set(l.numero, r.id);
+        for (const numero of LISTAS) {
+          const lista = await tx.priceList.findUnique({ where: { numero }, select: { id: true } });
+          if (!lista) {
+            throw new Error(
+              `Falta la lista ${numero}: la crea la migración listas_base (db:deploy).`,
+            );
+          }
+          await tx.priceList.update({ where: { id: lista.id }, data: { vigencia: VIGENCIA } });
+          listaId.set(numero, lista.id);
         }
 
         // ── Productos (clave natural: código + referencia) e imágenes ──
