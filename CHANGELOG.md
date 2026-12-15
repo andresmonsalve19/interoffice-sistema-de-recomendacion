@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin, modelo de un agente: el modelo se elige de una lista con los modelos de conversación que la clave guardada del proveedor puede usar, con «Otro» para escribir uno; un agente sin modelo trae temperatura y tope de tokens sugeridos (context/12 B79).
+
 ### Corregido
 - `datos-piloto.sh`: la carga se negaba si alguien ya se había registrado desde la web. Ahora solo se niega si ya hay catálogo o clientes ficticios, y los clientes reales se quedan.
 

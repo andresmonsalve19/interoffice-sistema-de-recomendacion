@@ -199,6 +199,27 @@ export interface DatosAgente {
   respaldo: { proveedor: Proveedor; modelo: string } | null;
 }
 
+/**
+ * Temperatura y tope de tokens que el formulario propone a un agente sin modelo guardado
+ * (context/12 B79). Son un punto de partida: se pueden cambiar antes de guardar. Temperatura
+ * baja para respuestas previsibles; el evaluador en 0 para que califique igual cada vez.
+ */
+export const SUGERIDO_AGENTE: Record<Agente, { temperatura: number; maxTokens: number }> = {
+  ASESOR: { temperatura: 0.3, maxTokens: 4000 },
+  REPUESTOS: { temperatura: 0.3, maxTokens: 3000 },
+  COTIZADOR: { temperatura: 0.3, maxTokens: 3000 },
+  GUARDIAN: { temperatura: 0.3, maxTokens: 1500 },
+  EVALUADOR: { temperatura: 0, maxTokens: 3000 },
+  OPTIMIZADOR: { temperatura: 0.3, maxTokens: 4000 },
+};
+
+/** La lista de modelos de un proveedor (`GET /admin-api/ia/modelos`). */
+export type ListaModelos =
+  { estado: 'ok'; modelos: string[] } | { estado: 'sin_clave' | 'no_disponible'; modelos: [] };
+
+/** La opción del desplegable para escribir un modelo que no está en la lista. */
+export const OTRO_MODELO = '__otro__';
+
 /** La ayuda del campo del nombre de un modelo, igual en todos los formularios. */
 export const AYUDA_MODELO =
   'El nombre exacto que da el proveedor en su documentación. En Google puede empezar con models/.';

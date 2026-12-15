@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type AgenteIA,
@@ -10,6 +11,7 @@ import {
   type GatewayIA,
   type GeneradorDeEmbeddings,
   type IntentoFallido,
+  listarModelos,
   type ModeloElegido,
   MODELO_EMBEDDINGS,
   type MotivoLlamada,
@@ -36,7 +38,16 @@ export interface OpcionesGateway {
   tiempoPorIntentoMs?: number;
   /** Otro generador de embeddings para las búsquedas del asesor (sin llamar a OpenAI). */
   fabricaEmbeddings?: FabricaEmbeddings;
+  /** Otro `fetch` para pedir la lista de modelos de un proveedor (sin red). */
+  fetchModelos?: typeof globalThis.fetch;
 }
+
+/** Cuánto se guarda la lista de modelos de un proveedor antes de volver a pedirla. */
+export const VIGENCIA_LISTA_MODELOS_MS = 10 * 60_000;
+
+/** La lista de modelos que el panel ofrece para un proveedor (`GatewayIaService.modelos`). */
+export type ListaModelos =
+  { estado: 'ok'; modelos: string[] } | { estado: 'sin_clave' | 'no_disponible'; modelos: [] };
 
 /**
  * Crea el generador de embeddings con la clave de OpenAI del panel; `alMedir` recibe los tokens
@@ -153,6 +164,15 @@ export class GatewayIaService {
    * el chat de los clientes, no hay nada aquí.
    */
   private readonly sustitutos = new AsyncLocalStorage<ReadonlyMap<AgenteIA, PromptSustituto>>();
+  /**
+   * Listas de modelos por proveedor, con la huella de la clave que las pidió: una clave nueva no
+   * ve la lista de la anterior. Una sola solicitud en curso por proveedor.
+   */
+  private readonly listas = new Map<
+    ProveedorIA,
+    { huella: string; hasta: number; lista: Promise<string[]> }
+  >();
+  private readonly fetchModelos: typeof globalThis.fetch | undefined;
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -160,6 +180,7 @@ export class GatewayIaService {
     @Inject(PresupuestoService) private readonly presupuesto: PresupuestoService,
     @Inject(OPCIONES_GATEWAY) opciones: OpcionesGateway,
   ) {
+    this.fetchModelos = opciones.fetchModelos;
     this.fabricaEmbeddings =
       opciones.fabricaEmbeddings ??
       ((clave, alMedir) =>
@@ -411,6 +432,42 @@ export class GatewayIaService {
         intentos: error.intentos,
         duracionMs: duracion(),
       };
+    }
+  }
+
+  /**
+   * Los modelos de conversación que la clave del proveedor puede usar, para el desplegable del
+   * panel (context/12 B79). Solo el gateway descifra claves (docs/03 §20); la clave nunca sale
+   * en la respuesta ni en el log. Sin clave o si el proveedor falla, el panel deja escribir el
+   * nombre a mano. La lista se guarda 10 minutos: abrir el panel no llama al proveedor cada vez.
+   */
+  async modelos(proveedor: ProveedorIA): Promise<ListaModelos> {
+    const clave = await this.claves.claveActiva(proveedor);
+    if (!clave) return { estado: 'sin_clave', modelos: [] };
+    const huella = createHash('sha256').update(clave).digest('hex');
+    const ahora = Date.now();
+    let guardada = this.listas.get(proveedor);
+    if (!guardada || guardada.huella !== huella || guardada.hasta <= ahora) {
+      const lista = listarModelos(proveedor, clave, {
+        ...(this.fetchModelos ? { fetch: this.fetchModelos } : {}),
+      });
+      guardada = { huella, hasta: ahora + VIGENCIA_LISTA_MODELOS_MS, lista };
+      this.listas.set(proveedor, guardada);
+      // Una falla no se guarda: la próxima vez se vuelve a pedir.
+      const esta = guardada;
+      lista.catch(() => {
+        if (this.listas.get(proveedor) === esta) this.listas.delete(proveedor);
+      });
+    }
+    try {
+      return { estado: 'ok', modelos: await guardada.lista };
+    } catch (error) {
+      this.registro.warn({
+        evento: 'ia.lista_modelos_fallo',
+        proveedor,
+        error: error instanceof Error ? error.message : 'desconocido',
+      });
+      return { estado: 'no_disponible', modelos: [] };
     }
   }
 

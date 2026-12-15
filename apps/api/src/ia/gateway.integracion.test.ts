@@ -61,7 +61,22 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
       doStream: () => Promise.reject(new Error('sin flujo en estas pruebas')),
     };
   };
-  const opciones = { ia: { fabrica, esperaBaseMs: 1 } };
+  /** La lista de modelos que daría OpenAI (sin red); `caidaModelos` la hace fallar. */
+  let caidaModelos = false;
+  const fetchModelos = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(
+      caidaModelos
+        ? new Response('{}', { status: 500 })
+        : Response.json({
+            data: [
+              { id: 'gpt-prueba-b' },
+              { id: 'text-embedding-3-small' },
+              { id: 'gpt-prueba-a' },
+            ],
+          }),
+    ),
+  );
+  const opciones = { ia: { fabrica, esperaBaseMs: 1, fetchModelos } };
 
   const CLAVE_OPENAI = `sk-prueba-${'o'.repeat(30)}OP01`;
   const CLAVE_GOOGLE = `sk-prueba-${'g'.repeat(30)}GO02`;
@@ -554,6 +569,46 @@ describe.skipIf(!conBd)('IA: gateway contra la BD', { timeout: TOPE_E2E }, () =>
         expect((await enviar('POST', '/admin-api/ia/agentes/VENDEDOR/probar')).statusCode).toBe(
           400,
         );
+      },
+      opciones,
+    );
+  });
+
+  it('lista los modelos de conversación con la clave guardada y los guarda 10 minutos', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        const { enviar, bd } = contexto;
+        caidaModelos = false;
+        fetchModelos.mockClear();
+        await preparar(contexto);
+        await bd.aIProviderConfig.deleteMany({ where: { proveedor: 'ANTHROPIC' } });
+        const listar = async (proveedor: string) => {
+          const respuesta = await enviar('GET', `/admin-api/ia/modelos?proveedor=${proveedor}`);
+          expect(respuesta.statusCode).toBe(200);
+          return cuerpo<{ estado: string; modelos: string[] }>(respuesta);
+        };
+
+        expect(await listar('OPENAI')).toEqual({
+          estado: 'ok',
+          modelos: ['gpt-prueba-a', 'gpt-prueba-b'],
+        });
+        const [, init] = fetchModelos.mock.calls[0]!;
+        expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${CLAVE_OPENAI}`);
+        // La segunda vez sale de lo guardado, sin llamar al proveedor.
+        await listar('OPENAI');
+        expect(fetchModelos).toHaveBeenCalledTimes(1);
+        // Sin clave no llama a nadie.
+        expect(await listar('ANTHROPIC')).toEqual({ estado: 'sin_clave', modelos: [] });
+        expect(fetchModelos).toHaveBeenCalledTimes(1);
+        // Si el proveedor falla, lo dice y no guarda la falla.
+        caidaModelos = true;
+        expect(await listar('GOOGLE')).toEqual({ estado: 'no_disponible', modelos: [] });
+        caidaModelos = false;
+        expect((await listar('GOOGLE')).estado).toBe('ok');
+        // Un proveedor que no existe es un error de validación.
+        const otro = await enviar('GET', '/admin-api/ia/modelos?proveedor=OTRO');
+        expect(otro.statusCode).toBe(400);
       },
       opciones,
     );
