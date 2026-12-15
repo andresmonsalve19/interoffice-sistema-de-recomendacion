@@ -4,6 +4,7 @@ import {
   iniciarErroresRemotos,
   reportarError,
 } from '@interoffice/shared/errores-remotos';
+import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
@@ -16,6 +17,13 @@ import { leerEntornoCorreo } from './entorno.js';
  * (`importaciones.ts`, ADR-009).
  */
 const entorno = leerEntornoCorreo();
+// El piloto (context/12 C3) puede desviar las respuestas; se avisa para no olvidarlo en producción.
+// Sin la dirección: los logs no llevan correos.
+if (entorno.CORREO_RESPUESTAS !== CORREO_COMERCIAL) {
+  console.warn(
+    '[worker] las respuestas a las cotizaciones no van a comercial (CORREO_RESPUESTAS).',
+  );
+}
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
 iniciarErroresRemotos({
   dsn: entorno.SENTRY_DSN,
@@ -53,7 +61,7 @@ try {
   await iniciarColaCotizaciones(
     boss,
     bd,
-    enviadorSmtp(transporte, entorno.CORREO_REMITENTE),
+    enviadorSmtp(transporte, entorno.CORREO_REMITENTE, entorno.CORREO_RESPUESTAS),
     (texto) => console.info(texto),
   );
   // Las alertas son un aviso: si no arrancan, las cotizaciones siguen saliendo (revisión 8.5).

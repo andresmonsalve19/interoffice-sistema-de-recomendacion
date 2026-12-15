@@ -194,6 +194,8 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url_app
       SMTP_URL_FILE: /run/secrets/smtp_url
       CORREO_REMITENTE: ${CORREO_REMITENTE:?Falta CORREO_REMITENTE}
+      # Opcional (context/12 C3): vacía, las respuestas a las cotizaciones van a comercial.
+      CORREO_RESPUESTAS: ${CORREO_RESPUESTAS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
     secrets: [database_url_app, smtp_url]
     tmpfs: ['/tmp:size=32m']

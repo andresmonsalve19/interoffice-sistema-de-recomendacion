@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remotos';
+import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
 
@@ -69,6 +70,11 @@ const esquemaEntornoCorreo = esquemaEntorno
       .max(200)
       .regex(/^[^\r\n]+$/)
       .optional(),
+    /**
+     * Adónde llegan las respuestas a las cotizaciones (context/12 C3). Opcional: vacía, van al
+     * correo comercial de context/01. Sirve para probar el piloto sin escribirle a Interoffice.
+     */
+    CORREO_RESPUESTAS: opcional(z.email().max(200)),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.SMTP_URL !== undefined, {
     path: ['SMTP_URL'],
@@ -84,6 +90,7 @@ const esquemaEntornoCorreo = esquemaEntorno
       ...e,
       SMTP_URL,
       CORREO_REMITENTE: e.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
+      CORREO_RESPUESTAS: e.CORREO_RESPUESTAS ?? CORREO_COMERCIAL,
       SMTP_EXIGE_TLS: !(
         esSmtpLocal(SMTP_URL) &&
         (e.NODE_ENV !== 'production' || e.SMTP_SIN_TLS_LOCAL === 'si')
