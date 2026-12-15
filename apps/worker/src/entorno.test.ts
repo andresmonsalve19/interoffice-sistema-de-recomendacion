@@ -61,6 +61,7 @@ describe('leerEntorno (worker)', () => {
     const desarrollo = leerEntornoCorreo({ DATABASE_URL: url });
     expect(desarrollo.SMTP_URL).toBe(SMTP_URL_DESARROLLO);
     expect(desarrollo.CORREO_REMITENTE).toBe(CORREO_REMITENTE_DESARROLLO);
+    expect(desarrollo.CORREO_RESPUESTAS).toBe('comercial@interoffice.com.co');
     expect(desarrollo.SMTP_EXIGE_TLS).toBe(false);
     expect(
       leerEntornoCorreo({ DATABASE_URL: url, SMTP_URL: 'smtp://mailpit:1025' }).SMTP_EXIGE_TLS,
@@ -113,6 +114,22 @@ describe('leerEntorno (worker)', () => {
     expect(() =>
       leerEntornoCorreo({ DATABASE_URL: url, CORREO_REMITENTE: 'a@b.co\r\nBcc: x@y.co' }),
     ).toThrow(/CORREO_REMITENTE/);
+  });
+
+  it('CORREO_RESPUESTAS (context/12 C3): opcional, vacía va a comercial y se valida', () => {
+    const url = 'postgresql://u:p@localhost:5432/db';
+    expect(
+      leerEntornoCorreo({ DATABASE_URL: url, CORREO_RESPUESTAS: 'pruebas@ejemplo.co' })
+        .CORREO_RESPUESTAS,
+    ).toBe('pruebas@ejemplo.co');
+    expect(leerEntornoCorreo({ DATABASE_URL: url, CORREO_RESPUESTAS: '' }).CORREO_RESPUESTAS).toBe(
+      'comercial@interoffice.com.co',
+    );
+    for (const malo of ['no-es-correo', 'a@b.co\r\nBcc: x@y.co', 'Nombre <a@b.co>']) {
+      expect(() => leerEntornoCorreo({ DATABASE_URL: url, CORREO_RESPUESTAS: malo })).toThrow(
+        /CORREO_RESPUESTAS/,
+      );
+    }
   });
 });
 

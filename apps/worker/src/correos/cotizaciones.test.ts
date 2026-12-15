@@ -103,6 +103,7 @@ describe('enviadorSmtp', () => {
         },
       },
       'Interoffice <no-responder@interoffice.localhost>',
+      'comercial@interoffice.com.co',
     );
     const datos = Buffer.from('%PDF-1.7');
     await enviador.enviar({
@@ -123,5 +124,26 @@ describe('enviadorSmtp', () => {
         ],
       },
     ]);
+  });
+
+  it('las respuestas van al correo que se le indique (CORREO_RESPUESTAS)', async () => {
+    const enviados: { replyTo?: string }[] = [];
+    const enviador = enviadorSmtp(
+      {
+        sendMail: (mensaje) => {
+          enviados.push(mensaje);
+          return Promise.resolve();
+        },
+      },
+      'Interoffice <no-responder@interoffice.localhost>',
+      'respuestas@prueba.test',
+    );
+    await enviador.enviar({
+      para: ['cliente@prueba.test'],
+      asunto: 'Asunto',
+      texto: 'Texto',
+      adjunto: { nombre: 'cotizacion-000001.pdf', datos: Buffer.from('%PDF-1.7') },
+    });
+    expect(enviados[0]?.replyTo).toBe('respuestas@prueba.test');
   });
 });

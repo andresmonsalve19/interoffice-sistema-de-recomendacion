@@ -14,7 +14,6 @@ import type { ClientePrisma } from '@interoffice/db';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   COLA_ENVIAR_COTIZACION,
-  CORREO_COMERCIAL,
   OPCIONES_COLA_COTIZACION,
   type TrabajoEnvioCotizacion,
 } from '@interoffice/shared';
@@ -106,17 +105,21 @@ export async function enviarCotizacion(
   return 'SIN_MARCA';
 }
 
-/** El enviador SMTP: remitente fijo y respuestas a comercial (el remitente no se lee). */
+/**
+ * El enviador SMTP: remitente fijo y las respuestas a `respuestas` (el remitente no se lee). En
+ * producción `respuestas` es el correo comercial, salvo que `CORREO_RESPUESTAS` diga otro.
+ */
 export function enviadorSmtp(
   transporte: { sendMail(mensaje: object): Promise<unknown> },
   remitente: string,
+  respuestas: string,
 ): EnviadorCotizacion {
   return {
     async enviar({ para, asunto, texto, adjunto }) {
       await transporte.sendMail({
         from: remitente,
         to: para,
-        replyTo: CORREO_COMERCIAL,
+        replyTo: respuestas,
         subject: asunto,
         text: texto,
         attachments: [
