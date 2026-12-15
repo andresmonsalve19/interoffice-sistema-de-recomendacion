@@ -520,7 +520,7 @@ export function Asesor() {
               ]
                 .filter(Boolean)
                 .join(' ')
-            : `El asesor respondió: ${dicho}`;
+            : `Offi respondió: ${dicho}`;
       // Con tarjetas, un solo anuncio cuando lleguen: dos seguidos se cortan entre sí.
       if (ids.length > 0 && respuesta.fin !== 'error') {
         void cargarTarjetas(idAsesor, ids, anuncioFinal);
@@ -689,7 +689,10 @@ export function Asesor() {
           <AvatarOffi className="size-12 shrink-0" />
           <div>
             <h1 className="text-2xl font-bold text-indigo">
-              Offi <span className="font-sans text-base font-medium text-suave">· su asesor</span>
+              Offi{' '}
+              <span className="font-sans text-base font-medium text-suave">
+                <span aria-hidden="true">· </span>su asesor
+              </span>
             </h1>
             {/* El mismo párrafo que con la sesión lista, en el HTML del servidor: el contenido
                 más grande se pinta sin esperar a leer la sesión (LCP, tarea 6.5). */}
@@ -728,7 +731,10 @@ export function Asesor() {
               tabIndex={-1}
               className={`rounded-sm text-2xl font-bold text-indigo ${FOCO}`}
             >
-              Offi <span className="font-sans text-base font-medium text-suave">· su asesor</span>
+              Offi{' '}
+              <span className="font-sans text-base font-medium text-suave">
+                <span aria-hidden="true">· </span>su asesor
+              </span>
             </h1>
             <p className="text-suave">{INTRODUCCION}</p>
           </div>

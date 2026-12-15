@@ -474,7 +474,7 @@ function Linea({
   return (
     <article
       aria-labelledby={`${id}-nombre`}
-      className={`flex flex-col gap-2 rounded-boton border p-3 ${bloquear ? 'border-error' : confirmarCantidad ? 'border-aviso-borde' : 'border-filete'}`}
+      className={`flex flex-col gap-2 rounded-boton border p-3 ${bloquear ? 'border-error' : confirmarCantidad ? 'border-aviso' : 'border-filete'}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={`${id}-nombre`} className="font-semibold break-words">

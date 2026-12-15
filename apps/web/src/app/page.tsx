@@ -5,9 +5,9 @@ import { Acceso } from './acceso';
 
 /** Tres sillas del catálogo sobre el piso arena del diseño «Luz del Caribe» (decorativas). */
 const SILLAS = [
-  { src: '/entrada/milo-gr.webp', ancho: 282, alto: 417, clase: 'h-40 sm:h-56 lg:h-60' },
-  { src: '/entrada/milo-pr.webp', ancho: 290, alto: 477, clase: 'h-48 sm:h-64 lg:h-72' },
-  { src: '/entrada/bruna-br006pp.webp', ancho: 255, alto: 418, clase: 'h-36 sm:h-52 lg:h-56' },
+  { src: '/entrada/milo-gr.webp', ancho: 282, alto: 417, clase: 'h-32 sm:h-56 lg:h-60' },
+  { src: '/entrada/milo-pr.webp', ancho: 290, alto: 477, clase: 'h-40 sm:h-64 lg:h-72' },
+  { src: '/entrada/bruna-br006pp.webp', ancho: 255, alto: 418, clase: 'h-28 sm:h-52 lg:h-56' },
 ] as const;
 
 export default function Inicio() {
@@ -33,7 +33,7 @@ export default function Inicio() {
           {/* El piso: blanco arriba y arena abajo, con la sombra de cada silla. */}
           <div
             aria-hidden="true"
-            className="mt-8 flex flex-1 items-end justify-center gap-6 bg-[linear-gradient(180deg,#fff_0_58%,var(--color-arena)_58%)] px-4 pt-6 pb-8 sm:gap-12 lg:mt-auto lg:min-h-[22rem] lg:pb-10"
+            className="mt-8 flex flex-1 items-end justify-center gap-3 overflow-hidden bg-[linear-gradient(180deg,#fff_0_58%,var(--color-arena)_58%)] px-4 pt-6 pb-8 sm:gap-12 lg:mt-auto lg:min-h-[22rem] lg:pb-10"
           >
             {SILLAS.map((s) => (
               <span
@@ -52,14 +52,14 @@ export default function Inicio() {
             ))}
           </div>
         </section>
-        <aside
+        <section
           aria-label="Identificación"
           className="flex items-start justify-center border-filete px-4 py-8 sm:px-6 lg:flex-1 lg:items-center lg:border-l lg:py-12"
         >
           <div className="w-full max-w-md">
             <Acceso claveSitio={claveSitioTurnstile()} />
           </div>
-        </aside>
+        </section>
       </main>
     </>
   );
