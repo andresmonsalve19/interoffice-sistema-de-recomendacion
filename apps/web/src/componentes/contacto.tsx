@@ -1,7 +1,7 @@
 import { CORREO_COMERCIAL, enlaceTelefono, TELEFONOS_COMERCIAL } from '@interoffice/shared';
 import { FOCO } from './ui';
 
-const ENLACE = `rounded-sm whitespace-nowrap text-sky-800 underline underline-offset-2 hover:text-sky-950 ${FOCO}`;
+const ENLACE = `rounded-sm whitespace-nowrap text-marino underline underline-offset-2 hover:text-marino ${FOCO}`;
 
 /** Teléfonos y correo de comercial (context/01), para hablar con una persona. */
 export function Contacto({ className = '' }: { className?: string }) {

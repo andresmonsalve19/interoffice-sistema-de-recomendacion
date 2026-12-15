@@ -15,12 +15,12 @@ export function Precio({
   compacto?: boolean;
 }) {
   if (tarjeta.precioSinIva === null) {
-    return <p className="text-sm font-medium text-neutral-800">Precio a consultar con comercial</p>;
+    return <p className="text-sm font-medium text-tinta">Precio a consultar con comercial</p>;
   }
   return (
-    <p className={compacto ? 'font-semibold' : 'text-lg font-semibold'}>
+    <p className={compacto ? 'font-semibold' : 'font-titulo text-xl font-bold text-tinta'}>
       {pesos(tarjeta.precioSinIva)}{' '}
-      <span aria-hidden="true" className="text-sm font-normal">
+      <span aria-hidden="true" className="font-sans text-sm font-normal text-suave">
         + IVA {TASA_IVA} %
       </span>
       <span className="sr-only"> más IVA del {TASA_IVA} %</span>
@@ -29,9 +29,12 @@ export function Precio({
 }
 
 const ESTADOS: Record<TarjetaProducto['estado'], { texto: string; clase: string } | null> = {
-  DISPONIBLE: { texto: 'Disponible', clase: 'border-emerald-700 bg-emerald-50 text-emerald-900' },
-  AGOTADO: { texto: 'Agotado', clase: 'border-red-700 bg-red-50 text-red-900' },
-  PROXIMAMENTE: { texto: 'Próximamente', clase: 'border-amber-700 bg-amber-50 text-amber-950' },
+  DISPONIBLE: { texto: 'Disponible', clase: 'border-ok-borde bg-ok-fondo text-ok-texto' },
+  AGOTADO: { texto: 'Agotado', clase: 'border-error-borde bg-error-fondo text-error-texto' },
+  PROXIMAMENTE: {
+    texto: 'Próximamente',
+    clase: 'border-aviso-borde bg-aviso-fondo text-aviso-texto',
+  },
   // Adicionales que no manejan stock (context/09): no se dice nada.
   NO_APLICA: null,
 };

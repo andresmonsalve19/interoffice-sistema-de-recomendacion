@@ -98,7 +98,7 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   const enviados = await simularAsesor(page);
 
   await entrar(page);
-  await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Offi · su asesor' })).toBeFocused();
 
   // En pantalla táctil Enter hace un salto de línea; se envía con el botón.
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
