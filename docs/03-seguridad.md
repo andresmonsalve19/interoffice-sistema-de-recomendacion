@@ -82,7 +82,7 @@ Auditoría de `auditor-seguridad` sobre el entorno Docker y la CI (2026-12-10).
 **Implementado:**
 
 - **Rol de base de datos de la app sin privilegios** (`infra/postgres/init/02-roles.sh`): `NOSUPERUSER`, sin `CREATEDB`, `CREATEROLE` ni `BYPASSRLS`; solo `SELECT/INSERT/UPDATE/DELETE` sobre las tablas que cree el dueño (privilegios por defecto) y sin `CREATE` en la base ni en `public`. El esquema `pgboss` se crea de antemano, propiedad del rol de la app. El superusuario solo se usa para migraciones e inicialización.
-- Imágenes base (Node, pgvector, Mailpit) **fijadas por digest**; Dependabot las actualiza.
+- Imágenes base (Node, pgvector, Mailpit) **fijadas por digest**; Dependabot las actualiza. La etapa final de las imágenes propias suma los parches de Debian del día del build (`apt-get upgrade`, ADR-031 «Cambios»): la trazabilidad la dan el SBOM y la firma por digest.
 - Imagen final: código propiedad de root y no escribible, ejecución como `node`, sin npm, npx, corepack ni yarn.
 - `.dockerignore` excluye `.env*`, claves, `.git`, `docs/`, `context/` y `assets/`.
 - Dependencias: `minimumReleaseAge` de 7 días en pnpm, `cooldown` de 7 días en Dependabot y `pnpm audit --prod` en CI.

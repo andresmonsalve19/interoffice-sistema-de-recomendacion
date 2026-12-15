@@ -2,7 +2,8 @@
 # Imagen de las apps Node sin frontend (api, worker). Uso:
 #   docker build -f infra/docker/node.Dockerfile --build-arg APP=api -t interoffice-api .
 
-# Imagen base fijada por versión y digest (builds reproducibles; Dependabot la actualiza).
+# Imagen base fijada por versión y digest (Dependabot la actualiza); la etapa final suma los
+# parches de Debian del día del build.
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -37,8 +38,10 @@ FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66f
 ENV NODE_ENV=production \
     UV_THREADPOOL_SIZE=8
 WORKDIR /app
-# Sin gestores de paquetes en la imagen final (menos superficie tras un RCE).
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+# Parches de seguridad de Debian que la imagen base fijada todavía no trae (Trivy frenó la v0.9.1).
+# Sin gestores de paquetes de Node en la imagen final (menos superficie tras un RCE).
+RUN export DEBIAN_FRONTEND=noninteractive && apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 # Archivos de root y solo lectura para el usuario de la app: un RCE no puede reescribir el código.
 COPY --from=build /salida .
