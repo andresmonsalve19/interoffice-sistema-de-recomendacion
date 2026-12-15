@@ -1,6 +1,8 @@
 /**
- * Seed de DATOS FICTICIOS (tarea 2.2): catálogo, listas 1 y 2, paquetes, stock, imágenes,
- * compatibilidades y 65 clientes, todo marcado `esPrueba`. Lee context/data.
+ * Seed de DATOS FICTICIOS (tarea 2.2): catálogo, precios de las listas 1 y 2, paquetes, stock,
+ * imágenes, compatibilidades y 65 clientes, todo marcado `esPrueba`. Lee context/data. Las listas
+ * son estructura (las crea la migración `listas_base`, esPrueba = false): el seed solo les pone
+ * la vigencia y sus precios.
  *
  * Uso:  pnpm db:semilla   (con las migraciones aplicadas)
  *
@@ -65,7 +67,6 @@ async function main() {
           clientes: await tx.client.count({ where: { esPrueba: false } }),
           productos: await tx.product.count({ where: { esPrueba: false } }),
           paquetes: await tx.productBundle.count({ where: { esPrueba: false } }),
-          listas: await tx.priceList.count({ where: { esPrueba: false } }),
         };
         if (Object.values(reales).some((n) => n > 0)) {
           throw new Error(
@@ -85,11 +86,10 @@ async function main() {
         }
         const listaId = new Map<number, string>();
         for (const l of LISTAS) {
-          const datos = { ...l, vigencia: VIGENCIA, esPrueba: true };
           const r = await tx.priceList.upsert({
             where: { numero: l.numero },
-            create: datos,
-            update: datos,
+            create: { ...l, vigencia: VIGENCIA },
+            update: { vigencia: VIGENCIA },
           });
           listaId.set(l.numero, r.id);
         }
@@ -163,7 +163,9 @@ async function main() {
 
         // ── Precios (COP sin IVA) y compatibilidades: se reemplazan completos, así un precio o
         // una compatibilidad que sale de las fuentes no queda huérfano en la BD. ──
-        await tx.priceListItem.deleteMany({ where: { lista: { esPrueba: true } } });
+        await tx.priceListItem.deleteMany({
+          where: { OR: [{ producto: { esPrueba: true } }, { paquete: { esPrueba: true } }] },
+        });
         await tx.priceListItem.createMany({
           data: s.precios.map((x) => ({
             priceListId: listaId.get(x.lista)!,
