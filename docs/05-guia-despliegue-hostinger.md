@@ -76,7 +76,7 @@ sudo bash /root/vps/verificar.sh --usuario deploy --puerto 2222
   - En Linux: `docker run --rm -v "$PWD/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`.
   - En Git Bash: `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W)/infra/vps:/vps:ro" node:24-bookworm-slim bash /vps/probar.sh`.
 - Si algo sale mal, la sesión de root sigue abierta y el panel de Hostinger tiene una consola web.
-- Activa también el **firewall del panel de Hostinger** con las mismas reglas (doble capa): primero el 2222 y, después de `cerrar`, quita el 22.
+- Activa también el **firewall del panel de Hostinger** (hPanel → VPS → Seguridad → Firewall, doble capa). Bota todo lo que no tenga una regla, así que, encima del «Drop» final, agrega «Accept, TCP, Any» para el **22** (mientras no corras `cerrar`), el **2222**, el **443** y el **80**. Después de `cerrar`, quita el 22. A diferencia de UFW, aquí sí van el 443 y el 80: sin ellos, Cloudflare responde **522** aunque todo esté sano en el servidor. El origen «Any» basta, porque el filtro `INTEROFFICE-CLOUDFLARE` de este paso solo deja pasar a Cloudflare.
 - ⚠️ En el `docker-compose.yml` **solo Caddy** publica puertos, y solo el 80 y el 443 en TCP. Postgres y la API no publican puertos.
 - ⚠️ Con el filtro, Let's Encrypt no llega al origen por HTTP-01. Caddy usa el certificado de origen de Cloudflare (o DNS-01).
 - Sin reenvíos: no hay túneles SSH hacia Postgres. Para consultar la BD: `interoffice-compose exec postgres psql …` (§7).
