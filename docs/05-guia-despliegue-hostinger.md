@@ -130,13 +130,23 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
   openssl verify -purpose sslclient -CAfile aop-ca.pem aop-cliente.pem   # aop-cliente.pem: OK
   rm aop-ca.key aop-cliente.csr aop-cliente.ext aop-ca.srl   # la CA no firma nada más
   ```
-  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`). Después borra `aop-cliente.key`: solo Cloudflare la necesita.
+  1. Sube a Cloudflare el certificado **hoja** con su llave (`aop-cliente.pem` y `aop-cliente.key`), no la CA, con el endpoint «Upload a zone-level client certificate» de la API de Cloudflare (si se sube la CA, responde `missing leaf certificate`). Hace falta un token de la API temporal (Profile → API Tokens → *Zone policy* solo con *SSL and Certificates: Edit* en la zona, 7 días) y el Zone ID (Overview de la zona, sección API). Desde Windows PowerShell 5.1, lee los archivos con `[IO.File]::ReadAllText` y no con `Get-Content`: `ConvertTo-Json` agrega las propiedades del archivo y Cloudflare responde 400.
+     ```powershell
+     $zona = Read-Host "Zone ID"
+     $s = Read-Host "Token" -AsSecureString
+     $token = [System.Net.NetworkCredential]::new('', $s).Password
+     $cuerpo = @{ certificate = [IO.File]::ReadAllText("$PWD\aop-cliente.pem"); private_key = [IO.File]::ReadAllText("$PWD\aop-cliente.key") } | ConvertTo-Json
+     try { $r = Invoke-RestMethod -Method Post -Uri "https://api.cloudflare.com/client/v4/zones/$zona/origin_tls_client_auth" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body $cuerpo } catch { $_.ErrorDetails.Message }
+     $r.result | Select-Object id, status, expires_on   # pending_deployment y luego active
+     Remove-Variable token, s, cuerpo
+     ```
+     Después borra `aop-cliente.key` (solo Cloudflare la necesita) y el token de la API.
   2. Activa Authenticated Origin Pulls **de zona** (no el global): página **Origin Server** → pestaña **Authenticated Origin Pulls** → sección **Zone-level** en **On**, o el endpoint «Set Enablement for Zone». Exige el modo SSL/TLS Full o más alto. Mientras el origen no pida el certificado, activarlo no cambia nada. **Los dos hosts** (`DOMINIO_WEB` y `DOMINIO_ADMIN`) tienen que estar en una zona con esto activo: si están en zonas distintas, sube el certificado y actívalo en las dos.
   3. Instala solo el certificado de la CA en el VPS y despliega (o vuelve a desplegar el mismo tag) para que Caddy lo cargue. Desde ese momento Caddy lo exige: si el paso 2 no quedó bien, el sitio deja de responder.
      ```bash
      sudo install -o 10080 -g 10080 -m 400 aop-ca.pem /opt/interoffice/certs/
      ```
-  4. Guarda `aop-ca.pem` y `aop-cliente.pem` (son públicos) con la documentación del servidor. Ninguna llave se guarda: ni la de la CA ni la de la hoja.
+  4. Guarda `aop-ca.pem` y `aop-cliente.pem` (son públicos) fuera del repo, en la carpeta de los certificados de tu PC junto a `origen.pem`, con una copia en el gestor de contraseñas o en una nube privada. Sirven para saber qué CA está instalada y cuándo vence la hoja; si se pierden no pasa nada (la CA también está en el VPS y Cloudflare muestra la hoja). Ninguna llave se guarda: ni la de la CA ni la de la hoja.
   5. **Renovar** (antes de que venzan los 825 días) se hace con una CA nueva, sin cortar el sitio:
      1. Repite los comandos de arriba en otra carpeta: CA y hoja nuevas.
      2. Junta las dos CA en el VPS y despliega: `cat aop-ca.pem nueva/aop-ca.pem > ambas.pem` e instálalo como `/opt/interoffice/certs/aop-ca.pem`. Caddy acepta hojas de cualquiera de las dos.
