@@ -5,10 +5,11 @@
 # cada firma antes de levantar nada (infra/scripts/desplegar.sh).
 #
 # Si se corta el SSH, el VPS termina solo (y vuelve atrás si hace falta): la CI no revierte.
-# Protecciones que se configuran en GitHub (docs/05 §6): un ruleset que deja crear tags v* solo a
-# los administradores, y el entorno produccion con revisores y «Prevent self-review».
+# El repositorio es privado y de una cuenta personal Free (context/12 C5): GitHub no ofrece ahí
+# entornos ni rulesets de tags, así que los secretos son del repositorio y la única aprobación es
+# crear el tag desde main (docs/05 §6, ADR-031). Riesgo aceptado mientras solo el usuario escriba.
 #
-# Lo que crea el usuario en GitHub (Settings → Environments → produccion, con revisores):
+# Lo que crea el usuario en GitHub (Settings → Secrets and variables → Actions, del repositorio):
 #   secretos  COSIGN_PRIVATE_KEY, COSIGN_PASSWORD, VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS
 #   variables VPS_PUERTO (2222), DOMINIO_WEB
 name: Despliegue
@@ -170,8 +171,8 @@ jobs:
     needs: [construir, revisar]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Los secretos de firma y del VPS solo existen aquí, con la aprobación del entorno.
-    environment: produccion
+    # Solo este job lee los secretos de firma y del VPS. Sin entorno de GitHub (plan Free, C5): llega
+    # aquí solo con un tag v* cuyo commit está en main y pasó la CI (job comprobar).
     permissions:
       contents: read
       packages: write

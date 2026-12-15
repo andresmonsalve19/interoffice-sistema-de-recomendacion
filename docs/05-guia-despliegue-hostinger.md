@@ -155,20 +155,17 @@ sudo install -o root -g root -m 755 /tmp/compose.sh /usr/local/bin/interoffice-c
 ## 6. CI/CD con GitHub Actions
 Desplegar es **crear un tag `vX.Y.Z` en `main`** (con la autorización del usuario, [docs/08 §5](08-flujo-git-y-versionado.md)). Se puede repetir a mano desde Actions → Despliegue, eligiendo el tag; desde una rama no corre. Detalle y razones en [ADR-031](adr/031-despliegue-a-produccion.md).
 
-**Lo que configura el usuario en GitHub:**
-- Settings → Rules → **ruleset de tags** para `v*`: crear, mover y borrar solo para los administradores (el bypass), así nadie más puede disparar un despliegue con un tag.
-- Settings → Environments → **`produccion`**: revisores obligatorios con **«Prevent self-review»** (quien empuja el tag no aprueba su propio despliegue) y despliegue solo desde tags `v*`.
-
-En ese entorno van:
+**Lo que configura el usuario en GitHub.** El repositorio es privado y de una cuenta personal con el plan Free (context/12 C5). En ese plan GitHub no ofrece entornos (*Environments*) ni rulesets en repositorios privados, así que todo va en **Settings → Secrets and variables → Actions**, como secretos y variables **del repositorio**:
 - Secretos `COSIGN_PRIVATE_KEY` y `COSIGN_PASSWORD`: el par se crea una vez en tu PC con cosign (`cosign generate-key-pair`, con una contraseña larga del gestor). La pública `cosign.pub` va al VPS (§5) y puede ir al repo; la privada y la contraseña solo a GitHub y al gestor de contraseñas.
 - Secretos `VPS_HOST`, `VPS_SSH_KEY` (la privada de la llave de la CI, §5) y `VPS_KNOWN_HOSTS` (salida de `ssh-keyscan -p 2222 IP`, comparada con la huella que muestra la consola de Hostinger). `VPS_HOST` tiene que ser exactamente el nombre o la IP que se usó en `ssh-keyscan`; si no, ssh no encuentra el host conocido y el despliegue falla.
 - Variables `VPS_PUERTO=2222` y `DOMINIO_WEB`.
+- **Riesgo aceptado (plan Free):** un secreto del repositorio lo puede leer cualquier flujo que corra en el repo, y cualquiera con permiso de escritura puede crear un tag `v*`. Quien escriba en el repo podría firmar y desplegar su propia imagen. Por eso **nadie más debe tener permiso de escritura** y la cuenta dueña lleva segundo factor. Los forks y Dependabot no reciben estos secretos. Si se suma otra persona con escritura, pasar a GitHub Pro (US$4 al mes) o a una organización Team y volver al entorno `produccion` solo para tags `v*` y al ruleset de tags (ADR-031).
 
 **Workflow [`deploy.yml`](../.github/workflows/deploy.yml):**
 1. **comprobar**: el commit del tag tiene que estar en `main` y la CI (`ci.yml`) tiene que haber pasado en ese mismo commit; si sigue corriendo, espera hasta 30 minutos.
 2. **construir** (una por imagen: api, worker, web, admin, migraciones y `despliegue`, que trae el compose, el Caddyfile y los scripts de PostgreSQL): construye sin caché, con SBOM y procedencia, y sube `ghcr.io/<dueño>/interoffice-<app>:<sha>`.
 3. **revisar**: Trivy (fijado por digest), en un job que solo puede leer paquetes, frena la versión si hay vulnerabilidades altas o críticas con arreglo.
-4. **desplegar** (entorno `produccion`): firma los 6 digests con cosign, con la llave propia, sin el registro público (el repositorio es privado y el registro mostraría su nombre) y con la app y el commit como anotaciones, y corre por SSH `desplegar <sha>`.
+4. **desplegar** (el único job que lee los secretos): firma los 6 digests con cosign, con la llave propia, sin el registro público (el repositorio es privado y el registro mostraría su nombre) y con la app y el commit como anotaciones, y corre por SSH `desplegar <sha>`.
 5. En el VPS, `interoffice-desplegar` ([`infra/scripts/desplegar.sh`](../infra/scripts/desplegar.sh)), en su propia sesión (si se corta el SSH, termina igual):
    - toma un candado (un despliegue a la vez) y, por cada imagen, **verifica la firma con `cosign.pub`** (app y commit incluidos) y trae justo el digest firmado; si una falla, no sigue;
    - saca los archivos de la imagen `despliegue` a `versiones/<sha>/` y escribe `despliegue.env` con los seis digests; el Caddyfile y los scripts de PostgreSQL quedan en `archivos/<nombre>-<huella>`;
@@ -186,7 +183,7 @@ En ese entorno van:
 ## 7. Primer arranque
 Los comandos manuales usan `interoffice-compose` (`docker compose` sobre la versión `actual`, con el `.env`, su `despliegue.env` y los rangos). `up`, `down`, `pull`, `build`, `rm` y `create` no van por ahí: para eso está `interoffice-desplegar`.
 
-1. Crear el primer tag (§6) y aprobar el despliegue en GitHub. Revisar `interoffice-desplegar estado` y `interoffice-compose logs --tail 100`.
+1. Crear el primer tag (§6), con la autorización del usuario para `main`. Revisar `interoffice-desplegar estado` y `interoffice-compose logs --tail 100`.
    - El primer `up` crea la BD: la extensión `vector` y los roles salen de `postgres/init/` (dueño para las migraciones y uno sin privilegios para la app). La extensión no es *trusted*: en una base restaurada con un dueño sin superusuario, `CREATE EXTENSION vector` se corre a mano primero ([ADR-005](adr/005-embeddings-del-catalogo.md)).
 2. **Embeddings**: `interoffice-compose --profile herramientas run --rm embeddings productos`. Usa `secretos/openai_api_key`, que solo ve ese contenedor.
 3. **Datos del piloto**: el seed ficticio (`pnpm db:semilla`) **no corre en el VPS**: solo acepta `NODE_ENV=development|test` y una base local. Cómo se cargan los datos del piloto (tarea 8.7) está por decidir con el usuario (ver [context/12](../context/12-pendientes-y-preguntas.md)).

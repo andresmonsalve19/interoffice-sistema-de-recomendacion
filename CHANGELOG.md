@@ -56,6 +56,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Navegación del panel: «Mi cuenta» pasa al encabezado junto a «Salir», «IA» en vez de «Inteligencia artificial» y menú desplegable en pantallas angostas.
 - El admin tiene un solo rol con acceso completo (decisión del usuario, 3.3): se quitan `AdminUser.rol` y el tipo `RolAdmin` (migración `sin_roles_admin`) y la opción `--rol` de la consola. Las respuestas de la sesión ya no traen el rol.
 - La revisión del .xlsx de `packages/importacion` queda partida en módulos (zip, libro, hoja, textos, estilos, paquete, XML, topes y presupuesto), con un solo parser de saxes, la decodificación UTF-8 estricta en todas las partes y una sola conversión de columnas (tarea 2.7, sin cambio de comportamiento).
+- Despliegue sin el entorno `produccion` de GitHub: el repositorio es privado en una cuenta Free, así que los secretos y variables del despliegue son del repositorio y la aprobación es crear el tag desde `main` (ADR-031, «Cambios»; context/12 C5).
 
 ### Corregido
 - CI: la prueba de arranque de la API (`/api/health`) define las variables que exige desde la 3.6 (`WEB_ORIGEN`, `ADMIN_ORIGEN`, `SMTP_URL`, `CORREO_REMITENTE`, `TURNSTILE_SECRET`); fallaba en `dev` desde esa integración.
