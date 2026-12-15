@@ -6,7 +6,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 ## [Unreleased]
 
 ### Corregido
-- `datos-piloto.sh`: la carga se negaba si alguien ya se había registrado desde la web. Ahora solo se niega si ya hay catálogo o clientes ficticios, y los registrados se quedan.
+- `datos-piloto.sh`: la carga se negaba si alguien ya se había registrado desde la web. Ahora solo se niega si ya hay catálogo o clientes ficticios, y los clientes reales se quedan.
 
 ## [0.9.3] - 2026-12-15
 

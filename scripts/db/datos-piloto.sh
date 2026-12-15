@@ -11,8 +11,8 @@
 # Deja dos archivos:
 #  - datos-piloto.sql: categorías, productos, paquetes, precios de las listas 1 y 2,
 #    compatibilidades, imágenes y 65 clientes, todo `esPrueba`. Va en una transacción y se
-#    niega si la BD ya tiene catálogo o clientes ficticios. Los clientes que ya se registraron
-#    desde la web se quedan.
+#    niega si la BD ya tiene catálogo o clientes ficticios. Los clientes reales (no `esPrueba`)
+#    se quedan.
 #    Las listas no van: las crea la migración `listas_base` (ADR-008) y aquí se buscan por
 #    número, porque sus id son otros en cada BD.
 #  - imagenes-piloto.tar: las fotos del catálogo (context/catalogo/imagenes), con las rutas
@@ -88,7 +88,7 @@ rm -f "$ARCHIVO"
   cat <<'SQL'
 -- DATOS FICTICIOS del piloto (scripts/db/datos-piloto.sh). Todo va marcado esPrueba.
 -- Se carga una sola vez, en una BD sin catálogo ni clientes ficticios (docs/05 §7). Los clientes
--- que ya se registraron desde la web (no son de prueba) se quedan; si alguno tiene el mismo
+-- reales (no esPrueba: registrados en la web, creados en el panel o por Excel) se quedan; si alguno tiene el mismo
 -- documento que uno ficticio, la carga falla entera y no cambia nada.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -98,7 +98,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public."Category") OR EXISTS (SELECT 1 FROM public."Product")
      OR EXISTS (SELECT 1 FROM public."ProductBundle") OR EXISTS (SELECT 1 FROM public."Client" WHERE "esPrueba")
      OR EXISTS (SELECT 1 FROM public."PriceListItem") THEN
-    RAISE EXCEPTION 'La BD ya tiene catálogo o clientes ficticios: los datos piloto ya se cargaron. No se cambió nada.';
+    RAISE EXCEPTION 'La BD ya tiene catálogo o clientes ficticios (¿ya se cargó el piloto?). No se cambió nada.';
   END IF;
   IF (SELECT count(*) FROM public."PriceList" WHERE numero IN (1, 2)) <> 2 THEN
     RAISE EXCEPTION 'Faltan las listas 1 y 2 (migración listas_base). No se cambió nada.';
