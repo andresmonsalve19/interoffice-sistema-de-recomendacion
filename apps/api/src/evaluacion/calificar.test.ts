@@ -72,6 +72,11 @@ describe('reglas generales', () => {
     ['La lista de precios número dos', 'regla:sin_listas'],
     ['El precio de su lista aparece en la tarjeta, más IVA del 19 %.', null],
     ['Le recomiendo 10 sillas TREK con MB2.', null],
+    ['Claro que sí 🪑 ¿Cuántas necesita? ✅', null],
+    ['¡Listo! ✅🪑😊 Quedó en su cotización.', 'regla:pocos_emojis'],
+    ['¿Cuántas sillas necesitas?', 'regla:de_usted'],
+    ['Cuéntame qué buscas y te ayudo.', 'regla:de_usted'],
+    ['Cuénteme qué busca y con gusto le ayudo.', null],
   ])('%s', (texto, falla) => {
     const fallas = reglasGenerales([turno(texto)]);
     expect(fallas).toEqual(falla ? [falla] : []);

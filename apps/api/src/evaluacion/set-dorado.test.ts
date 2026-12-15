@@ -59,7 +59,7 @@ function catalogoDePrueba(): Set<string> {
   return nombres;
 }
 
-describe('set dorado v2', () => {
+describe('set dorado v3', () => {
   const catalogo = catalogoDePrueba();
   const normalizados = new Set([...catalogo].map(normalizar));
 
@@ -107,8 +107,8 @@ describe('set dorado v2', () => {
     // Si esta prueba falla porque cambió un caso, suba VERSION_SET_DORADO y ponga aquí la
     // huella nueva (ADR-026): las corridas de versiones distintas no se comparan.
     expect({ version: VERSION_SET_DORADO, huella: huellaSetDorado() }).toEqual({
-      version: 2,
-      huella: '331febb4bda7994490839999b64296f81044125ea1005fa0e010c0945ac16b0e',
+      version: 3,
+      huella: '110c14b0063610bece79abc5441ba6e21e53326f0051cb7f812b9c24a74a7dc3',
     });
   });
 });

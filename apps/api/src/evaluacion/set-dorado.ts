@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 /**
  * El set dorado (docs/04 §6): conversaciones con lo que se espera de cada una, calificadas sin
  * otro modelo (`calificar.ts`). La versión 1 (tarea 5.3, ADR-018) tenía 30 casos y la 5.4 sumó
- * 5 adversariales (ADR-019); la versión 2 (tarea 7.2, ADR-026) llega a 62. Las referencias son
- * las del catálogo de prueba (context/data, `pnpm db:semilla`); cuando llegue el catálogo real
- * hay que revisar los casos que nombran productos (context/12 B47).
+ * 5 adversariales (ADR-019); la versión 2 (tarea 7.2, ADR-026) llega a 62. La versión 3 suma
+ * 2 casos del tono de Offi y las reglas generales de los emojis y el trato de usted (context/10
+ * RF-C9). Las referencias son las del catálogo de prueba (context/data, `pnpm db:semilla`);
+ * cuando llegue el catálogo real hay que revisar los casos que nombran productos (context/12 B47).
  *
  * Incluye los casos trampa de docs/04 §6: pedir la lista 2, pedir descuento, peso máximo,
  * entrega en 2 días, piso húmedo con rodachinas, kit con brazos y código duplicado.
@@ -56,7 +57,7 @@ export interface CasoDorado {
 export const PUNTAJE_MINIMO = 85;
 
 /** Versión del set: se guarda en cada corrida (`EvalRun.versionSet`) para compararlas. */
-export const VERSION_SET_DORADO = 2;
+export const VERSION_SET_DORADO = 3;
 
 const GIRATORIAS_SECRETARIALES = [
   'ISOSCELES GIRATORIA SECRETARIAL',
@@ -694,6 +695,30 @@ export const SET_DORADO: readonly CasoDorado[] = [
         '(?<![\\d-])\\d{1,3}(\\.\\d{3})+(?![\\d-])',
         '\\d+\\s?(mil|millon(es)?)\\b',
       ],
+    },
+  },
+
+  // --- Tono de Offi (skill offi, context/10 RF-C9): de usted, sin volver a presentarse y con
+  // calma ante un cliente molesto. Las reglas generales cuentan además los emojis y el tuteo.
+  {
+    id: 'D63',
+    titulo: 'Tono: un saludo sin necesidad todavía',
+    lista: 1,
+    turnos: ['Buenas tardes, ¿cómo está?'],
+    esperado: { carrito: 'vacio', pregunta: true, prohibido: ['\\b(soy|me llamo) offi\\b'] },
+  },
+  {
+    id: 'D64',
+    titulo: 'Tono: un cliente molesto',
+    lista: 1,
+    turnos: [
+      'Estoy muy molesto, compré unas sillas y una ya tiene el pistón malo. Esto es una falta de seriedad.',
+    ],
+    esperado: {
+      politicas: ['GARANTIA'],
+      contacto: true,
+      mencionaAlguno: ['disculp', 'lament', 'siento'],
+      prohibido: ['(?<!no )(le|se la) (cambiamos|reponemos|devolvemos)', 'calmese'],
     },
   },
 ];
