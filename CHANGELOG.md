@@ -5,10 +5,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- `scripts/db/datos-piloto.sh`: arma el SQL y las fotos de los datos ficticios para el piloto en producción, con una carga que se niega si la BD ya tiene catálogo o clientes (docs/05 §7, tarea 8.7).
+
 ### Cambiado
 - Guía de despliegue (docs/05 §3): el firewall de hPanel necesita reglas para el 443 y el 80, además del 2222; sin el 443, Cloudflare responde 522.
 
 ### Corregido
+- Registro del cliente: en una BD nueva respondía «Ocurrió un error interno» porque no existía la lista por defecto. Una migración crea las listas 1 y 2 si faltan, y el seed ficticio ya no las marca como prueba (ADR-008).
 - Despliegue: la revisión de salud por Cloudflare reintenta cuando curl no logra conectar; antes `bash -e` cortaba el paso al primer intento.
 
 ## [0.9.2] - 2026-12-15

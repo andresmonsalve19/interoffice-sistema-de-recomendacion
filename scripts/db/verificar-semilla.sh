@@ -2,7 +2,8 @@
 # Verifica el seed ficticio (`pnpm db:semilla`) contra la BD real, conectado como el rol de la
 # aplicación. Se corre después de cargarlo (dos veces, para probar la idempotencia):
 #  - los conteos esperados (si el seed duplicara imágenes, precios o compatibilidades, falla);
-#  - las listas: la 1 por defecto sin OTP, la 2 con OTP, y 23 clientes en la 2;
+#  - las listas: la 1 por defecto sin OTP, la 2 con OTP (de la migración, no de prueba), y 23
+#    clientes en la 2;
 #  - la auditoría guarda solo conteos;
 #  - las guardas: se niega con NODE_ENV=production, con un host remoto y con datos reales.
 #
@@ -37,10 +38,11 @@ esperar 'categorías' 'SELECT count(*) FROM "Category"' 23
 esperar 'clientes' 'SELECT count(*) FROM "Client" WHERE "esPrueba"' 65
 esperar 'datos que no son de prueba' \
   'SELECT (SELECT count(*) FROM "Client" WHERE NOT "esPrueba")
-        + (SELECT count(*) FROM "Product" WHERE NOT "esPrueba")
-        + (SELECT count(*) FROM "PriceList" WHERE NOT "esPrueba")' 0
+        + (SELECT count(*) FROM "Product" WHERE NOT "esPrueba")' 0
 
 echo 'Listas y clientes:'
+esperar 'listas 1 y 2 de base (migración listas_base, no son de prueba)' \
+  "SELECT string_agg(numero::text, ',' ORDER BY numero) FROM \"PriceList\" WHERE NOT \"esPrueba\"" '1,2'
 esperar 'lista 1 (defecto, sin OTP)' \
   'SELECT "esDefault" AND NOT "requiereOtp" FROM "PriceList" WHERE numero = 1' t
 esperar 'lista 2 (con OTP)' \
