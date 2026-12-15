@@ -94,7 +94,7 @@ docs(context): agrega el glosario de mecanismos y brazos
 | Hook `pre-commit` | Bloquea commits directos en `main`. Bloquea `.env`, llaves, `settings.local.json`, `assets/` y archivos de más de 5 MB. Escanea secretos (claves OpenAI, Anthropic, Google, GitHub, AWS y llaves privadas). Luego ejecuta **lint-staged** (ESLint + Prettier sobre lo preparado). No se usa Husky: los hooks ya viven en `.githooks/` (`core.hooksPath`). |
 | Hook `commit-msg` | Valida el formato y los prefijos. |
 | Hook `pre-merge-commit` | Bloquea merges en `main`. |
-| Hook `pre-push` | Bloquea el push a `main` y el borrado remoto de `main` o `dev`. |
+| Hook `pre-push` | Bloquea el push a `main` y de tags `v*` (un tag despliega a producción, ADR-031) y el borrado remoto de `main` o `dev`. |
 | `.claude/settings.json` | Claude Code tiene denegado `git push … main`, `--force`, `reset --hard` y `clean -f`. |
 | GitHub (cuando exista el repo) | Reglas de protección de `main`: PR obligatorio, CI en verde y sin force push. En repos **privados** de cuentas Free, la protección de ramas y los rulesets requieren GitHub Pro o Team; si no se tiene, quedan las capas locales. |
 
