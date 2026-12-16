@@ -57,7 +57,7 @@ export function Campo({
         aria-invalid={error ? true : undefined}
         aria-describedby={descrito || undefined}
         className={`${CAJA} read-only:bg-arena-media ${
-          // neutral-500 sobre blanco: 4,7:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
+          // borde-campo sobre blanco: 3,8:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
           error ? 'border-error' : 'border-borde-campo'
         } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${
           centrado ? 'text-center font-mono tracking-[0.04em]' : ''
@@ -202,8 +202,11 @@ type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
   variante?: 'principal' | 'secundario' | 'peligro' | 'suave' | 'enlace';
   /** `chico`: 36 px de alto (diseño `.btn.chico`), para acciones dentro de una fila o tarjeta. */
   tamano?: 'normal' | 'chico';
-  /** Botón principal de un formulario corto (ingreso): 50 px de alto. */
-  alto?: boolean;
+  /**
+   * Botón principal del ingreso: 50 px (Continuar, 15 px) o 52 px (Ingresar, 16 px), como en
+   * el diseño.
+   */
+  alto?: 50 | 52;
   /**
    * Mientras se envía: no responde (un doble envío cuenta como intento fallido) y se anuncia,
    * pero **no** se deshabilita: un botón deshabilitado pierde el foco y este cae al `<body>`
@@ -233,7 +236,7 @@ export function Boton({
   textoOcupado,
   ancho = false,
   tamano = 'normal',
-  alto = false,
+  alto,
   disabled,
   children,
   type = 'button',
@@ -245,7 +248,7 @@ export function Boton({
       ? 'min-h-11 px-1 text-[15px]'
       : tamano === 'chico'
         ? `min-h-9 rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-3'} text-sm font-semibold leading-tight whitespace-nowrap`
-        : `min-h-11 rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-[18px]'} text-[15px] font-semibold leading-tight whitespace-nowrap`;
+        : `${alto === 52 ? 'min-h-[52px] text-base' : alto === 50 ? 'min-h-[50px] text-[15px]' : 'min-h-11 text-[15px]'} rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-[18px]'} font-semibold leading-tight whitespace-nowrap`;
   return (
     <button
       type={type}
@@ -257,7 +260,7 @@ export function Boton({
         if (ocupado) evento.preventDefault();
         else onClick?.(evento);
       }}
-      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} ${alto ? 'min-h-[50px] text-base' : ''} inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed ${ocupado ? 'cursor-progress' : 'aria-disabled:cursor-not-allowed'} ${FOCO}`}
+      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed ${ocupado ? 'cursor-progress' : 'aria-disabled:cursor-not-allowed'} ${FOCO}`}
       {...props}
     >
       {ocupado && textoOcupado ? textoOcupado : children}

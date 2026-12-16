@@ -135,7 +135,7 @@ function Propuestas() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className={`${TD} py-6 text-center text-suave`}>
+                  <td colSpan={7} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay propuestas con este filtro.'
                       : 'El optimizador aún no ha dejado propuestas.'}

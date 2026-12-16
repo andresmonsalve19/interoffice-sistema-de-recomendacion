@@ -303,7 +303,7 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
               <tbody>
                 {datos.filas.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className={`${TD} py-6 text-center text-suave`}>
+                    <td colSpan={3} className={`${TD} py-6! text-center text-suave!`}>
                       No hay precios con estos filtros.
                     </td>
                   </tr>

@@ -82,7 +82,7 @@ const ANTES: readonly Seccion[] = [
 const RUTAS_PROPIAS_IA = ['/ia/gasto', '/ia/propuestas'];
 
 /** El grupo «Inteligencia artificial». Precios de los modelos, casos y cada agente son de «Agentes y claves». */
-const IA: readonly Seccion[] = [
+export const IA: readonly Seccion[] = [
   {
     ruta: '/ia',
     nombre: 'Agentes y claves',
@@ -164,7 +164,7 @@ export function ariaActual(rutaActual: string, ruta: string): 'page' | 'true' | 
   return esSeccionActual(rutaActual, ruta) ? 'true' : undefined;
 }
 
-function actualDe(rutaActual: string, seccion: Seccion): 'page' | 'true' | undefined {
+export function actualDe(rutaActual: string, seccion: Seccion): 'page' | 'true' | undefined {
   if (seccion.tambien) {
     if (rutaActual === seccion.ruta) return 'page';
     return seccion.tambien(rutaActual) ? 'true' : undefined;
@@ -216,6 +216,8 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
   const cajon = useRef<HTMLDialogElement>(null);
   const botonCajon = useRef<HTMLButtonElement>(null);
   const saliendo = useRef(false);
+  /** El cajón se cerró al navegar: el foco va al contenido nuevo, no al botón «Menú». */
+  const cerroAlNavegar = useRef(false);
   const conteos = useConsulta<ConteosMenu>('panel/conteos');
   const recargarConteos = conteos.recargar;
 
@@ -227,8 +229,22 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
       return;
     }
     recargarConteos();
-    if (cajon.current?.open) cajon.current.close();
+    if (cajon.current?.open) {
+      cerroAlNavegar.current = true;
+      cajon.current.close();
+    }
   }, [rutaActual, recargarConteos]);
+
+  // Si la pantalla pasa a 1024 px o más (p. ej. al girar la tableta), el cajón oculto no puede
+  // quedar abierto: bloquearía el resto de la página.
+  useEffect(() => {
+    const ancha = window.matchMedia('(min-width: 1024px)');
+    const alCambiar = () => {
+      if (ancha.matches && cajon.current?.open) cajon.current.close();
+    };
+    ancha.addEventListener('change', alCambiar);
+    return () => ancha.removeEventListener('change', alCambiar);
+  }, []);
 
   const alternarPlegado = useCallback(() => guardarPlegado(!leerPlegado()), []);
 
@@ -236,6 +252,11 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
     if (saliendo.current) return;
     saliendo.current = true;
     setErrorSalida(null);
+    // El error, si lo hay, se muestra en el contenido: el cajón no puede taparlo.
+    if (cajon.current?.open) {
+      cerroAlNavegar.current = true;
+      cajon.current.close();
+    }
     try {
       await salir();
     } catch (error) {
@@ -259,7 +280,7 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
       </a>
 
       {/* Computador y tableta horizontal: el menú lateral del diseño, fijo al desplazar. */}
-      <div className="sticky top-0 hidden h-dvh flex-none bg-indigo lg:block">
+      <div className="sticky top-0 z-30 hidden h-dvh flex-none bg-indigo lg:block">
         <Navegacion
           rutaActual={rutaActual}
           plegado={plegado}
@@ -305,7 +326,12 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
         aria-label="Menú del panel"
         onClose={() => {
           setCajonAbierto(false);
-          botonCajon.current?.focus();
+          if (cerroAlNavegar.current) {
+            cerroAlNavegar.current = false;
+            document.getElementById('contenido')?.focus();
+          } else {
+            botonCajon.current?.focus();
+          }
         }}
         onClick={(evento) => {
           // Tocar fuera del cajón (el fondo) lo cierra.
@@ -313,15 +339,14 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
         }}
         className="m-0 h-dvh max-h-none w-[min(300px,88vw)] max-w-none bg-indigo p-0 backdrop:bg-tinta/50 backdrop:backdrop-blur-[3px] open:animate-[cajon_.2s_ease-out] lg:hidden"
       >
-        {cajonAbierto ? (
-          <Navegacion
-            rutaActual={rutaActual}
-            plegado={false}
-            conteos={conteos.datos}
-            alSalir={() => void alSalir()}
-            alCerrar={() => cajon.current?.close()}
-          />
-        ) : null}
+        {/* Siempre montado: al abrir, el foco va al primer control del cajón. */}
+        <Navegacion
+          rutaActual={rutaActual}
+          plegado={false}
+          conteos={conteos.datos}
+          alSalir={() => void alSalir()}
+          alCerrar={() => cajon.current?.close()}
+        />
       </dialog>
 
       <main
@@ -373,19 +398,44 @@ function Navegacion({
   const [iaAbierta, setIaAbierta] = useState<boolean | null>(null);
   const grupoAbierto = iaAbierta ?? dentroIa;
   const [etiqueta, setEtiqueta] = useState<Etiqueta | null>(null);
+  const espera = useRef<number | null>(null);
+
+  // La etiqueta se cierra con Escape sin mover el foco (WCAG 1.4.13).
+  useEffect(() => {
+    if (!etiqueta) return;
+    const alTecla = (evento: globalThis.KeyboardEvent) => {
+      if (evento.key === 'Escape') setEtiqueta(null);
+    };
+    document.addEventListener('keydown', alTecla);
+    return () => document.removeEventListener('keydown', alTecla);
+  }, [etiqueta]);
+
+  const cancelarEspera = () => {
+    if (espera.current !== null) window.clearTimeout(espera.current);
+    espera.current = null;
+  };
+  /** Se oculta un instante después: así el puntero alcanza a pasar a la etiqueta. */
+  const ocultarLuego = () => {
+    cancelarEspera();
+    espera.current = window.setTimeout(() => setEtiqueta(null), 150);
+  };
 
   const mostrarEtiqueta = (evento: MouseEvent<HTMLElement> | FocusEvent<HTMLElement>) => {
     if (!plegado) return;
     const texto = evento.currentTarget.dataset['nombre'];
     if (!texto) return;
+    cancelarEspera();
     const caja = evento.currentTarget.getBoundingClientRect();
     setEtiqueta({ texto, top: caja.top + caja.height / 2, left: caja.right + 10 });
   };
   const eventosEtiqueta = {
     onMouseEnter: mostrarEtiqueta,
     onFocus: mostrarEtiqueta,
-    onMouseLeave: () => setEtiqueta(null),
-    onBlur: () => setEtiqueta(null),
+    onMouseLeave: ocultarLuego,
+    onBlur: () => {
+      cancelarEspera();
+      setEtiqueta(null);
+    },
   };
 
   const item = (seccion: Seccion, sub = false) => {
@@ -404,21 +454,22 @@ function Navegacion({
         <Link
           href={seccion.ruta}
           aria-current={actual}
+          aria-label={`${seccion.nombre}${sufijo}`}
           data-nombre={cuenta === undefined ? seccion.nombre : `${seccion.nombre} · ${textoCuenta}`}
           {...eventosEtiqueta}
-          className={`relative flex items-center gap-3 rounded-lg font-medium no-underline focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-white ${
+          className={`relative flex items-center gap-3 rounded-lg font-medium no-underline focus-visible:outline-3 focus-visible:-outline-offset-3 ${
+            // Sobre el blanco del actual, el anillo va en índigo; sobre el índigo, en blanco.
+            actual ? 'focus-visible:outline-indigo' : 'focus-visible:outline-white'
+          } ${
             sub ? 'min-h-10 text-sm' : 'min-h-11 text-[15px]'
           } ${plegado ? 'mx-auto w-14 justify-center px-0' : 'px-3'} ${
             actual
-              ? 'bg-white font-bold text-indigo shadow-actual'
+              ? `bg-white font-bold text-indigo ${plegado ? 'shadow-[3px_3px_0_rgb(0_0_0/0.2)]' : 'shadow-actual'}`
               : 'text-lila-texto hover:bg-indigo-osc hover:text-white'
           }`}
         >
           <Trazo icono={seccion.icono} className={sub ? 'size-[18px]' : 'size-5'} />
-          <span className={plegado ? 'sr-only' : 'min-w-0 flex-1 truncate'}>
-            {seccion.nombre}
-            {sufijo ? <span className="sr-only">{sufijo}</span> : null}
-          </span>
+          <span className={plegado ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{seccion.nombre}</span>
           {textoCuenta && !plegado ? (
             <em
               aria-hidden="true"
@@ -448,7 +499,7 @@ function Navegacion({
           <button
             type="button"
             aria-expanded={!plegado}
-            aria-label={plegado ? 'Abrir el menú lateral' : 'Cerrar el menú lateral'}
+            aria-label="Menú lateral"
             title={plegado ? 'Abrir el menú lateral' : 'Cerrar el menú lateral'}
             onClick={() => {
               setEtiqueta(null);
@@ -539,13 +590,20 @@ function Navegacion({
 
       <ul className="flex flex-col gap-0.5">{DESPUES.map((s) => item(s))}</ul>
 
-      <Cuenta plegado={plegado} alSalir={alSalir} rutaActual={rutaActual} />
+      <Cuenta
+        plegado={plegado}
+        alSalir={alSalir}
+        rutaActual={rutaActual}
+        eventosEtiqueta={eventosEtiqueta}
+      />
 
       {etiqueta ? (
         <span
           aria-hidden="true"
+          onMouseEnter={cancelarEspera}
+          onMouseLeave={ocultarLuego}
           style={{ top: etiqueta.top, left: etiqueta.left }}
-          className="pointer-events-none fixed z-[80] -translate-y-1/2 rounded-lg bg-tinta px-2.5 py-1.5 text-[13px] font-semibold whitespace-nowrap text-white shadow-[0_4px_14px_rgb(0_0_0/0.25)]"
+          className="fixed z-[80] -translate-y-1/2 rounded-lg bg-tinta px-2.5 py-1.5 text-[13px] font-semibold whitespace-nowrap text-white shadow-[0_4px_14px_rgb(0_0_0/0.25)]"
         >
           {etiqueta.texto}
         </span>
@@ -571,16 +629,32 @@ function Cuenta({
   plegado,
   alSalir,
   rutaActual,
+  eventosEtiqueta,
 }: {
   plegado: boolean;
   alSalir: () => void;
   rutaActual: string;
+  /** Plegado, la etiqueta «Mi cuenta» sale al pasar o enfocar el avatar (diseño). */
+  eventosEtiqueta: {
+    onMouseEnter: (evento: MouseEvent<HTMLElement>) => void;
+    onFocus: (evento: FocusEvent<HTMLElement>) => void;
+    onMouseLeave: () => void;
+    onBlur: () => void;
+  };
 }) {
   const { nombre, correo } = useSesion();
   const [posicion, setPosicion] = useState<Posicion | null>(null);
   const boton = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const abierto = posicion !== null && posicion.ruta === rutaActual;
+
+  // La posición se calcula al abrir: si la ventana cambia de tamaño, el menú se cierra.
+  useEffect(() => {
+    if (!abierto) return;
+    const cerrarAlCambiar = () => setPosicion(null);
+    window.addEventListener('resize', cerrarAlCambiar);
+    return () => window.removeEventListener('resize', cerrarAlCambiar);
+  }, [abierto]);
 
   const opciones = () => [
     ...(menu.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? []),
@@ -650,7 +724,7 @@ function Cuenta({
   );
 
   const opcion =
-    'flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm font-medium text-tinta no-underline outline-none hover:bg-lila hover:text-indigo focus-visible:bg-lila focus-visible:text-indigo focus-visible:shadow-[inset_0_0_0_2px_var(--color-indigo)] [&:hover_svg]:text-indigo [&:focus-visible_svg]:text-indigo';
+    'flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm font-medium text-tinta no-underline outline-2 outline-transparent hover:bg-lila hover:text-indigo focus-visible:bg-lila focus-visible:text-indigo focus-visible:shadow-[inset_0_0_0_2px_var(--color-indigo)] [&:hover_svg]:text-indigo [&:focus-visible_svg]:text-indigo';
 
   return (
     <div className="relative mt-auto border-t border-white/16 pt-3.5">
@@ -666,7 +740,12 @@ function Cuenta({
             style={{ left: posicion.left, bottom: posicion.bottom, width: posicion.width }}
             className="fixed z-[61] animate-[mc-ab_.16s_ease-out] rounded-tarjeta border border-filete bg-white p-1.5 shadow-menu motion-reduce:animate-none"
           >
-            <div className="mb-1 flex items-center gap-2.5 border-b border-filete-claro px-2.5 pt-2 pb-2.5">
+            {/* El botón ya dice el nombre y el correo: aquí no es una opción del menú. */}
+            <div
+              role="none"
+              aria-hidden="true"
+              className="mb-1 flex items-center gap-2.5 border-b border-filete-claro px-2.5 pt-2 pb-2.5"
+            >
               {avatar(true)}
               <span className="flex min-w-0 flex-col">
                 <b className="truncate text-sm font-semibold text-tinta">{nombre}</b>
@@ -687,7 +766,7 @@ function Cuenta({
               role="menuitem"
               className={opcion}
               onClick={() => {
-                cerrar(false);
+                cerrar(true);
                 alSalir();
               }}
             >
@@ -701,10 +780,19 @@ function Cuenta({
         ref={boton}
         type="button"
         aria-haspopup="menu"
+        data-nombre="Mi cuenta"
+        {...eventosEtiqueta}
         aria-expanded={abierto}
         aria-controls={abierto ? 'menu-cuenta' : undefined}
         aria-current={esSeccionActual(rutaActual, '/cuenta') ? 'page' : undefined}
         onClick={() => (abierto ? cerrar(false) : abrir())}
+        onKeyDown={(evento) => {
+          // Patrón de botón con menú: las flechas también lo abren.
+          if (!abierto && (evento.key === 'ArrowDown' || evento.key === 'ArrowUp')) {
+            evento.preventDefault();
+            abrir();
+          }
+        }}
         className={`flex min-h-14 w-full items-center gap-2.5 rounded-xl text-white transition-colors motion-reduce:transition-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${
           plegado
             ? 'mx-auto w-14 justify-center bg-transparent p-0 hover:bg-white/16'
@@ -715,7 +803,7 @@ function Cuenta({
         <span className={plegado ? 'sr-only' : 'flex min-w-0 flex-1 flex-col gap-px text-left'}>
           <b className="truncate text-sm font-semibold">{nombre}</b>
           <small className="truncate text-xs font-medium text-lila-suave">{correo}</small>
-          <span className="sr-only">: Mi cuenta</span>
+          <span className="sr-only">, Mi cuenta</span>
         </span>
         {plegado ? null : (
           <svg

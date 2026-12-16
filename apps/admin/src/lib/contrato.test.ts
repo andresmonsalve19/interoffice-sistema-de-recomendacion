@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { textoCodigos } from '../componentes/codigos-recuperacion';
-import { ariaActual, esSeccionActual } from '../componentes/marco-panel';
+import { actualDe, ariaActual, esSeccionActual, IA, iniciales } from '../componentes/marco-panel';
 import {
   esCodigoRecuperacionValido,
   esTotpValido,
@@ -53,5 +53,26 @@ describe('esSeccionActual', () => {
     expect(ariaActual('/conversaciones', '/conversaciones')).toBe('page');
     expect(ariaActual('/conversaciones/x', '/conversaciones')).toBe('true');
     expect(ariaActual('/cotizaciones', '/conversaciones')).toBeUndefined();
+  });
+});
+
+describe('menú lateral', () => {
+  it('las iniciales toman la primera y la última palabra', () => {
+    expect(iniciales('Administrador de ejemplo')).toBe('AE');
+    expect(iniciales('  ana  ')).toBe('AN');
+    expect(iniciales('')).toBe('');
+  });
+
+  it('«Agentes y claves» cubre las páginas de la IA que no son gasto ni propuestas', () => {
+    const [agentes, gasto, propuestas] = IA;
+    if (!agentes || !gasto || !propuestas) throw new Error('faltan secciones de la IA');
+    expect(actualDe('/ia', agentes)).toBe('page');
+    expect(actualDe('/ia/precios', agentes)).toBe('true');
+    expect(actualDe('/ia/casos/nuevo', agentes)).toBe('true');
+    expect(actualDe('/ia/asesor', agentes)).toBe('true');
+    expect(actualDe('/ia/gasto', agentes)).toBeUndefined();
+    expect(actualDe('/ia/gasto', gasto)).toBe('page');
+    expect(actualDe('/ia/propuestas/x', propuestas)).toBe('true');
+    expect(actualDe('/ia/propuestas/x', agentes)).toBeUndefined();
   });
 });

@@ -460,7 +460,7 @@ function Agentes({
                     {AGENTE[fila.agente].nombre}
                   </Link>
                 </th>
-                <td className={`${TD} max-w-xs text-suave`}>{AGENTE[fila.agente].tarea}</td>
+                <td className={`${TD} max-w-xs text-suave!`}>{AGENTE[fila.agente].tarea}</td>
                 <td className={TD}>
                   {fila.config ? (
                     <>

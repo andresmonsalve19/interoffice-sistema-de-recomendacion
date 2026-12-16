@@ -147,7 +147,7 @@ function Importaciones() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className={`${TD} py-6 text-center text-suave`}>
+                  <td colSpan={6} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay importaciones con estos filtros.'
                       : 'Aún no hay importaciones.'}

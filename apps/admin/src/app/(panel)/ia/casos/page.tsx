@@ -235,7 +235,7 @@ function Casos() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className={`${TD} py-6 text-center text-suave`}>
+                  <td colSpan={5} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay casos con este filtro.'
                       : 'Aún no hay casos. El asesor responde sin ejemplos.'}

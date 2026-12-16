@@ -8,7 +8,7 @@ import {
   normalizarTotp,
   type RespuestaReautenticar,
 } from '../lib/contrato';
-import { CodigoSeis } from './codigo-seis';
+import { CodigoSeis, type ControlCodigoSeis } from './codigo-seis';
 import { Boton, Campo, RegionMensaje } from './ui';
 
 interface Props {
@@ -21,6 +21,8 @@ interface Props {
   alCancelar: () => void;
   /** La API cerró la sesión (p. ej. el fallo que alcanzó el umbral de bloqueo). */
   alPerderSesion: () => void;
+  /** El correo de la sesión: el gestor de contraseñas sabe de qué cuenta es la contraseña. */
+  correo: string;
 }
 
 /**
@@ -36,10 +38,11 @@ export function DialogoReautenticacion({
   alConfirmar,
   alCancelar,
   alPerderSesion,
+  correo,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const campoContrasena = useRef<HTMLInputElement>(null);
-  const campoCodigo = useRef<{ focus: () => void } | null>(null);
+  const campoCodigo = useRef<ControlCodigoSeis | null>(null);
   const [contrasena, setContrasena] = useState('');
   const [codigo, setCodigo] = useState('');
   const [errorContrasena, setErrorContrasena] = useState<string | null>(null);
@@ -74,13 +77,17 @@ export function DialogoReautenticacion({
     evento.preventDefault();
     if (enviandoRef.current) return;
     const faltaContrasena = contrasena.length === 0;
-    const codigoInvalido = !esTotpValido(codigo);
+    const escrito = campoCodigo.current?.valor() ?? codigo;
+    const codigoInvalido = !esTotpValido(escrito);
     setErrorContrasena(faltaContrasena ? 'Escriba su contraseña.' : null);
     setErrorCodigo(
       codigoInvalido ? 'Escriba los 6 dígitos que muestra su app autenticadora.' : null,
     );
     if (faltaContrasena || codigoInvalido) {
-      (faltaContrasena ? campoContrasena : campoCodigo).current?.focus();
+      // Después de pintar el error, para que el lector lo lea con el campo (WCAG 3.3.1).
+      requestAnimationFrame(() =>
+        (faltaContrasena ? campoContrasena : campoCodigo).current?.focus(),
+      );
       return;
     }
     setMensaje(null);
@@ -88,7 +95,7 @@ export function DialogoReautenticacion({
     setEnviando(true);
     try {
       const respuesta = await pedirApi<RespuestaReautenticar>('auth/reautenticar', {
-        cuerpo: { contrasena, codigo: normalizarTotp(codigo) },
+        cuerpo: { contrasena, codigo: normalizarTotp(escrito) },
         csrf: csrf(),
       });
       setContrasena('');
@@ -102,7 +109,7 @@ export function DialogoReautenticacion({
       setMensaje(mensajeDe(error));
       setCodigo('');
       // El foco vuelve al formulario: no se queda en el botón ni cae al <body>.
-      campoContrasena.current?.focus();
+      requestAnimationFrame(() => campoContrasena.current?.focus());
     } finally {
       enviandoRef.current = false;
       setEnviando(false);
@@ -146,6 +153,8 @@ export function DialogoReautenticacion({
           </p>
         </div>
         <RegionMensaje mensaje={mensaje} />
+        {/* El usuario de la cuenta, para el gestor de contraseñas (ASVS 6.2.7). */}
+        <input type="email" name="usuario" autoComplete="username" value={correo} readOnly hidden />
         <Campo
           ref={campoContrasena}
           etiqueta="Contraseña"

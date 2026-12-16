@@ -56,7 +56,8 @@ export function Tabla({
       role="region"
       aria-labelledby={id}
       tabIndex={desborda ? 0 : undefined}
-      className={`overflow-x-auto rounded-tabla border border-filete bg-white ${FOCO}`}
+      // `relative`: los textos solo para el lector (`sr-only`) quedan dentro y no ensanchan la página.
+      className={`relative overflow-x-auto rounded-tabla border border-filete bg-white ${FOCO}`}
     >
       <table
         aria-busy={ocupada || undefined}

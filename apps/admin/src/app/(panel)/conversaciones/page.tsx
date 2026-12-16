@@ -190,7 +190,7 @@ function Conversaciones() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className={`${TD} py-6 text-center text-suave`}>
+                  <td colSpan={8} className={`${TD} py-6! text-center text-suave!`}>
                     No hay conversaciones con estos filtros.
                   </td>
                 </tr>

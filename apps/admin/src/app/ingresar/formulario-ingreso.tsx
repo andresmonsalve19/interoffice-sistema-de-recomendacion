@@ -77,6 +77,14 @@ function valorDe(evento: FormEvent<HTMLFormElement>, nombre: string): string {
 }
 
 /**
+ * Enfoca después de que React pinte el error: así el lector de pantalla lee el campo ya marcado
+ * como inválido y con su error (WCAG 3.3.1).
+ */
+function enfocarDespues(enfocar: () => void) {
+  requestAnimationFrame(enfocar);
+}
+
+/**
  * Login del panel en dos pasos (docs/03 §11): correo + contraseña + Turnstile, y luego el
  * código de la app autenticadora, un código de recuperación o, la primera vez, el enrolamiento.
  * Si se recarga en el segundo paso, se vuelve a empezar: el token CSRF solo vive en memoria.
@@ -95,7 +103,7 @@ export function FormularioIngreso({
   const campoCorreo = useRef<HTMLInputElement>(null);
   const campoContrasena = useRef<HTMLInputElement>(null);
   /** La casilla del código: las 6 de la app o el campo del código de recuperación. */
-  const campoCodigo = useRef<{ focus: () => void } | null>(null);
+  const campoCodigo = useRef<{ focus: () => void; valor?: () => string } | null>(null);
   const campoNueva = useRef<HTMLInputElement>(null);
   const campoConfirmacion = useRef<HTMLInputElement>(null);
   const enviandoRef = useRef(false);
@@ -235,7 +243,7 @@ export function FormularioIngreso({
     setErrores(nuevos);
     if (nuevos.correo || nuevos.contrasena) {
       setMensaje(null);
-      (nuevos.correo ? campoCorreo : campoContrasena).current?.focus();
+      enfocarDespues(() => (nuevos.correo ? campoCorreo : campoContrasena).current?.focus());
       return;
     }
     if (!tokenTurnstile) {
@@ -263,7 +271,7 @@ export function FormularioIngreso({
       } catch (causa) {
         error(mensajeDe(causa));
         setContrasena('');
-        campoContrasena.current?.focus();
+        enfocarDespues(() => campoContrasena.current?.focus());
       } finally {
         // Cada token de Turnstile sirve una sola vez.
         setTokenTurnstile(null);
@@ -280,7 +288,7 @@ export function FormularioIngreso({
     } else {
       error(mensajeDe(causa));
     }
-    campoCodigo.current?.focus();
+    enfocarDespues(() => campoCodigo.current?.focus());
   }
 
   async function enviarSegundoPaso(
@@ -289,7 +297,8 @@ export function FormularioIngreso({
   ) {
     evento.preventDefault();
     if (enviandoRef.current) return;
-    const escrito = valorDe(evento, 'codigo');
+    // Las casillas se leen en pantalla; el campo de recuperación, del formulario.
+    const escrito = campoCodigo.current?.valor?.() ?? valorDe(evento, 'codigo');
     const valido = modo === 'app' ? esTotpValido(escrito) : esCodigoRecuperacionValido(escrito);
     if (!valido) {
       setErrores({
@@ -298,7 +307,7 @@ export function FormularioIngreso({
             ? ERROR_TOTP
             : 'Un código de recuperación tiene 24 letras y números, como ABCD-EFGH-IJKL-MNOP-QRST-UVWX.',
       });
-      campoCodigo.current?.focus();
+      enfocarDespues(() => campoCodigo.current?.focus());
       return;
     }
     setErrores({});
@@ -328,7 +337,8 @@ export function FormularioIngreso({
   async function activar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     if (enviandoRef.current) return;
-    const escrito = valorDe(evento, 'codigo');
+    // Las casillas se leen en pantalla; el campo de recuperación, del formulario.
+    const escrito = campoCodigo.current?.valor?.() ?? valorDe(evento, 'codigo');
     const nuevaEnviada = valorDe(evento, 'nueva');
     const nuevos: typeof errores = {};
     if (largoContrasena(nuevaEnviada) < MIN_CONTRASENA) {
@@ -341,12 +351,12 @@ export function FormularioIngreso({
     setErrores(nuevos);
     if (nuevos.nueva || nuevos.confirmacion || nuevos.codigo) {
       // El foco va al primer campo con error (WCAG 3.3.1).
-      (nuevos.nueva
+      const campo = nuevos.nueva
         ? campoNueva
         : nuevos.confirmacion
           ? campoConfirmacion
-          : campoCodigo
-      ).current?.focus();
+          : campoCodigo;
+      enfocarDespues(() => campo.current?.focus());
       return;
     }
     await conEnvio(async () => {
@@ -364,7 +374,7 @@ export function FormularioIngreso({
         if (esError(causa, 'no_autenticado')) return volverAEmpezar(VENCIO_SEGUNDO_PASO);
         if (ERRORES_CONTRASENA_NUEVA.some((codigoError) => esError(causa, codigoError))) {
           setErrores({ nueva: mensajeDe(causa) });
-          campoNueva.current?.focus();
+          enfocarDespues(() => campoNueva.current?.focus());
           return;
         }
         if (esError(causa, 'conflicto')) {
@@ -406,7 +416,9 @@ export function FormularioIngreso({
 
   const campoTotp = (etiqueta: string, ayuda?: string, grande = false) => (
     <CodigoSeis
-      ref={campoCodigo}
+      ref={(control) => {
+        campoCodigo.current = control;
+      }}
       key="app"
       etiqueta={etiqueta}
       ayuda={ayuda}
@@ -474,27 +486,30 @@ export function FormularioIngreso({
               alEstado={setEstadoTurnstile}
               reinicio={reinicioTurnstile}
             />
-            {estadoTurnstile === 'listo' ? (
-              <p className="flex items-center gap-2 rounded-xl border border-ok-borde bg-ok-fondo px-4 py-3.5 text-[15px] text-ok-texto">
-                <svg
-                  className="size-5 flex-none"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 12l5 5 9-10" />
-                </svg>
-                {TEXTO_TURNSTILE.listo}
-              </p>
-            ) : (
-              <p className={AYUDA}>{TEXTO_TURNSTILE[estadoTurnstile]}</p>
-            )}
+            {/* Una sola región que queda montada: se anuncia cada cambio de la verificación. */}
+            <div role="status" aria-atomic="true">
+              {estadoTurnstile === 'listo' ? (
+                <p className="flex items-center gap-2 rounded-xl border border-ok-borde bg-ok-fondo px-4 py-3.5 text-[15px] text-ok-texto">
+                  <svg
+                    className="size-5 flex-none"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12l5 5 9-10" />
+                  </svg>
+                  {TEXTO_TURNSTILE.listo}
+                </p>
+              ) : (
+                <p className={AYUDA}>{TEXTO_TURNSTILE[estadoTurnstile]}</p>
+              )}
+            </div>
           </div>
-          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho alto>
+          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho alto={50}>
             Continuar
           </Boton>
         </form>
@@ -511,7 +526,7 @@ export function FormularioIngreso({
           {paso.modo === 'app'
             ? encabezado(
                 'Escriba el código de su aplicación',
-                'Abra su aplicación de autenticación y escriba los 6 números de «Interoffice».',
+                'Abra su aplicación de autenticación y escriba los 6 números de «Interoffice Admin».',
               )
             : encabezado(
                 'Use un código de recuperación',
@@ -540,7 +555,7 @@ export function FormularioIngreso({
               readOnly={enviando}
             />
           )}
-          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho alto>
+          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho alto={52}>
             Ingresar
           </Boton>
           <p
@@ -560,7 +575,7 @@ export function FormularioIngreso({
                 setPaso({ tipo: 'totp', modo: paso.modo === 'app' ? 'recuperacion' : 'app' });
               })
             }
-            className="group flex min-h-16 w-full items-center gap-3.5 rounded-tarjeta border-[1.5px] border-[#D9D0BC] bg-sol px-3.5 py-2.5 text-left transition-[background-color,border-color,box-shadow] hover:border-indigo hover:bg-white hover:shadow-[0_4px_14px_rgb(45_49_140/0.12)] focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-indigo motion-reduce:transition-none"
+            className="group flex min-h-16 w-full items-center gap-3.5 rounded-tarjeta aria-disabled:cursor-not-allowed aria-disabled:opacity-60 border-[1.5px] border-[#D9D0BC] bg-sol px-3.5 py-2.5 text-left transition-[background-color,border-color,box-shadow] hover:border-indigo hover:bg-white hover:shadow-[0_4px_14px_rgb(45_49_140/0.12)] focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-indigo motion-reduce:transition-none"
           >
             <span className="grid size-[42px] flex-none place-items-center rounded-xl bg-lila text-indigo">
               <Icono modo={paso.modo === 'app' ? 'recuperacion' : 'app'} tamano={22} />
@@ -689,7 +704,7 @@ export function FormularioIngreso({
                 'Código de la app',
                 'El código cambia cada 30 segundos; escriba el que vea ahora.',
               )}
-              <Boton type="submit" ocupado={enviando} textoOcupado="Activando…" ancho alto>
+              <Boton type="submit" ocupado={enviando} textoOcupado="Activando…" ancho alto={52}>
                 Activar
               </Boton>
             </>
@@ -731,7 +746,7 @@ export function FormularioIngreso({
               ? 'Ya no le quedan códigos de recuperación. Genere códigos nuevos en «Mi cuenta» antes de salir.'
               : `${paso.restantes === 1 ? 'Le queda 1 código.' : `Le quedan ${paso.restantes} códigos.`} Si perdió el teléfono, pida que le restablezcan el acceso para configurar la app de nuevo. Puede generar códigos nuevos en «Mi cuenta».`}
           </Aviso>
-          <Boton onClick={entrar} ancho alto>
+          <Boton onClick={entrar} ancho alto={52}>
             Entrar al panel
           </Boton>
         </div>
@@ -750,15 +765,30 @@ function Pasos({ segundo }: { segundo: boolean }) {
     <ol aria-label="Pasos del ingreso" className="flex items-center justify-center gap-2.5">
       <li className={clase(!segundo)} aria-current={segundo ? undefined : 'step'}>
         <b className={marca(!segundo)} aria-hidden="true">
-          {segundo ? '✓' : '1'}
+          {segundo ? (
+            <svg
+              className="size-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          ) : (
+            '1'
+          )}
         </b>
         Contraseña
-        {segundo ? <span className="sr-only"> (hecho)</span> : null}
+        {segundo ? <span className="sr-only"> (completado)</span> : null}
       </li>
-      <li aria-hidden="true" className="text-[#8C8FA6]">
-        —
-      </li>
-      <li className={clase(segundo)} aria-current={segundo ? 'step' : undefined}>
+      {/* El guion entre los pasos se dibuja: no cuenta como un paso más. */}
+      <li
+        className={`${clase(segundo)} before:mr-1 before:text-[#8C8FA6] before:content-['—']`}
+        aria-current={segundo ? 'step' : undefined}
+      >
         <b className={marca(segundo)} aria-hidden="true">
           2
         </b>

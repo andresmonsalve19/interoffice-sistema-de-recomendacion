@@ -140,6 +140,13 @@
   }
 }
 
+/* En el celular la cabecera índigo queda fija: lo enfocado no debe quedar debajo (WCAG 2.4.11). */
+@media (width < 64rem) {
+  html {
+    scroll-padding-top: 72px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

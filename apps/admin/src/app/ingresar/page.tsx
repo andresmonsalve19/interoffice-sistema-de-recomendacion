@@ -16,9 +16,9 @@ export default async function PaginaIngreso({
   const { motivo } = await searchParams;
   const conocido = MOTIVOS.find((m) => m === motivo) ?? null;
   return (
-    <div className="flex min-h-dvh flex-wrap bg-sol">
+    <div className="flex min-h-dvh flex-wrap bg-sol lg:min-h-[max(900px,100dvh)]">
       {/* Diseño PanelIngreso: la marca en índigo a la izquierda y el formulario en una tarjeta. */}
-      <section className="flex flex-[1_1_420px] flex-col bg-indigo px-6 py-8 text-white sm:p-12 lg:max-w-[560px]">
+      <header className="flex flex-[1_1_420px] flex-col bg-indigo px-6 py-6 text-white sm:p-12 lg:sticky lg:top-0 lg:h-dvh lg:max-w-[560px] lg:min-h-[640px] lg:self-start">
         <span className="self-start rounded-xl bg-white px-3 py-2">
           <Image
             src="/marca/logo-interoffice.webp"
@@ -30,17 +30,18 @@ export default async function PaginaIngreso({
             className="h-12 w-auto"
           />
         </span>
-        <h1 className="mt-10 font-titulo text-[28px] leading-[1.2] font-bold text-white sm:mt-auto sm:text-[34px]">
+        <h1 className="mt-6 font-titulo text-2xl leading-[1.2] font-bold text-white sm:mt-auto sm:text-[34px]">
           Panel de administración
         </h1>
-        <p className="mt-2.5 max-w-[380px] text-lila-texto">
+        {/* En el celular la marca se acorta: el formulario queda en la primera pantalla. */}
+        <p className="mt-2.5 hidden max-w-[380px] text-lila-texto sm:block">
           Catálogo, precios, clientes, inteligencia artificial y gasto del asesor.
         </p>
-        <p className="mt-7 border-t border-white/20 pt-4 text-sm text-lila-texto">
+        <p className="mt-7 hidden border-t border-white/20 pt-4 text-sm text-lila-texto sm:block">
           Acceso protegido: contraseña, código de su aplicación de autenticación y verificación de
           Cloudflare.
         </p>
-      </section>
+      </header>
       <main
         id="contenido"
         className="flex flex-[999_1_520px] items-center justify-center px-4 py-10 sm:px-6"

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { numero } from '../lib/catalogo';
-import { AYUDA } from './ui';
 
 /**
  * Encabezado de una página del panel (diseño: `h1` de 28 px en índigo, el total en una ficha lila,
@@ -36,7 +35,9 @@ export function EncabezadoPagina({
           <div className="flex flex-wrap items-center gap-2.5 sm:ml-auto">{acciones}</div>
         ) : null}
       </div>
-      {descripcion ? <div className={`${AYUDA} max-w-3xl text-sm`}>{descripcion}</div> : null}
+      {descripcion ? (
+        <div className="max-w-3xl text-sm leading-normal text-suave">{descripcion}</div>
+      ) : null}
     </div>
   );
 }

@@ -34,4 +34,17 @@ describe.skipIf(!conBd)('Conteos del menú contra la BD', { timeout: TOPE_E2E },
       const respuesta = await web('GET', RUTA);
       expect(respuesta.statusCode).toBe(401);
     }));
+
+  it('pide el segundo factor y rechaza la lectura desde otro sitio', () =>
+    conApp(prisma, async ({ enviar, bd, adminId }) => {
+      const otroSitio = await enviar('GET', RUTA, undefined, { 'sec-fetch-site': 'cross-site' });
+      expect(otroSitio.statusCode).toBe(403);
+      expect(cuerpo(otroSitio)).toMatchObject({ error: 'origen_invalido' });
+
+      // La misma sesión, sin el código de la app: queda pendiente.
+      await bd.adminSession.updateMany({ where: { adminId }, data: { mfaVerificadaAt: null } });
+      const pendiente = await enviar('GET', RUTA);
+      expect(pendiente.statusCode).toBe(401);
+      expect(cuerpo(pendiente)).toMatchObject({ error: 'segundo_factor_pendiente' });
+    }));
 });

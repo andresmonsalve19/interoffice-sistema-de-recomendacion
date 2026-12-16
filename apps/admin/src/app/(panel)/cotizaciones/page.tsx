@@ -179,7 +179,7 @@ function Cotizaciones() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className={`${TD} py-6 text-center text-suave`}>
+                  <td colSpan={9} className={`${TD} py-6! text-center text-suave!`}>
                     No hay cotizaciones con estos filtros.
                   </td>
                 </tr>

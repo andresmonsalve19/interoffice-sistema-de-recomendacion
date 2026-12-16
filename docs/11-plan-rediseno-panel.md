@@ -243,8 +243,8 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 
 ## 5. Preguntas abiertas (se hacen al empezar su etapa)
 
-- **Etapa 2:** «Modelo (opcional)» del producto. ¿Es el campo `familia` que trae el Excel o un dato nuevo?
-- **Etapa 2:** «Visible para clientes y para la IA». ¿Es el mismo `activo` de hoy? Ocultar un producto lo saca del asesor y deja intactas las cotizaciones.
+- ~~**Etapa 2:** «Modelo (opcional)» del producto.~~ **Respondida (2026-12-16):** es la `familia` que trae el Excel; no se agrega un campo.
+- ~~**Etapa 2:** «Visible para clientes y para la IA».~~ **Respondida (2026-12-16):** es el mismo `activo` de hoy; «Ocultarlo» lo pone en falso.
 - **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.

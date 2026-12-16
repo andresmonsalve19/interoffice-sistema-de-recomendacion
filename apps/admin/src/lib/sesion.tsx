@@ -383,6 +383,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         abierto={dialogo !== null}
         accion={dialogo?.accion ?? null}
         csrf={leerCsrf}
+        correo={correo}
         alConfirmar={confirmar}
         alCancelar={() => terminarReautenticacion(false)}
         alPerderSesion={() => {

@@ -150,7 +150,7 @@ function Retroalimentacion() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className={`${TD} py-6 text-center text-suave`}>
+                  <td colSpan={5} className={`${TD} py-6! text-center text-suave!`}>
                     No hay calificaciones con estos filtros.
                   </td>
                 </tr>
