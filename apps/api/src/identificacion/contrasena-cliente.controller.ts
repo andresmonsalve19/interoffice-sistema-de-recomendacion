@@ -76,6 +76,8 @@ export class ContrasenaClienteService {
         data: { contrasenaHash: null, contrasenaAt: null },
         select: { id: true },
       });
+      // Un enlace pendiente para cambiarla (ADR-038) tampoco sirve: empieza de cero.
+      await tx.clientPasswordReset.deleteMany({ where: { clientId: clienteId } });
       const intentos = await this.reiniciarIntentos(tx, clienteId, cliente);
       await this.auditoria.registrarCambio(
         {

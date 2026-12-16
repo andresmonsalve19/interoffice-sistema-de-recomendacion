@@ -1,4 +1,4 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { calcularDvNit, VERSION_HABEAS_DATA } from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -567,6 +567,14 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         const cliente = await conContrasena(contexto, 2);
         const galleta = galletaCliente(await ingresar(web, cliente.documento))!;
         await ingresar(web, cliente.documento, 'una-mala-clave', { ip: '203.0.113.5' });
+        // Un enlace pendiente para cambiarla (ADR-038): al borrarla tampoco sirve.
+        await bd.clientPasswordReset.create({
+          data: {
+            clientId: cliente.id,
+            tokenHash: randomBytes(32).toString('hex'),
+            expiresAt: new Date(Date.now() + 30 * 60_000),
+          },
+        });
         const ruta = `/admin-api/clientes/${cliente.id}/contrasena`;
 
         const sinReauth = await enviar('POST', `${ruta}/borrar`);
@@ -587,6 +595,7 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         });
         expect(await hashDe(bd, cliente.id)).toBeNull();
         expect(await sesionDe(bd, galleta)).toBeNull();
+        expect(await bd.clientPasswordReset.count({ where: { clientId: cliente.id } })).toBe(0);
         const auditado = await bd.auditLog.findFirstOrThrow({
           where: { accion: 'cliente.contrasena_borrada', entidadId: cliente.id },
         });
