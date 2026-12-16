@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import {
   type FormEvent,
   memo,
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -21,6 +22,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { AvatarOffi } from '../../componentes/avatar-offi';
 import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
@@ -75,6 +77,14 @@ const LARGO_ANUNCIO = 600;
 /** Va igual mientras se lee la sesión y con ella lista: es el contenido más grande (LCP). */
 const INTRODUCCION =
   'Cuéntenos qué necesita y le recomendamos productos con el precio de su lista.';
+
+/**
+ * El saludo de Offi lo pone la web, no el modelo: el nombre del cliente no viaja al proveedor de
+ * IA (context/12 B55) y el prompt le dice a Offi que no se vuelva a presentar (skill offi).
+ */
+function saludoOffi(nombre: string | null): string {
+  return `¡Hola${nombre ? `, ${nombre}` : ''}! 👋 Soy Offi, su asesor de Interoffice. Cuénteme qué necesita y le ayudo a escoger.`;
+}
 
 const EJEMPLOS = [
   'Busco una silla ergonómica para trabajar muchas horas',
@@ -510,7 +520,7 @@ export function Asesor() {
               ]
                 .filter(Boolean)
                 .join(' ')
-            : `El asesor respondió: ${dicho}`;
+            : `Offi respondió: ${dicho}`;
       // Con tarjetas, un solo anuncio cuando lleguen: dos seguidos se cortan entre sí.
       if (ids.length > 0 && respuesta.fin !== 'error') {
         void cargarTarjetas(idAsesor, ids, anuncioFinal);
@@ -675,12 +685,22 @@ export function Asesor() {
   if (sesion.tipo !== 'listo') {
     return (
       <div className="flex flex-col gap-4">
-        <h1 className="text-2xl font-semibold">Su asesor</h1>
-        {/* El mismo párrafo que con la sesión lista, en el HTML del servidor: el contenido más
-            grande se pinta sin esperar a leer la sesión (LCP, tarea 6.5). */}
-        {sesion.tipo === 'cargando' ? <p className="text-neutral-700">{INTRODUCCION}</p> : null}
+        <div className="flex items-center gap-3">
+          <AvatarOffi className="size-12 shrink-0" />
+          <div>
+            <h1 className="text-2xl font-bold text-indigo">
+              Offi{' '}
+              <span className="font-sans text-base font-medium text-suave">
+                <span aria-hidden="true">· </span>su asesor
+              </span>
+            </h1>
+            {/* El mismo párrafo que con la sesión lista, en el HTML del servidor: el contenido
+                más grande se pinta sin esperar a leer la sesión (LCP, tarea 6.5). */}
+            {sesion.tipo === 'cargando' ? <p className="text-suave">{INTRODUCCION}</p> : null}
+          </div>
+        </div>
         <RegionMensaje mensaje={sesion.tipo === 'error' ? sesion.mensaje : null} />
-        {sesion.tipo === 'cargando' ? <p className="text-neutral-700">Cargando…</p> : null}
+        {sesion.tipo === 'cargando' ? <p className="text-suave">Cargando…</p> : null}
         {sesion.tipo === 'error' ? (
           <div className="flex flex-col gap-3 sm:flex-row">
             <Boton
@@ -702,16 +722,22 @@ export function Asesor() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1
-            ref={titulo}
-            tabIndex={-1}
-            className={`rounded-sm text-2xl font-semibold text-balance ${FOCO}`}
-          >
-            {sesion.nombre ? `Hola, ${sesion.nombre}` : 'Su asesor'}
-          </h1>
-          <p className="text-neutral-700">{INTRODUCCION}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <AvatarOffi className="size-12 shrink-0" />
+          <div>
+            <h1
+              ref={titulo}
+              tabIndex={-1}
+              className={`rounded-sm text-2xl font-bold text-indigo ${FOCO}`}
+            >
+              Offi{' '}
+              <span className="font-sans text-base font-medium text-suave">
+                <span aria-hidden="true">· </span>su asesor
+              </span>
+            </h1>
+            <p className="text-suave">{INTRODUCCION}</p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Boton
@@ -733,7 +759,7 @@ export function Asesor() {
           >
             Cotización
             {unidades(carrito) > 0 ? (
-              <span className="min-w-6 rounded-full bg-neutral-900 px-1.5 text-sm text-white tabular-nums">
+              <span className="min-w-6 rounded-full bg-indigo px-1.5 text-sm text-white tabular-nums">
                 {unidades(carrito)}
                 <span className="sr-only">{unidades(carrito) === 1 ? ' unidad' : ' unidades'}</span>
               </span>
@@ -768,8 +794,10 @@ export function Asesor() {
       </div>
       <div id={idContacto} hidden={!contactoAbierto}>
         {contactoAbierto ? (
-          <div className="rounded-lg border border-neutral-300 bg-white p-4">
-            <h2 className="font-medium">Hablar con una persona del equipo comercial</h2>
+          <div className="rounded-tarjeta border border-filete bg-white p-5 shadow-tarjeta">
+            <h2 className="text-lg font-bold text-indigo">
+              Hablar con una persona del equipo comercial
+            </h2>
             <Contacto className="mt-1" />
           </div>
         ) : null}
@@ -805,9 +833,12 @@ export function Asesor() {
         aria-label="Conversación"
         className="flex flex-1 flex-col gap-4 outline-none"
       >
+        <MensajeOffi>
+          <p>{saludoOffi(sesion.nombre)}</p>
+        </MensajeOffi>
         {mensajes.length === 0 ? (
-          <div className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-400 p-4">
-            <p className="font-medium">Puede empezar con una de estas preguntas:</p>
+          <div className="flex flex-col gap-3 rounded-tarjeta border border-filete bg-arena-clara p-4 sm:p-5">
+            <p className="font-semibold">Puede empezar con una de estas preguntas:</p>
             <ul className="flex flex-col gap-2">
               {EJEMPLOS.map((ejemplo) => (
                 <li key={ejemplo}>
@@ -830,7 +861,7 @@ export function Asesor() {
         {mensajes.map((m, i) =>
           m.rol === 'cliente' ? (
             <div key={m.id} className="flex justify-end">
-              <div className="max-w-[85%] rounded-lg bg-neutral-900 px-4 py-2 text-white">
+              <div className="max-w-[85%] rounded-[16px_16px_4px_16px] border-[1.5px] border-indigo bg-white px-4 py-2.5">
                 <h2 className="sr-only">Su mensaje {Math.floor(i / 2) + 1}</h2>
                 <p className="break-words whitespace-pre-wrap">{m.texto}</p>
               </div>
@@ -858,7 +889,7 @@ export function Asesor() {
       {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. */}
       <div
         ref={composer}
-        className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-neutral-200 bg-neutral-50/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur [@media(max-height:30rem)]:static"
+        className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-filete bg-sol/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur [@media(max-height:30rem)]:static"
       >
         <RegionMensaje
           mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
@@ -898,7 +929,7 @@ export function Asesor() {
               Quitar todos
             </Boton>
             {comparar.length < 2 ? (
-              <span id={`${idComposer}-minimo`} className="text-neutral-700">
+              <span id={`${idComposer}-minimo`} className="text-suave">
                 Elija al menos 2.
               </span>
             ) : null}
@@ -910,7 +941,7 @@ export function Asesor() {
             Escriba su mensaje
           </label>
           {recuperado && borrador ? (
-            <div className="flex flex-wrap items-center gap-x-3 text-sm text-neutral-700">
+            <div className="flex flex-wrap items-center gap-x-3 text-sm text-suave">
               <p id={`${idComposer}-recuperado`}>Recuperamos lo que estaba escribiendo.</p>
               <Boton
                 type="button"
@@ -949,7 +980,7 @@ export function Asesor() {
                   void enviar(borrador);
                 }
               }}
-              className={`max-h-40 min-h-11 flex-1 resize-y rounded-md border border-neutral-500 bg-white px-3 py-2 text-base ${FOCO}`}
+              className={`max-h-40 min-h-11 flex-1 resize-y rounded-boton border border-borde-campo bg-white px-3 py-2 text-base ${FOCO}`}
             />
             {/* Un solo botón que cambia de acción: así el foco no se pierde al cambiar. */}
             <Boton
@@ -968,7 +999,7 @@ export function Asesor() {
               {enCurso ? 'Detener' : 'Enviar'}
             </Boton>
           </div>
-          <p id={`${idComposer}-ayuda`} className="text-xs text-neutral-700">
+          <p id={`${idComposer}-ayuda`} className="text-xs text-suave">
             {tactil
               ? 'Envíe con el botón Enviar.'
               : 'Enter envía; Mayús + Enter hace un salto de línea.'}
@@ -1046,7 +1077,7 @@ function Confirmacion({
       onKeyDown={(e) => {
         if (e.key === 'Escape') alCancelar();
       }}
-      className="flex flex-wrap items-center gap-3 rounded-md border border-amber-700 bg-amber-50 px-3 py-2 text-amber-950"
+      className="flex flex-wrap items-center gap-3 rounded-boton border border-aviso-borde bg-aviso-fondo px-3 py-2 text-aviso-texto"
     >
       <p id={idTexto} className="text-sm">
         {texto}
@@ -1058,6 +1089,24 @@ function Confirmacion({
         <Boton variante="secundario" onClick={alCancelar}>
           Cancelar
         </Boton>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Un mensaje de Offi: su avatar y su nombre a la izquierda, como en el diseño aprobado. El
+ * nombre es visual: el saludo ya dice «Soy Offi» y cada respuesta tiene su título oculto.
+ */
+function MensajeOffi({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-3">
+      <AvatarOffi className="mt-0.5 size-9 shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <span aria-hidden="true" className="text-sm font-semibold text-suave">
+          Offi
+        </span>
+        {children}
       </div>
     </div>
   );
@@ -1081,90 +1130,93 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   const ahora = actividad(respuesta);
   const lista = mensaje.ids.flatMap((id) => tarjetas[id] ?? []);
   return (
-    <article className="flex flex-col gap-3" aria-busy={respuesta.fin === 'abierta' || undefined}>
-      <h2 className="sr-only">Respuesta {numero} del asesor</h2>
-      {/* El id de una parte de texto se repite entre pasos: la clave es la posición. */}
-      {partes.map((p, i) =>
-        p.guardian ? (
-          <Aviso key={i} tono="info">
-            <TextoAsesor texto={p.texto} />
+    <article aria-busy={respuesta.fin === 'abierta' || undefined}>
+      <h2 className="sr-only">Respuesta {numero} de Offi</h2>
+      <MensajeOffi>
+        {/* El id de una parte de texto se repite entre pasos: la clave es la posición. */}
+        {partes.map((p, i) =>
+          p.guardian ? (
+            <Aviso key={i} tono="info">
+              <TextoAsesor texto={p.texto} />
+            </Aviso>
+          ) : (
+            <div key={i} className="max-w-prose">
+              <TextoAsesor texto={p.texto} />
+            </div>
+          ),
+        )}
+        {ahora ? (
+          <p className="flex items-center gap-2 text-sm text-suave">
+            <span
+              aria-hidden="true"
+              className="size-2 rounded-full bg-verde motion-safe:animate-pulse"
+            />
+            {ahora}
+          </p>
+        ) : null}
+        {respuesta.fin === 'detenida' ? (
+          <p className="text-sm text-suave">Respuesta detenida.</p>
+        ) : null}
+        {respuesta.fin === 'error' ? (
+          <Aviso tono="error">
+            {respuesta.error}
+            {/* El mensaje de la API ya trae el contacto; los de la web no. */}
+            {respuesta.error?.includes(CORREO_COMERCIAL) ? null : <Contacto className="mt-1" />}
           </Aviso>
-        ) : (
-          <div
-            key={i}
-            className="max-w-[95%] rounded-lg bg-white px-4 py-3 shadow-sm ring-1 ring-neutral-200"
-          >
-            <TextoAsesor texto={p.texto} />
+        ) : null}
+        {alReintentar && (respuesta.fin === 'error' || respuesta.fin === 'detenida') ? (
+          <div>
+            <Boton variante="enlace" onClick={alReintentar}>
+              Enviar de nuevo su último mensaje
+            </Boton>
           </div>
-        ),
-      )}
-      {ahora ? (
-        <p className="flex items-center gap-2 text-sm text-neutral-700">
-          <span
-            aria-hidden="true"
-            className="size-2 rounded-full bg-neutral-500 motion-safe:animate-pulse"
+        ) : null}
+        {mensaje.tarjetas === 'cargando' ? (
+          <p className="text-sm text-suave">Cargando los productos…</p>
+        ) : null}
+        {mensaje.tarjetas === 'error' ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>No pudimos mostrar los productos.</span>
+            <Boton variante="enlace" onClick={() => alReintentarTarjetas(mensaje.id, mensaje.ids)}>
+              Intentar de nuevo
+            </Boton>
+          </div>
+        ) : null}
+        {lista.length > 0 ? (
+          // role="list": Safari quita la semántica de lista a un <ul> sin viñetas.
+          <ul
+            role="list"
+            aria-label="Productos recomendados"
+            className="mt-1 grid gap-5 sm:grid-cols-2"
+          >
+            {lista.map((t) => (
+              <li key={t.id} className="flex">
+                <TarjetaProducto
+                  tarjeta={t}
+                  comparando={comparar.includes(t.id)}
+                  compararLleno={comparar.length >= MAX_COMPARAR}
+                  alComparar={alComparar}
+                  alOtraOpcion={alOtraOpcion}
+                  enCotizacion={cantidades[t.id] ?? 0}
+                  alAgregar={alAgregar}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {/* Una respuesta sin texto queda guardada vacía y no se puede calificar. */}
+        {respuesta.fin === 'terminada' &&
+        respuesta.conversacionId &&
+        respuesta.mensajeId &&
+        partes.some((p) => p.texto.trim()) ? (
+          <Calificacion
+            numero={numero}
+            conversacionId={respuesta.conversacionId}
+            mensajeId={respuesta.mensajeId}
+            alSinSesion={alSinSesion}
           />
-          {ahora}
-        </p>
-      ) : null}
-      {respuesta.fin === 'detenida' ? (
-        <p className="text-sm text-neutral-700">Respuesta detenida.</p>
-      ) : null}
-      {respuesta.fin === 'error' ? (
-        <Aviso tono="error">
-          {respuesta.error}
-          {/* El mensaje de la API ya trae el contacto; los de la web no. */}
-          {respuesta.error?.includes(CORREO_COMERCIAL) ? null : <Contacto className="mt-1" />}
-        </Aviso>
-      ) : null}
-      {alReintentar && (respuesta.fin === 'error' || respuesta.fin === 'detenida') ? (
-        <div>
-          <Boton variante="enlace" onClick={alReintentar}>
-            Enviar de nuevo su último mensaje
-          </Boton>
-        </div>
-      ) : null}
-      {mensaje.tarjetas === 'cargando' ? (
-        <p className="text-sm text-neutral-700">Cargando los productos…</p>
-      ) : null}
-      {mensaje.tarjetas === 'error' ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span>No pudimos mostrar los productos.</span>
-          <Boton variante="enlace" onClick={() => alReintentarTarjetas(mensaje.id, mensaje.ids)}>
-            Intentar de nuevo
-          </Boton>
-        </div>
-      ) : null}
-      {lista.length > 0 ? (
-        // role="list": Safari quita la semántica de lista a un <ul> sin viñetas.
-        <ul role="list" aria-label="Productos recomendados" className="grid gap-3 sm:grid-cols-2">
-          {lista.map((t) => (
-            <li key={t.id} className="flex">
-              <TarjetaProducto
-                tarjeta={t}
-                comparando={comparar.includes(t.id)}
-                compararLleno={comparar.length >= MAX_COMPARAR}
-                alComparar={alComparar}
-                alOtraOpcion={alOtraOpcion}
-                enCotizacion={cantidades[t.id] ?? 0}
-                alAgregar={alAgregar}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {/* Una respuesta sin texto queda guardada vacía y no se puede calificar. */}
-      {respuesta.fin === 'terminada' &&
-      respuesta.conversacionId &&
-      respuesta.mensajeId &&
-      partes.some((p) => p.texto.trim()) ? (
-        <Calificacion
-          numero={numero}
-          conversacionId={respuesta.conversacionId}
-          mensajeId={respuesta.mensajeId}
-          alSinSesion={alSinSesion}
-        />
-      ) : null}
+        ) : null}
+      </MensajeOffi>
     </article>
   );
 }, mismasProps);
@@ -1312,7 +1364,7 @@ function Calificacion({
         aria-label={`¿Le sirvió la respuesta ${numero}?`}
         className="flex flex-col gap-1"
       >
-        <span aria-hidden="true" className="text-neutral-700">
+        <span aria-hidden="true" className="text-suave">
           ¿Le sirvió esta respuesta?
         </span>
         <div className="flex flex-wrap gap-2">
@@ -1344,7 +1396,7 @@ function Calificacion({
         tabIndex={-1}
         role="status"
         aria-atomic="true"
-        className={`w-fit rounded-sm text-neutral-700 [&:not(:empty)]:mt-2 ${FOCO}`}
+        className={`w-fit rounded-sm text-suave [&:not(:empty)]:mt-2 ${FOCO}`}
       >
         {gracias}
       </p>
@@ -1364,7 +1416,7 @@ function Calificacion({
           <label htmlFor={idComentario} className="font-medium">
             ¿Qué le faltó?
           </label>
-          <p id={`${idComentario}-ayuda`} className="text-neutral-700">
+          <p id={`${idComentario}-ayuda`} className="text-suave">
             Opcional: su voto ya quedó guardado.
           </p>
           <textarea
@@ -1379,9 +1431,9 @@ function Calificacion({
             }}
             aria-invalid={vacioInvalido || undefined}
             aria-describedby={`${vacioInvalido ? `${idComentario}-error ` : ''}${idComentario}-ayuda ${idComentario}-largo`}
-            className={`w-full rounded-md border bg-white px-3 py-2 text-base ${vacioInvalido ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+            className={`w-full rounded-boton border bg-white px-3 py-2 text-base ${vacioInvalido ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
           />
-          <p id={`${idComentario}-largo`} className="text-neutral-700 tabular-nums">
+          <p id={`${idComentario}-largo`} className="text-suave tabular-nums">
             {comentario.length} de {LARGO_MAXIMO_COMENTARIO} caracteres
           </p>
           <div>

@@ -1,6 +1,73 @@
 @import 'tailwindcss';
 
 /*
+ * «Luz del Caribe» (diseño aprobado el 2026-12-15): los colores del logo de Interoffice (índigo y
+ * verde) sobre un fondo cálido de arena. Los contrastes se miden contra blanco y contra --sol:
+ * - tinta 15:1 y suave 6,2:1 para el texto; accion 4,8:1 con texto blanco;
+ * - borde-campo 3,8:1 sobre blanco (WCAG 1.4.11 pide 3:1 para el borde de un campo);
+ * - el foco va en accion-osc (6,5:1) sobre fondos claros y en verde (3,4:1) sobre el índigo.
+ */
+@theme {
+  --color-indigo: #2d318c;
+  --color-indigo-osc: #23266f;
+  --color-marino: #00357a;
+  --color-verde: #00a551;
+  --color-accion: #00843f;
+  --color-accion-osc: #006b33;
+  --color-sol: #fcfaf4;
+  --color-arena: #efe6d2;
+  --color-arena-clara: #f6f2e8;
+  --color-tinta: #1b1f3b;
+  --color-suave: #5a5d74;
+  --color-filete: #e6dfcf;
+  --color-borde-campo: #8a826e;
+  --color-lila: #ecedf6;
+  --color-lila-texto: #dcddf5;
+  --color-aviso: #9a4a00;
+  --color-aviso-texto: #5c2c00;
+  --color-aviso-fondo: #fff1dc;
+  --color-aviso-borde: #f1d3a6;
+  --color-error: #b3261e;
+  --color-error-texto: #7a1913;
+  --color-error-fondo: #fce8e6;
+  --color-error-borde: #f3c3be;
+  --color-ok: #00602e;
+  --color-ok-texto: #00461f;
+  --color-ok-fondo: #e3f4ea;
+  --color-ok-borde: #bfe3cc;
+
+  --font-sans: var(--fuente-texto), system-ui, sans-serif;
+  --font-titulo: var(--fuente-titulo), var(--fuente-texto), system-ui, sans-serif;
+
+  --radius-boton: 10px;
+  --radius-tarjeta: 14px;
+
+  /* Sombra dura del diseño: desplazada y sin difuminado, en marino translúcido. */
+  --shadow-boton: 4px 4px 0 rgb(0 53 122 / 0.16);
+  --shadow-tarjeta: 8px 8px 0 rgb(0 53 122 / 0.16);
+}
+
+@layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-titulo);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: var(--color-lila);
+    color: var(--color-indigo-osc);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-accion);
+  }
+}
+
+/*
  * El composer del chat queda fijo abajo: al tabular o al seguir la respuesta, lo enfocado no debe
  * quedar debajo de él (WCAG 2.4.11). El chat publica su alto en --alto-composer.
  */

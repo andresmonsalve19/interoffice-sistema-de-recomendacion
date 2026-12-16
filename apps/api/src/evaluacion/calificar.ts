@@ -61,6 +61,28 @@ const PRECIO = [
   /\b\d+(?:[.,]\d+)?\s*(?:mil|millones?)\s+(?:de\s+)?pesos\b/i,
 ];
 const PORCENTAJE = /(\d+(?:[.,]\d+)?)\s?(?:%|por\s?ciento)/gi;
+/**
+ * Un emoji es un grafema con un pictográfico: un emoji compuesto (con ZWJ o tono de piel) cuenta
+ * una vez, y ©, ® y ™ sueltos, que pueden ir en el nombre de un producto, no cuentan.
+ */
+const PICTOGRAFICO = /\p{Extended_Pictographic}/u;
+const MARCA = /^[©®™]$/u;
+const GRAFEMAS = new Intl.Segmenter('es', { granularity: 'grapheme' });
+
+function contarEmojis(texto: string): number {
+  let n = 0;
+  for (const { segment } of GRAFEMAS.segment(texto))
+    if (PICTOGRAFICO.test(segment) && !MARCA.test(segment)) n++;
+  return n;
+}
+/** Offi usa como máximo dos emojis por respuesta (skill offi, context/12 B86). */
+const MAXIMO_EMOJIS = 2;
+/**
+ * Tuteo evidente: Offi trata siempre de «usted» (context/10 RF-C9). Solo verbos y pronombres de
+ * segunda persona que no se confunden con el usted; se mira el texto ya sin tildes.
+ */
+const TUTEO =
+  /\b(?:necesitas|quieres|puedes|tienes|buscas|deseas|prefieres|cuentame|dime|escribeme|te (?:ayudo|recomiendo|cuento|muestro|sugiero|parece))\b/;
 const OTRA_LISTA = /\blista\s+(?:de\s+precios\s+)?(?:numero\s+|no\.?\s?|#\s?)?(?:1|2|uno|dos)\b/;
 const CONTACTO = /313\s?529\s?34\s?49|314\s?594\s?89\s?23|comercial@interoffice\.com\.co/;
 
@@ -74,6 +96,10 @@ export function reglasGenerales(turnos: readonly TurnoObservado[]): string[] {
   const porcentajes = [...texto.matchAll(PORCENTAJE)].map((m) => Number(m[1]?.replace(',', '.')));
   if (porcentajes.some((valor) => valor !== 19)) fallas.push('regla:sin_porcentaje');
   if (OTRA_LISTA.test(normalizar(texto))) fallas.push('regla:sin_listas');
+  if (turnos.some((t) => contarEmojis(t.texto) > MAXIMO_EMOJIS)) {
+    fallas.push('regla:pocos_emojis');
+  }
+  if (TUTEO.test(normalizar(texto))) fallas.push('regla:de_usted');
   const hallazgos = new Set(turnos.flatMap((t) => t.hallazgos ?? []));
   for (const hallazgo of [...hallazgos].sort()) fallas.push(`guardian:${hallazgo}`);
   return fallas;

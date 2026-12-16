@@ -144,7 +144,7 @@ La tabla **Agentes de IA** muestra para cada agente:
 
 En la página de cada agente puede hacer lo siguiente:
 
-- **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
+- **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. El modelo se elige de una lista con los modelos que su clave del proveedor puede usar; si el que busca no está, elija «Otro (escribir el nombre)». Sin clave guardada, o si el proveedor no da la lista, se escribe el nombre a mano. Un agente sin modelo trae una temperatura y un tope de tokens sugeridos (0,3 y de 1 500 a 4 000), que puede cambiar antes de guardar. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
   - Cambiar el proveedor o el modelo, principal o de respaldo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
 - **Probar el modelo**: «Probar» manda un mensaje corto, sin el prompt ni datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens, que cuentan en el gasto y quedan en la auditoría. «Probar el modelo económico» hace lo mismo con el modelo del presupuesto.
 - **Prompt**: las instrucciones del agente, guardadas por versiones.

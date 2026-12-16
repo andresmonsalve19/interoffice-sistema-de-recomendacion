@@ -13,6 +13,12 @@ export {
   type ProveedorIA,
 } from './proveedores.js';
 export {
+  ErrorListaModelos,
+  ESPERA_LISTA_MODELOS_MS,
+  listarModelos,
+  MAXIMO_MODELOS,
+} from './modelos.js';
+export {
   crearGeneradorOpenAI,
   ErrorDeEmbeddings,
   LARGO_MAXIMO_TEXTO_EMBEDDING,

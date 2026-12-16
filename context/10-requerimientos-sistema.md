@@ -20,6 +20,7 @@ Un sitio web con IA que atienda 24/7 a los clientes de Interoffice (distribuidor
 | RF-C6 | Tarjetas de producto con foto, características, precio de su lista (más IVA) y disponibilidad. | Usuario |
 | RF-C7 | Carrito y **cotización en PDF enviada por correo** (al cliente, con copia a comercial). | Usuario |
 | RF-C8 | Mostrar las condiciones comerciales, la garantía y las advertencias cuando apliquen. | Catálogo |
+| RF-C9 | El asesor se llama **Offi**. El cliente lo ve como «Offi · su asesor» en el chat, en cada respuesta y en el menú («Volver con Offi»). En el panel, el agente técnico sigue siendo `asesor` y se muestra como «Asesor (Offi)». Su avatar es un robotcito de Interoffice. Saluda una vez por el nombre de la persona o la empresa («¡Hola, {nombre}! 👋 Soy Offi…»), trata de «usted», es amable, profesional, cercano, proactivo y muy respetuoso, y usa pocos emojis con sentido (máx. 2 por respuesta, nunca en precios ni políticas). Detalle en la skill `.claude/skills/offi`. | Usuario (2026-12-15) |
 
 ### 2.2 Administrador (ruta protegida)
 | ID | Requerimiento | Origen |

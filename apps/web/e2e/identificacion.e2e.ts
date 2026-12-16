@@ -46,9 +46,11 @@ test.describe('en un celular', () => {
   test('lista 1: entra directo con su cédula', async ({ page }) => {
     await identificar(page, { tipo: 'Persona natural', numero: '9990000001' });
     await expect(page).toHaveURL(/\/asesor$/);
-    await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Offi · su asesor' })).toBeVisible();
+    // Offi saluda por el nombre también en la lista 1, sin código (context/12 B55).
+    await expect(page.getByText('¡Hola, ANDRÉS MORALES! 👋 Soy Offi')).toBeVisible();
     const sesion = await page.request.get('/api/cliente/sesion');
-    expect(await sesion.json()).toMatchObject({ estado: 'ACCESO', nombre: null });
+    expect(await sesion.json()).toMatchObject({ estado: 'ACCESO', nombre: 'ANDRÉS MORALES' });
     await salir(page);
   });
 });
@@ -92,7 +94,7 @@ test('lista 2: pide el código del correo, rechaza uno equivocado y entra con el
   await campo.fill(codigo);
   await page.getByRole('button', { name: 'Verificar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
-  await expect(page.getByRole('heading', { name: `Hola, ${cliente.nombre}` })).toBeVisible();
+  await expect(page.getByText(`¡Hola, ${cliente.nombre}! 👋 Soy Offi`)).toBeVisible();
   await salir(page);
 });
 
@@ -127,7 +129,7 @@ test('no registrado: se registra con autorización de datos y entra con la lista
   await page.getByRole('button', { name: 'Registrarme' }).click();
 
   await expect(page).toHaveURL(/\/asesor$/);
-  await expect(page.getByRole('heading', { name: 'Su asesor' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Offi · su asesor' })).toBeVisible();
   await salir(page);
 
   // Ya registrado: la próxima vez entra directo.

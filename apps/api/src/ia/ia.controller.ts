@@ -178,6 +178,22 @@ export class PreciosController {
   }
 }
 
+const esquemaModelos = z.strictObject({ proveedor });
+
+/**
+ * Los modelos de conversación de un proveedor, para elegir el de un agente sin escribirlo
+ * (context/12 B79). Solo lee: la lista la pide el gateway con la clave guardada.
+ */
+@Controller('admin-api/ia/modelos')
+export class ModelosController {
+  constructor(@Inject(GatewayIaService) private readonly gateway: GatewayIaService) {}
+
+  @Get()
+  listar(@Query(new ValidacionZod(esquemaModelos)) consulta: z.output<typeof esquemaModelos>) {
+    return this.gateway.modelos(consulta.proveedor);
+  }
+}
+
 /** Modelo y parámetros de cada agente (tarea 4.4). */
 @Controller('admin-api/ia/agentes')
 export class AgentesController {

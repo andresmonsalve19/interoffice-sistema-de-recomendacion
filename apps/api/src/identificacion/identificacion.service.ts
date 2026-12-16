@@ -424,8 +424,10 @@ export class IdentificacionService {
   }
 
   /**
-   * Lo que la web muestra al cargar. El nombre solo va con una sesión verificada con el código:
-   * en la lista sin código basta saber el documento, que no prueba quién es (ADR-010).
+   * Lo que la web muestra al cargar. Lleva el nombre del cliente registrado, con código o sin él,
+   * para que Offi lo salude: lo decidió el usuario (context/12 B55) aceptando que quien escriba un
+   * documento ajeno vea ese nombre. No lleva el correo, el documento ni la lista. El visitante sin
+   * registro no tiene nombre.
    */
   async estado(token: string | null): Promise<SesionCliente> {
     const sesion = await this.sesiones.sesionValidada(token);
@@ -445,7 +447,7 @@ export class IdentificacionService {
       const pendiente = await this.bd.otpCode.count({ where: { clientSessionId: sesion.id } });
       return pendiente > 0
         ? { estado: 'CODIGO_PENDIENTE' }
-        : { estado: 'ACCESO', nombre: null, huella, etiqueta };
+        : { estado: 'ACCESO', nombre: fila?.client?.nombre ?? null, huella, etiqueta };
     }
     return { estado: 'ACCESO', nombre: fila?.client?.nombre ?? null, huella, etiqueta };
   }

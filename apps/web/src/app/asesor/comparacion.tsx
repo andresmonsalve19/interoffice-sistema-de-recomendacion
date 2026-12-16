@@ -59,7 +59,7 @@ function TablaComparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
   }, [tarjetas]);
 
   const fila = (titulo: string, celda: (t: TarjetaProducto) => ReactNode) => (
-    <tr className="border-t border-neutral-200 align-top">
+    <tr className="border-t border-filete align-top">
       {/* Fijo al desplazar de lado: en el celular cada fila sigue diciendo qué compara. */}
       <th
         scope="row"
@@ -80,9 +80,9 @@ function TablaComparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
       ref={dialogo}
       aria-labelledby={`${id}-titulo`}
       onClose={alCerrar}
-      className="m-auto w-[calc(100%-2rem)] max-w-4xl rounded-lg bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-900/50"
+      className="m-auto w-[calc(100%-2rem)] max-w-4xl rounded-tarjeta bg-white p-0 text-tinta shadow-tarjeta backdrop:bg-tinta/55"
     >
-      <div className="flex items-center justify-between gap-4 border-b border-neutral-200 px-4 py-3">
+      <div className="flex items-center justify-between gap-4 border-b border-filete px-4 py-3">
         <h2 id={`${id}-titulo`} className="text-lg font-semibold">
           Comparar productos
         </h2>
@@ -136,7 +136,7 @@ function TablaComparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
                 SIN_DATO
               ),
             )}
-            <tr className="border-t border-neutral-200">
+            <tr className="border-t border-filete">
               <td aria-hidden="true" className="sticky left-0 bg-white" />
               {tarjetas.map((t, i) => (
                 <td key={t.id} className="px-2 py-2">

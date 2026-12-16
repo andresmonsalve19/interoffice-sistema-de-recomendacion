@@ -46,6 +46,7 @@ Hay tres riesgos:
 
 - **Cuesta unas dos corridas del set dorado** (algo más de 2 millones de tokens con `gpt-5.4-mini`), más una llamada al modelo de gama alta. Con `--sin-base` es una corrida, contra una base que puede ser de otro día.
 - **El puntaje varía entre corridas** (ADR-026): una propuesta puede «mejorar» por azar. La mejora mínima de 2 casos lo reduce, pero no lo quita: la 7.4 debería volver a medir antes de aprobar.
+- **El optimizador no puede escribir emojis** (`CARACTER_AJENO`): no ajusta la línea de emojis de «Tu personalidad» de Offi (B86). Si hace falta cambiarla, la cambia el admin con una versión nueva del prompt.
 - **Sin el evaluador activo** (B68) solo cuentan los 👎 y el set dorado como evidencia.
 - **Hace falta elegir el modelo del OPTIMIZADOR en el panel** y activar su prompt.
 - **La 7.4 lee la propuesta**, su diff y sus métricas, y activa la `PromptVersion` con la reautenticación de siempre. Debe mostrar el diff como texto plano, resaltar las líneas que tocan las políticas (también las protegidas que se ampliaron), activar solo si la huella del contenido coincide con la medida, volver a medir y rechazar la aprobación si `basePromptVersionId` ya no es el prompt activo.

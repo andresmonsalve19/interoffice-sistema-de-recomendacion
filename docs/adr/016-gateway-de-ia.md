@@ -60,6 +60,7 @@ Restricciones del proyecto:
    - Queda en la auditoría como `agente_ia.probado`, con el id del agente, el modelo y el resultado, también si falla por dentro (`error_interno`).
    - Su uso se mide como cualquier llamada, sin conversación. Si el modelo que respondió no tiene precio, la respuesta lo dice (`sinPrecio`) y el panel lo advierte.
 9. **Ajustes fijos en toda llamada** (`AgentePreparado.ajustes`): `maxRetries: 0`, telemetría del SDK apagada (`telemetry: { isEnabled: false }`, para que el texto no salga a OpenTelemetry) y `experimental_download` que rechaza toda URL: el servidor no descarga archivos que vengan en un mensaje (SSRF), y los modelos declaran `supportedUrls: {}`. En la 5.2, `streamText` debe recibir un `onError` que loguee solo `describirFallo`: el de por defecto escribe el error completo en la consola.
+10. **Lista de modelos para el panel** (agregado el 2026-12-15, context/12 B79): `gateway.modelos(proveedor)` también vive aquí porque necesita la clave descifrada, y solo el gateway la descifra. Llama a `listarModelos` de `packages/ai` (URL fija por proveedor, sin redirecciones, 10 s y 2 MB como tope) y guarda la lista 10 minutos con la huella SHA-256 de la clave; una falla se recuerda 1 minuto. Responde `ok`, `sin_clave`, `clave_rechazada` (401 o 403 del proveedor) o `no_disponible`. Detalle en docs/03 §20.
 
 ## Alternativas consideradas
 

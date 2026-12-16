@@ -486,10 +486,10 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         reinicio={reinicioTurnstile}
       />
       {/* Solo se anuncian los problemas: «Comprobando…» y «lista» no interrumpen. */}
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-suave">
         {PROBLEMAS_TURNSTILE.has(estadoTurnstile) ? null : TEXTO_TURNSTILE[estadoTurnstile]}
       </p>
-      <p className="text-sm font-medium text-red-800" role="status">
+      <p className="text-sm font-medium text-error" role="status">
         {PROBLEMAS_TURNSTILE.has(estadoTurnstile) ? TEXTO_TURNSTILE[estadoTurnstile] : null}
       </p>
     </div>
@@ -501,12 +501,12 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     <Tarjeta className={`flex flex-col gap-5 ${paso.tipo === 'cargando' ? 'min-h-[46rem]' : ''}`}>
       <div>
         {paso.tipo === 'cargando' ? (
-          <p className="text-neutral-700">Cargando…</p>
+          <p className="text-suave">Cargando…</p>
         ) : (
           <h2
             ref={titulo}
             tabIndex={-1}
-            className={`rounded-sm text-xl font-semibold text-neutral-900 ${FOCO}`}
+            className={`rounded-sm text-2xl leading-tight font-bold text-indigo ${FOCO}`}
           >
             {TITULOS[paso.tipo]}
           </h2>
@@ -530,7 +530,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           onSubmit={enviarIdentificacion}
           className="flex flex-col gap-5"
         >
-          <p className="text-neutral-700">
+          <p className="text-suave">
             Con su cédula o NIT le mostramos sus precios. Si es su primera vez, le pediremos unos
             datos para registrarse.
           </p>
@@ -538,7 +538,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           {verificacion('identificar')}
           {/* Antes del botón, para leerlo antes de actuar. Aviso provisional: la política de
               tratamiento de datos la redacta Interoffice (context/12 B57). */}
-          <p className="text-sm text-neutral-700">
+          <p className="text-sm text-suave">
             Usamos su documento para identificarlo y mostrarle los precios que le corresponden.
           </p>
           <Boton type="submit" ancho ocupado={enviando} textoOcupado="Consultando…">
@@ -549,7 +549,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 
       {paso.tipo === 'registro' ? (
         <form ref={formulario} noValidate onSubmit={enviarRegistro} className="flex flex-col gap-5">
-          <p className="text-sm text-neutral-700">Todos los campos son obligatorios.</p>
+          <p className="text-sm text-suave">Todos los campos son obligatorios.</p>
           {camposDocumento}
           <Campo
             etiqueta={tipo === 'EMPRESA' ? 'Razón social' : 'Nombre completo'}
@@ -617,7 +617,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 
       {paso.tipo === 'codigo' ? (
         <form ref={formulario} noValidate onSubmit={enviarCodigo} className="flex flex-col gap-5">
-          <p id={idExplicacionCodigo} className="text-neutral-700">
+          <p id={idExplicacionCodigo} className="text-suave">
             Por seguridad, confirmamos que es usted.{' '}
             {paso.correo ? (
               <>
@@ -665,7 +665,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
                 Pedir otro código
               </Boton>
               {esperaReenvio > 0 ? (
-                <span id={idEsperaReenvio} className="text-sm text-neutral-700 tabular-nums">
+                <span id={idEsperaReenvio} className="text-sm text-suave tabular-nums">
                   Disponible en {esperaReenvio} s
                 </span>
               ) : null}

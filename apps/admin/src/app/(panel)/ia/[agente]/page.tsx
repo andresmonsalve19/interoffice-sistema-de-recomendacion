@@ -32,7 +32,6 @@ import { useValores } from '../../../../lib/formulario';
 import {
   AGENTE,
   type Agente,
-  AYUDA_MODELO,
   type ConfigAgente,
   describirPrueba,
   type DetallePrompt,
@@ -46,6 +45,7 @@ import {
   NOMBRE_PROVEEDOR,
   type ResultadoPrueba,
   PROVEEDORES,
+  SUGERIDO_AGENTE,
   errorDePrompt,
   esAgente,
   type EstadoPrompt,
@@ -54,6 +54,7 @@ import {
   textoEntero,
   textoTemperatura,
 } from '../../../../lib/ia';
+import { CampoModelo } from '../../../../componentes/campo-modelo';
 import { useSesion } from '../../../../lib/sesion';
 import { useTitulo } from '../../../../lib/titulo';
 
@@ -230,8 +231,9 @@ function FormularioModelo({
     {
       proveedor: config?.proveedor ?? '',
       modelo: config?.modelo ?? '',
-      temperatura: config ? textoTemperatura(config.temperatura) : '',
-      maxTokens: config ? textoEntero(config.maxTokens) : '',
+      // Sin modelo guardado, el formulario propone la temperatura y el tope (context/12 B79).
+      temperatura: textoTemperatura(config?.temperatura ?? SUGERIDO_AGENTE[agente].temperatura),
+      maxTokens: textoEntero(config?.maxTokens ?? SUGERIDO_AGENTE[agente].maxTokens),
       proveedorRespaldo: config?.proveedorRespaldo ?? '',
       modeloRespaldo: config?.modeloRespaldo ?? '',
     },
@@ -298,7 +300,10 @@ function FormularioModelo({
   return (
     <form onSubmit={enviar} noValidate className="flex max-w-2xl flex-col gap-4">
       {config === null ? (
-        <Aviso tono="info">Este agente aún no tiene modelo. Elija uno y guárdelo.</Aviso>
+        <Aviso tono="info">
+          Este agente aún no tiene modelo. Elija el proveedor y el modelo, y guárdelo: la
+          temperatura y el tope de tokens ya traen un valor sugerido.
+        </Aviso>
       ) : null}
       {sinClave ? (
         <Aviso
@@ -325,19 +330,25 @@ function FormularioModelo({
         {...(config === null ? { vacia: 'Elija un proveedor' } : {})}
         opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
         value={valores.proveedor}
-        onChange={(e) => cambiar('proveedor', e.target.value)}
+        onChange={(e) => {
+          // El modelo de un proveedor no sirve en otro: al cambiarlo se vuelve a elegir, y al
+          // volver al proveedor guardado vuelve su modelo.
+          const elegido = e.target.value;
+          if (elegido !== valores.proveedor) {
+            cambiar('modelo', elegido === config?.proveedor ? config.modelo : '');
+          }
+          cambiar('proveedor', elegido);
+        }}
         error={errores['proveedor'] ?? null}
       />
-      <Campo
+      <CampoModelo
+        key={`principal-${valores.proveedor}`}
         etiqueta="Modelo"
         name="modelo"
-        maxLength={100}
-        autoComplete="off"
-        spellCheck={false}
+        proveedor={valores.proveedor}
         value={valores.modelo}
-        onChange={(e) => cambiar('modelo', e.target.value)}
+        onChange={(modelo) => cambiar('modelo', modelo)}
         error={errores['modelo'] ?? null}
-        ayuda={AYUDA_MODELO}
       />
       <Campo
         etiqueta="Temperatura"
@@ -371,20 +382,32 @@ function FormularioModelo({
           vacia="Sin respaldo"
           opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
           value={valores.proveedorRespaldo}
-          onChange={(e) => cambiar('proveedorRespaldo', e.target.value)}
+          onChange={(e) => {
+            const elegido = e.target.value;
+            if (elegido !== valores.proveedorRespaldo) {
+              cambiar(
+                'modeloRespaldo',
+                elegido !== '' && elegido === config?.proveedorRespaldo
+                  ? (config.modeloRespaldo ?? '')
+                  : '',
+              );
+            }
+            cambiar('proveedorRespaldo', elegido);
+          }}
           error={errores['proveedorRespaldo'] ?? null}
         />
-        <Campo
-          etiqueta="Modelo del respaldo"
-          name="modeloRespaldo"
-          maxLength={100}
-          autoComplete="off"
-          spellCheck={false}
-          value={valores.modeloRespaldo}
-          onChange={(e) => cambiar('modeloRespaldo', e.target.value)}
-          error={errores['modeloRespaldo'] ?? null}
-          ayuda="Déjelo vacío si no elige proveedor de respaldo."
-        />
+        {valores.proveedorRespaldo === '' && valores.modeloRespaldo === '' ? null : (
+          <CampoModelo
+            key={`respaldo-${valores.proveedorRespaldo}`}
+            etiqueta="Modelo del respaldo"
+            name="modeloRespaldo"
+            proveedor={valores.proveedorRespaldo}
+            value={valores.modeloRespaldo}
+            onChange={(modelo) => cambiar('modeloRespaldo', modelo)}
+            error={errores['modeloRespaldo'] ?? null}
+            ayuda="Si no quiere respaldo, elija «Sin respaldo» en el proveedor."
+          />
+        )}
       </fieldset>
       <div>
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">

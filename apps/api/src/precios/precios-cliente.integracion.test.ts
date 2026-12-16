@@ -238,11 +238,14 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       expect(cerrada.revokedAt).not.toBeNull();
     }));
 
-  it('la lista 1 sin código no expone el cliente: el estado no da su nombre', () =>
+  it('la lista 1 sin código da solo el nombre para el saludo (B55), no el correo ni la lista', () =>
     conApp(prisma, async (contexto) => {
       const { galleta } = await sesionLista1(contexto);
       const estado = await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
-      expect(cuerpo(estado)).toMatchObject({ estado: 'ACCESO', nombre: null });
+      const datos = cuerpo<Record<string, unknown>>(estado);
+      expect(datos).toMatchObject({ estado: 'ACCESO' });
+      expect(typeof datos.nombre).toBe('string');
+      expect(Object.keys(datos).sort()).toEqual(['estado', 'etiqueta', 'huella', 'nombre']);
     }));
 
   it('solo productos activos y paquetes con todos sus productos activos, sin repetir', () =>
