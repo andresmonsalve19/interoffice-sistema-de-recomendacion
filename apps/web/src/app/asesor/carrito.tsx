@@ -29,6 +29,11 @@ const lista = new Intl.ListFormat('es', { type: 'conjunction' });
 type Resultado = { guardado: true } | { guardado: false; error: string | null };
 
 interface Props {
+  /**
+   * En pantallas anchas el carrito va siempre a la vista, en la columna derecha (diseño aprobado,
+   * AsesorChat); en las angostas es un diálogo a pantalla completa (CotizacionCel).
+   */
+  lateral: boolean;
   abierto: boolean;
   carrito: CarritoCliente | null;
   /** Se está leyendo el carrito. */
@@ -42,6 +47,8 @@ interface Props {
   alRecargar: () => void;
   /** La sesión venció: se vuelve al inicio. */
   alSinSesion: () => void;
+  /** Abre «Hablar con un asesor» (en la columna derecha, como en el diseño). */
+  alContacto?: (() => void) | undefined;
 }
 
 const esSinSesion = (e: unknown) =>
@@ -61,6 +68,7 @@ const esSinSesion = (e: unknown) =>
 export const Carrito = memo(PanelCarrito);
 
 function PanelCarrito({
+  lateral,
   abierto,
   carrito,
   cargando,
@@ -70,6 +78,7 @@ function PanelCarrito({
   alCambiar,
   alRecargar,
   alSinSesion,
+  alContacto,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const resultado = useRef<HTMLDivElement>(null);
@@ -103,12 +112,22 @@ function PanelCarrito({
   }, []);
   useEffect(() => () => window.clearTimeout(relojAnuncio.current), []);
 
+  // Al girar la tableta el diálogo se vuelve el panel lateral (o al revés) sin pasar por
+  // «cerrar»: los errores del modo anterior no se quedan.
+  const [lateralAntes, setLateralAntes] = useState(lateral);
+  if (lateral !== lateralAntes) {
+    setLateralAntes(lateral);
+    setError(null);
+    setErrorCorreo(null);
+    setErrorPdf(null);
+  }
+
   useEffect(() => {
     const d = dialogo.current;
     if (!d) return;
     if (abierto && !d.open) d.showModal();
     if (!abierto && d.open) d.close();
-  }, [abierto]);
+  }, [abierto, lateral]);
 
   // Al cerrar se olvidan los errores. La última cotización se queda mientras dure la página:
   // al abrir otra vez se puede descargar sin enviar otra (y sin gastar cupo).
@@ -234,33 +253,20 @@ function PanelCarrito({
   const marcadas = todas.some(sujetaAConfirmar);
   const bloqueantes = todas.filter(bloquea);
 
-  return (
-    <dialog
-      ref={dialogo}
-      aria-labelledby={`${id}-titulo`}
-      onClose={cerrar}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-2xl flex-col rounded-tarjeta bg-white p-0 text-tinta shadow-tarjeta backdrop:bg-tinta/55 open:flex"
-    >
-      <div className="flex items-center justify-between gap-4 border-b border-filete px-4 py-3">
-        <h2 id={`${id}-titulo`} className="text-lg font-semibold">
-          Su cotización
-        </h2>
-        <Boton variante="secundario" onClick={() => dialogo.current?.close()}>
-          Cerrar
-        </Boton>
-      </div>
-
-      {/* Anuncios para lector de pantalla mientras el diálogo está abierto. */}
+  const cuerpo = (
+    <>
+      {/* Anuncios para lector de pantalla (con el diálogo abierto, lo de afuera queda inerte). */}
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {anuncio}
       </div>
 
-      {/* Fuera de la zona con aria-busy y con su línea reservada: se anuncia y no mueve la lista. */}
-      <div role="status" className="min-h-5 px-4 pt-2 text-sm text-suave">
-        {cargando ? (carrito ? 'Actualizando…' : 'Cargando…') : null}
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-2 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5 lg:px-[26px]">
+        {/* Fuera de la zona con aria-busy y con su línea reservada: se anuncia y no mueve la lista. */}
+        {/* En el panel lateral siempre visible no se anuncia: recarga tras cada respuesta de
+            Offi y taparía su anuncio. */}
+        <div role={lateral ? undefined : 'status'} className="-mb-2 min-h-5 text-sm text-suave">
+          {cargando ? (carrito ? 'Actualizando…' : 'Cargando…') : null}
+        </div>
         <RegionMensaje mensaje={errorCarga} />
         {errorCarga ? (
           <div>
@@ -271,14 +277,14 @@ function PanelCarrito({
         ) : null}
 
         {carrito && todas.length === 0 ? (
-          <p ref={vacio} tabIndex={-1} className={`rounded-sm text-tinta ${FOCO}`}>
+          <p ref={vacio} tabIndex={-1} className={`rounded-sm text-suave ${FOCO}`}>
             Aún no hay productos. Use «Agregar a la cotización» en un producto recomendado o
-            pídaselo al asesor.
+            pídaselo a Offi.
           </p>
         ) : null}
 
         {todas.length > 0 ? (
-          <ul role="list" aria-label="Productos de la cotización" className="flex flex-col gap-3">
+          <ul role="list" aria-label="Productos de la cotización" className="flex flex-col">
             {todas.map((l) => (
               <li key={l.id}>
                 <Linea
@@ -297,106 +303,114 @@ function PanelCarrito({
           </ul>
         ) : null}
 
-        {carrito && todas.length > 0 ? (
-          <>
-            <dl className="ml-auto grid w-full max-w-xs grid-cols-[1fr_auto] gap-y-1 tabular-nums [&_dd]:pl-4">
-              <dt className="text-tinta">Subtotal</dt>
-              <dd className="text-right">{pesos(carrito.totales.subtotal)}</dd>
-              <dt className="text-tinta">IVA {TASA_IVA} %</dt>
-              <dd className="text-right">{pesos(carrito.totales.iva)}</dd>
-              <dt className="border-t border-filete pt-1 font-semibold">Total</dt>
-              <dd className="border-t border-filete pt-1 text-right font-semibold">
-                {pesos(carrito.totales.total)}
-              </dd>
-            </dl>
-            {/* Las agotadas con precio sí suman: el aviso es solo para las que no tienen. */}
-            {todas.some((l) => l.precioSinIva === null) ? (
-              <p className="text-right text-sm text-suave">
-                El subtotal no incluye las líneas sin precio.
-              </p>
-            ) : null}
-            {marcadas ? <p className="text-sm text-tinta">{NOTA_CONFIRMACION}</p> : null}
-          </>
-        ) : null}
-
-        {creada ? (
-          <div
-            ref={resultado}
-            tabIndex={-1}
-            role="group"
-            aria-labelledby={`${id}-resultado`}
-            className={`rounded-md ${FOCO}`}
-          >
-            <Aviso
-              tono={creada.correoEnCamino ? 'exito' : 'advertencia'}
-              titulo={`Cotización N.º ${numeroVisible(creada.numero)}`}
-              idTitulo={`${id}-resultado`}
-            >
-              <p>
-                {creada.correoEnCamino
-                  ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
-                  : creada.sinCorreo === 'tope'
-                    ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
-                    : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
-              </p>
-              {desactualizada ? (
-                <p className="mt-2 font-medium">
-                  Esta cotización no incluye los cambios que hizo después de enviarla.
+        {/* Los totales y el envío van al pie del panel (margin-top: auto), como en el diseño. */}
+        <div className="mt-auto flex flex-col gap-4">
+          {carrito && todas.length > 0 ? (
+            <div className="flex flex-col gap-2 max-lg:rounded-tarjeta max-lg:border max-lg:border-filete max-lg:bg-white max-lg:p-4">
+              <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 tabular-nums [&_dd]:pl-4">
+                <dt className="text-suave">Subtotal</dt>
+                <dd className="text-right">{pesos(carrito.totales.subtotal)}</dd>
+                <dt className="text-suave">IVA {TASA_IVA} %</dt>
+                <dd className="text-right">{pesos(carrito.totales.iva)}</dd>
+                <dt className="mt-1.5 border-t-2 border-indigo pt-2 font-semibold text-indigo">
+                  Total
+                </dt>
+                <dd className="mt-1.5 border-t-2 border-indigo pt-2 text-right font-titulo text-[1.375rem] leading-tight font-bold text-indigo">
+                  {pesos(carrito.totales.total)}
+                </dd>
+              </dl>
+              {/* Las agotadas con precio sí suman: el aviso es solo para las que no tienen. */}
+              {todas.some((l) => l.precioSinIva === null) ? (
+                <p className="text-right text-sm text-suave">
+                  El subtotal no incluye las líneas sin precio.
                 </p>
               ) : null}
-              <p className="mt-2">
-                <Boton
-                  variante="enlace"
-                  ocupado={descargando}
-                  onClick={() => void descargar(creada)}
-                >
-                  {descargando ? 'Descargando…' : 'Descargar el PDF'}
-                  <span className="sr-only"> de la cotización {numeroVisible(creada.numero)}</span>
-                </Boton>
-              </p>
-              <RegionMensaje mensaje={errorPdf} />
-              {creada.correoEnCamino ? null : <Contacto className="mt-2" />}
-            </Aviso>
-          </div>
-        ) : null}
+              {marcadas ? <p className="text-sm text-tinta">{NOTA_CONFIRMACION}</p> : null}
+            </div>
+          ) : null}
 
-        {carrito && todas.length > 0 ? (
-          <form onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-3">
-            {carrito.destino.tipo === 'registrado' ? (
-              <p className="text-sm text-tinta">
-                La enviamos a su correo registrado:{' '}
-                <span className="font-medium break-all">{carrito.destino.correo}</span>
-              </p>
-            ) : (
-              <Campo
-                ref={campoCorreo}
-                etiqueta="Correo para recibir la cotización"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                maxLength={254}
-                aria-required
-                value={correo}
-                readOnly={enviando}
-                error={errorCorreo}
-                // Aviso provisional: la política de tratamiento de datos la redacta Interoffice
-                // (context/12 B57).
-                ayuda="Le enviamos el PDF a este correo y lo guardamos con la cotización."
-                onChange={(e) => setCorreo(e.target.value)}
-              />
-            )}
-            {/* El error del envío, junto al botón: en un celular, arriba no se vería. */}
-            <RegionMensaje mensaje={error} />
-            {!carrito.cotizable ? (
-              <p id={`${id}-bloqueo`} className="text-sm font-medium text-error">
-                {bloqueantes.length > 0
-                  ? `Para enviar la cotización, quite ${lista.format(bloqueantes.map((l) => l.nombre))}.`
-                  : 'Por ahora no se puede enviar esta cotización.'}
-              </p>
-            ) : null}
-            <div>
+          {creada ? (
+            <div
+              ref={resultado}
+              tabIndex={-1}
+              role="group"
+              aria-labelledby={`${id}-resultado`}
+              className={`rounded-md ${FOCO}`}
+            >
+              <Aviso
+                tono={creada.correoEnCamino ? 'exito' : 'advertencia'}
+                titulo={`Cotización N.º ${numeroVisible(creada.numero)}`}
+                idTitulo={`${id}-resultado`}
+              >
+                <p>
+                  {creada.correoEnCamino
+                    ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
+                    : creada.sinCorreo === 'tope'
+                      ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
+                      : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
+                </p>
+                {desactualizada ? (
+                  <p className="mt-2 font-medium">
+                    Esta cotización no incluye los cambios que hizo después de enviarla.
+                  </p>
+                ) : null}
+                <p className="mt-2">
+                  <Boton
+                    variante="enlace"
+                    ocupado={descargando}
+                    onClick={() => void descargar(creada)}
+                  >
+                    {descargando ? 'Descargando…' : 'Descargar el PDF'}
+                    <span className="sr-only">
+                      {' '}
+                      de la cotización {numeroVisible(creada.numero)}
+                    </span>
+                  </Boton>
+                </p>
+                <RegionMensaje mensaje={errorPdf} />
+                {creada.correoEnCamino ? null : <Contacto className="mt-2" />}
+              </Aviso>
+            </div>
+          ) : null}
+
+          {carrito && todas.length > 0 ? (
+            <form onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-3">
+              {carrito.destino.tipo === 'registrado' ? (
+                <p className="text-sm text-tinta">
+                  La enviamos a su correo registrado:{' '}
+                  <span className="font-medium break-all">{carrito.destino.correo}</span>
+                </p>
+              ) : (
+                <Campo
+                  ref={campoCorreo}
+                  etiqueta="Correo para recibir la cotización"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  aria-required
+                  value={correo}
+                  readOnly={enviando}
+                  error={errorCorreo}
+                  // Aviso provisional: la política de tratamiento de datos la redacta Interoffice
+                  // (context/12 B57).
+                  ayuda="Le enviamos el PDF a este correo y lo guardamos con la cotización."
+                  onChange={(e) => setCorreo(e.target.value)}
+                />
+              )}
+              {/* El error del envío, junto al botón: en un celular, arriba no se vería. */}
+              <RegionMensaje mensaje={error} />
+              {!carrito.cotizable ? (
+                <p id={`${id}-bloqueo`} className="text-sm font-medium text-error">
+                  {bloqueantes.length > 0
+                    ? `Para enviar la cotización, quite ${lista.format(bloqueantes.map((l) => l.nombre))}.`
+                    : 'Por ahora no se puede enviar esta cotización.'}
+                </p>
+              ) : null}
               <Boton
                 type="submit"
+                ancho
+                grande
                 ocupado={enviando}
                 textoOcupado="Enviando…"
                 aria-disabled={!carrito.cotizable || undefined}
@@ -404,10 +418,67 @@ function PanelCarrito({
               >
                 {creada ? 'Enviar una cotización nueva' : 'Enviar cotización'}
               </Boton>
-            </div>
-          </form>
-        ) : null}
+            </form>
+          ) : null}
+          {alContacto ? (
+            <Boton variante="suave" ancho aria-haspopup="dialog" onClick={alContacto}>
+              Hablar con un asesor
+            </Boton>
+          ) : null}
+        </div>
       </div>
+    </>
+  );
+
+  const ayuda = <p className="text-sm text-suave">Precios de su lista, más IVA {TASA_IVA} %.</p>;
+
+  if (lateral) {
+    return (
+      <aside aria-labelledby={`${id}-titulo`} className="flex min-h-0 flex-1 flex-col">
+        <div className="flex flex-col gap-1 px-[26px] pt-[26px] pb-3">
+          <h2 id={`${id}-titulo`} className="text-[1.1875rem] font-bold text-indigo">
+            Mi cotización
+          </h2>
+          {ayuda}
+        </div>
+        {cuerpo}
+      </aside>
+    );
+  }
+
+  return (
+    <dialog
+      ref={dialogo}
+      aria-labelledby={`${id}-titulo`}
+      onClose={cerrar}
+      className="m-0 h-dvh max-h-none w-full max-w-none flex-col bg-sol p-0 text-tinta backdrop:bg-tinta/55 open:flex"
+    >
+      <div className="flex items-center gap-3 bg-indigo px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white">
+        <button
+          type="button"
+          aria-label="Volver con Offi"
+          onClick={() => dialogo.current?.close()}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="size-6"
+          >
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
+        </button>
+        <h2 id={`${id}-titulo`} className="text-xl font-bold">
+          Mi cotización
+        </h2>
+      </div>
+      <div className="px-5 pt-4">{ayuda}</div>
+      {cuerpo}
     </dialog>
   );
 }
@@ -474,7 +545,7 @@ function Linea({
   return (
     <article
       aria-labelledby={`${id}-nombre`}
-      className={`flex flex-col gap-2 rounded-boton border p-3 ${bloquear ? 'border-error' : confirmarCantidad ? 'border-aviso' : 'border-filete'}`}
+      className={`flex flex-col gap-2 border-b border-filete py-3.5 ${bloquear ? 'border-l-4 border-l-error pl-3' : confirmarCantidad ? 'border-l-4 border-l-aviso pl-3' : ''}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={`${id}-nombre`} className="font-semibold break-words">
@@ -530,61 +601,63 @@ function Linea({
           {nota}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Boton
-          variante="secundario"
-          icono
-          aria-disabled={sinAccion ?? (linea.cantidad <= 1 || undefined)}
-          aria-label={`Restar una unidad de ${linea.nombre}`}
-          aria-describedby={linea.cantidad <= 1 ? `${id}-minimo` : undefined}
-          onClick={() => {
-            if (bloqueada) return;
-            if (linea.cantidad > 1) void pedir(linea.cantidad - 1);
-            else anunciar(MINIMO_UNA);
-          }}
-        >
-          <span aria-hidden="true">−</span>
-        </Boton>
-        {linea.cantidad <= 1 ? (
-          <span id={`${id}-minimo`} hidden>
-            {MINIMO_UNA}
-          </span>
-        ) : null}
-        <label htmlFor={`${id}-cantidad`} className="sr-only">
-          Cantidad de {linea.nombre}
-        </label>
-        <input
-          id={`${id}-cantidad`}
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          autoComplete="off"
-          maxLength={4}
-          value={borrador}
-          readOnly={bloqueada}
-          aria-invalid={errorLinea ? true : undefined}
-          aria-describedby={errorLinea ? `${id}-error` : undefined}
-          onChange={(e) => setBorrador(e.target.value.replace(/\D/g, ''))}
-          onBlur={confirmar}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              confirmar();
-            }
-          }}
-          className={`min-h-11 w-20 rounded-boton border bg-white px-2 text-center text-base tabular-nums read-only:bg-arena-clara ${errorLinea ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
-        />
-        <Boton
-          variante="secundario"
-          icono
-          aria-disabled={sinAccion ?? (linea.cantidad >= MAX_UNIDADES_LINEA || undefined)}
-          aria-label={`Agregar una unidad de ${linea.nombre}`}
-          onClick={() => {
-            if (!bloqueada && linea.cantidad < MAX_UNIDADES_LINEA) void pedir(linea.cantidad + 1);
-          }}
-        >
-          <span aria-hidden="true">+</span>
-        </Boton>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex items-center rounded-[8px] border border-filete bg-white">
+          <Boton
+            variante="suave"
+            icono
+            aria-disabled={sinAccion ?? (linea.cantidad <= 1 || undefined)}
+            aria-label={`Restar una unidad de ${linea.nombre}`}
+            aria-describedby={linea.cantidad <= 1 ? `${id}-minimo` : undefined}
+            onClick={() => {
+              if (bloqueada) return;
+              if (linea.cantidad > 1) void pedir(linea.cantidad - 1);
+              else anunciar(MINIMO_UNA);
+            }}
+          >
+            <span aria-hidden="true">−</span>
+          </Boton>
+          {linea.cantidad <= 1 ? (
+            <span id={`${id}-minimo`} hidden>
+              {MINIMO_UNA}
+            </span>
+          ) : null}
+          <label htmlFor={`${id}-cantidad`} className="sr-only">
+            Cantidad de {linea.nombre}
+          </label>
+          <input
+            id={`${id}-cantidad`}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="off"
+            maxLength={4}
+            value={borrador}
+            readOnly={bloqueada}
+            aria-invalid={errorLinea ? true : undefined}
+            aria-describedby={errorLinea ? `${id}-error` : undefined}
+            onChange={(e) => setBorrador(e.target.value.replace(/\D/g, ''))}
+            onBlur={confirmar}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                confirmar();
+              }
+            }}
+            className={`min-h-11 w-14 border-x bg-white px-1 text-center text-base font-semibold tabular-nums read-only:bg-arena-clara ${errorLinea ? 'border-error' : 'border-filete'} ${FOCO}`}
+          />
+          <Boton
+            variante="suave"
+            icono
+            aria-disabled={sinAccion ?? (linea.cantidad >= MAX_UNIDADES_LINEA || undefined)}
+            aria-label={`Agregar una unidad de ${linea.nombre}`}
+            onClick={() => {
+              if (!bloqueada && linea.cantidad < MAX_UNIDADES_LINEA) void pedir(linea.cantidad + 1);
+            }}
+          >
+            <span aria-hidden="true">+</span>
+          </Boton>
+        </div>
         <Boton
           ref={refQuitar}
           variante="enlace"
