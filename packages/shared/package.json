@@ -29,6 +29,6 @@
     "test": "vitest run --fsModuleCachePath node_modules/.vitest-cache"
   },
   "dependencies": {
-    "@sentry/core": "^11.23.0"
+    "@sentry/core": "^11.25.0"
   }
 }
