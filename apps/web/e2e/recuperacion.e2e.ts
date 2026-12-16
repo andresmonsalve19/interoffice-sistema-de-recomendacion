@@ -76,6 +76,10 @@ test('crea la cuenta desde el inicio, olvida la contraseña y la cambia con el e
   await page.goto(`${ruta.pathname}${ruta.hash}`);
   await expect(page.getByRole('heading', { name: 'Cree una contraseña nueva' })).toBeVisible();
   await expect(page).toHaveURL(/\/restablecer$/);
+  // Dice de qué cuenta es, enmascarado: un enlace ajeno se reconoce.
+  await expect(
+    page.getByText(`Cédula de ciudadanía terminada en ${numero.slice(-3)}`),
+  ).toBeVisible();
 
   // Corta y distinta: cada casilla dice qué falta.
   await page.getByLabel('Contraseña nueva').fill('corta');
