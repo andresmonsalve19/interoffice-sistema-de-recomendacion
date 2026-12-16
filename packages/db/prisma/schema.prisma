@@ -628,6 +628,9 @@ model Quote {
   pdfPath         String?
   /// Destinatarios del correo (se fijan al cotizar; el worker los usa).
   enviadaA        String[]
+  /// Copia oculta a comercial (se copia de `SalesConfig` al cotizar; el worker la usa). Nula si
+  /// el admin no fijó el correo.
+  copiaA          String?
   envioEstado     EstadoEnvioCotizacion @default(PENDIENTE)
   enviadaAt       DateTime?
   createdAt       DateTime              @default(now())
@@ -964,6 +967,15 @@ model BudgetConfig {
   proveedorEconomico ProveedorIA?
   modeloEconomico    String?
   updatedAt          DateTime     @updatedAt
+}
+
+/// Ajustes de comercial que cambia el admin (una sola fila, id 1). Sin fila, o con el correo
+/// nulo, nadie recibe copia de las cotizaciones (context/12 B4).
+model SalesConfig {
+  id                Int      @id @default(1) @db.SmallInt
+  /// Recibe una copia oculta de cada cotización enviada.
+  correoCopiaCotiza String?
+  updatedAt         DateTime @updatedAt
 }
 
 /// Umbrales de alerta del gasto ya alcanzados (tarea 8.5): uno por mes, porcentaje y tope (si el

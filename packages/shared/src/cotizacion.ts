@@ -54,12 +54,18 @@ export function totalesDe(
   return { subtotal, iva, total: subtotal + iva };
 }
 
-/** A dónde va la cotización (context/12 B62). */
+/**
+ * A dónde va la cotización (context/12 B62, cambiado el 2026-12-15): siempre al correo que el
+ * cliente tiene registrado, con copia oculta a comercial si el admin la fijó.
+ */
 export type DestinoCotizacion =
-  /** Sesión con el código del correo verificado: al correo registrado, enmascarado. */
-  | { tipo: 'registrado'; correo: string }
-  /** Sesión sin código (lista por defecto): el cliente escribe el correo. */
-  | { tipo: 'escribir' };
+  /**
+   * Al correo registrado. Enmascarado solo si la sesión verificó el código: sin él basta el
+   * documento, que no prueba quién es, y la web no muestra datos del cliente (ADR-010).
+   */
+  | { tipo: 'registrado'; correo: string | null }
+  /** Sesión sin cliente (un cliente desactivado entra como visitante): se descarga el PDF. */
+  | { tipo: 'ninguno' };
 
 /** `GET /api/cliente/carrito` y la respuesta de cada cambio. */
 export interface CarritoCliente {
@@ -83,8 +89,8 @@ export interface CotizacionCreada {
   id: string;
   /** Para mostrar: `numeroVisible(numero)`. */
   numero: number;
-  /** El correo de destino, enmascarado. */
-  correo: string;
+  /** El correo de destino, enmascarado; `null` sin el código (ver `DestinoCotizacion`). */
+  correo: string | null;
   totales: TotalesCotizacion;
   /**
    * El correo quedó en la cola del worker. `false` si no: la cotización quedó guardada y se
@@ -93,9 +99,10 @@ export interface CotizacionCreada {
   correoEnCamino: boolean;
   /**
    * Por qué no salió el correo: `tope` si el destino o el total del día llegaron a su límite
-   * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió.
+   * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió y
+   * `sin_destino` si la sesión no tiene un cliente con correo registrado.
    */
-  sinCorreo: 'tope' | 'cola' | null;
+  sinCorreo: 'tope' | 'cola' | 'sin_destino' | null;
 }
 
 /** Lo que se dice de una línea por encima del stock, sin decir cuánto hay (context/12 B45). */

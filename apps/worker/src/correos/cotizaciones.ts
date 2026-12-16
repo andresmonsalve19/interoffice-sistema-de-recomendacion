@@ -1,7 +1,7 @@
 /**
  * El envío de la cotización por correo (tarea 6.3, ADR-023). La API guarda la cotización con los
  * precios de la lista de la sesión y encola su id; aquí se arma el PDF solo con lo guardado y se
- * envía a los destinatarios que fijó la API. Reintentos con espera creciente: un servidor de
+ * envía a los destinatarios que fijó la API, con copia oculta a comercial si la fijó (B4). Reintentos con espera creciente: un servidor de
  * correo caído suele volver pronto.
  */
 import {
@@ -24,6 +24,8 @@ import { z } from 'zod';
 export interface EnviadorCotizacion {
   enviar(mensaje: {
     para: string[];
+    /** Copia oculta: el cliente no ve a quién más le llegó. */
+    copiaOculta?: string | null;
     asunto: string;
     texto: string;
     adjunto: { nombre: string; datos: Buffer };
@@ -61,7 +63,7 @@ export async function enviarCotizacion(
   try {
     const cotizacion = await bd.quote.findUnique({
       where: { id: cotizacionId },
-      select: { envioEstado: true, enviadaA: true },
+      select: { envioEstado: true, enviadaA: true, copiaA: true },
     });
     if (!cotizacion || cotizacion.enviadaA.length === 0) return 'NO_EXISTE';
     if (cotizacion.envioEstado === 'ENVIADA') return 'YA_ENVIADA';
@@ -72,6 +74,7 @@ export async function enviarCotizacion(
     const { asunto, texto } = correoCotizacion(datos);
     await enviador.enviar({
       para: cotizacion.enviadaA,
+      copiaOculta: cotizacion.copiaA,
       asunto,
       texto,
       adjunto: { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) },
@@ -115,10 +118,11 @@ export function enviadorSmtp(
   respuestas: string,
 ): EnviadorCotizacion {
   return {
-    async enviar({ para, asunto, texto, adjunto }) {
+    async enviar({ para, copiaOculta, asunto, texto, adjunto }) {
       await transporte.sendMail({
         from: remitente,
         to: para,
+        ...(copiaOculta ? { bcc: copiaOculta } : {}),
         replyTo: respuestas,
         subject: asunto,
         text: texto,

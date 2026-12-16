@@ -118,6 +118,11 @@ export default function PaginaCotizacion() {
               </ul>
             </Dato>
           )}
+          {datos.copiaA && datos.enviadaA.length > 0 ? (
+            <Dato termino="Copia a comercial">
+              <span className="wrap-anywhere">{datos.copiaA}</span>
+            </Dato>
+          ) : null}
           <Dato termino="Envío">
             <Etiqueta tono={envioVisible(datos.envioEstado).tono}>
               {envioVisible(datos.envioEstado).texto}
