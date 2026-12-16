@@ -193,6 +193,7 @@ function Importaciones() {
             pagina={pagina}
             porPagina={POR_PAGINA}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(otra) => `/importaciones${consulta({ ...filtros, pagina: otra })}`}
           />
         </>

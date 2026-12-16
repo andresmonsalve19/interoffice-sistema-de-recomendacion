@@ -1,27 +1,33 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
-  ENLACE,
   Encabezado,
   ErrorCarga,
   Etiqueta,
-  FILA,
   SinDato,
   TD,
   TH,
+  TH_NUM,
   Tabla,
 } from '../../../componentes/tabla';
+import { AYUDA, FOCO } from '../../../componentes/ui';
 import { type Lista, numero } from '../../../lib/catalogo';
 import { useConsulta } from '../../../lib/datos';
 
+/**
+ * Listas de precios (diseño de PanelListas). El texto del acceso va adaptado a la entrada de hoy:
+ * todo cliente entra con documento y contraseña, sin código al correo (ADR-036, context/12 B94).
+ */
 export default function PaginaListas() {
+  const router = useRouter();
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-[18px]">
       <div>
         <h1 className="text-[28px] leading-tight font-bold text-indigo">Listas de precios</h1>
-        <p className="mt-1 text-suave">
+        <p className="mt-1.5 max-w-[72ch] text-suave">
           Cada cliente ve su lista al entrar con su documento y su contraseña. La lista por defecto
           la ven los clientes que se registran solos y los asignados a ella. Los precios son en
           pesos, sin IVA.
@@ -35,50 +41,62 @@ export default function PaginaListas() {
           </p>
         )
       ) : (
-        <Tabla titulo="Listas de precios">
+        <Tabla titulo="Listas de precios" anchoMinimo={760}>
           <Encabezado>
-            <th scope="col" className={TH}>
+            <th scope="col" className={`${TH} w-[34%]`}>
               Lista
             </th>
-            <th scope="col" className={TH}>
+            <th scope="col" className={`${TH} w-[16%]`}>
               Vigencia
             </th>
-            <th scope="col" className={TH}>
+            <th scope="col" className={`${TH} w-[22%]`}>
               Acceso
             </th>
-            <th scope="col" className={`${TH} text-right`}>
+            <th scope="col" className={`${TH_NUM} w-[14%]`}>
               Precios
             </th>
-            <th scope="col" className={`${TH} text-right`}>
+            <th scope="col" className={`${TH_NUM} w-[14%]`}>
               Clientes
             </th>
           </Encabezado>
           <tbody>
             {listas.datos.filas.map((lista) => (
-              <tr key={lista.id} className={FILA}>
+              <tr
+                key={lista.id}
+                // Toda la fila abre la lista con el ratón; con el teclado, el enlace de la primera celda.
+                onClick={(evento) => {
+                  if ((evento.target as HTMLElement).closest('a')) return;
+                  router.push(`/listas/${lista.id}`);
+                }}
+                className="cursor-pointer border-b border-filete last:border-b-0 hover:bg-[#F7F3E9]"
+              >
                 <th scope="row" className={`${TD} text-left font-normal`}>
-                  <Link href={`/listas/${lista.id}`} className={`font-medium ${ENLACE}`}>
-                    Lista {lista.numero}: {lista.nombre}
+                  <Link
+                    href={`/listas/${lista.id}`}
+                    className={`inline-flex min-h-11 items-center rounded font-bold text-indigo underline underline-offset-3 hover:text-indigo-osc ${FOCO}`}
+                  >
+                    Lista {lista.numero} · {lista.nombre}
                   </Link>
-                  {lista.descripcion ? (
-                    <span className="block text-suave">{lista.descripcion}</span>
-                  ) : null}
                 </th>
                 <td className={TD}>{lista.vigencia ?? <SinDato texto="Sin vigencia" />}</td>
                 <td className={TD}>
                   {lista.esDefault ? (
                     <Etiqueta tono="bien">Por defecto</Etiqueta>
                   ) : (
-                    <Etiqueta>Clientes asignados</Etiqueta>
+                    <Etiqueta tono="alerta">Clientes asignados</Etiqueta>
                   )}
                 </td>
-                <td className={`${TD} text-right tabular-nums`}>{numero(lista.precios)}</td>
-                <td className={`${TD} text-right tabular-nums`}>{numero(lista.clientes)}</td>
+                <td className={`${TD} cifra text-right`}>{numero(lista.precios)}</td>
+                <td className={`${TD} cifra text-right`}>{numero(lista.clientes)}</td>
               </tr>
             ))}
           </tbody>
         </Tabla>
       )}
+      <p className={AYUDA}>
+        Las listas 1 y 2 vienen con el sistema. Sus precios se cargan desde Excel en Importaciones,
+        o se cambian uno a uno en el detalle de la lista o en la ficha del producto.
+      </p>
     </div>
   );
 }

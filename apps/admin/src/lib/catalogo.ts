@@ -79,6 +79,8 @@ export interface ProductoFila {
   activo: boolean;
   esPrueba: boolean;
   categoria: { id: string; nombre: string };
+  /** Solo la principal (la primera por orden). */
+  imagenes: { id: string; path: string }[];
   precios: { priceListId: string; precio: number }[];
 }
 
@@ -183,11 +185,6 @@ export interface EstadoContrasena {
   hasta: string | null;
 }
 
-const PESOS = new Intl.NumberFormat('es-CO', {
-  style: 'currency',
-  currency: 'COP',
-  maximumFractionDigits: 0,
-});
 const NUMERO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
 const FECHA_HORA = new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'medium',
@@ -196,8 +193,17 @@ const FECHA_HORA = new Intl.DateTimeFormat('es-CO', {
 });
 
 /** Pesos colombianos sin decimales (los precios de la BD son sin IVA). */
+/** IVA de Colombia que se suma a los precios de las listas (CLAUDE.md: precios más IVA 19 %). */
+export const IVA_PORCENTAJE = 19;
+
+/** Precio con IVA, solo de referencia en el panel (la cotización lo calcula en la API). */
+export function conIva(precio: number): number {
+  return Math.round((precio * (100 + IVA_PORCENTAJE)) / 100);
+}
+
+/** Pesos como los escribe el diseño del panel: «$410.000», sin decimales y sin espacio. */
 export function pesos(valor: number): string {
-  return PESOS.format(valor);
+  return `${valor < 0 ? '-' : ''}$${NUMERO.format(Math.abs(valor))}`;
 }
 
 export function numero(valor: number): string {
@@ -270,4 +276,18 @@ export function problemaPrecio(precio: number | null): string | null {
   if (precio < 1) return 'El precio debe ser mayor que 0.';
   if (precio > PRECIO_MAXIMO) return `El precio no puede pasar de ${pesos(PRECIO_MAXIMO)}.`;
   return null;
+}
+
+/** «Milo gerente, MILO-GR» → ['Milo gerente', 'MILO-GR'], sin vacíos ni repetidos. */
+export function aliasDe(texto: string): string[] {
+  const vistos = new Set<string>();
+  const resultado: string[] = [];
+  for (const parte of texto.split(',')) {
+    const alias = parte.trim().replace(/\s+/g, ' ');
+    const clave = alias.toLocaleLowerCase('es-CO');
+    if (!alias || vistos.has(clave)) continue;
+    vistos.add(clave);
+    resultado.push(alias);
+  }
+  return resultado;
 }

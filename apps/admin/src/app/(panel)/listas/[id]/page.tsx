@@ -1,12 +1,13 @@
 'use client';
 
-import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
-import { EditorPrecio } from '../../../../componentes/editor-precio';
+import { CeldaPrecio } from '../../../../componentes/celda-precio';
+import { Dialogo } from '../../../../componentes/dialogo';
+import { Seccion } from '../../../../componentes/pagina';
+import { EnlaceRegreso } from '../../../../componentes/regreso';
 import {
   BarraFiltros,
-  ENLACE,
   Encabezado,
   ErrorCarga,
   FILA,
@@ -14,15 +15,23 @@ import {
   SinDato,
   TD,
   TH,
+  TH_NUM,
   Tabla,
   valorDe,
 } from '../../../../componentes/tabla';
-import { Boton, Campo, RegionMensaje, Selector, Tarjeta } from '../../../../componentes/ui';
+import {
+  AreaTexto,
+  AYUDA,
+  Boton,
+  Campo,
+  RegionMensaje,
+  Selector,
+} from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
 import { type Lista, numero, type Pagina, type PrecioFila } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
-import { consulta, esUuid, hayFiltros, leerFiltros, leerPagina } from '../../../../lib/filtros';
+import { consulta, esUuid, leerFiltros, leerPagina } from '../../../../lib/filtros';
 import { useValores } from '../../../../lib/formulario';
 import { useSesion } from '../../../../lib/sesion';
 import { useTitulo } from '../../../../lib/titulo';
@@ -47,14 +56,10 @@ function ListaDePrecios() {
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   useTitulo(lista.datos ? `Lista ${lista.datos.numero}` : null, 'Listas de precios');
 
-  const volver = (
-    <Link href="/listas" className={`text-sm ${ENLACE}`}>
-      Volver a listas de precios
-    </Link>
-  );
+  const volver = <EnlaceRegreso href="/listas" destino="Listas de precios" />;
   if (!valido) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-[18px]">
         {volver}
         <h1 className="text-[28px] leading-tight font-bold text-indigo">Lista no encontrada</h1>
         <p className="text-suave">La dirección no corresponde a una lista de precios.</p>
@@ -63,7 +68,7 @@ function ListaDePrecios() {
   }
   const datos = lista.datos;
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-[18px]">
       {volver}
       {lista.error && !datos ? (
         <>
@@ -84,30 +89,35 @@ function ListaDePrecios() {
         <>
           <div>
             <h1 className="text-[28px] leading-tight font-bold text-indigo">
-              Lista {datos.numero}: {datos.nombre}
+              Lista {datos.numero} · {datos.nombre}
             </h1>
-            <p className="mt-1 text-suave">
+            <p className="mt-1.5 text-suave">
               {datos.esDefault
-                ? 'Lista por defecto: la ven los clientes que se registran solos y los asignados a ella, al entrar con su documento y su contraseña.'
-                : 'La ven solo los clientes asignados a ella, al entrar con su documento y su contraseña.'}{' '}
+                ? 'Lista por defecto: la ven los clientes que se registran solos y los asignados a ella.'
+                : 'La ven solo los clientes asignados a ella.'}{' '}
               {numero(datos.precios)} precios · {numero(datos.clientes)} clientes.
             </p>
           </div>
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-          <DatosLista
-            lista={datos}
-            alGuardar={() => {
-              setMensaje({ texto: 'Datos de la lista guardados.', tono: 'exito' });
-              lista.recargar();
-            }}
-          />
-          <Precios
-            lista={datos}
-            alCambiar={(texto) => {
-              setMensaje({ texto, tono: 'exito' });
-              lista.recargar();
-            }}
-          />
+          <div className="flex flex-wrap items-start gap-[18px]">
+            <DatosLista
+              lista={datos}
+              alGuardar={() => {
+                setMensaje({
+                  texto: 'Datos de la lista guardados. Quedan en la auditoría.',
+                  tono: 'exito',
+                });
+                lista.recargar();
+              }}
+            />
+            <Precios
+              lista={datos}
+              alCambiar={(texto) => {
+                setMensaje({ texto, tono: 'exito' });
+                lista.recargar();
+              }}
+            />
+          </div>
         </>
       )}
     </div>
@@ -173,9 +183,16 @@ function DatosLista({ lista, alGuardar }: { lista: Lista; alGuardar: () => void 
   }
 
   return (
-    <Tarjeta>
-      <h2 className="text-[19px] leading-snug font-bold text-tinta">Datos de la lista</h2>
-      <form onSubmit={enviar} noValidate className="mt-4 flex max-w-2xl flex-col gap-4">
+    <form
+      onSubmit={enviar}
+      noValidate
+      aria-labelledby="titulo-datos-lista"
+      className="flex min-w-0 flex-[1_1_300px]"
+    >
+      <Seccion className="w-full">
+        <h2 id="titulo-datos-lista" className="text-[19px] leading-snug font-bold text-tinta">
+          Datos de la lista
+        </h2>
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
         <Campo
           etiqueta="Nombre"
@@ -185,9 +202,10 @@ function DatosLista({ lista, alGuardar }: { lista: Lista; alGuardar: () => void 
           onChange={(e) => cambiar('nombre', e.target.value)}
           error={errores['nombre'] ?? null}
         />
-        <Campo
+        <AreaTexto
           etiqueta="Descripción (opcional)"
           name="descripcion"
+          rows={2}
           maxLength={300}
           value={descripcion}
           onChange={(e) => cambiar('descripcion', e.target.value)}
@@ -202,18 +220,29 @@ function DatosLista({ lista, alGuardar }: { lista: Lista; alGuardar: () => void 
           ayuda="Como viene en el Excel, p. ej. «ABRIL 2026»."
           error={errores['vigencia'] ?? null}
         />
+        <p className={AYUDA}>El número y el acceso no cambian aquí.</p>
         <div>
           <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
-            Guardar datos
+            Guardar
           </Boton>
         </div>
-      </form>
-    </Tarjeta>
+      </Seccion>
+    </form>
   );
 }
 
-/** Precios de la lista con búsqueda y páginas en la dirección; cada precio se edita en su celda. */
+interface Quitando {
+  nombre: string;
+  ruta: string;
+}
+
+/**
+ * Productos y paquetes con precio en la lista (diseño de PanelListas): búsqueda en vivo, «Mostrar»
+ * (context/12 B94) y el precio editable en su celda. Mientras se edita, «Quitar» deja el artículo
+ * sin precio en esta lista, con confirmación.
+ */
 function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: string) => void }) {
+  const { pedir } = useSesion();
   const router = useRouter();
   const parametros = useSearchParams();
   const filtros = leerFiltros(parametros, DEFINICION);
@@ -223,6 +252,10 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
     `listas/${segmento(lista.id)}/precios${consulta({ ...filtros, pagina, porPagina: POR_PAGINA })}`,
   );
   const datos = precios.datos;
+  const [editando, setEditando] = useState<string | null>(null);
+  const [quitando, setQuitando] = useState<Quitando | null>(null);
+  const [errorQuitar, setErrorQuitar] = useState<string | null>(null);
+  const { ocupado, ejecutar } = useEnvio();
   const total = useRef<HTMLParagraphElement>(null);
   // Se marca al quitar un precio; el foco pasa al total cuando llega la lista sin esa fila.
   const enfocarTotal = useRef(false);
@@ -233,151 +266,204 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
     }
   }, [precios.cargando, datos]);
 
+  function quitar({ nombre, ruta }: Quitando) {
+    void ejecutar(async () => {
+      setErrorQuitar(null);
+      try {
+        await pedir(ruta, { metodo: 'DELETE' });
+        setQuitando(null);
+        setEditando(null);
+        enfocarTotal.current = true;
+        alCambiar(
+          `Precio de ${nombre} quitado de la lista ${lista.numero}. Queda en la auditoría.`,
+        );
+        precios.recargar();
+      } catch (error) {
+        setErrorQuitar(resultadoDeError(error).texto);
+      }
+    });
+  }
+
   return (
-    <Tarjeta>
-      <h2 className="text-[19px] leading-snug font-bold text-tinta">Precios</h2>
-      <p className="mt-1 text-sm text-suave">
-        En pesos, sin IVA. Para poner el precio de un producto que no aparece aquí, abra su ficha en
-        Productos.
+    <Seccion titulo="Productos y paquetes" className="flex-[2_1_460px]">
+      <BarraFiltros
+        nombre="precios"
+        valores={filtros}
+        enVivo
+        alFiltrar={(valores, { reemplazar }) => {
+          const destino = `${base}${consulta({ q: valorDe(valores, 'q'), de: valorDe(valores, 'de') })}`;
+          if (reemplazar) router.replace(destino, { scroll: false });
+          else router.push(destino, { scroll: false });
+        }}
+      >
+        <Campo
+          etiqueta="Buscar"
+          name="q"
+          type="search"
+          maxLength={100}
+          defaultValue={filtros.q}
+          placeholder="Código, referencia o nombre."
+        />
+        <Selector
+          etiqueta="Mostrar"
+          name="de"
+          vacia="Productos y paquetes"
+          defaultValue={filtros.de}
+          opciones={[
+            ['producto', 'Solo productos'],
+            ['paquete', 'Solo paquetes'],
+          ]}
+        />
+      </BarraFiltros>
+      {precios.error ? (
+        <ErrorCarga
+          mensaje={precios.error}
+          alReintentar={precios.recargar}
+          desactualizado={datos !== null}
+        />
+      ) : null}
+      {/* Cuántos hay con la búsqueda; recibe el foco cuando se quita un precio y su fila sale. */}
+      <p ref={total} tabIndex={-1} role="status" className="sr-only">
+        {precios.cargando
+          ? 'Cargando precios…'
+          : datos
+            ? `${numero(datos.total)} ${datos.total === 1 ? 'precio' : 'precios'}.`
+            : ''}
       </p>
-      <div className="mt-4 flex flex-col gap-4">
-        <BarraFiltros
-          nombre="precios"
-          valores={filtros}
-          hrefLimpiar={base}
-          hayFiltros={hayFiltros(filtros)}
-          alFiltrar={(valores) =>
-            router.push(
-              `${base}${consulta({ q: valorDe(valores, 'q'), de: valorDe(valores, 'de') })}`,
-            )
-          }
-        >
-          <Campo
-            etiqueta="Buscar"
-            name="q"
-            type="search"
-            maxLength={100}
-            defaultValue={filtros.q}
-            ayuda="Código, referencia o nombre."
-          />
-          <Selector
-            etiqueta="Mostrar"
-            name="de"
-            vacia="Productos y paquetes"
-            defaultValue={filtros.de}
-            opciones={[
-              ['producto', 'Solo productos'],
-              ['paquete', 'Solo paquetes'],
-            ]}
-          />
-        </BarraFiltros>
-        {precios.error ? (
-          <ErrorCarga
-            mensaje={precios.error}
-            alReintentar={precios.recargar}
-            desactualizado={datos !== null}
-          />
-        ) : null}
-        {/* Recibe el foco cuando se quita un precio y su fila desaparece. */}
-        <p ref={total} tabIndex={-1} role="status" className="text-sm text-suave outline-none">
-          {precios.cargando
-            ? 'Cargando precios…'
-            : datos
-              ? `${numero(datos.total)} ${datos.total === 1 ? 'precio' : 'precios'}.`
-              : ''}
-        </p>
-        {datos ? (
-          <>
-            <Tabla titulo={`Precios de la lista ${lista.numero}`} ocupada={precios.cargando}>
-              <Encabezado>
-                <th scope="col" className={TH}>
-                  Producto o paquete
-                </th>
-                <th scope="col" className={TH}>
-                  Código
-                </th>
-                <th scope="col" className={`${TH} text-right`}>
-                  Precio sin IVA
-                </th>
-              </Encabezado>
-              <tbody>
-                {datos.filas.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className={`${TD} py-6! text-center text-suave!`}>
-                      No hay precios con estos filtros.
+      {datos ? (
+        <>
+          <Tabla
+            titulo={`Precios de la lista ${lista.numero}`}
+            leyenda="Toque un precio para cambiarlo. Enter guarda; Esc cancela. En pesos, sin IVA."
+            ocupada={precios.cargando}
+            anchoMinimo={520}
+          >
+            <Encabezado>
+              <th scope="col" className={`${TH} w-[46%]`}>
+                Producto
+              </th>
+              <th scope="col" className={`${TH} w-[30%]`}>
+                Código
+              </th>
+              <th scope="col" className={`${TH_NUM} w-[24%]`}>
+                Precio sin IVA
+              </th>
+            </Encabezado>
+            <tbody>
+              {datos.filas.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className={`${TD} py-6! text-center text-suave!`}>
+                    No hay precios con esta búsqueda.
+                  </td>
+                </tr>
+              ) : null}
+              {datos.filas.map((fila) => {
+                // Cada precio es de un producto o de un paquete (CHECK de la BD).
+                const articulo = fila.producto
+                  ? {
+                      nombre: fila.producto.referencia,
+                      ruta: `productos/${segmento(fila.producto.id)}`,
+                    }
+                  : fila.paquete
+                    ? { nombre: fila.paquete.nombre, ruta: `paquetes/${segmento(fila.paquete.id)}` }
+                    : null;
+                if (!articulo) return null;
+                const { nombre } = articulo;
+                const ruta = `listas/${segmento(lista.id)}/${articulo.ruta}`;
+                return (
+                  <tr key={fila.id} className={FILA}>
+                    <th scope="row" className={`${TD} text-left font-semibold`}>
+                      {nombre}
+                      {fila.paquete ? (
+                        <span className="block text-[13px] font-normal text-suave">Paquete</span>
+                      ) : fila.producto && !fila.producto.activo ? (
+                        <span className="block text-[13px] font-normal text-suave">Oculto</span>
+                      ) : null}
+                    </th>
+                    <td className={`${TD} cifra`}>
+                      {fila.producto?.codigo ?? <SinDato texto="Sin código" />}
+                    </td>
+                    <td className={`${TD} cifra text-right`}>
+                      <CeldaPrecio
+                        precio={fila.precio}
+                        ruta={ruta}
+                        nombreCampo={`Precio de ${nombre} en la lista ${lista.numero}, sin IVA`}
+                        nombreBoton={`Cambiar el precio de ${nombre} en la lista ${lista.numero}`}
+                        editando={editando === fila.id}
+                        alEditar={() => setEditando(fila.id)}
+                        alTerminar={() => setEditando(null)}
+                        alGuardar={(valor) => {
+                          precios.actualizar((anteriores) => ({
+                            ...anteriores,
+                            filas: anteriores.filas.map((otra) =>
+                              otra.id === fila.id ? { ...otra, precio: valor } : otra,
+                            ),
+                          }));
+                          alCambiar(`Precio de ${nombre} guardado. Queda en la auditoría.`);
+                        }}
+                        extra={
+                          <Boton
+                            variante="suave"
+                            tamano="chico"
+                            aria-label={`Quitar el precio de ${nombre}`}
+                            onClick={() => {
+                              setErrorQuitar(null);
+                              setQuitando({ nombre, ruta });
+                            }}
+                          >
+                            Quitar
+                          </Boton>
+                        }
+                      />
                     </td>
                   </tr>
-                ) : null}
-                {datos.filas.map((fila) => {
-                  // Cada precio es de un producto o de un paquete (CHECK de la BD).
-                  const articulo = fila.producto
-                    ? {
-                        nombre: fila.producto.referencia,
-                        ruta: `productos/${segmento(fila.producto.id)}`,
-                      }
-                    : fila.paquete
-                      ? {
-                          nombre: fila.paquete.nombre,
-                          ruta: `paquetes/${segmento(fila.paquete.id)}`,
-                        }
-                      : null;
-                  if (!articulo) return null;
-                  const { nombre } = articulo;
-                  const ruta = `listas/${segmento(lista.id)}/${articulo.ruta}`;
-                  return (
-                    <tr key={fila.id} className={FILA}>
-                      <th scope="row" className={`${TD} text-left font-normal`}>
-                        {fila.producto ? (
-                          <>
-                            <Link
-                              href={`/productos/${fila.producto.id}`}
-                              className={`font-medium ${ENLACE}`}
-                            >
-                              {fila.producto.referencia}
-                            </Link>
-                            <span className="block text-suave">
-                              {fila.producto.nombre}
-                              {fila.producto.activo ? '' : ' · oculto'}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-medium">{nombre}</span>
-                            <span className="block text-suave">Paquete</span>
-                          </>
-                        )}
-                      </th>
-                      <td className={TD}>
-                        {fila.producto?.codigo ?? <SinDato texto="Sin código" />}
-                      </td>
-                      <td className={`${TD} text-right`}>
-                        <EditorPrecio
-                          descripcion={`${nombre} en la lista ${lista.numero}`}
-                          precio={fila.precio}
-                          ruta={ruta}
-                          alCambiar={(precio, mensaje) => {
-                            alCambiar(mensaje);
-                            precios.recargar();
-                            // Sin precio, la fila sale de la lista y el foco se perdería.
-                            if (precio === null) enfocarTotal.current = true;
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Tabla>
-            <Paginacion
-              nombre="precios"
-              pagina={pagina}
-              porPagina={POR_PAGINA}
-              total={datos.total}
-              hrefDe={(otra) => `${base}${consulta({ ...filtros, pagina: otra })}`}
-            />
+                );
+              })}
+            </tbody>
+          </Tabla>
+          <Paginacion
+            nombre="precios"
+            pagina={pagina}
+            porPagina={POR_PAGINA}
+            total={datos.total}
+            enPagina={datos.filas.length}
+            hrefDe={(otra) => `${base}${consulta({ ...filtros, pagina: otra })}`}
+          />
+        </>
+      ) : null}
+      <Dialogo
+        abierto={quitando !== null}
+        alCerrar={() => setQuitando(null)}
+        tamano="chico"
+        peligro
+        icono="alerta"
+        titulo={`¿Quitar el precio de ${quitando?.nombre ?? ''}?`}
+        descripcion={`Deja de venderse con la lista ${lista.numero}. Queda en la auditoría.`}
+        ocupado={ocupado}
+        pie={
+          <>
+            <Boton
+              variante="secundario"
+              onClick={() => setQuitando(null)}
+              aria-disabled={ocupado || undefined}
+            >
+              Cancelar
+            </Boton>
+            <Boton
+              variante="peligro"
+              ocupado={ocupado}
+              textoOcupado="Quitando…"
+              onClick={() => {
+                if (quitando) quitar(quitando);
+              }}
+            >
+              Quitar
+            </Boton>
           </>
-        ) : null}
-      </div>
-    </Tarjeta>
+        }
+      >
+        <RegionMensaje mensaje={errorQuitar} />
+      </Dialogo>
+    </Seccion>
   );
 }

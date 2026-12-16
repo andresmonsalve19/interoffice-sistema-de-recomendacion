@@ -235,6 +235,7 @@ function Conversaciones() {
             pagina={pagina}
             porPagina={POR_PAGINA}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(otra) => `/conversaciones${consulta({ ...filtros, pagina: otra })}`}
           />
         </>

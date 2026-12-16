@@ -109,23 +109,28 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
       aria-labelledby={idTitulo}
       className="flex flex-col gap-4"
     >
-      <p id={idTitulo} className="font-semibold text-tinta">
+      {/* En la ficha, la sección ya dice «Inventario» (diseño): el nombre queda para el lector. */}
+      <p id={idTitulo} className={completo ? 'sr-only' : 'font-semibold text-tinta'}>
         Inventario de {producto.referencia}
       </p>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className={completo ? 'flex flex-col gap-3.5' : 'grid gap-4 sm:grid-cols-2'}>
         <Selector
           etiqueta="Estado"
           name="estado"
           opciones={OPCIONES_ESTADO}
-          ayuda="Al cambiarlo, el stock se ajusta solo (agotado: 0; sin inventario: vacío)."
+          ayuda={
+            completo
+              ? undefined
+              : 'Al cambiarlo, el stock se ajusta solo (agotado: 0; sin inventario: vacío).'
+          }
           value={estado}
           onChange={(evento) => cambiarEstado(evento.target.value as EstadoProducto)}
           error={errores.estado ?? null}
         />
         <Campo
           ref={campoStock}
-          etiqueta="Stock (unidades)"
+          etiqueta={completo ? 'Unidades' : 'Stock (unidades)'}
           name="stock"
           inputMode="numeric"
           autoComplete="off"
@@ -134,7 +139,19 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
           ayuda={estado === 'NO_APLICA' ? 'Vacío: este producto no lleva inventario.' : undefined}
           error={errores.stock ?? null}
         />
-        {completo ? (
+        <div className={completo ? 'contents' : 'sm:col-span-2'}>
+          <Campo
+            etiqueta={completo ? 'Motivo' : 'Motivo del cambio (opcional)'}
+            name="motivo"
+            maxLength={LARGO_MAXIMO_MOTIVO}
+            value={motivo}
+            onChange={(evento) => setMotivo(evento.target.value)}
+            ayuda={completo ? undefined : 'Queda en el historial de movimientos del producto.'}
+            error={errores.motivo ?? null}
+          />
+        </div>
+        {/* La fecha y la nota solo dicen algo de un producto que no hay (context/12 B94). */}
+        {completo && (estado === 'AGOTADO' || estado === 'PROXIMAMENTE') ? (
           <>
             <Campo
               etiqueta="Disponible desde (opcional)"
@@ -155,21 +172,10 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
             />
           </>
         ) : null}
-        <div className="sm:col-span-2">
-          <Campo
-            etiqueta="Motivo del cambio (opcional)"
-            name="motivo"
-            maxLength={LARGO_MAXIMO_MOTIVO}
-            value={motivo}
-            onChange={(evento) => setMotivo(evento.target.value)}
-            ayuda="Queda en el historial de movimientos del producto."
-            error={errores.motivo ?? null}
-          />
-        </div>
       </div>
       <div className="flex flex-wrap gap-3">
         <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
-          Guardar inventario
+          {completo ? 'Guardar el inventario' : 'Guardar inventario'}
         </Boton>
         {alCancelar ? (
           <Boton

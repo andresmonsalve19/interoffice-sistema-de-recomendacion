@@ -127,6 +127,12 @@
   }
 }
 
+@keyframes m-fondo {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes m-caja {
   from {
     opacity: 0;

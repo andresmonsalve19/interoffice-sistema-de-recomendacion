@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { ErrorPanel, REAUTENTICACION_CANCELADA } from './api';
 import {
+  aliasDe,
+  conIva,
   documentoCompleto,
   enteroDe,
   fechaLarga,
   LARGO_MAXIMO_NOTA_STOCK,
   PRECIO_MAXIMO,
+  pesos,
   problemaInventario,
   problemaPrecio,
   STOCK_MAXIMO,
@@ -148,5 +151,31 @@ describe('fechaLarga', () => {
     // 2 de la mañana en UTC del 31 es todavía el 30 a las 9 de la noche en Bogotá.
     expect(fechaLarga('2026-12-31T02:00:00.000Z')).toBe('30 de diciembre de 2026');
     expect(fechaLarga('no es fecha')).toBe('');
+  });
+});
+
+describe('pesos', () => {
+  it('escribe los pesos como el diseño: signo pegado y puntos de mil', () => {
+    expect(pesos(410_000)).toBe('$410.000');
+    expect(pesos(0)).toBe('$0');
+    expect(pesos(-15_000)).toBe('-$15.000');
+  });
+});
+
+describe('conIva', () => {
+  it('suma el 19 % y redondea al peso', () => {
+    expect(conIva(410_000)).toBe(487_900);
+    expect(conIva(1)).toBe(1);
+    expect(conIva(3)).toBe(4);
+  });
+});
+
+describe('aliasDe', () => {
+  it('separa por comas, quita espacios, vacíos y repetidos sin importar mayúsculas', () => {
+    expect(aliasDe('Milo gerente,  MILO-GR , ,milo   GERENTE')).toEqual([
+      'Milo gerente',
+      'MILO-GR',
+    ]);
+    expect(aliasDe('')).toEqual([]);
   });
 });
