@@ -68,10 +68,8 @@ export default function PaginaListas() {
                 <td className={TD}>
                   {lista.esDefault ? (
                     <Etiqueta tono="bien">Por defecto</Etiqueta>
-                  ) : lista.requiereOtp ? (
-                    <Etiqueta>Con código al correo</Etiqueta>
                   ) : (
-                    <Etiqueta tono="alerta">Sin verificación</Etiqueta>
+                    <Etiqueta>Clientes asignados</Etiqueta>
                   )}
                 </td>
                 <td className={`${TD} text-right tabular-nums`}>{numero(lista.precios)}</td>

@@ -89,9 +89,7 @@ function ListaDePrecios() {
             <p className="mt-1 text-neutral-700">
               {datos.esDefault
                 ? 'Lista por defecto: la ven quienes no están registrados, los recién registrados, los clientes inactivos y los asignados a ella.'
-                : datos.requiereOtp
-                  ? 'Pide un código enviado al correo del cliente.'
-                  : 'No pide verificación.'}{' '}
+                : 'La ven solo los clientes asignados a ella, al entrar con su documento y su contraseña.'}{' '}
               {numero(datos.precios)} precios · {numero(datos.clientes)} clientes.
             </p>
           </div>

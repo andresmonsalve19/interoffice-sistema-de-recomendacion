@@ -63,7 +63,6 @@ export interface Lista {
   descripcion: string | null;
   vigencia: string | null;
   esDefault: boolean;
-  requiereOtp: boolean;
   precios: number;
   clientes: number;
 }
@@ -171,7 +170,12 @@ export interface ClienteGuardado extends Cliente {
   sesionesCerradas?: number;
 }
 
-export interface EstadoCodigos {
+/** La contraseña de un cliente (ADR-036): si la tiene y su tope de intentos; nunca el hash. */
+export interface EstadoContrasena {
+  tiene: boolean;
+  /** ISO 8601; `null` si no tiene. */
+  creadaAt: string | null;
+  /** Contraseñas equivocadas en las últimas 24 horas. */
   fallidos: number;
   maximo: number;
   bloqueado: boolean;

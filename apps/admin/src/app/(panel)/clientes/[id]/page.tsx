@@ -19,7 +19,7 @@ import {
   type ClienteDetalle,
   type ClienteGuardado,
   documentoCompleto,
-  type EstadoCodigos,
+  type EstadoContrasena,
   fechaHora,
   type Lista,
   numero,
@@ -142,7 +142,7 @@ export default function PaginaCliente() {
             }}
           />
           <Registro cliente={datos} />
-          <Codigos idCliente={datos.id} />
+          <Contrasena idCliente={datos.id} />
           <Supresion cliente={datos} />
         </>
       )}
@@ -177,10 +177,7 @@ function DatosCliente({
   const { tipo, tipoDoc, documento, dv, nombre, correo, listaId, activo } = valores;
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
-  // Cambios que esperan confirmación (context/12 B33) antes de enviarse.
-  const [pendientes, setPendientes] = useState<Record<string, unknown> | null>(null);
   const formulario = useRef<HTMLFormElement>(null);
-  const botonGuardar = useRef<HTMLButtonElement>(null);
   const { ocupado, ejecutar } = useEnvio();
 
   function enfocar(campo: string | undefined) {
@@ -195,12 +192,10 @@ function DatosCliente({
           metodo: 'PATCH',
           cuerpo: cambios,
         });
-        setPendientes(null);
         marcarGuardado();
         alGuardar(guardado);
       } catch (error) {
         const porCampo = erroresPorCampo(error);
-        setPendientes(null);
         setErrores(porCampo);
         setMensaje(
           Object.keys(porCampo).length > 0
@@ -241,13 +236,6 @@ function DatosCliente({
       setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
       return;
     }
-    // Quien se registró en el sitio no verificó su correo: los códigos de una lista con
-    // verificación llegarían a un correo sin confirmar (context/12 B33).
-    const nueva = listas?.find((lista) => lista.id === cambios['listaId']);
-    if (nueva?.requiereOtp && cliente.origen === 'REGISTRO') {
-      setPendientes(cambios);
-      return;
-    }
     guardar(cambios);
   }
 
@@ -256,7 +244,7 @@ function DatosCliente({
       <h2 className="text-lg font-semibold text-neutral-900">Datos del cliente</h2>
       <p className="mt-1 text-sm text-neutral-700">
         Cambiar el documento, el correo o la lista, o desactivarlo, cierra las sesiones abiertas del
-        cliente.
+        cliente. Su contraseña se maneja aparte, en «Contraseña».
       </p>
       <form
         ref={formulario}
@@ -325,7 +313,7 @@ function DatosCliente({
           spellCheck={false}
           value={correo}
           onChange={(e) => cambiar('correo', e.target.value)}
-          ayuda="Aquí llegan los códigos de su lista."
+          ayuda="Aquí le llegan sus cotizaciones y el aviso cuando se crea su contraseña."
           error={errores['correo'] ?? null}
         />
         <Selector
@@ -348,29 +336,11 @@ function DatosCliente({
           ayuda="Inactivo, su documento ya no da su lista: ve la lista por defecto."
           error={errores['activo'] ?? null}
         />
-        {pendientes ? (
-          <Confirmacion
-            titulo="¿Pasarlo a una lista con verificación?"
-            textoConfirmar="Guardar de todos modos"
-            textoOcupado="Guardando…"
-            ocupado={ocupado}
-            alConfirmar={() => guardar(pendientes)}
-            alCancelar={() => {
-              setPendientes(null);
-              // El botón se desmonta mientras se confirma; se le devuelve el foco al volver.
-              requestAnimationFrame(() => botonGuardar.current?.focus());
-            }}
-          >
-            Este cliente se registró en el sitio y su correo no se verificó: los códigos de la lista
-            llegarán a {correo.trim()}. Confírmelo con el cliente por otro medio.
-          </Confirmacion>
-        ) : (
-          <div>
-            <Boton ref={botonGuardar} type="submit" ocupado={ocupado} textoOcupado="Guardando…">
-              Guardar cliente
-            </Boton>
-          </div>
-        )}
+        <div>
+          <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
+            Guardar cliente
+          </Boton>
+        </div>
       </form>
     </Tarjeta>
   );
@@ -401,46 +371,74 @@ function Registro({ cliente }: { cliente: ClienteDetalle }) {
   );
 }
 
-/** Tope de códigos equivocados (`GET/POST clientes/:id/codigos`). */
-function Codigos({ idCliente }: { idCliente: string }) {
+/**
+ * La contraseña del cliente (`GET/POST clientes/:id/contrasena`, ADR-036). El panel nunca la ve:
+ * solo si la tiene. Borrarla cierra sus sesiones y la próxima vez que entra crea una nueva.
+ */
+function Contrasena({ idCliente }: { idCliente: string }) {
   const { pedir } = useSesion();
-  const estado = useConsulta<EstadoCodigos>(`clientes/${segmento(idCliente)}/codigos`);
+  const ruta = `clientes/${segmento(idCliente)}/contrasena`;
+  const estado = useConsulta<EstadoContrasena>(ruta);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
   const { ocupado, ejecutar } = useEnvio();
   const datos = estado.datos;
-  // Tras poner en cero, el botón desaparece: el foco pasa al estado nuevo.
+  // Tras borrar o liberar, los botones cambian: el foco pasa al estado nuevo.
   const textoEstado = useRef<HTMLParagraphElement>(null);
   const enfocarEstado = useRef(false);
+  // Al cancelar, el foco vuelve a «Borrar contraseña…», que se desmontó al confirmar.
+  const botonBorrar = useRef<HTMLButtonElement>(null);
+  const volverFoco = useRef(false);
   useEffect(() => {
     if (enfocarEstado.current) {
       enfocarEstado.current = false;
       textoEstado.current?.focus();
     }
   }, [datos]);
+  useEffect(() => {
+    if (!confirmando && volverFoco.current) {
+      volverFoco.current = false;
+      botonBorrar.current?.focus();
+    }
+  }, [confirmando]);
 
-  function liberar() {
+  function cancelar() {
+    volverFoco.current = true;
+    setConfirmando(false);
+  }
+
+  function cambiar(accion: 'borrar' | 'liberar') {
     void ejecutar(async () => {
       setMensaje(null);
       try {
-        const nuevo = await pedir<EstadoCodigos>(
-          `clientes/${segmento(idCliente)}/codigos/liberar`,
-          { metodo: 'POST' },
-        );
+        const nuevo = await pedir<EstadoContrasena>(`${ruta}/${accion}`, {
+          metodo: 'POST',
+          ...(accion === 'borrar' ? { accion: 'borrar la contraseña del cliente' } : {}),
+        });
         enfocarEstado.current = true;
+        setConfirmando(false);
         estado.actualizar(() => nuevo);
         setMensaje({
-          texto: 'Listo: el cliente puede pedir un código ya mismo, sin esperar.',
+          texto:
+            accion === 'borrar'
+              ? 'Contraseña borrada y sesiones cerradas. La próxima vez que entre, el cliente crea una nueva.'
+              : 'Listo: el cliente puede volver a intentar ya mismo, sin esperar.',
           tono: 'exito',
         });
       } catch (error) {
         setMensaje(resultadoDeError(error));
+        if (accion === 'borrar') cancelar();
       }
     });
   }
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Códigos equivocados</h2>
+      <h2 className="text-lg font-semibold text-neutral-900">Contraseña</h2>
+      <p className="mt-1 text-sm text-neutral-700">
+        El cliente entra con su documento y su contraseña. Si la olvidó, o dice que no fue él quien
+        la creó, bórrela: la próxima vez que entre crea una nueva y le avisamos a su correo.
+      </p>
       <div className="mt-4 flex flex-col gap-4">
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
         {estado.error ? (
@@ -458,28 +456,57 @@ function Codigos({ idCliente }: { idCliente: string }) {
           )
         ) : (
           <>
-            <p ref={textoEstado} tabIndex={-1} className="text-neutral-700 outline-none">
-              {datos.bloqueado
-                ? `Bloqueado: se escribieron ${numero(datos.fallidos)} códigos equivocados (el tope es ${numero(datos.maximo)}). No recibe códigos${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}.`
-                : `${numero(datos.fallidos)} de ${numero(datos.maximo)} códigos equivocados. No está bloqueado.`}
-            </p>
+            <div ref={textoEstado} tabIndex={-1} className="flex flex-col gap-1 outline-none">
+              <p className="text-neutral-700">
+                {datos.tiene && datos.creadaAt
+                  ? `Tiene contraseña, creada el ${fechaHora(datos.creadaAt)}.`
+                  : 'No tiene contraseña: la crea la próxima vez que entre.'}
+              </p>
+              <p className="text-neutral-700">
+                {datos.bloqueado
+                  ? `Bloqueado: se escribieron ${numero(datos.fallidos)} contraseñas equivocadas en 24 horas (el tope es ${numero(datos.maximo)}). No puede entrar${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}.`
+                  : `${numero(datos.fallidos)} de ${numero(datos.maximo)} contraseñas equivocadas en 24 horas. No está bloqueado.`}
+              </p>
+            </div>
             {datos.fallidos > 0 ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-neutral-700">
-                  Si no fue el cliente quien los escribió, poner en cero le da a esa persona otros{' '}
-                  {numero(datos.maximo)} intentos. Confírmelo con el cliente antes.
+                  Si no fue el cliente quien las escribió, liberar los intentos le da a esa persona
+                  otros {numero(datos.maximo)}. Confírmelo con el cliente antes.
                 </p>
                 <div>
                   <Boton
                     variante="secundario"
-                    onClick={liberar}
-                    ocupado={ocupado}
-                    textoOcupado="Poniendo en cero…"
+                    onClick={() => cambiar('liberar')}
+                    ocupado={ocupado && !confirmando}
+                    textoOcupado="Liberando…"
                   >
-                    Poner en cero
+                    Liberar intentos
                   </Boton>
                 </div>
               </div>
+            ) : null}
+            {datos.tiene ? (
+              confirmando ? (
+                <Confirmacion
+                  titulo="¿Borrar la contraseña del cliente?"
+                  textoConfirmar="Borrar"
+                  textoOcupado="Borrando…"
+                  ocupado={ocupado}
+                  peligro
+                  alConfirmar={() => cambiar('borrar')}
+                  alCancelar={cancelar}
+                >
+                  Se cierran sus sesiones abiertas. Quien entre primero con su documento crea la
+                  nueva: avísele al cliente para que entre pronto.
+                </Confirmacion>
+              ) : (
+                <div>
+                  <Boton ref={botonBorrar} variante="peligro" onClick={() => setConfirmando(true)}>
+                    Borrar contraseña…
+                  </Boton>
+                </div>
+              )
             ) : null}
           </>
         )}
@@ -530,7 +557,7 @@ function Supresion({ cliente }: { cliente: ClienteDetalle }) {
     <Tarjeta>
       <h2 className="text-lg font-semibold text-neutral-900">Suprimir los datos</h2>
       <p className="mt-1 text-sm text-neutral-700">
-        Para atender una solicitud de supresión. Borra al cliente, sus códigos y sus sesiones; sus
+        Para atender una solicitud de supresión. Borra al cliente, su contraseña y sus sesiones; sus
         cotizaciones quedan sin cliente. No se puede deshacer. Para que solo deje de ver su lista,
         desactívelo.
       </p>
