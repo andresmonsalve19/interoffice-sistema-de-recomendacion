@@ -48,11 +48,11 @@ describe('pasoSiguiente', () => {
     });
   });
 
-  it('NO_REGISTRADO lleva al registro con un aviso', () => {
+  it('NO_REGISTRADO lleva al registro, que dice por sí mismo que no encontró el documento', () => {
     expect(pasoSiguiente({ estado: 'NO_REGISTRADO' }, 'identificar')).toMatchObject({
       tipo: 'ir',
       paso: { tipo: 'registro' },
-      aviso: { tono: 'info' },
+      aviso: null,
     });
   });
 
