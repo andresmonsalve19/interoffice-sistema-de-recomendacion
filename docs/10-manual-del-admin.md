@@ -224,6 +224,11 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
   - quite **nombres de personas y empresas, direcciones y cualquier dato del cliente**, porque el texto se envía al proveedor de IA;
   - no escriba **precios, descuentos, plazos ni garantías**.
 - Los casos no se editan. Si algo cambió, quítelo con «Retirar» y escriba otro.
+- **Los casos sacados de una conversación se borran con ella**, la noche en que la conversación cumple 90 días (a las 3:30). Los escritos a mano no se borran.
+  - Cada caso de una conversación muestra en la tabla su fecha de borrado.
+  - Si alguno activo se borra en los próximos 14 días, la página lo avisa arriba. «Ver solo los que se borran pronto» los muestra solos, el primero arriba.
+  - El formulario dice la fecha antes de guardar uno desde una conversación. Una conversación que ya cumplió los 90 días no sirve como caso.
+  - Para conservar uno, retírelo y escríbalo de nuevo con «Escribir un caso nuevo».
 - Caben hasta 200 casos activos (tope provisional, B72). Si la memoria está llena, retire uno antes de guardar otro.
 - Crear o retirar un caso cambia lo que el asesor recibe: las propuestas pendientes del optimizador quedan sin poder aprobarse y hay que correr el optimizador otra vez.
 
@@ -238,6 +243,7 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
   - Se filtran por fechas, estado, lista y calificación.
   - Cada una muestra los productos recomendados, el uso de la IA por agente y, si existe, la rúbrica del evaluador.
   - Abrir una queda registrado en la auditoría con su nombre, porque puede traer datos personales.
+  - Se guardan 90 días desde que empiezan; esa noche se borran, con sus votos, su rúbrica y los casos de la memoria sacados de ella. Las cotizaciones se quedan.
 - **Cotizaciones**: las que generó el asesor, con el subtotal sin IVA, el IVA y el total, en pesos. Abrir una también queda en la auditoría, porque muestra los correos a los que se envió.
 - **Retroalimentación**: las calificaciones «Útil» y «No útil» de los clientes, con su comentario.
   - El resumen del periodo ayuda a ver qué está fallando.

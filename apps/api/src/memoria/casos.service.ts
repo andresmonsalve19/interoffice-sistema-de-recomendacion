@@ -1,6 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { pareceInyeccion, revisarSalida, sinNotaDelGuardian } from '@interoffice/ai';
 import { type ClientePrisma, type EstadoCaso, insertarCaso } from '@interoffice/db';
+import {
+  AVISO_BORRADO_CASOS_DIAS,
+  fechaBorradoConversacion,
+  limiteBorradoHasta,
+  limiteRetencionConversaciones,
+  RETENCION_CONVERSACIONES_DIAS,
+} from '@interoffice/shared';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -27,6 +34,7 @@ export const LIMITES_CASOS = {
 
 const NO_EXISTE = 'El caso no existe.';
 const NO_EXISTE_CONVERSACION = 'La conversación no existe o el cliente pidió suprimir sus datos.';
+const CONVERSACION_VENCIDA = `La conversación ya cumplió los ${RETENCION_CONVERSACIONES_DIAS} días y se borra en la próxima vuelta: no sirve como caso.`;
 
 /**
  * Los mensajes más recientes de un rol que caben en `maximo`, en orden. Si el último solo ya no
@@ -70,15 +78,32 @@ export class CasosService {
     @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>,
   ) {}
 
-  async listar(filtro: { estado?: EstadoCaso | undefined; pagina: number }) {
-    const where = {
+  /**
+   * Los casos, con la fecha en que se borra cada uno sacado de una conversación (se va con ella a
+   * los 90 días, ADR-037) y cuántos activos se borran en los próximos
+   * `AVISO_BORRADO_CASOS_DIAS`: el panel avisa para reescribirlos a mano si se quieren conservar.
+   * Con `pronto`, solo esos, el que se borra primero arriba.
+   */
+  async listar(
+    filtro: { estado?: EstadoCaso | undefined; pronto?: boolean | undefined; pagina: number },
+    ahora = Date.now(),
+  ) {
+    // Las que el worker habrá borrado de aquí a `AVISO_BORRADO_CASOS_DIAS` días.
+    const hasta = ahora + AVISO_BORRADO_CASOS_DIAS * 24 * 60 * 60_000;
+    const pronto = {
       agente: 'ASESOR' as const,
-      ...(filtro.estado ? { estado: filtro.estado } : {}),
+      estado: 'ACTIVO' as const,
+      conversacion: { createdAt: { lt: limiteBorradoHasta(hasta) } },
     };
-    const [filas, total, activos] = await Promise.all([
+    const where = filtro.pronto
+      ? pronto
+      : { agente: 'ASESOR' as const, ...(filtro.estado ? { estado: filtro.estado } : {}) };
+    const [filas, total, activos, porBorrarse, primero] = await Promise.all([
       this.bd.successCase.findMany({
         where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: filtro.pronto
+          ? [{ conversacion: { createdAt: 'asc' as const } }, { id: 'asc' as const }]
+          : [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
         skip: (filtro.pagina - 1) * LIMITES_CASOS.porPagina,
         take: LIMITES_CASOS.porPagina,
         select: {
@@ -91,19 +116,39 @@ export class CasosService {
           retiradoAt: true,
           creadoPor: { select: { nombre: true } },
           retiradoPor: { select: { nombre: true } },
+          conversacion: { select: { createdAt: true } },
         },
       }),
       this.bd.successCase.count({ where }),
       this.bd.successCase.count({ where: { agente: 'ASESOR', estado: 'ACTIVO' } }),
+      this.bd.successCase.count({ where: pronto }),
+      this.bd.conversation.findFirst({
+        where: { casos: { some: { agente: 'ASESOR', estado: 'ACTIVO' } } },
+        orderBy: { createdAt: 'asc' },
+        select: { createdAt: true },
+      }),
     ]);
     return {
-      filas: filas.map(({ creadoPor, retiradoPor, ...fila }) => ({
-        ...fila,
-        creadoPor: creadoPor?.nombre ?? null,
-        retiradoPor: retiradoPor?.nombre ?? null,
-      })),
+      filas: filas.map(({ creadoPor, retiradoPor, conversacion, ...fila }) => {
+        const borraEl = conversacion
+          ? fechaBorradoConversacion(conversacion.createdAt, ahora)
+          : null;
+        return {
+          ...fila,
+          creadoPor: creadoPor?.nombre ?? null,
+          retiradoPor: retiradoPor?.nombre ?? null,
+          borraEl,
+          // Los mismos que cuenta `porBorrarse`: el panel los marca con texto.
+          seBorraPronto: fila.estado === 'ACTIVO' && borraEl !== null && borraEl.getTime() <= hasta,
+        };
+      }),
       total,
       activos,
+      porBorrarse,
+      proximoBorrado:
+        porBorrarse > 0 && primero ? fechaBorradoConversacion(primero.createdAt, ahora) : null,
+      diasAviso: AVISO_BORRADO_CASOS_DIAS,
+      diasRetencion: RETENCION_CONVERSACIONES_DIAS,
       maximoActivos: LIMITES_CASOS.activos,
       porPagina: LIMITES_CASOS.porPagina,
     };
@@ -117,7 +162,7 @@ export class CasosService {
    */
   async borrador(conversacionId: string, actor: Actor) {
     this.exigirDesdeConversacion();
-    await this.exigirConversacion(this.bd, conversacionId);
+    const creada = await this.exigirConversacion(this.bd, conversacionId);
     await this.auditoria.registrarCambio({
       actorId: actor.actorId,
       accion: 'conversacion.consultada',
@@ -127,7 +172,13 @@ export class CasosService {
       despues: null,
       ip: actor.ip,
     });
-    return { conversacionId, ...(await this.textosDeBorrador(conversacionId)) };
+    return {
+      conversacionId,
+      // El caso se borra con su conversación (ADR-037): el panel lo dice antes de guardarlo.
+      borraEl: fechaBorradoConversacion(creada, Date.now()),
+      diasRetencion: RETENCION_CONVERSACIONES_DIAS,
+      ...(await this.textosDeBorrador(conversacionId)),
+    };
   }
 
   /** Crea un caso activo. La ruta exige reautenticación: cambia lo que dice el asesor. */
@@ -257,16 +308,23 @@ export class CasosService {
     }
   }
 
-  /** La conversación existe, no está suprimida y no es de una evaluación del set dorado. */
+  /**
+   * La conversación existe, no está suprimida, no cumplió los 90 días (el cliente ya no la ve, como
+   * en HistorialService, y el worker la borra en la próxima vuelta) y no es de una evaluación del
+   * set dorado. Devuelve cuándo se creó: de ahí sale cuándo se borra.
+   */
   private async exigirConversacion(
     bd: Pick<ClientePrisma, 'conversation'>,
     conversacionId: string,
-  ): Promise<void> {
+  ): Promise<Date> {
     const conversacion = await bd.conversation.findUnique({
       where: { id: conversacionId },
-      select: { suprimidaAt: true, sesion: { select: { tokenHash: true } } },
+      select: { createdAt: true, suprimidaAt: true, sesion: { select: { tokenHash: true } } },
     });
     if (!conversacion || conversacion.suprimidaAt) throw noEncontrado(NO_EXISTE_CONVERSACION);
+    if (conversacion.createdAt < limiteRetencionConversaciones(Date.now())) {
+      throw noEncontrado(CONVERSACION_VENCIDA);
+    }
     if (conversacion.sesion?.tokenHash.startsWith(PREFIJO_SESION)) {
       throw new ErrorApi(
         409,
@@ -274,6 +332,7 @@ export class CasosService {
         'La conversación es de una evaluación del set dorado: no sirve como caso.',
       );
     }
+    return conversacion.createdAt;
   }
 
   /** Lo que propone el borrador; también sirve para saber si el admin lo reescribió. */

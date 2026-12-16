@@ -3,6 +3,7 @@ import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remoto
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
+import { fichaDePush } from './aviso-kuma.js';
 
 /**
  * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
@@ -75,6 +76,15 @@ const esquemaEntornoCorreo = esquemaEntorno
      * correo comercial de context/01. Sirve para probar el piloto sin escribirle a Interoffice.
      */
     CORREO_RESPUESTAS: opcional(z.email().max(200)),
+    /**
+     * Monitor Push de Uptime Kuma del borrado de cada noche (ADR-037): su URL de push o solo la
+     * ficha. Vacía lo deja apagado; una mal pegada también, con `KUMA_PUSH_RETENCION_MALA` para
+     * avisarlo en el log: un monitor mal configurado no detiene las cotizaciones (y Kuma, sin
+     * latidos, igual avisa).
+     */
+    KUMA_PUSH_RETENCION: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
+    /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
+    KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.SMTP_URL !== undefined, {
     path: ['SMTP_URL'],
@@ -91,6 +101,8 @@ const esquemaEntornoCorreo = esquemaEntorno
       SMTP_URL,
       CORREO_REMITENTE: e.CORREO_REMITENTE ?? CORREO_REMITENTE_DESARROLLO,
       CORREO_RESPUESTAS: e.CORREO_RESPUESTAS ?? CORREO_COMERCIAL,
+      KUMA_PUSH_RETENCION: e.KUMA_PUSH_RETENCION === false ? undefined : e.KUMA_PUSH_RETENCION,
+      KUMA_PUSH_RETENCION_MALA: e.KUMA_PUSH_RETENCION === false,
       SMTP_EXIGE_TLS: !(
         esSmtpLocal(SMTP_URL) &&
         (e.NODE_ENV !== 'production' || e.SMTP_SIN_TLS_LOCAL === 'si')

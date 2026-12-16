@@ -24,6 +24,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - **Vista «Contacto»** en el menú del asesor: teléfonos con llamada y WhatsApp, correo, horario y bodega de comercial, citados de context/01.
 - Celular: la barra de abajo tiene Offi, Historial, Cotización, Contacto y Salir.
 - Panel admin, auditoría: nombres en español para las conversaciones borradas por antigüedad, los casos de la memoria, las evaluaciones y los precios de los modelos.
+- **Aviso a Uptime Kuma del borrado de cada noche** (ADR-037, B91). Con `KUMA_PUSH_RETENCION` en el `.env`, el worker avisa a un monitor *push* al terminar: `up` con cuántas conversaciones borró, o `down` con el tipo del error. Si una noche no avisa, Kuma marca el monitor caído (docs/05 §9). El aviso pasa por Caddy, que solo deja llegar a Kuma `GET /api/push/<ficha>`; una URL mal pegada deja el aviso apagado con un mensaje en el log del worker.
+- Panel admin, memoria de casos: aviso de los casos sacados de una conversación que se borran con ella en los próximos 14 días, con el filtro «Ver solo los que se borran pronto»; fecha de borrado en cada uno (la noche en que el worker la borra) y aviso al guardar uno desde una conversación. Una conversación que ya cumplió los 90 días no se puede guardar como caso.
+- CI: prueba del borrado de las conversaciones de 90 días contra PostgreSQL con el rol de la app.
 - Panel admin, ficha del cliente: tarjeta «Contraseña» para ver si la tiene, borrarla (con reautenticación, cierra sus sesiones) cuando el cliente la olvida y liberar sus intentos. Todo queda en la auditoría.
 
 ### Cambiado

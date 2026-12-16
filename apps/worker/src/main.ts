@@ -6,6 +6,7 @@ import {
 } from '@interoffice/shared/errores-remotos';
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
+import { crearAvisoKuma } from './aviso-kuma.js';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
@@ -25,6 +26,12 @@ const entorno = leerEntornoCorreo();
 if (entorno.CORREO_RESPUESTAS !== CORREO_COMERCIAL) {
   console.warn(
     '[worker] las respuestas a las cotizaciones no van a comercial (CORREO_RESPUESTAS).',
+  );
+}
+// Sin la ficha: es la que deja marcar el monitor.
+if (entorno.KUMA_PUSH_RETENCION_MALA) {
+  console.warn(
+    '[worker] KUMA_PUSH_RETENCION no es una URL de push de Kuma: el aviso del borrado queda apagado.',
   );
 }
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
@@ -89,12 +96,20 @@ try {
   });
   // La retención de las conversaciones (90 días, ADR-037): si no arranca, el cliente igual deja
   // de verlas a los 90 días; se avisa para arreglarlo.
-  await iniciarRetencionConversaciones(boss, bd, (texto) => console.info(texto)).catch(
-    (error: unknown) => {
-      console.error('[worker] no se pudo iniciar la retención de conversaciones:', mensaje(error));
-      reportarError(error, { origen: 'retencion-conversaciones' });
-    },
-  );
+  await iniciarRetencionConversaciones(
+    boss,
+    bd,
+    (texto) => console.info(texto),
+    // Kuma (docs/05 §9): apagado sin KUMA_PUSH_RETENCION.
+    crearAvisoKuma({
+      ficha: entorno.KUMA_PUSH_RETENCION,
+      base: entorno.KUMA_URL,
+      log: (texto) => console.warn(texto),
+    }),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar la retención de conversaciones:', mensaje(error));
+    reportarError(error, { origen: 'retencion-conversaciones' });
+  });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));
