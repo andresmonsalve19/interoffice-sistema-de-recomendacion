@@ -10,6 +10,24 @@ export const LARGO_MAXIMO_MENSAJE_CHAT = 2000;
 export const MAX_IDS_TARJETAS = 20;
 
 /**
+ * Días que se guarda una conversación desde que se creó (context/12 B91, decidido por el usuario
+ * el 2026-12-16). Después el worker la borra con sus mensajes (ADR-037); el cliente ya no la ve
+ * desde que cumple este plazo.
+ */
+export const RETENCION_CONVERSACIONES_DIAS = 90;
+
+/** El plazo de `RETENCION_CONVERSACIONES_DIAS` en milisegundos. */
+export const RETENCION_CONVERSACIONES_MS = RETENCION_CONVERSACIONES_DIAS * 24 * 60 * 60_000;
+
+/** Lo creado antes de este momento ya cumplió la retención. */
+export function limiteRetencionConversaciones(ahora: number): Date {
+  return new Date(ahora - RETENCION_CONVERSACIONES_MS);
+}
+
+/** La cola de pg-boss de la limpieza diaria de las conversaciones viejas (worker). */
+export const COLA_RETENCION_CONVERSACIONES = 'conversaciones.retencion';
+
+/**
  * IVA de los precios de las listas, en por ciento: «Precios mas IVA 19%» (context/07). Los
  * precios de la BD no lo incluyen.
  */

@@ -416,6 +416,44 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(cuerpo(estado)).toEqual({ estado: 'SIN_SESION' });
       }));
 
+    it('sin uso por 30 minutos la sesión ya no sirve; usarla antes la mantiene (B91)', () =>
+      conApp(prisma, async (contexto) => {
+        const cliente = await conContrasena(contexto);
+        const galleta = galletaCliente(await ingresar(contexto.web, cliente.documento))!;
+        const hace = (minutos: number) => new Date(Date.now() - minutos * 60_000);
+        const fila = (await sesionDe(contexto.bd, galleta))!;
+
+        // Usada hace 29 minutos: sigue, y el uso de ahora queda anotado.
+        await contexto.bd.clientSession.update({
+          where: { id: fila.id },
+          data: { ultimoUsoAt: hace(29) },
+        });
+        const viva = await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
+        expect(cuerpo(viva)).toMatchObject({ estado: 'ACCESO' });
+        const anotada = (await sesionDe(contexto.bd, galleta))!.ultimoUsoAt.getTime();
+        expect(Date.now() - anotada).toBeLessThan(60_000);
+
+        // Un segundo pedido en el mismo minuto no vuelve a escribir.
+        await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
+        expect((await sesionDe(contexto.bd, galleta))!.ultimoUsoAt.getTime()).toBe(anotada);
+
+        // Sin uso por 31 minutos: ya no sirve, ni para el chat ni para la lista de precios.
+        await contexto.bd.clientSession.update({
+          where: { id: fila.id },
+          data: { ultimoUsoAt: hace(31) },
+        });
+        const vencida = await contexto.web('GET', '/api/cliente/sesion', undefined, { galleta });
+        expect(cuerpo(vencida)).toEqual({ estado: 'SIN_SESION' });
+        const conversaciones = await contexto.web('GET', '/api/cliente/conversaciones', undefined, {
+          galleta,
+        });
+        expect(conversaciones.statusCode).toBe(401);
+        // Y pedirla no la revive.
+        expect(
+          Date.now() - (await sesionDe(contexto.bd, galleta))!.ultimoUsoAt.getTime(),
+        ).toBeGreaterThan(30 * 60_000);
+      }));
+
     it('salir cierra la sesión', () =>
       conApp(prisma, async (contexto) => {
         const cliente = await conContrasena(contexto);

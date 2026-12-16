@@ -17,6 +17,14 @@ Usan el Chrome instalado en el equipo (`channel: 'chrome'`), sin descargar naveg
 opcionales: `E2E_WEB_URL` (por defecto `http://localhost:3000`) y `E2E_MAILPIT_URL` (por defecto
 `http://localhost:8025`).
 
+## Pruebas con la API simulada
+
+`conversaciones.e2e.ts` (ADR-037) e `inactividad.e2e.ts` (cierre por inactividad, B91) responden
+las rutas de la API desde la prueba con `page.route`: solo necesitan la web levantada, no gastan
+intentos y no tocan la base. La de inactividad adelanta el reloj del navegador (`page.clock`) para
+ver el aviso a los 26 minutos y el cierre a los 28 sin esperarlos. Para correr solo esas:
+`pnpm --filter @interoffice/web e2e conversaciones inactividad`.
+
 ## Límites de la API
 
 La API limita los intentos (docs/03 §15) y los cuenta en la base de datos, así que también cuentan

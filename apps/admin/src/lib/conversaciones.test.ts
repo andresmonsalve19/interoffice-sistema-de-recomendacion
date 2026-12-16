@@ -144,6 +144,9 @@ describe('auditoría', () => {
     expect(valorLegible(false)).toBe('no');
     expect(valorLegible([50, 80])).toBe('[50,80]');
     expect(valorLegible('x'.repeat(300))).toHaveLength(201);
+    // Las fechas salen en la hora de Colombia (UTC-5): las 5:00 UTC son la medianoche.
+    expect(valorLegible('2026-09-17T05:00:00.000Z')).toMatch(/^17\/09\/2026, 12:00/);
+    expect(valorLegible('2026-09-17')).toBe('2026-09-17');
   });
 
   it('nombra las entidades y enlaza solo las que tienen ficha', () => {

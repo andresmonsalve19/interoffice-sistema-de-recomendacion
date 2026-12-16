@@ -212,6 +212,9 @@ model ClientSession {
   tokenHash       String    @unique
   createdAt       DateTime  @default(now())
   expiresAt       DateTime
+  /// El último uso que anotó la API (a lo sumo uno por minuto). Sin uso por 30 minutos, la sesión
+  /// ya no sirve (context/12 B91, `INACTIVIDAD_SESION_CLIENTE_MS`).
+  ultimoUsoAt     DateTime  @default(now())
   revokedAt       DateTime?
   /// HMAC-SHA256 de la IP con una clave derivada de MASTER_KEY (docs/03 §4).
   ipHash          String

@@ -15,12 +15,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
   - El cupo diario del asesor es por cliente y, más alto, por conexión: registrar más documentos no da más cupo.
   - Los topes de correos de las cotizaciones quedan para los clientes que se registraron solos.
 - **Historial solo con la contraseña vigente** (ADR-037). «Conversaciones» muestra solo lo hablado en sesiones que entraron con la contraseña de hoy: no salen las de antes de la 0.12 ni las de antes de una contraseña borrada. No se abre una conversación mientras Offi responde en ella.
+- **La sesión del cliente se cierra tras 30 minutos sin uso** (ADR-037, context/12 B91). A los 26 minutos la web avisa «Su sesión se cerrará pronto» con la hora del cierre y el botón «Seguir conectado»; a los 28 cierra la sesión y guarda lo escrito. El servidor también la rechaza a los 30 minutos.
+- **Las conversaciones se guardan 90 días desde que se crean** (ADR-037, B91). Después el cliente ya no las ve y el worker las borra cada noche, con sus mensajes, votos y los casos de la memoria sacados de ellas; las cotizaciones quedan. La auditoría guarda cuántas se borraron.
 
 ### Agregado
 - Registro con contraseña.
 - **Conversaciones guardadas** (ADR-037, context/12 B91). La vista «Conversaciones» del asesor muestra las últimas 30 conversaciones del cliente, de cualquier equipo. Al abrir una, se lee como quedó, con sus calificaciones, y se sigue desde ahí. Las tarjetas se piden de nuevo con el precio de hoy de su lista.
 - **Vista «Contacto»** en el menú del asesor: teléfonos con llamada y WhatsApp, correo, horario y bodega de comercial, citados de context/01.
 - Celular: la barra de abajo tiene Offi, Historial, Cotización, Contacto y Salir.
+- Panel admin, auditoría: nombres en español para las conversaciones borradas por antigüedad, los casos de la memoria, las evaluaciones y los precios de los modelos.
 - Panel admin, ficha del cliente: tarjeta «Contraseña» para ver si la tiene, borrarla (con reautenticación, cierra sus sesiones) cuando el cliente la olvida y liberar sus intentos. Todo queda en la auditoría.
 
 ### Cambiado
