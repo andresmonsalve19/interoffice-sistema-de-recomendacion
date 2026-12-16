@@ -76,7 +76,7 @@ services:
         ipv4_address: 172.30.10.10
       monitoreo:
       aviso-kuma:
-        # El worker avisa a esta IP (URL_KUMA_COMPOSE en apps/worker), sin nombres que resolver.
+        # El worker avisa a esta IP (URL_AVISO_KUMA en apps/worker), sin nombres que resolver.
         ipv4_address: 172.30.11.10
     mem_limit: 256m
     pids_limit: 128

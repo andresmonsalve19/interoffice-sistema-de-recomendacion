@@ -15,7 +15,7 @@
 const FICHA = /^[A-Za-z0-9_-]{8,128}$/;
 
 /** Caddy en la red `aviso-kuma` del compose (infra/caddy/probar.sh revisa que coincidan). */
-export const URL_KUMA_COMPOSE = 'http://172.30.11.10:8080';
+export const URL_AVISO_KUMA = 'http://172.30.11.10:8080';
 
 /** Un aviso que tarda más no frena el trabajo: si no llega, Kuma avisa igual. */
 const ESPERA_MS = 10_000;
@@ -77,7 +77,7 @@ export function crearAvisoKuma(opciones: {
 }): AvisarKuma {
   const { ficha, log } = opciones;
   if (!ficha) return sinAvisoKuma;
-  const base = (opciones.base ?? URL_KUMA_COMPOSE).replace(/\/+$/, '');
+  const base = (opciones.base ?? URL_AVISO_KUMA).replace(/\/+$/, '');
   const pedir = opciones.pedir ?? fetch;
   return async (estado, mensaje) => {
     const parametros = new URLSearchParams({

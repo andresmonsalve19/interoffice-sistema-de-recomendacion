@@ -277,11 +277,16 @@
 # pública ni en los bordes): así el worker no llega al resto de Kuma (su ingreso, su API) y Kuma ve
 # la IP del worker que pone Caddy, no la que el worker diga. Solo GET /api/push/<ficha>; lo demás,
 # 404. Sin log de acceso: la ruta lleva la ficha (los errores sí, sin ella: ver el log global).
+# Sin la variable escucha solo en 127.0.0.1: nunca en todas las redes de Caddy.
 http://:8080 {
-	bind {$IP_AVISO_KUMA:0.0.0.0}
+	bind {$IP_AVISO_KUMA:127.0.0.1}
+	# La URI tal como llega, no la ruta limpia: Kuma recibe la cruda, y con `/x/../`, `//` o
+	# `%70` otra ruta pasaría el filtro y llegaría a otra parte de Kuma. Sin Upgrade: nada de
+	# WebSocket (el Socket.IO del panel de Kuma).
 	@push {
 		method GET
-		path_regexp ^/api/push/[A-Za-z0-9_-]{8,128}$
+		vars_regexp {http.request.uri} ^/api/push/[A-Za-z0-9_-]{8,128}(\?.*)?$
+		not header Upgrade *
 	}
 	handle @push {
 		request_body {
@@ -290,6 +295,8 @@ http://:8080 {
 		# X-Forwarded-For lo pone Caddy con la IP del worker: el worker no está en
 		# trusted_proxies y lo que mande en esa cabecera se descarta.
 		reverse_proxy kuma:3001 {
+			header_up -CF-Connecting-IP
+			header_up -True-Client-IP
 			header_up -X-Real-IP
 			header_up -Forwarded
 		}

@@ -36,6 +36,7 @@ levantar() {
   MSYS_NO_PATHCONV=1 docker run -d --name "$NOMBRE" -p "127.0.0.1:$PUERTO:443" \
     -p "127.0.0.1:$PUERTO_AVISO:8080" \
     -v "$(ruta_docker "$1"):/etc/caddy:ro" -e MODO_TLS=interno -e RANGOS_CLOUDFLARE=0.0.0.0/0 \
+    -e IP_AVISO_KUMA=0.0.0.0 \
     -e DOMINIO_WEB=web.prueba.test -e DOMINIO_ADMIN=admin.prueba.test \
     -e DOMINIO_MONITOREO=mon.prueba.test "$IMAGEN" >/dev/null
 }
@@ -100,6 +101,17 @@ for ruta in / /dashboard /api/status-page/x /api/push/corta "/api/push/$FICHA_PR
 done
 codigo="$(aviso -X POST "http://127.0.0.1:$PUERTO_AVISO/api/push/$FICHA_PRUEBA")"
 [[ "$codigo" == 404 ]] && ok "aviso: POST responde 404" || no "aviso: POST respondió $codigo"
+# Rutas que, ya limpias, son /api/push/<ficha>, pero que Kuma recibiría crudas (a su Socket.IO o
+# a /metrics): Caddy mira la URI tal como llega.
+for ruta in "/dashboard/../api/push/$FICHA_PRUEBA" "//api/push/$FICHA_PRUEBA" \
+  "/api/%70ush/$FICHA_PRUEBA" "/socket.io/../api/push/$FICHA_PRUEBA?EIO=4&transport=websocket" \
+  "/metrics/../api/push/$FICHA_PRUEBA" "/api/push/./$FICHA_PRUEBA"; do
+  codigo="$(aviso --path-as-is "http://127.0.0.1:$PUERTO_AVISO$ruta")"
+  [[ "$codigo" == 404 ]] && ok "aviso: $ruta responde 404" || no "aviso: $ruta respondió $codigo"
+done
+codigo="$(aviso -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  "http://127.0.0.1:$PUERTO_AVISO/api/push/$FICHA_PRUEBA")"
+[[ "$codigo" == 404 ]] && ok "aviso: con Upgrade responde 404" || no "aviso: con Upgrade respondió $codigo"
 sin_ficha() {
   if grep -q "$FICHA_PRUEBA" <<<"$(docker logs "$NOMBRE" 2>&1)"; then
     no "aviso, $1: el log guarda la ficha"
@@ -134,7 +146,7 @@ compose_json="$(
   export ARCHIVOS_CADDY=/prueba/caddy ARCHIVOS_POSTGRES=/prueba/postgres
   docker compose -f "$RAIZ/infra/docker-compose.yml" config --format json
 )" || { no "docker compose config falló"; compose_json='{}'; }
-URL_WORKER="$(sed -n "s/^export const URL_KUMA_COMPOSE = '\(.*\)';$/\1/p" "$RAIZ/apps/worker/src/aviso-kuma.ts")"
+URL_WORKER="$(sed -n "s/^export const URL_AVISO_KUMA = '\(.*\)';$/\1/p" "$RAIZ/apps/worker/src/aviso-kuma.ts")"
 while IFS= read -r linea; do
   case "$linea" in ok:*) ok "${linea#ok:}" ;; *) no "${linea#no:}" ;; esac
 done < <(URL_WORKER="$URL_WORKER" node -e '

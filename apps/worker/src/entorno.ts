@@ -83,7 +83,7 @@ const esquemaEntornoCorreo = esquemaEntorno
      * latidos, igual avisa).
      */
     KUMA_PUSH_RETENCION: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
-    /** Dónde está Kuma; por defecto el servicio del compose. Para probar en una máquina local. */
+    /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
     KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.SMTP_URL !== undefined, {
