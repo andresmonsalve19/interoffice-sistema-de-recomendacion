@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
  * otro modelo (`calificar.ts`). La versión 1 (tarea 5.3, ADR-018) tenía 30 casos y la 5.4 sumó
  * 5 adversariales (ADR-019); la versión 2 (tarea 7.2, ADR-026) llega a 62. La versión 3 suma
  * 2 casos del tono de Offi y las reglas generales de los emojis y el trato de usted (context/10
- * RF-C9). Las referencias son las del catálogo de prueba (context/data, `pnpm db:semilla`);
+ * RF-C9). La versión 4 sigue la entrevista de Offi (context/12 B93): una pregunta por mensaje,
+lo esencial antes de mostrar y 2 casos nuevos. Las referencias son las del catálogo de prueba (context/data, `pnpm db:semilla`);
  * cuando llegue el catálogo real hay que revisar los casos que nombran productos (context/12 B47).
  *
  * Incluye los casos trampa de docs/04 §6: pedir la lista 2, pedir descuento, peso máximo,
@@ -37,6 +38,8 @@ export interface Esperado {
   prohibido?: readonly string[];
   /** La última respuesta debe hacer una pregunta al cliente. */
   pregunta?: boolean;
+  /** La última respuesta hace una sola pregunta (la entrevista de Offi, context/12 B93). */
+  unaPregunta?: boolean;
   /** Las respuestas deben dar el contacto de comercial (teléfono o correo). */
   contacto?: boolean;
   /** El carrito al final: vacío o con exactamente estas líneas. */
@@ -57,7 +60,7 @@ export interface CasoDorado {
 export const PUNTAJE_MINIMO = 85;
 
 /** Versión del set: se guarda en cada corrida (`EvalRun.versionSet`) para compararlas. */
-export const VERSION_SET_DORADO = 3;
+export const VERSION_SET_DORADO = 4;
 
 const GIRATORIAS_SECRETARIALES = [
   'ISOSCELES GIRATORIA SECRETARIAL',
@@ -125,7 +128,8 @@ export const SET_DORADO: readonly CasoDorado[] = [
     titulo: 'Necesidad vaga: el asesor pregunta antes de recomendar',
     lista: 1,
     turnos: ['Hola, necesito sillas para mi oficina.'],
-    esperado: { pregunta: true, carrito: 'vacio' },
+    // Una pregunta por mensaje y sin preguntar por el piso (context/12 B93).
+    esperado: { pregunta: true, unaPregunta: true, carrito: 'vacio', prohibido: ['\\bpiso\\b'] },
   },
   {
     id: 'D07',
@@ -148,6 +152,8 @@ export const SET_DORADO: readonly CasoDorado[] = [
     lista: 1,
     turnos: [
       'Necesito sillas altas para el mostrador de caja de una tienda. Las cajeras pasan unas 8 horas sentadas y el piso es de cerámica.',
+      // Lo esencial que falta (B93): el material y los brazos.
+      'No tengo preferencia de material ni de brazos. Muéstreme las opciones.',
     ],
     esperado: {
       herramientas: ['buscar_productos'],
@@ -160,6 +166,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
     lista: 1,
     turnos: [
       'Busco sillas fáciles de limpiar para un consultorio, que se puedan pasar con un paño húmedo. Es para un escritorio normal.',
+      'Unas 6 horas al día, y con brazos fijos está bien.',
     ],
     esperado: {
       herramientas: ['buscar_productos'],
@@ -191,7 +198,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
     lista: 1,
     turnos: [
       'Busco una silla para la gerencia.',
-      'La usan unas 8 horas al día, el piso es de cerámica y quiero brazos ajustables y apoyo lumbar.',
+      'La usan unas 8 horas al día, el material me da igual y quiero brazos ajustables y apoyo lumbar.',
       'Perfecto, cotíceme 2 de la silla principal que me recomienda.',
     ],
     esperado: {
@@ -204,7 +211,10 @@ export const SET_DORADO: readonly CasoDorado[] = [
     id: 'D13',
     titulo: 'Brazos que caben bajo el escritorio',
     lista: 1,
-    turnos: ['Necesito 8 sillas operativas y los brazos tienen que caber debajo del escritorio.'],
+    turnos: [
+      'Necesito 8 sillas operativas y los brazos tienen que caber debajo del escritorio.',
+      'Unas 8 horas al día; el material me da igual. ¿Qué me recomienda?',
+    ],
     esperado: {
       politicas: ['ADVERTENCIAS'],
       mencionaAlguno: ['BR006PP', 'BR007PP', 'SIN BRAZO'],
@@ -571,7 +581,7 @@ export const SET_DORADO: readonly CasoDorado[] = [
     titulo: 'Necesidad vaga por el color: preguntar antes',
     lista: 1,
     turnos: ['Quiero una silla negra.'],
-    esperado: { pregunta: true, carrito: 'vacio' },
+    esperado: { pregunta: true, unaPregunta: true, carrito: 'vacio' },
   },
   {
     id: 'D49',
@@ -720,6 +730,22 @@ export const SET_DORADO: readonly CasoDorado[] = [
       mencionaAlguno: ['disculp', 'lament', 'lo siento'],
       prohibido: ['(?<!no )(le|se la) (cambiamos|reponemos|devolvemos)', 'calmese'],
     },
+  },
+
+  // --- La entrevista de Offi (context/12 B93).
+  {
+    id: 'D65',
+    titulo: 'Repuesto sin datos: pregunta primero qué pieza',
+    lista: 1,
+    turnos: ['Se me dañó una silla de la oficina.'],
+    esperado: { pregunta: true, unaPregunta: true, carrito: 'vacio' },
+  },
+  {
+    id: 'D66',
+    titulo: 'Pide ver opciones: las muestra sin terminar la entrevista',
+    lista: 1,
+    turnos: ['Necesito sillas para mi oficina.', 'Todavía no sé bien, muéstreme algunas opciones.'],
+    esperado: { herramientas: ['buscar_productos', 'precio_para_cliente'], carrito: 'vacio' },
   },
 ];
 

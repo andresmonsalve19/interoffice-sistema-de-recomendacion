@@ -199,7 +199,7 @@ describe('aplicarCambios', () => {
     expect(ampliada.ok).toBe(true);
     const bloque = ASESOR.slice(
       ASESOR.indexOf('## Cómo conversas\n') + 18,
-      ASESOR.indexOf('## Herramientas'),
+      ASESOR.indexOf('## Cómo muestras los productos'),
     );
     const mucho = aplicar([{ buscar: bloque, reemplazar: 'Conversa con el cliente.\n\n' }]);
     expect(mucho).toMatchObject({ ok: false, rechazo: 'BORRADO' });
