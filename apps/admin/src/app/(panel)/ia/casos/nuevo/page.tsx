@@ -6,6 +6,7 @@ import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { ENLACE, ENLACE_SUELTO, ErrorCarga } from '../../../../../componentes/tabla';
 import { AreaTexto, Aviso, Boton, Casilla, RegionMensaje } from '../../../../../componentes/ui';
 import { ErrorPanel, segmento } from '../../../../../lib/api';
+import { fechaLarga } from '../../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../../lib/errores';
 import { esUuid } from '../../../../../lib/filtros';
@@ -94,7 +95,7 @@ function CasoNuevo() {
     contenido = (
       <Formulario
         conversacionId={desdeConversacion ? conversacion : undefined}
-        inicial={borrador.datos ?? { consulta: '', respuesta: '', cortado: false }}
+        inicial={borrador.datos ?? { consulta: '', respuesta: '', cortado: false, borraEl: null }}
       />
     );
   }
@@ -158,7 +159,7 @@ function Formulario({
   inicial,
 }: {
   conversacionId: string | undefined;
-  inicial: { consulta: string; respuesta: string; cortado: boolean };
+  inicial: { consulta: string; respuesta: string; cortado: boolean; borraEl: string | null };
 }) {
   const router = useRouter();
   const { pedir } = useSesion();
@@ -232,6 +233,13 @@ function Formulario({
   return (
     <form ref={formulario} onSubmit={guardar} noValidate className="flex max-w-3xl flex-col gap-4">
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+      {inicial.borraEl ? (
+        <Aviso tono="advertencia" titulo={`Este caso se borrará el ${fechaLarga(inicial.borraEl)}`}>
+          Un caso guardado desde una conversación se borra con ella cuando cumple su plazo. Si
+          quiere conservarlo más tiempo, escríbalo como caso nuevo desde «Memoria de casos
+          exitosos»: los escritos a mano no se borran.
+        </Aviso>
+      ) : null}
       {inicial.cortado ? (
         <Aviso tono="info" titulo="El borrador no trae toda la conversación">
           Trae solo los mensajes más recientes, o alguno quedó cortado en el máximo de caracteres.

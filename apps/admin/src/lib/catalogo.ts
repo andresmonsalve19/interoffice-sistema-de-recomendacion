@@ -210,6 +210,17 @@ export function fechaHora(iso: string): string {
   return Number.isNaN(fecha.getTime()) ? '' : FECHA_HORA.format(fecha);
 }
 
+const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'long',
+  timeZone: 'America/Bogota',
+});
+
+/** Solo la fecha, en palabras («30 de diciembre de 2026»), en la hora de Colombia. */
+export function fechaLarga(iso: string): string {
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime()) ? '' : FECHA_LARGA.format(fecha);
+}
+
 /** Documento como se escribe en Colombia: el NIT con su DV (`900123456-7`). */
 export function documentoCompleto(cliente: Pick<Cliente, 'tipoDoc' | 'documento' | 'dv'>): string {
   const numeroDoc = cliente.dv === null ? cliente.documento : `${cliente.documento}-${cliente.dv}`;

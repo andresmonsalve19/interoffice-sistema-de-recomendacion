@@ -7,6 +7,11 @@ import {
   type FabricaDeModelos,
   type LlamadaVista,
 } from '@interoffice/ai';
+import {
+  AVISO_BORRADO_CASOS_DIAS,
+  RETENCION_CONVERSACIONES_DIAS,
+  RETENCION_CONVERSACIONES_MS,
+} from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   clientePruebas,
@@ -544,6 +549,68 @@ describe.skipIf(!conBd)('Memoria de casos exitosos', { timeout: TOPE_E2E }, () =
         ).id;
         await bd.conversation.delete({ where: { id: otra.conversacionId } });
         expect(await bd.successCase.findUnique({ where: { id: deOtra } })).toBeNull();
+      },
+      conCompuerta,
+    );
+  });
+
+  it('avisa qué casos se borran pronto con su conversación y cuándo', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await preparar(contexto);
+        const { bd, enviar } = contexto;
+        const dia = 86_400_000;
+        const vieja = await clienteConConversacion(bd);
+        const nueva = await clienteConConversacion(bd);
+        // 80 días: se borra en 10, dentro de los 14 del aviso. La nueva, en 90.
+        const creada = new Date(Date.now() - 80 * dia);
+        await bd.conversation.update({
+          where: { id: vieja.conversacionId },
+          data: { createdAt: creada },
+        });
+        const borrador = cuerpo<{ borraEl: string }>(
+          await enviar('GET', `${RUTA}/borrador?conversacionId=${vieja.conversacionId}`),
+        );
+        const esperado = new Date(creada.getTime() + RETENCION_CONVERSACIONES_MS).toISOString();
+        expect(borrador.borraEl).toBe(esperado);
+
+        const deVieja = cuerpo<{ id: string }>(
+          await crear(contexto, { conversacionId: vieja.conversacionId }),
+        ).id;
+        const deNueva = cuerpo<{ id: string }>(
+          await crear(contexto, {
+            conversacionId: nueva.conversacionId,
+            consulta: 'Necesito una silla para una sala de juntas',
+          }),
+        ).id;
+        const aMano = cuerpo<{ id: string }>(
+          await crear(contexto, { consulta: 'Quiero una silla para la recepción' }),
+        ).id;
+
+        type Listado = {
+          filas: { id: string; borraEl: string | null }[];
+          porBorrarse: number;
+          proximoBorrado: string | null;
+          diasAviso: number;
+          diasRetencion: number;
+        };
+        const listar = async () => cuerpo<Listado>(await enviar('GET', `${RUTA}?estado=ACTIVO`));
+        const listado = await listar();
+        expect(listado).toMatchObject({
+          porBorrarse: 1,
+          proximoBorrado: esperado,
+          diasAviso: AVISO_BORRADO_CASOS_DIAS,
+          diasRetencion: RETENCION_CONVERSACIONES_DIAS,
+        });
+        const borraEl = Object.fromEntries(listado.filas.map((f) => [f.id, f.borraEl]));
+        expect(borraEl[deVieja]).toBe(esperado);
+        expect(borraEl[deNueva]).not.toBeNull();
+        expect(borraEl[aMano]).toBeNull();
+
+        // Retirado ya no cuenta para el aviso.
+        expect((await enviar('POST', `${RUTA}/${deVieja}/retirar`)).statusCode).toBe(200);
+        expect(await listar()).toMatchObject({ porBorrarse: 0, proximoBorrado: null });
       },
       conCompuerta,
     );

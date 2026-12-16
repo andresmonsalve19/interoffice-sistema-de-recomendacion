@@ -27,7 +27,7 @@ import {
   Selector,
 } from '../../../../componentes/ui';
 import { ErrorPanel, segmento } from '../../../../lib/api';
-import { fechaHora, numero } from '../../../../lib/catalogo';
+import { fechaHora, fechaLarga, numero } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { resultadoDeError } from '../../../../lib/errores';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../../lib/filtros';
@@ -102,6 +102,14 @@ function Casos() {
       </div>
 
       {guardado ? <AvisoGuardado /> : null}
+      {datos && datos.porBorrarse > 0 ? (
+        <Aviso tono="advertencia" titulo={tituloPorBorrarse(datos)}>
+          Los casos guardados desde una conversación se borran con ella cuando cumple{' '}
+          {numero(datos.diasRetencion)} días. Si quiere conservar uno, escríbalo de nuevo con
+          «Escribir un caso nuevo» y retire el viejo: los escritos a mano no se borran. En la tabla,
+          cada caso dice cuándo se borra.
+        </Aviso>
+      ) : null}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -245,6 +253,17 @@ function Casos() {
   );
 }
 
+/** «2 casos activos se borrarán desde el 30 de diciembre de 2026». */
+function tituloPorBorrarse(datos: ListadoCasos): string {
+  const cuantos =
+    datos.porBorrarse === 1
+      ? '1 caso activo se borrará'
+      : `${numero(datos.porBorrarse)} casos activos se borrarán`;
+  return datos.proximoBorrado
+    ? `${cuantos} desde el ${fechaLarga(datos.proximoBorrado)}`
+    : `${cuantos} en los próximos ${numero(datos.diasAviso)} días`;
+}
+
 /**
  * Confirmación al volver de guardar un caso. Recibe el foco para que se lea (una región viva que
  * ya trae el texto al montarse no siempre se anuncia) y no deja el foco en el `<body>`.
@@ -354,10 +373,17 @@ function Fila({
         </td>
         <td className={`${TD} whitespace-nowrap`}>
           {fila.conversationId ? (
-            <Link href={`/conversaciones/${fila.conversationId}`} className={ENLACE_SUELTO}>
-              Ver la conversación
-              <span className="sr-only"> del caso {nombre}</span>
-            </Link>
+            <>
+              <Link href={`/conversaciones/${fila.conversationId}`} className={ENLACE_SUELTO}>
+                Ver la conversación
+                <span className="sr-only"> del caso {nombre}</span>
+              </Link>
+              {fila.borraEl ? (
+                <span className="mt-1 block text-xs text-neutral-700">
+                  Se borra el {fechaLarga(fila.borraEl)}
+                </span>
+              ) : null}
+            </>
           ) : (
             <span className="text-neutral-700">Escrito a mano</span>
           )}

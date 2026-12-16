@@ -3,6 +3,7 @@ import { ErrorPanel, REAUTENTICACION_CANCELADA } from './api';
 import {
   documentoCompleto,
   enteroDe,
+  fechaLarga,
   LARGO_MAXIMO_NOTA_STOCK,
   PRECIO_MAXIMO,
   problemaInventario,
@@ -139,5 +140,13 @@ describe('errores', () => {
     const cancelada = new ErrorPanel(0, REAUTENTICACION_CANCELADA, 'Se canceló.');
     expect(resultadoDeError(cancelada)).toEqual({ texto: 'Se canceló.', tono: 'info' });
     expect(resultadoDeError(new ErrorPanel(500, 'interno', 'Falló.')).tono).toBe('error');
+  });
+});
+
+describe('fechaLarga', () => {
+  it('da la fecha de Colombia en palabras, aunque en UTC ya sea el día siguiente', () => {
+    // 2 de la mañana en UTC del 31 es todavía el 30 a las 9 de la noche en Bogotá.
+    expect(fechaLarga('2026-12-31T02:00:00.000Z')).toBe('30 de diciembre de 2026');
+    expect(fechaLarga('no es fecha')).toBe('');
   });
 });

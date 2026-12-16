@@ -24,6 +24,18 @@ export function limiteRetencionConversaciones(ahora: number): Date {
   return new Date(ahora - RETENCION_CONVERSACIONES_MS);
 }
 
+/** Cuándo se borra una conversación creada en `creada`: el worker la quita la noche siguiente. */
+export function fechaBorradoConversacion(creada: Date): Date {
+  return new Date(creada.getTime() + RETENCION_CONVERSACIONES_MS);
+}
+
+/**
+ * Días antes del borrado en que el panel avisa de los casos activos de la memoria que salieron de
+ * una conversación: se van con ella (ADR-029 §8). Decidido por el usuario el 2026-12-16 (B91):
+ * aviso en el panel, para reescribirlos a mano si se quieren conservar.
+ */
+export const AVISO_BORRADO_CASOS_DIAS = 14;
+
 /** La cola de pg-boss de la limpieza diaria de las conversaciones viejas (worker). */
 export const COLA_RETENCION_CONVERSACIONES = 'conversaciones.retencion';
 
