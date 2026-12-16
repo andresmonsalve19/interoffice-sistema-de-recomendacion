@@ -15,10 +15,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ### Agregado
 - Registro con contraseña.
+- **Conversaciones guardadas** (ADR-037, context/12 B91). La vista «Conversaciones» del asesor muestra las últimas 30 conversaciones del cliente, de cualquier equipo. Al abrir una, se lee como quedó, con sus calificaciones, y se sigue desde ahí. Las tarjetas se piden de nuevo con el precio de hoy de su lista.
+- **Vista «Contacto»** en el menú del asesor: teléfonos con llamada y WhatsApp, correo, horario y bodega de comercial, citados de context/01.
+- Celular: la barra de abajo tiene Offi, Historial, Cotización, Contacto y Salir.
 - Panel admin, ficha del cliente: tarjeta «Contraseña» para ver si la tiene, borrarla (con reautenticación, cierra sus sesiones) cuando el cliente la olvida y liberar sus intentos. Todo queda en la auditoría.
 
 ### Cambiado
 - La lista 2 ya no pide un código al correo: entra igual que la lista 1.
+- «Nueva conversación» siempre se ve en el encabezado y en el menú, y ya no pide confirmar: la anterior queda en «Conversaciones».
+- «Hablar con un asesor» en «Mi cotización» abre la tarjeta de contacto ahí mismo, sin mover el chat; la tarjeta trae el enlace de WhatsApp.
+- El encabezado dice «Offi · Tu asesor virtual», y la caja de escribir tiene el mismo fondo del chat.
+- Ingreso en el escritorio: dos tercios para el logo y las sillas y un tercio para el formulario, con textos nuevos y «¿Olvidó su contraseña o no puede entrar?» con el contacto.
 - No hay visitantes: toda cotización va al correo registrado del cliente.
 - Panel admin: sin la tarjeta de códigos equivocados ni el aviso al pasar a un cliente a una lista con código; las listas dicen «Por defecto» o «Clientes asignados».
 - Web del cliente: los pasos «Escriba su contraseña» y «Cree su contraseña» reemplazan al del código.

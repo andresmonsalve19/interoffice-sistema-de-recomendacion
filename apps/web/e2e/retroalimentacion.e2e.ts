@@ -1,5 +1,6 @@
 import { type CarritoCliente, totalesDe } from '@interoffice/shared';
 import { expect, type Page, test } from '@playwright/test';
+import { prepararContexto } from './entrar';
 
 /**
  * Tarea 6.4: calificar una respuesta (👍/👎 con comentario) y «Hablar con un asesor». La sesión,
@@ -95,9 +96,7 @@ async function entrarYPreguntar(pagina: Page) {
   return pagina.getByRole('group', { name: '¿Le fue útil la respuesta 1?' });
 }
 
-test.beforeEach(async ({ context }) => {
-  await context.clearCookies();
-});
+test.beforeEach(({ context }) => prepararContexto(context));
 
 test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page }) => {
   const { votos } = await simular(page, [
@@ -192,9 +191,7 @@ test('sin sesión al calificar vuelve al inicio con un aviso y conserva lo escri
   await expect(page.getByText('Recuperamos lo que estaba escribiendo.')).toHaveCount(0);
   conSesion(false);
   await page.goto('/');
-  await expect(
-    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 });
 
@@ -249,9 +246,7 @@ test('salir en otra pestaña no deja aviso ni borrador en esta', async ({ contex
   await expect(otra).toHaveURL(/\/$/);
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('interoffice.borrador'))).toBeNull();
 });
@@ -263,9 +258,7 @@ test('al salir a propósito no queda aviso ni borrador', async ({ page }) => {
   await page.getByRole('button', { name: 'Salir' }).click();
   await page.getByRole('button', { name: 'Sí, salir' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 
   conSesion(true);
@@ -298,22 +291,19 @@ test('al llegar al inicio con la sesión de otra persona, no se le pasa el borra
 test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial', async ({ page }) => {
   await simular(page);
   await entrarYPreguntar(page);
-  // Como en el diseño (AsesorChat): una tarjeta en «Mi cotización», sin ventana modal. El botón y
-  // «Contacto» del menú lateral la abren y la cierran.
+  // Como en el diseño (AsesorChat): una tarjeta en «Mi cotización», sin ventana modal y sin
+  // mover el chat. «Contacto» del menú tiene su propia vista (ADR-037).
   const boton = page.getByRole('button', { name: 'Hablar con un asesor' });
+  const antes = await page.evaluate(() => window.scrollY);
   await boton.click();
   await expect(boton).toHaveAttribute('aria-expanded', 'true');
   const tarjeta = page.getByRole('region', { name: 'Hablar con una persona del equipo comercial' });
   await expect(tarjeta).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(antes);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(tarjeta.locator('a[href^="tel:"]').first()).toBeVisible();
   await expect(tarjeta.locator('a[href^="mailto:"]').first()).toBeVisible();
+  await expect(tarjeta.locator('a[href^="https://wa.me/57"]').first()).toBeVisible();
   await boton.click();
   await expect(tarjeta).toBeHidden();
-  const contacto = page
-    .getByRole('navigation', { name: 'Secciones' })
-    .getByRole('button', { name: 'Contacto' });
-  await contacto.click();
-  await expect(tarjeta).toBeVisible();
-  await expect(contacto).toHaveAttribute('aria-expanded', 'true');
 });

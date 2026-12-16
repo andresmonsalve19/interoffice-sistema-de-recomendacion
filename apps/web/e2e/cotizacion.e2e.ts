@@ -5,7 +5,7 @@ import {
   totalesDe,
 } from '@interoffice/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
-import { entrar as entrarComo } from './entrar';
+import { entrar as entrarComo, prepararContexto } from './entrar';
 
 /**
  * Tarea 6.3: el carrito y la cotización en la web. La identificación es real (lista 1, dato
@@ -173,9 +173,7 @@ async function entrar(pagina: Page) {
   await entrarComo(pagina, { tipo: 'Persona natural', numero: '9990000003' });
 }
 
-test.beforeEach(async ({ context }) => {
-  await context.clearCookies();
-});
+test.beforeEach(({ context }) => prepararContexto(context));
 
 test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cotización', async ({
   page,

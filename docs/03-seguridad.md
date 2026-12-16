@@ -906,3 +906,22 @@ Reemplaza el código al correo de la lista 2 (§15 y §28): ahora los clientes d
 - El aviso al correo no tiene cola ni reintentos: si el envío falla, el cliente entra igual y solo queda el error en el log (B90).
 
 **Pendiente** (B89): quitar la tabla `OtpCode`, la columna `requiereOtp` y la regla vieja de los códigos cuando la 0.12 lleve un tiempo en producción.
+
+## 43. Conversaciones guardadas (0.12, [ADR-037](adr/037-conversaciones-guardadas.md))
+
+El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del asesor (context/12 B91).
+
+- **Rutas** (`/api/cliente/conversaciones`, con `GuardiaCliente`: la sesión se revisa en cada uso como en §16):
+  - `GET` da hasta 30 conversaciones del cliente verificado de la sesión, de cualquiera de sus sesiones verificadas con la contraseña vigente (`otpVerificadoAt >= Client.contrasenaAt`; las de antes de la 0.12 y las de antes de una contraseña borrada no entran): solo `ACTIVA`, sin las suprimidas (§22) ni las del set dorado (`ipHash` de evaluación), y con al menos una pregunta. Cada una trae el id, el título (la primera pregunta, en una línea y recortada), la fecha del último mensaje y cuántas preguntas tiene.
+  - `POST /:id/abrir` revisa que sea del cliente y la pasa a la sesión de ahora en una sola sentencia (un `UPDATE` con el cliente, la contraseña vigente y el set dorado en el `WHERE`, que también pone la lista de la sesión en `priceListNumero`): no hay hueco entre revisar y mover. Una conversación ajena, suprimida, inexistente, del set dorado o de una sesión sin la contraseña vigente responde el mismo 404. Si Offi está respondiendo en ella, responde 409 `turno_en_curso` y no la mueve. El id se valida como UUID antes de tocar la BD.
+- **Sin precios guardados:** la respuesta de abrir trae los ids de los productos que el asesor pasó a `precio_para_cliente` (sin las llamadas que fallaron, hasta el tope de tarjetas). La web pide las tarjetas a `/api/cliente/tarjetas`, que cobra con la lista de la sesión (§16, regla 4 de CLAUDE.md).
+- **Solo lo que vio el cliente:** el texto de las preguntas y las respuestas, la nota del guardián aparte, si quedó interrumpida y el voto. No salen el prompt, los mensajes del SDK, los resultados de las herramientas, los tokens ni los costos.
+- **Seguir una conversación:** al moverla a la sesión de ahora, el chat, el voto (§31) y la cotización (§30) siguen con su regla de siempre: solo la sesión dueña. La sesión que la tenía antes ya no la puede seguir; si esa sesión pide la cotización con el id viejo, la cotización sale sin enlazar la conversación (el carrito sí es suyo). Una conversación llena se lee y no se sigue.
+- **Límites:** 120 consultas por sesión y 600 por conexión (IPv6 por /64) cada 10 min, para la lista y para abrir. Son provisionales (B91).
+- **Panel:** la conversación se ve en la última sesión que la usó. La supresión (§22) la quita también de la lista del cliente.
+
+**Riesgos aceptados** (B91):
+- Quien tenga la contraseña del cliente ve sus conversaciones de cualquier sesión, no solo habla a su nombre (§42).
+- En un equipo compartido, una sesión abierta (hasta 12 h, sin tiempo de inactividad, B32) deja leer todo el historial. Se recomienda cerrar la sesión tras 30 minutos sin uso; queda a decisión del usuario.
+- Un NIT que usan varios empleados comparte el historial entre ellos.
+- No hay retención definida: las conversaciones quedan hasta que el admin las suprime.

@@ -4,7 +4,7 @@ import { Asesor } from './asesor';
 import { COOKIE_RIEL } from './preferencias';
 
 // Mismo formato que los pasos del inicio: «qué es · Asesor Interoffice» (WCAG 2.4.2).
-export const metadata: Metadata = { title: 'Offi, su asesor · Asesor Interoffice' };
+export const metadata: Metadata = { title: 'Offi, tu asesor virtual · Asesor Interoffice' };
 
 /** La página de Offi: el menú, la conversación y la cotización los arma `Asesor`. */
 export default async function PaginaAsesor() {

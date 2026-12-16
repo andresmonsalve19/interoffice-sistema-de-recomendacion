@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  prepararContexto,
   CONTRASENA_E2E,
   crearContrasena,
   entrar,
@@ -24,16 +25,14 @@ async function salir(pagina: Page) {
   expect(await sesion.json()).toEqual({ estado: 'SIN_SESION' });
 }
 
-test.beforeEach(async ({ context }) => {
-  await context.clearCookies();
-});
+test.beforeEach(({ context }) => prepararContexto(context));
 
 test.describe('en un celular', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('lista 1: entra con su cédula y su contraseña', async ({ page }) => {
     await entrar(page, { tipo: 'Persona natural', numero: '9990000001' });
-    await expect(page.getByRole('heading', { name: /^Offi.*su asesor$/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Offi.*Tu asesor virtual$/ })).toBeVisible();
     await expect(page.getByText('¡Hola, ANDRÉS MORALES! 👋 Soy Offi')).toBeVisible();
     const sesion = await page.request.get('/api/cliente/sesion');
     expect(await sesion.json()).toMatchObject({ estado: 'ACCESO', nombre: 'ANDRÉS MORALES' });
@@ -127,7 +126,7 @@ test('no registrado: se registra con contraseña y autorización de datos, y vue
   await page.getByRole('button', { name: 'Continuar' }).click();
 
   await expect(page).toHaveURL(/\/asesor$/);
-  await expect(page.getByRole('heading', { name: /^Offi.*su asesor$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Offi.*Tu asesor virtual$/ })).toBeVisible();
   await salir(page);
 
   // Ya registrado: la próxima vez escribe su contraseña.
