@@ -5,8 +5,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Agregado
 - Panel admin, modelo de un agente: el modelo se elige de una lista con los modelos de conversación que la clave guardada del proveedor puede usar, con «Otro» para escribir uno; un agente sin modelo trae temperatura y tope de tokens sugeridos (context/12 B79).
+- Offi, el asesor: la web del cliente lo presenta con su avatar y lo saluda por su nombre o el de su empresa, también en la lista 1 sin código (B55, riesgo aceptado por el usuario). El prompt inicial del asesor le da su personalidad (de usted, pocos emojis, proactivo y respetuoso), y el set dorado v3 tiene 64 casos y califica las reglas `pocos_emojis` y `de_usted`. En producción la personalidad se activa con una versión nueva del prompt desde el panel (B87).
+
+### Cambiado
+- Web del cliente con el diseño «Luz del Caribe» (B80): colores de la marca, Figtree y Poppins servidas desde el sitio, una entrada en dos columnas con sillas del catálogo y tarjetas con la foto sobre el piso arena. El logo es provisional, sacado del catálogo, hasta tener el original.
 
 ### Corregido
 - `datos-piloto.sh`: la carga se negaba si alguien ya se había registrado desde la web. Ahora solo se niega si ya hay catálogo o clientes ficticios, y los clientes reales se quedan.
