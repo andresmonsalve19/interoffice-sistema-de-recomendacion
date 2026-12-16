@@ -75,7 +75,7 @@ interface ErrorEnvio {
  * arriba y abajo (y a los lados lo corta `overflow-x: clip` de la columna). Sin bordes ni líneas:
  * el chat, más claro, queda entre los dos.
  */
-const BANDA_ANCHA = 'lg:shadow-[0_0_0_100vmax_var(--color-lila)] lg:[clip-path:inset(0_-100vmax)]';
+const BANDA_ANCHA = 'lg:shadow-[0_0_0_100vmax_var(--color-sol)] lg:[clip-path:inset(0_-100vmax)]';
 
 /** A esta distancia del final, la página sigue la respuesta mientras llega. */
 const MARGEN_SEGUIR_PX = 160;
@@ -910,7 +910,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           celular lleva también la barra de la cotización y el menú de abajo (diseño ChatCel). */}
       <div
         ref={composer}
-        className={`sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-lila px-4 pt-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))] ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
+        className={`sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-sol px-4 pt-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))] ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
       >
         <RegionMensaje
           mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
@@ -1116,7 +1116,7 @@ function Marco({
 }
 
 /**
- * El título: en el escritorio, «Offi · su asesor» sobre el fondo; en el celular, la barra índigo
+ * El título: en el escritorio, «Offi · Tu asesor virtual» sobre el fondo; en el celular, la barra índigo
  * con el logo (ChatCel). Un solo h1 en los dos.
  */
 function Cabecera({
@@ -1151,7 +1151,7 @@ function Cabecera({
   return (
     <header
       ref={caja}
-      className={`sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:mx-0 lg:bg-lila lg:px-0 lg:py-5 lg:text-tinta ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
+      className={`sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:mx-0 lg:bg-sol lg:px-0 lg:py-5 lg:text-tinta ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
     >
       <span className="flex size-10 shrink-0 items-center overflow-hidden rounded-[10px] bg-white lg:hidden">
         <Image
@@ -1172,7 +1172,7 @@ function Cabecera({
       >
         Offi{' '}
         <span className="font-sans text-[0.9375rem] font-medium text-white/80 lg:text-suave">
-          <span aria-hidden="true">· </span>su asesor
+          <span aria-hidden="true">· </span>Tu asesor virtual
         </span>
       </h1>
       {children}
