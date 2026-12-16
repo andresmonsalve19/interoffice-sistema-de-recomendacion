@@ -134,7 +134,7 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'ajustes_comercial.cambiados': 'Copia de cotizaciones cambiada',
   'conversacion.consultada': 'Conversación consultada',
   'conversacion.anonimizada': 'Conversación anonimizada',
-  'conversaciones.retencion': 'Conversaciones borradas por antigüedad (90 días)',
+  'conversaciones.retencion': 'Conversaciones borradas por antigüedad',
   'caso.creado': 'Caso de la memoria creado',
   'caso.retirado': 'Caso de la memoria retirado',
   'caso.borrado': 'Caso de la memoria borrado',
@@ -271,11 +271,24 @@ export function cambios(antes: unknown, despues: unknown): Cambio[] {
 
 const LARGO_VALOR = 200;
 
+/** Una fecha y hora completa en UTC, como la guarda el registro (`toISOString`). */
+const PATRON_FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const FECHA_HORA = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'America/Bogota',
+});
+
 /** Un valor del registro como texto corto: nunca se interpreta como HTML (React lo escapa). */
 export function valorLegible(valor: unknown): string {
   if (valor === undefined) return '(no estaba)';
   if (valor === null) return '(vacío)';
   if (typeof valor === 'boolean') return valor ? 'sí' : 'no';
+  // Las fechas, en la hora de Colombia y no en UTC.
+  if (typeof valor === 'string' && PATRON_FECHA_ISO.test(valor)) {
+    const fecha = new Date(valor);
+    if (!Number.isNaN(fecha.getTime())) return FECHA_HORA.format(fecha);
+  }
   const texto = typeof valor === 'string' ? valor : JSON.stringify(valor);
   return texto.length > LARGO_VALOR ? `${texto.slice(0, LARGO_VALOR)}…` : texto;
 }
