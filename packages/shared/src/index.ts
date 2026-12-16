@@ -63,6 +63,8 @@ export {
   CORREO_COMERCIAL,
   DIRECCION_BODEGA,
   enlaceTelefono,
+  enlaceWhatsApp,
+  HORARIO_COMERCIAL,
   RAZON_SOCIAL,
   SITIO_WEB,
   TELEFONOS_COMERCIAL,
