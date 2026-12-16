@@ -9,7 +9,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - **Contraseña de los clientes** (ADR-036, context/12 B88). Los clientes de la lista 1 y de la lista 2 entran con su documento y su contraseña. Ya no basta saber el NIT o la cédula de alguien para entrar como él.
   - La primera vez, el cliente crea su contraseña y le llega un aviso a su correo registrado.
   - La contraseña debe tener al menos 8 caracteres sin el nombre de la empresa ni los datos del cliente, y no puede estar en filtraciones conocidas.
-  - Hay topes de contraseñas equivocadas por conexión y por cliente.
+  - Hay topes de contraseñas equivocadas por conexión y por cliente. Entrar con documentos desconocidos gasta los intentos del documento.
+  - El cupo diario del asesor es por cliente y, más alto, por conexión: registrar más documentos no da más cupo.
+  - Los topes de correos de las cotizaciones quedan para los clientes que se registraron solos.
 
 ### Agregado
 - Registro con contraseña.

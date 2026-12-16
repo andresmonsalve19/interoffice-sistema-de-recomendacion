@@ -35,9 +35,12 @@ El usuario pidió una contraseña para todos los clientes, de la lista 1 y de la
    - Hay 30 intentos de contraseña por IP cada 10 minutos.
    - Hay 10 contraseñas equivocadas por cliente y conexión en una hora: así quien adivina desde su red no deja fuera al dueño desde la suya.
    - Hay 30 equivocadas por cliente en 24 horas, desde cualquier conexión.
-   - Cada intento cuenta como fallido antes de comparar, y se devuelve si acierta. El admin ve el conteo y puede liberarlo.
-8. **Sin pistas para quien no sabe la contraseña.** Un documento sin cliente y una contraseña equivocada dan el mismo error. La cuenta inactiva se revela solo después de acertar. El tiempo mínimo de respuesta del controlador se conserva.
-9. **No hay visitantes.** Toda sesión es de un cliente. La cotización va siempre a su correo registrado y el cupo del chat es por cliente.
+   - Cada intento cuenta como fallido antes de comparar, y se devuelve si acierta o si argon2 no pudo comparar. El admin ve el conteo y puede liberarlo.
+   - Entrar con un documento desconocido o sin contraseña gasta los intentos del documento, como identificarse.
+   - Una contraseña nueva rechazada no gasta los intentos del documento ni del registro.
+   - El cupo diario de tokens del chat es por cliente y, más alto, por conexión. Los topes del correo de las cotizaciones quedan para los clientes que se registraron solos, cuyo correo nadie verificó.
+8. **Sin pistas para quien no sabe la contraseña.** Un documento sin cliente y una contraseña equivocada dan el mismo error. Al entrar, la cuenta inactiva se revela solo después de acertar; al crear la contraseña responde 403 antes, porque `identificar` ya dijo que el documento existe. El tiempo mínimo de respuesta del controlador se conserva.
+9. **No hay visitantes.** Toda sesión es de un cliente. La cotización va siempre a su correo registrado.
 10. **Expandir y contraer.** La migración `contrasena_cliente` agrega `contrasenaHash` y `contrasenaAt` con un CHECK que obliga a tener las dos o ninguna. `OtpCode` y `requiereOtp` se quedan hasta una migración posterior (B89), para poder volver a la 0.11 sin perder datos.
 
 ## Alternativas consideradas
@@ -52,7 +55,8 @@ El usuario pidió una contraseña para todos los clientes, de la lista 1 y de la
 
 - **Riesgo aceptado** (context/12 B88): quien sepa el documento de un cliente que todavía no tiene contraseña y entre antes que él la crea y se queda con la cuenta, también la de la lista 2. Al cliente real le llega el aviso, avisa a Interoffice y el admin borra la contraseña. Mientras tanto, el intruso ve los precios de la lista y puede mandar cotizaciones al correo del cliente, nunca a otro.
 - **La lista 2 baja de dos pasos a uno.** Antes, ver la lista 2 exigía acceso al correo del cliente; ahora basta su contraseña. ADR-035 ya la contaba como un solo factor (ASVS 6.3.3).
-- **Las sesiones abiertas antes de la 0.12 siguen** hasta que vencen (12 horas como máximo). Para cortarlas al desplegar: `admin cerrar-sesiones --todas --confirmar`, que también cierra las del panel.
+- **Las sesiones abiertas antes de la 0.12:** las de la lista 1 se cierran en su primer uso, porque no tienen `otpVerificadoAt`; las de la lista 2 que verificaron el código siguen hasta que vencen (12 horas como máximo). Para cortarlas todas al desplegar: `admin cerrar-sesiones --todas --confirmar`, que también cierra las del panel.
+- **Bloqueo masivo aceptado:** quien conozca muchos documentos puede gastar las 30 equivocadas al día de cada uno desde varias conexiones. Lo frenan Turnstile y los límites por IP y por documento; el admin libera los intentos. Una cookie de dispositivo conocido queda pendiente (B90).
 - **El VPS necesita salida a `api.pwnedpasswords.com`** para crear contraseñas y registrar clientes. Si no responde, falla cerrado igual que en el admin.
 - **Más trabajo para comercial:** cada olvido es una llamada y un borrado en el panel. Si se vuelve frecuente, se puede reconsiderar la recuperación por correo.
 - **Se reemplaza la regla 5 de CLAUDE.md** («la lista 2 exige OTP al correo registrado»). ADR-010 y ADR-021 quedan como historia de cómo era antes.
