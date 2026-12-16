@@ -141,7 +141,7 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - «Paquetes que la incluyen» y «Eliminar el producto» con su regla.
 - [x] 2.5 Listas de precios (`PanelListas`): tabla de listas con vigencia, acceso, precios y clientes; detalle con sus datos y productos y paquetes con precio editable. Texto de acceso adaptado (decisión 1).
 - [x] 2.6 Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
-- [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). Queda en B95 si la imagen principal se puede quitar.
+- [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). B95 respondida: la imagen principal no se quita, solo se cambia.
 
 ### Etapa 3 · Clientes (0.16.0)
 - [ ] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista y estado), tabla y «Nuevo cliente».
