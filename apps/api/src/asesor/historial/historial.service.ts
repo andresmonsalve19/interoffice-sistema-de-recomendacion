@@ -1,6 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sinNotaDelGuardian } from '@interoffice/ai';
-import { limiteRetencionConversaciones, MAX_IDS_TARJETAS } from '@interoffice/shared';
+import {
+  idsParaTarjetas,
+  limiteRetencionConversaciones,
+  type LlamadaVista,
+} from '@interoffice/shared';
 import type { ClientePrisma } from '@interoffice/db';
 import { ErrorApi } from '../../comun/error-api.js';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
@@ -46,47 +50,45 @@ export interface ConversacionAbierta {
   llena: boolean;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 type Objeto = Record<string, unknown>;
 const esObjeto = (valor: unknown): valor is Objeto => typeof valor === 'object' && valor !== null;
 
 /**
- * Los productos que el asesor mostró en una respuesta guardada: los ids con que llamó a
- * `precio_para_cliente` sin error, en orden y sin repetir (lo mismo que la web toma del flujo,
- * `idsRecomendados`). Lo guardado se lee con cuidado: cualquier forma rara no aporta ids.
+ * Los productos que el asesor mostró en una respuesta guardada, con la misma regla que la web
+ * usa en vivo (`idsParaTarjetas`): los ids de `precio_para_cliente` o, si no lo llamó, lo que
+ * trajeron sus búsquedas y el texto nombra. Lo guardado se lee con cuidado: cualquier forma rara
+ * no aporta ids.
  */
-export function idsDeRespuesta(toolCalls: unknown): string[] {
+export function idsDeRespuesta(toolCalls: unknown, texto: string): string[] {
   if (!esObjeto(toolCalls) || !Array.isArray(toolCalls['mensajes'])) return [];
   const partes = toolCalls['mensajes'].flatMap((m: unknown) =>
     esObjeto(m) && Array.isArray(m['content']) ? (m['content'] as unknown[]) : [],
   );
-  const fallidas = new Set<string>();
+  const resultados = new Map<string, { salida: unknown; fallida: boolean }>();
   for (const parte of partes) {
     if (!esObjeto(parte) || parte['type'] !== 'tool-result') continue;
+    if (typeof parte['toolCallId'] !== 'string') continue;
     const salida = parte['output'];
     const tipo = esObjeto(salida) ? salida['type'] : null;
-    if (
-      typeof tipo === 'string' &&
-      tipo.startsWith('error') &&
-      typeof parte['toolCallId'] === 'string'
-    ) {
-      fallidas.add(parte['toolCallId']);
-    }
+    resultados.set(parte['toolCallId'], {
+      salida: esObjeto(salida) && tipo === 'json' ? salida['value'] : undefined,
+      fallida: typeof tipo === 'string' && tipo.startsWith('error'),
+    });
   }
-  const ids = new Set<string>();
+  const llamadas: LlamadaVista[] = [];
   for (const parte of partes) {
     if (!esObjeto(parte) || parte['type'] !== 'tool-call') continue;
-    if (parte['toolName'] !== 'precio_para_cliente') continue;
-    if (typeof parte['toolCallId'] === 'string' && fallidas.has(parte['toolCallId'])) continue;
-    const entrada = parte['input'];
-    const lista = esObjeto(entrada) ? entrada['ids'] : null;
-    if (!Array.isArray(lista)) continue;
-    for (const id of lista) {
-      if (typeof id === 'string' && UUID.test(id)) ids.add(id.toLowerCase());
-    }
+    if (typeof parte['toolName'] !== 'string') continue;
+    const id = parte['toolCallId'];
+    const resultado = typeof id === 'string' ? resultados.get(id) : undefined;
+    llamadas.push({
+      herramienta: parte['toolName'],
+      entrada: parte['input'],
+      salida: resultado?.salida,
+      fallida: resultado?.fallida ?? false,
+    });
   }
-  return [...ids].slice(0, MAX_IDS_TARJETAS);
+  return idsParaTarjetas(llamadas, texto);
 }
 
 /** El título de la lista: el primer mensaje del cliente, en una línea y recortado. */
@@ -209,7 +211,7 @@ export class HistorialService {
         texto,
         nota: nota === '' ? null : nota,
         interrumpida,
-        ids: idsDeRespuesta(m.toolCalls),
+        ids: idsDeRespuesta(m.toolCalls, texto),
         voto: m.feedback?.valor ?? null,
       };
     });

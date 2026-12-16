@@ -141,6 +141,26 @@ describe('idsRecomendados', () => {
     ]);
     expect(idsRecomendados(r.partes)).toEqual([]);
   });
+
+  it('sin precio_para_cliente, muestra lo buscado que el texto nombra (B93)', () => {
+    const r = aplicar([
+      { type: 'tool-input-available', toolCallId: '1', toolName: 'buscar_productos', input: {} },
+      {
+        type: 'tool-output-available',
+        toolCallId: '1',
+        output: {
+          productos: [
+            { id: ID_A, referencia: 'TREK' },
+            { id: ID_B, referencia: 'DC-680' },
+          ],
+        },
+      },
+      { type: 'text-start', id: 't' },
+      { type: 'text-delta', id: 't', delta: 'Le recomiendo la DC-680 por su espaldar alto.' },
+      { type: 'text-end', id: 't' },
+    ]);
+    expect(idsRecomendados(r.partes)).toEqual([ID_B]);
+  });
 });
 
 describe('actividad', () => {

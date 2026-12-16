@@ -113,3 +113,4 @@ export {
   type EstadoProducto,
   type TarjetaProducto,
 } from './asesor.js';
+export { idsParaTarjetas, type LlamadaVista, posicionDeReferencia } from './tarjetas.js';
