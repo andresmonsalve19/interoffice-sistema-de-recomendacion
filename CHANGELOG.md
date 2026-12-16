@@ -7,7 +7,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ### Seguridad
 - **Recuperar la contraseña por correo** (ADR-038, context/12 B92). «¿Olvidó su contraseña?» pide el documento y envía al correo registrado un enlace que sirve 30 minutos y una sola vez. La respuesta no dice si el documento tiene cuenta. Al cambiarla se cierran las demás sesiones del cliente y le llega un aviso. Hay topes por conexión y por documento, y el token del enlace no llega al servidor ni a los logs.
-- Borrar la contraseña desde el panel también anula un enlace pendiente.
+- Borrar la contraseña desde el panel también anula un enlace pendiente. La página del enlace dice de qué cuenta es (documento enmascarado), y el worker borra cada noche los enlaces vencidos.
+- Al cambiar la contraseña con el enlace, el cliente conserva sus conversaciones (decisión del usuario, B92).
 
 ### Agregado
 - **«Crear una cuenta» en el inicio**, junto a «Iniciar sesión»: abre el registro con el documento en el mismo formulario.

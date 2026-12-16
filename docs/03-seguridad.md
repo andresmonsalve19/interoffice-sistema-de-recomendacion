@@ -938,19 +938,25 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - **Pedir el enlace** (`POST /api/cliente/recuperar`): el documento y Turnstile (acción `recuperar`).
   - Responde siempre `{ estado: 'ENVIADO' }`, con el tiempo mínimo de §2, esté o no el documento. El correo sale sin esperarlo.
   - Solo un cliente activo recibe el enlace, y solo en su correo registrado.
-  - Límites: 5 por IP cada hora (`recuperar-ip`) y 3 por documento cada hora (`recuperar-documento`), que se gasta exista o no el documento.
+  - Límites: 5 por IP cada hora (`recuperar-ip`), 3 por documento cada hora (`recuperar-documento`) y 6 por documento al día (`recuperar-documento-dia`), que se gastan exista o no el documento.
+  - Si una importación tiene ocupada la fila del cliente, responde igual y lo deja en el log: el 503 diría que existe. Saber si un documento existe ya es posible con `identificar` y el registro (§42); este endpoint no agrega otra vía.
 - **El enlace:** `https://<web>/restablecer#<token>`, con 32 bytes aleatorios en base64url.
   - En `ClientPasswordReset` se guarda solo el SHA-256 del token (oculto en las consultas normales) y el vencimiento: 30 minutos.
   - El token va en el hash: no llega a Caddy, a los logs ni al `Referer`. La página lo borra de la barra de direcciones con `history.replaceState` y no se indexa.
   - Uno vigente por cliente: pedir otro borra los anteriores. Los vencidos de todos se borran al pedir uno.
 - **Usarlo:** `restablecer/revisar` y `restablecer` exigen el origen de la web y comparten 20 llamadas por IP cada 10 minutos (`restablecer-ip`).
+  - `revisar` devuelve el tipo y el documento enmascarado de la cuenta: un enlace de otra persona se reconoce antes de escribir la contraseña.
+  - `contrasenaAt` no cambia si ya tenía contraseña: sus conversaciones siguen a la vista (§43, decisión del usuario en B92).
   - Un enlace inexistente, vencido, usado o de un cliente inactivo da el mismo 410 `enlace_vencido`.
   - La contraseña nueva sigue §42. Una rechazada no gasta el intento: se prueba otra con el mismo enlace.
   - En una transacción con la fila del cliente y el enlace bloqueados (`FOR UPDATE`): se borran sus enlaces, se guarda el hash, se cierran sus sesiones, sus intentos vuelven a cero, se audita `cliente.contrasena_restablecida` (sin IP, correo ni token) y se abre una sesión nueva.
   - Después sale el aviso «Se cambió la contraseña…» al correo registrado, en texto plano y sin datos del cliente.
+- **Los vencidos** los borra el worker cada noche con la retención de las conversaciones (minimización, Ley 1581).
 - **Los enlaces pendientes se borran** también al borrar la contraseña en el panel, al cambiar el correo, el documento o la lista del cliente, al desactivarlo o suprimirlo, y cuando una importación cierra sus sesiones.
 - **Probado:** 16 pruebas de integración (pedir, usar, vencer, reusar, límites, origen y Turnstile) y la prueba e2e `recuperacion.e2e.ts` con Mailpit.
 
 **Riesgos aceptados:**
 - Quien controla el correo registrado del cliente controla su cuenta (ya pasaba con el aviso de §42). El correo lo cambia solo el admin.
 - El correo no tiene cola ni reintentos: si falla, queda el error en el log y el cliente pide otro enlace (B90).
+- El token queda en el historial del navegador al abrir el enlace: sirve una vez y 30 minutos.
+- Con un documento público, cualquiera puede mandarle al cliente hasta 6 enlaces al día.
