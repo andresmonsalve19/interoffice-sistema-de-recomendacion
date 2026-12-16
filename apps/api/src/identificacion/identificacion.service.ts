@@ -170,8 +170,13 @@ export class IdentificacionService {
       where: { tipoDoc_documento: { tipoDoc: datos.tipoDoc, documento: datos.documento } },
       select: { id: true, activo: true, contrasenaHash: true },
     });
-    if (!cliente) throw CONTRASENA_INCORRECTA();
-    if (!cliente.contrasenaHash) throw SIN_CONTRASENA();
+    if (!cliente?.contrasenaHash) {
+      // Sin cliente o sin contraseña, el intento gasta los del documento, como `identificar`:
+      // entrar no sirve para recorrer documentos más rápido que identificarse.
+      await this.consumirDocumento(datos, ip);
+      if (!cliente) throw CONTRASENA_INCORRECTA();
+      throw SIN_CONTRASENA();
+    }
     // Cada intento cuenta como fallido antes de comparar, bajo el bloqueo del limitador: ni en
     // paralelo se pasa el tope. Si acierta, se devuelve ese intento; los fallidos de antes se
     // quedan (entrar bien no borra los intentos de otro).
@@ -179,7 +184,15 @@ export class IdentificacionService {
       { regla: REGLAS.contrasenaFallida, valor: `${cliente.id}|${ip}` },
       { regla: REGLAS.contrasenaFallidaTotal, valor: cliente.id },
     ]);
-    if (!(await verificarContrasena(cliente.contrasenaHash, contrasena))) {
+    let acierta: boolean;
+    try {
+      acierta = await verificarContrasena(cliente.contrasenaHash, contrasena);
+    } catch (error) {
+      // Sin comparar (argon2 ocupado o caído): no es una contraseña equivocada.
+      await this.limitador.liberar(intento).catch(() => undefined);
+      throw error;
+    }
+    if (!acierta) {
       // Evento de seguridad para las alertas (docs/03 §15): el id interno, sin datos personales.
       this.registro.warn(`Contraseña equivocada del cliente ${cliente.id}`);
       throw CONTRASENA_INCORRECTA();
@@ -211,7 +224,13 @@ export class IdentificacionService {
     turnstile: string,
     contexto: Contexto,
   ): Promise<Resultado<EstadoIdentificacion>> {
-    await this.limitarDocumento(datos, turnstile, contexto, REGLAS.contrasenaIp, 'contrasena');
+    const delDocumento = await this.limitarDocumento(
+      datos,
+      turnstile,
+      contexto,
+      REGLAS.contrasenaIp,
+      'contrasena',
+    );
     const cliente = await this.bd.client.findUnique({
       where: { tipoDoc_documento: { tipoDoc: datos.tipoDoc, documento: datos.documento } },
       select: { id: true, activo: true, email: true, nombre: true, contrasenaAt: true },
@@ -219,11 +238,12 @@ export class IdentificacionService {
     if (!cliente) throw NO_REGISTRADO();
     if (cliente.contrasenaAt) throw YA_TIENE_CONTRASENA();
     if (!cliente.activo) throw CUENTA_INACTIVA();
-    await this.revisarContrasenaNueva(contrasena, {
-      correo: cliente.email,
-      nombre: cliente.nombre,
-      documento: datos.documento,
-    });
+    await this.revisarContrasenaNueva(
+      contrasena,
+      { correo: cliente.email, nombre: cliente.nombre, documento: datos.documento },
+      // Una contraseña rechazada no gasta los intentos del documento: el cliente prueba otra.
+      delDocumento,
+    );
     // Fuera de la transacción: argon2 tarda y no debe retener la fila.
     const hash = await hashContrasena(contrasena);
     const hecho = await this.conCliente([], async (tx) => {
@@ -269,13 +289,17 @@ export class IdentificacionService {
     turnstile: string,
     contexto: Contexto,
   ): Promise<Resultado<EstadoIdentificacion>> {
-    await this.limitador.consumir([{ regla: REGLAS.registroIp, valor: agruparIp(contexto.ip) }]);
+    const registroIp = await this.limitador.consumir([
+      { regla: REGLAS.registroIp, valor: agruparIp(contexto.ip) },
+    ]);
     await this.exigirTurnstile(turnstile, contexto.ip, 'registro');
-    await this.revisarContrasenaNueva(datos.contrasena, {
-      correo: datos.correo,
-      nombre: datos.nombre,
-      documento: datos.documento,
-    });
+    // Una contraseña rechazada no gasta el registro de la conexión: en una oficina, varios
+    // intentos con contraseñas débiles no dejarían a los demás sin registrarse.
+    await this.revisarContrasenaNueva(
+      datos.contrasena,
+      { correo: datos.correo, nombre: datos.nombre, documento: datos.documento },
+      registroIp,
+    );
     const hash = await hashContrasena(datos.contrasena);
     const ahora = new Date(this.reloj());
     try {
@@ -365,7 +389,7 @@ export class IdentificacionService {
 
   /**
    * Límite por IP, Turnstile y límites del documento, en ese orden: sin resolver Turnstile,
-   * nadie gasta los intentos del documento de otro.
+   * nadie gasta los intentos del documento de otro. Devuelve los ids de los del documento.
    */
   private async limitarDocumento(
     datos: Identificacion,
@@ -373,12 +397,17 @@ export class IdentificacionService {
     contexto: Contexto,
     reglaIp: (typeof REGLAS)[keyof typeof REGLAS],
     accion: AccionTurnstile,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const ip = agruparIp(contexto.ip);
     await this.limitador.consumir([{ regla: reglaIp, valor: ip }]);
     await this.exigirTurnstile(turnstile, contexto.ip, accion);
+    return this.consumirDocumento(datos, ip);
+  }
+
+  /** Los intentos del documento: desde esta conexión y en total. */
+  private consumirDocumento(datos: Identificacion, ip: string): Promise<string[]> {
     const documento = `${datos.tipoDoc}:${datos.documento}`;
-    await this.limitador.consumir([
+    return this.limitador.consumir([
       { regla: REGLAS.identificarDocumento, valor: `${documento}|${ip}` },
       { regla: REGLAS.identificarDocumentoTotal, valor: documento },
     ]);
@@ -389,6 +418,20 @@ export class IdentificacionService {
    * correo o su documento, y que no aparezca en filtraciones conocidas.
    */
   private async revisarContrasenaNueva(
+    contrasena: string,
+    cliente: { correo: string; nombre: string; documento: string },
+    /** Los intentos que se devuelven si la contraseña no sirve o no se pudo revisar. */
+    devolver: readonly string[],
+  ): Promise<void> {
+    try {
+      await this.exigirContrasenaNueva(contrasena, cliente);
+    } catch (error) {
+      await this.limitador.liberar(devolver).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async exigirContrasenaNueva(
     contrasena: string,
     cliente: { correo: string; nombre: string; documento: string },
   ): Promise<void> {

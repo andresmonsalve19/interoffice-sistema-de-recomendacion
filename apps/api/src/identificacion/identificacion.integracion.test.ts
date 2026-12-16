@@ -270,6 +270,16 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         expect(await hashDe(bd, cliente.id)).toBeNull();
       }));
 
+    it('una contraseña rechazada no gasta los intentos del documento', () =>
+      conApp(prisma, async ({ web, bd }) => {
+        const cliente = await clienteEn(bd, 1);
+        for (let i = 0; i <= REGLAS.identificarDocumento.max; i++) {
+          const rechazada = await crear(web, cliente.documento, 'Interoffice2026');
+          expect(cuerpo(rechazada)).toMatchObject({ error: 'contrasena_adivinable' });
+        }
+        expect((await crear(web, cliente.documento)).statusCode).toBe(200);
+      }));
+
     it('si el aviso por correo falla, el cliente entra igual', () =>
       conApp(prisma, async ({ web, bd, correoCaido }) => {
         correoCaido.valor = true;
@@ -345,6 +355,20 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
           });
           expect(galletaCliente(respuesta)).toBeNull();
         }
+      }));
+
+    it('con documentos sin contraseña o desconocidos gasta los intentos del documento', () =>
+      conApp(prisma, async ({ web, bd }) => {
+        const documento = documentoNuevo();
+        for (let i = 0; i < REGLAS.identificarDocumento.max; i++) {
+          expect((await ingresar(web, documento)).statusCode).toBe(401);
+        }
+        expect((await ingresar(web, documento)).statusCode).toBe(429);
+        const sinContrasena = await clienteEn(bd, 1);
+        for (let i = 0; i < REGLAS.identificarDocumento.max; i++) {
+          expect((await ingresar(web, sinContrasena.documento)).statusCode).toBe(409);
+        }
+        expect((await ingresar(web, sinContrasena.documento)).statusCode).toBe(429);
       }));
 
     it('sin contraseña aún: 409 para que la cree', () =>
@@ -857,6 +881,22 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         }
         const bloqueado = await web('POST', '/api/cliente/registro', registro(documentoNuevo()));
         expect(bloqueado.statusCode).toBe(429);
+      }));
+
+    it('una contraseña rechazada no gasta el registro de la conexión', () =>
+      conApp(prisma, async ({ web }) => {
+        const documento = documentoNuevo();
+        for (let i = 0; i <= REGLAS.registroIp.max; i++) {
+          const rechazado = await web(
+            'POST',
+            '/api/cliente/registro',
+            registro(documento, { contrasena: CONTRASENA_FILTRADA }),
+          );
+          expect(cuerpo(rechazado)).toMatchObject({ error: 'contrasena_filtrada' });
+        }
+        expect((await web('POST', '/api/cliente/registro', registro(documento))).statusCode).toBe(
+          200,
+        );
       }));
   });
 });
