@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ResumenTurno } from '../asesor/chat/chat.service.js';
-import { ChatService } from '../asesor/chat/chat.service.js';
+import { ChatService, IP_EVALUACION } from '../asesor/chat/chat.service.js';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
 import { huellaMemoria } from '../memoria/huella.js';
@@ -531,7 +531,7 @@ export class EvaluacionService {
         otpVerificadoAt: ahora,
         tokenHash: `${PREFIJO_SESION}${randomBytes(24).toString('hex')}`,
         expiresAt: new Date(ahora.getTime() + VIGENCIA_SESION_MS),
-        ipHash: 'evaluacion',
+        ipHash: IP_EVALUACION,
       },
       select: { id: true },
     });

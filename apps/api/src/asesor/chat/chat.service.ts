@@ -34,6 +34,9 @@ import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
 import { crearOcultador } from './ocultador.js';
 
+/** El `ipHash` de las sesiones del set dorado (`evaluacion.service`): no es una conexión real. */
+export const IP_EVALUACION = 'evaluacion';
+
 /**
  * El turno del chat del cliente (tarea 5.3, ADR-018): guarda el mensaje, rearma el historial,
  * hace hablar al asesor con las herramientas de la sesión y la delegación, y guarda la respuesta
@@ -351,7 +354,9 @@ export class ChatService implements BeforeApplicationShutdown {
    * las sesiones de cualquier cliente: el registro no verifica nada más que el documento, y
    * varias cuentas no deben multiplicar el cupo. Cuenta todo menos lo que gastan el evaluador al
    * calificar la conversación (7.1) y el optimizador: no es del cliente. Un agente nuevo que
-   * converse cuenta sin tocar esto.
+   * converse cuenta sin tocar esto. Solo cuenta el gasto de conversaciones que siguen en la BD.
+   * Las sesiones del set dorado (`ipHash` 'evaluacion', 5.3) comparten una sola «conexión» y no
+   * tienen cupo por conexión: una corrida no debe fallar por limpiezas que no se completaron.
    */
   private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
     const p = periodos(new Date());
@@ -361,7 +366,8 @@ export class ChatService implements BeforeApplicationShutdown {
         coalesce(sum(u."tokensIn" + u."tokensOut")
           FILTER (WHERE s."clientId" = ${sesion.clienteVerificadoId}::uuid), 0)::bigint AS cliente,
         coalesce(sum(u."tokensIn" + u."tokensOut")
-          FILTER (WHERE s."ipHash" = (SELECT "ipHash" FROM propia)), 0)::bigint AS conexion
+          FILTER (WHERE s."ipHash" = (SELECT "ipHash" FROM propia)
+            AND s."ipHash" <> ${IP_EVALUACION}), 0)::bigint AS conexion
       FROM "UsageEvent" u
       JOIN "Conversation" c ON c.id = u."conversationId"
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
