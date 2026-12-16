@@ -7,6 +7,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ### Agregado
 - Panel admin, **Configuración**: el correo de comercial que recibe una copia oculta de cada cotización (opcional, con reautenticación y auditoría). El detalle de una cotización muestra a qué correo salió la copia (context/12 B4).
+- Aviso por correo a todos los admins cuando alguien cambia el correo de la copia, con los dos correos enmascarados.
+- Atajo a **Configuración** en el Inicio del panel.
 
 ### Cambiado
 - La cotización se envía siempre al correo registrado del cliente: ya no se escribe un correo en «Mi cotización» (ADR-023, enmienda).
@@ -15,8 +17,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Cabecera y caja de escribir con un fondo lila suave que separa el chat sin bordes; la cabecera queda fija también en el escritorio. «Nueva conversación» se ve más (índigo con un +). Sin el aviso «Precios de su lista + IVA»; «Mi cotización» dice «Mi selección + IVA 19%».
 - Tarjetas de producto centradas: título, referencia, estado, características y precio al centro, botón a todo el ancho y los botones alineados entre tarjetas vecinas.
 
+### Seguridad
+- Una sesión sin código recibe la misma respuesta si el cliente no tiene correo o si el tope del buzón está lleno, así no se puede saber cuál de los dos pasó.
+- Si falla leer el destino de una cotización, se devuelve el cupo de los topes.
+- La BD rechaza una segunda fila de los ajustes de comercial y `verificar-permisos.sh` lo comprueba.
+
 ### Corregido
-- Agregar varios productos seguidos a la cotización ya no se bloquea mientras Offi responde: los clics se ponen en fila.
+- El contacto en el celular ya no tapa la caja de escribir, sus enlaces tienen 44 px para el dedo y Escape cierra la hoja.
+- La nota «Cuéntele a Offi qué esperaba» sale solo en la última respuesta y no después de «No del todo».
+- Agregar varios productos seguidos a la cotización ya no se bloquea mientras Offi responde: el servidor suma cada clic a la cantidad que tenga la línea, así los clics y los cambios de Offi no se pisan.
 - Los botones, las casillas y las etiquetas que se pueden pulsar muestran la mano al pasar el mouse, en la web y en el panel.
 
 ## [0.10.1] - 2026-12-15
