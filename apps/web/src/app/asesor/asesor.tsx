@@ -41,9 +41,23 @@ import {
   textos,
 } from '../../lib/flujo';
 import { pesos, textoPlano } from '../../lib/formato';
+import {
+  estadoInactividad,
+  horaDeCierre,
+  REVISION_INACTIVIDAD_MS,
+  suscribirActividad,
+  ultimaActividad,
+} from '../../lib/inactividad';
 import type { ConversacionGuardada } from '../../lib/conversaciones';
 import { calificar } from '../../lib/retroalimentacion';
-import { CANAL_SESION, leerSesion, MENSAJE_SALIDA, salir } from '../../lib/sesion';
+import {
+  CANAL_SESION,
+  cerrarPorInactividad,
+  leerSesion,
+  MENSAJE_SALIDA,
+  salir,
+} from '../../lib/sesion';
+import { AvisoInactividad } from './aviso-inactividad';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
 import { VistaContacto } from './contacto-comercial';
@@ -309,7 +323,50 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   // pestaña), los precios a la vista ya no son de la lista de la sesión.
   const huella = useRef<string | null>(null);
 
+  // Cierre por inactividad (ADR-037): la API cierra la sesión tras 30 minutos sin uso; aquí se
+  // avisa antes, con la hora del cierre, y si nadie sigue se cierra también en el servidor (si no,
+  // el inicio vería la sesión viva y volvería al asesor).
+  const [cierreInactividad, setCierreInactividad] = useState<number | null>(null);
+  const [confirmandoSesion, setConfirmandoSesion] = useState(false);
+  const [errorInactividad, setErrorInactividad] = useState<string | null>(null);
+  const cerrandoInactiva = useRef(false);
+  // Un solo pedido a la vez, aunque Escape y el cierre del diálogo lleguen juntos; y mientras se
+  // confirma, la revisión de los 28 minutos no cierra (la persona acaba de decir que sigue).
+  const confirmando = useRef(false);
+  const alInactivo = useCallback(() => {
+    if (cerrandoInactiva.current || confirmando.current) return;
+    cerrandoInactiva.current = true;
+    setCierreInactividad(null);
+    void cerrarPorInactividad().finally(() => alInicio());
+  }, [alInicio]);
+
+  const seguirConectado = useCallback(() => {
+    if (confirmando.current) return;
+    confirmando.current = true;
+    setConfirmandoSesion(true);
+    setErrorInactividad(null);
+    leerSesion()
+      .then((s) => {
+        if (s.estado === 'ACCESO' && s.huella === huella.current) setCierreInactividad(null);
+        else alInicio();
+      })
+      .catch((e: unknown) => {
+        if (esSinSesion(e)) alInicio();
+        else setErrorInactividad(mensajeDe(e));
+      })
+      .finally(() => {
+        confirmando.current = false;
+        setConfirmandoSesion(false);
+      });
+  }, [alInicio]);
+
   useEffect(() => {
+    // Recargar (o que el navegador recargue una pestaña descartada) después del tiempo sin uso no
+    // revive la sesión: leerla cuenta como uso.
+    if (estadoInactividad(Date.now(), ultimaActividad()) === 'cerrar') {
+      alInactivo();
+      return;
+    }
     const c = new AbortController();
     leerSesion(c.signal)
       .then((s) => {
@@ -329,7 +386,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         if (!c.signal.aborted) setSesion({ tipo: 'error', mensaje: mensajeDe(e) });
       });
     return () => c.abort();
-  }, [alInicio, intento]);
+  }, [alInicio, alInactivo, intento]);
 
   useEffect(() => {
     if (sesion.tipo === 'listo') titulo.current?.focus();
@@ -406,6 +463,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     }
     const revisar = () => {
       if (huella.current === null) return;
+      // Volver a la pestaña después del tiempo sin uso no revive la sesión, y durante el aviso
+      // tampoco la refresca: leerla cuenta como uso y solo «Seguir conectado» debe hacerlo.
+      const estado = estadoInactividad(Date.now(), ultimaActividad());
+      if (estado === 'cerrar') return alInactivo();
+      if (estado === 'aviso') return;
       leerSesion()
         .then((s) => {
           if (s.estado !== 'ACCESO' || s.huella !== huella.current) alInicio();
@@ -425,7 +487,28 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       window.removeEventListener('pageshow', alMostrar);
       document.removeEventListener('visibilitychange', alVolver);
     };
-  }, [alInicio]);
+  }, [alInicio, alInactivo]);
+
+  // El tiempo sin uso se revisa cada 15 s y cuando otra pestaña usa la sesión.
+  useEffect(() => {
+    if (sesion.tipo !== 'listo') return;
+    const revisarUso = () => {
+      const ultima = ultimaActividad();
+      const estado = estadoInactividad(Date.now(), ultima);
+      if (estado === 'cerrar') alInactivo();
+      else {
+        setCierreInactividad(estado === 'aviso' ? horaDeCierre(ultima) : null);
+        if (estado === 'activo') setErrorInactividad(null);
+      }
+    };
+    revisarUso();
+    const reloj = window.setInterval(revisarUso, REVISION_INACTIVIDAD_MS);
+    const quitar = suscribirActividad(revisarUso);
+    return () => {
+      window.clearInterval(reloj);
+      quitar();
+    };
+  }, [sesion.tipo, alInactivo]);
 
   useEffect(
     () => () => {
@@ -1305,6 +1388,12 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         abierta={comparacionAbierta}
         alCerrar={alCerrarComparacion}
         alQuitar={quitarDeComparacion}
+      />
+      <AvisoInactividad
+        cierre={cierreInactividad}
+        ocupado={confirmandoSesion}
+        error={errorInactividad}
+        alSeguir={seguirConectado}
       />
     </Marco>
   );

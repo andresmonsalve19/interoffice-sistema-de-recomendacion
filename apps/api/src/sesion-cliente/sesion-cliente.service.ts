@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma } from '@interoffice/db';
+import { ANOTAR_USO_SESION_MS, INACTIVIDAD_SESION_CLIENTE_MS } from '@interoffice/shared';
 import { sha256 } from '../auth-admin/codigos.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 
@@ -54,20 +55,28 @@ export class SesionClienteService {
     return actual?.priceListId === sesion.priceListId ? actual : null;
   }
 
+  /**
+   * Una sesión sin uso por `INACTIVIDAD_SESION_CLIENTE_MS` ya no sirve (context/12 B91), aunque
+   * no haya vencido: no se cierra, simplemente no se encuentra. Cada uso válido la anota, a lo
+   * sumo una vez por `ANOTAR_USO_SESION_MS`.
+   */
   private async revisar(
     donde: { tokenHash: string } | { id: string },
   ): Promise<SesionValidada | null> {
+    const ahora = this.reloj();
     const sesion = await this.bd.clientSession.findFirst({
       where: {
         ...donde,
         revokedAt: null,
-        expiresAt: { gt: new Date(this.reloj()) },
+        expiresAt: { gt: new Date(ahora) },
+        ultimoUsoAt: { gt: new Date(ahora - INACTIVIDAD_SESION_CLIENTE_MS) },
       },
       select: {
         id: true,
         clientId: true,
         priceListId: true,
         otpVerificadoAt: true,
+        ultimoUsoAt: true,
         client: { select: { activo: true, priceListId: true } },
       },
     });
@@ -88,6 +97,14 @@ export class SesionClienteService {
         data: { revokedAt: new Date(this.reloj()) },
       });
       return null;
+    }
+    if (ahora - sesion.ultimoUsoAt.getTime() >= ANOTAR_USO_SESION_MS) {
+      // Con la condición, dos pedidos a la vez no escriben dos veces; si otro la cerró en el
+      // medio, no la revive (la cerrada ya no se encuentra).
+      await this.bd.clientSession.updateMany({
+        where: { id: sesion.id, revokedAt: null, ultimoUsoAt: sesion.ultimoUsoAt },
+        data: { ultimoUsoAt: new Date(ahora) },
+      });
     }
     return { id: sesion.id, priceListId: sesion.priceListId, clienteVerificadoId: clientId };
   }

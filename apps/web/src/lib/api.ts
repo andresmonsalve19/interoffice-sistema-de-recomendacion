@@ -2,8 +2,11 @@
  * Cliente HTTP de la web. Toda llamada va a `/api/cliente` en el **mismo origen** de la web
  * (rewrites de Next en desarrollo, Caddy en producción; docs/03 §15): así el navegador manda la
  * cookie `__Host-interoffice-cliente` y la cabecera `Origin` que la API exige. La web no lee la
- * cookie (es `HttpOnly`) ni guarda nada de la sesión en el navegador.
+ * cookie (es `HttpOnly`) ni guarda nada de la sesión en el navegador; solo la hora del último
+ * pedido, para el aviso de inactividad (`inactividad.ts`).
  */
+
+import { anotarActividad, respuestaCuentaComoUso } from './inactividad';
 
 export interface DetalleError {
   campo: string;
@@ -138,6 +141,8 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
   } catch (error) {
     throw sinRespuesta(error);
   }
+  // La API respondió: si la sesión seguía viva, contó el uso (salir no cuenta, la cierra).
+  if (ruta !== 'salir' && respuestaCuentaComoUso(respuesta.status)) anotarActividad();
 
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (respuesta.status === 204) return undefined as T;

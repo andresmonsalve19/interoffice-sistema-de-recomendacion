@@ -11,10 +11,12 @@ import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
+import { iniciarRetencionConversaciones } from './retencion/conversaciones.js';
 
 /**
- * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3) y las
- * alertas del gasto de la IA a los admins (tarea 8.5). La importación de Excel corre aparte
+ * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3), las
+ * alertas del gasto de la IA a los admins (tarea 8.5) y el borrado de las conversaciones de más
+ * de 90 días (ADR-037). La importación de Excel corre aparte
  * (`importaciones.ts`, ADR-009).
  */
 const entorno = leerEntornoCorreo();
@@ -85,6 +87,14 @@ try {
     console.error('[worker] no se pudo iniciar el aviso de la copia:', mensaje(error));
     reportarError(error, { origen: 'aviso-copia' });
   });
+  // La retención de las conversaciones (90 días, ADR-037): si no arranca, el cliente igual deja
+  // de verlas a los 90 días; se avisa para arreglarlo.
+  await iniciarRetencionConversaciones(boss, bd, (texto) => console.info(texto)).catch(
+    (error: unknown) => {
+      console.error('[worker] no se pudo iniciar la retención de conversaciones:', mensaje(error));
+      reportarError(error, { origen: 'retencion-conversaciones' });
+    },
+  );
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));

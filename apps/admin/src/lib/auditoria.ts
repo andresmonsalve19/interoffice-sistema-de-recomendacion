@@ -40,6 +40,9 @@ export const NOMBRE_ENTIDAD: Record<string, string> = {
   Feedback: 'Retroalimentación',
   Semilla: 'Datos de prueba',
   Sesiones: 'Sesiones',
+  SuccessCase: 'Caso de la memoria',
+  EvalRun: 'Evaluación',
+  ModelPricing: 'Precio de modelo',
 };
 
 export function nombreEntidad(entidad: string): string {
@@ -131,6 +134,14 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'ajustes_comercial.cambiados': 'Copia de cotizaciones cambiada',
   'conversacion.consultada': 'Conversación consultada',
   'conversacion.anonimizada': 'Conversación anonimizada',
+  'conversaciones.retencion': 'Conversaciones borradas por antigüedad',
+  'caso.creado': 'Caso de la memoria creado',
+  'caso.retirado': 'Caso de la memoria retirado',
+  'caso.borrado': 'Caso de la memoria borrado',
+  'evaluacion.preparada': 'Evaluación preparada',
+  'evaluacion.iniciada': 'Evaluación iniciada',
+  'evaluacion.cancelada': 'Evaluación cancelada',
+  'precio_modelo.creado': 'Precio de modelo registrado',
   'cotizacion.consultada': 'Cotización consultada',
   'retroalimentacion.consultada': 'Retroalimentación consultada',
   SEED_FICTICIO: 'Carga de datos de prueba',
@@ -151,13 +162,17 @@ export const NOMBRE_CAMPO: Record<string, string> = {
   atributos: 'Atributos',
   autor: 'Autor',
   basePromptVersionId: 'Versión de prompt base',
+  borradas: 'Conversaciones borradas',
   bundleId: 'Paquete',
+  casosBorrados: 'Casos borrados',
   categoryId: 'Categoría',
   codigo: 'Código',
   codigosFallidos: 'Códigos equivocados',
   codigosPedidos: 'Códigos pedidos',
+  conversationId: 'Conversación',
   correoCambiado: 'Correo cambiado',
   correosCambiados: 'Correos cambiados',
+  creadasAntesDe: 'Creadas antes de',
   descripcion: 'Descripción',
   disponibleDesde: 'Disponible desde',
   enrolarAntesDe: 'Enrolar antes de',
@@ -256,11 +271,24 @@ export function cambios(antes: unknown, despues: unknown): Cambio[] {
 
 const LARGO_VALOR = 200;
 
+/** Una fecha y hora completa en UTC, como la guarda el registro (`toISOString`). */
+const PATRON_FECHA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const FECHA_HORA = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'America/Bogota',
+});
+
 /** Un valor del registro como texto corto: nunca se interpreta como HTML (React lo escapa). */
 export function valorLegible(valor: unknown): string {
   if (valor === undefined) return '(no estaba)';
   if (valor === null) return '(vacío)';
   if (typeof valor === 'boolean') return valor ? 'sí' : 'no';
+  // Las fechas, en la hora de Colombia y no en UTC.
+  if (typeof valor === 'string' && PATRON_FECHA_ISO.test(valor)) {
+    const fecha = new Date(valor);
+    if (!Number.isNaN(fecha.getTime())) return FECHA_HORA.format(fecha);
+  }
   const texto = typeof valor === 'string' ? valor : JSON.stringify(valor);
   return texto.length > LARGO_VALOR ? `${texto.slice(0, LARGO_VALOR)}…` : texto;
 }

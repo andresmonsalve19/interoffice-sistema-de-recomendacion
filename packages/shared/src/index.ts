@@ -12,6 +12,8 @@ export {
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
 export {
+  ANOTAR_USO_SESION_MS,
+  INACTIVIDAD_SESION_CLIENTE_MS,
   MAX_CONTRASENA_CLIENTE,
   MIN_CONTRASENA_CLIENTE,
   TEXTO_HABEAS_DATA,
@@ -92,10 +94,14 @@ export {
   type TrabajoEnvioCotizacion,
 } from './cotizacion.js';
 export {
+  COLA_RETENCION_CONVERSACIONES,
   conIva,
   ivaDe,
   LARGO_MAXIMO_MENSAJE_CHAT,
+  limiteRetencionConversaciones,
   MAX_IDS_TARJETAS,
+  RETENCION_CONVERSACIONES_DIAS,
+  RETENCION_CONVERSACIONES_MS,
   TASA_IVA,
   type EstadoProducto,
   type TarjetaProducto,

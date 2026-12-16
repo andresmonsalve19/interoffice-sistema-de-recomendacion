@@ -52,3 +52,17 @@ export type SesionCliente =
    * al terminar la sesión solo para la misma etiqueta (docs/03 §32).
    */
   | { estado: 'ACCESO'; nombre: string; huella: string; etiqueta: string };
+
+/**
+ * Sin uso por este tiempo, la sesión del cliente se cierra (context/12 B91, decidido por el
+ * usuario el 2026-12-16): en un equipo compartido, quien llega después no ve las conversaciones
+ * del anterior. La vigencia absoluta sigue siendo de 12 horas (B32).
+ */
+export const INACTIVIDAD_SESION_CLIENTE_MS = 30 * 60_000;
+
+/**
+ * La API anota el uso de la sesión a lo sumo una vez en este tiempo, para no escribir en la BD
+ * en cada pedido. Por eso la sesión puede cerrarse hasta este tiempo antes de lo que calcula la
+ * web desde su último pedido: la web avisa y cierra con ese margen.
+ */
+export const ANOTAR_USO_SESION_MS = 60_000;

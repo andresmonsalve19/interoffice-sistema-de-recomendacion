@@ -37,6 +37,19 @@ El usuario pidió tres cosas:
 8. **Contacto** es una vista con los teléfonos (llamada y WhatsApp), el correo, el horario y la bodega, citados literalmente de context/01. «Hablar con un asesor» en «Mi cotización» sigue abriendo la tarjeta ahí mismo, sin mover el chat.
 9. **Celular:** la barra de abajo tiene cinco botones: Offi, Historial, Cotización, Contacto y Salir. «Historial» es más corto que «Conversaciones» y cabe en 360 px.
 10. **Límites** por sesión (120 cada 10 min) y por conexión (600 cada 10 min, IPv6 por /64). Son provisionales (B91).
+11. **La sesión se cierra tras 30 minutos sin uso** (decidido por el usuario el 2026-12-16, B91). Antes duraba hasta 12 horas, y en un equipo compartido eso dejaba leer todo el historial.
+   - **En el servidor:** `ClientSession.ultimoUsoAt` guarda el último uso. La revisión de cada pedido (ADR-011) rechaza una sesión con más de 30 minutos sin uso, y anota el uso como mucho una vez por minuto, con un `UPDATE` condicionado que no revive una sesión ya cerrada. El tope de 12 horas sigue.
+   - **En la web:** guarda en `localStorage` la hora del último pedido que llegó a la API; la comparten las pestañas, porque la cookie es una. A los 26 minutos muestra «Su sesión se cerrará pronto», con la hora del cierre y el botón «Seguir conectado», que confirma la sesión con la API (WCAG 2.2.1). A los 28 minutos cierra la sesión en el servidor y vuelve al inicio con el aviso de siempre y el borrador guardado. Cierra 2 minutos antes que el servidor, porque el servidor anota el uso cada minuto.
+   - Volver a una pestaña dormida, o recargarla, revisa primero el tiempo sin uso: si pasó, cierra en lugar de leer la sesión (leerla cuenta como uso). Durante el aviso, volver a la pestaña tampoco la lee: solo «Seguir conectado» la mantiene.
+   - Si la API no deja cerrar (un 429 o un 500), la salida de respaldo de la web borra la cookie igual; sin eso, el inicio vería la sesión viva y volvería al asesor.
+   - Las respuestas 5xx no cuentan como uso: no pasaron por la revisión de la sesión. La hora también va por un `BroadcastChannel`, para que sin `localStorage` una pestaña quieta no cierre la sesión que otra está usando.
+12. **Las conversaciones se guardan 90 días desde que se crearon** (decidido por el usuario el 2026-12-16, B91).
+   - Desde el día 90, la lista y abrir ya no las muestran.
+   - El worker las borra cada noche (3:30 a. m., hora de Colombia), en lotes, con el candado del asesor. No toca una conversación cuya sesión sigue abierta: se borra otra noche.
+   - El borrado arrastra sus mensajes, recomendaciones, votos, la evaluación y los casos de la memoria sacados de ella (ADR-029). Las cotizaciones y el uso de la IA quedan, sin la conversación.
+   - La copia de respaldo cifrada (ADR-033, retención 7/4/6) guarda lo borrado hasta unos 6 meses más; no se restaura salvo en un desastre.
+   - La auditoría guarda `caso.borrado` por cada caso y un resumen `conversaciones.retencion` con las cantidades y la fecha de corte, sin texto ni datos del cliente.
+   - La vista «Conversaciones» dice que se guardan 90 días.
 
 ## Alternativas consideradas
 
@@ -48,11 +61,12 @@ El usuario pidió tres cosas:
 ## Consecuencias
 
 - El cliente retoma una conversación desde cualquier equipo con su contraseña. Quien tenga su contraseña también ve sus conversaciones; antes solo podía hablar con Offi a nombre del cliente, ahora además lee lo que el cliente habló.
-- **Equipo compartido (riesgo aceptado por ahora, B91).** Una sesión que se deja abierta dura hasta 12 horas sin tiempo de inactividad (B32); en ese tiempo, quien use el equipo puede leer todo el historial, no solo la conversación en pantalla. Se recomienda cerrar la sesión tras 30 minutos sin uso; queda a decisión del usuario.
+- **Equipo compartido.** Una sesión que se deja abierta se cierra a los 30 minutos sin uso (decisión 11). Durante esos minutos, quien use el equipo puede leer todo el historial, no solo la conversación en pantalla.
 - **Contraseña olvidada.** Cuando el admin borra la contraseña y el cliente crea otra, el historial de antes deja de mostrarse. Se prefirió eso a mostrar lo que pudo hablar otra persona entre medias.
 - **NIT compartido.** Si varios empleados de un distribuidor entran con el mismo NIT, todos ven las conversaciones de todos (B91).
 - El panel sigue viendo cada conversación en la última sesión que la usó; las sesiones anteriores ya no la muestran. Los mensajes no guardan de qué sesión vinieron, así que el panel no sabe qué parte se habló en cada equipo, y la cuota diaria de mensajes cuenta lo de antes en la sesión de ahora.
-- Cuando el worker borra las sesiones vencidas, la conversación queda sin sesión (`clientSessionId` en nulo) y deja de salir en la lista. La regla de retención decidirá si eso está bien (B91).
-- No hay retención definida: las conversaciones quedan hasta que el admin las suprime (B91).
+- Si se borra una sesión (por ejemplo, al borrar su lista de precios), sus conversaciones quedan sin sesión (`clientSessionId` en nulo) y dejan de salir en la lista. No hay una tarea que borre las sesiones vencidas.
+- Las conversaciones duran 90 días (decisión 12). Lo que el admin aprendió de ellas en la memoria de casos se va con ellas; un caso que se quiera conservar se crea a mano, sin la conversación.
 - El tamaño de la lista (30) y los límites son provisionales (B91).
+- Si el equipo se queda sin red, el reloj de la web sigue y cierra a los 28 minutos aunque el servidor ya no conteste; el cierre en el servidor puede fallar, pero el servidor la da por cerrada a los 30.
 - Las pruebas e2e simulan la sesión para no pasar el tope de 10 identificaciones por conexión. La regla de que solo se abran las propias la prueban las pruebas de integración de la API (`historial.integracion.test.ts`).
