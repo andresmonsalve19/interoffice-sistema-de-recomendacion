@@ -144,7 +144,14 @@ export function NuevoProducto({
       ocupado={enviando}
       pie={
         <>
-          <Boton variante="secundario" onClick={alCerrar} aria-disabled={enviando || undefined}>
+          <Boton
+            variante="secundario"
+            // Mientras crea no cierra: si la API falla, el error tiene que verse.
+            onClick={() => {
+              if (!enviandoRef.current) alCerrar();
+            }}
+            aria-disabled={enviando || undefined}
+          >
             Cancelar
           </Boton>
           <Boton type="submit" ocupado={enviando} textoOcupado="Creando…">

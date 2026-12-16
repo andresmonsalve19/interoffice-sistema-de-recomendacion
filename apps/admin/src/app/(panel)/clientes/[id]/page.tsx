@@ -13,6 +13,8 @@ import {
   Boton,
   Campo,
   Casilla,
+  ERROR,
+  FOCO,
   RegionMensaje,
   Selector,
 } from '../../../../componentes/ui';
@@ -51,8 +53,6 @@ export default function PaginaCliente() {
   const valido = esUuid(id);
   const cliente = useConsulta<ClienteDetalle>(valido ? `clientes/${segmento(id)}` : null);
   const listas = useConsulta<{ filas: Lista[] }>('listas');
-  const [mensaje, setMensaje] = useState<Mensaje | null>(null);
-  const [avisos, setAvisos] = useState<string[]>([]);
   useTitulo(cliente.datos?.nombre ?? null, 'Clientes');
 
   const volver = <EnlaceRegreso href="/clientes" destino="Clientes" />;
@@ -92,7 +92,7 @@ export default function PaginaCliente() {
               {datos.activo ? (
                 <Etiqueta tono="bien">Activo</Etiqueta>
               ) : (
-                <Etiqueta tono="apagado">Inactivo</Etiqueta>
+                <Etiqueta>Inactivo</Etiqueta>
               )}
               {datos.esPrueba ? <Etiqueta>Dato de prueba</Etiqueta> : null}
             </div>
@@ -111,40 +111,12 @@ export default function PaginaCliente() {
               </Link>
             </p>
           </div>
-          <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-          {/* Siempre montada: los avisos del guardado se anuncian al llegar. */}
-          <div
-            role="status"
-            aria-atomic="true"
-            className={avisos.length > 0 ? undefined : 'absolute'}
-          >
-            {avisos.length > 0 ? (
-              <Aviso tono="advertencia" titulo="Guardado, con avisos">
-                <ul className="list-disc pl-5">
-                  {avisos.map((aviso) => (
-                    <li key={aviso}>{aviso}</li>
-                  ))}
-                </ul>
-              </Aviso>
-            ) : null}
-          </div>
 
           <div className="flex flex-wrap items-start gap-[18px]">
             <DatosCliente
               cliente={datos}
               listas={listas.datos?.filas ?? null}
-              alGuardar={(guardado) => {
-                const cerradas = guardado.sesionesCerradas ?? 0;
-                setMensaje({
-                  texto:
-                    cerradas > 0
-                      ? `Cliente guardado. Se ${cerradas === 1 ? 'cerró 1 sesión' : `cerraron ${numero(cerradas)} sesiones`} del cliente.`
-                      : 'Cliente guardado.',
-                  tono: 'exito',
-                });
-                setAvisos(guardado.avisos.map((aviso) => aviso.mensaje));
-                cliente.recargar();
-              }}
+              alGuardar={() => cliente.recargar()}
             />
             <div className="flex min-w-0 flex-[2_1_300px] flex-col gap-[18px]">
               <Registro cliente={datos} />
@@ -190,6 +162,8 @@ function DatosCliente({
   const { tipo, tipoDoc, documento, dv, nombre, correo, listaId, activo } = valores;
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  // El resultado va junto a «Guardar», donde el admin mira (en el celular, lejos del título).
+  const [resultado, setResultado] = useState<{ texto: string; avisos: string[] } | null>(null);
   const formulario = useRef<HTMLFormElement>(null);
   const { ocupado, ejecutar } = useEnvio();
 
@@ -206,6 +180,14 @@ function DatosCliente({
           cuerpo: cambios,
         });
         marcarGuardado();
+        const cerradas = guardado.sesionesCerradas ?? 0;
+        setResultado({
+          texto:
+            cerradas > 0
+              ? `Cliente guardado. Se ${cerradas === 1 ? 'cerró 1 sesión' : `cerraron ${numero(cerradas)} sesiones`} del cliente.`
+              : 'Cliente guardado.',
+          avisos: guardado.avisos.map((aviso) => aviso.mensaje),
+        });
         alGuardar(guardado);
       } catch (error) {
         const porCampo = erroresPorCampo(error);
@@ -223,6 +205,8 @@ function DatosCliente({
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     setMensaje(null);
+    // Se limpia antes: un «Cliente guardado.» igual al anterior también se anuncia.
+    setResultado(null);
     const locales: Record<string, string> = {};
     if (!nombre.trim()) locales['nombre'] = 'Escriba el nombre.';
     if (!documento.trim()) locales['documento'] = 'Escriba el número de documento.';
@@ -246,7 +230,10 @@ function DatosCliente({
     if (listaId !== cliente.listaId) cambios['listaId'] = listaId;
     if (activo !== cliente.activo) cambios['activo'] = activo;
     if (Object.keys(cambios).length === 0) {
-      setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
+      // En el siguiente cuadro: si ya estaba, se vuelve a anunciar.
+      requestAnimationFrame(() =>
+        setResultado({ texto: 'No hay cambios que guardar.', avisos: [] }),
+      );
       return;
     }
     guardar(cambios);
@@ -285,7 +272,12 @@ function DatosCliente({
             etiqueta="Tipo de cliente"
             name="tipo"
             value={tipo}
-            onChange={(e) => cambiar('tipo', e.target.value as TipoCliente)}
+            onChange={(e) => {
+              const nuevo = e.target.value as TipoCliente;
+              cambiar('tipo', nuevo);
+              // Una empresa se identifica con NIT (la API lo exige), como en «Nuevo cliente».
+              if (nuevo === 'EMPRESA') cambiar('tipoDoc', 'NIT');
+            }}
             opciones={[
               ['EMPRESA', TIPOS_CLIENTE.EMPRESA],
               ['PERSONA_NATURAL', TIPOS_CLIENTE.PERSONA_NATURAL],
@@ -304,38 +296,68 @@ function DatosCliente({
             ]}
             error={errores['tipoDoc'] ?? null}
           />
-          {/* El número y su DV en una celda: la lista de precios queda al lado, como el diseño. */}
-          <div
-            className={`grid gap-3 ${tipoDoc === 'NIT' ? 'grid-cols-[minmax(0,1fr)_4.5rem]' : ''}`}
-          >
-            <Campo
-              etiqueta="Número de documento"
-              name="documento"
-              inputMode="numeric"
-              maxLength={40}
-              autoComplete="off"
-              spellCheck={false}
-              value={documento}
-              onChange={(e) => cambiar('documento', e.target.value)}
-              // La ayuda del DV va aquí: en su columna angosta no cabe.
-              ayuda={
-                tipoDoc === 'NIT'
-                  ? 'Sin puntos ni DV. El DV se revisa contra el NIT al guardar.'
-                  : 'Sin puntos ni DV.'
-              }
-              error={errores['documento'] ?? null}
-            />
-            {tipoDoc === 'NIT' ? (
+          {/*
+            El número y su DV en una celda: la lista de precios queda al lado, como el diseño. La
+            ayuda y los errores van debajo de los dos, a todo el ancho (en la columna del DV no caben).
+          */}
+          <div className="flex flex-col gap-1.5">
+            <div
+              className={`grid gap-3 ${tipoDoc === 'NIT' ? 'grid-cols-[minmax(0,1fr)_4.5rem]' : ''}`}
+            >
               <Campo
-                etiqueta="DV"
-                name="dv"
+                etiqueta="Número de documento"
+                name="documento"
                 inputMode="numeric"
-                maxLength={1}
+                maxLength={40}
                 autoComplete="off"
-                value={dv}
-                onChange={(e) => cambiar('dv', e.target.value)}
-                error={errores['dv'] ?? null}
+                spellCheck={false}
+                value={documento}
+                onChange={(e) => cambiar('documento', e.target.value)}
+                invalido={Boolean(errores['documento'])}
+                aria-describedby={[
+                  'ayuda-documento',
+                  errores['documento'] ? 'error-documento' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               />
+              {tipoDoc === 'NIT' ? (
+                <Campo
+                  etiqueta="DV"
+                  name="dv"
+                  inputMode="numeric"
+                  maxLength={1}
+                  autoComplete="off"
+                  value={dv}
+                  onChange={(e) => cambiar('dv', e.target.value)}
+                  invalido={Boolean(errores['dv'])}
+                  aria-describedby={[
+                    'dv-que-es',
+                    'ayuda-documento',
+                    errores['dv'] ? 'error-dv' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                />
+              ) : null}
+            </div>
+            <span id="dv-que-es" className="sr-only">
+              Dígito de verificación del NIT.
+            </span>
+            <p id="ayuda-documento" className={AYUDA}>
+              {tipoDoc === 'NIT'
+                ? 'Sin puntos ni DV. El DV se revisa contra el NIT al guardar.'
+                : 'Sin puntos ni DV.'}
+            </p>
+            {errores['documento'] ? (
+              <p id="error-documento" className={ERROR}>
+                {errores['documento']}
+              </p>
+            ) : null}
+            {errores['dv'] ? (
+              <p id="error-dv" className={ERROR}>
+                {errores['dv']}
+              </p>
             ) : null}
           </div>
           <Selector
@@ -375,6 +397,23 @@ function DatosCliente({
           ayuda="Inactivo, no puede entrar ni ver precios; sus sesiones se cierran."
           error={errores['activo'] ?? null}
         />
+        <RegionMensaje mensaje={resultado?.texto ?? null} tono="exito" />
+        {/* Siempre montada: los avisos del guardado se anuncian al llegar. */}
+        <div
+          role="status"
+          aria-atomic="true"
+          className={resultado && resultado.avisos.length > 0 ? undefined : 'absolute'}
+        >
+          {resultado && resultado.avisos.length > 0 ? (
+            <Aviso tono="advertencia" titulo="Guardado, con avisos">
+              <ul className="list-disc pl-5">
+                {resultado.avisos.map((aviso) => (
+                  <li key={aviso}>{aviso}</li>
+                ))}
+              </ul>
+            </Aviso>
+          ) : null}
+        </div>
         <div>
           <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
             Guardar
@@ -441,7 +480,8 @@ function Contrasena({ idCliente }: { idCliente: string }) {
           ...(accion === 'borrar' ? { accion: 'borrar la contraseña del cliente' } : {}),
         });
         enfocarEstado.current = true;
-        setConfirmando(false);
+        // «Poner en cero» no toca el diálogo de borrar (podría estar abierto por el admin).
+        if (accion === 'borrar') setConfirmando(false);
         estado.actualizar(() => nuevo);
         setMensaje({
           texto:
@@ -451,7 +491,7 @@ function Contrasena({ idCliente }: { idCliente: string }) {
           tono: 'exito',
         });
       } catch (error) {
-        setConfirmando(false);
+        if (accion === 'borrar') setConfirmando(false);
         setMensaje(resultadoDeError(error));
       }
     });
@@ -459,10 +499,6 @@ function Contrasena({ idCliente }: { idCliente: string }) {
 
   return (
     <Seccion titulo="Contraseña">
-      <p className={AYUDA}>
-        El cliente entra con su documento y su contraseña. Si la olvidó, o dice que no fue él quien
-        la creó, bórrela: la próxima vez que entre crea una nueva y le avisamos a su correo.
-      </p>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       {estado.error ? (
         <ErrorCarga
@@ -479,34 +515,38 @@ function Contrasena({ idCliente }: { idCliente: string }) {
         )
       ) : (
         <>
-          <div ref={textoEstado} tabIndex={-1} className="flex flex-col gap-2 outline-none">
-            <p className="text-suave">
+          {/* Como el diseño: primero el estado (un aviso si está bloqueado), luego qué hacer. */}
+          <div ref={textoEstado} tabIndex={-1} className={`flex flex-col gap-2 rounded ${FOCO}`}>
+            {datos.bloqueado ? (
+              <Aviso tono="advertencia">
+                {`Bloqueado: se escribieron ${numero(datos.fallidos)} contraseñas equivocadas en 24 horas (el tope es ${numero(datos.maximo)}). ${conPunto(`No puede entrar${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}`)}`}
+              </Aviso>
+            ) : null}
+            <p className={AYUDA}>
               {datos.tiene
                 ? datos.creadaAt
                   ? conPunto(`Tiene contraseña, creada el ${fechaHora(datos.creadaAt)}`)
                   : 'Tiene contraseña.'
                 : 'No tiene contraseña: la crea la próxima vez que entre.'}
+              {datos.bloqueado
+                ? null
+                : ` ${numero(datos.fallidos)} de ${numero(datos.maximo)} contraseñas equivocadas en 24 horas. No está bloqueado.`}
             </p>
-            {datos.bloqueado ? (
-              // Diseño: el bloqueo va en un aviso (`.aviso`).
-              <Aviso tono="advertencia">
-                {`Bloqueado: se escribieron ${numero(datos.fallidos)} contraseñas equivocadas en 24 horas (el tope es ${numero(datos.maximo)}). ${conPunto(`No puede entrar${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}`)}`}
-              </Aviso>
-            ) : (
-              <p className={AYUDA}>
-                {`${numero(datos.fallidos)} de ${numero(datos.maximo)} contraseñas equivocadas en 24 horas. No está bloqueado.`}
-              </p>
-            )}
           </div>
+          <p className={AYUDA}>
+            Si el cliente la olvidó, o dice que no fue él quien la creó, bórrela: la próxima vez que
+            entre crea una nueva y le avisamos a su correo.
+          </p>
           {datos.fallidos > 0 ? (
             <>
-              <p className={AYUDA}>
+              <p id="explica-cero" className={AYUDA}>
                 Si no fue el cliente quien las escribió, poner en cero le da a esa persona otros{' '}
                 {numero(datos.maximo)} intentos. Confírmelo con el cliente antes.
               </p>
               <div>
                 <Boton
                   variante="secundario"
+                  aria-describedby="explica-cero"
                   onClick={() => cambiar('liberar')}
                   ocupado={ocupado && !confirmando}
                   textoOcupado="Poniendo en cero…"
@@ -518,7 +558,13 @@ function Contrasena({ idCliente }: { idCliente: string }) {
           ) : null}
           {datos.tiene ? (
             <div>
-              <Boton variante="peligro" onClick={() => setConfirmando(true)}>
+              <Boton
+                variante="peligro"
+                onClick={() => {
+                  if (!ocupado) setConfirmando(true);
+                }}
+                aria-disabled={ocupado || undefined}
+              >
                 Borrar contraseña…
               </Boton>
             </div>
@@ -578,7 +624,7 @@ function Eliminar({ cliente }: { cliente: ClienteDetalle }) {
           metodo: 'DELETE',
           accion: 'eliminar al cliente y sus datos',
         });
-        router.push('/clientes?suprimido=1');
+        router.replace('/clientes?suprimido=1');
       } catch (error) {
         setConfirmando(false);
         setMensaje(resultadoDeError(error));

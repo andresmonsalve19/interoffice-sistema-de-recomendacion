@@ -14,7 +14,7 @@ const ETIQUETA = 'text-sm font-semibold text-tinta';
 /** Ayuda bajo un campo (diseño `.ayuda`). */
 export const AYUDA = 'text-[13px] leading-normal text-suave';
 /** Error bajo un campo. */
-const ERROR = 'text-[13px] leading-normal font-semibold text-error';
+export const ERROR = 'text-[13px] leading-normal font-semibold text-error';
 /** Caja de los campos (diseño `.campo input`): 46 px de alto, borde de 1,5 px y radio de 10. */
 const CAJA =
   'min-h-[46px] w-full rounded-campo border-[1.5px] bg-white px-3 py-2.5 text-base leading-snug text-tinta placeholder:text-suave disabled:bg-arena-media';
@@ -32,6 +32,11 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
   enmascarado?: boolean;
   /** Texto centrado y en monoespaciada: para códigos (el de recuperación). */
   centrado?: boolean;
+  /**
+   * Marca el campo como inválido sin escribir el error debajo: cuando quien lo usa pone los
+   * textos aparte (el DV, en una columna angosta) y los liga con `aria-describedby`.
+   */
+  invalido?: boolean;
 };
 
 /** Campo con etiqueta visible, ayuda y error ligados con `aria-describedby`. */
@@ -41,6 +46,7 @@ export function Campo({
   error,
   enmascarado = false,
   centrado = false,
+  invalido = false,
   ...props
 }: PropsCampo) {
   const id = useId();
@@ -54,13 +60,16 @@ export function Campo({
       </label>
       <input
         id={id}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error || invalido ? true : undefined}
         aria-describedby={descrito || undefined}
         className={`${CAJA} read-only:bg-arena-media ${
           // borde-campo sobre blanco: 3,8:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
-          error ? 'border-error' : 'border-borde-campo'
+          error || invalido ? 'border-error' : 'border-borde-campo'
         } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${
           centrado ? 'text-center font-mono tracking-[0.04em]' : ''
+        } ${
+          // Números (documento, DV, precios): cifras del mismo ancho, como `.cifra` del diseño.
+          props.inputMode === 'numeric' ? 'tabular-nums' : ''
         } ${FOCO}`}
         {...props}
       />
@@ -134,7 +143,8 @@ export function Selector({ etiqueta, ayuda, error, opciones, vacia, ...props }: 
       <select
         id={id}
         {...aria}
-        className={`${CONTROL} ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
+        // Fijo (deshabilitado), sin flecha: no invita a abrirlo.
+        className={`${CONTROL} disabled:appearance-none ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         {...props}
       >
         {vacia === undefined ? null : <option value="">{vacia}</option>}
@@ -186,7 +196,7 @@ export function Casilla({ etiqueta, ayuda, error, ...props }: PropsCasilla) {
   const { id, props: aria, textos } = useDescripcion(ayuda, error);
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex min-h-11 items-center gap-3">
+      <div className="flex min-h-11 items-center gap-2.5">
         <input
           id={id}
           type="checkbox"

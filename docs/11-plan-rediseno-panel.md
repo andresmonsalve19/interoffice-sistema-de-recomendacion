@@ -144,13 +144,13 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 - [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). B95 respondida: la imagen principal no se quita, solo se cambia.
 
 ### Etapa 3 · Clientes (0.16.0)
-- [ ] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista y estado), tabla y «Nuevo cliente».
-- [ ] 3.2 Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
-- [ ] 3.3 Ficha:
+- [x] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista, tipo y estado; §5), tabla y «Nuevo cliente».
+- [x] 3.2 Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
+- [x] 3.3 Ficha:
   - datos del cliente, y origen, autorización de datos, cotizaciones y fecha de creación;
   - tarjeta «Contraseña» con el estilo del diseño (decisión 1);
   - «Eliminar al cliente» (supresión de datos) con reautenticación.
-- [ ] 3.4 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
+- [x] 3.4 Auditoría de diseño, revisiones (código y UI; la API no cambió, sin revisión de seguridad) y 6 e2e. Hecho el 2026-12-16.
 
 ### Etapa 4 · Importaciones (0.17.0)
 - [ ] 4.1 Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.

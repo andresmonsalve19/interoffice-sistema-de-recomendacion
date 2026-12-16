@@ -42,7 +42,8 @@ export function NuevoCliente({
 }) {
   const { pedir } = useSesion();
   const [tipo, setTipo] = useState<TipoCliente>('EMPRESA');
-  const [tipoDoc, setTipoDoc] = useState<TipoDocumento>('NIT');
+  // Solo cuenta para una persona natural (la empresa va fija con NIT): empieza en cédula.
+  const [tipoDoc, setTipoDoc] = useState<TipoDocumento>('CC');
   const [errores, setErrores] = useState<Errores>({});
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -102,7 +103,18 @@ export function NuevoCliente({
     } catch (fallo) {
       const porCampo = erroresPorCampo(fallo);
       setErrores(porCampo);
-      setMensaje(Object.keys(porCampo).length > 0 ? null : resultadoDeError(fallo).texto);
+      // Si el campo marcado no se puede enfocar (el tipo de documento fijo), un resumen lo dice.
+      const primero = Object.keys(porCampo)[0];
+      const enfocable =
+        primero !== undefined &&
+        cuerpo.current?.querySelector(`[name="${primero}"]:not(:disabled)`) !== null;
+      setMensaje(
+        Object.keys(porCampo).length === 0
+          ? resultadoDeError(fallo).texto
+          : enfocable
+            ? null
+            : 'Revise los campos marcados.',
+      );
       enfocar(Object.keys(porCampo));
     } finally {
       enviandoRef.current = false;
@@ -130,7 +142,14 @@ export function NuevoCliente({
       ocupado={enviando}
       pie={
         <>
-          <Boton variante="secundario" onClick={alCerrar} aria-disabled={enviando || undefined}>
+          <Boton
+            variante="secundario"
+            // Mientras crea no cierra: si la API falla, el error tiene que verse.
+            onClick={() => {
+              if (!enviandoRef.current) alCerrar();
+            }}
+            aria-disabled={enviando || undefined}
+          >
             Cancelar
           </Boton>
           <Boton type="submit" ocupado={enviando} textoOcupado="Creando…">
@@ -146,7 +165,18 @@ export function NuevoCliente({
             etiqueta="Tipo de cliente"
             name="tipo"
             value={tipo}
-            onChange={(evento) => setTipo(evento.target.value as TipoCliente)}
+            onChange={(evento) => {
+              // Como el diseño: la empresa va con NIT y la persona empieza con cédula.
+              const nuevo = evento.target.value as TipoCliente;
+              setTipo(nuevo);
+              setTipoDoc(nuevo === 'EMPRESA' ? 'NIT' : 'CC');
+              setErrores((anteriores) => {
+                const resto = { ...anteriores };
+                delete resto['dv'];
+                delete resto['tipoDoc'];
+                return resto;
+              });
+            }}
             opciones={[
               ['EMPRESA', TIPOS_CLIENTE.EMPRESA],
               ['PERSONA_NATURAL', TIPOS_CLIENTE.PERSONA_NATURAL],

@@ -18,6 +18,7 @@ import {
   valorDe,
 } from '../../../componentes/tabla';
 import {
+  Aviso,
   Boton,
   Campo,
   ENLACE_SECUNDARIO,
@@ -66,6 +67,13 @@ function Clientes() {
   );
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [nuevo, setNuevo] = useState({ abierto: false, vez: 0 });
+  const [avisos, setAvisos] = useState<string[]>([]);
+  // El aviso de «eliminado» se muestra una vez: se guarda y se quita de la dirección, así no
+  // vuelve al recargar ni con «Atrás».
+  const [eliminado] = useState(() => parametros.get('suprimido') === '1');
+  useEffect(() => {
+    if (parametros.get('suprimido')) router.replace('/clientes', { scroll: false });
+  }, [parametros, router]);
   const datos = clientes.datos;
 
   return (
@@ -91,6 +99,7 @@ function Clientes() {
                   return;
                 }
                 setMensaje(null);
+                setAvisos([]);
                 setNuevo((anterior) => ({ abierto: true, vez: anterior.vez + 1 }));
               }}
             >
@@ -107,11 +116,13 @@ function Clientes() {
         alCerrar={() => setNuevo((anterior) => ({ ...anterior, abierto: false }))}
         alCrear={(creado) => {
           setNuevo((anterior) => ({ ...anterior, abierto: false }));
-          const avisos = creado.avisos.map((aviso) => aviso.mensaje).join(' ');
           setMensaje({
-            texto: `Cliente ${creado.nombre} creado. Ya puede identificarse en el asesor con su documento.${avisos ? ` Ojo: ${avisos}` : ''}`,
+            texto: creado.activo
+              ? `Cliente ${creado.nombre} creado. Ya puede identificarse en el asesor con su documento.`
+              : `Cliente ${creado.nombre} creado, inactivo: no puede entrar hasta que lo active.`,
             tono: 'exito',
           });
+          setAvisos(creado.avisos.map((aviso) => aviso.mensaje));
           clientes.recargar();
         }}
       />
@@ -120,6 +131,9 @@ function Clientes() {
         nombre="clientes"
         valores={filtros}
         enVivo
+        // Diseño: Buscar el doble de ancho y los selectores iguales. En el celular, Buscar entero
+        // y los tres selectores en una fila.
+        clase="[&>*:not(:first-child)]:flex-[1_1_96px] md:[&>*:not(:first-child)]:flex-[1_1_150px]"
         alFiltrar={(valores, { reemplazar }) => {
           const destino = `/clientes${consulta(
             Object.fromEntries(
@@ -168,8 +182,20 @@ function Clientes() {
         />
       </BarraFiltros>
 
-      {parametros.get('suprimido') === '1' ? <AvisoSuprimido /> : null}
+      {eliminado ? <AvisoSuprimido /> : null}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
+      {/* Siempre montada: los avisos del alta (correo repetido…) se anuncian al llegar. */}
+      <div role="status" aria-atomic="true" className={avisos.length > 0 ? undefined : 'absolute'}>
+        {avisos.length > 0 ? (
+          <Aviso tono="advertencia" titulo="Creado, con avisos">
+            <ul className="list-disc pl-5">
+              {avisos.map((aviso) => (
+                <li key={aviso}>{aviso}</li>
+              ))}
+            </ul>
+          </Aviso>
+        ) : null}
+      </div>
       {clientes.error ? (
         <ErrorCarga
           mensaje={clientes.error}
@@ -249,7 +275,7 @@ function Clientes() {
                   {cliente.activo ? (
                     <Etiqueta tono="bien">Activo</Etiqueta>
                   ) : (
-                    <Etiqueta tono="apagado">Inactivo</Etiqueta>
+                    <Etiqueta>Inactivo</Etiqueta>
                   )}
                 </td>
               </tr>
@@ -269,7 +295,13 @@ function AvisoSuprimido() {
   const caja = useRef<HTMLDivElement>(null);
   useEffect(() => caja.current?.focus(), []);
   return (
-    <div ref={caja} tabIndex={-1} className="outline-none">
+    <div
+      ref={caja}
+      tabIndex={-1}
+      role="region"
+      aria-label="Cliente eliminado"
+      className={`rounded-campo ${FOCO}`}
+    >
       <RegionMensaje mensaje="Se eliminó el cliente y sus datos." tono="exito" />
     </div>
   );

@@ -5,6 +5,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 3: clientes (docs/11):
+  - lista con total, filtros en vivo (buscar, lista, tipo y estado) y páginas numeradas;
+  - «Nuevo cliente» en una ventana: una empresa va con NIT y DV, y una persona empieza con cédula;
+  - ficha en dos columnas con los datos, el registro, la contraseña («Poner en cero» y «Borrar contraseña…») y «Eliminar al cliente».
+
+### Cambiado
+- Los mensajes vacíos ya no dejan huecos en las páginas del panel, y las horas no se parten al final de la línea.
+- «Cancelar» de «Nuevo producto» y «Nuevo cliente» no cierra la ventana mientras se guarda.
+
 ## [0.15.0] - 2026-12-16
 
 ### Agregado

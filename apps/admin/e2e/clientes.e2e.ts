@@ -68,6 +68,22 @@ test('«Nuevo cliente» revisa el DV y crea la empresa con NIT', async () => {
   ).toBeVisible();
 });
 
+test('una persona natural empieza con cédula y sin DV; Cancelar vuelve al botón', async () => {
+  const abrir = pagina.getByRole('button', { name: 'Nuevo cliente' });
+  await abrir.click();
+  const dialogo = pagina.getByRole('dialog', { name: 'Nuevo cliente' });
+  await dialogo.getByLabel('Tipo de cliente').selectOption('PERSONA_NATURAL');
+  await expect(dialogo.getByLabel('Tipo de documento')).toHaveValue('CC');
+  await expect(dialogo.getByLabel('DV')).toHaveCount(0);
+  // Con campos vacíos, cada uno dice su error y el foco va al primero.
+  await dialogo.getByRole('button', { name: 'Crear cliente' }).click();
+  await expect(dialogo.getByLabel('Nombre o razón social')).toBeFocused();
+  await expect(dialogo.getByText('Escriba el número de documento.')).toBeVisible();
+  await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialogo).toBeHidden();
+  await expect(abrir).toBeFocused();
+});
+
 test('la búsqueda filtra al escribir y el nombre abre la ficha', async () => {
   await pagina.getByLabel('Buscar').fill(NIT);
   await expect(pagina).toHaveURL(new RegExp(`q=${NIT}`));
@@ -93,14 +109,21 @@ test('«Eliminar al cliente» pide confirmar y vuelve a la lista', async () => {
   await expect(dialogo.getByRole('button', { name: 'Cancelar' })).toBeFocused();
   await dialogo.getByRole('button', { name: 'Eliminar', exact: true }).click();
   await confirmarIdentidad();
-  await pagina.waitForURL(/\/clientes\?suprimido=1/);
   await expect(pagina.getByText('Se eliminó el cliente y sus datos.')).toBeVisible();
+  // El aviso se muestra una vez: sale de la dirección.
+  await expect(pagina).toHaveURL(/\/clientes$/);
 });
 
-test('en el celular, Clientes se ve sin desbordar la página', async () => {
+test('en el celular, Clientes y la ficha se ven sin desbordar la página', async () => {
   await pagina.setViewportSize({ width: 390, height: 844 });
   await pagina.goto('/clientes');
   await pagina.getByRole('region', { name: 'Clientes' }).waitFor();
-  const ancho = await pagina.evaluate(() => document.documentElement.scrollWidth);
-  expect(ancho).toBeLessThanOrEqual(390);
+  expect(await pagina.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    390,
+  );
+  await pagina.locator('tbody th a').first().click();
+  await pagina.getByRole('heading', { name: 'Datos del cliente' }).waitFor();
+  expect(await pagina.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    390,
+  );
 });
