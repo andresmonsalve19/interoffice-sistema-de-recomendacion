@@ -209,6 +209,7 @@ function Clientes() {
             pagina={pagina}
             porPagina={POR_PAGINA}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(otra) => `/clientes${consulta({ ...filtros, pagina: otra })}`}
           />
         </>

@@ -1,5 +1,5 @@
 import { EstadoProducto, TipoProducto } from '@interoffice/db';
-import { LARGO_MAXIMO_NOTA_STOCK, STOCK_MAXIMO } from '@interoffice/shared';
+import { LARGO_MAXIMO_NOTA_STOCK, PRECIO_MAXIMO, STOCK_MAXIMO } from '@interoffice/shared';
 import { z } from 'zod';
 import {
   conAlgunCampo,
@@ -69,8 +69,24 @@ const camposCatalogo = {
   activo: z.boolean(),
 };
 
+/** Precios del producto en varias listas a la vez: una lista una sola vez. */
+const preciosPorLista = z
+  .array(
+    z.strictObject({
+      listaId: uuid(),
+      /** COP sin IVA. */
+      precio: z.number().int().min(1).max(PRECIO_MAXIMO),
+    }),
+  )
+  .max(50)
+  .refine((precios) => new Set(precios.map((p) => p.listaId)).size === precios.length, {
+    message: 'Cada lista va una sola vez.',
+  });
+
 export const esquemaProductoNuevo = z
   .strictObject({
+    /** Precios con que nace (diálogo «Nuevo producto»); cada uno queda en la auditoría. */
+    precios: preciosPorLista.default([]),
     ...camposCatalogo,
     codigo: camposCatalogo.codigo.default(null),
     familia: camposCatalogo.familia.default(null),
@@ -110,7 +126,11 @@ export const esquemaFiltroProductos = z.strictObject({
 
 export const esquemaFiltroMovimientos = z.strictObject(camposPaginacion);
 
+/** «Cambiar precios» de la ficha: todas las listas juntas, o ninguna. */
+export const esquemaPreciosProducto = z.strictObject({ precios: preciosPorLista.min(1) });
+
 export type ProductoNuevo = z.output<typeof esquemaProductoNuevo>;
 export type ProductoEdicion = z.output<typeof esquemaProductoEdicion>;
 export type Inventario = z.output<typeof esquemaInventario>;
 export type FiltroProductos = z.output<typeof esquemaFiltroProductos>;
+export type PreciosProducto = z.output<typeof esquemaPreciosProducto>;

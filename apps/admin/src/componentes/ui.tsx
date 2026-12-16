@@ -117,7 +117,10 @@ type PropsSelector = Omit<ComponentProps<'select'>, 'id' | 'className' | 'childr
   vacia?: string;
 };
 
-/** Lista desplegable con etiqueta visible; no cambia nada al elegir (WCAG 3.2.2). */
+/**
+ * Lista desplegable con etiqueta visible. Por sí sola no cambia nada al elegir; en una
+ * `BarraFiltros` en vivo, filtra la tabla (solo el contenido, no el lugar: WCAG 3.2.2).
+ */
 export function Selector({ etiqueta, ayuda, error, opciones, vacia, ...props }: PropsSelector) {
   const { id, props: aria, textos } = useDescripcion(ayuda, error);
   return (
@@ -161,7 +164,7 @@ export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsA
         rows={rows}
         {...aria}
         // `read-only:` solo aquí: un <select> siempre cumple :read-only y se vería apagado.
-        className={`${CONTROL} min-h-[120px] resize-y read-only:bg-arena-media ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
+        className={`${CONTROL} min-h-[46px] resize-y read-only:bg-arena-media ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         {...props}
       />
       {textos}
@@ -247,7 +250,7 @@ export function Boton({
     variante === 'enlace'
       ? 'min-h-11 px-1 text-[15px]'
       : tamano === 'chico'
-        ? `min-h-9 rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-3'} text-sm font-semibold leading-tight whitespace-nowrap`
+        ? `min-h-9 pointer-coarse:min-h-11 rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-3'} text-sm font-semibold leading-tight whitespace-nowrap`
         : `${alto === 52 ? 'min-h-[52px] text-base' : alto === 50 ? 'min-h-[50px] text-[15px]' : 'min-h-11 text-[15px]'} rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-[18px]'} font-semibold leading-tight whitespace-nowrap`;
   return (
     <button

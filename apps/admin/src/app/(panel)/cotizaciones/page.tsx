@@ -230,6 +230,7 @@ function Cotizaciones() {
             pagina={pagina}
             porPagina={POR_PAGINA}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(otra) => `/cotizaciones${consulta({ ...filtros, pagina: otra })}`}
           />
         </>

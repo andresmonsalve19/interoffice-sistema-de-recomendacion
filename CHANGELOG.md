@@ -5,6 +5,22 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 2: productos y listas de precios (docs/11, ADR-040):
+  - Productos con foto, barra de stock, filtros en vivo, páginas numeradas y el precio de cada lista editable en su celda;
+  - «Nuevo producto» con el precio de cada lista, y «Eliminar» que ofrece «Ocultarlo» si el producto ya se cotizó o está en un paquete;
+  - ficha en dos columnas con alias, precios con IVA de referencia, «Cambiar precios» y las imágenes (cambiar, agregar, hacer principal y quitar);
+  - listas de precios y su detalle como el diseño.
+- API: precios en el alta del producto y `PUT /admin-api/productos/:id/precios`, `GET …/usos`, `?reemplaza=` y `…/principal` en las imágenes, y las fotos para el panel en `/admin-api/imagenes` (docs/03 §45).
+
+### Cambiado
+- Los precios del panel se escriben como el diseño: «$410.000».
+
+### Seguridad
+- Dos guardados del mismo precio a la vez van en fila, para que la auditoría guarde bien el antes y el después.
+
 ## [0.14.0] - 2026-12-16
 
 ### Agregado

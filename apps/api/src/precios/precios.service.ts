@@ -5,6 +5,7 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
 import { rango } from '../comun/paginacion.js';
 import { PRISMA } from '../configuracion.js';
+import { bloquearPrecio } from './fijar-precios.js';
 
 /** ¿De qué es el precio? Exactamente uno (CHECK de la BD). */
 export type Articulo = { tipo: 'producto'; id: string } | { tipo: 'paquete'; id: string };
@@ -85,6 +86,8 @@ export class PreciosService {
       return await this.bd.$transaction(async (tx) => {
         await this.bloquearLista(tx, listaId);
         await this.exigirArticulo(tx, articulo);
+        // El mismo candado que «Cambiar precios» de la ficha: la celda y el diálogo van en fila.
+        await bloquearPrecio(tx, listaId, `${articulo.tipo}:${articulo.id}`);
         const antes = await tx.priceListItem.findFirst({
           where: dondeArticulo(listaId, articulo),
           select: CAMPOS,

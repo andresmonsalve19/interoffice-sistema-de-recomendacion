@@ -21,20 +21,36 @@ export const ENLACE = `font-semibold text-marino underline underline-offset-3 ho
 export const ENLACE_SUELTO = `inline-flex min-h-11 items-center ${ENLACE}`;
 
 /**
- * Tabla con título (`caption`) y desplazamiento horizontal. Si no cabe, el contenedor que se
- * desplaza se puede enfocar y tiene nombre, para moverlo con el teclado (WCAG 2.1.1); si cabe,
- * no agrega una parada de tabulación de más. Mientras carga otra página o filtro, se marca
- * ocupada y se atenúa, sin quitar lo anterior.
+ * Tabla con título y desplazamiento horizontal (diseño `.caja-t` + `.t`). Si no cabe, el
+ * contenedor que se desplaza se puede enfocar y tiene nombre, para moverlo con el teclado
+ * (WCAG 2.1.1); si cabe, no agrega una parada de tabulación de más. Mientras carga otra página o
+ * filtro, se marca ocupada y se atenúa, sin quitar lo anterior.
+ *
+ * `leyenda` es el texto visible arriba de la tabla («Toque un precio para cambiarlo…»); el título
+ * sigue siendo el nombre de la región. `pie` va dentro de la misma caja, debajo (la paginación).
  */
 export function Tabla({
   titulo,
   tituloVisible = false,
+  leyenda,
   ocupada = false,
+  anchoMinimo,
+  compacta = false,
+  pie,
   children,
 }: {
   titulo: string;
   tituloVisible?: boolean;
+  leyenda?: string;
   ocupada?: boolean;
+  /** Ancho mínimo de la tabla en px (el diseño: 1080 en Productos); más angosto, se desplaza. */
+  anchoMinimo?: number;
+  /**
+   * Celdas con 10 px a los lados en vez de 14: para una tabla con una columna más que el diseño
+   * (Productos con «Inventario», context/12 B94), así cabe a 1440 px sin desplazarse.
+   */
+  compacta?: boolean;
+  pie?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
@@ -50,23 +66,31 @@ export function Tabla({
     if (elemento.firstElementChild) observador.observe(elemento.firstElementChild);
     return () => observador.disconnect();
   }, []);
-  return (
+  const envuelta = Boolean(pie || leyenda);
+  const region = (
     <div
       ref={contenedor}
       role="region"
       aria-labelledby={id}
       tabIndex={desborda ? 0 : undefined}
       // `relative`: los textos solo para el lector (`sr-only`) quedan dentro y no ensanchan la página.
-      className={`relative overflow-x-auto rounded-tabla border border-filete bg-white ${FOCO}`}
+      className={`relative overflow-x-auto ${
+        envuelta ? '' : 'rounded-tabla border border-filete bg-white'
+      } ${FOCO}`}
     >
       <table
         aria-busy={ocupada || undefined}
-        className={`cifra w-full border-collapse text-sm ${ocupada ? 'opacity-80' : ''}`}
+        aria-describedby={leyenda ? `${id}-leyenda` : undefined}
+        style={anchoMinimo ? { minWidth: anchoMinimo } : undefined}
+        // `compacta` gana a `px-3.5` de TD por especificidad (`.x td`), sin `!important`.
+        className={`cifra w-full border-collapse text-sm ${ocupada ? 'opacity-80' : ''} ${
+          compacta ? '[&_td]:px-2.5 [&_th]:px-2.5' : ''
+        }`}
       >
         <caption
           id={id}
           className={
-            tituloVisible
+            tituloVisible && !leyenda
               ? 'px-3.5 pt-3.5 pb-2 text-left font-titulo text-base font-semibold text-tinta'
               : 'sr-only'
           }
@@ -75,6 +99,19 @@ export function Tabla({
         </caption>
         {children}
       </table>
+    </div>
+  );
+  if (!envuelta) return region;
+  return (
+    <div className="overflow-hidden rounded-tabla border border-filete bg-white">
+      {/* La instrucción va fuera de lo que se desplaza: en el celular se lee entera. */}
+      {leyenda ? (
+        <p id={`${id}-leyenda`} className="px-3.5 py-3 text-sm text-suave">
+          {leyenda}
+        </p>
+      ) : null}
+      {region}
+      {pie ? <div className="border-t border-filete px-3.5 py-3">{pie}</div> : null}
     </div>
   );
 }
@@ -88,12 +125,31 @@ export function Encabezado({ children }: { children: ReactNode }) {
 }
 
 /** Fila del cuerpo con línea divisoria. */
-export const FILA = 'border-b border-filete last:border-b-0 hover:bg-sol';
+export const FILA = 'border-b border-filete last:border-b-0 hover:bg-arena-hover';
 
 /**
- * Páginas de un listado, con enlaces reales: se abren en otra pestaña y el «Atrás» funciona.
- * «Anterior» y «Siguiente» son siempre el mismo enlace (marcado `aria-disabled` en el borde), así
- * el foco no se pierde al llegar a la primera o la última página. Una página fuera de rango (la
+ * Los números de página que se muestran: la primera, la última, la actual con sus vecinas y,
+ * al empezar o terminar, las tres de la punta («1 2 3 … 35», como el diseño). `null` es un salto.
+ */
+export function numerosDePagina(pagina: number, paginas: number): (number | null)[] {
+  const elegidas = new Set([1, paginas, pagina - 1, pagina, pagina + 1]);
+  if (pagina <= 2) [2, 3].forEach((n) => elegidas.add(n));
+  if (pagina >= paginas - 1) [paginas - 1, paginas - 2].forEach((n) => elegidas.add(n));
+  const ordenadas = [...elegidas].filter((n) => n >= 1 && n <= paginas).sort((a, b) => a - b);
+  const resultado: (number | null)[] = [];
+  for (const [indice, numeroPagina] of ordenadas.entries()) {
+    const anterior = ordenadas[indice - 1];
+    // Si falta una sola página, va ella y no «…»: «1 2 3», no «1 … 3».
+    if (anterior !== undefined && numeroPagina - anterior === 2) resultado.push(anterior + 1);
+    else if (anterior !== undefined && numeroPagina - anterior > 2) resultado.push(null);
+    resultado.push(numeroPagina);
+  }
+  return resultado;
+}
+
+/**
+ * Páginas de un listado (diseño: «Mostrando 50 de 245» y los números en cuadros de 36 px), con
+ * enlaces reales: se abren en otra pestaña y el «Atrás» funciona. Una página fuera de rango (la
  * dirección vieja o el último precio de la última página que se quitó) lleva a la última.
  */
 export function Paginacion({
@@ -101,6 +157,7 @@ export function Paginacion({
   pagina,
   porPagina,
   total,
+  enPagina,
   hrefDe,
 }: {
   /** Qué se pagina, para el nombre de la navegación («Páginas de productos»). */
@@ -108,6 +165,8 @@ export function Paginacion({
   pagina: number;
   porPagina: number;
   total: number;
+  /** Cuántas filas hay en esta página. */
+  enPagina: number;
   hrefDe: (pagina: number) => string;
 }) {
   const router = useRouter();
@@ -117,67 +176,44 @@ export function Paginacion({
   useEffect(() => {
     if (fuera) router.replace(hrefUltima);
   }, [fuera, hrefUltima, router]);
-  const desde = total === 0 || fuera ? 0 : (pagina - 1) * porPagina + 1;
-  const hasta = fuera ? 0 : Math.min(total, pagina * porPagina);
   return (
-    <nav
-      aria-label={`Páginas de ${nombre}`}
-      className="flex flex-wrap items-center justify-between gap-3"
-    >
-      <p className="cifra text-[13px] text-suave">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-suave">
+      <p className="cifra">
         {total === 0
           ? 'Sin resultados.'
           : fuera
             ? 'Esta página ya no existe; vamos a la última…'
-            : `${numero(desde)}–${numero(hasta)} de ${numero(total)} · página ${numero(pagina)} de ${numero(paginas)}`}
+            : `Mostrando ${numero(enPagina)} de ${numero(total)}`}
       </p>
-      <ul className="flex gap-2">
-        <li>
-          <EnlacePagina
-            href={hrefDe(Math.max(1, pagina - 1))}
-            activo={pagina > 1 && !fuera}
-            rel="prev"
-          >
-            Anterior
-          </EnlacePagina>
-        </li>
-        <li>
-          <EnlacePagina href={hrefDe(pagina + 1)} activo={pagina < paginas} rel="next">
-            Siguiente
-          </EnlacePagina>
-        </li>
-      </ul>
-    </nav>
-  );
-}
-
-function EnlacePagina({
-  href,
-  activo,
-  rel,
-  children,
-}: {
-  href: string;
-  activo: boolean;
-  rel: 'prev' | 'next';
-  children: ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      rel={activo ? rel : undefined}
-      aria-disabled={activo ? undefined : true}
-      onClick={(evento) => {
-        if (!activo) evento.preventDefault();
-      }}
-      className={`inline-flex min-h-11 items-center rounded-boton border px-4 text-sm font-semibold ${
-        activo
-          ? 'border-filete bg-white text-indigo hover:border-indigo hover:bg-lila'
-          : 'cursor-not-allowed border-filete bg-white text-suave'
-      } ${FOCO}`}
-    >
-      {children}
-    </Link>
+      {paginas > 1 ? (
+        <nav aria-label={`Páginas de ${nombre}`}>
+          <ul className="flex gap-1.5">
+            {numerosDePagina(pagina, paginas).map((numeroPagina, indice) =>
+              numeroPagina === null ? (
+                <li key={`salto-${indice}`} aria-hidden="true" className="self-center">
+                  …
+                </li>
+              ) : (
+                <li key={numeroPagina}>
+                  <Link
+                    href={hrefDe(numeroPagina)}
+                    aria-current={numeroPagina === pagina ? 'page' : undefined}
+                    aria-label={`Página ${numero(numeroPagina)}`}
+                    className={`cifra grid size-9 place-items-center rounded-lg border text-sm font-semibold ${
+                      numeroPagina === pagina
+                        ? 'border-indigo bg-indigo text-white'
+                        : 'border-filete bg-white text-tinta hover:border-indigo hover:bg-lila'
+                    } ${FOCO}`}
+                  >
+                    {numero(numeroPagina)}
+                  </Link>
+                </li>
+              ),
+            )}
+          </ul>
+        </nav>
+      ) : null}
+    </div>
   );
 }
 
@@ -225,14 +261,15 @@ export function Etiqueta({
   tono = 'neutro',
   children,
 }: {
-  tono?: 'neutro' | 'bien' | 'alerta' | 'apagado';
+  tono?: 'neutro' | 'bien' | 'alerta' | 'error' | 'apagado';
   children: ReactNode;
 }) {
-  // Diseño `.chip`: píldora sin borde; neu en lila, ok en verde, av en ámbar.
+  // Diseño `.chip`: píldora sin borde; neu en lila, ok en verde, av en ámbar y er en rojo.
   const tonos = {
     neutro: 'bg-lila text-indigo',
     bien: 'bg-ok-fondo text-ok',
     alerta: 'bg-aviso-fondo text-aviso',
+    error: 'bg-error-fondo text-error',
     apagado: 'bg-arena-media text-suave',
   } as const;
   return (
@@ -244,11 +281,22 @@ export function Etiqueta({
   );
 }
 
+/** Espera tras la última tecla antes de buscar (filtros en vivo). */
+export const ESPERA_BUSQUEDA_MS = 400;
+/** Espera tras cambiar una lista desplegable antes de filtrar (las flechas la cambian en cada paso). */
+export const ESPERA_LISTA_MS = 300;
+
 /**
- * Filtros de un listado: se aplican al enviar (no al elegir, WCAG 3.2.2) y quedan en la
- * dirección. `alFiltrar` recibe los valores del formulario. Los campos no se controlan: cuando
- * la dirección cambia por fuera («Quitar filtros», «Atrás»), se ponen los `valores` de la
- * dirección en el mismo formulario, sin volver a montarlo (el foco se queda donde estaba).
+ * Filtros de un listado, que quedan en la dirección. `alFiltrar` recibe los valores del
+ * formulario. Los campos no se controlan: cuando la dirección cambia por fuera («Atrás»), se
+ * ponen los `valores` de la dirección en el mismo formulario, sin volver a montarlo (el foco se
+ * queda donde estaba).
+ *
+ * Con `enVivo` (el diseño del panel), no hay botón: un selector filtra al elegir y el texto,
+ * cuando se deja de escribir. Solo cambia la tabla, no el lugar ni el foco (WCAG 3.2.2), y la
+ * página anuncia cuántos quedan. Mientras se escribe, `reemplazar` es verdadero: la dirección se
+ * reemplaza en vez de sumar una entrada al historial por cada pausa.
+ * Sin `enVivo`, se aplican al enviar con «Filtrar».
  */
 export function BarraFiltros({
   nombre,
@@ -256,17 +304,29 @@ export function BarraFiltros({
   alFiltrar,
   hrefLimpiar,
   hayFiltros,
+  enVivo = false,
+  clase = '',
   children,
 }: {
   nombre: string;
   /** Los filtros de la dirección, por `name` de campo. */
   valores: Record<string, string>;
-  alFiltrar: (valores: FormData) => void;
-  hrefLimpiar: string;
-  hayFiltros: boolean;
+  alFiltrar: (valores: FormData, opciones: { reemplazar: boolean }) => void;
+  hrefLimpiar?: string;
+  hayFiltros?: boolean;
+  enVivo?: boolean;
+  /** Clases de más, como la base de ancho de un filtro en particular (diseño de Productos). */
+  clase?: string;
   children: ReactNode;
 }) {
   const formulario = useRef<HTMLFormElement>(null);
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (espera.current) clearTimeout(espera.current);
+    },
+    [],
+  );
   const firma = JSON.stringify(valores);
   useEffect(() => {
     const elementos = formulario.current?.elements;
@@ -274,7 +334,10 @@ export function BarraFiltros({
     for (const [clave, valor] of Object.entries(JSON.parse(firma) as Record<string, string>)) {
       const campo = elementos.namedItem(clave);
       if (campo instanceof HTMLInputElement || campo instanceof HTMLSelectElement) {
-        campo.value = valor;
+        // Lo que se está escribiendo no se toca: la dirección llega recortada («silla» por
+        // «silla ») y con retraso, y pisaría el espacio o las letras nuevas.
+        if (campo === document.activeElement) continue;
+        if (campo.value.trim() !== valor) campo.value = valor;
       }
     }
   }, [firma]);
@@ -285,20 +348,36 @@ export function BarraFiltros({
       aria-label={`Filtrar ${nombre}`}
       onSubmit={(evento) => {
         evento.preventDefault();
-        alFiltrar(new FormData(evento.currentTarget));
+        if (espera.current) clearTimeout(espera.current);
+        alFiltrar(new FormData(evento.currentTarget), { reemplazar: false });
+      }}
+      onChange={(evento) => {
+        if (!enVivo) return;
+        const campo = evento.target;
+        const formularioActual = evento.currentTarget;
+        if (espera.current) clearTimeout(espera.current);
+        // Una lista también espera un poco: con las flechas cambia en cada paso y no debe
+        // dejar una entrada del historial por cada opción que se cruza.
+        const esLista = campo instanceof HTMLSelectElement;
+        espera.current = setTimeout(
+          () => alFiltrar(new FormData(formularioActual), { reemplazar: !esLista }),
+          esLista ? ESPERA_LISTA_MS : ESPERA_BUSQUEDA_MS,
+        );
       }}
       // Diseño: los filtros en una fila que se parte sola; la búsqueda, el doble de ancha.
-      className="flex flex-wrap items-start gap-3 [&>*]:flex-[1_1_150px] [&>*:first-child]:flex-[2_1_260px]"
+      className={`flex flex-wrap items-start gap-3 [&>*]:flex-[1_1_150px] [&>*:first-child]:flex-[2_1_260px] ${clase}`}
     >
       {children}
-      <div className="flex flex-none! flex-wrap items-center gap-3 self-start pt-[27px]">
-        <Boton type="submit">Filtrar</Boton>
-        {hayFiltros ? (
-          <Link href={hrefLimpiar} className={`min-h-11 content-center px-1 ${ENLACE}`}>
-            Quitar filtros
-          </Link>
-        ) : null}
-      </div>
+      {enVivo ? null : (
+        <div className="flex flex-none! flex-wrap items-center gap-3 self-start pt-[27px]">
+          <Boton type="submit">Filtrar</Boton>
+          {hayFiltros && hrefLimpiar ? (
+            <Link href={hrefLimpiar} className={`min-h-11 content-center px-1 ${ENLACE}`}>
+              Quitar filtros
+            </Link>
+          ) : null}
+        </div>
+      )}
     </form>
   );
 }

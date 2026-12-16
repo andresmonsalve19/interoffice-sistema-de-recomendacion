@@ -20,10 +20,12 @@ import {
   esquemaFiltroProductos,
   esquemaInventario,
   esquemaProductoEdicion,
+  esquemaPreciosProducto,
   esquemaProductoNuevo,
   type FiltroProductos,
   type Inventario,
   type ProductoEdicion,
+  type PreciosProducto,
   type ProductoNuevo,
 } from './productos.esquemas.js';
 import { ProductosService } from './productos.service.js';
@@ -71,6 +73,22 @@ export class ProductosController {
     @ActorAdmin() actor: Actor,
   ) {
     return this.productos.cambiarInventario(id, cuerpo, actor);
+  }
+
+  /** Todas las listas juntas, o ninguna; cada precio queda en la auditoría. */
+  @Put(':id/precios')
+  fijarPrecios(
+    @Param('id', pipeId) id: string,
+    @Body(new ValidacionZod(esquemaPreciosProducto)) cuerpo: PreciosProducto,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.productos.fijarPrecios(id, cuerpo.precios, actor);
+  }
+
+  /** En cuántas cotizaciones y paquetes está: «Eliminar» lo pregunta antes. */
+  @Get(':id/usos')
+  usos(@Param('id', pipeId) id: string) {
+    return this.productos.usos(id);
   }
 
   @Get(':id/movimientos')

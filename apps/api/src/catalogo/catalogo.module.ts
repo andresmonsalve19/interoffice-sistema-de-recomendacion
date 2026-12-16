@@ -3,7 +3,10 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { CategoriasController } from './categorias.controller.js';
 import { CategoriasService } from './categorias.service.js';
 import { ImagenesController } from './imagenes.controller.js';
-import { ImagenesPublicasController } from './imagenes-publicas.controller.js';
+import {
+  ImagenesPanelController,
+  ImagenesPublicasController,
+} from './imagenes-publicas.controller.js';
 import { ImagenesService } from './imagenes.service.js';
 import { PaquetesController } from './paquetes.controller.js';
 import { PaquetesService } from './paquetes.service.js';
@@ -22,6 +25,7 @@ import { ProductosService } from './productos.service.js';
     ImagenesController,
     PaquetesController,
     ImagenesPublicasController,
+    ImagenesPanelController,
   ],
   providers: [CategoriasService, ProductosService, ImagenesService, PaquetesService],
 })
