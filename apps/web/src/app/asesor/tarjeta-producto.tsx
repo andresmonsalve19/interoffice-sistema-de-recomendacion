@@ -90,108 +90,118 @@ export const TarjetaProducto = memo(function TarjetaProducto({
   return (
     <article
       aria-labelledby={`${id}-titulo`}
-      className="flex w-full flex-col gap-3 rounded-tarjeta border border-filete bg-white p-4 shadow-tarjeta"
+      className="flex w-full flex-col overflow-hidden rounded-tarjeta border border-filete bg-white text-center shadow-tarjeta"
     >
-      {/* La foto sobre el piso arena del diseño «Luz del Caribe». */}
-      <div className="flex h-44 items-end justify-center rounded-[10px] bg-[linear-gradient(180deg,#fff_0_62%,var(--color-arena)_62%)] pb-2">
-        <Foto tarjeta={tarjeta} tamano={152} />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1">
-        <h3
-          id={`${id}-titulo`}
-          className="text-lg leading-snug font-bold text-balance break-words text-indigo"
-        >
-          {tarjeta.nombre}
-        </h3>
-        <p className="text-sm break-words text-suave">
-          {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
-          {tarjeta.referencia}
-          {tarjeta.codigo ? (
-            <>
-              {' '}
-              <span aria-hidden="true">·</span> Código{' '}
-              <span className="whitespace-nowrap">{tarjeta.codigo}</span>
-            </>
-          ) : null}
-        </p>
-        <p className="text-sm text-suave">{tarjeta.categoria}</p>
-        <Estado tarjeta={tarjeta} />
+      {/* La foto sobre el piso arena del diseño «Luz del Caribe», de borde a borde. */}
+      <div className="flex h-48 items-end justify-center bg-[linear-gradient(180deg,#fff_0_64%,var(--color-arena)_64%)] pb-3">
+        <Foto tarjeta={tarjeta} tamano={160} />
       </div>
 
-      {tarjeta.items.length > 0 ? (
-        <div className="text-sm">
-          <p className="font-medium">Incluye</p>
-          <ul className="list-disc pl-5 text-tinta">
-            {tarjeta.items.map((item) => (
-              <li key={item.id}>
-                {item.nombre} <span className="text-suave">({item.referencia})</span>
-              </li>
+      <div className="flex flex-1 flex-col items-center gap-3 px-5 pt-4 pb-5">
+        <div className="flex min-w-0 flex-col items-center gap-1">
+          <h3
+            id={`${id}-titulo`}
+            className="text-lg leading-snug font-bold text-balance break-words text-indigo"
+          >
+            {tarjeta.nombre}
+          </h3>
+          <p className="text-sm break-words text-suave">
+            {tarjeta.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
+            {tarjeta.referencia}
+            {tarjeta.codigo ? (
+              <>
+                {' '}
+                <span aria-hidden="true">·</span> Código{' '}
+                <span className="whitespace-nowrap">{tarjeta.codigo}</span>
+              </>
+            ) : null}
+          </p>
+          <p className="text-sm text-suave">{tarjeta.categoria}</p>
+        </div>
+        <Estado tarjeta={tarjeta} />
+
+        {tarjeta.items.length > 0 ? (
+          <div className="text-sm">
+            <p className="font-semibold text-tinta">Incluye</p>
+            <ul role="list" className="mt-1 flex flex-col gap-0.5 text-tinta">
+              {tarjeta.items.map((item) => (
+                <li key={item.id}>
+                  {item.nombre} <span className="text-suave">({item.referencia})</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {tarjeta.caracteristicas.length > 0 ? (
+          <ul role="list" className="flex flex-col gap-1 text-sm text-pretty text-tinta">
+            {tarjeta.caracteristicas.slice(0, 3).map((c, i) => (
+              <li key={i}>{c}</li>
             ))}
           </ul>
-        </div>
-      ) : null}
+        ) : null}
 
-      {tarjeta.caracteristicas.length > 0 ? (
-        <ul className="list-disc pl-5 text-sm text-tinta">
-          {tarjeta.caracteristicas.slice(0, 3).map((c, i) => (
-            <li key={i}>{c}</li>
-          ))}
-        </ul>
-      ) : null}
+        {/* Al pie: así el precio y los botones quedan a la misma altura en las tarjetas vecinas. */}
+        <div className="mt-auto flex w-full flex-col items-center gap-3 pt-2">
+          <div className="w-full rounded-[10px] bg-arena-clara px-3 py-2.5">
+            <Precio tarjeta={tarjeta} />
+          </div>
 
-      <Precio tarjeta={tarjeta} />
+          {esCotizable(tarjeta) ? (
+            <div className="flex w-full flex-col items-center gap-1.5">
+              <Boton
+                ancho
+                aria-disabled={alAgregar ? undefined : true}
+                aria-describedby={enCotizacion > 0 ? `${id}-en-cotizacion` : undefined}
+                onClick={() => alAgregar?.(tarjeta)}
+              >
+                {enCotizacion > 0 ? 'Agregar otra unidad' : 'Agregar a la cotización'}
+                <span className="sr-only">
+                  {enCotizacion > 0 ? ` de ${tarjeta.nombre}` : ` ${tarjeta.nombre}`}
+                </span>
+              </Boton>
+              {enCotizacion > 0 ? (
+                <span id={`${id}-en-cotizacion`} className="text-sm font-medium text-ok-texto">
+                  <span aria-hidden="true">✓ </span>
+                  {enCotizacion === 1 ? '1 en la cotización' : `${enCotizacion} en la cotización`}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
-      {esCotizable(tarjeta) ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Boton
-            aria-disabled={alAgregar ? undefined : true}
-            aria-describedby={enCotizacion > 0 ? `${id}-en-cotizacion` : undefined}
-            onClick={() => alAgregar?.(tarjeta)}
-          >
-            {enCotizacion > 0 ? 'Agregar otra unidad' : 'Agregar a la cotización'}
-            <span className="sr-only">
-              {enCotizacion > 0 ? ` de ${tarjeta.nombre}` : ` ${tarjeta.nombre}`}
-            </span>
-          </Boton>
-          {enCotizacion > 0 ? (
-            <span id={`${id}-en-cotizacion`} className="text-sm text-tinta">
-              {enCotizacion === 1 ? '1 en la cotización' : `${enCotizacion} en la cotización`}
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+            <label
+              className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-suave' : ''}`}
+            >
+              <input
+                type="checkbox"
+                checked={comparando}
+                aria-disabled={sinCupo || undefined}
+                aria-describedby={sinCupo ? `${id}-lleno` : undefined}
+                onChange={(e) => {
+                  if (sinCupo) return;
+                  alComparar(tarjeta.id, e.target.checked);
+                }}
+                className={`size-5 accent-accion ${sinCupo ? 'opacity-50' : ''} ${FOCO}`}
+              />
+              <span>
+                Comparar<span className="sr-only"> {tarjeta.nombre}</span>
+              </span>
+            </label>
+            <Boton
+              variante="enlace"
+              aria-disabled={alOtraOpcion ? undefined : true}
+              onClick={() => alOtraOpcion?.(tarjeta)}
+            >
+              Ver otra opción<span className="sr-only"> parecida a {tarjeta.nombre}</span>
+            </Boton>
+          </div>
+          {sinCupo ? (
+            <span id={`${id}-lleno`} className="-mt-2 text-xs text-suave">
+              Ya eligió {MAX_COMPARAR} para comparar.
             </span>
           ) : null}
         </div>
-      ) : null}
-
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <label
-          className={`inline-flex min-h-11 items-center gap-2 text-sm ${sinCupo ? 'text-suave' : ''}`}
-        >
-          <input
-            type="checkbox"
-            checked={comparando}
-            aria-disabled={sinCupo || undefined}
-            aria-describedby={sinCupo ? `${id}-lleno` : undefined}
-            onChange={(e) => {
-              if (sinCupo) return;
-              alComparar(tarjeta.id, e.target.checked);
-            }}
-            className={`size-5 accent-accion ${sinCupo ? 'opacity-50' : ''} ${FOCO}`}
-          />
-          <span>
-            Comparar<span className="sr-only"> {tarjeta.nombre}</span>
-          </span>
-        </label>
-        {sinCupo ? (
-          <span id={`${id}-lleno`} className="text-xs text-suave">
-            Ya eligió {MAX_COMPARAR} para comparar.
-          </span>
-        ) : null}
-        <Boton
-          variante="enlace"
-          aria-disabled={alOtraOpcion ? undefined : true}
-          onClick={() => alOtraOpcion?.(tarjeta)}
-        >
-          Ver otra opción<span className="sr-only"> parecida a {tarjeta.nombre}</span>
-        </Boton>
       </div>
     </article>
   );

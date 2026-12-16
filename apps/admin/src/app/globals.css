@@ -1,1 +1,24 @@
 @import 'tailwindcss';
+
+@layer base {
+  /*
+   * Tailwind 4 deja el cursor por defecto en los botones: lo que se puede pulsar muestra la
+   * mano, y lo deshabilitado, que no se puede.
+   */
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  select:not(:disabled),
+  summary,
+  label[for],
+  label:has(> input[type='checkbox']:not(:disabled)),
+  input[type='checkbox']:not(:disabled),
+  input[type='radio']:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  button[aria-disabled='true'],
+  [role='button'][aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+}

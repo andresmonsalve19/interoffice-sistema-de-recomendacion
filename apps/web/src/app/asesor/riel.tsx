@@ -33,7 +33,9 @@ export const ICONOS = {
 } as const;
 
 type PropsRiel = {
+  /** Abre o cierra «Hablar con un asesor» (la tarjeta va en «Mi cotización»). */
   alContacto: () => void;
+  contactoAbierto: boolean;
   alSalir: (evento: { currentTarget: HTMLElement }) => void;
   saliendo: boolean;
   /** Si la salida pide confirmar, el botón dice que abre la confirmación. */
@@ -46,7 +48,14 @@ type PropsRiel = {
  * El menú lateral índigo del escritorio (diseño aprobado, AsesorChat): Offi, Contacto y Salir.
  * Se abre y se cierra con el botón de arriba; en el celular lo reemplaza la barra de abajo.
  */
-export function Riel({ alContacto, alSalir, saliendo, salirExpandido, inicialAbierto }: PropsRiel) {
+export function Riel({
+  alContacto,
+  contactoAbierto,
+  alSalir,
+  saliendo,
+  salirExpandido,
+  inicialAbierto,
+}: PropsRiel) {
   const [abierto, setAbierto] = useState(inicialAbierto);
 
   function alternar() {
@@ -106,7 +115,7 @@ export function Riel({ alContacto, alSalir, saliendo, salirExpandido, inicialAbi
         <Icono d={ICONOS.offi} />
         Offi
       </a>
-      <button type="button" aria-haspopup="dialog" onClick={alContacto} className={item}>
+      <button type="button" aria-expanded={contactoAbierto} onClick={alContacto} className={item}>
         <Icono d={ICONOS.contacto} />
         Contacto
       </button>
