@@ -1,0 +1,12 @@
+Menú del panel
+Panel
+{{i.nombre}} {{i.cuenta}}
+Inteligencia artificial
+{{i.nombre}} {{i.cuenta}}
+{{i.nombre}} {{i.cuenta}}
+AE Administrador de ejemplo admin@example.com
+Mi cuenta
+Configuración
+Cerrar sesión
+AE
+Administrador de ejemplo admin@example.com

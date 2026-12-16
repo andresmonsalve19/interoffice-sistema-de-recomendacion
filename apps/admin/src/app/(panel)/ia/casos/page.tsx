@@ -50,7 +50,7 @@ type Mensaje = { texto: string; tono: 'exito' | 'error' | 'info' };
 
 export default function PaginaCasos() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando casos…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando casos…</p>}>
       <Casos />
     </Suspense>
   );
@@ -88,17 +88,17 @@ function Casos() {
         <h1
           ref={titulo}
           tabIndex={-1}
-          className={`rounded-sm text-2xl font-semibold text-neutral-900 ${FOCO}`}
+          className={`rounded-sm text-[28px] leading-tight font-bold text-indigo ${FOCO}`}
         >
           Memoria de casos exitosos
         </h1>
-        <p className="mt-1 max-w-3xl text-neutral-700">
+        <p className="mt-1 max-w-3xl text-suave">
           Conversaciones que salieron bien, resumidas en lo que necesitaba el cliente y cómo se
           resolvió. Cuando un cliente escribe algo parecido, el asesor recibe hasta 2 como ejemplo
           de qué preguntar y cómo responder; no los toma como precios ni como reglas. El texto va al
           proveedor de IA: no deje nombres, empresas ni datos de clientes.
         </p>
-        <p className="mt-2 max-w-3xl text-sm text-neutral-700">
+        <p className="mt-2 max-w-3xl text-sm text-suave">
           Un caso no se edita: si algo cambió, retírelo y cree otro. {AVISO_PROPUESTAS_CASO}
         </p>
       </div>
@@ -126,7 +126,7 @@ function Casos() {
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         {lleno ? (
-          <p className="text-sm text-neutral-900">
+          <p className="text-sm text-tinta">
             Ya hay {numero(datos.maximoActivos)} casos activos, el máximo. Retire alguno para crear
             otro.
           </p>
@@ -135,7 +135,7 @@ function Casos() {
             Escribir un caso nuevo
           </Link>
         )}
-        <p className="text-sm text-neutral-700">
+        <p className="text-sm text-suave">
           También puede guardar un caso desde una{' '}
           <Link href="/conversaciones" className={ENLACE}>
             conversación
@@ -191,7 +191,7 @@ function Casos() {
       ) : null}
 
       {filtros.pronto && datos ? (
-        <p className="text-sm text-neutral-900">
+        <p className="text-sm text-tinta">
           Se muestran solo los casos activos que se borran en los próximos {numero(datos.diasAviso)}{' '}
           días, ordenados por fecha de borrado, el más próximo primero.{' '}
           <Link href="/ia/casos" className={ENLACE} onClick={enfocarTitulo}>
@@ -200,7 +200,7 @@ function Casos() {
         </p>
       ) : null}
 
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {casos.cargando
           ? 'Cargando casos…'
           : datos
@@ -235,7 +235,7 @@ function Casos() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={5} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay casos con este filtro.'
                       : 'Aún no hay casos. El asesor responde sin ejemplos.'}
@@ -375,7 +375,7 @@ function Fila({
       <tr className={confirmando ? 'border-b-0' : FILA}>
         <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
           {fechaHora(fila.createdAt)}
-          <span className="mt-1 block text-xs text-neutral-700">
+          <span className="mt-1 block text-xs text-suave">
             {fila.creadoPor ? `por ${fila.creadoPor}` : 'por un admin eliminado'}
           </span>
         </th>
@@ -386,18 +386,18 @@ function Fila({
             >
               <span>
                 {resumenCaso(fila.consulta)}{' '}
-                <span className="text-neutral-700">(ver el caso completo)</span>
+                <span className="text-suave">(ver el caso completo)</span>
               </span>
             </summary>
             <dl className="mt-2 flex flex-col gap-2">
               {cortada ? (
                 <div>
-                  <dt className="font-medium text-neutral-700">Lo que necesitaba el cliente</dt>
+                  <dt className="font-medium text-suave">Lo que necesitaba el cliente</dt>
                   <dd className="whitespace-pre-line">{fila.consulta}</dd>
                 </div>
               ) : null}
               <div>
-                <dt className="font-medium text-neutral-700">Cómo se resolvió</dt>
+                <dt className="font-medium text-suave">Cómo se resolvió</dt>
                 <dd className="whitespace-pre-line">{fila.respuesta}</dd>
               </div>
             </dl>
@@ -411,7 +411,7 @@ function Fila({
             <span className="sr-only"> el caso {nombre}</span>
           </span>
           {fila.retiradoAt ? (
-            <span className="mt-1 block text-xs text-neutral-700">
+            <span className="mt-1 block text-xs text-suave">
               El {fechaHora(fila.retiradoAt)}
               {fila.retiradoPor ? ` por ${fila.retiradoPor}` : ''}
             </span>
@@ -427,7 +427,7 @@ function Fila({
               {borraEl ? (
                 <span
                   className={`mt-1 block text-xs whitespace-normal ${
-                    fila.seBorraPronto ? 'font-semibold text-neutral-900' : 'text-neutral-700'
+                    fila.seBorraPronto ? 'font-semibold text-tinta' : 'text-suave'
                   }`}
                 >
                   {fila.seBorraPronto ? 'Se borra pronto: el ' : 'Se borra el '}
@@ -436,7 +436,7 @@ function Fila({
               ) : null}
             </>
           ) : (
-            <span className="text-neutral-700">Escrito a mano</span>
+            <span className="text-suave">Escrito a mano</span>
           )}
         </td>
         <td className={TD}>

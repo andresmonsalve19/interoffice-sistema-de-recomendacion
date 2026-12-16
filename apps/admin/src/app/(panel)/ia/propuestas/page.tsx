@@ -36,7 +36,7 @@ const DEFINICION = { estado: ESTADOS_PROPUESTA } as const;
 
 export default function PaginaPropuestas() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando propuestas…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando propuestas…</p>}>
       <Propuestas />
     </Suspense>
   );
@@ -58,8 +58,10 @@ function Propuestas() {
         Volver a inteligencia artificial
       </Link>
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Propuestas del optimizador</h1>
-        <p className="mt-1 max-w-3xl text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">
+          Propuestas del optimizador
+        </h1>
+        <p className="mt-1 max-w-3xl text-suave">
           Cambios pequeños al prompt de un agente que el optimizador midió con el set dorado y que
           mejoraron frente al prompt activo. Ninguno se publica sin que un admin lo apruebe; después
           se puede volver a la versión anterior desde la página del agente.
@@ -92,7 +94,7 @@ function Propuestas() {
         />
       ) : null}
 
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {propuestas.cargando
           ? 'Cargando propuestas…'
           : datos
@@ -133,7 +135,7 @@ function Propuestas() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={7} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay propuestas con este filtro.'
                       : 'El optimizador aún no ha dejado propuestas.'}
@@ -154,7 +156,7 @@ function Propuestas() {
                       {NOMBRE_ESTADO_PROPUESTA[fila.estado]}
                     </Etiqueta>
                     {fila.revisadoAt ? (
-                      <span className="mt-1 block text-xs text-neutral-700">
+                      <span className="mt-1 block text-xs text-suave">
                         Revisada el {fechaHora(fila.revisadoAt)}
                       </span>
                     ) : null}

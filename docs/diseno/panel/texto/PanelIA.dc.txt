@@ -1,0 +1,97 @@
+Inteligencia artificial · Panel Interoffice
+Inteligencia artificial
+Las claves de los proveedores, el modelo de cada agente y sus prompts. Las claves se guardan cifradas: después de guardarlas solo se ven sus últimos 4 caracteres.
+{{t.nombre}}
+{{mensaje}}
+Agentes de IA
+Cada agente usa el proveedor y el modelo que se elija en la página de cada agente, y la versión activa de su prompt.
+Agente
+Qué hace
+Proveedor y modelo
+Temperatura
+Tope de tokens
+Prompt activo
+{{a.nombre}}
+{{a.tarea}}
+{{a.prov}} · {{a.modelo}} Sin configurar
+{{a.temp}}
+{{a.tope}}
+{{a.prompt}}
+Claves de los proveedores
+Guardar, cambiar o quitar una clave pide confirmar su identidad.
+{{k.prov}} {{k.estado}}
+{{k.detalle}}
+{{k.accion}}
+Quitar clave
+Claves anteriores, ya borradas
+Proveedor
+Terminaba en
+Guardada por
+Guardada el
+Quitada el
+OpenAI
+…Qx7d
+admin@example.com
+20/11/2026
+02/12/2026
+Precios de los modelos
+Registrar un precio
+Precios en dólares por millón de tokens, del más reciente al más antiguo. Un precio no se puede editar ni borrar. Cifras de ejemplo.
+Modelo
+Proveedor
+Estado
+Entrada
+Salida
+Lectura de caché
+Escritura en caché
+Rige desde
+gpt-5.4-mini
+OpenAI
+Vigente
+0,25
+2,00
+0,025
+Igual que la entrada
+01/12/2026 00:00
+claude-haiku-5-5
+Anthropic
+Vigente
+1,00
+5,00
+0,10
+1,25
+01/12/2026 00:00
+text-embedding-3-small
+OpenAI
+Vigente
+0,02
+0
+—
+—
+28/11/2026 00:00
+Casos exitosos
+Nuevo caso
+El asesor recibe hasta 2 casos parecidos como ejemplo. Sin datos personales, precios ni promesas.
+Creado
+Lo que necesitaba el cliente
+Estado
+Origen
+15/12/2026
+Sillas de gerente para jornadas de 8 horas, con apoyo lumbar.
+Activo
+De una conversación
+10/12/2026
+Rueda partida de una silla ejecutiva: qué repuesto le sirve.
+Activo
+Escrito a mano
+03/12/2026
+Interlocutoras para una sala de espera.
+Archivado
+Escrito a mano
+{{tituloClave}}
+Se guarda cifrada. Después solo se verán sus últimos 4 caracteres.
+Clave de {{claveDe}}
+Su contraseña
+Código de su aplicación
+Cancelar
+Guardar clave

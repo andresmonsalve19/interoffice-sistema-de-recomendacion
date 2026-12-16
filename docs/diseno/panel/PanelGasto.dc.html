@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Gasto de la IA · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.tile{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:4px}
+.tile .v{font-family:Poppins,sans-serif;font-size:30px;font-weight:700;color:#1B1F3B;font-variant-numeric:tabular-nums}
+.medidor{height:10px;border-radius:5px;background:#EFE6D2;overflow:hidden;margin-top:6px;position:relative}
+.medidor i{display:block;height:100%;background:#2D318C;border-radius:5px}
+.vivo{display:inline-flex;align-items:center;gap:8px;font-weight:600;color:#00602E;font-size:14px}
+.vivo::before{content:"";width:10px;height:10px;border-radius:50%;background:#00A551;box-shadow:0 0 0 4px rgba(0,165,81,.18)}
+.graf{display:grid;grid-template-columns:44px 1fr;gap:8px}
+.eje-y{display:flex;flex-direction:column;justify-content:space-between;font-size:12px;color:#5A5D74;text-align:right;height:200px;font-variant-numeric:tabular-nums}
+.area{position:relative;height:200px;border-bottom:1px solid #C9BFA6;display:flex;align-items:flex-end;gap:2px;background:repeating-linear-gradient(to top,transparent 0 49px,#F1EBDD 49px 50px)}
+.col-dia{flex:1;position:relative;height:100%;display:flex;align-items:flex-end;cursor:default;outline:none}
+.col-dia i{display:block;width:100%;background:#00357A;border-radius:4px 4px 0 0;min-height:2px}
+.col-dia.hoy i{background:#2D318C}
+.col-dia .tip{display:none;position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#1B1F3B;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;white-space:nowrap;z-index:2}
+.col-dia:hover .tip,.col-dia:focus-visible .tip{display:block}
+.col-dia:hover i,.col-dia:focus-visible i{background:#00843F}
+.eje-x{grid-column:2;display:flex;justify-content:space-between;font-size:12px;color:#5A5D74}
+.opc{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:2px solid #E6DFCF;border-radius:12px;cursor:pointer;min-height:44px}
+.opc:has(input:checked){border-color:#2D318C;background:#ECEDF6}
+.opc input{width:20px;height:20px;margin-top:2px;accent-color:#2D318C}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:14px}
+.fe-caja{position:relative;display:flex;flex-direction:column;gap:4px}
+.fe-et{font-size:13px;font-weight:600;color:#3D4060}
+.fe-boton{all:unset;box-sizing:border-box;min-height:48px;min-width:330px;padding:6px 14px;border:1px solid #D9D0BC;border-radius:12px;background:#fff;display:flex;align-items:center;gap:12px;cursor:pointer;font:500 14px Figtree,sans-serif;color:#1B1F3B}
+.fe-boton:hover{border-color:#2D318C}
+.fe-boton:focus-visible{outline:3px solid #00A551;outline-offset:2px}
+.fe-boton.abierto{border-color:#2D318C;box-shadow:0 0 0 3px #ECEDF6}
+.fe-boton svg{flex:none}
+.fe-boton .txt{display:flex;flex-direction:column;line-height:1.25;flex:1}
+.fe-boton .txt b{font-weight:700;font-size:14px}
+.fe-boton .txt span{font-size:13px;color:#5A5D74;font-variant-numeric:tabular-nums}
+.fe-fondo{position:fixed;inset:0;z-index:20;background:transparent}
+.fe-pop{position:absolute;top:calc(100% + 8px);left:0;z-index:21;width:820px;background:#fff;border:1px solid #E6DFCF;border-radius:16px;box-shadow:0 18px 48px rgba(27,31,59,.18),0 2px 6px rgba(27,31,59,.08);display:grid;grid-template-columns:210px 1fr;overflow:hidden}
+.fe-presets{border-right:1px solid #E6DFCF;background:#FCFAF4;padding:12px 8px;max-height:480px;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.fe-tit{font-size:12px;font-weight:700;color:#5A5D74;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px 4px}
+.fe-preset{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 10px;border-radius:10px;font-size:14px;cursor:pointer;color:#1B1F3B}
+.fe-preset:hover{background:#F4EFE3}
+.fe-preset input{width:18px;height:18px;margin:0;accent-color:#2D318C;cursor:pointer}
+.fe-preset.on{background:#ECEDF6;color:#2D318C;font-weight:600}
+.fe-sep{height:1px;background:#E6DFCF;margin:6px 10px}
+.fe-der{padding:16px 20px 18px;display:flex;flex-direction:column;gap:14px}
+.fe-meses{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.fe-flecha{all:unset;box-sizing:border-box;position:absolute;top:-4px;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;cursor:pointer;color:#2D318C}
+.fe-flecha:hover{background:#F4EFE3}
+.fe-flecha:focus-visible{outline:3px solid #00A551}
+.fe-flecha[aria-disabled="true"]{color:#C9C3B4;cursor:default;background:none}
+.fe-mes h3{margin:0 0 8px;text-align:center;font:600 15px Poppins,sans-serif;color:#1B1F3B;line-height:28px;text-transform:capitalize}
+.fe-cal{width:100%;border-collapse:separate;border-spacing:0 3px;font-size:14px}
+.fe-cal th{font-size:12px;font-weight:600;color:#5A5D74;padding:0 0 4px;text-align:center}
+.fe-cal td{padding:0;text-align:center;height:36px}
+.fe-cal td.r{background:#E3E4F6}
+.fe-cal td.ri{border-radius:999px 0 0 999px}
+.fe-cal td.rf{border-radius:0 999px 999px 0}
+.fe-cal td.ri.rf{border-radius:999px}
+.fe-dia{all:unset;box-sizing:border-box;width:36px;height:36px;border-radius:999px;display:inline-grid;place-items:center;cursor:pointer;font-variant-numeric:tabular-nums;color:#1B1F3B}
+button.fe-dia:hover{box-shadow:inset 0 0 0 1.5px #2D318C}
+button.fe-dia:focus-visible{outline:3px solid #00A551;outline-offset:1px}
+.fe-dia.hoy{font-weight:700;color:#00843F;box-shadow:inset 0 0 0 1.5px #00A551}
+.fe-dia.ext{background:#2D318C;color:#fff;font-weight:700;box-shadow:none}
+.fe-dia.fut{color:#B9B4A6;cursor:default}
+.fe-linea{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;border-top:1px solid #EFE8D8;padding-top:14px}
+.fe-campo{display:flex;flex-direction:column;gap:2px;min-width:150px;padding:6px 12px;border:1px solid #D9D0BC;border-radius:10px;background:#FCFAF4}
+.fe-campo span{font-size:12px;color:#5A5D74;font-weight:600}
+.fe-campo b{font-size:14px;font-variant-numeric:tabular-nums}
+.fe-campo.vivo{border-color:#2D318C;background:#fff}
+.fe-check{display:flex;align-items:center;gap:10px;min-height:44px;font-size:14px;font-weight:600;cursor:pointer}
+.fe-check input{width:20px;height:20px;margin:0;accent-color:#2D318C}
+.fe-ayuda{margin:0;font-size:13px;color:#5A5D74}
+.fe-pie{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:auto}
+.g-filtros{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px;padding-bottom:14px;border-bottom:1px solid #E6DFCF}
+.g-filtros .compara{margin:0;padding-bottom:13px;font-size:14px;color:#5A5D74}
+.tile .delta{font-size:13px;font-weight:600;color:#3D4060}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="gasto" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+      <h1 style="font-size: 28px; color: #2D318C">Gasto de la IA</h1>
+      <span class="vivo" role="status">En vivo</span>
+    </div>
+    <div class="g-filtros" role="group" aria-label="Periodo">
+      <div class="fe-caja">
+            <span class="fe-et" id="et-periodo">Periodo</span>
+            <button type="button" class="fe-boton {{feClase}}" aria-haspopup="dialog" aria-expanded="{{feExpandido}}" aria-describedby="et-periodo" onClick="{{alternarFechas}}">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2D318C" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>
+              <span class="txt"><b>{{periodoNombre}}</b><span>{{periodoRango}}</span></span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5A5D74" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>
+            </button>
+            <sc-if value="{{feAbierto}}" hint-placeholder-val="{{ false }}">
+              <div class="fe-fondo" onClick="{{cancelarFechas}}"></div>
+              <div class="fe-pop" role="dialog" aria-label="Elegir el periodo" onKeyDown="{{teclaFechas}}">
+                <div class="fe-presets" role="radiogroup" aria-label="Periodos rápidos">
+                  <sc-for list="{{presets}}" as="p" hint-placeholder-count="14">
+                    <sc-if value="{{p.esTitulo}}" hint-placeholder-val="{{ false }}"><span class="fe-tit">{{p.nombre}}</span></sc-if>
+                    <sc-if value="{{p.esSep}}" hint-placeholder-val="{{ false }}"><span class="fe-sep" aria-hidden="true"></span></sc-if>
+                    <sc-if value="{{p.esOpcion}}" hint-placeholder-val="{{ true }}"><label class="fe-preset {{p.clase}}"><input type="radio" name="{{p.grupo}}" checked="{{p.activo}}" onChange="{{p.elegir}}"><span>{{p.nombre}}</span></label></sc-if>
+                  </sc-for>
+                </div>
+                <div class="fe-der">
+                  <div class="fe-meses">
+                    <button type="button" class="fe-flecha" style="left: 0" aria-label="Ver los meses anteriores" onClick="{{mesesAtras}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+                    <sc-if value="{{puedeAdelante}}" hint-placeholder-val="{{ false }}"><button type="button" class="fe-flecha" style="right: 0" aria-label="Ver los meses siguientes" onClick="{{mesesAdelante}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button></sc-if>
+                    <sc-if value="{{noAdelante}}" hint-placeholder-val="{{ true }}"><span class="fe-flecha" style="right: 0" aria-disabled="true" title="No hay datos del futuro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></span></sc-if>
+                    <sc-for list="{{meses}}" as="m" hint-placeholder-count="2">
+                      <div class="fe-mes">
+                        <h3>{{m.titulo}}</h3>
+                        <table class="fe-cal">
+                          <caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">{{m.titulo}}</caption>
+                          <thead><tr><th scope="col" abbr="lunes">lun</th><th scope="col" abbr="martes">mar</th><th scope="col" abbr="miércoles">mié</th><th scope="col" abbr="jueves">jue</th><th scope="col" abbr="viernes">vie</th><th scope="col" abbr="sábado">sáb</th><th scope="col" abbr="domingo">dom</th></tr></thead>
+                          <tbody>
+                            <sc-for list="{{m.semanas}}" as="w" hint-placeholder-count="5">
+                              <tr><sc-for list="{{w.dias}}" as="d" hint-placeholder-count="7"><td class="{{d.celda}}"><sc-if value="{{d.boton}}" hint-placeholder-val="{{ true }}"><button type="button" class="fe-dia {{d.clase}}" aria-label="{{d.etiqueta}}" aria-pressed="{{d.marcado}}" onClick="{{d.elegir}}">{{d.num}}</button></sc-if><sc-if value="{{d.futuro}}" hint-placeholder-val="{{ false }}"><span class="fe-dia fut" aria-hidden="true">{{d.num}}</span></sc-if></td></sc-for></tr>
+                            </sc-for>
+                          </tbody>
+                        </table>
+                      </div>
+                    </sc-for>
+                  </div>
+                  <div class="fe-linea">
+                    <div class="fe-campo"><span>Desde</span><b>{{bDesde}}</b></div>
+                    <span aria-hidden="true" style="color: #5A5D74">–</span>
+                    <div class="fe-campo {{campoHasta}}"><span>Hasta</span><b>{{bHasta}}</b></div>
+                    <p class="fe-ayuda" aria-live="polite">{{bAyuda}}</p>
+                  </div>
+                  <div>
+                    <label class="fe-check"><input type="checkbox" checked="{{bCompara}}" onChange="{{alternarCompara}}"> Comparar con el periodo anterior</label>
+                    <sc-if value="{{bCompara}}" hint-placeholder-val="{{ true }}"><p class="fe-ayuda" style="margin-left: 30px">Se compara con {{bComparaTxt}}.</p></sc-if>
+                  </div>
+                  <div class="fe-pie">
+                    <span class="fe-ayuda">Las fechas van en hora de Colombia (Bogotá).</span>
+                    <div style="display: flex; gap: 8px"><button type="button" class="btn sec" onClick="{{cancelarFechas}}">Cancelar</button><button type="button" class="btn" onClick="{{aplicarFechas}}">Aplicar</button></div>
+                  </div>
+                </div>
+              </div>
+            </sc-if>
+          </div>
+      <p class="compara">{{comparaLinea}}</p>
+    </div>
+    <sc-if value="{{mensaje}}" hint-placeholder-val="{{ false }}"><p class="aviso ok" role="status"><span>{{mensaje}}</span></p></sc-if>
+
+    <section class="tiles" aria-label="Cifras del gasto">
+      <div class="tile"><span class="etq">Hoy, martes 15</span><span class="v">US${{hoy}}</span><span class="ayuda cifra">{{llamadas}} llamadas</span></div>
+      <div class="tile"><span class="etq">En el periodo</span><span class="v">US${{totalP}}</span><span class="ayuda cifra">{{periodoRango}}</span><sc-if value="{{comparar}}" hint-placeholder-val="{{ true }}"><span class="delta">{{deltaTxt}}</span></sc-if></div>
+      <div class="tile"><span class="etq">Tope de diciembre</span><span class="v">US${{mesV}}</span>
+        <div class="medidor" role="meter" aria-valuemin="0" aria-valuemax="60" aria-valuenow="34.8" aria-label="Gastado del tope mensual"><i style="width: 58%"></i></div>
+        <span class="ayuda">58 % del tope de US$60. El tope es mensual.</span></div>
+      <div class="tile"><span class="etq">Proyección del mes</span><span class="v" style="color: #9A4A00">US$71,90</span><span class="ayuda">Pasaría el tope hacia el 26 de diciembre.</span></div>
+      <div class="tile"><span class="etq">Promedio por conversación</span><span class="v">US$0,26</span><span class="ayuda cifra">{{convP}} conversaciones en el periodo</span></div>
+    </section>
+
+    <section class="sec-c">
+      <h2 style="font-size: 19px">{{tituloGraf}}</h2>
+      <div class="graf">
+        <div class="eje-y" aria-hidden="true"><sc-for list="{{ejeY}}" as="y" hint-placeholder-count="5"><span>{{y}}</span></sc-for></div>
+        <div class="area" role="img" aria-label="{{grafAria}}">
+          <sc-for list="{{barras}}" as="d" hint-placeholder-count="15">
+            <div class="col-dia {{d.clase}}" tabindex="0"><i style="height: {{d.alto}}"></i><span class="tip">{{d.etq}} · US${{d.valor}}</span></div>
+          </sc-for>
+        </div>
+        <div class="eje-x" aria-hidden="true"><sc-for list="{{ejeX}}" as="x" hint-placeholder-count="3"><span>{{x}}</span></sc-for></div>
+      </div>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+      <section class="sec-c" style="flex: 1 1 420px; min-width: 0">
+        <h2 style="font-size: 19px">Por agente</h2>
+        <div class="caja-t"><table class="t" style="width: 100%; min-width: 480px">
+          <thead><tr><th scope="col" style="width: 30%">Agente</th><th scope="col" style="width: 16%; text-align: right">Hoy</th><th scope="col" style="width: 18%; text-align: right">En el periodo</th><th scope="col" style="width: 18%; text-align: right">Llamadas</th><th scope="col" style="width: 18%; text-align: right">Tokens</th></tr></thead>
+          <tbody>
+            <sc-for list="{{agentes}}" as="a" hint-placeholder-count="4"><tr><th scope="row">{{a.nombre}}</th><td class="cifra" style="text-align: right">US${{a.hoy}}</td><td class="cifra" style="text-align: right">US${{a.periodo}}</td><td class="cifra" style="text-align: right">{{a.llamadas}}</td><td class="cifra" style="text-align: right">{{a.tokens}} M</td></tr></sc-for>
+          </tbody>
+        </table></div>
+      </section>
+      <section class="sec-c" style="flex: 1 1 380px; min-width: 0">
+        <h2 style="font-size: 19px">Por modelo</h2>
+        <div class="caja-t"><table class="t" style="width: 100%; min-width: 440px">
+          <thead><tr><th scope="col" style="width: 34%">Modelo</th><th scope="col" style="width: 18%">Proveedor</th><th scope="col" style="width: 16%; text-align: right">En el periodo</th><th scope="col" style="width: 16%; text-align: right">Llamadas</th><th scope="col" style="width: 16%; text-align: right">Tokens</th></tr></thead>
+          <tbody>
+            <sc-for list="{{modelos}}" as="m" hint-placeholder-count="2"><tr><th scope="row" class="mono">{{m.nombre}}</th><td>{{m.prov}}</td><td class="cifra" style="text-align: right">US${{m.periodo}}</td><td class="cifra" style="text-align: right">{{m.llamadas}}</td><td class="cifra" style="text-align: right">{{m.tokens}} M</td></tr></sc-for>
+          </tbody>
+        </table></div>
+      </section>
+    </div>
+
+    <form class="sec-c" onSubmit="{{guardar}}">
+      <h2 style="font-size: 19px">Presupuesto mensual</h2>
+      <p class="ayuda">Lo aplica la IA al atender clientes. Guardar pide confirmar su identidad.</p>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px">
+        <div class="campo"><label for="tp">Tope mensual en dólares (US$)</label><input id="tp" class="cifra" defaultValue="60"></div>
+        <div class="campo"><label for="al">Alertas (% del tope)</label><input id="al" class="cifra" defaultValue="50, 80, 100"><span class="ayuda">De 1 a 5 porcentajes enteros, separados por comas. Ejemplo: 50, 80, 100</span></div>
+      </div>
+      <fieldset style="border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px">
+        <legend style="font-weight: 600; margin-bottom: 8px">Al llegar al tope</legend>
+        <label class="opc"><input type="radio" name="tope" checked="{{conEco}}" onChange="{{degradar}}"><span><b>Seguir con un modelo más económico</b><br><span class="ayuda">La IA sigue atendiendo con el modelo económico que elija abajo.</span></span></label>
+        <label class="opc"><input type="radio" name="tope" checked="{{sinEco}}" onChange="{{bloquear}}"><span><b>Detener la IA</b><br><span class="ayuda">La IA deja de responder hasta el mes siguiente o hasta que suba el tope.</span></span></label>
+      </fieldset>
+      <sc-if value="{{conEco}}" hint-placeholder-val="{{ true }}">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px">
+          <div class="campo"><label for="ep">Proveedor del modelo económico</label><select id="ep"><option>OpenAI</option><option>Anthropic</option></select></div>
+          <div class="campo"><label for="em">Modelo económico</label><select id="em"><option>gpt-5.4-nano</option><option>gpt-5.4-mini</option></select></div>
+        </div>
+      </sc-if>
+      <div><button class="btn" type="submit">Guardar</button></div>
+    </form>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1460}}'>
+class Component extends DCLogic {
+  state = { hoy: 2.48, llamadas: 412, eco: true, mensaje: '', periodo: 'mes', desde: '2026-12-01', hasta: '2026-12-15', comparar: true, feAbierto: false, b: null, verDer: 2026 * 12 + 11, recientes: ['d7', 'mes', 'mesPas'] };
+  componentDidMount() {
+    this.t = setInterval(() => this.setState({ hoy: +(this.state.hoy + 0.01).toFixed(2), llamadas: this.state.llamadas + 2 }), 2500);
+  }
+  componentWillUnmount() { clearInterval(this.t); }
+  renderVals() {
+    const s = this.state;
+    const coma = (n) => n.toFixed(2).replace('.', ',');
+    const HOY = '2026-12-15';
+    const MES_N = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    const MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const DIA_N = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+    const aD = (x) => { const q = x.split('-').map(Number); return new Date(Date.UTC(q[0], q[1] - 1, q[2])); };
+    const aI = (d) => d.toISOString().slice(0, 10);
+    const mas = (x, n) => { const d = aD(x); d.setUTCDate(d.getUTCDate() + n); return aI(d); };
+    const dias = (a, z) => Math.round((aD(z) - aD(a)) / 86400000) + 1;
+    const corta = (x) => { const d = aD(x); return d.getUTCDate() + ' ' + MES_C[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+    const rango = (a, z) => {
+      if (a === z) return corta(a);
+      const x = aD(a), y = aD(z);
+      if (x.getUTCFullYear() === y.getUTCFullYear()) return x.getUTCDate() + ' ' + MES_C[x.getUTCMonth()] + ' – ' + corta(z);
+      return corta(a) + ' – ' + corta(z);
+    };
+    const finMes = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const iso = (y, m, d) => aI(new Date(Date.UTC(y, m, d)));
+    const lunes = mas(HOY, -((aD(HOY).getUTCDay() + 6) % 7));
+    const PRE = {
+      hoy: ['Hoy', HOY, HOY], ayer: ['Ayer', mas(HOY, -1), mas(HOY, -1)], hoyAyer: ['Hoy y ayer', mas(HOY, -1), HOY],
+      d7: ['Últimos 7 días', mas(HOY, -6), HOY], d14: ['Últimos 14 días', mas(HOY, -13), HOY], d28: ['Últimos 28 días', mas(HOY, -27), HOY], d30: ['Últimos 30 días', mas(HOY, -29), HOY],
+      semana: ['Esta semana', lunes, HOY], semPas: ['Semana pasada', mas(lunes, -7), mas(lunes, -1)],
+      mes: ['Este mes', '2026-12-01', HOY], mesPas: ['Mes pasado', '2026-11-01', '2026-11-30'], d90: ['Últimos 90 días', mas(HOY, -89), HOY],
+      anio: ['Este año', '2026-01-01', HOY], pers: ['Personalizado', null, null]
+    };
+    const ORDEN = ['hoy', 'ayer', 'hoyAyer', 'd7', 'd14', 'd28', 'd30', 'semana', 'semPas', 'mes', 'mesPas', 'd90', 'anio', 'pers'];
+    const anterior = (id, a, z) => {
+      if (id === 'mes') return ['2026-11-01', '2026-11-15'];
+      if (id === 'mesPas') return ['2026-10-01', '2026-10-31'];
+      const n = dias(a, z); return [mas(a, -n), mas(a, -1)];
+    };
+    const nombreDe = (id) => PRE[id][0];
+    const f = dias(s.desde, s.hasta) / 15;
+    const prev = anterior(s.periodo, s.desde, s.hasta);
+    const comparaLinea = s.comparar ? 'Comparado con ' + rango(prev[0], prev[1]) : 'Sin comparar';
+    const b = s.b || { periodo: s.periodo, desde: s.desde, hasta: s.hasta, compara: s.comparar, eligiendo: false };
+    const ponB = (cambios) => this.setState({ b: Object.assign({}, b, cambios) });
+    const verMes = (x) => { const d = aD(x); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+    const VER_MAX = 2026 * 12 + 11;
+    const elegirPre = (id) => {
+      if (id === 'pers') { ponB({ periodo: 'pers', eligiendo: false }); return; }
+      const q = PRE[id];
+      this.setState({ b: Object.assign({}, b, { periodo: id, desde: q[1], hasta: q[2], eligiendo: false }), verDer: Math.min(VER_MAX, Math.max(verMes(q[2]), verMes(q[1]) + 1)) });
+    };
+    const opcion = (id, grupo) => ({ esOpcion: true, esTitulo: false, esSep: false, nombre: nombreDe(id), grupo, activo: b.periodo === id, clase: b.periodo === id ? 'on' : '', elegir: () => elegirPre(id) });
+    const presets = [{ esTitulo: true, esSep: false, esOpcion: false, nombre: 'Usados hace poco' }]
+      .concat(s.recientes.map(id => opcion(id, 'recientes')))
+      .concat([{ esSep: true, esTitulo: false, esOpcion: false, nombre: '' }])
+      .concat(ORDEN.map(id => opcion(id, 'periodos')));
+    const meses = [s.verDer - 1, s.verDer].map(idx => {
+      const y = Math.floor(idx / 12), m = idx % 12;
+      const off = (new Date(Date.UTC(y, m, 1)).getUTCDay() + 6) % 7;
+      const n = finMes(y, m);
+      const celdas = [];
+      for (let i = 0; i < off; i++) celdas.push(null);
+      for (let d = 1; d <= n; d++) celdas.push(d);
+      while (celdas.length % 7) celdas.push(null);
+      const semanas = [];
+      for (let w = 0; w < celdas.length / 7; w++) {
+        semanas.push({ dias: celdas.slice(w * 7, w * 7 + 7).map((d, col) => {
+          if (d === null) return { boton: false, futuro: false, num: '', celda: '', clase: '', marcado: 'false', etiqueta: '', elegir: () => {} };
+          const x = iso(y, m, d);
+          const futuro = x > HOY;
+          const enR = x >= b.desde && x <= b.hasta && !futuro;
+          const ext = x === b.desde || x === b.hasta;
+          let celda = '';
+          if (enR && b.desde !== b.hasta) celda = 'r' + ((x === b.desde || col === 0 || d === 1) ? ' ri' : '') + ((x === b.hasta || col === 6 || d === n) ? ' rf' : '');
+          return {
+            boton: !futuro, futuro, num: d, celda,
+            clase: ext ? 'ext' : (x === HOY ? 'hoy' : ''), marcado: enR ? 'true' : 'false',
+            etiqueta: DIA_N[aD(x).getUTCDay()] + ' ' + d + ' de ' + MES_N[m] + ' de ' + y + (x === HOY ? ', hoy' : ''),
+            elegir: () => {
+              if (!b.eligiendo) { ponB({ periodo: 'pers', desde: x, hasta: x, eligiendo: true }); return; }
+              if (x < b.desde) ponB({ periodo: 'pers', desde: x, hasta: b.desde, eligiendo: false });
+              else ponB({ periodo: 'pers', hasta: x, eligiendo: false });
+            }
+          };
+        }) });
+      }
+      return { titulo: MES_N[m] + ' ' + y, semanas };
+    });
+    const bPrev = anterior(b.periodo, b.desde, b.hasta);
+    const nDias = dias(b.desde, b.hasta);
+    const cerrar = () => this.setState({ feAbierto: false, b: null });
+    const aplicar = () => {
+      const rec = b.periodo === 'pers' ? s.recientes : [b.periodo].concat(s.recientes.filter(x => x !== b.periodo)).slice(0, 3);
+      this.setState({ periodo: b.periodo, desde: b.desde, hasta: b.hasta, comparar: b.compara, feAbierto: false, b: null, recientes: rec });
+    };
+    const fechas = {
+      periodoNombre: nombreDe(s.periodo), periodoRango: rango(s.desde, s.hasta) + (s.desde === s.hasta ? '' : ' · ' + dias(s.desde, s.hasta) + ' días'), comparaLinea,
+      feAbierto: s.feAbierto, feClase: s.feAbierto ? 'abierto' : '', feExpandido: s.feAbierto ? 'true' : 'false',
+      alternarFechas: () => s.feAbierto ? cerrar() : this.setState({ feAbierto: true, b: null, verDer: Math.min(VER_MAX, Math.max(verMes(s.hasta), verMes(s.desde) + 1)) }),
+      cancelarFechas: cerrar, aplicarFechas: aplicar,
+      teclaFechas: (e) => { if (e.key === 'Escape') cerrar(); },
+      presets, meses,
+      mesesAtras: () => this.setState({ verDer: s.verDer - 1 }),
+      mesesAdelante: () => this.setState({ verDer: Math.min(VER_MAX, s.verDer + 1) }),
+      puedeAdelante: s.verDer < VER_MAX, noAdelante: s.verDer >= VER_MAX,
+      bDesde: corta(b.desde), bHasta: b.eligiendo ? 'Elija el último día' : corta(b.hasta), campoHasta: b.eligiendo ? 'vivo' : '',
+      bAyuda: b.eligiendo ? 'Toque el último día del periodo en el calendario.' : (nDias === 1 ? '1 día' : nDias + ' días'),
+      bCompara: b.compara, alternarCompara: () => ponB({ compara: !b.compara }), bComparaTxt: rango(bPrev[0], bPrev[1]),
+      comparar: s.comparar, sinComparar: !s.comparar
+    };
+    // Gasto de ejemplo por día: diciembre igual que antes; los demás días, un valor fijo por fecha.
+    const VAL_DIC = [1.9, 2.4, 2.1, 1.4, 1.6, 2.8, 3.1, 2.6, 2.2, 3.6, 2.9, 1.7, 1.32, 2.7];
+    const valor = (x) => {
+      if (x === HOY) return s.hoy;
+      if (x.slice(0, 7) === '2026-12') return VAL_DIC[+x.slice(8) - 1];
+      let h = 2166136261; for (const c of x) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+      h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+      return 1.2 + (h % 230) / 100;
+    };
+    const suma = (a, z) => { let v = 0; for (let i = 0; i < dias(a, z); i++) v += valor(mas(a, i)); return v; };
+    const nD = dias(s.desde, s.hasta);
+    const modo = nD <= 62 ? 'día' : nD <= 140 ? 'semana' : 'mes';
+    const cubos = [];
+    for (let i = 0; i < nD; i++) {
+      const x = mas(s.desde, i);
+      const clave = modo === 'día' ? x : modo === 'semana' ? 'w' + Math.floor(i / 7) : x.slice(0, 7);
+      const ult = cubos[cubos.length - 1];
+      if (ult && ult.clave === clave) { ult.hasta = x; ult.v += valor(x); } else cubos.push({ clave, desde: x, hasta: x, v: valor(x) });
+    }
+    const corto = (x) => { const d = aD(x); return d.getUTCDate() + ' ' + MES_C[d.getUTCMonth()]; };
+    const etqCubo = (c) => modo === 'día' ? corta(c.desde) : modo === 'semana' ? rango(c.desde, c.hasta) : MES_N[aD(c.desde).getUTCMonth()] + ' ' + aD(c.desde).getUTCFullYear();
+    const etqEje = (c) => modo === 'mes' ? MES_C[aD(c.desde).getUTCMonth()] + ' ' + aD(c.desde).getUTCFullYear() : corto(c.desde);
+    const maxV = Math.max(...cubos.map(c => c.v));
+    const paso = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(p => p * 4 >= maxV) || 1000;
+    const cifraEje = (v) => v === 0 ? '0' : 'US$' + (Number.isInteger(v) ? v : coma(v));
+    const totalP = suma(s.desde, s.hasta);
+    const totalPrev = suma(prev[0], prev[1]);
+    const cambio = (totalP - totalPrev) / totalPrev * 100;
+    const r = totalP / 34.8;
+    const miles = (n) => Math.round(n).toLocaleString('es-CO');
+    const AG = [['Asesor (Offi)', 1.82, 25.4, 5120, 24.1], ['Experto en repuestos', 0.21, 3.1, 640, 2.9], ['Cotizador', 0.19, 2.6, 910, 2.4], ['Guardián de políticas', 0.26, 3.7, 5980, 5.1]];
+    const MO = [['gpt-5.4-mini', 'OpenAI', 31.1, 6670, 29.4], ['claude-haiku-5-5', 'Anthropic', 3.7, 5980, 5.1]];
+    const tok = (n) => (n * r).toFixed(1).replace('.', ',');
+    return {
+      ...fechas,
+      totalP: coma(totalP), mesV: coma(suma('2026-12-01', HOY)), convP: miles(132 * r),
+      deltaTxt: (cambio >= 0 ? '+' : '−') + Math.abs(cambio).toFixed(0) + ' % frente a ' + rango(prev[0], prev[1]),
+      tituloGraf: 'Gasto por ' + modo + ' · ' + rango(s.desde, s.hasta),
+      grafAria: 'Gasto por ' + modo + ' del ' + rango(s.desde, s.hasta) + ': de US$' + coma(Math.min(...cubos.map(c => c.v))) + ' a US$' + coma(maxV) + '; total US$' + coma(totalP) + '.',
+      ejeY: [4, 3, 2, 1, 0].map(k => cifraEje(k * paso)),
+      ejeX: [cubos[0], cubos[Math.floor((cubos.length - 1) / 2)], cubos[cubos.length - 1]].map(etqEje),
+      barras: cubos.map(c => ({ etq: etqCubo(c), valor: coma(c.v), alto: Math.max(1, c.v / (paso * 4) * 100) + '%', clase: c.desde <= HOY && HOY <= c.hasta ? 'hoy' : '' })),
+      agentes: AG.map(a => ({ nombre: a[0], hoy: coma(a[1]), periodo: coma(a[2] * r), llamadas: miles(a[3] * r), tokens: tok(a[4]) })),
+      modelos: MO.map(m => ({ nombre: m[0], prov: m[1], periodo: coma(m[2] * r), llamadas: miles(m[3] * r), tokens: tok(m[4]) })),
+      hoy: coma(s.hoy), llamadas: s.llamadas.toLocaleString('es-CO'), mensaje: s.mensaje, conEco: s.eco, sinEco: !s.eco,
+      degradar: () => this.setState({ eco: true }),
+      bloquear: () => this.setState({ eco: false }),
+      guardar: (e) => { e.preventDefault(); this.setState({ mensaje: 'Confirmó su identidad. Presupuesto guardado.' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

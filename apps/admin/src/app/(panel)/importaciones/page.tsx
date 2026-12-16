@@ -39,7 +39,7 @@ export default function PaginaImportaciones() {
   return (
     <Suspense
       fallback={
-        <p role="status" className="text-neutral-700">
+        <p role="status" className="text-suave">
           Cargando importaciones…
         </p>
       }
@@ -63,8 +63,8 @@ function Importaciones() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-neutral-900">Importaciones</h1>
-          <p className="mt-1 max-w-prose text-neutral-700">
+          <h1 className="text-[28px] leading-tight font-bold text-indigo">Importaciones</h1>
+          <p className="mt-1 max-w-prose text-suave">
             Cargue clientes, stock o los precios de una lista desde Excel. Antes de aplicar, se ve
             qué cambia fila por fila; nada cambia hasta que usted lo confirme. Esta lista no se
             actualiza sola: el avance de una importación se sigue en su página.
@@ -113,7 +113,7 @@ function Importaciones() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {importaciones.cargando
           ? 'Cargando importaciones…'
           : datos
@@ -147,7 +147,7 @@ function Importaciones() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={6} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay importaciones con estos filtros.'
                       : 'Aún no hay importaciones.'}
@@ -172,7 +172,7 @@ function Importaciones() {
                     <td className={TD}>
                       {TIPOS_IMPORTACION[fila.tipo]}
                       {fila.lista ? (
-                        <span className="block text-neutral-700">
+                        <span className="block text-suave">
                           Lista {fila.lista.numero}: {fila.lista.nombre}
                         </span>
                       ) : null}

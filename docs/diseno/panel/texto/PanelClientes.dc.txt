@@ -1,0 +1,95 @@
+Clientes · Panel Interoffice
+Clientes
+58
+Importar desde Excel
+Nuevo cliente
+Buscar
+Lista
+Todas
+Lista 1
+Lista 2
+Estado
+Todos
+Activos
+Inactivos
+Se eliminó el cliente y sus datos.
+Cliente {{creado}} creado. Ya puede identificarse en el asesor con su documento.
+Nombre
+Documento
+Tipo
+Correo
+Lista
+Estado
+{{c.nombre}}
+{{c.doc}}
+{{c.tipo}}
+{{c.correo}}
+{{c.lista}}
+{{c.estado}}
+Mostrando {{clientes.length}} de 58. Todos son datos de prueba.
+Nuevo cliente
+Para crear un cliente a la vez. Para muchos, use Importar desde Excel
+. Queda en la auditoría.
+{{errorNuevo}}
+Tipo de cliente
+Empresa
+Persona natural
+Tipo de documento
+NIT
+Una empresa se identifica con NIT. CC · Cédula de ciudadanía
+CE · Cédula de extranjería
+NIT
+Nombre o razón social
+Número de documento
+Sin puntos ni DV.
+DV
+Se revisa contra el NIT al guardar.
+Lista de precios
+Lista 1 · CLIENTE FINAL
+Lista 2 · CLIENTE FINAL REPETITIVO
+Con la lista 2, el cliente debe escribir el código que le llega al correo.
+Correo
+Aquí le llegan los códigos y las cotizaciones.
+Activo
+Cancelar
+Crear cliente
+Volver a Clientes
+{{sel.nombre}}
+Activo Dato de prueba
+{{mensaje}}
+Datos del cliente
+Nombre o razón social
+Tipo de cliente
+Empresa
+Persona natural
+Tipo de documento
+NIT
+CC
+CE
+Número de documento
+Sin puntos ni DV.
+Lista de precios
+Lista 2 · CLIENTE FINAL REPETITIVO
+Lista 1 · CLIENTE FINAL
+Correo
+Aquí llegan los códigos de su lista.
+Activo
+Inactivo, su documento ya no da su lista: ve la lista por defecto.
+Guardar
+Cliente
+Origen Datos de prueba
+Autorización de datos Aceptada el 28/11/2026
+Cotizaciones 4
+Creado 28/11/2026
+Códigos equivocados
+Bloqueado: se escribieron 5 códigos equivocados (el tope es 5). No recibe códigos hasta las 16:40.
+Si no fue el cliente quien los escribió, poner en cero le da a esa persona otros 5 intentos. Confírmelo con el cliente antes.
+Poner en cero
+0 de 5 códigos equivocados. No está bloqueado.
+Eliminar al cliente
+También sirve para atender una solicitud de supresión de datos. Borra al cliente, sus códigos y sus sesiones; sus cotizaciones quedan sin cliente. No se puede deshacer. Para que solo deje de ver su lista, desactívelo.
+Eliminar cliente…
+¿Eliminar a {{sel.nombre}} y sus datos?
+Se borran para siempre. Puede que le pidamos confirmar con su contraseña y un código.
+Eliminar
+Cancelar

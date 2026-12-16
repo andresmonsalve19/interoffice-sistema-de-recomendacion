@@ -159,7 +159,7 @@ describe.skipIf(!conBd)('RepositorioAuthPrisma contra la BD (rol de la aplicaci√
         expiresAt: minutos(10),
         mfaVerificadaAt: null,
         revokedAt: null,
-        admin: { activo: true, nombre: 'Prueba' },
+        admin: { activo: true, nombre: 'Prueba', email: 'prueba-integracion@ejemplo.co' },
       });
       expect(await repositorio.buscarSesion('c'.repeat(64))).toBeNull();
 

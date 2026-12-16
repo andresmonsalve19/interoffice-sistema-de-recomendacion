@@ -1,0 +1,67 @@
+Mi cuenta · Panel Interoffice
+Mi cuenta
+{{inicial}}
+{{nombre}}
+{{correo}} · Administrador
+Verificación en dos pasos activa
+{{mensaje}}
+{{t.nombre}}
+Mis datos
+Con este correo entra al panel, y a él le llegan las alertas del gasto de la IA.
+Editar mis datos
+Nombre {{nombre}}
+Correo {{correo}}
+Rol Administrador (el panel tiene un solo rol)
+Último ingreso 15/12/2026, 08:15
+Cuenta creada 01/12/2026
+Cambiar la contraseña
+Al guardarla se le pedirá confirmar su identidad, y se cerrarán sus sesiones en los demás equipos. Si escribe mal la contraseña actual varias veces, la sesión se cierra por seguridad.
+Contraseña actual
+Contraseña nueva
+De 12 caracteres o más.
+Repita la contraseña nueva
+Cambiar la contraseña
+Una buena contraseña
+Tiene 12 caracteres o más. Una frase corta sirve.
+No se apoya en su nombre ni en su correo.
+No aparece en filtraciones conocidas: el panel lo revisa al guardarla.
+No la usa en otro sitio.
+App autenticadora
+Activa Configurada el {{fechaApp}}. Cada ingreso le pide el código de 6 dígitos.
+Si cambió de celular o perdió la app, configure la app nueva aquí. La anterior deja de servir en cuanto confirme.
+Cambiar de app autenticadora
+Códigos de recuperación
+Sirven para entrar si no tiene la app autenticadora. Cada código sirve una sola vez. Al generar códigos nuevos, los anteriores dejan de servir. Se le pedirá confirmar su identidad.
+EJEM-PLO1-AAAA EJEM-PLO2-BBBB EJEM-PLO3-CCCC EJEM-PLO4-DDDD EJEM-PLO5-EEEE EJEM-PLO6-FFFF EJEM-PLO7-GGGG EJEM-PLO8-HHHH EJEM-PLO9-JJJJ EJEM-PL10-KKKK
+Guárdelos en un lugar seguro: no se vuelven a mostrar.
+Generar 10 códigos nuevos
+Sesiones abiertas
+Equipos donde entró a su cuenta y que siguen activos. Una sesión se cierra sola tras 30 minutos sin uso o a las 8 horas. Si no reconoce una, ciérrela y cambie la contraseña. Se le pedirá confirmar su identidad.
+{{s.nav}}
+Este equipo
+Sin el código de la app
+IP {{s.ip}} · entró el {{s.inicio}} · último uso el {{s.uso}}
+Alguien escribió su contraseña y no ha puesto el código. Si no fue usted, ciérrela y cambie la contraseña.
+Cerrar
+Cerrar la sesión en todos los equipos
+Editar mis datos
+Para guardar se le pedirá confirmar su identidad.
+Nombre
+Correo
+Si lo cambia, desde ese momento entra al panel con el correo nuevo.
+Cancelar
+Guardar mis datos
+Cambiar de app autenticadora
+La app anterior deja de servir cuando confirme el código.
+1 Abra la app autenticadora en el celular nuevo y escanee este código.
+2 Código de 6 dígitos que muestra la app nueva
+Cancelar
+Activar la app nueva
+¿Generar códigos nuevos?
+Los códigos anteriores dejan de servir en cuanto se generen los nuevos.
+Cancelar
+Sí, generar códigos nuevos
+¿Cerrar la sesión en todos los equipos?
+Tendrá que volver a entrar aquí también.
+Cancelar
+Sí, cerrar todas

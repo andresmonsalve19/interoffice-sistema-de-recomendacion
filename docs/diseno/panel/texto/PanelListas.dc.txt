@@ -1,0 +1,36 @@
+Listas de precios · Panel Interoffice
+Listas de precios
+La lista por defecto la ven quienes no están registrados, los recién registrados, los clientes inactivos y los clientes asignados a ella. Las demás piden un código enviado al correo del cliente. Los precios son en pesos, sin IVA.
+Lista
+Vigencia
+Acceso
+Precios
+Clientes
+Lista {{l.num}} · {{l.nombre}}
+{{l.vigencia}}
+{{l.acceso}}
+{{l.precios}}
+{{l.clientes}}
+Las listas 1 y 2 vienen con el sistema. Sus precios se cargan desde Excel en Importaciones, o se cambian uno a uno en el detalle de la lista o en la ficha del producto.
+Volver a Listas de precios
+Lista {{sel.num}} · {{sel.nombre}}
+{{sel.texto}} {{sel.precios}} precios · {{sel.clientes}} clientes.
+{{mensaje}}
+{{error}}
+Datos de la lista
+Nombre
+Descripción (opcional)
+Vigencia (opcional)
+Como viene en el Excel, p. ej. «ABRIL 2026».
+El número y el acceso no cambian aquí.
+Guardar
+Productos y paquetes
+Buscar
+Toque un precio para cambiarlo. Enter guarda; Esc cancela. En pesos, sin IVA.
+Producto
+Código
+Precio sin IVA
+{{p.ref}}
+{{p.cod}}
+{{p.precio}}
+Mostrando {{precios.length}} de {{sel.precios}}.

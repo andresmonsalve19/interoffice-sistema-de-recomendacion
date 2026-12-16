@@ -1,0 +1,383 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "AccesoCel.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "asesor",
+      "title": "3 · Entrada (celular)",
+      "w": 390,
+      "x": 0,
+      "y": 1400
+    },
+    "AsesorChat.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "asesor",
+      "title": "2 · Chat y cotización (escritorio)",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "ChatCel.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "asesor",
+      "title": "4 · Chat (celular)",
+      "w": 390,
+      "x": 470,
+      "y": 1400
+    },
+    "CotizacionCel.dc.html": {
+      "h": 844,
+      "is_interactive": true,
+      "page": "asesor",
+      "title": "5 · Cotización (celular)",
+      "w": 390,
+      "x": 940,
+      "y": 1400
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "asesor",
+      "title": "1 · Entrada del cliente (escritorio)",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "Monitor.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "is_interactive": true,
+      "page": "monitor",
+      "title": "Página de estado (Uptime Kuma)",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "PanelAgente.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "IA: un agente",
+      "w": 1440,
+      "x": 1520,
+      "y": 3720
+    },
+    "PanelAuditoria.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Auditoría",
+      "w": 1440,
+      "x": 3040,
+      "y": 4500
+    },
+    "PanelClientes.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Clientes",
+      "w": 1440,
+      "x": 1520,
+      "y": 2220
+    },
+    "PanelConfiguracion.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Configuración",
+      "w": 1440,
+      "x": 6080,
+      "y": 4500
+    },
+    "PanelConversaciones.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Conversaciones",
+      "w": 1440,
+      "x": 4560,
+      "y": 1500
+    },
+    "PanelCotizaciones.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Cotizaciones",
+      "w": 1440,
+      "x": 0,
+      "y": 4500
+    },
+    "PanelCuenta.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Mi cuenta",
+      "w": 1440,
+      "x": 4560,
+      "y": 4500
+    },
+    "PanelGasto.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "IA: gasto en vivo",
+      "w": 1440,
+      "x": 3040,
+      "y": 3000
+    },
+    "PanelIA.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "IA: claves, agentes, precios y casos",
+      "w": 1440,
+      "x": 0,
+      "y": 3000
+    },
+    "PanelImportacion.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Importación de Excel",
+      "w": 1440,
+      "x": 3040,
+      "y": 1500
+    },
+    "PanelIngreso.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Ingreso con TOTP",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "PanelInicio.dc.html": {
+      "expand": "fill",
+      "h": 1700,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Inicio: tablero del negocio",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "PanelListas.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Listas de precios",
+      "w": 1440,
+      "x": 0,
+      "y": 1500
+    },
+    "PanelMenu.dc.html": {
+      "h": 980,
+      "page": "panel",
+      "title": "Menú del panel (componente)",
+      "w": 248,
+      "x": -408,
+      "y": 0
+    },
+    "PanelProducto.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Producto (detalle)",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "PanelProductos.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Productos",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "PanelPropuestas.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "IA: propuestas del optimizador",
+      "w": 1440,
+      "x": 4560,
+      "y": 3000
+    },
+    "PanelRetro.dc.html": {
+      "expand": "fill",
+      "h": 980,
+      "is_interactive": true,
+      "page": "panel",
+      "title": "Retroalimentación",
+      "w": 1440,
+      "x": 1520,
+      "y": 5220
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-15T15:00:00Z",
+    "v": 1
+  },
+  "designSystems": [],
+  "launch": {
+    "page": "asesor",
+    "view": "canvas"
+  },
+  "noteOrder": [
+    "t_asesor1",
+    "t_asesor2",
+    "n_asesor",
+    "t_panel1",
+    "t_panel2",
+    "t_panel3",
+    "t_panel4",
+    "t_monitor",
+    "n_monitor"
+  ],
+  "notes": {
+    "n_asesor": {
+      "fill": "orange",
+      "page": "asesor",
+      "text": "Prototipo con datos de ejemplo: los precios, el stock y el cliente son ficticios. Ningún formulario envía nada. Use Play en «1 · Entrada del cliente» para recorrer el flujo; en sus ajustes (Tweaks) puede escoger cliente de lista 1, de lista 2 o no registrado.",
+      "w": 380,
+      "x": 3060,
+      "y": 0
+    },
+    "n_monitor": {
+      "fill": "orange",
+      "page": "monitor",
+      "text": "El gasto de la IA en vivo está en el panel (Panel admin › IA: gasto en vivo). Esta página es la de Uptime Kuma con los colores de Interoffice; queda detrás de Cloudflare Access.",
+      "w": 380,
+      "x": 1360,
+      "y": 0
+    },
+    "t_asesor1": {
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "asesor",
+      "text": "Asesor en escritorio: entrada → chat → cotización",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "t_asesor2": {
+      "kind": "title1",
+      "maxW": 1330,
+      "page": "asesor",
+      "text": "Asesor en celular",
+      "w": 240,
+      "x": 0,
+      "y": 1100
+    },
+    "t_monitor": {
+      "kind": "title1",
+      "maxW": 1280,
+      "page": "monitor",
+      "text": "Monitoreo del servicio",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "t_panel1": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "panel",
+      "text": "Panel admin: ingreso, inicio y catálogo",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "t_panel2": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "panel",
+      "text": "Listas, clientes, importación y conversaciones",
+      "w": 240,
+      "x": 0,
+      "y": 1200
+    },
+    "t_panel3": {
+      "kind": "title1",
+      "maxW": 6000,
+      "page": "panel",
+      "text": "Inteligencia artificial",
+      "w": 240,
+      "x": 0,
+      "y": 2700
+    },
+    "t_panel4": {
+      "kind": "title1",
+      "maxW": 7520,
+      "page": "panel",
+      "text": "Seguimiento, cuenta y configuración",
+      "w": 240,
+      "x": 0,
+      "y": 4200
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "AsesorChat.dc.html",
+    "AccesoCel.dc.html",
+    "ChatCel.dc.html",
+    "CotizacionCel.dc.html",
+    "PanelMenu.dc.html",
+    "PanelIngreso.dc.html",
+    "PanelInicio.dc.html",
+    "PanelProductos.dc.html",
+    "PanelProducto.dc.html",
+    "PanelListas.dc.html",
+    "PanelClientes.dc.html",
+    "PanelImportacion.dc.html",
+    "PanelConversaciones.dc.html",
+    "PanelIA.dc.html",
+    "PanelAgente.dc.html",
+    "PanelGasto.dc.html",
+    "PanelPropuestas.dc.html",
+    "PanelCotizaciones.dc.html",
+    "PanelRetro.dc.html",
+    "PanelAuditoria.dc.html",
+    "PanelCuenta.dc.html",
+    "PanelConfiguracion.dc.html",
+    "Monitor.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "asesor",
+      "name": "Asesor (cliente)"
+    },
+    {
+      "id": "panel",
+      "name": "Panel admin"
+    },
+    {
+      "id": "monitor",
+      "name": "Monitoreo"
+    }
+  ],
+  "title": "Asesor Interoffice · Luz del Caribe (prototipo)"
+}

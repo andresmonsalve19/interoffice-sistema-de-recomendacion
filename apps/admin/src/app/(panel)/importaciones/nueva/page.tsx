@@ -146,8 +146,8 @@ export default function NuevaImportacion() {
         <Link href="/importaciones" className={`text-sm ${ENLACE}`}>
           Volver a importaciones
         </Link>
-        <h1 className="mt-4 text-2xl font-semibold text-neutral-900">Nueva importación</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="mt-4 text-[28px] leading-tight font-bold text-indigo">Nueva importación</h1>
+        <p className="mt-1 text-suave">
           Suba el archivo y revise la vista previa: muestra los errores por fila y lo que cambiaría.
           Nada cambia hasta que usted la aplique.
         </p>
@@ -193,7 +193,7 @@ export default function NuevaImportacion() {
           ) : null}
 
           {tipo === '' ? null : tipo === 'STOCK' ? (
-            <p className="text-sm text-neutral-700">
+            <p className="text-sm text-suave">
               El stock se importa siempre en modo «{MODOS_IMPORTACION.UPSERT.toLowerCase()}»:{' '}
               {explicacionModo('STOCK', 'UPSERT').toLowerCase()}
             </p>
@@ -202,7 +202,7 @@ export default function NuevaImportacion() {
               aria-describedby={`${idModo}-ayuda${errores.modo ? ` ${idModo}-error` : ''}`}
               className="flex flex-col gap-2"
             >
-              <legend className="text-sm font-medium text-neutral-900">Modo</legend>
+              <legend className="text-sm font-medium text-tinta">Modo</legend>
               {(Object.keys(MODOS_IMPORTACION) as ModoImportacion[]).map((valor) => (
                 <div key={valor} className="flex min-h-11 items-start gap-3">
                   <input
@@ -214,23 +214,23 @@ export default function NuevaImportacion() {
                     onChange={() => setModo(valor)}
                     aria-describedby={`${idModo}-${valor}-detalle`}
                     aria-invalid={errores.modo ? true : undefined}
-                    className="mt-1 size-5 accent-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700"
+                    className="mt-1 size-5 accent-accion focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accion-osc"
                   />
                   <div>
-                    <label htmlFor={`${idModo}-${valor}`} className="text-base text-neutral-900">
+                    <label htmlFor={`${idModo}-${valor}`} className="text-base text-tinta">
                       {MODOS_IMPORTACION[valor]}
                     </label>
-                    <p id={`${idModo}-${valor}-detalle`} className="text-sm text-neutral-700">
+                    <p id={`${idModo}-${valor}-detalle`} className="text-sm text-suave">
                       {explicacionModo(tipo, valor)}
                     </p>
                   </div>
                 </div>
               ))}
-              <p id={`${idModo}-ayuda`} className="text-sm text-neutral-700">
+              <p id={`${idModo}-ayuda`} className="text-sm text-suave">
                 Lo que se quitaría aparece en la vista previa antes de aplicar.
               </p>
               {errores.modo ? (
-                <p id={`${idModo}-error`} className="text-sm font-medium text-red-800">
+                <p id={`${idModo}-error`} className="text-sm font-medium text-error">
                   {errores.modo}
                 </p>
               ) : null}
@@ -239,7 +239,7 @@ export default function NuevaImportacion() {
 
           {tipo === '' ? null : (
             <div className="flex flex-col gap-2">
-              <p className="text-sm text-neutral-700">
+              <p className="text-sm text-suave">
                 {`¿No tiene el formato? Descargue la plantilla de ${TIPOS_IMPORTACION[tipo].toLowerCase()}, llénela y súbala.`}
               </p>
               <div>
@@ -252,7 +252,7 @@ export default function NuevaImportacion() {
                   Descargar la plantilla
                 </Boton>
               </div>
-              <p role="status" className="text-sm text-neutral-700">
+              <p role="status" className="text-sm text-suave">
                 {descargada}
               </p>
             </div>
@@ -277,7 +277,7 @@ export default function NuevaImportacion() {
                 Subir y revisar
               </Boton>
             </div>
-            <p role="status" className="text-sm text-neutral-700">
+            <p role="status" className="text-sm text-suave">
               {subida.ocupado ? 'Subiendo el archivo; puede tardar hasta un minuto.' : ''}
             </p>
           </div>

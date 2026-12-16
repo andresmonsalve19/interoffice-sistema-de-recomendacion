@@ -110,8 +110,8 @@ function CambioContrasena({ alCambiar }: { alCambiar: () => void }) {
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Contraseña</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Contraseña</h2>
+      <p className="mt-1 text-sm text-suave">
         Al guardarla se le pedirá confirmar su identidad, y se cerrarán sus sesiones en los demás
         equipos. Si escribe mal la contraseña actual varias veces, la sesión se cierra por
         seguridad.
@@ -232,8 +232,8 @@ function CodigosNuevos() {
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Códigos de recuperación</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Códigos de recuperación</h2>
+      <p className="mt-1 text-sm text-suave">
         Sirven para entrar si no tiene la app autenticadora. Al generar códigos nuevos, los
         anteriores dejan de servir. Se le pedirá confirmar su identidad.
       </p>
@@ -331,11 +331,11 @@ function SesionesAbiertas({ version }: { version: number }) {
       <h2
         ref={titulo}
         tabIndex={-1}
-        className="text-lg font-semibold text-neutral-900 focus:outline-none"
+        className="text-[19px] leading-snug font-bold text-tinta focus:outline-none"
       >
         Sesiones abiertas
       </h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <p className="mt-1 text-sm text-suave">
         Equipos donde entró a su cuenta y que siguen activos. Si no reconoce uno, ciérrelo y cambie
         la contraseña. Se le pedirá confirmar su identidad.
       </p>
@@ -346,35 +346,35 @@ function SesionesAbiertas({ version }: { version: number }) {
         />
         {sesiones === null ? (
           consulta.error ? null : (
-            <p className="text-sm text-neutral-700">Cargando las sesiones…</p>
+            <p className="text-sm text-suave">Cargando las sesiones…</p>
           )
         ) : (
-          <ul className="flex flex-col divide-y divide-neutral-200">
+          <ul className="flex flex-col divide-y divide-filete">
             {sesiones.map((sesion) => (
               <li
                 key={sesion.id}
                 className="flex flex-wrap items-center justify-between gap-3 py-3"
               >
                 <div className="min-w-0">
-                  <p className="font-medium text-neutral-900">
+                  <p className="font-medium text-tinta">
                     {describirNavegador(sesion.navegador)}
                     {sesion.actual ? (
-                      <span className="ml-2 rounded bg-emerald-50 px-2 py-0.5 text-sm font-normal text-emerald-900">
+                      <span className="ml-2 rounded bg-ok-fondo px-2 py-0.5 text-sm font-normal text-ok-texto">
                         Este equipo
                       </span>
                     ) : null}
                     {sesion.segundoFactor ? null : (
-                      <span className="ml-2 rounded bg-amber-50 px-2 py-0.5 text-sm font-normal text-amber-900">
+                      <span className="ml-2 rounded bg-aviso-fondo px-2 py-0.5 text-sm font-normal text-aviso-texto">
                         Sin el código de la app
                       </span>
                     )}
                   </p>
-                  <p className="text-sm text-neutral-700">
+                  <p className="text-sm text-suave">
                     IP {sesion.ip} · entró el {fechaHora(sesion.inicio)} · último uso el{' '}
                     {fechaHora(sesion.ultimoUso)}
                   </p>
                   {sesion.segundoFactor ? null : (
-                    <p className="text-sm text-neutral-700">
+                    <p className="text-sm text-suave">
                       Alguien escribió su contraseña y no ha puesto el código. Si no fue usted,
                       ciérrela y cambie la contraseña.
                     </p>
@@ -438,8 +438,8 @@ function Sesiones() {
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Sesiones</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Sesiones</h2>
+      <p className="mt-1 text-sm text-suave">
         Si dejó el panel abierto en otro equipo o cree que alguien conoce su contraseña, cierre la
         sesión en todos los equipos, incluido este.
       </p>
@@ -495,7 +495,7 @@ export default function PaginaCuenta() {
   const [versionSesiones, setVersionSesiones] = useState(0);
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-neutral-900">Mi cuenta</h1>
+      <h1 className="text-[28px] leading-tight font-bold text-indigo">Mi cuenta</h1>
       <CambioContrasena alCambiar={() => setVersionSesiones((v) => v + 1)} />
       <CodigosNuevos />
       <SesionesAbiertas version={versionSesiones} />

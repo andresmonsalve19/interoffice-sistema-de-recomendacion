@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Cotizaciones · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.boton-fila{all:unset;cursor:pointer;color:#2D318C;font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center}
+.boton-fila:focus-visible{outline:3px solid #2D318C;outline-offset:2px;border-radius:4px}
+.dl{display:grid;grid-template-columns:150px 1fr;gap:10px 14px;margin:0}
+.dl dt{color:#5A5D74}
+.dl dd{margin:0;font-weight:600}
+.totales{display:grid;grid-template-columns:1fr auto;gap:8px 24px;justify-content:end;margin-left:auto;min-width:300px}
+.totales span:nth-child(odd){color:#5A5D74;text-align:right}
+.totales span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.totales .gran{font-family:Poppins,sans-serif;font-size:22px;color:#1B1F3B}
+.r{text-align:right}
+.regreso{all:unset;box-sizing:border-box;align-self:flex-start;display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px 6px 6px;border:1.5px solid #D9D0BC;border-radius:999px;background:#fff;color:#2D318C;font:700 16px/1.15 Figtree,sans-serif;text-decoration:none;cursor:pointer;box-shadow:0 1px 2px rgba(27,31,59,.06);transition:background .15s,border-color .15s,box-shadow .15s}
+.regreso .flecha{width:40px;height:40px;border-radius:50%;background:#2D318C;display:grid;place-items:center;flex:none;transition:transform .18s ease-out,background .15s}
+.regreso .flecha svg{width:22px;height:22px}
+.regreso .txt{display:flex;flex-direction:column;gap:1px;text-align:left}
+.regreso .txt small{font:600 12px Figtree,sans-serif;color:#5A5D74;letter-spacing:.01em}
+.regreso:hover{background:#ECEDF6;border-color:#2D318C;box-shadow:0 4px 14px rgba(45,49,140,.14)}
+.regreso:hover .flecha{transform:translateX(-3px);background:#23266F}
+.regreso:focus-visible{outline:3px solid #2D318C;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.regreso,.regreso .flecha{transition:none}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="cotizaciones" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+
+    <sc-if value="{{enLista}}" hint-placeholder-val="{{ true }}">
+      <div>
+        <h1 style="font-size: 28px; color: #2D318C">Cotizaciones</h1>
+        <p style="margin-top: 6px; color: #5A5D74; max-width: 78ch">Las cotizaciones que generó el asesor, de la más reciente a la más antigua: el subtotal sin IVA, el IVA y el total con IVA, en pesos colombianos. Abrir una queda registrado en la auditoría, porque muestra los correos a los que se envió.</p>
+      </div>
+      <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end">
+        <div class="campo" style="min-width: 220px"><label for="fl">Lista de precios</label><select id="fl"><option>Todas</option><option>Lista 1</option><option>Lista 2</option></select></div>
+        <div class="campo"><label for="fd">Desde</label><input id="fd" type="date" defaultValue="2026-12-01"></div>
+        <div class="campo"><label for="fh">Hasta</label><input id="fh" type="date" defaultValue="2026-12-15"></div>
+      </div>
+      <p class="ayuda">5 cotizaciones.</p>
+      <div class="caja-t">
+        <table class="t" style="width: 100%; min-width: 960px">
+          <thead><tr><th scope="col" style="width: 11%">Número</th><th scope="col" style="width: 13%">Fecha</th><th scope="col" style="width: 24%">Cliente</th><th scope="col" style="width: 8%">Lista</th><th scope="col" style="width: 7%" class="r">Ítems</th><th scope="col" style="width: 13%" class="r">Subtotal</th><th scope="col" style="width: 11%" class="r">IVA</th><th scope="col" style="width: 13%" class="r">Total</th></tr></thead>
+          <tbody>
+            <sc-for list="{{cots}}" as="c" hint-placeholder-count="5">
+              <tr><th scope="row"><button class="boton-fila mono" type="button" onClick="{{c.abrir}}">{{c.num}}</button></th><td class="cifra">{{c.fecha}}</td><td>{{c.cliente}}</td><td>{{c.lista}}</td><td class="num r">{{c.items}}</td><td class="num r">${{c.sub}}</td><td class="num r">${{c.iva}}</td><td class="num r" style="font-weight: 700">${{c.total}}</td></tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{enDetalle}}" hint-placeholder-val="{{ false }}">
+      <button class="regreso" type="button" onClick="{{volver}}"><span class="flecha" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg></span><span class="txt"><small>Volver a</small>Cotizaciones</span></button>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+        <h1 style="font-size: 28px; color: #2D318C">Cotización COT-0042</h1><span class="chip neu">Dato de prueba</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+        <section class="sec-c" style="flex: 1 1 340px">
+          <h2 style="font-size: 19px">Datos de la cotización</h2>
+          <dl class="dl">
+            <dt>Número</dt><dd class="mono">COT-0042</dd>
+            <dt>Fecha</dt><dd class="cifra">15/12/2026, 10:58</dd>
+            <dt>Cliente</dt><dd><a href="PanelClientes.dc.html" style="color: #2D318C">ALMACÉN PROFESIONAL</a></dd>
+            <dt>Lista de precios</dt><dd>Lista 2 · CLIENTE FINAL REPETITIVO</dd>
+            <dt>Conversación</dt><dd><a href="PanelConversaciones.dc.html" style="color: #2D318C">Abrir la conversación</a></dd>
+            <dt>Destino</dt><dd style="font-weight: 400">almacen.profesional@example.com<br><span class="ayuda">Enviada el 15/12/2026, 10:59</span></dd>
+          </dl>
+        </section>
+        <section class="sec-c" style="flex: 2 1 560px; min-width: 0">
+          <h2 style="font-size: 19px">Productos</h2>
+          <div class="caja-t"><table class="t" style="width: 100%; min-width: 560px">
+            <thead><tr><th scope="col" style="width: 40%">Producto</th><th scope="col" style="width: 14%" class="r">Cantidad</th><th scope="col" style="width: 22%" class="r">Precio unitario</th><th scope="col" style="width: 24%" class="r">Subtotal</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">MILO GR</th><td class="num r">6</td><td class="num r">$510.000</td><td class="num r">$3.060.000</td></tr>
+              <tr><th scope="row">BRUNA<br><span class="chip av" style="margin-top: 4px">Confirmar cantidad</span></th><td class="num r">4</td><td class="num r">$720.000</td><td class="num r">$2.880.000</td></tr>
+              <tr><th scope="row">MILO PR<br><span class="chip neu" style="margin-top: 4px">Paquete</span></th><td class="num r">2</td><td class="num r">$450.000</td><td class="num r">$900.000</td></tr>
+            </tbody>
+          </table></div>
+          <div class="totales">
+            <span>Subtotal sin IVA</span><span>$6.840.000</span>
+            <span>IVA 19 %</span><span>$1.299.600</span>
+            <span>Total con IVA</span><span class="gran">$8.139.600</span>
+          </div>
+          <p class="ayuda">Los precios se copiaron de la lista 2 al momento de cotizar. Si la lista cambia después, esta cotización no cambia.</p>
+        </section>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  state = { abierta: false };
+  renderVals() {
+    const f = (n) => n.toLocaleString('es-CO');
+    const base = [
+      ['COT-0042', '15/12/2026', 'ALMACÉN PROFESIONAL', 'Lista 2', 12, 6840000],
+      ['COT-0041', '14/12/2026', 'COMERCIAL DEL CARIBE', 'Lista 1', 3, 1890000],
+      ['COT-0040', '12/12/2026', 'Sin identificar', 'Lista 1', 1, 630000],
+      ['COT-0039', '10/12/2026', 'COMERCIALIZADORA ANDINA', 'Lista 2', 20, 10200000],
+      ['COT-0038', '05/12/2026', 'COMERCIALIZADORA FÉNIX', 'Lista 1', 8, 4320000]
+    ];
+    return {
+      enLista: !this.state.abierta, enDetalle: this.state.abierta,
+      cots: base.map(([num, fecha, cliente, lista, items, sub]) => {
+        const iva = Math.round(sub * 0.19);
+        return { num, fecha, cliente, lista, items, sub: f(sub), iva: f(iva), total: f(sub + iva), abrir: () => this.setState({ abierta: true }) };
+      }),
+      volver: () => this.setState({ abierta: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

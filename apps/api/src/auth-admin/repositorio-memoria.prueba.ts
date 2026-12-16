@@ -131,7 +131,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
   buscarSesion(tokenHash: string): Promise<SesionGuardada | null> {
     const sesion = [...this.sesiones.values()].find((s) => s.tokenHash === tokenHash);
     if (!sesion) return Promise.resolve(null);
-    const { activo, nombre } = this.admin(sesion.adminId);
+    const { activo, nombre, email } = this.admin(sesion.adminId);
     return Promise.resolve({
       id: sesion.id,
       adminId: sesion.adminId,
@@ -140,7 +140,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
       mfaVerificadaAt: sesion.mfaVerificadaAt,
       reauthAt: sesion.reauthAt,
       revokedAt: sesion.revokedAt,
-      admin: { activo, nombre },
+      admin: { activo, nombre, email },
     });
   }
 

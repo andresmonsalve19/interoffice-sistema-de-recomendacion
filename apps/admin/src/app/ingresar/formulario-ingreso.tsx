@@ -2,10 +2,12 @@
 
 import { useRouter } from 'next/navigation';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { CodigoSeis } from '../../componentes/codigo-seis';
 import { CodigosRecuperacion } from '../../componentes/codigos-recuperacion';
 import { CodigoQr } from '../../componentes/qr';
+import { BotonRegreso } from '../../componentes/regreso';
 import { type EstadoTurnstile, Turnstile } from '../../componentes/turnstile';
-import { Aviso, Boton, Campo, RegionMensaje, Tarjeta } from '../../componentes/ui';
+import { AYUDA, Aviso, Boton, Campo, RegionMensaje } from '../../componentes/ui';
 import { esError, mensajeDe, pedirApi } from '../../lib/api';
 import {
   esCodigoRecuperacionValido,
@@ -75,6 +77,14 @@ function valorDe(evento: FormEvent<HTMLFormElement>, nombre: string): string {
 }
 
 /**
+ * Enfoca después de que React pinte el error: así el lector de pantalla lee el campo ya marcado
+ * como inválido y con su error (WCAG 3.3.1).
+ */
+function enfocarDespues(enfocar: () => void) {
+  requestAnimationFrame(enfocar);
+}
+
+/**
  * Login del panel en dos pasos (docs/03 §11): correo + contraseña + Turnstile, y luego el
  * código de la app autenticadora, un código de recuperación o, la primera vez, el enrolamiento.
  * Si se recarga en el segundo paso, se vuelve a empezar: el token CSRF solo vive en memoria.
@@ -92,7 +102,8 @@ export function FormularioIngreso({
   const titulo = useRef<HTMLHeadingElement>(null);
   const campoCorreo = useRef<HTMLInputElement>(null);
   const campoContrasena = useRef<HTMLInputElement>(null);
-  const campoCodigo = useRef<HTMLInputElement>(null);
+  /** La casilla del código: las 6 de la app o el campo del código de recuperación. */
+  const campoCodigo = useRef<{ focus: () => void; valor?: () => string } | null>(null);
   const campoNueva = useRef<HTMLInputElement>(null);
   const campoConfirmacion = useRef<HTMLInputElement>(null);
   const enviandoRef = useRef(false);
@@ -232,7 +243,7 @@ export function FormularioIngreso({
     setErrores(nuevos);
     if (nuevos.correo || nuevos.contrasena) {
       setMensaje(null);
-      (nuevos.correo ? campoCorreo : campoContrasena).current?.focus();
+      enfocarDespues(() => (nuevos.correo ? campoCorreo : campoContrasena).current?.focus());
       return;
     }
     if (!tokenTurnstile) {
@@ -260,7 +271,7 @@ export function FormularioIngreso({
       } catch (causa) {
         error(mensajeDe(causa));
         setContrasena('');
-        campoContrasena.current?.focus();
+        enfocarDespues(() => campoContrasena.current?.focus());
       } finally {
         // Cada token de Turnstile sirve una sola vez.
         setTokenTurnstile(null);
@@ -277,7 +288,7 @@ export function FormularioIngreso({
     } else {
       error(mensajeDe(causa));
     }
-    campoCodigo.current?.focus();
+    enfocarDespues(() => campoCodigo.current?.focus());
   }
 
   async function enviarSegundoPaso(
@@ -286,7 +297,8 @@ export function FormularioIngreso({
   ) {
     evento.preventDefault();
     if (enviandoRef.current) return;
-    const escrito = valorDe(evento, 'codigo');
+    // Las casillas se leen en pantalla; el campo de recuperación, del formulario.
+    const escrito = campoCodigo.current?.valor?.() ?? valorDe(evento, 'codigo');
     const valido = modo === 'app' ? esTotpValido(escrito) : esCodigoRecuperacionValido(escrito);
     if (!valido) {
       setErrores({
@@ -295,7 +307,7 @@ export function FormularioIngreso({
             ? ERROR_TOTP
             : 'Un código de recuperación tiene 24 letras y números, como ABCD-EFGH-IJKL-MNOP-QRST-UVWX.',
       });
-      campoCodigo.current?.focus();
+      enfocarDespues(() => campoCodigo.current?.focus());
       return;
     }
     setErrores({});
@@ -325,7 +337,8 @@ export function FormularioIngreso({
   async function activar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     if (enviandoRef.current) return;
-    const escrito = valorDe(evento, 'codigo');
+    // Las casillas se leen en pantalla; el campo de recuperación, del formulario.
+    const escrito = campoCodigo.current?.valor?.() ?? valorDe(evento, 'codigo');
     const nuevaEnviada = valorDe(evento, 'nueva');
     const nuevos: typeof errores = {};
     if (largoContrasena(nuevaEnviada) < MIN_CONTRASENA) {
@@ -338,12 +351,12 @@ export function FormularioIngreso({
     setErrores(nuevos);
     if (nuevos.nueva || nuevos.confirmacion || nuevos.codigo) {
       // El foco va al primer campo con error (WCAG 3.3.1).
-      (nuevos.nueva
+      const campo = nuevos.nueva
         ? campoNueva
         : nuevos.confirmacion
           ? campoConfirmacion
-          : campoCodigo
-      ).current?.focus();
+          : campoCodigo;
+      enfocarDespues(() => campo.current?.focus());
       return;
     }
     await conEnvio(async () => {
@@ -361,7 +374,7 @@ export function FormularioIngreso({
         if (esError(causa, 'no_autenticado')) return volverAEmpezar(VENCIO_SEGUNDO_PASO);
         if (ERRORES_CONTRASENA_NUEVA.some((codigoError) => esError(causa, codigoError))) {
           setErrores({ nueva: mensajeDe(causa) });
-          campoNueva.current?.focus();
+          enfocarDespues(() => campoNueva.current?.focus());
           return;
         }
         if (esError(causa, 'conflicto')) {
@@ -385,40 +398,44 @@ export function FormularioIngreso({
     }
   }
 
+  /** Título de cada paso (diseño: Poppins de 24 px en índigo, centrado). */
   const encabezado = (texto: string, detalle?: ReactNode) => (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5 text-center">
       <h2
         ref={titulo}
         tabIndex={-1}
-        className="text-xl font-semibold text-neutral-900 outline-none"
+        className="text-2xl leading-tight font-bold text-indigo outline-none"
       >
         {texto}
       </h2>
-      {detalle ? <div className="text-sm text-neutral-700">{detalle}</div> : null}
+      {detalle ? (
+        <div className={`${AYUDA} mx-auto max-w-[34ch] text-[15px]`}>{detalle}</div>
+      ) : null}
     </div>
   );
 
-  const campoTotp = (ayuda: string) => (
-    <Campo
-      ref={campoCodigo}
+  const campoTotp = (etiqueta: string, ayuda?: string, grande = false) => (
+    <CodigoSeis
+      ref={(control) => {
+        campoCodigo.current = control;
+      }}
       key="app"
-      etiqueta="Código de 6 dígitos"
+      etiqueta={etiqueta}
       ayuda={ayuda}
-      name="codigo"
-      inputMode="numeric"
-      autoComplete="one-time-code"
-      pattern="[0-9 ]*"
-      required
-      maxLength={7}
-      value={codigo}
-      onChange={(e) => setCodigo(e.target.value)}
+      valor={codigo}
+      alCambiar={setCodigo}
       error={errores.codigo ?? null}
-      readOnly={enviando}
+      soloLectura={enviando}
+      grande={grande}
     />
   );
 
+  const enSegundoPaso = paso.tipo === 'totp' || paso.tipo === 'enrolar';
+  const mostrarPasos = paso.tipo === 'credenciales' || enSegundoPaso;
+
   return (
-    <Tarjeta className="flex flex-col gap-5">
+    <div className="flex w-full max-w-[460px] flex-col gap-[18px] rounded-tarjeta border border-filete bg-white p-6 shadow-tarjeta sm:p-9">
+      {mostrarPasos ? <Pasos segundo={enSegundoPaso} /> : null}
       {aviso ? <Aviso tono="info">{aviso}</Aviso> : null}
       {/* Una sola región para todos los pasos: queda montada y anuncia cada mensaje. */}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
@@ -430,7 +447,7 @@ export function FormularioIngreso({
           noValidate
           className="flex flex-col gap-4"
         >
-          {encabezado('Ingresar')}
+          {encabezado('Ingrese al panel')}
           <Campo
             ref={campoCorreo}
             etiqueta="Correo"
@@ -458,8 +475,8 @@ export function FormularioIngreso({
             error={errores.contrasena ?? null}
             readOnly={enviando}
           />
-          <div role="group" aria-labelledby={idTituloTurnstile} className="flex flex-col gap-1.5">
-            <p id={idTituloTurnstile} className="text-sm font-medium text-neutral-900">
+          <div role="group" aria-labelledby={idTituloTurnstile} className="flex flex-col gap-2">
+            <p id={idTituloTurnstile} className="sr-only">
               Verificación de seguridad
             </p>
             <Turnstile
@@ -469,9 +486,30 @@ export function FormularioIngreso({
               alEstado={setEstadoTurnstile}
               reinicio={reinicioTurnstile}
             />
-            <p className="text-sm text-neutral-700">{TEXTO_TURNSTILE[estadoTurnstile]}</p>
+            {/* Una sola región que queda montada: se anuncia cada cambio de la verificación. */}
+            <div role="status" aria-atomic="true">
+              {estadoTurnstile === 'listo' ? (
+                <p className="flex items-center gap-2 rounded-xl border border-ok-borde bg-ok-fondo px-4 py-3.5 text-[15px] text-ok-texto">
+                  <svg
+                    className="size-5 flex-none"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12l5 5 9-10" />
+                  </svg>
+                  {TEXTO_TURNSTILE.listo}
+                </p>
+              ) : (
+                <p className={AYUDA}>{TEXTO_TURNSTILE[estadoTurnstile]}</p>
+              )}
+            </div>
           </div>
-          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho>
+          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho alto={50}>
             Continuar
           </Boton>
         </form>
@@ -482,25 +520,33 @@ export function FormularioIngreso({
           method="post"
           onSubmit={(e) => void enviarSegundoPaso(e, paso.modo)}
           noValidate
-          className="flex flex-col gap-4"
+          className="flex flex-col gap-[18px]"
         >
+          <Sello modo={paso.modo} />
           {paso.modo === 'app'
-            ? encabezado('Código de la app')
-            : encabezado('Código de recuperación')}
+            ? encabezado(
+                'Escriba el código de su aplicación',
+                'Abra su aplicación de autenticación y escriba los 6 números de «Interoffice Admin».',
+              )
+            : encabezado(
+                'Use un código de recuperación',
+                'Cada código sirve una sola vez. Después de usarlo, genere códigos nuevos en Mi cuenta.',
+              )}
           {paso.modo === 'app' ? (
-            campoTotp(
-              'Abra su app autenticadora y escriba el código de 6 dígitos del panel de Interoffice.',
-            )
+            campoTotp('Código de 6 números', undefined, true)
           ) : (
             <Campo
-              ref={campoCodigo}
+              ref={(elemento) => {
+                campoCodigo.current = elemento;
+              }}
               key="recuperacion"
               etiqueta="Código de recuperación"
-              ayuda="Escriba uno de los códigos que guardó al configurar la app. Cada código sirve una sola vez."
               name="codigo"
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
+              placeholder="xxxx-xxxx-xxxx-xxxx-xxxx-xxxx"
+              centrado
               required
               maxLength={40}
               value={codigo}
@@ -509,34 +555,60 @@ export function FormularioIngreso({
               readOnly={enviando}
             />
           )}
-          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho>
-            Entrar
+          <Boton type="submit" ocupado={enviando} textoOcupado="Verificando…" ancho alto={52}>
+            Ingresar
           </Boton>
-          <div className="flex flex-wrap justify-between gap-2 text-sm">
-            <Boton
-              variante="enlace"
-              aria-disabled={enviando || undefined}
-              onClick={() =>
-                siLibre(() => {
-                  setCodigo('');
-                  setErrores({});
-                  setMensaje(null);
-                  setPaso({ tipo: 'totp', modo: paso.modo === 'app' ? 'recuperacion' : 'app' });
-                })
-              }
+          <p
+            aria-hidden="true"
+            className="flex items-center gap-3 text-[13px] font-semibold text-suave before:h-px before:flex-1 before:bg-filete after:h-px after:flex-1 after:bg-filete"
+          >
+            o
+          </p>
+          <button
+            type="button"
+            aria-disabled={enviando || undefined}
+            onClick={() =>
+              siLibre(() => {
+                setCodigo('');
+                setErrores({});
+                setMensaje(null);
+                setPaso({ tipo: 'totp', modo: paso.modo === 'app' ? 'recuperacion' : 'app' });
+              })
+            }
+            className="group flex min-h-16 w-full items-center gap-3.5 rounded-tarjeta aria-disabled:cursor-not-allowed aria-disabled:opacity-60 border-[1.5px] border-[#D9D0BC] bg-sol px-3.5 py-2.5 text-left transition-[background-color,border-color,box-shadow] hover:border-indigo hover:bg-white hover:shadow-[0_4px_14px_rgb(45_49_140/0.12)] focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-indigo motion-reduce:transition-none"
+          >
+            <span className="grid size-[42px] flex-none place-items-center rounded-xl bg-lila text-indigo">
+              <Icono modo={paso.modo === 'app' ? 'recuperacion' : 'app'} tamano={22} />
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <b className="text-[15px] font-bold text-tinta">
+                {paso.modo === 'app' ? 'Usar un código de recuperación' : 'Usar la aplicación'}
+              </b>
+              <small className="text-[13px] font-medium text-suave">
+                {paso.modo === 'app'
+                  ? 'Si no tiene su teléfono a mano.'
+                  : 'Con los 6 números de su aplicación de autenticación.'}
+              </small>
+            </span>
+            <svg
+              className="size-5 flex-none text-indigo transition-transform group-hover:translate-x-[3px] motion-reduce:transition-none"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              {paso.modo === 'app'
-                ? 'No tengo el teléfono: usar un código de recuperación'
-                : 'Usar la app autenticadora'}
-            </Boton>
-            <Boton
-              variante="enlace"
-              aria-disabled={enviando || undefined}
-              onClick={() => siLibre(() => volverAEmpezar(null))}
-            >
-              Volver
-            </Boton>
-          </div>
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
+          <BotonRegreso
+            destino="la contraseña"
+            className="self-center"
+            aria-disabled={enviando || undefined}
+            onClick={() => siLibre(() => volverAEmpezar(null))}
+          />
         </form>
       ) : null}
 
@@ -553,7 +625,7 @@ export function FormularioIngreso({
           )}
           {paso.datos ? (
             <>
-              <ol className="flex list-decimal flex-col gap-3 pl-5 text-base text-neutral-900">
+              <ol className="flex list-decimal flex-col gap-3 pl-5 text-base text-tinta">
                 <li>
                   En la app, agregue una cuenta y escanee este código:
                   <div className="mt-3 flex justify-center">
@@ -562,11 +634,11 @@ export function FormularioIngreso({
                       etiqueta="Código QR para la app autenticadora"
                     />
                   </div>
-                  <p className="mt-2 text-sm text-neutral-700">
+                  <p className="mt-2 text-sm text-suave">
                     Si la app está en este mismo equipo:{' '}
                     <a
                       href={paso.datos.uri}
-                      className="text-sky-800 underline underline-offset-2 hover:text-sky-950"
+                      className="font-semibold text-marino underline underline-offset-3 hover:text-indigo-osc"
                     >
                       abrir la clave en la app
                     </a>
@@ -575,7 +647,7 @@ export function FormularioIngreso({
                 </li>
                 <li>
                   Si no puede escanearlo, escriba esta clave en la app (tipo «basada en tiempo»):
-                  <p className="mt-2 rounded-md bg-neutral-100 px-3 py-2 font-mono text-base break-all">
+                  <p className="mt-2 rounded-boton bg-arena-media px-3 py-2 font-mono text-base break-all">
                     {agrupar(paso.datos.secreto)}
                   </p>
                   <div className="mt-2">
@@ -628,8 +700,11 @@ export function FormularioIngreso({
                 error={errores.confirmacion ?? null}
                 readOnly={enviando}
               />
-              {campoTotp('El código cambia cada 30 segundos; escriba el que vea ahora.')}
-              <Boton type="submit" ocupado={enviando} textoOcupado="Activando…" ancho>
+              {campoTotp(
+                'Código de la app',
+                'El código cambia cada 30 segundos; escriba el que vea ahora.',
+              )}
+              <Boton type="submit" ocupado={enviando} textoOcupado="Activando…" ancho alto={52}>
                 Activar
               </Boton>
             </>
@@ -641,15 +716,14 @@ export function FormularioIngreso({
               </Boton>
             </>
           ) : (
-            <p className="text-neutral-700">Preparando la clave…</p>
+            <p className="text-suave">Preparando la clave…</p>
           )}
-          <Boton
-            variante="enlace"
+          <BotonRegreso
+            destino="la contraseña"
+            className="self-center"
             aria-disabled={enviando || undefined}
             onClick={() => siLibre(() => volverAEmpezar(null))}
-          >
-            Volver
-          </Boton>
+          />
         </form>
       ) : null}
 
@@ -672,11 +746,93 @@ export function FormularioIngreso({
               ? 'Ya no le quedan códigos de recuperación. Genere códigos nuevos en «Mi cuenta» antes de salir.'
               : `${paso.restantes === 1 ? 'Le queda 1 código.' : `Le quedan ${paso.restantes} códigos.`} Si perdió el teléfono, pida que le restablezcan el acceso para configurar la app de nuevo. Puede generar códigos nuevos en «Mi cuenta».`}
           </Aviso>
-          <Boton onClick={entrar} ancho>
+          <Boton onClick={entrar} ancho alto={52}>
             Entrar al panel
           </Boton>
         </div>
       ) : null}
-    </Tarjeta>
+    </div>
+  );
+}
+
+/** «1 Contraseña — 2 Código»: en qué paso va (el primero se marca con ✓ al pasar). */
+function Pasos({ segundo }: { segundo: boolean }) {
+  const clase = (activo: boolean) =>
+    `flex items-center gap-1.5 text-[13px] font-semibold ${activo ? 'text-indigo' : 'text-suave'}`;
+  const marca = (activo: boolean) =>
+    `grid size-6 place-items-center rounded-full text-xs ${activo ? 'bg-indigo text-white' : 'bg-arena text-tinta'}`;
+  return (
+    <ol aria-label="Pasos del ingreso" className="flex items-center justify-center gap-2.5">
+      <li className={clase(!segundo)} aria-current={segundo ? undefined : 'step'}>
+        <b className={marca(!segundo)} aria-hidden="true">
+          {segundo ? (
+            <svg
+              className="size-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          ) : (
+            '1'
+          )}
+        </b>
+        Contraseña
+        {segundo ? <span className="sr-only"> (completado)</span> : null}
+      </li>
+      {/* El guion entre los pasos se dibuja: no cuenta como un paso más. */}
+      <li
+        className={`${clase(segundo)} before:mr-1 before:text-[#8C8FA6] before:content-['—']`}
+        aria-current={segundo ? 'step' : undefined}
+      >
+        <b className={marca(segundo)} aria-hidden="true">
+          2
+        </b>
+        Código
+      </li>
+    </ol>
+  );
+}
+
+/** El teléfono con la marca (app) o la llave (código de recuperación). */
+function Icono({ modo, tamano }: { modo: 'app' | 'recuperacion'; tamano: number }) {
+  return (
+    <svg
+      width={tamano}
+      height={tamano}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {modo === 'app' ? (
+        <>
+          <rect x="6" y="2.5" width="12" height="19" rx="3" />
+          <path d="M10.5 18.5h3" />
+          <path d="M9.5 9.5l1.8 1.8 3.4-3.6" />
+        </>
+      ) : (
+        <>
+          <circle cx="8" cy="15" r="4" />
+          <path d="M11 12l9-9M17 6l3 3M15 8l2 2" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Diseño `.sello`: el ícono del segundo paso en un círculo lila. */
+function Sello({ modo }: { modo: 'app' | 'recuperacion' }) {
+  return (
+    <span className="grid size-[68px] place-items-center self-center rounded-full bg-lila text-indigo shadow-[0_0_0_8px_#F6F6FB]">
+      <Icono modo={modo} tamano={30} />
+    </span>
   );
 }

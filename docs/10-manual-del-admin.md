@@ -25,7 +25,7 @@ Guía para las personas de Comercializadora Interoffice que administran el aseso
 
 ### Ingresos siguientes
 
-Correo, contraseña y el código de 6 dígitos de la app. Si no tiene la app a mano, use uno de los códigos de recuperación.
+Correo, contraseña y el código de 6 números de la app, uno en cada casilla (puede pegarlo entero). Si no tiene la app a mano, pulse «Usar un código de recuperación».
 
 ### Cuánto dura la sesión
 
@@ -44,7 +44,11 @@ Los cambios delicados le piden de nuevo la contraseña y un código de la app. P
 
 ### Mi cuenta
 
-En **Mi cuenta** (arriba a la derecha) puede:
+El menú de la izquierda tiene todas las secciones, con el total de cada una. El botón de arriba lo pliega y deja solo los íconos; el panel lo recuerda en ese equipo. En el celular, el menú se abre con el botón **Menú** de la cabecera.
+
+Abajo del menú están su nombre y su correo. Al tocarlos se abre el menú de la cuenta: **Mi cuenta**, **Configuración** y **Cerrar sesión**.
+
+En **Mi cuenta** puede:
 
 - «Cambiar la contraseña»: se cierran sus sesiones en los demás equipos.
 - «Generar códigos nuevos» de recuperación: los anteriores dejan de servir.
@@ -124,7 +128,7 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 ## 4. Inteligencia artificial
 
-Todo está en el menú **IA** (página «Inteligencia artificial»).
+Todo está en el grupo **Inteligencia artificial** del menú: **Agentes y claves**, **Gasto de la IA** y **Propuestas** (el número son las que esperan revisión).
 
 ### Claves de los proveedores
 

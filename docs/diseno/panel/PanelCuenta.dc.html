@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mi cuenta · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.tabs{display:flex;gap:4px;border-bottom:2px solid #E6DFCF;flex-wrap:wrap}
+.tabs button{all:unset;cursor:pointer;padding:12px 18px;min-height:20px;font-weight:600;color:#5A5D74;border-bottom:3px solid transparent;margin-bottom:-2px}
+.tabs button:hover{color:#1B1F3B}
+.tabs button[aria-selected="true"]{color:#2D318C;border-bottom-color:#2D318C}
+.tabs button:focus-visible{outline:3px solid #2D318C;outline-offset:-3px;border-radius:6px}
+.perfil{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:#fff;border:1px solid #E6DFCF;border-radius:16px;padding:20px 22px}
+.inicial{width:64px;height:64px;border-radius:50%;background:#2D318C;color:#fff;display:grid;place-items:center;font:700 24px Poppins,sans-serif;flex:none}
+.perfil-txt{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 260px}
+.perfil-txt b{font:700 20px/1.25 Poppins,sans-serif;color:#1B1F3B}
+.perfil-txt span{color:#5A5D74;font-size:15px;overflow-wrap:anywhere}
+.ficha{display:grid;grid-template-columns:minmax(150px,220px) 1fr;margin:0}
+.ficha dt,.ficha dd{margin:0;padding:13px 0;border-top:1px solid #EFE6D2}
+.ficha dt{color:#5A5D74;font-size:14px;font-weight:600}
+.ficha dd{font-size:15px;overflow-wrap:anywhere}
+.ficha dt:first-of-type,.ficha dd:first-of-type{border-top:0;padding-top:0}
+.reglas{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.reglas li{display:flex;gap:10px;align-items:flex-start}
+.reglas svg{flex:none;margin-top:2px;color:#00843F}
+.estado2p{display:flex;gap:14px;align-items:center;background:#EAF6EF;border:1px solid #BFE3CD;border-radius:12px;padding:14px 16px}
+.estado2p .bola{width:44px;height:44px;border-radius:50%;background:#00843F;color:#fff;display:grid;place-items:center;flex:none}
+.pasos{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:14px}
+.pasos li{display:flex;gap:12px;align-items:flex-start}
+.pasos .n{width:28px;height:28px;border-radius:50%;background:#ECEDF6;color:#2D318C;display:grid;place-items:center;font-weight:700;flex:none}
+.qr{width:150px;height:150px;border:1px solid #D9D0BC;border-radius:10px;background:#fff;padding:8px;box-sizing:border-box}
+.sesion{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:14px 0;border-top:1px solid #E6DFCF;flex-wrap:wrap}
+.sesion:first-child{border-top:0;padding-top:0}
+.codigos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-family:ui-monospace,Consolas,monospace;font-size:15px;background:#FCFAF4;border:1px dashed #C9BFA6;border-radius:10px;padding:14px}
+.modal-capa{position:fixed;inset:0;z-index:60;background:rgba(27,31,59,.48);backdrop-filter:blur(3px);display:grid;place-items:center;padding:32px 20px;overflow-y:auto;animation:m-fondo .18s ease-out}
+.modal{position:relative;box-sizing:border-box;width:100%;max-width:640px;max-height:calc(100vh - 64px);overflow-y:auto;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(27,31,59,.30),0 2px 6px rgba(27,31,59,.12);display:flex;flex-direction:column;text-align:left;animation:m-caja .22s cubic-bezier(.2,.8,.2,1)}
+.modal-cab{display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px;border-bottom:1px solid #EFE6D2;position:sticky;top:0;background:#fff;z-index:1;border-radius:18px 18px 0 0}
+.modal-cab h2{font:700 21px/1.25 Poppins,sans-serif;color:#2D318C;margin:0}
+.modal-cab p{margin:4px 0 0;font-size:14px;color:#5A5D74}
+.modal-cab .modal-ico{margin:0}
+.modal-x{all:unset;box-sizing:border-box;margin-left:auto;flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#5A5D74;cursor:pointer}
+.modal-x:hover{background:#F4EFE3;color:#1B1F3B}
+.modal-x:focus-visible{outline:3px solid #2D318C;outline-offset:2px}
+.modal-cuerpo{padding:20px 24px;display:flex;flex-direction:column;gap:14px}
+.modal-pie{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:16px 24px 20px;border-top:1px solid #EFE6D2;background:#FCFAF4;position:sticky;bottom:0;border-radius:0 0 18px 18px}
+.modal.chico{max-width:480px;padding:28px 26px 22px;gap:12px}
+.modal.chico > b{font:700 20px/1.3 Poppins,sans-serif;color:#1B1F3B}
+.modal.chico > div:last-child{justify-content:flex-end;margin-top:8px}
+.modal-ico{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;margin-bottom:4px}
+.modal-ico.peligro{background:#FDE8E6;color:#B3261E}
+.modal-ico.ind{background:#ECEDF6;color:#2D318C}
+@keyframes m-fondo{from{opacity:0}}
+@keyframes m-caja{from{opacity:0;transform:translateY(12px) scale(.98)}}
+@media (prefers-reduced-motion:reduce){.modal-capa,.modal{animation:none}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="cuenta" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+    <h1 style="font-size: 28px; color: #2D318C">Mi cuenta</h1>
+
+    <div class="perfil">
+      <span class="inicial" aria-hidden="true">{{inicial}}</span>
+      <div class="perfil-txt">
+        <b>{{nombre}}</b>
+        <span>{{correo}} · Administrador</span>
+      </div>
+      <span class="chip ok">Verificación en dos pasos activa</span>
+    </div>
+
+    <sc-if value="{{mensaje}}" hint-placeholder-val="{{ false }}"><p class="aviso ok" role="status"><span>{{mensaje}}</span></p></sc-if>
+
+    <div class="tabs" role="tablist" aria-label="Secciones de mi cuenta">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+        <button role="tab" type="button" aria-selected="{{t.sel}}" onClick="{{t.ir}}">{{t.nombre}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{verDatos}}" hint-placeholder-val="{{ true }}">
+      <section class="sec-c" role="tabpanel" aria-label="Mis datos">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap">
+          <div>
+            <h2 style="font-size: 19px">Mis datos</h2>
+            <p class="ayuda">Con este correo entra al panel, y a él le llegan las alertas del gasto de la IA.</p>
+          </div>
+          <button class="btn" type="button" onClick="{{pedirEditar}}">Editar mis datos</button>
+        </div>
+        <dl class="ficha">
+          <dt>Nombre</dt><dd>{{nombre}}</dd>
+          <dt>Correo</dt><dd>{{correo}}</dd>
+          <dt>Rol</dt><dd>Administrador (el panel tiene un solo rol)</dd>
+          <dt>Último ingreso</dt><dd class="cifra">15/12/2026, 08:15</dd>
+          <dt>Cuenta creada</dt><dd class="cifra">01/12/2026</dd>
+        </dl>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{verClave}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start" role="tabpanel" aria-label="Contraseña">
+        <form class="sec-c" style="flex: 1 1 400px" onSubmit="{{cambiarClave}}">
+          <h2 style="font-size: 19px">Cambiar la contraseña</h2>
+          <p class="ayuda">Al guardarla se le pedirá confirmar su identidad, y se cerrarán sus sesiones en los demás equipos. Si escribe mal la contraseña actual varias veces, la sesión se cierra por seguridad.</p>
+          <div class="campo"><label for="ca">Contraseña actual</label><input id="ca" type="password" autocomplete="current-password"></div>
+          <div class="campo"><label for="cn">Contraseña nueva</label><input id="cn" type="password" autocomplete="new-password"><span class="ayuda">De 12 caracteres o más.</span></div>
+          <div class="campo"><label for="cr">Repita la contraseña nueva</label><input id="cr" type="password" autocomplete="new-password"></div>
+          <div><button class="btn" type="submit">Cambiar la contraseña</button></div>
+        </form>
+        <section class="sec-c" style="flex: 1 1 280px; background: #F4EFE3">
+          <h2 style="font-size: 17px">Una buena contraseña</h2>
+          <ul class="reglas">
+            <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Tiene 12 caracteres o más. Una frase corta sirve.</li>
+            <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>No se apoya en su nombre ni en su correo.</li>
+            <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>No aparece en filtraciones conocidas: el panel lo revisa al guardarla.</li>
+            <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>No la usa en otro sitio.</li>
+          </ul>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{verDos}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start" role="tabpanel" aria-label="Verificación en dos pasos">
+        <section class="sec-c" style="flex: 1 1 400px">
+          <h2 style="font-size: 19px">App autenticadora</h2>
+          <div class="estado2p">
+            <span class="bola" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z"></path><path d="M8.5 12l2.5 2.5 4.5-5"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 2px"><b>Activa</b><span class="ayuda cifra">Configurada el {{fechaApp}}. Cada ingreso le pide el código de 6 dígitos.</span></div>
+          </div>
+          <p class="ayuda">Si cambió de celular o perdió la app, configure la app nueva aquí. La anterior deja de servir en cuanto confirme.</p>
+          <div><button class="btn sec" type="button" onClick="{{pedirApp}}">Cambiar de app autenticadora</button></div>
+        </section>
+        <section class="sec-c" style="flex: 1 1 400px">
+          <h2 style="font-size: 19px">Códigos de recuperación</h2>
+          <p class="ayuda">Sirven para entrar si no tiene la app autenticadora. Cada código sirve una sola vez. Al generar códigos nuevos, los anteriores dejan de servir. Se le pedirá confirmar su identidad.</p>
+          <sc-if value="{{codigosNuevos}}" hint-placeholder-val="{{ false }}">
+            <div class="codigos" aria-label="Códigos de ejemplo">
+              <span>EJEM-PLO1-AAAA</span><span>EJEM-PLO2-BBBB</span><span>EJEM-PLO3-CCCC</span><span>EJEM-PLO4-DDDD</span><span>EJEM-PLO5-EEEE</span><span>EJEM-PLO6-FFFF</span><span>EJEM-PLO7-GGGG</span><span>EJEM-PLO8-HHHH</span><span>EJEM-PLO9-JJJJ</span><span>EJEM-PL10-KKKK</span>
+            </div>
+            <p class="ayuda">Guárdelos en un lugar seguro: no se vuelven a mostrar.</p>
+          </sc-if>
+          <div><button class="btn sec" type="button" onClick="{{pedirCodigos}}">Generar 10 códigos nuevos</button></div>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{verSesiones}}" hint-placeholder-val="{{ false }}">
+      <section class="sec-c" role="tabpanel" aria-label="Sesiones abiertas">
+        <h2 style="font-size: 19px">Sesiones abiertas</h2>
+        <p class="ayuda">Equipos donde entró a su cuenta y que siguen activos. Una sesión se cierra sola tras 30 minutos sin uso o a las 8 horas. Si no reconoce una, ciérrela y cambie la contraseña. Se le pedirá confirmar su identidad.</p>
+        <div>
+          <sc-for list="{{sesiones}}" as="s" hint-placeholder-count="3">
+            <div class="sesion">
+              <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+                <b>{{s.nav}}
+                  <sc-if value="{{s.actual}}" hint-placeholder-val="{{ false }}"><span class="chip ok" style="margin-left: 6px">Este equipo</span></sc-if>
+                  <sc-if value="{{s.sinCodigo}}" hint-placeholder-val="{{ false }}"><span class="chip av" style="margin-left: 6px">Sin el código de la app</span></sc-if>
+                </b>
+                <span class="ayuda cifra">IP {{s.ip}} · entró el {{s.inicio}} · último uso el {{s.uso}}</span>
+                <sc-if value="{{s.sinCodigo}}" hint-placeholder-val="{{ false }}"><span style="font-size: 14px">Alguien escribió su contraseña y no ha puesto el código. Si no fue usted, ciérrela y cambie la contraseña.</span></sc-if>
+              </div>
+              <sc-if value="{{s.otra}}" hint-placeholder-val="{{ true }}"><button class="btn sec chico" type="button" onClick="{{s.cerrar}}">Cerrar</button></sc-if>
+            </div>
+          </sc-for>
+        </div>
+        <div><button class="btn sec" type="button" onClick="{{pedirTodas}}">Cerrar la sesión en todos los equipos</button></div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{editando}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoModal}}" onKeyDown="{{teclaModal}}">
+        <form class="modal" role="dialog" aria-modal="true" aria-labelledby="t-edit" onSubmit="{{guardarDatos}}">
+          <div class="modal-cab">
+            <span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg></span>
+            <div><h2 id="t-edit">Editar mis datos</h2><p>Para guardar se le pedirá confirmar su identidad.</p></div>
+            <button class="modal-x" type="button" aria-label="Cerrar" onClick="{{cancelar}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+          </div>
+          <div class="modal-cuerpo">
+            <div class="campo"><label for="en">Nombre</label><input id="en" type="text" autocomplete="name" defaultValue="{{nombre}}" maxlength="120"></div>
+            <div class="campo"><label for="ec">Correo</label><input id="ec" type="email" autocomplete="email" defaultValue="{{correo}}" maxlength="200"><span class="ayuda">Si lo cambia, desde ese momento entra al panel con el correo nuevo.</span></div>
+          </div>
+          <div class="modal-pie"><button class="btn sec" type="button" onClick="{{cancelar}}">Cancelar</button><button class="btn" type="submit">Guardar mis datos</button></div>
+        </form>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{cambiandoApp}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoModal}}" onKeyDown="{{teclaModal}}">
+        <form class="modal" role="dialog" aria-modal="true" aria-labelledby="t-app" onSubmit="{{confirmarApp}}">
+          <div class="modal-cab">
+            <span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect><path d="M11 18h2"></path></svg></span>
+            <div><h2 id="t-app">Cambiar de app autenticadora</h2><p>La app anterior deja de servir cuando confirme el código.</p></div>
+            <button class="modal-x" type="button" aria-label="Cerrar" onClick="{{cancelar}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+          </div>
+          <div class="modal-cuerpo">
+            <ol class="pasos">
+              <li><span class="n">1</span><div style="display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start"><div style="flex: 1 1 200px">Abra la app autenticadora en el celular nuevo y escanee este código.</div>
+                <svg class="qr" viewBox="0 0 21 21" role="img" aria-label="Código QR de ejemplo"><rect width="21" height="21" fill="#fff"></rect><path fill="#1B1F3B" d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2zM9 1h2v2H9zM9 5h3v2H9zM8 9h2v2H8zM12 9h3v1h-3zM17 9h4v2h-4zM9 13h2v3H9zM13 12h3v2h-3zM12 16h2v5h-2zM15 17h3v2h-3zM19 13h2v4h-2zM16 20h5v1h-5zM3 9h3v2H3zM0 11h2v2H0z"></path></svg></div></li>
+              <li><span class="n">2</span><div style="flex: 1"><div class="campo"><label for="tc">Código de 6 dígitos que muestra la app nueva</label><input id="tc" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" style="max-width: 200px; letter-spacing: .2em; font-size: 18px"></div></div></li>
+            </ol>
+          </div>
+          <div class="modal-pie"><button class="btn sec" type="button" onClick="{{cancelar}}">Cancelar</button><button class="btn" type="submit">Activar la app nueva</button></div>
+        </form>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{preguntandoCodigos}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoModal}}" onKeyDown="{{teclaModal}}"><div class="modal chico" role="alertdialog" aria-modal="true" aria-labelledby="t-cod"><span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M17 6l3 3M15 8l2 2"></path></svg></span>
+        <b id="t-cod">¿Generar códigos nuevos?</b>
+        <p style="margin: 0">Los códigos anteriores dejan de servir en cuanto se generen los nuevos.</p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn sec" type="button" onClick="{{cancelar}}">Cancelar</button><button class="btn" type="button" onClick="{{generar}}">Sí, generar códigos nuevos</button></div>
+      </div></div>
+    </sc-if>
+
+    <sc-if value="{{preguntandoTodas}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoModal}}" onKeyDown="{{teclaModal}}"><div class="modal chico" role="alertdialog" aria-modal="true" aria-labelledby="t-tod"><span class="modal-ico peligro" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5L22 20H2L12 3.5z"></path><path d="M12 10v4.5"></path><path d="M12 17.5h.01"></path></svg></span>
+        <b id="t-tod">¿Cerrar la sesión en todos los equipos?</b>
+        <p style="margin: 0">Tendrá que volver a entrar aquí también.</p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn sec" type="button" onClick="{{cancelar}}">Cancelar</button><button class="btn peligro" type="button" onClick="{{cerrarTodas}}">Sí, cerrar todas</button></div>
+      </div></div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  state = { tab: 'datos', pregunta: '', codigos: false, mensaje: '', cerradas: [], nombre: 'Administrador de ejemplo', correo: 'admin@example.com', fechaApp: '01/12/2026' };
+  enfocarModal() { setTimeout(() => { const m = document.querySelector('.modal'); const el = m && m.querySelector('input:not([disabled]), select, textarea, button:not(.modal-x)'); if (el) el.focus(); }, 60); }
+  renderVals() {
+    const s = this.state;
+    const todas = [
+      { id: 1, nav: 'Chrome en Windows', ip: '203.0.113.24', inicio: '15/12/2026, 08:15', uso: '15/12/2026, 11:02', actual: true },
+      { id: 2, nav: 'Safari en iPhone', ip: '198.51.100.7', inicio: '14/12/2026, 19:40', uso: '14/12/2026, 20:05' },
+      { id: 3, nav: 'Firefox en Linux', ip: '192.0.2.88', inicio: '15/12/2026, 03:12', uso: '15/12/2026, 03:12', sinCodigo: true }
+    ].filter(x => !s.cerradas.includes(x.id));
+    const tabs = [['datos', 'Mis datos'], ['clave', 'Contraseña'], ['dos', 'Verificación en dos pasos'], ['sesiones', 'Sesiones abiertas']];
+    const cerrar = () => this.setState({ pregunta: '' });
+    const valor = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    return {
+      teclaModal: (e) => { if (e.key === 'Escape') cerrar(); },
+      fondoModal: (e) => { if (e.target === e.currentTarget) cerrar(); },
+      mensaje: s.mensaje, nombre: s.nombre, correo: s.correo, fechaApp: s.fechaApp,
+      inicial: (s.nombre.trim()[0] || 'A').toUpperCase(),
+      tabs: tabs.map(([id, nombre]) => ({ nombre, sel: s.tab === id ? 'true' : 'false', ir: () => this.setState({ tab: id, mensaje: '' }) })),
+      verDatos: s.tab === 'datos', verClave: s.tab === 'clave', verDos: s.tab === 'dos', verSesiones: s.tab === 'sesiones',
+      editando: s.pregunta === 'editar', cambiandoApp: s.pregunta === 'app',
+      codigosNuevos: s.codigos, preguntandoCodigos: s.pregunta === 'codigos', preguntandoTodas: s.pregunta === 'todas',
+      sesiones: todas.map(x => ({ ...x, actual: !!x.actual, sinCodigo: !!x.sinCodigo, otra: !x.actual,
+        cerrar: () => this.setState({ cerradas: [...s.cerradas, x.id], mensaje: 'Sesión cerrada.' }) })),
+      pedirEditar: () => { this.setState({ pregunta: 'editar', mensaje: '' }); this.enfocarModal(); },
+      guardarDatos: (e) => { e.preventDefault(); const n = valor('en') || s.nombre; const c = valor('ec') || s.correo;
+        this.setState({ pregunta: '', nombre: n, correo: c, mensaje: c !== s.correo ? 'Datos guardados. Desde ahora entra con ' + c + '.' : 'Datos guardados.' }); },
+      pedirApp: () => { this.setState({ pregunta: 'app', mensaje: '' }); this.enfocarModal(); },
+      confirmarApp: (e) => { e.preventDefault(); this.setState({ pregunta: '', fechaApp: '15/12/2026', mensaje: 'La app nueva quedó activa. La anterior ya no sirve.' }); },
+      cambiarClave: (e) => { e.preventDefault(); this.setState({ mensaje: 'Contraseña cambiada. Se cerraron sus sesiones en los demás equipos.', cerradas: [2, 3] }); },
+      pedirCodigos: () => { this.setState({ pregunta: 'codigos' }); this.enfocarModal(); },
+      pedirTodas: () => { this.setState({ pregunta: 'todas' }); this.enfocarModal(); },
+      cancelar: cerrar,
+      generar: () => this.setState({ pregunta: '', codigos: true, mensaje: 'Códigos nuevos guardados.' }),
+      cerrarTodas: () => this.setState({ pregunta: '', mensaje: 'Se cerraron todas las sesiones. En el panel real, aquí volvería a la pantalla de ingreso.' })
+    };
+  }
+}
+</script>
+</body>
+</html>

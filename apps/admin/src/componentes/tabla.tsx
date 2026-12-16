@@ -8,12 +8,15 @@ import { totalPaginas } from '../lib/filtros';
 import { Aviso, Boton, FOCO } from './ui';
 
 /** Clases de las celdas: encabezados con `scope` y filas legibles en pantallas angostas. */
-export const TH = 'px-3 py-2 text-left text-sm font-semibold whitespace-nowrap text-neutral-900';
+/** Diseño `.t`: encabezado en arena clara, 13 px y en negrita; celdas de 11 × 14 px. */
+export const TH =
+  'px-3.5 py-[11px] text-left text-[13px] font-bold whitespace-nowrap text-suave bg-arena-clara';
 /** Encabezado de una columna de cifras: alineado a la derecha, como sus celdas. */
 export const TH_NUM =
-  'px-3 py-2 text-right text-sm font-semibold whitespace-nowrap text-neutral-900';
-export const TD = 'px-3 py-2 align-top text-sm text-neutral-900';
-export const ENLACE = `text-sky-800 underline underline-offset-2 hover:text-sky-950 ${FOCO}`;
+  'px-3.5 py-[11px] text-right text-[13px] font-bold whitespace-nowrap text-suave bg-arena-clara';
+export const TD = 'px-3.5 py-[11px] align-middle text-sm text-tinta';
+/** Diseño `.boton-fila` y los enlaces del texto: índigo, en negrita y subrayados. */
+export const ENLACE = `font-semibold text-marino underline underline-offset-3 hover:text-indigo-osc ${FOCO}`;
 /** Enlace suelto (fuera de un párrafo): con el alto mínimo táctil de 44 px. */
 export const ENLACE_SUELTO = `inline-flex min-h-11 items-center ${ENLACE}`;
 
@@ -53,17 +56,18 @@ export function Tabla({
       role="region"
       aria-labelledby={id}
       tabIndex={desborda ? 0 : undefined}
-      className={`overflow-x-auto rounded-lg border border-neutral-300 bg-white ${FOCO}`}
+      // `relative`: los textos solo para el lector (`sr-only`) quedan dentro y no ensanchan la página.
+      className={`relative overflow-x-auto rounded-tabla border border-filete bg-white ${FOCO}`}
     >
       <table
         aria-busy={ocupada || undefined}
-        className={`w-full border-collapse ${ocupada ? 'opacity-80' : ''}`}
+        className={`cifra w-full border-collapse text-sm ${ocupada ? 'opacity-80' : ''}`}
       >
         <caption
           id={id}
           className={
             tituloVisible
-              ? 'px-3 pt-3 text-left text-base font-semibold text-neutral-900'
+              ? 'px-3.5 pt-3.5 pb-2 text-left font-titulo text-base font-semibold text-tinta'
               : 'sr-only'
           }
         >
@@ -77,14 +81,14 @@ export function Tabla({
 
 export function Encabezado({ children }: { children: ReactNode }) {
   return (
-    <thead className="border-b border-neutral-300 bg-neutral-50">
+    <thead className="border-b border-filete bg-arena-clara">
       <tr>{children}</tr>
     </thead>
   );
 }
 
 /** Fila del cuerpo con línea divisoria. */
-export const FILA = 'border-b border-neutral-200 last:border-b-0';
+export const FILA = 'border-b border-filete last:border-b-0 hover:bg-sol';
 
 /**
  * Páginas de un listado, con enlaces reales: se abren en otra pestaña y el «Atrás» funciona.
@@ -120,7 +124,7 @@ export function Paginacion({
       aria-label={`Páginas de ${nombre}`}
       className="flex flex-wrap items-center justify-between gap-3"
     >
-      <p className="text-sm text-neutral-700">
+      <p className="cifra text-[13px] text-suave">
         {total === 0
           ? 'Sin resultados.'
           : fuera
@@ -166,10 +170,10 @@ function EnlacePagina({
       onClick={(evento) => {
         if (!activo) evento.preventDefault();
       }}
-      className={`inline-flex min-h-11 items-center rounded-md border px-4 font-medium ${
+      className={`inline-flex min-h-11 items-center rounded-boton border px-4 text-sm font-semibold ${
         activo
-          ? 'border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100'
-          : 'cursor-not-allowed border-neutral-300 text-neutral-600'
+          ? 'border-filete bg-white text-indigo hover:border-indigo hover:bg-lila'
+          : 'cursor-not-allowed border-filete bg-white text-suave'
       } ${FOCO}`}
     >
       {children}
@@ -224,15 +228,16 @@ export function Etiqueta({
   tono?: 'neutro' | 'bien' | 'alerta' | 'apagado';
   children: ReactNode;
 }) {
+  // Diseño `.chip`: píldora sin borde; neu en lila, ok en verde, av en ámbar.
   const tonos = {
-    neutro: 'border-neutral-400 bg-neutral-50 text-neutral-900',
-    bien: 'border-emerald-700 bg-emerald-50 text-emerald-900',
-    alerta: 'border-amber-700 bg-amber-50 text-amber-950',
-    apagado: 'border-neutral-400 bg-neutral-100 text-neutral-700',
+    neutro: 'bg-lila text-indigo',
+    bien: 'bg-ok-fondo text-ok',
+    alerta: 'bg-aviso-fondo text-aviso',
+    apagado: 'bg-arena-media text-suave',
   } as const;
   return (
     <span
-      className={`inline-block rounded border px-1.5 py-0.5 text-xs font-medium whitespace-nowrap ${tonos[tono]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[13px] leading-snug font-semibold whitespace-nowrap ${tonos[tono]}`}
     >
       {children}
     </span>
@@ -282,10 +287,11 @@ export function BarraFiltros({
         evento.preventDefault();
         alFiltrar(new FormData(evento.currentTarget));
       }}
-      className="flex flex-col gap-4 rounded-lg border border-neutral-300 bg-white p-4"
+      // Diseño: los filtros en una fila que se parte sola; la búsqueda, el doble de ancha.
+      className="flex flex-wrap items-start gap-3 [&>*]:flex-[1_1_150px] [&>*:first-child]:flex-[2_1_260px]"
     >
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
-      <div className="flex flex-wrap items-center gap-3">
+      {children}
+      <div className="flex flex-none! flex-wrap items-center gap-3 self-start pt-[27px]">
         <Boton type="submit">Filtrar</Boton>
         {hayFiltros ? (
           <Link href={hrefLimpiar} className={`min-h-11 content-center px-1 ${ENLACE}`}>
@@ -307,7 +313,7 @@ export function valorDe(valores: FormData, clave: string): string {
 export function SinDato({ texto }: { texto: string }) {
   return (
     <>
-      <span aria-hidden="true" className="text-neutral-600">
+      <span aria-hidden="true" className="text-suave">
         —
       </span>
       <span className="sr-only">{texto}</span>

@@ -960,3 +960,16 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - El correo no tiene cola ni reintentos: si falla, queda el error en el log y el cliente pide otro enlace (B90).
 - El token queda en el historial del navegador al abrir el enlace: sirve una vez y 30 minutos.
 - Con un documento público, cualquiera puede mandarle al cliente hasta 6 enlaces al día.
+
+## 45. Marco del panel rediseñado (0.14, [ADR-039](adr/039-rediseno-del-panel.md))
+- **`GET /admin-api/panel/conteos`:** los totales del menú lateral (productos, listas, clientes, importaciones, propuestas pendientes, conversaciones, cotizaciones y retroalimentación).
+  - Lleva el nivel por defecto de la guardia: sesión completa con el segundo factor y el JWT de Access. Desde otro sitio responde 403.
+  - Solo cuenta filas (`COUNT`) y no lee datos personales; no se audita, igual que los listados (§22).
+  - El panel lo pide al cargar y al cambiar de página, nunca por intervalo: no estira la inactividad de 30 minutos.
+- **`GET /admin-api/auth/sesion` devuelve también el correo** del dueño de la sesión. El menú de la cuenta lo muestra. No va a los registros (Pino oculta `correo`) ni a la auditoría.
+- **El código de la app en 6 casillas** (ingreso, enrolamiento y reautenticación):
+  - Solo la primera pide `one-time-code`; las demás van con `autocomplete="off"`.
+  - Al enviar, el código se lee de las casillas en pantalla, así un gestor de contraseñas que las llena sin avisar no deja el código vacío.
+  - El diálogo de reautenticación lleva un campo oculto `username` con el correo de la sesión (ASVS 6.2.7).
+- **`localStorage` del panel:** solo `panel-menu-plegado` con `'1'` o `'0'`. Ni tokens ni datos personales (el token CSRF sigue solo en memoria, §17).
+- **Fuentes y logo** se sirven desde el panel: la CSP no cambia (`font-src 'self'`, `img-src 'self' data:`).

@@ -16,6 +16,8 @@ const encabezadosSeguridad = [
 const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  // Sin el indicador de Next en desarrollo: tapa el menú de la cuenta en las capturas de diseño.
+  devIndicators: false,
   reactStrictMode: true,
   // `/admin-api` a la API local solo en desarrollo; en producción lo enruta Caddy.
   rewrites() {
