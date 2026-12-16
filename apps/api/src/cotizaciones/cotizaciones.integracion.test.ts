@@ -285,7 +285,7 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       }
     }));
 
-  it('una conversación ajena es 404', () =>
+  it('una conversación que no es de la sesión no se enlaza: la cotización sale igual (ADR-037)', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 1000, 900);
       const g = await sesionLista1(contexto);
@@ -295,7 +295,10 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
         select: { id: true },
       });
       const r = await cotizar(contexto.web, g, { conversacionId: ajena.id });
-      expect(r.statusCode).toBe(404);
+      expect(r.statusCode).toBe(201);
+      const creada = cuerpo<CotizacionCreada>(r);
+      const guardada = await contexto.bd.quote.findUniqueOrThrow({ where: { id: creada.id } });
+      expect(guardada.conversationId).toBeNull();
     }));
 
   it('un cliente registrado solo tiene tope por buzón: lleno, se guarda sin correo', () =>

@@ -294,6 +294,81 @@ describe.skipIf(!conBd)('Conversaciones guardadas del cliente', { timeout: TOPE_
     });
   });
 
+  it('no muestra ni abre las de sesiones sin la contraseña de hoy ni las del set dorado', async () => {
+    await conApp(prisma, async (contexto) => {
+      const { bd } = contexto;
+      const yo = await cliente(bd);
+      const ahora = await entrar(contexto, yo.id, yo.documento);
+      const { contrasenaAt } = await bd.client.findUniqueOrThrow({
+        where: { id: yo.id },
+        select: { contrasenaAt: true },
+      });
+      const lista = await bd.priceList.findFirstOrThrow({ where: { esDefault: true } });
+      /** Una sesión vieja del mismo cliente, sin galleta: solo para colgarle una conversación. */
+      const sesionVieja = (datos: { otpVerificadoAt?: Date; ipHash?: string }) =>
+        bd.clientSession.create({
+          data: {
+            clientId: yo.id,
+            priceListId: lista.id,
+            ipHash: datos.ipHash ?? 'ip-de-prueba',
+            tokenHash: `vieja-${randomInt(0, 1e9)}`,
+            expiresAt: new Date(Date.now() + 60_000),
+            ...(datos.otpVerificadoAt ? { otpVerificadoAt: datos.otpVerificadoAt } : {}),
+          },
+          select: { id: true },
+        });
+      // Antes de la 0.12, la lista 1 entraba solo con el documento (sin `otpVerificadoAt`) y la
+      // lista 2 con un código, antes de que existiera la contraseña de hoy (ADR-036).
+      const sinVerificar = await sesionVieja({});
+      const antesDeLaContrasena = await sesionVieja({
+        otpVerificadoAt: new Date(contrasenaAt!.getTime() - 60_000),
+      });
+      const dorada = await sesionVieja({ otpVerificadoAt: new Date(), ipHash: IP_EVALUACION });
+      const ocultas = [
+        await conversacion(bd, sinVerificar.id, [{ rol: 'USUARIO', contenido: 'De otro' }]),
+        await conversacion(bd, antesDeLaContrasena.id, [{ rol: 'USUARIO', contenido: 'Vieja' }]),
+        await conversacion(bd, dorada.id, [{ rol: 'USUARIO', contenido: 'Set dorado' }]),
+      ];
+      const propia = await conversacion(bd, ahora.sesionId, [{ rol: 'USUARIO', contenido: 'Mía' }]);
+
+      const respuesta = await contexto.web('GET', RUTA, undefined, { galleta: ahora.galleta });
+      const { conversaciones } = respuesta.json<{ conversaciones: Resumen[] }>();
+      expect(conversaciones.map((c) => c.id)).toEqual([propia]);
+
+      for (const id of ocultas) {
+        const r = await contexto.web('POST', `${RUTA}/${id}/abrir`, undefined, {
+          galleta: ahora.galleta,
+        });
+        expect(r.statusCode).toBe(404);
+        const fila = await bd.conversation.findUniqueOrThrow({
+          where: { id },
+          select: { clientSessionId: true },
+        });
+        expect(fila.clientSessionId).not.toBe(ahora.sesionId);
+      }
+    });
+  });
+
+  it('al abrirla, la conversación toma la lista de la sesión de ahora', async () => {
+    await conApp(prisma, async (contexto) => {
+      const { bd } = contexto;
+      const yo = await cliente(bd);
+      const antes = await entrar(contexto, yo.id, yo.documento);
+      const ahora = await entrar(contexto, yo.id, yo.documento);
+      const id = await conversacion(bd, antes.sesionId, [{ rol: 'USUARIO', contenido: 'Hola' }]);
+      await bd.conversation.update({ where: { id }, data: { priceListNumero: 2 } });
+      const r = await contexto.web('POST', `${RUTA}/${id}/abrir`, undefined, {
+        galleta: ahora.galleta,
+      });
+      expect(r.statusCode).toBe(200);
+      const fila = await bd.conversation.findUniqueOrThrow({
+        where: { id },
+        select: { priceListNumero: true },
+      });
+      expect(fila.priceListNumero).toBe(1);
+    });
+  });
+
   it('una ajena, suprimida, terminada o inexistente responde 404 y no se mueve', async () => {
     await conApp(prisma, async (contexto) => {
       const { bd } = contexto;

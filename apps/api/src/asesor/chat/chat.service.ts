@@ -128,10 +128,12 @@ export const MENSAJE_CUPO_DIARIO =
 export class ChatService implements BeforeApplicationShutdown {
   private readonly registro = new Logger(ChatService.name);
   /**
-   * Sesiones con un turno en curso: uno a la vez por sesión. Vive en la memoria del proceso:
-   * vale mientras la API corra en una sola instancia (docs/03 §25).
+   * Sesiones con un turno en curso (uno a la vez por sesión) y su conversación, nula mientras
+   * se crea una nueva: así «Conversaciones» no pasa a otra sesión una conversación que se está
+   * contestando (ADR-037). Vive en la memoria del proceso: vale mientras la API corra en una
+   * sola instancia (docs/03 §25).
    */
-  private readonly ocupadas = new Set<string>();
+  private readonly ocupadas = new Map<string, string | null>();
   /** Los guardados pendientes (para las pruebas y el apagado). */
   private readonly pendientes = new Set<Promise<ResumenTurno>>();
   /** El turno en curso de cada sesión (su respuesta y su guardado), para quien deba esperarlo. */
@@ -195,13 +197,19 @@ export class ChatService implements BeforeApplicationShutdown {
     senal: AbortSignal,
   ): Promise<TurnoEnCurso> {
     if (this.ocupadas.has(sesion.id)) throw new ErrorApi(409, 'turno_en_curso', MENSAJE_OCUPADO);
-    this.ocupadas.add(sesion.id);
+    this.ocupadas.set(sesion.id, entrada.conversacionId ?? null);
     try {
       return await this.abrir(sesion, entrada, senal);
     } catch (error) {
       this.ocupadas.delete(sesion.id);
       throw error;
     }
+  }
+
+  /** Si alguna sesión está contestando en esta conversación (ADR-037). */
+  conversacionEnCurso(id: string): boolean {
+    for (const conversacion of this.ocupadas.values()) if (conversacion === id) return true;
+    return false;
   }
 
   private async abrir(
@@ -215,6 +223,7 @@ export class ChatService implements BeforeApplicationShutdown {
     }
     await this.exigirCupoDiario(sesion);
     const conversacionId = await this.conversacion(sesion, entrada.conversacionId);
+    this.ocupadas.set(sesion.id, conversacionId);
     let asesor: AgentePreparado;
     try {
       asesor = await this.preparar('ASESOR', conversacionId);

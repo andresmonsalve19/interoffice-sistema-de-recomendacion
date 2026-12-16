@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sinNotaDelGuardian } from '@interoffice/ai';
 import { MAX_IDS_TARJETAS } from '@interoffice/shared';
-import type { ClientePrisma, Prisma } from '@interoffice/db';
+import type { ClientePrisma } from '@interoffice/db';
 import { ErrorApi } from '../../comun/error-api.js';
 import { PRISMA } from '../../configuracion.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
-import { IP_EVALUACION, LIMITES_CHAT } from '../chat/chat.service.js';
+import { ChatService, IP_EVALUACION, LIMITES_CHAT } from '../chat/chat.service.js';
 
 /**
  * Cuántas conversaciones ve el cliente en «Conversaciones» (las más recientes). Provisional,
@@ -103,7 +103,10 @@ export function tituloDe(primerMensaje: string | null): string {
  */
 @Injectable()
 export class HistorialService {
-  constructor(@Inject(PRISMA) private readonly bd: ClientePrisma) {}
+  constructor(
+    @Inject(PRISMA) private readonly bd: ClientePrisma,
+    @Inject(ChatService) private readonly chat: ChatService,
+  ) {}
 
   async listar(sesion: SesionValidada): Promise<ResumenConversacion[]> {
     const filas = await this.bd.$queryRaw<
@@ -115,6 +118,7 @@ export class HistorialService {
               ORDER BY m."createdAt" ASC LIMIT 1) AS primero
       FROM "Conversation" c
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
+      JOIN "Client" cl ON cl.id = s."clientId"
       JOIN LATERAL (
         SELECT max(m."createdAt") AS ultimo,
                count(*) FILTER (WHERE m.rol = 'USUARIO') AS preguntas
@@ -123,6 +127,7 @@ export class HistorialService {
       ) u ON true
       WHERE s."clientId" = ${sesion.clienteVerificadoId}::uuid
         AND s."ipHash" <> ${IP_EVALUACION}
+        AND s."otpVerificadoAt" >= cl."contrasenaAt"
         AND c."suprimidaAt" IS NULL AND c.estado = 'ACTIVA'
         AND u.preguntas > 0
       ORDER BY u.ultimo DESC, c.id DESC
@@ -143,18 +148,31 @@ export class HistorialService {
    * Una ajena, suprimida o inexistente responde igual: 404.
    */
   async abrir(sesion: SesionValidada, id: string): Promise<ConversacionAbierta> {
-    const donde: Prisma.ConversationWhereInput = {
-      id,
-      suprimidaAt: null,
-      estado: 'ACTIVA',
-      sesion: { clientId: sesion.clienteVerificadoId, ipHash: { not: IP_EVALUACION } },
-    };
-    // Una sola sentencia revisa que sea suya y la pasa: no hay hueco entre leer y escribir.
-    const movidas = await this.bd.conversation.updateMany({
-      where: donde,
-      data: { clientSessionId: sesion.id },
-    });
-    if (movidas.count === 0) {
+    if (this.chat.conversacionEnCurso(id)) {
+      throw new ErrorApi(
+        409,
+        'turno_en_curso',
+        'Offi todavía está respondiendo en esa conversación. Intente de nuevo en unos segundos.',
+      );
+    }
+    // Una sola sentencia revisa que sea suya y la pasa: no hay hueco entre leer y escribir. La
+    // lista de la conversación pasa a ser la de la sesión, como al crearla (chat.service).
+    const movidas = await this.bd.$executeRaw`
+      UPDATE "Conversation" c
+      SET "clientSessionId" = ${sesion.id}::uuid,
+          "priceListNumero" = (SELECT l.numero FROM "PriceList" l WHERE l.id = ${sesion.priceListId}::uuid),
+          "updatedAt" = now()
+      FROM "ClientSession" s
+      JOIN "Client" cl ON cl.id = s."clientId"
+      WHERE c.id = ${id}::uuid
+        AND s.id = c."clientSessionId"
+        AND s."clientId" = ${sesion.clienteVerificadoId}::uuid
+        AND s."ipHash" <> ${IP_EVALUACION}
+        AND s."otpVerificadoAt" >= cl."contrasenaAt"
+        AND c."suprimidaAt" IS NULL
+        AND c.estado = 'ACTIVA'
+    `;
+    if (movidas === 0) {
       throw new ErrorApi(
         404,
         'no_encontrado',

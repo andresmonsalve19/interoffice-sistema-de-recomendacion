@@ -199,13 +199,18 @@ export class CotizacionesService {
         ? ((await tx.salesConfig.findUnique({ where: { id: 1 } }))?.correoCopiaCotiza ?? null)
         : null;
 
-      if (pedido.conversacionId !== undefined) {
-        const propia = await tx.conversation.findFirst({
-          where: { id: pedido.conversacionId, clientSessionId: sesion.id },
-          select: { id: true },
-        });
-        if (!propia) throw new ErrorApi(404, 'no_encontrada', 'No encontramos esa conversación.');
-      }
+      // La cotización se enlaza a la conversación solo si es de esta sesión. Si el cliente la
+      // abrió en otro equipo (ADR-037), el carrito sigue siendo de esta sesión: la cotización
+      // sale igual, sin enlace a una conversación que ya no es suya.
+      const conversacionId =
+        pedido.conversacionId === undefined
+          ? null
+          : ((
+              await tx.conversation.findFirst({
+                where: { id: pedido.conversacionId, clientSessionId: sesion.id },
+                select: { id: true },
+              })
+            )?.id ?? null);
 
       // Con la sesión bloqueada y en la misma conexión: el carrito y los precios que se copian
       // son los de este momento, y la transacción no pide otras conexiones al pool.
@@ -218,7 +223,7 @@ export class CotizacionesService {
         data: {
           sessionId: sesion.id,
           clientId: sesion.clienteVerificadoId,
-          conversationId: pedido.conversacionId ?? null,
+          conversationId: conversacionId,
           priceListNumero: lista.numero,
           ivaPorcentaje: TASA_IVA,
           subtotal: BigInt(totales.subtotal),
