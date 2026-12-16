@@ -17,12 +17,17 @@
 import type { ClientePrisma } from '@interoffice/db';
 import { cambiosAuditables } from '@interoffice/db/auditoria';
 import { reportarError } from '@interoffice/shared/errores-remotos';
-import { COLA_RETENCION_CONVERSACIONES, limiteRetencionConversaciones } from '@interoffice/shared';
+import {
+  COLA_RETENCION_CONVERSACIONES,
+  CRON_RETENCION_CONVERSACIONES,
+  limiteRetencionConversaciones,
+  ZONA_RETENCION_CONVERSACIONES,
+} from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
 import { sinAvisoKuma, type AvisarKuma } from '../aviso-kuma.js';
 
-/** Todos los días a las 3:30 de la mañana en Colombia, con poco tráfico. */
-const CRON_RETENCION = '30 3 * * *';
+/** El panel calcula con este horario cuándo se borra cada caso (`fechaBorradoConversacion`). */
+const CRON_RETENCION = CRON_RETENCION_CONVERSACIONES;
 
 /** Conversaciones por transacción: corta, para no retener bloqueos. */
 export const LOTE_RETENCION = 200;
@@ -153,7 +158,7 @@ export async function iniciarRetencionConversaciones(
     vueltaDeRetencion(bd, log, avisar),
   );
   await boss.schedule(COLA_RETENCION_CONVERSACIONES, CRON_RETENCION, null, {
-    tz: 'America/Bogota',
+    tz: ZONA_RETENCION_CONVERSACIONES,
   });
 }
 

@@ -9,8 +9,8 @@ import {
 } from '@interoffice/ai';
 import {
   AVISO_BORRADO_CASOS_DIAS,
+  fechaBorradoConversacion,
   RETENCION_CONVERSACIONES_DIAS,
-  RETENCION_CONVERSACIONES_MS,
 } from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -569,11 +569,16 @@ describe.skipIf(!conBd)('Memoria de casos exitosos', { timeout: TOPE_E2E }, () =
           where: { id: vieja.conversacionId },
           data: { createdAt: creada },
         });
-        const borrador = cuerpo<{ borraEl: string }>(
+        const borrador = cuerpo<{ borraEl: string; diasRetencion: number }>(
           await enviar('GET', `${RUTA}/borrador?conversacionId=${vieja.conversacionId}`),
         );
-        const esperado = new Date(creada.getTime() + RETENCION_CONVERSACIONES_MS).toISOString();
-        expect(borrador.borraEl).toBe(esperado);
+        // La primera vuelta del worker (3:30 en Colombia) después de los 90 días.
+        const esperado = fechaBorradoConversacion(creada).toISOString();
+        expect(borrador).toMatchObject({
+          borraEl: esperado,
+          diasRetencion: RETENCION_CONVERSACIONES_DIAS,
+        });
+        expect(new Date(esperado).getUTCHours()).toBe(8);
 
         const deVieja = cuerpo<{ id: string }>(
           await crear(contexto, { conversacionId: vieja.conversacionId }),
@@ -589,9 +594,10 @@ describe.skipIf(!conBd)('Memoria de casos exitosos', { timeout: TOPE_E2E }, () =
         ).id;
 
         type Listado = {
-          filas: { id: string; borraEl: string | null }[];
+          filas: { id: string; borraEl: string | null; seBorraPronto: boolean }[];
           porBorrarse: number;
           proximoBorrado: string | null;
+          total: number;
           diasAviso: number;
           diasRetencion: number;
         };
@@ -603,14 +609,98 @@ describe.skipIf(!conBd)('Memoria de casos exitosos', { timeout: TOPE_E2E }, () =
           diasAviso: AVISO_BORRADO_CASOS_DIAS,
           diasRetencion: RETENCION_CONVERSACIONES_DIAS,
         });
-        const borraEl = Object.fromEntries(listado.filas.map((f) => [f.id, f.borraEl]));
-        expect(borraEl[deVieja]).toBe(esperado);
-        expect(borraEl[deNueva]).not.toBeNull();
-        expect(borraEl[aMano]).toBeNull();
+        const fila = (id: string) => listado.filas.find((f) => f.id === id);
+        expect(fila(deVieja)).toMatchObject({ borraEl: esperado, seBorraPronto: true });
+        expect(fila(deNueva)).toMatchObject({ seBorraPronto: false });
+        expect(fila(deNueva)?.borraEl).not.toBeNull();
+        expect(fila(aMano)).toMatchObject({ borraEl: null, seBorraPronto: false });
+
+        // «Se borran pronto»: solo esos, aunque estén en otra página.
+        const pronto = cuerpo<Listado>(await enviar('GET', `${RUTA}?pronto=1`));
+        expect(pronto.filas.map((f) => f.id)).toEqual([deVieja]);
+        expect(pronto.total).toBe(1);
+        expect((await enviar('GET', `${RUTA}?pronto=si`)).statusCode).toBe(400);
 
         // Retirado ya no cuenta para el aviso.
         expect((await enviar('POST', `${RUTA}/${deVieja}/retirar`)).statusCode).toBe(200);
         expect(await listar()).toMatchObject({ porBorrarse: 0, proximoBorrado: null });
+      },
+      conCompuerta,
+    );
+  });
+
+  it('el límite del aviso coincide con la fecha que muestra cada fila', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await preparar(contexto);
+        const { bd, enviar } = contexto;
+        const dia = 86_400_000;
+        // Una conversación que se borra justo al final de los 14 días del aviso y otra que se
+        // borra la vuelta siguiente: la primera cuenta y la segunda no.
+        const ahora = Date.now();
+        const hasta = ahora + AVISO_BORRADO_CASOS_DIAS * dia;
+        const dentro = await clienteConConversacion(bd);
+        const fuera = await clienteConConversacion(bd);
+        let creada = new Date(
+          ahora - (RETENCION_CONVERSACIONES_DIAS - AVISO_BORRADO_CASOS_DIAS) * dia,
+        );
+        while (fechaBorradoConversacion(creada).getTime() > hasta) {
+          creada = new Date(creada.getTime() - 60 * 60_000);
+        }
+        await bd.conversation.update({
+          where: { id: dentro.conversacionId },
+          data: { createdAt: creada },
+        });
+        await bd.conversation.update({
+          where: { id: fuera.conversacionId },
+          data: { createdAt: new Date(creada.getTime() + dia) },
+        });
+        const deDentro = cuerpo<{ id: string }>(
+          await crear(contexto, { conversacionId: dentro.conversacionId }),
+        ).id;
+        const deFuera = cuerpo<{ id: string }>(
+          await crear(contexto, {
+            conversacionId: fuera.conversacionId,
+            consulta: 'Necesito una silla para una sala de juntas',
+          }),
+        ).id;
+        const listado = cuerpo<{
+          filas: { id: string; seBorraPronto: boolean }[];
+          porBorrarse: number;
+        }>(await enviar('GET', `${RUTA}?estado=ACTIVO`));
+        const pronto = Object.fromEntries(listado.filas.map((f) => [f.id, f.seBorraPronto]));
+        expect(pronto[deDentro]).toBe(true);
+        expect(pronto[deFuera]).toBe(false);
+        expect(listado.porBorrarse).toBe(1);
+      },
+      conCompuerta,
+    );
+  });
+
+  it('una conversación de más de 90 días ya no sirve como caso', async () => {
+    await conApp(
+      prisma,
+      async (contexto) => {
+        await preparar(contexto);
+        const { bd, enviar } = contexto;
+        const vencida = await clienteConConversacion(bd);
+        await bd.conversation.update({
+          where: { id: vencida.conversacionId },
+          data: {
+            createdAt: new Date(Date.now() - (RETENCION_CONVERSACIONES_DIAS + 1) * 86_400_000),
+          },
+        });
+        const borrador = await enviar(
+          'GET',
+          `${RUTA}/borrador?conversacionId=${vencida.conversacionId}`,
+        );
+        expect(borrador.statusCode).toBe(404);
+        const creado = await crear(contexto, { conversacionId: vencida.conversacionId });
+        expect(creado.statusCode).toBe(404);
+        expect(
+          await bd.successCase.count({ where: { conversationId: vencida.conversacionId } }),
+        ).toBe(0);
       },
       conCompuerta,
     );

@@ -24,9 +24,46 @@ export function limiteRetencionConversaciones(ahora: number): Date {
   return new Date(ahora - RETENCION_CONVERSACIONES_MS);
 }
 
-/** Cuándo se borra una conversación creada en `creada`: el worker la quita la noche siguiente. */
-export function fechaBorradoConversacion(creada: Date): Date {
-  return new Date(creada.getTime() + RETENCION_CONVERSACIONES_MS);
+/**
+ * El worker borra todos los días a las 3:30 de la mañana en Colombia, con poco tráfico. Colombia
+ * está en UTC−5 todo el año (sin horario de verano): la vuelta es a las 8:30 UTC.
+ */
+export const CRON_RETENCION_CONVERSACIONES = '30 3 * * *';
+export const ZONA_RETENCION_CONVERSACIONES = 'America/Bogota';
+const VUELTA_UTC = { horas: 8, minutos: 30 } as const;
+const DIA_MS = 24 * 60 * 60_000;
+
+/** La vuelta del worker del mismo día UTC que `instante`. */
+function vueltaDelDia(instante: number): number {
+  const dia = new Date(instante);
+  dia.setUTCHours(VUELTA_UTC.horas, VUELTA_UTC.minutos, 0, 0);
+  return dia.getTime();
+}
+
+/**
+ * Cuándo se borra una conversación creada en `creada`: la primera vuelta del worker después de
+ * cumplir los 90 días (el worker borra lo creado antes de `limiteRetencionConversaciones`, sin
+ * igualdad). Con `ahora`, nunca antes de la próxima vuelta: si la de su fecha ya pasó (la sesión
+ * seguía abierta y el worker la saltó), se borra en la siguiente.
+ */
+export function fechaBorradoConversacion(creada: Date, ahora?: number): Date {
+  const fecha = primeraVueltaDespues(creada.getTime() + RETENCION_CONVERSACIONES_MS);
+  return new Date(ahora === undefined ? fecha : Math.max(fecha, primeraVueltaDespues(ahora)));
+}
+
+/** La primera vuelta del worker estrictamente después de `instante`. */
+function primeraVueltaDespues(instante: number): number {
+  const vuelta = vueltaDelDia(instante);
+  return vuelta > instante ? vuelta : vuelta + DIA_MS;
+}
+
+/**
+ * Las conversaciones creadas antes de este momento ya se habrán borrado en `hasta`: su
+ * `fechaBorradoConversacion` es igual o anterior a `hasta`. Para avisar con tiempo.
+ */
+export function limiteBorradoHasta(hasta: number): Date {
+  const vuelta = vueltaDelDia(hasta);
+  return limiteRetencionConversaciones(vuelta <= hasta ? vuelta : vuelta - DIA_MS);
 }
 
 /**
