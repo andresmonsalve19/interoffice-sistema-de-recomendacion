@@ -36,6 +36,8 @@ type PropsRiel = {
   /** Abre o cierra «Hablar con un asesor» (la tarjeta va en «Mi cotización»). */
   alContacto: () => void;
   contactoAbierto: boolean;
+  /** El id de la tarjeta de contacto que abre (aria-controls). */
+  idContacto: string;
   alSalir: (evento: { currentTarget: HTMLElement }) => void;
   saliendo: boolean;
   /** Si la salida pide confirmar, el botón dice que abre la confirmación. */
@@ -51,6 +53,7 @@ type PropsRiel = {
 export function Riel({
   alContacto,
   contactoAbierto,
+  idContacto,
   alSalir,
   saliendo,
   salirExpandido,
@@ -115,7 +118,13 @@ export function Riel({
         <Icono d={ICONOS.offi} />
         Offi
       </a>
-      <button type="button" aria-expanded={contactoAbierto} onClick={alContacto} className={item}>
+      <button
+        type="button"
+        aria-expanded={contactoAbierto}
+        aria-controls={contactoAbierto ? idContacto : undefined}
+        onClick={alContacto}
+        className={item}
+      >
         <Icono d={ICONOS.contacto} />
         Contacto
       </button>

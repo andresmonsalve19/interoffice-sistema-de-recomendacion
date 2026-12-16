@@ -28,7 +28,7 @@ import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
-import { cantidadesDe, fijarLinea, leerCarrito, unidades } from '../../lib/carrito';
+import { cantidadesDe, leerCarrito, sumarUnidad, unidades } from '../../lib/carrito';
 import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
 import { marcarFinSesion, olvidarFinSesion, tomarBorrador } from '../../lib/fin-sesion';
 import {
@@ -222,8 +222,8 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   // No se pudo agregar desde una tarjeta: se ve sobre el campo del mensaje.
   const [errorAgregar, setErrorAgregar] = useState<string | null>(null);
   const [carritoAbierto, setCarritoAbierto] = useState(false);
-  // Los «Agregar» van en fila (uno tras otro) y nunca bloquean las tarjetas: cada uno pide la
-  // cantidad con el carrito que dejó el anterior.
+  // Los «Agregar» van en fila (uno tras otro) y nunca bloquean las tarjetas: cada uno suma una
+  // unidad en el servidor, así no pisa lo que el asesor cambió entre tanto.
   const colaAgregar = useRef<Promise<void>>(Promise.resolve());
   // Empieza en `true`: la primera lectura sale apenas se confirma la sesión.
   const [cargandoCarrito, setCargandoCarrito] = useState(true);
@@ -650,23 +650,17 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
 
   // Estables entre renders: así, mientras llega el texto, las respuestas ya dadas no se repintan.
   const cantidades = useMemo(() => cantidadesDe(carrito), [carrito]);
-  const cantidadesRef = useRef(cantidades);
-  useLayoutEffect(() => {
-    cantidadesRef.current = cantidades;
-  });
   const agregar = useCallback(
     (t: Datos) => {
       const gen = generacion.current;
       setErrorAgregar(null);
       colaAgregar.current = colaAgregar.current.then(async () => {
         if (generacion.current !== gen) return;
-        const cantidad = (cantidadesRef.current[t.id] ?? 0) + 1;
         try {
-          const nuevo = await fijarLinea(t, cantidad);
+          const nuevo = await sumarUnidad(t);
           if (generacion.current !== gen) return;
-          // El siguiente de la fila cuenta con este cambio aunque la página aún no se repinte.
-          cantidadesRef.current = cantidadesDe(nuevo);
           aplicarCambio(nuevo);
+          const cantidad = cantidadesDe(nuevo)[t.id] ?? 1;
           setAnuncio(
             `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
           );
@@ -679,11 +673,10 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     },
     [alInicio, aplicarCambio, setAnuncio],
   );
-  // Estable: agregar no espera a que el asesor termine ni a que se relea el carrito (antes las
+  // Estable: agregar no espera a que el asesor termine ni a que se lea el carrito (antes las
   // tarjetas quedaban sin responder varios segundos). Un cambio guardado manda sobre una lectura
-  // en camino (`aplicarCambio`) y, al terminar la respuesta, el carrito se vuelve a leer. Solo
-  // espera la primera lectura: sin ella no se sabe cuántas unidades hay.
-  const alAgregar = carrito ? agregar : null;
+  // en camino (`aplicarCambio`) y, al terminar la respuesta, el carrito se vuelve a leer.
+  const alAgregar = agregar;
   const alReintentarTarjetas = useCallback((id: string, ids: string[]) => {
     void ultimas.current.cargarTarjetas(id, ids);
   }, []);
@@ -728,6 +721,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     <Riel
       alContacto={alternarContacto}
       contactoAbierto={contactoAbierto}
+      idContacto={`${idComposer}-contacto`}
       alSalir={alSalir}
       saliendo={saliendo}
       salirExpandido={salirExpandido}
@@ -763,7 +757,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         {sesion.tipo === 'error' ? <Contacto className="text-sm text-suave lg:hidden" /> : null}
         <RegionMensaje mensaje={errorSalir} />
         {/* Sin sesión no hay «Mi cotización»: los datos de comercial van aquí. */}
-        {contactoAbierto ? <TarjetaContacto id={`${idComposer}-contacto`} /> : null}
+        {contactoAbierto ? <TarjetaContacto id={`${idComposer}-contacto`} nivel="h2" /> : null}
       </Marco>
     );
   }
@@ -792,6 +786,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           alSinSesion={alSinSesion}
           contactoAbierto={contactoAbierto}
           alContacto={alternarContacto}
+          idContacto={`${idComposer}-contacto`}
         />
       }
     >
@@ -804,7 +799,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
               origenConfirmar.current = e.currentTarget;
               setConfirmar(confirmar === 'nueva' ? null : 'nueva');
             }}
-            className="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-boton bg-white px-3.5 text-sm font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white lg:bg-indigo lg:text-white lg:hover:bg-indigo-osc lg:focus-visible:outline-accion-osc"
+            className="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-boton bg-white text-sm sm:px-3.5 font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white lg:bg-indigo lg:text-white lg:hover:bg-indigo-osc lg:focus-visible:outline-accion-osc"
           >
             <svg
               viewBox="0 0 24 24"
@@ -813,11 +808,12 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
               strokeWidth="2.25"
               strokeLinecap="round"
               aria-hidden="true"
-              className="size-4"
+              className="size-5 sm:size-4"
             >
               <path d="M12 5v14M5 12h14" />
             </svg>
-            Nueva conversación
+            {/* En el celular solo el «+»: con el texto, la cabecera ocupaba dos líneas. */}
+            <span className="sr-only sm:not-sr-only">Nueva conversación</span>
           </button>
         ) : null}
       </Cabecera>
@@ -890,6 +886,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
             <RespuestaAsesor
               key={m.id}
               numero={Math.floor(i / 2) + 1}
+              ultima={i === mensajes.length - 1}
               alReintentar={i === mensajes.length - 1 ? alReintentar : null}
               mensaje={m}
               tarjetas={tarjetas}
@@ -1050,12 +1047,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           </p>
         </form>
 
-        {/* La hoja de contacto sube sobre el menú de abajo, como en el diseño ChatCel. */}
-        <div className="relative -mx-4 mt-1 sm:-mx-6 lg:hidden">
+        {/* La hoja de contacto va sobre el menú de abajo, como en el diseño ChatCel, y en el
+            flujo: no tapa el campo del mensaje y su alto entra en --alto-composer. */}
+        <div className="-mx-4 mt-1 sm:-mx-6 lg:hidden">
           {contactoAbierto && !lateral ? (
-            <div className="absolute inset-x-0 bottom-full">
-              <HojaContacto id={`${idComposer}-contacto`} alCerrar={cerrarContactoCelular} />
-            </div>
+            <HojaContacto id={`${idComposer}-contacto`} alCerrar={cerrarContactoCelular} />
           ) : null}
           <MenuCelular
             unidades={unidades(carrito)}
@@ -1257,6 +1253,8 @@ type PropsRespuesta = {
   numero: number;
   /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
   alReintentar: (() => void) | null;
+  /** La última respuesta: solo ella lleva la nota de la calificación (no se repite). */
+  ultima: boolean;
   mensaje: MensajeAsesor;
   tarjetas: Record<string, Datos>;
   comparar: string[];
@@ -1331,6 +1329,7 @@ function MensajeOffi({ children }: { children: ReactNode }) {
 
 const RespuestaAsesor = memo(function RespuestaAsesor({
   numero,
+  ultima,
   alReintentar,
   mensaje,
   tarjetas,
@@ -1428,6 +1427,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
         partes.some((p) => p.texto.trim()) ? (
           <Calificacion
             numero={numero}
+            conNota={ultima}
             conversacionId={respuesta.conversacionId}
             mensajeId={respuesta.mensajeId}
             alSinSesion={alSinSesion}
@@ -1444,6 +1444,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
  */
 const COMO_COMPARAR = {
   numero: 'referencia',
+  ultima: 'referencia',
   alReintentar: 'referencia',
   mensaje: 'referencia',
   alComparar: 'referencia',
@@ -1484,11 +1485,13 @@ const ERROR_COMENTARIO_VACIO = 'Escriba qué esperaba para enviar el comentario.
  */
 function Calificacion({
   numero,
+  conNota,
   conversacionId,
   mensajeId,
   alSinSesion,
 }: {
   numero: number;
+  conNota: boolean;
   conversacionId: string;
   mensajeId: string;
   alSinSesion: () => void;
@@ -1573,13 +1576,15 @@ function Calificacion({
 
   // El error del comentario vacío queda atado al campo (WCAG 3.3.1).
   const vacioInvalido = error === ERROR_COMENTARIO_VACIO;
+  // Tras 👎 ya se pide el comentario: la nota diría lo mismo dos veces.
+  const verNota = conNota && voto !== 'DOWN';
 
   return (
     <div className="mt-2 flex flex-col text-sm">
       <div
         role="group"
         aria-label={`¿Le fue útil la respuesta ${numero}?`}
-        aria-describedby={`${idComentario}-nota`}
+        aria-describedby={verNota ? `${idComentario}-nota` : undefined}
         className="flex flex-col gap-1.5"
       >
         <span aria-hidden="true" className="font-medium text-tinta">
@@ -1607,9 +1612,12 @@ function Calificacion({
             </Boton>
           ))}
         </div>
-        <p id={`${idComentario}-nota`} className="text-xs text-suave">
-          Si no era lo que buscaba, escríbale a Offi qué necesita o qué esperaba que le respondiera.
-        </p>
+        {verNota ? (
+          <p id={`${idComentario}-nota`} className="text-xs text-suave">
+            Si no era lo que buscaba, escríbale a Offi qué necesita o qué esperaba que le
+            respondiera.
+          </p>
+        ) : null}
       </div>
       {/* Una región para el agradecimiento y otra para el error; vacías no ocupan lugar. */}
       <p

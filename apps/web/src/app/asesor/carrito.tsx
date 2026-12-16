@@ -52,6 +52,8 @@ interface Props {
   contactoAbierto?: boolean;
   /** Abre o cierra «Hablar con un asesor». */
   alContacto?: (() => void) | undefined;
+  /** El id de la tarjeta de contacto en el panel lateral (el menú la controla con él). */
+  idContacto?: string;
 }
 
 const esSinSesion = (e: unknown) =>
@@ -82,6 +84,7 @@ function PanelCarrito({
   alRecargar,
   alSinSesion,
   contactoAbierto = false,
+  idContacto,
   alContacto,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -104,6 +107,7 @@ function PanelCarrito({
   const [contactoPropio, setContactoPropio] = useState(false);
   const verContacto = lateral ? contactoAbierto : contactoPropio;
   const alternarContacto = lateral ? alContacto : () => setContactoPropio((v) => !v);
+  const idTarjetaContacto = (lateral && idContacto) || `${id}-contacto`;
 
   // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
   const [anuncio, setAnuncioCrudo] = useState('');
@@ -329,7 +333,9 @@ function PanelCarrito({
               >
                 <p>
                   {creada.correoEnCamino
-                    ? `La enviamos ${creada.correo ? `a ${creada.correo}` : 'a su correo registrado'}. Puede tardar unos minutos en llegar.`
+                    ? creada.correo
+                      ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
+                      : 'La enviamos a su correo registrado. Si no le llega en unos minutos, descárguela aquí o escríbanos.'
                     : creada.sinCorreo === 'tope'
                       ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
                       : creada.sinCorreo === 'sin_destino'
@@ -355,7 +361,7 @@ function PanelCarrito({
                   </Boton>
                 </p>
                 <RegionMensaje mensaje={errorPdf} />
-                {creada.correoEnCamino ? null : <Contacto className="mt-2" />}
+                {creada.correoEnCamino && creada.correo ? null : <Contacto className="mt-2" />}
               </Aviso>
             </div>
           ) : null}
@@ -404,12 +410,12 @@ function PanelCarrito({
                 variante="suave"
                 ancho
                 aria-expanded={verContacto}
-                aria-controls={verContacto ? `${id}-contacto` : undefined}
+                aria-controls={verContacto ? idTarjetaContacto : undefined}
                 onClick={alternarContacto}
               >
                 Hablar con un asesor
               </Boton>
-              {verContacto ? <TarjetaContacto id={`${id}-contacto`} /> : null}
+              {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
             </>
           ) : null}
         </div>
@@ -417,7 +423,7 @@ function PanelCarrito({
     </>
   );
 
-  const ayuda = <p className="text-sm text-suave">Mi selección + IVA {TASA_IVA}%</p>;
+  const ayuda = <p className="text-sm text-suave">Mi selección + IVA {TASA_IVA}&nbsp;%</p>;
 
   if (lateral) {
     return (

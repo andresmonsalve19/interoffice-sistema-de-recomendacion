@@ -42,6 +42,17 @@ export function fijarLinea(
 }
 
 /**
+ * Suma una unidad en el servidor (no fija un total): si el asesor cambió la cantidad mientras
+ * tanto, «Agregar» no la pisa.
+ */
+export function sumarUnidad(linea: { tipo: 'producto' | 'paquete'; id: string }) {
+  return pedirApi<CarritoCliente>('carrito', {
+    metodo: 'PUT',
+    cuerpo: { [linea.tipo === 'producto' ? 'productoId' : 'paqueteId']: linea.id, sumar: 1 },
+  });
+}
+
+/**
  * Pide la cotización. La API la envía al correo que el cliente tiene registrado (y una copia
  * oculta a comercial si el admin la configuró): aquí no se escribe ningún correo (ADR-023).
  */
