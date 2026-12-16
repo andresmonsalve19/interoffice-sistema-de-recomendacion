@@ -108,7 +108,7 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
         mfaVerificadaAt: true,
         reauthAt: true,
         revokedAt: true,
-        admin: { select: { activo: true, nombre: true } },
+        admin: { select: { activo: true, nombre: true, email: true } },
       },
     });
   }

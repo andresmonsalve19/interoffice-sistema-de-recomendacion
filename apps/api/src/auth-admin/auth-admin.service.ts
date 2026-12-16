@@ -49,6 +49,8 @@ export interface SesionAdmin {
   sesionId: string;
   adminId: string;
   nombre: string;
+  /** El correo con que ingresa: el menú de la cuenta del panel lo muestra bajo el nombre. */
+  correo: string;
   /** ¿Ya pasó el segundo factor? */
   mfa: boolean;
   /** Última reautenticación de esta sesión (contraseña + TOTP), si hubo y no se gastó. */
@@ -396,6 +398,7 @@ export class AuthAdminService {
       sesionId: guardada.id,
       adminId: guardada.adminId,
       nombre: guardada.admin.nombre,
+      correo: guardada.admin.email,
       mfa,
       reautenticadaAt: guardada.reauthAt,
       expiraAt: guardada.expiresAt,
