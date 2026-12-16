@@ -13,6 +13,8 @@
 #   ven entre sí), `datos` (PostgreSQL), `importaciones` y `salida` (internet: la API, el worker
 #   y la herramienta de embeddings). Las internas no tienen salida. `monitoreo` es solo de
 #   Uptime Kuma y Caddy: Kuma sale a internet para revisar los hosts públicos y avisar.
+#   `aviso-kuma` es solo de Caddy y el worker: el aviso del borrado de cada noche llega a la IP
+#   fija de Caddy, que solo deja pasar GET /api/push/<ficha> hacia Kuma (ADR-037).
 # - CARPETA (por defecto /opt/interoffice) solo cambia para probar el compose en otra máquina.
 # - Contraseñas y claves como secretos de Docker (archivos en /opt/interoffice/secretos, que crea
 #   infra/scripts/crear-secretos.sh): no aparecen en `docker inspect` (docs/03 §8, P4).
@@ -50,6 +52,8 @@ services:
       # Los mismos rangos del filtro de red (/etc/interoffice/rangos-cloudflare): los pasa
       # desplegar.sh, porque el Caddyfile no puede importar un archivo dentro de una directiva.
       RANGOS_CLOUDFLARE: ${RANGOS_CLOUDFLARE:?Falta RANGOS_CLOUDFLARE (lo pone desplegar.sh)}
+      # El puerto del aviso a Kuma escucha solo en la IP de Caddy en `aviso-kuma`.
+      IP_AVISO_KUMA: 172.30.11.10
       XDG_DATA_HOME: /data
       XDG_CONFIG_HOME: /config
     ports:
@@ -71,6 +75,9 @@ services:
         # La API solo cree en X-Forwarded-For si viene de esta IP (PROXY_CONFIABLE).
         ipv4_address: 172.30.10.10
       monitoreo:
+      aviso-kuma:
+        # El worker avisa a esta IP (URL_AVISO_KUMA en apps/worker), sin nombres que resolver.
+        ipv4_address: 172.30.11.10
     mem_limit: 256m
     pids_limit: 128
     depends_on:
@@ -197,9 +204,12 @@ services:
       # Opcional (context/12 C3): vacía, las respuestas a las cotizaciones van a comercial.
       CORREO_RESPUESTAS: ${CORREO_RESPUESTAS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Opcional (docs/05 §9): la URL de push del monitor del borrado de cada noche (ADR-037).
+      KUMA_PUSH_RETENCION: ${KUMA_PUSH_RETENCION:-}
     secrets: [database_url_app, smtp_url]
     tmpfs: ['/tmp:size=32m']
-    networks: [datos, salida]
+    # aviso-kuma: solo para avisarle a Kuma por Caddy, sin pasar por Cloudflare.
+    networks: [datos, salida, aviso-kuma]
     mem_limit: 512m
     pids_limit: 128
     depends_on:
@@ -280,6 +290,7 @@ services:
     volumes:
       - kuma-datos:/app/data
     tmpfs: ['/tmp:size=64m']
+    # monitoreo: la ve Caddy y sale a revisar los hosts. El aviso del worker le llega por Caddy.
     networks: [monitoreo]
     mem_limit: 512m
     pids_limit: 128
@@ -326,6 +337,14 @@ networks:
     internal: true
   salida:
   monitoreo:
+  # Interna, solo Caddy y el worker: el worker avisa a Kuma por http://172.30.11.10:8080.
+  aviso-kuma:
+    internal: true
+    ipam:
+      config:
+        # Como en borde-api: la .10 de Caddy nunca le toca a otro.
+        - subnet: 172.30.11.0/24
+          ip_range: 172.30.11.128/25
 
 volumes:
   postgres-datos:

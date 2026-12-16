@@ -49,8 +49,8 @@ export class RetroalimentacionService {
    * borrar el texto de sus conversaciones: un comentario no queda guardado después (docs/03 §31).
    */
   private async guardar(sesion: SesionValidada, voto: VotoRespuesta): Promise<boolean> {
-    // Sin correos ni números largos: el panel no los necesita para entender la queja, y el
-    // comentario de un visitante sin cliente no se podría suprimir (ADR-024).
+    // Sin correos ni números largos: el panel no los necesita para entender la queja y el
+    // texto no guarda datos personales de nadie más (ADR-024).
     const comentario =
       voto.comentario === undefined ? null : ocultarDatosPersonales(voto.comentario);
     return this.bd.$transaction(async (tx) => {

@@ -16,6 +16,8 @@ const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   reactStrictMode: true,
+  // El distintivo de desarrollo tapa «Salir» en la barra lateral y en la del celular.
+  devIndicators: false,
   // `/api/cliente` a la API local solo en desarrollo; en producción lo enruta Caddy.
   rewrites() {
     return Promise.resolve(

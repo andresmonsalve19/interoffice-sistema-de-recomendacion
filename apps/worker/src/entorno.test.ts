@@ -131,6 +131,32 @@ describe('leerEntorno (worker)', () => {
       );
     }
   });
+
+  it('KUMA_PUSH_RETENCION (ADR-037): vacía la apaga; de la URL queda la ficha, sin mostrarla', () => {
+    const url = 'postgresql://u:p@localhost:5432/db';
+    const vacia = leerEntornoCorreo({ DATABASE_URL: url, KUMA_PUSH_RETENCION: '', KUMA_URL: '' });
+    expect([vacia.KUMA_PUSH_RETENCION, vacia.KUMA_URL]).toEqual([undefined, undefined]);
+    const llena = leerEntornoCorreo({
+      DATABASE_URL: url,
+      KUMA_PUSH_RETENCION: 'https://monitor.example.test/api/push/Ficha_1234?status=up&msg=OK',
+      KUMA_URL: 'http://localhost:3001',
+    });
+    expect([llena.KUMA_PUSH_RETENCION, llena.KUMA_URL]).toEqual([
+      'Ficha_1234',
+      'http://localhost:3001',
+    ]);
+    expect(vacia.KUMA_PUSH_RETENCION_MALA).toBe(false);
+    expect(llena.KUMA_PUSH_RETENCION_MALA).toBe(false);
+    // Mal pegada: el worker arranca con el aviso apagado y lo dice, sin repetir la ficha.
+    const mala = leerEntornoCorreo({
+      DATABASE_URL: url,
+      KUMA_PUSH_RETENCION: 'ficha mala, secreta!',
+    });
+    expect([mala.KUMA_PUSH_RETENCION, mala.KUMA_PUSH_RETENCION_MALA]).toEqual([undefined, true]);
+    expect(() => leerEntornoCorreo({ DATABASE_URL: url, KUMA_URL: 'file:///etc/passwd' })).toThrow(
+      /KUMA_URL/,
+    );
+  });
 });
 
 describe('secretos en archivos (worker, docs/03 §8 P4)', () => {

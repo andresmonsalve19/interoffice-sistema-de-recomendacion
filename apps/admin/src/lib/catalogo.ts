@@ -63,7 +63,6 @@ export interface Lista {
   descripcion: string | null;
   vigencia: string | null;
   esDefault: boolean;
-  requiereOtp: boolean;
   precios: number;
   clientes: number;
 }
@@ -171,7 +170,12 @@ export interface ClienteGuardado extends Cliente {
   sesionesCerradas?: number;
 }
 
-export interface EstadoCodigos {
+/** La contraseña de un cliente (ADR-036): si la tiene y su tope de intentos; nunca el hash. */
+export interface EstadoContrasena {
+  tiene: boolean;
+  /** ISO 8601; `null` si no tiene. */
+  creadaAt: string | null;
+  /** Contraseñas equivocadas en las últimas 24 horas. */
   fallidos: number;
   maximo: number;
   bloqueado: boolean;
@@ -204,6 +208,21 @@ export function numero(valor: number): string {
 export function fechaHora(iso: string): string {
   const fecha = new Date(iso);
   return Number.isNaN(fecha.getTime()) ? '' : FECHA_HORA.format(fecha);
+}
+
+const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'long',
+  timeZone: 'America/Bogota',
+});
+
+/**
+ * Solo la fecha, en palabras («30 de diciembre de 2026»), en la hora de Colombia: para lo que va a
+ * pasar un día (un borrado, un vencimiento), donde la hora no ayuda. Para lo que ya pasó y quedó
+ * registrado (creado, retirado, auditoría), `fechaHora`. `''` si la fecha no sirve.
+ */
+export function fechaLarga(iso: string): string {
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime()) ? '' : FECHA_LARGA.format(fecha);
 }
 
 /** Documento como se escribe en Colombia: el NIT con su DV (`900123456-7`). */

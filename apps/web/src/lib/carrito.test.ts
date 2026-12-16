@@ -28,7 +28,7 @@ const carrito = (lineas: LineaCarritoCliente[]): CarritoCliente => ({
   lineas,
   totales: { subtotal: 0, iva: 0, total: 0 },
   cotizable: true,
-  destino: { tipo: 'registrado', correo: null },
+  destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
 });
 
 function respuestaJson(cuerpo: unknown, estado = 200) {

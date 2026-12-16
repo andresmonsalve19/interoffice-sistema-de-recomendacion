@@ -5,6 +5,46 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+### Seguridad
+- **Contraseña de los clientes** (ADR-036, context/12 B88). Los clientes de la lista 1 y de la lista 2 entran con su documento y su contraseña. Ya no basta saber el NIT o la cédula de alguien para entrar como él.
+  - La primera vez, el cliente crea su contraseña y le llega un aviso a su correo registrado.
+  - La contraseña debe tener al menos 8 caracteres sin el nombre de la empresa ni los datos del cliente, y no puede estar en filtraciones conocidas.
+  - Hay topes de contraseñas equivocadas por conexión y por cliente. Entrar con documentos desconocidos gasta los intentos del documento.
+  - El cupo diario del asesor es por cliente y, más alto, por conexión: registrar más documentos no da más cupo.
+  - Los topes de correos de las cotizaciones quedan para los clientes que se registraron solos.
+- **Historial solo con la contraseña vigente** (ADR-037). «Conversaciones» muestra solo lo hablado en sesiones que entraron con la contraseña de hoy: no salen las de antes de la 0.12 ni las de antes de una contraseña borrada. No se abre una conversación mientras Offi responde en ella.
+- **La sesión del cliente se cierra tras 30 minutos sin uso** (ADR-037, context/12 B91). A los 26 minutos la web avisa «Su sesión se cerrará pronto» con la hora del cierre y el botón «Seguir conectado»; a los 28 cierra la sesión y guarda lo escrito. El servidor también la rechaza a los 30 minutos.
+- **Las conversaciones se guardan 90 días desde que se crean** (ADR-037, B91). Después el cliente ya no las ve y el worker las borra cada noche, con sus mensajes, votos y los casos de la memoria sacados de ellas; las cotizaciones quedan. La auditoría guarda cuántas se borraron.
+
+### Agregado
+- Registro con contraseña.
+- **Conversaciones guardadas** (ADR-037, context/12 B91). La vista «Conversaciones» del asesor muestra las últimas 30 conversaciones del cliente, de cualquier equipo. Al abrir una, se lee como quedó, con sus calificaciones, y se sigue desde ahí. Las tarjetas se piden de nuevo con el precio de hoy de su lista.
+- **Vista «Contacto»** en el menú del asesor: teléfonos con llamada y WhatsApp, correo, horario y bodega de comercial, citados de context/01.
+- Celular: la barra de abajo tiene Offi, Historial, Cotización, Contacto y Salir.
+- Panel admin, auditoría: nombres en español para las conversaciones borradas por antigüedad, los casos de la memoria, las evaluaciones y los precios de los modelos.
+- **Aviso a Uptime Kuma del borrado de cada noche** (ADR-037, B91). Con `KUMA_PUSH_RETENCION` en el `.env`, el worker avisa a un monitor *push* al terminar: `up` con cuántas conversaciones borró, o `down` con el tipo del error. Si una noche no avisa, Kuma marca el monitor caído (docs/05 §9). El aviso pasa por Caddy, que solo deja llegar a Kuma `GET /api/push/<ficha>`; una URL mal pegada deja el aviso apagado con un mensaje en el log del worker.
+- Panel admin, memoria de casos: aviso de los casos sacados de una conversación que se borran con ella en los próximos 14 días, con el filtro «Ver solo los que se borran pronto»; fecha de borrado en cada uno (la noche en que el worker la borra) y aviso al guardar uno desde una conversación. Una conversación que ya cumplió los 90 días no se puede guardar como caso.
+- CI: prueba del borrado de las conversaciones de 90 días contra PostgreSQL con el rol de la app.
+- Panel admin, ficha del cliente: tarjeta «Contraseña» para ver si la tiene, borrarla (con reautenticación, cierra sus sesiones) cuando el cliente la olvida y liberar sus intentos. Todo queda en la auditoría.
+
+### Cambiado
+- La lista 2 ya no pide un código al correo: entra igual que la lista 1.
+- «Nueva conversación» siempre se ve en el encabezado y en el menú, y ya no pide confirmar: la anterior queda en «Conversaciones».
+- «Hablar con un asesor» en «Mi cotización» abre la tarjeta de contacto ahí mismo, sin mover el chat; la tarjeta trae el enlace de WhatsApp.
+- El encabezado dice «Offi · Tu asesor virtual», y la caja de escribir tiene el mismo fondo del chat.
+- Ingreso en el escritorio: dos tercios para el logo y las sillas y un tercio para el formulario, con textos nuevos y «¿Olvidó su contraseña o no puede entrar?» con el contacto.
+- No hay visitantes: toda cotización va al correo registrado del cliente.
+- Panel admin: sin la tarjeta de códigos equivocados ni el aviso al pasar a un cliente a una lista con código; las listas dicen «Por defecto» o «Clientes asignados».
+- Web del cliente: los pasos «Escriba su contraseña» y «Cree su contraseña» reemplazan al del código.
+
+### Corregido
+- La cotización ya no falla si su conversación se abrió en otro equipo: sale sin enlazarla.
+- «Nueva conversación» conserva lo escrito y no enviado.
+- Accesibilidad de las vistas: el foco no queda debajo de la barra del celular, la lista anuncia cuántas conversaciones hay y el título de la pestaña dice la vista.
+- El distintivo de desarrollo de Next.js ya no tapa «Salir» al probar en local.
+
 ## [0.11.0] - 2026-12-15
 
 ### Agregado

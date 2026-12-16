@@ -710,8 +710,9 @@ export class OptimizadorService {
 
   /**
    * Los comentarios de los 👎 que van al modelo (Ley 1581, docs/03 §35). Solo con
-   * `OPTIMIZADOR_COMENTARIOS=si`; solo de sesiones verificadas con el código al correo de un
-   * cliente que aceptó la autorización de datos (si la versión cubre esta finalidad es B70); uno
+   * `OPTIMIZADOR_COMENTARIOS=si`; solo de clientes que cargó Interoffice (no de los que se
+   * registraron solos, ADR-036) y que aceptaron la autorización de datos (si la versión cubre esta
+   * finalidad es B70); uno
    * por conversación y sin repetidos; sin los que parecen órdenes o hablan de las políticas; y
    * sorteados en toda la ventana, para que nadie llene la evidencia con votos seguidos.
    */
@@ -725,9 +726,13 @@ export class OptimizadorService {
         NOT: { comentario: TEXTO_SUPRIMIDO },
         conversacion: {
           suprimidaAt: null,
-          // El dueño del documento lo probó con el código y aceptó la autorización de datos: un
-          // cliente importado sin ella o quien solo escribió un NIT ajeno no cuenta (B70).
-          sesion: { otpVerificadoAt: { not: null }, client: { habeasDataAt: { not: null } } },
+          // Un cliente que cargó Interoffice, que entró con su contraseña y aceptó la
+          // autorización de datos. Quien se registró solo no cuenta: cualquiera se registra con
+          // un documento inventado y llenaría la evidencia (B70, ADR-036).
+          sesion: {
+            otpVerificadoAt: { not: null },
+            client: { habeasDataAt: { not: null }, origen: { not: 'REGISTRO' } },
+          },
         },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

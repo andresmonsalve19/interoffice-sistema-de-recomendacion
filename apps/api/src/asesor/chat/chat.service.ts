@@ -34,6 +34,9 @@ import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
 import { crearOcultador } from './ocultador.js';
 
+/** El `ipHash` de las sesiones del set dorado (`evaluacion.service`): no es una conexión real. */
+export const IP_EVALUACION = 'evaluacion';
+
 /**
  * El turno del chat del cliente (tarea 5.3, ADR-018): guarda el mensaje, rearma el historial,
  * hace hablar al asesor con las herramientas de la sesión y la delegación, y guarda la respuesta
@@ -52,10 +55,16 @@ export const LIMITES_CHAT = {
   /** Al apagar, lo que se espera a los turnos en curso antes de cortarlos (Docker da 10 s). */
   esperaAlApagarMs: 6_000,
   /**
-   * Tokens (entrada + salida) por día de Colombia: por cliente verificado, o por IP para las
-   * demás sesiones. Que nadie agote solo el presupuesto del mes (provisional, context/12 B51).
+   * Tokens (entrada + salida) por día de Colombia y por cliente. Que nadie agote solo el
+   * presupuesto del mes (provisional, context/12 B51).
    */
   tokensPorDia: 400_000,
+  /**
+   * Los mismos tokens por conexión (la huella de la IP de la sesión): registrarse con varios
+   * documentos no multiplica el cupo. Más alto: una oficina comparte la conexión (provisional,
+   * context/12 B51).
+   */
+  tokensPorDiaConexion: 1_200_000,
 } as const;
 
 export interface EntradaTurno {
@@ -119,10 +128,12 @@ export const MENSAJE_CUPO_DIARIO =
 export class ChatService implements BeforeApplicationShutdown {
   private readonly registro = new Logger(ChatService.name);
   /**
-   * Sesiones con un turno en curso: uno a la vez por sesión. Vive en la memoria del proceso:
-   * vale mientras la API corra en una sola instancia (docs/03 §25).
+   * Sesiones con un turno en curso (uno a la vez por sesión) y su conversación, nula mientras
+   * se crea una nueva: así «Conversaciones» no pasa a otra sesión una conversación que se está
+   * contestando (ADR-037). Vive en la memoria del proceso: vale mientras la API corra en una
+   * sola instancia (docs/03 §25).
    */
-  private readonly ocupadas = new Set<string>();
+  private readonly ocupadas = new Map<string, string | null>();
   /** Los guardados pendientes (para las pruebas y el apagado). */
   private readonly pendientes = new Set<Promise<ResumenTurno>>();
   /** El turno en curso de cada sesión (su respuesta y su guardado), para quien deba esperarlo. */
@@ -186,13 +197,19 @@ export class ChatService implements BeforeApplicationShutdown {
     senal: AbortSignal,
   ): Promise<TurnoEnCurso> {
     if (this.ocupadas.has(sesion.id)) throw new ErrorApi(409, 'turno_en_curso', MENSAJE_OCUPADO);
-    this.ocupadas.add(sesion.id);
+    this.ocupadas.set(sesion.id, entrada.conversacionId ?? null);
     try {
       return await this.abrir(sesion, entrada, senal);
     } catch (error) {
       this.ocupadas.delete(sesion.id);
       throw error;
     }
+  }
+
+  /** Si alguna sesión está contestando en esta conversación (ADR-037). */
+  conversacionEnCurso(id: string): boolean {
+    for (const conversacion of this.ocupadas.values()) if (conversacion === id) return true;
+    return false;
   }
 
   private async abrir(
@@ -206,6 +223,7 @@ export class ChatService implements BeforeApplicationShutdown {
     }
     await this.exigirCupoDiario(sesion);
     const conversacionId = await this.conversacion(sesion, entrada.conversacionId);
+    this.ocupadas.set(sesion.id, conversacionId);
     let asesor: AgentePreparado;
     try {
       asesor = await this.preparar('ASESOR', conversacionId);
@@ -340,28 +358,41 @@ export class ChatService implements BeforeApplicationShutdown {
   }
 
   /**
-   * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
-   * cliente verificado o, si la sesión no lo tiene, de las sesiones de la misma IP. No se cuenta
-   * por el documento sin verificar: otro podría escribirlo y agotarle el cupo al cliente.
-   * Cuenta todo menos lo que gastan el evaluador al calificar la conversación (7.1) y el
-   * optimizador: no es del cliente. Un agente nuevo que converse cuenta sin tocar esto.
+   * El cupo diario de tokens (context/12 B51): lo gastado hoy por el cliente, que entró con su
+   * contraseña (ADR-036), en todas sus sesiones; y lo gastado hoy desde la misma conexión, en
+   * las sesiones de cualquier cliente: el registro no verifica nada más que el documento, y
+   * varias cuentas no deben multiplicar el cupo. Cuenta todo menos lo que gastan el evaluador al
+   * calificar la conversación (7.1) y el optimizador: no es del cliente. Un agente nuevo que
+   * converse cuenta sin tocar esto. Solo cuenta el gasto de conversaciones que siguen en la BD.
+   * Las sesiones del set dorado (`ipHash` 'evaluacion', 5.3) comparten una sola «conexión» y no
+   * tienen cupo por conexión: una corrida no debe fallar por limpiezas que no se completaron.
    */
   private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
     const p = periodos(new Date());
-    const grupo = sesion.clienteVerificadoId
-      ? Prisma.sql`s."clientId" = ${sesion.clienteVerificadoId}::uuid AND s."otpVerificadoAt" IS NOT NULL`
-      : Prisma.sql`s."ipHash" = (SELECT "ipHash" FROM "ClientSession" WHERE id = ${sesion.id}::uuid)`;
-    const [fila] = await this.bd.$queryRaw<{ tokens: bigint }[]>`
-      SELECT coalesce(sum(u."tokensIn" + u."tokensOut"), 0)::bigint AS tokens
+    const [fila] = await this.bd.$queryRaw<{ cliente: bigint; conexion: bigint }[]>`
+      WITH propia AS (SELECT "ipHash" FROM "ClientSession" WHERE id = ${sesion.id}::uuid)
+      SELECT
+        coalesce(sum(u."tokensIn" + u."tokensOut")
+          FILTER (WHERE s."clientId" = ${sesion.clienteVerificadoId}::uuid), 0)::bigint AS cliente,
+        coalesce(sum(u."tokensIn" + u."tokensOut")
+          FILTER (WHERE s."ipHash" = (SELECT "ipHash" FROM propia)
+            AND s."ipHash" <> ${IP_EVALUACION}), 0)::bigint AS conexion
       FROM "UsageEvent" u
       JOIN "Conversation" c ON c.id = u."conversationId"
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
-      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}
+      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy}
+        AND (s."clientId" = ${sesion.clienteVerificadoId}::uuid
+          OR s."ipHash" = (SELECT "ipHash" FROM propia))
         AND u.agente NOT IN ('EVALUADOR', 'OPTIMIZADOR')`;
-    if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
+    const cliente = Number(fila?.cliente ?? 0);
+    const conexion = Number(fila?.conexion ?? 0);
+    if (cliente < LIMITES_CHAT.tokensPorDia && conexion < LIMITES_CHAT.tokensPorDiaConexion) {
+      return;
+    }
     this.registro.warn({
       evento: 'chat.cupo_diario',
-      verificado: sesion.clienteVerificadoId !== null,
+      sesion: sesion.id,
+      por: cliente >= LIMITES_CHAT.tokensPorDia ? 'cliente' : 'conexion',
     });
     throw new ErrorApi(429, 'cupo_diario', MENSAJE_CUPO_DIARIO);
   }

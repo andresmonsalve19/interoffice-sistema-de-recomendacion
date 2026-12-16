@@ -1,8 +1,9 @@
 import {
   calcularDvNit,
-  DIGITOS_CODIGO,
   esCorreoValido,
   LARGO_MAXIMO_CORREO,
+  MAX_CONTRASENA_CLIENTE,
+  MIN_CONTRASENA_CLIENTE,
   normalizarCorreo,
   normalizarDocumento,
   tieneInvisibles,
@@ -47,14 +48,23 @@ export interface DatosDocumento {
   dv: string;
 }
 
-export interface DatosRegistro extends DatosDocumento {
+/** La contraseña nueva y su repetición, como se escribieron. */
+export interface DatosContrasenaNueva {
+  contrasena: string;
+  confirmacion: string;
+}
+
+export interface DatosRegistro extends DatosDocumento, DatosContrasenaNueva {
   nombre: string;
   correo: string;
   autorizaDatos: boolean;
 }
 
 export type Errores = Partial<
-  Record<'documento' | 'dv' | 'nombre' | 'correo' | 'autorizaDatos' | 'codigo', string>
+  Record<
+    'documento' | 'dv' | 'nombre' | 'correo' | 'contrasena' | 'confirmacion' | 'autorizaDatos',
+    string
+  >
 >;
 
 /** El cuerpo de `POST identificar`, sin el token de Turnstile. */
@@ -112,17 +122,55 @@ export function revisarDocumento(
   return { ok: true, documento: { tipoDoc: datos.tipoDoc, documento, dv } };
 }
 
+/** Largo como lo cuenta la API: en puntos de código (un emoji cuenta uno). */
+function largo(texto: string): number {
+  return [...texto].length;
+}
+
+/**
+ * Revisa la contraseña que se escribe para entrar: solo que no esté vacía ni pase del máximo. Si
+ * es la correcta lo dice la API.
+ */
+export function revisarContrasena(contrasena: string): Errores {
+  if (!contrasena) return { contrasena: 'Escriba su contraseña.' };
+  if (largo(contrasena) > MAX_CONTRASENA_CLIENTE) {
+    return { contrasena: 'El documento o la contraseña no son correctos.' };
+  }
+  return {};
+}
+
+/**
+ * Revisa una contraseña nueva (al crearla o al registrarse): el largo y que la repetición sea
+ * igual. Que no sea fácil de adivinar ni esté filtrada lo revisa la API (ADR-036).
+ */
+export function revisarContrasenaNueva(datos: DatosContrasenaNueva): Errores {
+  const errores: Errores = {};
+  const n = largo(datos.contrasena);
+  if (n === 0) errores.contrasena = 'Escriba una contraseña.';
+  else if (n < MIN_CONTRASENA_CLIENTE) {
+    errores.contrasena = `Debe tener al menos ${MIN_CONTRASENA_CLIENTE} caracteres.`;
+  } else if (n > MAX_CONTRASENA_CLIENTE) {
+    errores.contrasena = `Debe tener como máximo ${MAX_CONTRASENA_CLIENTE} caracteres.`;
+  }
+  if (!datos.confirmacion) errores.confirmacion = 'Escriba otra vez la contraseña.';
+  else if (datos.confirmacion !== datos.contrasena) {
+    errores.confirmacion = 'No coincide con la contraseña.';
+  }
+  return errores;
+}
+
 /** El cuerpo de `POST registro`, sin el token de Turnstile. */
 export interface Registro extends Documento {
   tipo: TipoCliente;
   nombre: string;
   correo: string;
+  contrasena: string;
   autorizaDatos: true;
   /** Versión del texto que vio la persona: la API la compara con la suya (docs/03 §28). */
   versionAutorizacion: string;
 }
 
-/** Revisa todo el registro: documento, nombre, correo y la autorización de datos. */
+/** Revisa todo el registro: documento, nombre, correo, contraseña y la autorización de datos. */
 export function revisarRegistro(
   datos: DatosRegistro,
 ): { ok: true; registro: Registro } | { ok: false; errores: Errores } {
@@ -143,6 +191,8 @@ export function revisarRegistro(
     errores.correo = 'El correo no es válido.';
   }
 
+  Object.assign(errores, revisarContrasenaNueva(datos));
+
   if (!datos.autorizaDatos) errores.autorizaDatos = 'Debe autorizar el tratamiento de sus datos.';
 
   if (!documento.ok || Object.keys(errores).length > 0) return { ok: false, errores };
@@ -153,19 +203,11 @@ export function revisarRegistro(
       tipo: datos.tipo,
       nombre,
       correo,
+      contrasena: datos.contrasena,
       autorizaDatos: true,
       versionAutorizacion: VERSION_HABEAS_DATA,
     },
   };
-}
-
-/** Quita espacios y guiones de un código pegado ("123 456", "123-456"). */
-export function normalizarCodigo(texto: string): string {
-  return texto.replace(/[\s-]/g, '');
-}
-
-export function esCodigoValido(codigo: string): boolean {
-  return new RegExp(`^\\d{${DIGITOS_CODIGO}}$`).test(codigo);
 }
 
 const CAMPOS: readonly (keyof Errores)[] = [
@@ -173,8 +215,9 @@ const CAMPOS: readonly (keyof Errores)[] = [
   'dv',
   'nombre',
   'correo',
+  'contrasena',
+  'confirmacion',
   'autorizaDatos',
-  'codigo',
 ];
 
 /** Campos de la API que la web muestra en otro: el tipo de documento no es un campo de texto. */

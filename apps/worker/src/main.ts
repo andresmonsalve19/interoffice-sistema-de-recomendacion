@@ -6,15 +6,18 @@ import {
 } from '@interoffice/shared/errores-remotos';
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
+import { crearAvisoKuma } from './aviso-kuma.js';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
+import { iniciarRetencionConversaciones } from './retencion/conversaciones.js';
 
 /**
- * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3) y las
- * alertas del gasto de la IA a los admins (tarea 8.5). La importación de Excel corre aparte
+ * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3), las
+ * alertas del gasto de la IA a los admins (tarea 8.5) y el borrado de las conversaciones de más
+ * de 90 días (ADR-037). La importación de Excel corre aparte
  * (`importaciones.ts`, ADR-009).
  */
 const entorno = leerEntornoCorreo();
@@ -23,6 +26,12 @@ const entorno = leerEntornoCorreo();
 if (entorno.CORREO_RESPUESTAS !== CORREO_COMERCIAL) {
   console.warn(
     '[worker] las respuestas a las cotizaciones no van a comercial (CORREO_RESPUESTAS).',
+  );
+}
+// Sin la ficha: es la que deja marcar el monitor.
+if (entorno.KUMA_PUSH_RETENCION_MALA) {
+  console.warn(
+    '[worker] KUMA_PUSH_RETENCION no es una URL de push de Kuma: el aviso del borrado queda apagado.',
   );
 }
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
@@ -84,6 +93,22 @@ try {
   ).catch((error: unknown) => {
     console.error('[worker] no se pudo iniciar el aviso de la copia:', mensaje(error));
     reportarError(error, { origen: 'aviso-copia' });
+  });
+  // La retención de las conversaciones (90 días, ADR-037): si no arranca, el cliente igual deja
+  // de verlas a los 90 días; se avisa para arreglarlo.
+  await iniciarRetencionConversaciones(
+    boss,
+    bd,
+    (texto) => console.info(texto),
+    // Kuma (docs/05 §9): apagado sin KUMA_PUSH_RETENCION.
+    crearAvisoKuma({
+      ficha: entorno.KUMA_PUSH_RETENCION,
+      base: entorno.KUMA_URL,
+      log: (texto) => console.warn(texto),
+    }),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar la retención de conversaciones:', mensaje(error));
+    reportarError(error, { origen: 'retencion-conversaciones' });
   });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {

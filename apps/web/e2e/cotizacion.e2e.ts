@@ -5,6 +5,7 @@ import {
   totalesDe,
 } from '@interoffice/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
+import { entrar as entrarComo, prepararContexto } from './entrar';
 
 /**
  * Tarea 6.3: el carrito y la cotización en la web. La identificación es real (lista 1, dato
@@ -98,7 +99,7 @@ function carritoSimulado() {
       totales: totalesDe(conPrecio),
       cotizable:
         lineas.length > 0 && lineas.every((l) => l.precioSinIva !== null && l.motivo !== 'AGOTADO'),
-      destino: { tipo: 'registrado', correo: null },
+      destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
     };
   };
   return { cantidades, estado };
@@ -138,12 +139,15 @@ async function simular(pagina: Page) {
   );
   await pagina.route('**/api/cliente/carrito', async (ruta) => {
     if (ruta.request().method() === 'PUT') {
-      const { productoId, cantidad } = ruta.request().postDataJSON() as {
+      // «Agregar» suma una unidad; los botones de la línea fijan la cantidad.
+      const { productoId, cantidad, sumar } = ruta.request().postDataJSON() as {
         productoId: string;
-        cantidad: number;
+        cantidad?: number;
+        sumar?: number;
       };
-      if (cantidad === 0) carrito.cantidades.delete(productoId);
-      else carrito.cantidades.set(productoId, cantidad);
+      const total = sumar ? (carrito.cantidades.get(productoId) ?? 0) + sumar : (cantidad ?? 0);
+      if (total === 0) carrito.cantidades.delete(productoId);
+      else carrito.cantidades.set(productoId, total);
     }
     await ruta.fulfill({ status: 200, json: carrito.estado() });
   });
@@ -154,8 +158,8 @@ async function simular(pagina: Page) {
       json: {
         id: COTIZACION,
         numero: 42,
-        // Sin el código del correo, la API no muestra el correo registrado (ADR-023).
-        correo: null,
+        // El correo registrado, enmascarado (ADR-023, ADR-036).
+        correo: 'c***@ejemplo.co',
         totales: carrito.estado().totales,
         correoEnCamino: true,
         sinCorreo: null,
@@ -166,17 +170,10 @@ async function simular(pagina: Page) {
 }
 
 async function entrar(pagina: Page) {
-  await pagina.goto('/');
-  await pagina.getByLabel('Tipo de documento').selectOption('CC');
-  await pagina.getByRole('textbox', { name: 'Número de documento' }).fill('9990000003');
-  await expect(pagina.getByText('Verificación lista.')).toBeVisible();
-  await pagina.getByRole('button', { name: 'Continuar' }).click();
-  await expect(pagina).toHaveURL(/\/asesor$/);
+  await entrarComo(pagina, { tipo: 'Persona natural', numero: '9990000003' });
 }
 
-test.beforeEach(async ({ context }) => {
-  await context.clearCookies();
-});
+test.beforeEach(({ context }) => prepararContexto(context));
 
 test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cotización', async ({
   page,
@@ -237,15 +234,16 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
 
   // Va al correo registrado: no se escribe ninguno (ADR-023).
   await expect(dialogo.getByRole('textbox', { name: /correo/i })).toHaveCount(0);
-  await expect(
-    dialogo.getByText('La enviamos al correo que tiene registrado con nosotros.'),
-  ).toBeVisible();
+  await expect(dialogo.getByText('La enviamos a su correo registrado:')).toBeVisible();
+  await expect(dialogo.getByText('c***@ejemplo.co')).toBeVisible();
   await enviar.click();
 
   const resultado = dialogo.getByRole('group', { name: 'Cotización N.º 000042' });
   await expect(resultado).toBeVisible();
   await expect(resultado).toBeFocused();
-  await expect(dialogo.getByText(/La enviamos a su correo registrado\./)).toBeVisible();
+  await expect(
+    dialogo.getByText('La enviamos a c***@ejemplo.co. Puede tardar unos minutos en llegar.'),
+  ).toBeVisible();
   await expect(dialogo.getByRole('button', { name: 'Enviar una cotización nueva' })).toBeVisible();
   expect(cotizaciones.at(-1)).not.toHaveProperty('correo');
 

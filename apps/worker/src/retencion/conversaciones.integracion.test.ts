@@ -1,0 +1,146 @@
+import { randomUUID } from 'node:crypto';
+import { crearClientePrisma, type ClientePrisma } from '@interoffice/db';
+import { afterAll, describe, expect, it } from 'vitest';
+import { conPuntosDeGuardado } from '../pruebas/puntos-de-guardado.prueba.js';
+import { aplicarRetencion } from './conversaciones.js';
+
+/**
+ * La retención de las conversaciones contra PostgreSQL real (PRUEBAS_BD=1): cada prueba corre en
+ * una transacción que se deshace. La BD puede traer otras conversaciones viejas: por eso se
+ * revisan las de la prueba por su id y no los totales.
+ */
+const conBd = process.env['PRUEBAS_BD'] === '1' && !!process.env['DATABASE_URL'];
+
+class Deshacer extends Error {}
+
+const DIA = 24 * 60 * 60_000;
+
+describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeout: 30_000 }, () => {
+  const prisma = crearClientePrisma(process.env['DATABASE_URL'] ?? '', { maxConexiones: 2 });
+  afterAll(() => prisma.$disconnect());
+
+  async function enTransaccion(prueba: (bd: ClientePrisma) => Promise<void>) {
+    await prisma
+      .$transaction(async (tx) => {
+        await prueba(conPuntosDeGuardado(tx as unknown as ClientePrisma));
+        throw new Deshacer();
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Deshacer)) throw error;
+      });
+  }
+
+  async function sesion(bd: ClientePrisma, opciones: { viva: boolean }) {
+    const cliente = await bd.client.findFirstOrThrow({
+      where: { activo: true },
+      select: { id: true, priceListId: true },
+      orderBy: { id: 'asc' },
+    });
+    return bd.clientSession.create({
+      data: {
+        clientId: cliente.id,
+        priceListId: cliente.priceListId,
+        tokenHash: `prueba-${randomUUID()}`,
+        expiresAt: new Date(Date.now() + (opciones.viva ? 1 : -1) * 3_600_000),
+        ipHash: 'x',
+      },
+      select: { id: true },
+    });
+  }
+
+  async function conversacion(bd: ClientePrisma, sesionId: string | null, diasAtras: number) {
+    const creada = new Date(Date.now() - diasAtras * DIA);
+    const fila = await bd.conversation.create({
+      data: { clientSessionId: sesionId, priceListNumero: 1, createdAt: creada },
+      select: { id: true },
+    });
+    await bd.message.create({
+      data: { conversationId: fila.id, rol: 'USUARIO', contenido: 'Hola', createdAt: creada },
+    });
+    return fila.id;
+  }
+
+  const existe = async (bd: ClientePrisma, id: string) =>
+    (await bd.conversation.count({ where: { id } })) === 1;
+
+  it('borra las de más de 90 días con sus mensajes y deja las más nuevas', () =>
+    enTransaccion(async (bd) => {
+      const cerrada = await sesion(bd, { viva: false });
+      const vieja = await conversacion(bd, cerrada.id, 91);
+      const anonimizada = await conversacion(bd, null, 120);
+      const reciente = await conversacion(bd, cerrada.id, 89);
+
+      const r = await aplicarRetencion(bd);
+      expect(r.borradas).toBeGreaterThanOrEqual(2);
+      expect(r.pendiente).toBe(false);
+      expect(await existe(bd, vieja)).toBe(false);
+      expect(await existe(bd, anonimizada)).toBe(false);
+      expect(await existe(bd, reciente)).toBe(true);
+      expect(
+        await bd.message.count({ where: { conversationId: { in: [vieja, anonimizada] } } }),
+      ).toBe(0);
+
+      // Una segunda vuelta no encuentra nada más de la prueba.
+      await aplicarRetencion(bd);
+      expect(await existe(bd, reciente)).toBe(true);
+    }));
+
+  it('no toca una vieja cuya sesión sigue abierta (alguien la está usando)', () =>
+    enTransaccion(async (bd) => {
+      const viva = await sesion(bd, { viva: true });
+      const enUso = await conversacion(bd, viva.id, 95);
+      await aplicarRetencion(bd);
+      expect(await existe(bd, enUso)).toBe(true);
+    }));
+
+  it('el uso de la IA queda sin la conversación; sus casos se borran y se auditan', () =>
+    enTransaccion(async (bd) => {
+      const cerrada = await sesion(bd, { viva: false });
+      const vieja = await conversacion(bd, cerrada.id, 100);
+      const uso = await bd.usageEvent.create({
+        data: {
+          agente: 'ASESOR',
+          proveedor: 'OPENAI',
+          modelo: 'modelo-de-prueba',
+          tokensIn: 1,
+          tokensOut: 1,
+          costoUsd: 0.01,
+          conversationId: vieja,
+        },
+        select: { id: true },
+      });
+      const caso = await bd.successCase.create({
+        data: {
+          conversationId: vieja,
+          consulta: 'Sillas para una oficina pequeña',
+          respuesta: 'Preguntó el uso y recomendó una silla operativa.',
+          estado: 'RETIRADO',
+          retiradoAt: new Date(),
+          modelo: 'openai:text-embedding-3-small',
+        },
+        select: { id: true },
+      });
+      const desde = new Date();
+
+      await aplicarRetencion(bd);
+      expect(await existe(bd, vieja)).toBe(false);
+      const usoDespues = await bd.usageEvent.findUniqueOrThrow({
+        where: { id: uso.id },
+        select: { conversationId: true },
+      });
+      expect(usoDespues.conversationId).toBeNull();
+      expect(await bd.successCase.count({ where: { id: caso.id } })).toBe(0);
+
+      const auditoria = await bd.auditLog.findMany({
+        where: { createdAt: { gte: desde }, actorId: null },
+        select: { accion: true, entidad: true, entidadId: true, antes: true, despues: true },
+      });
+      const borrado = auditoria.find((a) => a.accion === 'caso.borrado');
+      expect(borrado).toMatchObject({ entidad: 'SuccessCase', entidadId: caso.id });
+      expect(borrado?.antes).toMatchObject({ conversationId: vieja, estado: 'RETIRADO' });
+      const resumen = auditoria.find((a) => a.accion === 'conversaciones.retencion');
+      expect(resumen?.despues).toMatchObject({ casosBorrados: 1 });
+      // Ni el texto del caso ni el de la conversación llegan a la auditoría.
+      expect(JSON.stringify(auditoria)).not.toMatch(/Sillas para|Hola/);
+    }));
+});

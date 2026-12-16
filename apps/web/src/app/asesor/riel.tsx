@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { type ReactNode, useState } from 'react';
 import { COOKIE_RIEL } from './preferencias';
+import { HASH_VISTA, type Vista } from './vistas';
 
 const BASE_ITEM =
   'flex items-center rounded-[12px] font-semibold text-[#d9daf0] hover:bg-indigo-osc hover:text-white focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-white aria-[current=page]:bg-indigo-osc aria-[current=page]:text-white aria-[current=page]:shadow-[inset_3px_0_0_white] aria-disabled:cursor-not-allowed';
@@ -26,18 +27,19 @@ function Icono({ d }: { d: string }) {
 
 export const ICONOS = {
   offi: 'M4 5h16v11H9l-5 4z',
+  conversaciones: 'M4 4h16v13H9l-5 4zM8 9h8M8 13h5',
   cotizacion: 'M7 3h10v18l-5-3-5 3z',
   contacto:
     'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   salir: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+  nueva: 'M12 5v14M5 12h14',
 } as const;
 
 type PropsRiel = {
-  /** Abre o cierra «Hablar con un asesor» (la tarjeta va en «Mi cotización»). */
-  alContacto: () => void;
-  contactoAbierto: boolean;
-  /** El id de la tarjeta de contacto que abre (aria-controls). */
-  idContacto: string;
+  /** La vista a la vista: su enlace lleva `aria-current`. */
+  vista: Vista;
+  /** Empieza una conversación nueva; sin sesión no se ofrece. */
+  alNueva: ((evento: { detail: number }) => void) | null;
   alSalir: (evento: { currentTarget: HTMLElement }) => void;
   saliendo: boolean;
   /** Si la salida pide confirmar, el botón dice que abre la confirmación. */
@@ -47,13 +49,13 @@ type PropsRiel = {
 };
 
 /**
- * El menú lateral índigo del escritorio (diseño aprobado, AsesorChat): Offi, Contacto y Salir.
- * Se abre y se cierra con el botón de arriba; en el celular lo reemplaza la barra de abajo.
+ * El menú lateral índigo del escritorio (diseño aprobado, AsesorChat): «Nueva conversación» y
+ * las vistas Offi, Conversaciones y Contacto (enlaces con el hash, ADR-037), y Salir. Se abre y
+ * se cierra con el botón de arriba; en el celular lo reemplaza la barra de abajo.
  */
 export function Riel({
-  alContacto,
-  contactoAbierto,
-  idContacto,
+  vista,
+  alNueva,
   alSalir,
   saliendo,
   salirExpandido,
@@ -68,11 +70,11 @@ export function Riel({
     document.cookie = `${COOKIE_RIEL}=${nuevo ? 'abierto' : 'cerrado'}; Path=/asesor; Max-Age=31536000; SameSite=Lax; Secure`;
   }
 
-  const item = `${BASE_ITEM} ${
-    abierto
-      ? 'min-h-12 w-full gap-3 px-3.5 text-[0.9375rem]'
-      : 'min-h-14 w-[76px] flex-col justify-center gap-1 px-1 text-xs'
-  }`;
+  const forma = abierto
+    ? 'min-h-12 w-full gap-3 px-3.5 text-[0.9375rem]'
+    : 'min-h-14 w-[76px] flex-col justify-center gap-1 px-1 text-xs';
+  const item = `${BASE_ITEM} ${forma}`;
+  const actual = (v: Vista) => (vista === v ? ('page' as const) : undefined);
 
   return (
     <nav
@@ -113,21 +115,37 @@ export function Riel({
           />
         </button>
       </div>
-      {/* Ya está en Offi: el enlace no recarga (perdería la conversación), solo lleva a ella. */}
-      <a href="#contenido" aria-current="page" className={item}>
+      {alNueva ? (
+        // La acción principal del menú: blanca sobre el índigo, aparte de las secciones.
+        <button
+          type="button"
+          onClick={alNueva}
+          className={`mb-2 flex items-center rounded-[12px] bg-white font-semibold text-indigo shadow-[3px_3px_0_rgb(0_0_0/0.18)] hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${forma}`}
+        >
+          <Icono d={ICONOS.nueva} />
+          {abierto ? (
+            'Nueva conversación'
+          ) : (
+            <span>
+              Nueva<span className="sr-only"> conversación</span>
+            </span>
+          )}
+        </button>
+      ) : null}
+      {/* Enlaces de la misma página: cambian la vista sin recargar (no se pierde la conversación). */}
+      <a href={HASH_VISTA.chat} aria-current={actual('chat')} className={item}>
         <Icono d={ICONOS.offi} />
         Offi
       </a>
-      <button
-        type="button"
-        aria-expanded={contactoAbierto}
-        aria-controls={contactoAbierto ? idContacto : undefined}
-        onClick={alContacto}
-        className={item}
-      >
+      <a href={HASH_VISTA.conversaciones} aria-current={actual('conversaciones')} className={item}>
+        <Icono d={ICONOS.conversaciones} />
+        {/* Cerrado, «Conversaciones» no cabe en 76 px. */}
+        {abierto ? 'Conversaciones' : 'Historial'}
+      </a>
+      <a href={HASH_VISTA.contacto} aria-current={actual('contacto')} className={item}>
         <Icono d={ICONOS.contacto} />
         Contacto
-      </button>
+      </a>
       <ItemSalir
         clase={`${item} mt-auto`}
         alSalir={alSalir}

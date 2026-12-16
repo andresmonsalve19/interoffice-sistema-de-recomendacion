@@ -89,7 +89,7 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 - La vista previa vale **24 horas**. Después hay que subir el archivo otra vez.
 - Aplicar pide confirmar su identidad, salvo el stock en modo «Agregar y actualizar».
-- Cambiar el documento, el correo o la lista de un cliente, o desactivarlo, **cierra sus sesiones abiertas** en el sitio. Si la importación cambia correos, el panel lo avisa antes de aplicar: los códigos de acceso de esos clientes irán al correo nuevo.
+- Cambiar el documento, el correo o la lista de un cliente, o desactivarlo, **cierra sus sesiones abiertas** en el sitio. Si la importación cambia correos, el panel lo avisa antes de aplicar: sus cotizaciones y el aviso de contraseña irán al correo nuevo.
 - Las importaciones anteriores quedan en la lista de **Importaciones**, con quién las hizo y su resultado.
 - Los **productos nuevos** todavía no se cargan por Excel; falta definir la plantilla de productos ([context/12 B14](../context/12-pendientes-y-preguntas.md)). Por ahora, una lista o un stock con una referencia que no existe da error en esa fila.
 
@@ -108,16 +108,16 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 - En la ficha de cada lista se cambian el nombre, la descripción y la vigencia, y se ven sus precios.
 - Para poner el precio de un producto que no aparece en la lista, abra su ficha en **Productos**.
-- La **lista 1** es la de defecto. La **lista 2** exige que el cliente confirme un código enviado a su correo registrado.
+- La **lista 1** es la de defecto. La **lista 2** la ven solo los clientes asignados a ella. Todos entran igual, con su documento y su contraseña.
 
 ### Clientes
 
 - El **documento** del cliente define su lista de precios.
 - La ficha permite cambiar el nombre, el tipo, el documento, el correo, la lista y si está activo. Cambiar el documento, el correo o la lista, o desactivarlo, cierra sus sesiones abiertas.
-- Si un cliente que se registró solo en el sitio pasa a una lista con verificación sin haber verificado su correo, el panel lo advierte antes de guardar.
-- **Códigos equivocados**: muestra cuántos códigos equivocados se escribieron con el documento del cliente y si está bloqueado.
-  - Si el cliente confirma, por teléfono u otro medio, que fue él quien se equivocó, «Poner en cero» le devuelve los intentos.
-  - Si no fue él, **no lo ponga en cero**: le daría más intentos a otra persona.
+- **Contraseña**: cada cliente entra con su documento y su contraseña. La crea él mismo la primera vez que entra (o al registrarse), y le llega un aviso a su correo registrado. Nadie en Interoffice la conoce.
+  - La tarjeta «Contraseña» dice si la tiene y desde cuándo, cuántas contraseñas equivocadas se escribieron hoy y si la entrada está bloqueada.
+  - **Si el cliente la olvida**, o recibió el aviso sin haberla creado: confirme por teléfono que habla con el cliente, use «Borrar contraseña…» y luego «Borrar contraseña». Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Se cierran sus sesiones y la próxima vez que entre crea una nueva. Avísele que entre pronto: quien entre primero con su documento la crea.
+  - **Si la entrada está bloqueada** por muchas contraseñas equivocadas y el cliente confirma que fue él, «Liberar intentos» se la devuelve. Si no fue él, **no los libere**: le daría más intentos a otra persona. Mejor borre la contraseña para que el cliente cree otra.
 - **Suprimir los datos**: cuando el cliente lo pide (Ley 1581 de habeas data), «Suprimir datos…» y luego «Suprimir» borran sus datos para siempre. Sus conversaciones se anonimizan y sus cotizaciones quedan sin cliente. Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Si solo quiere que deje de entrar, desactívelo.
 - Desde la ficha se abren las conversaciones, las cotizaciones y el historial de cambios del cliente.
 
@@ -224,6 +224,11 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
   - quite **nombres de personas y empresas, direcciones y cualquier dato del cliente**, porque el texto se envía al proveedor de IA;
   - no escriba **precios, descuentos, plazos ni garantías**.
 - Los casos no se editan. Si algo cambió, quítelo con «Retirar» y escriba otro.
+- **Los casos sacados de una conversación se borran con ella**, la noche en que la conversación cumple 90 días (a las 3:30). Los escritos a mano no se borran.
+  - Cada caso de una conversación muestra en la tabla su fecha de borrado.
+  - Si alguno activo se borra en los próximos 14 días, la página lo avisa arriba. «Ver solo los que se borran pronto» los muestra solos, el primero arriba.
+  - El formulario dice la fecha antes de guardar uno desde una conversación. Una conversación que ya cumplió los 90 días no sirve como caso.
+  - Para conservar uno, retírelo y escríbalo de nuevo con «Escribir un caso nuevo».
 - Caben hasta 200 casos activos (tope provisional, B72). Si la memoria está llena, retire uno antes de guardar otro.
 - Crear o retirar un caso cambia lo que el asesor recibe: las propuestas pendientes del optimizador quedan sin poder aprobarse y hay que correr el optimizador otra vez.
 
@@ -238,6 +243,7 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
   - Se filtran por fechas, estado, lista y calificación.
   - Cada una muestra los productos recomendados, el uso de la IA por agente y, si existe, la rúbrica del evaluador.
   - Abrir una queda registrado en la auditoría con su nombre, porque puede traer datos personales.
+  - Se guardan 90 días desde que empiezan; esa noche se borran, con sus votos, su rúbrica y los casos de la memoria sacados de ella. Las cotizaciones se quedan.
 - **Cotizaciones**: las que generó el asesor, con el subtotal sin IVA, el IVA y el total, en pesos. Abrir una también queda en la auditoría, porque muestra los correos a los que se envió.
 - **Retroalimentación**: las calificaciones «Útil» y «No útil» de los clientes, con su comentario.
   - El resumen del periodo ayuda a ver qué está fallando.

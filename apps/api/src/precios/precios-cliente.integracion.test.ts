@@ -11,7 +11,6 @@ import {
   conBd,
   type ContextoE2e,
   cuerpo,
-  galletaCliente,
   productoEnBd,
   TOPE_E2E,
 } from '../pruebas/app-bd.prueba.js';
@@ -71,38 +70,18 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
     });
   }
 
-  const identificar = (web: ContextoE2e['web'], documento: string) =>
-    web('POST', '/api/cliente/identificar', {
-      tipoDoc: 'CC',
-      documento,
-      turnstile: 'token-de-prueba',
-    });
-
-  /** Identifica a un cliente de la lista 1: entra sin código. */
+  /** Un cliente de la lista 1 que entra con su contraseña. */
   async function sesionLista1(contexto: ContextoE2e) {
     const { l1 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l1);
-    const galleta = galletaCliente(await identificar(contexto.web, cliente.documento));
-    if (!galleta) throw new Error('Sin cookie');
-    return { cliente, galleta };
+    return { cliente, galleta: await contexto.entrarCliente(cliente.documento) };
   }
 
-  /** Identifica a un cliente de la lista 2 y verifica el código. */
+  /** Un cliente de la lista 2 que entra con su contraseña. */
   async function sesionLista2(contexto: ContextoE2e) {
     const { l2 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l2);
-    const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
-    const codigo = contexto.correos.at(-1)?.codigo;
-    if (!pendiente || !codigo) throw new Error('Sin código');
-    const verificada = await contexto.web(
-      'POST',
-      '/api/cliente/codigo/verificar',
-      { codigo },
-      { galleta: pendiente },
-    );
-    const galleta = galletaCliente(verificada);
-    if (!galleta) throw new Error('Sin cookie');
-    return { cliente, pendiente, galleta };
+    return { cliente, galleta: await contexto.entrarCliente(cliente.documento) };
   }
 
   const precios = async (
@@ -125,24 +104,13 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       expect(inventada.statusCode).toBe(401);
     }));
 
-  it('la lista 1 ve sus precios; la 2, verificada, los suyos', () =>
+  it('la lista 1 ve sus precios; la 2, los suyos', () =>
     conApp(prisma, async (contexto) => {
       const id = await productoConPrecios(contexto.bd);
       const { galleta: g1 } = await sesionLista1(contexto);
       expect(primerPrecio(await precios(contexto.web, g1, [id]))).toBe(1000);
-      const { pendiente, galleta: g2 } = await sesionLista2(contexto);
+      const { galleta: g2 } = await sesionLista2(contexto);
       expect(primerPrecio(await precios(contexto.web, g2, [id]))).toBe(800);
-      // La sesión que esperaba el código se cerró al verificarlo.
-      expect((await precios(contexto.web, pendiente, [id])).statusCode).toBe(401);
-    }));
-
-  it('mientras espera el código, la sesión tiene la lista por defecto', () =>
-    conApp(prisma, async (contexto) => {
-      const id = await productoConPrecios(contexto.bd);
-      const { l2 } = await listas(contexto.bd);
-      const cliente = await clienteEn(contexto.bd, l2);
-      const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
-      expect(primerPrecio(await precios(contexto.web, pendiente, [id]))).toBe(1000);
     }));
 
   it('el cuerpo no elige la lista: un campo de más es 400', () =>
@@ -179,7 +147,7 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
     conApp(prisma, async (contexto) => {
       const { bd, web } = contexto;
       const id = await productoConPrecios(bd);
-      const { l1, l2 } = await listas(bd);
+      const { l1 } = await listas(bd);
 
       // El cliente pasa a la lista 1 sin pasar por el CRUD: su sesión de la lista 2 no sirve.
       const a = await sesionLista2(contexto);
@@ -196,26 +164,21 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       await bd.client.update({ where: { id: b.cliente.id }, data: { activo: false } });
       expect((await precios(web, b.galleta, [id])).statusCode).toBe(401);
 
-      // Una sesión sin código que alguien pasa a la lista 2 en la BD.
-      const c = await sesionLista1(contexto);
-      await bd.client.update({ where: { id: c.cliente.id }, data: { priceListId: l2 } });
+      // Una sesión sin la marca de la contraseña (de antes de la 0.12).
+      const c = await sesionLista2(contexto);
       await bd.clientSession.update({
         where: { tokenHash: hashDe(c.galleta) },
-        data: { priceListId: l2 },
+        data: { otpVerificadoAt: null },
       });
       expect((await precios(web, c.galleta, [id])).statusCode).toBe(401);
 
-      // Un visitante (sin cliente) con una lista que no es la de defecto.
-      const d = await sesionLista2(contexto);
-      const pendiente = await bd.clientSession.findFirstOrThrow({
-        where: { tokenHash: hashDe(d.pendiente) },
-        select: { id: true },
-      });
+      // Una sesión de visitante (sin cliente, de antes de la 0.12), aun en la lista 1.
+      const d = await sesionLista1(contexto);
       await bd.clientSession.update({
-        where: { id: pendiente.id },
-        data: { priceListId: l2, revokedAt: null },
+        where: { tokenHash: hashDe(d.galleta) },
+        data: { clientId: null, otpVerificadoAt: null },
       });
-      expect((await precios(web, d.pendiente, [id])).statusCode).toBe(401);
+      expect((await precios(web, d.galleta, [id])).statusCode).toBe(401);
     }));
 
   it('el estado de la web usa la misma revisión y cierra la sesión incoherente', () =>

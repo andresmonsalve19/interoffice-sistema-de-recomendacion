@@ -15,7 +15,7 @@ import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
 import { pesos } from '../../lib/formato';
-import { TarjetaContacto } from './hoja-contacto';
+import { TarjetaContacto } from './contacto-comercial';
 
 const MINIMO_UNA = 'Lleva una unidad. Para quitarlo use «Quitar».';
 
@@ -48,12 +48,6 @@ interface Props {
   alRecargar: () => void;
   /** La sesión venció: se vuelve al inicio. */
   alSinSesion: () => void;
-  /** «Hablar con un asesor» está abierto: la tarjeta va debajo del botón (diseño AsesorChat). */
-  contactoAbierto?: boolean;
-  /** Abre o cierra «Hablar con un asesor». */
-  alContacto?: (() => void) | undefined;
-  /** El id de la tarjeta de contacto en el panel lateral (el menú la controla con él). */
-  idContacto?: string;
 }
 
 const esSinSesion = (e: unknown) =>
@@ -83,9 +77,6 @@ function PanelCarrito({
   alCambiar,
   alRecargar,
   alSinSesion,
-  contactoAbierto = false,
-  idContacto,
-  alContacto,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const resultado = useRef<HTMLDivElement>(null);
@@ -103,11 +94,10 @@ function PanelCarrito({
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
   // El carrito cambió después de crear la cotización: el resultado sigue, con una nota.
   const [desactualizada, setDesactualizada] = useState(false);
-  // En el diálogo del celular el contacto es propio: la hoja del chat queda detrás, inerte.
-  const [contactoPropio, setContactoPropio] = useState(false);
-  const verContacto = lateral ? contactoAbierto : contactoPropio;
-  const alternarContacto = lateral ? alContacto : () => setContactoPropio((v) => !v);
-  const idTarjetaContacto = (lateral && idContacto) || `${id}-contacto`;
+  // «Hablar con un asesor» abre los datos de comercial debajo del botón (diseño AsesorChat), en
+  // el panel y en el diálogo. «Contacto» del menú lleva a su propia vista (ADR-037).
+  const [verContacto, setVerContacto] = useState(false);
+  const idTarjetaContacto = `${id}-contacto`;
 
   // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
   const [anuncio, setAnuncioCrudo] = useState('');
@@ -332,10 +322,8 @@ function PanelCarrito({
                 idTitulo={`${id}-resultado`}
               >
                 <p>
-                  {creada.correoEnCamino
-                    ? creada.correo
-                      ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
-                      : 'La enviamos a su correo registrado. Si no le llega en unos minutos, descárguela aquí o escríbanos.'
+                  {creada.correoEnCamino && creada.correo
+                    ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
                     : creada.sinCorreo === 'tope'
                       ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
                       : creada.sinCorreo === 'sin_destino'
@@ -370,14 +358,10 @@ function PanelCarrito({
             <form onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-3">
               <p className="text-sm text-tinta">
                 {carrito.destino.tipo === 'registrado' ? (
-                  carrito.destino.correo ? (
-                    <>
-                      La enviamos a su correo registrado:{' '}
-                      <span className="font-medium break-all">{carrito.destino.correo}</span>
-                    </>
-                  ) : (
-                    'La enviamos al correo que tiene registrado con nosotros.'
-                  )
+                  <>
+                    La enviamos a su correo registrado:{' '}
+                    <span className="font-medium break-all">{carrito.destino.correo}</span>
+                  </>
                 ) : (
                   'Queda guardada y puede descargar el PDF.'
                 )}
@@ -404,20 +388,16 @@ function PanelCarrito({
               </Boton>
             </form>
           ) : null}
-          {alContacto ? (
-            <>
-              <Boton
-                variante="suave"
-                ancho
-                aria-expanded={verContacto}
-                aria-controls={verContacto ? idTarjetaContacto : undefined}
-                onClick={alternarContacto}
-              >
-                Hablar con un asesor
-              </Boton>
-              {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
-            </>
-          ) : null}
+          <Boton
+            variante="suave"
+            ancho
+            aria-expanded={verContacto}
+            aria-controls={verContacto ? idTarjetaContacto : undefined}
+            onClick={() => setVerContacto((v) => !v)}
+          >
+            Hablar con un asesor
+          </Boton>
+          {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
         </div>
       </div>
     </>

@@ -6,6 +6,7 @@ import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
 import { ENLACE, ENLACE_SUELTO, ErrorCarga } from '../../../../../componentes/tabla';
 import { AreaTexto, Aviso, Boton, Casilla, RegionMensaje } from '../../../../../componentes/ui';
 import { ErrorPanel, segmento } from '../../../../../lib/api';
+import { fechaLarga, numero } from '../../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../../lib/errores';
 import { esUuid } from '../../../../../lib/filtros';
@@ -69,9 +70,11 @@ function CasoNuevo() {
       </Aviso>
     );
   } else if (desdeConversacion && borrador.estadoError === 404) {
+    // La API dice si no existe, si se suprimió o si ya cumplió los 90 días (ADR-037).
     contenido = (
       <p className="text-neutral-700">
-        La conversación no existe o el cliente pidió suprimir sus datos: no puede ser un caso.{' '}
+        {borrador.error ??
+          'La conversación no existe o el cliente pidió suprimir sus datos: no puede ser un caso.'}{' '}
         {aMano}.
       </p>
     );
@@ -99,6 +102,9 @@ function CasoNuevo() {
     );
   }
   const preparando = desdeConversacion && !lleno && !borrador.datos && !borrador.error;
+  // Va en «Antes de guardar», con lo demás que hay que saber (un solo aviso).
+  const datosBorrado = desdeConversacion ? borrador.datos : null;
+  const borradoEl = datosBorrado ? fechaLarga(datosBorrado.borraEl) : '';
 
   return (
     <div className="flex flex-col gap-6">
@@ -123,6 +129,14 @@ function CasoNuevo() {
           </li>
           <li>Guardar pide confirmar su identidad, porque cambia cómo responde el asesor.</li>
           <li>{AVISO_PROPUESTAS_CASO}</li>
+          {datosBorrado && borradoEl ? (
+            <li>
+              <strong className="font-semibold">Este caso se borra el {borradoEl}</strong>, con su
+              conversación, cuando la conversación cumpla {numero(datosBorrado.diasRetencion)} días.
+              Para conservarlo más tiempo, copie el texto y guárdelo desde {aMano}: los escritos a
+              mano no se borran.
+            </li>
+          ) : null}
           {desdeConversacion ? null : (
             <li>
               Un caso escrito a mano no queda atado a ningún cliente: si un cliente pide suprimir
