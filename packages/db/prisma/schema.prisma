@@ -167,10 +167,11 @@ model Client {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  priceList    PriceList       @relation(fields: [priceListId], references: [id], onDelete: Restrict)
-  otps         OtpCode[]
-  sesiones     ClientSession[]
-  cotizaciones Quote[]
+  priceList      PriceList             @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  otps           OtpCode[]
+  sesiones       ClientSession[]
+  cotizaciones   Quote[]
+  recuperaciones ClientPasswordReset[]
 
   @@unique([tipoDoc, documento])
   @@index([priceListId])
@@ -197,6 +198,23 @@ model OtpCode {
 
   @@index([clientId, createdAt])
   @@index([clientSessionId])
+}
+
+/// Enlace para cambiar la contraseña olvidada (ADR-038). Llega al correo registrado; sirve una
+/// vez y por poco tiempo. Pedir otro, usarlo o cambiar el correo del cliente anula los pendientes.
+model ClientPasswordReset {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  clientId  String    @db.Uuid
+  /// SHA-256 del token del enlace (32 bytes al azar), nunca el token.
+  tokenHash String    @unique
+  expiresAt DateTime
+  /// Se usó o quedó anulado.
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
 }
 
 model ClientSession {
