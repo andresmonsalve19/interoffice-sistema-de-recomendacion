@@ -122,26 +122,26 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - El borde de las casillas del código va en `borde-campo` y el botón secundario sin sombra, como `.btn.sec` de la hoja base del diseño.
 
 ### Etapa 2 · Catálogo: productos y listas (0.15.0)
-- [ ] 2.1 Productos (`PanelProductos`):
+- [x] 2.1 Productos (`PanelProductos`):
   - contador, «Importar desde Excel» y «Nuevo producto»;
   - filtros: buscar, categoría, tipo, estado y visibilidad;
   - tabla con foto, referencia y categoría, código, tipo, estado, stock, lista 1, lista 2, visible y acciones;
   - precio editable en la celda (Enter guarda, Esc cancela) y paginación numerada.
-- [ ] 2.2 Diálogo «Nuevo producto»:
+- [x] 2.2 Diálogo «Nuevo producto»:
   - referencia, nombre, código, tipo, categoría, estado, stock, precios de las listas 1 y 2, descripción y visible;
   - todo queda en la auditoría.
-- [ ] 2.3 «Eliminar» desde la tabla:
+- [x] 2.3 «Eliminar» desde la tabla:
   - si el producto ya se cotizó, ofrece «Ocultarlo» (con el número de cotizaciones);
   - si no, pide confirmar.
-- [ ] 2.4 Ficha del producto (`PanelProducto`):
+- [x] 2.4 Ficha del producto (`PanelProducto`):
   - datos del catálogo, con alias, modelo y visible;
   - precios por lista (sin IVA, y con IVA como referencia) y diálogo «Cambiar precios» con el antes y el después;
   - inventario y movimientos de stock;
   - imágenes: cambiar, agregar y ordenar (la API ya lo permite);
   - «Paquetes que la incluyen» y «Eliminar el producto» con su regla.
-- [ ] 2.5 Listas de precios (`PanelListas`): tabla de listas con vigencia, acceso, precios y clientes; detalle con sus datos y productos y paquetes con precio editable. Texto de acceso adaptado (decisión 1).
-- [ ] 2.6 Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
-- [ ] 2.7 Auditoría de diseño, revisiones, e2e. Publicar.
+- [x] 2.5 Listas de precios (`PanelListas`): tabla de listas con vigencia, acceso, precios y clientes; detalle con sus datos y productos y paquetes con precio editable. Texto de acceso adaptado (decisión 1).
+- [x] 2.6 Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
+- [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). Queda en B95 si la imagen principal se puede quitar.
 
 ### Etapa 3 · Clientes (0.16.0)
 - [ ] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista y estado), tabla y «Nuevo cliente».
