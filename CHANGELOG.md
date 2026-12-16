@@ -5,6 +5,27 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Seguridad
+- **Contraseña de los clientes** (ADR-036, context/12 B88). Los clientes de la lista 1 y de la lista 2 entran con su documento y su contraseña. Ya no basta saber el NIT o la cédula de alguien para entrar como él.
+  - La primera vez, el cliente crea su contraseña y le llega un aviso a su correo registrado.
+  - La contraseña debe tener al menos 8 caracteres sin el nombre de la empresa ni los datos del cliente, y no puede estar en filtraciones conocidas.
+  - Hay topes de contraseñas equivocadas por conexión y por cliente. Entrar con documentos desconocidos gasta los intentos del documento.
+  - El cupo diario del asesor es por cliente y, más alto, por conexión: registrar más documentos no da más cupo.
+  - Los topes de correos de las cotizaciones quedan para los clientes que se registraron solos.
+
+### Agregado
+- Registro con contraseña.
+- Panel admin, ficha del cliente: tarjeta «Contraseña» para ver si la tiene, borrarla (con reautenticación, cierra sus sesiones) cuando el cliente la olvida y liberar sus intentos. Todo queda en la auditoría.
+
+### Cambiado
+- La lista 2 ya no pide un código al correo: entra igual que la lista 1.
+- No hay visitantes: toda cotización va al correo registrado del cliente.
+- Panel admin: sin la tarjeta de códigos equivocados ni el aviso al pasar a un cliente a una lista con código; las listas dicen «Por defecto» o «Clientes asignados».
+- Web del cliente: los pasos «Escriba su contraseña» y «Cree su contraseña» reemplazan al del código.
+
+### Corregido
+- El distintivo de desarrollo de Next.js ya no tapa «Salir» al probar en local.
+
 ## [0.11.0] - 2026-12-15
 
 ### Agregado

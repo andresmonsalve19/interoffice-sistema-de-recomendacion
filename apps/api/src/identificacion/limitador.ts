@@ -37,9 +37,9 @@ const MINUTO = 60_000;
 const HORA = 60 * MINUTO;
 
 /**
- * Límites de la identificación del cliente (docs/03 §2 y §15). Los de identificar y los del
- * código son los de docs/03; los de registro, verificación, el total por documento y el tope
- * de códigos fallidos son provisionales (context/12 B32).
+ * Límites de la identificación del cliente (docs/03 §2, §15 y §42). Los de identificar son los
+ * de docs/03; los de registro, el total por documento y los de la contraseña son provisionales
+ * (context/12 B32 y B88).
  */
 export const REGLAS = {
   identificarIp: {
@@ -71,34 +71,34 @@ export const REGLAS = {
     ventanaMs: HORA,
     mensaje: 'Demasiados registros desde esta conexión. Intente más tarde.',
   },
-  verificarIp: {
-    nombre: 'verificar-ip',
+  /** Entrar con la contraseña o crearla, desde una conexión. */
+  contrasenaIp: {
+    nombre: 'contrasena-ip',
     max: 30,
     ventanaMs: 10 * MINUTO,
     mensaje: 'Demasiados intentos desde esta conexión. Espere unos minutos.',
   },
-  codigoMinuto: {
-    nombre: 'codigo-minuto',
-    max: 1,
-    ventanaMs: MINUTO,
-    mensaje: 'Ya le enviamos un código. Espere un minuto antes de pedir otro.',
-  },
-  codigoHora: {
-    nombre: 'codigo-hora',
-    max: 5,
+  /**
+   * Contraseñas equivocadas de un cliente desde una conexión: quien adivina desde la suya no deja
+   * al dueño sin entrar desde la de él.
+   */
+  contrasenaFallida: {
+    nombre: 'contrasena-fallida-ip',
+    max: 10,
     ventanaMs: HORA,
-    mensaje: 'Pidió demasiados códigos. Intente en una hora.',
+    mensaje:
+      'Demasiadas contraseñas equivocadas. Intente en una hora o comuníquese con Interoffice.',
   },
   /**
-   * Códigos equivocados de un cliente en un día, sumando todos sus códigos: sin este tope,
-   * 5 códigos por hora con 5 intentos cada uno dan unos 600 intentos al día.
+   * Contraseñas equivocadas de un cliente en un día, desde cualquier conexión: el techo para
+   * quien cambia de IP. El admin lo pone en cero desde el panel.
    */
-  codigoFallido: {
-    nombre: 'codigo-fallido',
-    max: 15,
+  contrasenaFallidaTotal: {
+    nombre: 'contrasena-fallida',
+    max: 30,
     ventanaMs: 24 * HORA,
     mensaje:
-      'Por seguridad, se bloquearon los códigos de este cliente por hoy. Intente mañana o ' +
+      'Por seguridad, se bloqueó la entrada de este cliente por hoy. Intente mañana o ' +
       'comuníquese con Interoffice.',
   },
 } as const satisfies Record<string, Regla>;

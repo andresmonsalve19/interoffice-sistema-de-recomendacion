@@ -16,6 +16,7 @@ export interface OpcionesCliente {
 export const COLUMNAS_SECRETAS = {
   adminUser: { passwordHash: true, totpSecretEnc: true, recoveryCodesHash: true },
   adminSession: { tokenHash: true },
+  client: { contrasenaHash: true },
   clientSession: { tokenHash: true },
   otpCode: { codeHash: true },
   aIProviderConfig: { apiKeyEnc: true },

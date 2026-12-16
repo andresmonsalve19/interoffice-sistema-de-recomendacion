@@ -775,8 +775,8 @@ function Aplicar({
         {correos > 0 ? (
           <p className="mt-1">
             {correos === 1
-              ? 'Cambia el correo de 1 cliente: sus códigos de acceso irán al correo nuevo.'
-              : `Cambia el correo de ${numero(correos)} clientes: sus códigos de acceso irán al correo nuevo.`}
+              ? 'Cambia el correo de 1 cliente: sus cotizaciones y el aviso de contraseña irán al correo nuevo.'
+              : `Cambia el correo de ${numero(correos)} clientes: sus cotizaciones y el aviso de contraseña irán al correo nuevo.`}
           </p>
         ) : null}
         {reautenticar ? (

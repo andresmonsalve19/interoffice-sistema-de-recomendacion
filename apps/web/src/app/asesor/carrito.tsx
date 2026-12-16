@@ -332,10 +332,8 @@ function PanelCarrito({
                 idTitulo={`${id}-resultado`}
               >
                 <p>
-                  {creada.correoEnCamino
-                    ? creada.correo
-                      ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
-                      : 'La enviamos a su correo registrado. Si no le llega en unos minutos, descárguela aquí o escríbanos.'
+                  {creada.correoEnCamino && creada.correo
+                    ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
                     : creada.sinCorreo === 'tope'
                       ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
                       : creada.sinCorreo === 'sin_destino'
@@ -370,14 +368,10 @@ function PanelCarrito({
             <form onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-3">
               <p className="text-sm text-tinta">
                 {carrito.destino.tipo === 'registrado' ? (
-                  carrito.destino.correo ? (
-                    <>
-                      La enviamos a su correo registrado:{' '}
-                      <span className="font-medium break-all">{carrito.destino.correo}</span>
-                    </>
-                  ) : (
-                    'La enviamos al correo que tiene registrado con nosotros.'
-                  )
+                  <>
+                    La enviamos a su correo registrado:{' '}
+                    <span className="font-medium break-all">{carrito.destino.correo}</span>
+                  </>
                 ) : (
                   'Queda guardada y puede descargar el PDF.'
                 )}

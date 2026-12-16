@@ -12,12 +12,10 @@ export interface SesionValidada {
   /** La lista de precios atada a la sesión en el servidor. */
   priceListId: string;
   /**
-   * El cliente, solo si verificó el código del correo en esta sesión. En la lista sin código
-   * basta el documento, que no prueba quién es: esa sesión no expone el cliente, así que ninguna
-   * ruta puede mostrar sus datos (nombre, correo, cotizaciones o conversaciones; ADR-010) sin
-   * el código.
+   * El cliente de la sesión. Toda sesión es de un cliente que entró con su documento y su
+   * contraseña (ADR-036): no hay visitantes ni sesiones a medias.
    */
-  clienteVerificadoId: string | null;
+  clienteVerificadoId: string;
 }
 
 /**
@@ -35,10 +33,10 @@ export class SesionClienteService {
 
   /**
    * La sesión del token para usar su lista (tarea 3.7), o `null`. Además de viva, la revisa
-   * contra la BD en cada uso: sin cliente, solo la lista por defecto; con cliente, que siga
-   * activo, que su lista sea la de la sesión y, si la lista exige código, que lo haya verificado.
-   * El CRUD y la importación ya cierran las sesiones al cambiar esas cosas; esto cubre un cambio
-   * por otro camino (la BD a mano, una ruta futura). Una sesión incoherente se cierra.
+   * contra la BD en cada uso: que sea de un cliente, que entró con su contraseña (ADR-036), que
+   * siga activo y que su lista sea la de la sesión. El CRUD y la importación ya cierran las
+   * sesiones al cambiar esas cosas; esto cubre un cambio por otro camino (la BD a mano, una ruta
+   * futura) y las sesiones de antes de la contraseña. Una sesión incoherente se cierra.
    */
   async sesionValidada(token: string | null): Promise<SesionValidada | null> {
     if (!token) return null;
@@ -70,19 +68,19 @@ export class SesionClienteService {
         clientId: true,
         priceListId: true,
         otpVerificadoAt: true,
-        priceList: { select: { esDefault: true, requiereOtp: true } },
         client: { select: { activo: true, priceListId: true } },
       },
     });
     if (!sesion) return null;
-    const { client: cliente, priceList: lista } = sesion;
+    const { client: cliente } = sesion;
+    // `otpVerificadoAt` es, desde la 0.12.0, cuándo entró con su contraseña (ADR-036).
+    const { clientId } = sesion;
     const coherente =
-      cliente === null
-        ? sesion.clientId === null && lista.esDefault
-        : cliente.activo &&
-          cliente.priceListId === sesion.priceListId &&
-          (!lista.requiereOtp || sesion.otpVerificadoAt !== null);
-    if (!coherente) {
+      cliente !== null &&
+      sesion.otpVerificadoAt !== null &&
+      cliente.activo &&
+      cliente.priceListId === sesion.priceListId;
+    if (clientId === null || !coherente) {
       // Sin datos del cliente: solo el id interno de la sesión.
       this.registro.warn(`Sesión del cliente incoherente con la BD, se cierra: ${sesion.id}`);
       await this.bd.clientSession.updateMany({
@@ -91,10 +89,6 @@ export class SesionClienteService {
       });
       return null;
     }
-    return {
-      id: sesion.id,
-      priceListId: sesion.priceListId,
-      clienteVerificadoId: sesion.otpVerificadoAt === null ? null : sesion.clientId,
-    };
+    return { id: sesion.id, priceListId: sesion.priceListId, clienteVerificadoId: clientId };
   }
 }

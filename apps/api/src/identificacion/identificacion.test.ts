@@ -1,24 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
-import { Huellas, nuevoCodigo } from './huellas.js';
+import { textoAvisoContrasena } from './correo.js';
+import { Huellas } from './huellas.js';
 import { TurnstileCloudflare } from './turnstile.js';
 
 describe('Huellas', () => {
   const huellas = new Huellas(randomBytes(32));
-  const SESION = '0190d1f0-0000-7000-8000-000000000001';
-
-  it('el código vale solo en su sesión y con la misma clave maestra', () => {
-    const hash = huellas.codigo(SESION, '012345');
-    expect(huellas.codigoCorrecto(SESION, '012345', hash)).toBe(true);
-    expect(huellas.codigoCorrecto(SESION, '012346', hash)).toBe(false);
-    expect(huellas.codigoCorrecto('0190d1f0-0000-7000-8000-000000000002', '012345', hash)).toBe(
-      false,
-    );
-    expect(new Huellas(randomBytes(32)).codigoCorrecto(SESION, '012345', hash)).toBe(false);
-    expect(huellas.codigoCorrecto(SESION, '012345', 'abc')).toBe(false);
-  });
-
   it('cada uso tiene su clave: la misma entrada da hashes distintos', () => {
     const ip = huellas.ip('198.51.100.7');
     expect(ip).toMatch(/^[0-9a-f]{64}$/);
@@ -27,8 +15,22 @@ describe('Huellas', () => {
     expect(huellas.limite('identificarIp', '198.51.100.7')).toMatch(/^identificarIp:[0-9a-f]{64}$/);
   });
 
-  it('códigos de 6 dígitos, con ceros a la izquierda', () => {
-    for (let i = 0; i < 200; i++) expect(nuevoCodigo()).toMatch(/^\d{6}$/);
+  it('la etiqueta del cliente es estable y depende de la clave maestra', () => {
+    const id = '0190d1f0-0000-7000-8000-000000000001';
+    expect(huellas.etiquetaCliente(id)).toMatch(/^[0-9a-f]{16}$/);
+    expect(huellas.etiquetaCliente(id)).toBe(huellas.etiquetaCliente(id));
+    expect(new Huellas(randomBytes(32)).etiquetaCliente(id)).not.toBe(huellas.etiquetaCliente(id));
+  });
+});
+
+describe('Aviso de contraseña creada', () => {
+  it('dice qué pasó y a quién llamar, sin datos del cliente', () => {
+    const { asunto, texto } = textoAvisoContrasena();
+    expect(asunto).toBe('Se creó una contraseña para su cuenta en Interoffice');
+    expect(texto).toContain('Se creó una contraseña para entrar con su documento');
+    expect(texto).toContain('Si no fue usted, comuníquese con Interoffice');
+    expect(texto).toContain('313 529 34 49');
+    expect(texto).toContain('comercial@interoffice.com.co');
   });
 });
 
@@ -45,6 +47,7 @@ describe('TurnstileCloudflare', () => {
       [{ success: true, hostname: 'www.prueba.co', action: 'identificar' }, true],
       [{ success: true, hostname: 'otro.co', action: 'identificar' }, false],
       [{ success: true, hostname: 'www.prueba.co', action: 'registro' }, false],
+      [{ success: true, hostname: 'www.prueba.co', action: 'contrasena' }, false],
       [{ success: 'true', hostname: 'www.prueba.co', action: 'identificar' }, false],
       [{ success: false }, false],
     ];

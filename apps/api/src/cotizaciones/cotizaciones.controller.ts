@@ -30,14 +30,15 @@ const TODAS = 'todas';
 
 /**
  * Límites del carrito y la cotización (docs/03 §30). El correo sale siempre al correo registrado
- * del cliente, pero sin el código basta el documento para pedirlo: los topes por sesión,
- * conexión, buzón de destino y el global diario frenan que la web se use para llenarle el buzón
- * a un cliente y que se gaste la cuota del proveedor de la que también salen los códigos.
- * Valores provisionales (context/12 B62, B63).
+ * del cliente. Los topes por sesión y por conexión niegan la cotización (429).
  *
- * Los de sesión y conexión niegan la cotización (429). Los del correo sin código
- * (`TOPES_CORREO`) solo dejan la cotización sin correo: nadie se queda sin cotizar porque otro
- * gastó el cupo. Los nombres de las reglas no cambian: son las claves de los conteos guardados.
+ * La contraseña prueba que quien entra es quien se registró, no que el correo sea suyo: nadie
+ * verifica el correo del registro (ADR-036). Para los clientes que se registraron solos cuentan
+ * además el buzón de destino, la conexión en el día y el total del día (`TOPES_CORREO`): que la
+ * web no sirva para llenarle el buzón a un tercero ni para gastar la cuota del proveedor de la
+ * que salen los avisos de contraseña. Llenos, solo dejan la cotización sin correo: se guarda y
+ * se descarga. Los que cargó Interoffice no los cuentan. Valores provisionales (context/12 B62,
+ * B63). Los nombres de las reglas no cambian: son las claves de los conteos guardados.
  */
 export const REGLAS_COTIZACION = {
   carritoSesion: {
@@ -77,8 +78,8 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Ese correo ya recibió varias cotizaciones hoy. Intente mañana.',
   },
   /**
-   * Correos sin código desde una conexión en un día (IPv6 por /64): una sola conexión no se lleva
-   * el cupo global.
+   * Correos a clientes registrados solos desde una conexión en un día (IPv6 por /64): una sola
+   * conexión no se lleva el cupo global.
    */
   cotizarEscritoIp: {
     nombre: 'cotizar-escrito-ip',
@@ -87,9 +88,9 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Esta conexión ya envió varias cotizaciones por correo hoy.',
   },
   /**
-   * Todas las cotizaciones de sesiones sin código, en un día. Lo comparten todos los clientes de
-   * la lista 1. Por debajo de la cuota diaria del proveedor (context/12
-   * C3): si alguien abusa, los códigos siguen saliendo.
+   * Todas las cotizaciones por correo de clientes registrados solos, en un día. Por debajo de la
+   * cuota diaria del proveedor (context/12 C3): si alguien abusa, los avisos de contraseña y las
+   * cotizaciones de los demás clientes siguen saliendo.
    */
   cotizarEscritoGlobal: {
     nombre: 'cotizar-escrito-global',
@@ -201,19 +202,14 @@ export class CotizacionesClienteController {
       { regla: REGLAS_COTIZACION.cotizarSesion, valor: sesion.id },
       { regla: REGLAS_COTIZACION.cotizarIp, valor: ip },
     ]);
-    // Con el código, el tope de la sesión basta: quien la pide es el dueño del correo. Sin él,
-    // cualquiera que sepa el documento la pide: cuentan el buzón, la conexión y el día.
+    // Un cliente que se registró solo escribió su correo sin probarlo: cuentan el buzón, la
+    // conexión y el día. Un tope lleno deja la cotización sin correo, no la niega.
+    let correoContado: string | null | undefined;
     let enviarCorreo = true;
-    let topeOculto = false;
-    let destino;
     try {
-      destino = await this.cotizaciones.destinoParaCotizar(sesion);
-    } catch (error) {
-      await this.limitador.liberar(usados);
-      throw error;
-    }
-    if (destino && !destino.verificado) {
-      try {
+      const destino = await this.cotizaciones.destinoParaCotizar(sesion);
+      if (destino?.registradoSolo) {
+        correoContado = destino.correo;
         usados.push(
           ...(await this.limitador.consumir([
             { regla: REGLAS_COTIZACION.cotizarCorreo, valor: buzonDe(destino.correo) },
@@ -221,24 +217,16 @@ export class CotizacionesClienteController {
             { regla: REGLAS_COTIZACION.cotizarEscritoGlobal, valor: TODAS },
           ])),
         );
-      } catch (error) {
-        // Un tope del correo lleno: la cotización se guarda y se descarga, sin correo.
-        if (!(error instanceof ErrorLimite && TOPES_CORREO.has(error.regla ?? ''))) {
-          await this.limitador.liberar(usados);
-          throw error;
-        }
-        enviarCorreo = false;
-        // El del buzón no se dice: confirmaría de quién es el correo (docs/03 §30).
-        topeOculto = error.regla === REGLAS_COTIZACION.cotizarCorreo.nombre;
       }
+    } catch (error) {
+      if (!(error instanceof ErrorLimite && TOPES_CORREO.has(error.regla ?? ''))) {
+        await this.limitador.liberar(usados);
+        throw error;
+      }
+      enviarCorreo = false;
     }
     try {
-      return await this.cotizaciones.crear(sesion, {
-        ...cuerpo,
-        enviarCorreo,
-        topeOculto,
-        correoContado: destino?.correo ?? null,
-      });
+      return await this.cotizaciones.crear(sesion, { ...cuerpo, enviarCorreo, correoContado });
     } catch (error) {
       // Un carrito que no se podía enviar o un dato que falta no gasta el cupo.
       await this.limitador.liberar(usados);

@@ -64,6 +64,9 @@ function cargarTurnstile(): Promise<ApiTurnstile> {
   return cargando;
 }
 
+/** Las acciones que la API acepta de la web (ADR-036: entrar y crear la contraseña son `contrasena`). */
+export type AccionTurnstile = 'identificar' | 'contrasena' | 'registro';
+
 export type EstadoTurnstile = 'pendiente' | 'listo' | 'vencido' | 'error' | 'sin_cargar';
 
 /** Ancho mínimo del widget normal (300 px); en pantallas más angostas se usa el compacto. */
@@ -72,7 +75,7 @@ const ANCHO_NORMAL = 300;
 interface Props {
   claveSitio: string;
   /** Acción declarada: la API la exige. */
-  accion: 'identificar' | 'registro';
+  accion: AccionTurnstile;
   /** Token nuevo, o `null` si venció, falló, se reinició o el widget no está. */
   alCambiar: (token: string | null) => void;
   /** Para explicarle a la persona en qué va la verificación. */
@@ -81,7 +84,7 @@ interface Props {
   reinicio: number;
 }
 
-/** Widget de Cloudflare Turnstile de la identificación y el registro del cliente. */
+/** Widget de Cloudflare Turnstile de la entrada y el registro del cliente. */
 export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }: Props) {
   const contenedor = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);

@@ -4,7 +4,7 @@ const WEB = process.env['E2E_WEB_URL'] ?? 'http://localhost:3000';
 const MAILPIT = process.env['E2E_MAILPIT_URL'] ?? 'http://localhost:8025';
 
 /**
- * Solo contra este equipo: las pruebas leen el código del buzón de Mailpit y crean clientes. Una
+ * Solo contra este equipo: las pruebas leen el buzón de Mailpit y crean clientes. Una
  * URL de otro servidor (por ejemplo, la de producción) detiene la corrida antes de empezar.
  */
 for (const [variable, valor] of [
@@ -24,7 +24,7 @@ for (const [variable, valor] of [
 export default defineConfig({
   testDir: '.',
   testMatch: '*.e2e.ts',
-  // Un solo trabajador: los códigos se leen del último correo de Mailpit.
+  // Un solo trabajador: comparten los clientes de la semilla y los límites de intentos.
   workers: 1,
   fullyParallel: false,
   retries: 0,
@@ -37,10 +37,10 @@ export default defineConfig({
     channel: 'chrome',
     locale: 'es-CO',
     screenshot: 'only-on-failure',
-    // Sin trazas: guardarían las cookies de sesión y los códigos escritos.
+    // Sin trazas: guardarían las cookies de sesión y las contraseñas escritas.
     trace: 'off',
   },
-  // Un solo proyecto: la API limita a 10 identificaciones por IP cada 10 minutos (docs/03 §15).
+  // Un solo proyecto: la API limita a 10 consultas de documento por IP cada 10 minutos (docs/03 §15).
   // La prueba de lista 1 usa el tamaño de un celular.
   projects: [{ name: 'web', use: { viewport: { width: 1280, height: 800 } } }],
 });

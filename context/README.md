@@ -16,7 +16,7 @@ Esta carpeta es la **memoria** del proyecto *Sistema de recomendación con IA pa
 | [05-garantia.md](05-garantia.md) | Garantía (texto fiel, pág. 3). |
 | [06-advertencias-de-uso.md](06-advertencias-de-uso.md) | Advertencias de uso (texto fiel, pág. 4). |
 | [07-listas-de-precios.md](07-listas-de-precios.md) | Listas 1 y 2: reglas, paquetes, anomalías y tabla completa. |
-| [08-clientes-y-asignacion.md](08-clientes-y-asignacion.md) | 65 clientes ficticios, su lista y las reglas de identificación y OTP. |
+| [08-clientes-y-asignacion.md](08-clientes-y-asignacion.md) | 65 clientes ficticios, su lista y las reglas de identificación con contraseña. |
 | [09-inventario-ficticio.md](09-inventario-ficticio.md) | Stock y estado ficticios por producto. |
 | [10-requerimientos-sistema.md](10-requerimientos-sistema.md) | Requerimientos funcionales y no funcionales, y decisiones confirmadas. |
 | [11-glosario.md](11-glosario.md) | Términos técnicos (mecanismos, columnas, brazos, materiales…). |

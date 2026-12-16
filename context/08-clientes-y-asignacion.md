@@ -25,14 +25,15 @@
 Pesos aplicados desde el dígito más a la derecha: `3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71`. `r = Σ(dígito × peso) mod 11`; **DV = r** si r ∈ {0, 1}, si no **DV = 11 − r**. Ejemplo: 999000001 → DV 2.
 
 ## Reglas de identificación (decididas con el usuario)
-- Sin login: el cliente elige **persona natural** o **empresa** y escribe su **cédula** o **NIT** (el NIT se valida con el DV).
-- **Registrado en lista 1** → entra directo con precios de lista 1.
-- **Registrado en lista 2** → se envía un **OTP de 6 dígitos** al **correo registrado** (se muestra enmascarado). Vigencia de 10 minutos y máximo 5 intentos.
-- **No registrado** → formulario de registro: tipo, nombre o razón social, documento, **correo** y autorización de tratamiento de datos (Habeas Data, Ley 1581 de 2012). Queda en **lista 1** hasta que el admin lo reasigne.
+- El cliente elige **persona natural** o **empresa** y escribe su **cédula** o **NIT** (el NIT se valida con el DV).
+- **Desde la 0.12 (B88)**, todo cliente registrado, de la lista 1 o de la 2, entra con su documento y su **contraseña**. No hay código al correo ni visitantes. Antes, la lista 1 entraba directo y la lista 2 con un código de 6 dígitos al correo registrado.
+- **Registrado sin contraseña** (lo cargó el admin o se registró antes de la 0.12) → crea su contraseña la primera vez que entra (mínimo 8 caracteres) y le llega un aviso al correo registrado, que se muestra enmascarado.
+- **No registrado** → formulario de registro: tipo, nombre o razón social, documento, **correo**, **contraseña** y autorización de tratamiento de datos (Habeas Data, Ley 1581 de 2012). Queda en **lista 1** hasta que el admin lo reasigne.
+- **Si olvida la contraseña** → llama o escribe a comercial y el admin la borra en la ficha del cliente; el cliente crea otra al entrar.
 - El admin puede **cargar clientes masivamente por Excel** (vista previa, validación por fila, simulación, upsert o reemplazo) y reasignar listas. La carga usa la **plantilla de clientes** (tipo, tipo y número de documento, DV, nombre o razón social, correo y lista), porque el Excel actual solo trae nombre y lista ([12](12-pendientes-y-preguntas.md) B10).
 
-## Cómo probar el OTP con datos ficticios
-Los correos `@example.com` no reciben mensajes. Para probar el flujo de lista 2:
+## Cómo probar el aviso de contraseña con datos ficticios
+Los correos `@example.com` no reciben mensajes. Para ver el aviso que llega al crear la contraseña:
 - **En desarrollo:** Mailpit captura todos los correos localmente.
 - **En staging o piloto:** el admin edita un cliente de prueba de lista 2 y le pone **su propio correo**.
 

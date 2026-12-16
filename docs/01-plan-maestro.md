@@ -15,7 +15,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 ## 2. Alcance
 | Incluido (v1) | Futuro |
 |---|---|
-| App cliente: identificación, registro, OTP para lista 2, chat asesor, tarjetas de producto, carrito, cotización PDF por correo | Botón y bot de WhatsApp |
+| App cliente: identificación, registro, contraseña del cliente (antes OTP para lista 2), chat asesor, tarjetas de producto, carrito, cotización PDF por correo | Botón y bot de WhatsApp |
 | App admin: CRUD completo, importación por Excel, inventario, gestión de IA, gasto en vivo, auditoría | Estado de pedidos |
 | IA multiagente agnóstica de proveedor (OpenAI, Anthropic, Gemini) | Aprendizaje con historial de pedidos |
 | Bucle de mejora: los agentes proponen y el admin aprueba | Pagos en línea |
@@ -134,6 +134,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | 8.6 Pentest con checklist OWASP ASVS L2 + revisión final ([ADR-035](adr/035-revision-asvs-l2.md)) | Cero críticos o altos abiertos. **Hecha:** checklist ASVS 5.0.0 L2 en [docs/09](09-checklist-asvs-l2.md); la revisión de seguridad final no dejó críticos ni altos abiertos y los riesgos aceptados quedan en context/12 B78. El escaneo externo espera el VPS | auditor-seguridad |
 | ⏳ 8.7 Piloto con datos ficticios junto a Interoffice | Retroalimentación registrada. Avance (2026-12-15): el usuario eligió los datos ficticios (context/12 C7). `scripts/db/datos-piloto.sh` arma el SQL y las fotos, y la carga se niega si la BD ya tiene catálogo o clientes ficticios (docs/05 §7). Cargado en producción con la v0.9.3: admin creado con TOTP, clave de OpenAI, prompts v1 activos, modelo por agente elegido a mano (context/12 B79), embeddings de los 156 productos y límite de gasto en OpenAI. El usuario probó con éxito un cliente de lista 1 y uno de lista 2 con código al correo. Falta: que Interoffice lo use y deje su retroalimentación (👍/👎 y comentarios) | usuario |
 | ✅ 8.8 Las listas 1 y 2 existen siempre ([ADR-008](adr/008-crud-del-admin-e-imagenes.md)) | Resultado (2026-12-15): en la BD nueva de producción, el registro del cliente respondía «Ocurrió un error interno» porque faltaba la lista por defecto y el panel no puede crearla. La migración `listas_base` crea la 1 (por defecto, sin OTP) y la 2 (con OTP) si faltan, el seed ya no las marca como prueba y las 276 pruebas de integración pasan | backend-api |
+| ✅ 8.9 Contraseña de los clientes ([ADR-036](adr/036-contrasena-de-los-clientes.md), context/12 B88) | Nadie entra como otro cliente sabiendo solo su documento — Resultado (2026-12-15): lista 1 y lista 2 entran con documento y contraseña (argon2id, mínimo 8 sin palabras del contexto, revisada en Pwned Passwords), sin código al correo y sin visitantes; la primera vez el cliente la crea y le llega un aviso al correo registrado; el registro la pide; topes por conexión y por cliente; el admin ve el estado, borra la contraseña (con reautenticación) y libera los intentos. Pruebas unitarias, de integración contra la BD y e2e de Playwright con lista 1, lista 2 (crear, equivocarse y entrar) y registro ([docs/03 §42](03-seguridad.md)); quitar `OtpCode` y `requiereOtp` queda en B89 | backend-api + frontend-cliente + frontend-admin |
 
 > Además, el endurecimiento de contenedores y CI que la auditoría de la fase 1 dejó para esta fase: ver [03 §8](03-seguridad.md).
 
@@ -150,7 +151,7 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 |---|---|
 | La IA inventa precios o especificaciones | Precios y stock solo por herramientas; guardián de políticas; set dorado con casos trampa |
 | Costo de IA descontrolado | Tope mensual, límites por sesión, modelos baratos para tareas simples, tablero en vivo |
-| Enumeración de NIT para ver la lista 2 | OTP, Turnstile, límites por IP y documento, mensajes genéricos |
+| Enumeración de NIT para ver la lista 2 | Contraseña por cliente (antes OTP), Turnstile, límites por IP, documento y cliente, mensajes genéricos |
 | Datos de catálogo incompletos (peso, medidas, compatibilidades) | Pendientes con Interoffice; la IA remite a comercial |
 | Un VPS único es punto de falla | Backups probados, monitoreo y una guía de recuperación |
 | Un firewall externo (hPanel) bloquea a Cloudflare y el sitio da 522 | Reglas del 443 y el 80 en docs/05 §3; la salud por Cloudflare del despliegue lo detecta y revierte |

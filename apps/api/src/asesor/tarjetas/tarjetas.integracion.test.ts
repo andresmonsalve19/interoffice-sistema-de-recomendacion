@@ -7,7 +7,6 @@ import {
   conBd,
   type ContextoE2e,
   cuerpo,
-  galletaCliente,
   IP_CLIENTE,
   productoEnBd,
   TOPE_E2E,
@@ -84,36 +83,16 @@ describe.skipIf(!conBd)('Tarjetas de producto del cliente', { timeout: TOPE_E2E 
     });
   }
 
-  const identificar = (web: ContextoE2e['web'], documento: string) =>
-    web('POST', '/api/cliente/identificar', {
-      tipoDoc: 'CC',
-      documento,
-      turnstile: 'token-de-prueba',
-    });
-
   async function sesionLista1(contexto: ContextoE2e) {
     const { l1 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l1);
-    const galleta = galletaCliente(await identificar(contexto.web, cliente.documento));
-    if (!galleta) throw new Error('Sin cookie');
-    return galleta;
+    return contexto.entrarCliente(cliente.documento);
   }
 
   async function sesionLista2(contexto: ContextoE2e) {
     const { l2 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l2);
-    const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
-    const codigo = contexto.correos.at(-1)?.codigo;
-    if (!pendiente || !codigo) throw new Error('Sin código');
-    const verificada = await contexto.web(
-      'POST',
-      '/api/cliente/codigo/verificar',
-      { codigo },
-      { galleta: pendiente },
-    );
-    const galleta = galletaCliente(verificada);
-    if (!galleta) throw new Error('Sin cookie');
-    return galleta;
+    return contexto.entrarCliente(cliente.documento);
   }
 
   const tarjetas = (
@@ -244,18 +223,6 @@ describe.skipIf(!conBd)('Tarjetas de producto del cliente', { timeout: TOPE_E2E 
         expect((await tarjetas(contexto.web, galleta, [id])).statusCode).toBe(200);
       }
       expect((await tarjetas(contexto.web, galleta, [id])).statusCode).toBe(429);
-    }));
-
-  it('lista 2 sin el código del correo ve la lista 1', () =>
-    conApp(prisma, async (contexto) => {
-      const id = await productoCompleto(contexto.bd);
-      const { l2 } = await listas(contexto.bd);
-      const cliente = await clienteEn(contexto.bd, l2);
-      const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
-      if (!pendiente) throw new Error('Sin cookie');
-      const respuesta = await tarjetas(contexto.web, pendiente, [id]);
-      expect(respuesta.statusCode).toBe(200);
-      expect(leer(respuesta)[0]?.precioSinIva).toBe(1000);
     }));
 
   it('un paquete con un producto inactivo no aparece', () =>

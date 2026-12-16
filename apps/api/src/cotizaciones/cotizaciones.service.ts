@@ -92,27 +92,22 @@ export class Semaforo {
 /** El correo registrado del cliente de la sesión, al que va la cotización. */
 export interface DestinoParaCotizar {
   correo: string;
-  /** La sesión verificó el código del correo (ADR-010). */
-  verificado: boolean;
+  /** El cliente se registró solo: su correo nadie lo verificó (ADR-036). */
+  registradoSolo: boolean;
 }
 
 export interface PedidoCotizacion {
   conversacionId?: string | undefined;
   /**
-   * `false` si el destino o el total del día llegaron a su tope: la cotización se guarda igual
+   * `false` si un tope del correo se llenó (docs/03 §30): la cotización se guarda igual
    * (`NO_ENVIADA`) y se descarga, pero el correo no se encola.
    */
   enviarCorreo?: boolean;
   /**
-   * El tope que se llenó es el del buzón. Sin el código, la respuesta no lo dice: diría de quién
-   * es un correo (docs/03 §30).
-   */
-  topeOculto?: boolean;
-  /**
    * El correo con que el controlador contó los topes. Si en la transacción es otro (el admin lo
-   * cambió o reactivó al cliente entre las dos lecturas), no se envía.
+   * cambió entre las dos lecturas), no se envía: ese correo no se contó.
    */
-  correoContado?: string | null;
+  correoContado?: string | null | undefined;
 }
 
 /**
@@ -189,19 +184,15 @@ export class CotizacionesService {
         JOIN "PriceList" l ON l."id" = s."priceListId"
         WHERE s."id" = ${sesion.id}::uuid AND s."revokedAt" IS NULL
           AND s."expiresAt" > ${new Date(this.reloj())} AND s."priceListId" = ${sesion.priceListId}::uuid
-          AND (${sesion.clienteVerificadoId}::uuid IS NULL OR s."clientId" = ${sesion.clienteVerificadoId}::uuid)
+          AND s."clientId" = ${sesion.clienteVerificadoId}::uuid
         FOR UPDATE OF s`;
       const lista = viva[0];
       if (!lista) throw sesionVencida();
 
-      // Siempre al correo registrado del cliente de la sesión, con código o sin él: sin el
-      // código basta el documento, pero el correo solo llega a quien lo registró.
+      // Siempre al correo registrado del cliente de la sesión: nunca a uno que escriba el cliente.
       const correo = await correoRegistrado(tx, lista.clientId);
-      const verificado = sesion.clienteVerificadoId !== null;
-      const otroCorreo =
-        !verificado && pedido.correoContado !== undefined && correo !== pedido.correoContado;
+      const otroCorreo = pedido.correoContado !== undefined && correo !== pedido.correoContado;
       const enviarCorreo = correo !== null && (pedido.enviarCorreo ?? true) && !otroCorreo;
-      const oculto = !verificado && (pedido.topeOculto === true || otroCorreo);
       // La copia a comercial se copia al cotizar: si el admin la cambia después, esta
       // cotización sale a quien estaba fijado (y así lo ve el panel).
       const copiaA = correo
@@ -256,8 +247,6 @@ export class CotizacionesService {
         ...cotizacion,
         correo,
         enviarCorreo,
-        oculto,
-        conCliente: lista.clientId !== null,
         totales,
         lineas: lineas.length,
       };
@@ -270,25 +259,11 @@ export class CotizacionesService {
     const respuesta = {
       id: creada.id,
       numero: creada.numero,
-      correo:
-        creada.correo && sesion.clienteVerificadoId !== null
-          ? enmascararCorreo(creada.correo)
-          : null,
+      correo: creada.correo ? enmascararCorreo(creada.correo) : null,
       totales: creada.totales,
     };
-    // Sin el código basta el documento: si la respuesta dijera «tope del buzón» o «sin correo
-    // registrado», un tercero confirmaría de quién es un correo o si el cliente sigue activo.
-    // Se guarda sin correo y se responde como un envío (docs/03 §30, ADR-023).
-    if (
-      sesion.clienteVerificadoId === null &&
-      creada.conCliente &&
-      (creada.correo === null || (!creada.enviarCorreo && creada.oculto))
-    ) {
-      this.registro.warn(`Cotización ${creada.id} guardada sin correo (sin el código, no se dice)`);
-      return { ...respuesta, correoEnCamino: true, sinCorreo: null };
-    }
     if (creada.correo === null) {
-      this.registro.warn(`Cotización ${creada.id} guardada sin correo: la sesión no tiene cliente`);
+      this.registro.warn(`Cotización ${creada.id} guardada sin correo: el cliente no está activo`);
       return { ...respuesta, correoEnCamino: false, sinCorreo: 'sin_destino' };
     }
     if (!creada.enviarCorreo) {
@@ -380,33 +355,23 @@ export class CotizacionesService {
   }
 
   /**
-   * El correo registrado del cliente de la sesión, o `null` si la sesión no tiene cliente. El
-   * controlador lo usa para los topes por destino; al cotizar se vuelve a leer en la transacción.
+   * El correo registrado del cliente de la sesión y si se registró solo, o `null` si ya no está
+   * activo. El controlador lo usa para los topes del correo; al cotizar se vuelve a leer en la
+   * transacción.
    */
   async destinoParaCotizar(sesion: SesionValidada): Promise<DestinoParaCotizar | null> {
-    const { correo } = await this.leerDestino(sesion);
-    return correo ? { correo, verificado: sesion.clienteVerificadoId !== null } : null;
+    const cliente = await this.bd.client.findFirst({
+      where: { id: sesion.clienteVerificadoId, activo: true },
+      select: { email: true, origen: true },
+    });
+    return cliente
+      ? { correo: cliente.email, registradoSolo: cliente.origen === 'REGISTRO' }
+      : null;
   }
 
   private async destino(sesion: SesionValidada): Promise<CarritoCliente['destino']> {
-    const { clientId, correo } = await this.leerDestino(sesion);
-    const verificado = sesion.clienteVerificadoId !== null;
-    if (correo) return { tipo: 'registrado', correo: verificado ? enmascararCorreo(correo) : null };
-    // Sin el código no se dice si el cliente sigue activo: solo una sesión sin cliente no tiene
-    // a dónde enviarla.
-    if (!verificado && clientId !== null) return { tipo: 'registrado', correo: null };
-    return { tipo: 'ninguno' };
-  }
-
-  private async leerDestino(
-    sesion: SesionValidada,
-  ): Promise<{ clientId: string | null; correo: string | null }> {
-    const fila = await this.bd.clientSession.findUnique({
-      where: { id: sesion.id },
-      select: { clientId: true },
-    });
-    const clientId = fila?.clientId ?? null;
-    return { clientId, correo: await correoRegistrado(this.bd, clientId) };
+    const correo = await correoRegistrado(this.bd, sesion.clienteVerificadoId);
+    return correo ? { tipo: 'registrado', correo: enmascararCorreo(correo) } : { tipo: 'ninguno' };
   }
 }
 

@@ -1,35 +1,21 @@
-import { createHmac, hkdfSync, randomInt, timingSafeEqual } from 'node:crypto';
-import { DIGITOS_CODIGO } from '@interoffice/shared';
+import { createHmac, hkdfSync } from 'node:crypto';
 
 /**
- * HMAC de los datos de la identificación que no se guardan en claro (ADR-010): el código del
- * correo, la IP de la sesión y las claves del limitador (IP o documento). Cada uso tiene su
+ * HMAC de los datos de la identificación que no se guardan en claro (ADR-010): la IP de la
+ * sesión, las claves del limitador (IP o documento) y la etiqueta del cliente. Cada uso tiene su
  * propia clave, derivada de MASTER_KEY con HKDF: no hace falta otro secreto en el `.env`, y la
- * BD sola no basta para probar códigos o documentos contra los hashes.
+ * BD sola no basta para probar documentos contra los hashes. (El código del correo se quitó en
+ * la 0.12, ADR-036.)
  */
 export class Huellas {
-  private readonly claveCodigo: Buffer;
   private readonly claveIp: Buffer;
   private readonly claveLimite: Buffer;
   private readonly claveEtiqueta: Buffer;
 
   constructor(maestra: Buffer) {
-    this.claveCodigo = derivar(maestra, 'interoffice:codigo-cliente');
     this.claveIp = derivar(maestra, 'interoffice:ip-cliente');
     this.claveLimite = derivar(maestra, 'interoffice:limite');
     this.claveEtiqueta = derivar(maestra, 'interoffice:etiqueta-cliente');
-  }
-
-  /** El código ligado a su sesión: el mismo código en otra sesión da otro hash. */
-  codigo(sesionId: string, codigo: string): string {
-    return hmac(this.claveCodigo, `${sesionId}:${codigo}`);
-  }
-
-  /** ¿`codigo` es el del hash? En tiempo constante. */
-  codigoCorrecto(sesionId: string, codigo: string, hash: string): boolean {
-    const esperado = Buffer.from(hash, 'hex');
-    const dado = Buffer.from(this.codigo(sesionId, codigo), 'hex');
-    return esperado.length === dado.length && timingSafeEqual(esperado, dado);
   }
 
   ip(ip: string): string {
@@ -48,13 +34,6 @@ export class Huellas {
   limite(regla: string, valor: string): string {
     return `${regla}:${hmac(this.claveLimite, `${regla}:${valor}`)}`;
   }
-}
-
-/** Código de 6 dígitos al azar (CSPRNG), con ceros a la izquierda. */
-export function nuevoCodigo(): string {
-  return randomInt(0, 10 ** DIGITOS_CODIGO)
-    .toString()
-    .padStart(DIGITOS_CODIGO, '0');
 }
 
 function derivar(maestra: Buffer, proposito: string): Buffer {

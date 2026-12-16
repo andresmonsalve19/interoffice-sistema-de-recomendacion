@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ResumenTurno } from '../asesor/chat/chat.service.js';
-import { ChatService } from '../asesor/chat/chat.service.js';
+import { ChatService, IP_EVALUACION } from '../asesor/chat/chat.service.js';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
 import { huellaMemoria } from '../memoria/huella.js';
@@ -435,7 +435,7 @@ export class EvaluacionService {
     caso: CasoDorado,
     listas: { 1: string; 2: string },
   ): Promise<ResultadoCaso & { promptVersionId: string | null }> {
-    let abierta: { sesion: SesionValidada; clienteId: string | null } | undefined;
+    let abierta: { sesion: SesionValidada; clienteId: string } | undefined;
     // `fin` se cumple cuando la respuesta quedó guardada: al salir no queda nada del caso en curso.
     const turnos: TurnoObservado[] = [];
     const resumenes: ResumenTurno[] = [];
@@ -500,39 +500,38 @@ export class EvaluacionService {
     }
   }
 
-  /** Una sesión efímera de la lista del caso; la 2 con un cliente de prueba ya verificado. */
+  /**
+   * Una sesión efímera de la lista del caso, de un cliente de prueba que ya entró: toda sesión es
+   * de un cliente con su contraseña (ADR-036). No se le crea contraseña: nadie entra con él.
+   */
   private async abrirSesion(
     lista: 1 | 2,
     listas: { 1: string; 2: string },
-  ): Promise<{ sesion: SesionValidada; clienteId: string | null }> {
+  ): Promise<{ sesion: SesionValidada; clienteId: string }> {
     const priceListId = listas[lista];
     const ahora = new Date();
-    let clienteId: string | null = null;
-    if (lista === 2) {
-      const cliente = await this.bd.client.create({
-        data: {
-          tipo: 'EMPRESA',
-          tipoDoc: 'CE',
-          // CE con 15 dígitos y prefijo 9: fuera del rango de un documento real de prueba.
-          documento: `9${String(randomInt(0, 1e14)).padStart(14, '0')}`,
-          nombre: NOMBRE_CLIENTE,
-          email: CORREO_CLIENTE,
-          priceListId,
-          origen: 'ADMIN',
-          esPrueba: true,
-        },
-        select: { id: true },
-      });
-      clienteId = cliente.id;
-    }
+    const { id: clienteId } = await this.bd.client.create({
+      data: {
+        tipo: 'EMPRESA',
+        tipoDoc: 'CE',
+        // CE con 15 dígitos y prefijo 9: fuera del rango de un documento real de prueba.
+        documento: `9${String(randomInt(0, 1e14)).padStart(14, '0')}`,
+        nombre: NOMBRE_CLIENTE,
+        email: CORREO_CLIENTE,
+        priceListId,
+        origen: 'ADMIN',
+        esPrueba: true,
+      },
+      select: { id: true },
+    });
     const fila = await this.bd.clientSession.create({
       data: {
         clientId: clienteId,
         priceListId,
-        otpVerificadoAt: lista === 2 ? ahora : null,
+        otpVerificadoAt: ahora,
         tokenHash: `${PREFIJO_SESION}${randomBytes(24).toString('hex')}`,
         expiresAt: new Date(ahora.getTime() + VIGENCIA_SESION_MS),
-        ipHash: 'evaluacion',
+        ipHash: IP_EVALUACION,
       },
       select: { id: true },
     });

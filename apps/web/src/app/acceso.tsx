@@ -1,10 +1,10 @@
 'use client';
 
-import { DIGITOS_CODIGO, VIGENCIA_CODIGO_MS } from '@interoffice/shared';
+import { MIN_CONTRASENA_CLIENTE } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../componentes/contacto';
-import { type EstadoTurnstile, Turnstile } from '../componentes/turnstile';
+import { type AccionTurnstile, type EstadoTurnstile, Turnstile } from '../componentes/turnstile';
 import {
   Boton,
   Campo,
@@ -19,11 +19,11 @@ import { mensajeDe, pedirApi } from '../lib/api';
 import {
   DOCUMENTOS_POR_TIPO,
   type Errores,
-  esCodigoValido,
   LARGO_MAXIMO_NOMBRE,
   NOMBRES_DOCUMENTO,
   NOMBRES_TIPO,
-  normalizarCodigo,
+  revisarContrasena,
+  revisarContrasenaNueva,
   revisarDocumento,
   revisarRegistro,
   separarNitConDv,
@@ -40,29 +40,29 @@ import {
   pasoSiguiente,
 } from '../lib/pasos';
 import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
-import { avisarCambioSesion, type EstadoIdentificacion, leerSesion, salir } from '../lib/sesion';
+import { avisarCambioSesion, type EstadoIdentificacion, leerSesion } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
 
 /** Adónde va quien ya tiene sesión con su lista. */
 export const RUTA_ASESOR = '/asesor';
 
-/**
- * La API limita a un código por minuto por cliente (docs/03 §15). Esperar aquí solo evita el
- * 429: la regla la aplica la API (context/12 B52).
- */
-const ESPERA_REENVIO_S = 60;
-
-/** Minutos que vale un código: los mismos con que la API arma el correo. */
-const MINUTOS_CODIGO = Math.round(VIGENCIA_CODIGO_MS / 60_000);
-
 /** Lo que se anuncia mientras se envía (el botón cambia de texto, pero eso no se lee solo). */
-const TEXTO_ENVIANDO: Record<Envio | 'salir', string> = {
+const TEXTO_ENVIANDO: Record<Envio, string> = {
   identificar: 'Consultando su documento…',
+  contrasena: 'Revisando la contraseña…',
+  crear: 'Guardando su contraseña…',
   registro: 'Registrando sus datos…',
-  codigo: 'Verificando el código…',
-  reenvio: 'Pidiendo otro código…',
-  salir: 'Volviendo al inicio…',
 };
+
+/** La verificación de Cloudflare que pide cada paso: la API exige la acción que corresponde. */
+const ACCION_TURNSTILE: Record<Exclude<Paso['tipo'], 'cargando'>, AccionTurnstile> = {
+  identificar: 'identificar',
+  contrasena: 'contrasena',
+  crear: 'contrasena',
+  registro: 'registro',
+};
+
+const AYUDA_CONTRASENA_NUEVA = `Al menos ${MIN_CONTRASENA_CLIENTE} caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar; no use su nombre, su documento ni el nombre de la empresa.`;
 
 /** Estados de la verificación que piden algo a la persona: solo estos se anuncian. */
 const PROBLEMAS_TURNSTILE: ReadonlySet<EstadoTurnstile> = new Set([
@@ -82,8 +82,9 @@ const TEXTO_TURNSTILE: Record<EstadoTurnstile, string> = {
 
 const TITULOS: Record<Exclude<Paso['tipo'], 'cargando'>, string> = {
   identificar: 'Identifíquese para ver sus precios',
+  contrasena: 'Escriba su contraseña',
+  crear: 'Cree su contraseña',
   registro: 'Regístrese para continuar',
-  codigo: 'Escriba el código que le enviamos',
 };
 
 const CORREGIR_DOCUMENTO = 'Use «Cambiar el documento» para corregirlo.';
@@ -93,8 +94,9 @@ const ORDEN_CAMPOS: readonly (keyof Errores)[] = [
   'dv',
   'nombre',
   'correo',
+  'contrasena',
+  'confirmacion',
   'autorizaDatos',
-  'codigo',
 ];
 
 /** Valor de un campo del formulario enviado: cubre el autocompletado que no avisa a React. */
@@ -104,9 +106,9 @@ function valorDe(evento: FormEvent<HTMLFormElement>, nombre: string): string | n
 }
 
 /**
- * Identificación del cliente (tarea 6.1, ADR-010, context/08): documento → lista 1 directo,
- * lista 2 con un código al correo registrado, o registro si no está. La lista la decide la API
- * y queda atada a la sesión en el servidor: la web nunca la conoce ni la envía.
+ * Entrada del cliente (tarea 6.1, ADR-010; contraseña, ADR-036, context/12 B88): documento →
+ * contraseña, o crearla la primera vez, o registro si no está. La lista la decide la API y queda
+ * atada a la sesión en el servidor: la web nunca la conoce ni la envía.
  */
 export function Acceso({ claveSitio }: { claveSitio: string }) {
   const router = useRouter();
@@ -115,13 +117,12 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   const enviandoRef = useRef(false);
   /** Ya se entró: los botones quedan ocupados hasta que cargue el asesor. */
   const navegando = useRef(false);
-  const idExplicacionCodigo = useId();
-  const idEsperaReenvio = useId();
+  const idExplicacion = useId();
   const idMotivoRegistro = useId();
 
   const [paso, setPaso] = useState<Paso>({ tipo: 'cargando' });
   /** Qué se está enviando, o `null`. */
-  const [envio, setEnvio] = useState<Envio | 'salir' | null>(null);
+  const [envio, setEnvio] = useState<Envio | null>(null);
   const enviando = envio !== null;
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [errores, setErrores] = useState<Errores>({});
@@ -133,16 +134,14 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   const [nombre, setNombre] = useState('');
   const [correo, setCorreo] = useState('');
   const [autoriza, setAutoriza] = useState(false);
-  const [codigo, setCodigo] = useState('');
+  const [contrasena, setContrasena] = useState('');
+  const [confirmacion, setConfirmacion] = useState('');
 
   const [token, setToken] = useState<string | null>(null);
   const [estadoTurnstile, setEstadoTurnstile] = useState<EstadoTurnstile>('pendiente');
   const [reinicioTurnstile, setReinicioTurnstile] = useState(0);
-  /** Hora (ms) desde la que se puede pedir otro código. */
-  const [reenvioDesde, setReenvioDesde] = useState(0);
-  const [ahora, setAhora] = useState(() => Date.now());
 
-  // Al cargar: quien ya tiene sesión sigue al asesor; quien espera un código, a escribirlo.
+  // Al cargar: quien ya tiene sesión sigue al asesor; los demás escriben su documento.
   useEffect(() => {
     const control = new AbortController();
     leerSesion(control.signal)
@@ -193,20 +192,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     titulo.current?.focus();
   }, [tipoPaso]);
 
-  // Cuenta regresiva para pedir otro código; solo corre mientras hay que esperar.
-  const esperaReenvio = Math.max(0, Math.ceil((reenvioDesde - ahora) / 1000));
-  useEffect(() => {
-    if (reenvioDesde <= Date.now()) return;
-    const intervalo = setInterval(() => {
-      const hora = Date.now();
-      setAhora(hora);
-      if (hora >= reenvioDesde) clearInterval(intervalo);
-    }, 1000);
-    return () => clearInterval(intervalo);
-  }, [reenvioDesde]);
-
   /** Evita el doble envío: la API cuenta cada intento, también el repetido. */
-  async function conEnvio(que: Envio | 'salir', tarea: () => Promise<void>) {
+  async function conEnvio(que: Envio, tarea: () => Promise<void>) {
     if (enviandoRef.current || navegando.current) return;
     enviandoRef.current = true;
     setEnvio(que);
@@ -243,7 +230,14 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     });
   }
 
+  /** Las contraseñas no pasan de un paso a otro. */
+  function borrarContrasenas() {
+    setContrasena('');
+    setConfirmacion('');
+  }
+
   function irA(siguiente: Paso, aviso: Mensaje | null = null) {
+    borrarContrasenas();
     setErrores({});
     setMensaje(aviso);
     setPaso(siguiente);
@@ -269,21 +263,17 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         router.replace(RUTA_ASESOR);
         return;
       case 'ir':
-        if (accion.codigoNuevo) {
-          setCodigo('');
-          setReenvioDesde(Date.now() + ESPERA_REENVIO_S * 1000);
-          setAhora(Date.now());
-        }
         // Con NIT lo más común es una empresa; con cédula, siempre una persona.
         if (accion.paso.tipo === 'registro')
           setTipo(tipoDoc === 'NIT' ? 'EMPRESA' : 'PERSONA_NATURAL');
         irA(accion.paso, accion.aviso);
         return;
       case 'campos':
-        if (accion.borrarCodigo) setCodigo('');
+        if (accion.borrarContrasena) borrarContrasenas();
         marcarErrores(accion.errores);
         return;
       case 'mensaje':
+        if (accion.borrarContrasena) borrarContrasenas();
         setMensaje(accion.mensaje);
     }
   }
@@ -296,7 +286,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   ) {
     void conEnvio(que, async () => {
       try {
-        aplicar(pasoSiguiente(await pedido(), que));
+        aplicar(pasoSiguiente(await pedido()));
       } catch (error) {
         aplicar(accionAnteError(error, que));
       } finally {
@@ -357,6 +347,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
       dv: valorDe(evento, 'dv') ?? dv,
       nombre: valorDe(evento, 'nombre') ?? nombre,
       correo: valorDe(evento, 'correo') ?? correo,
+      contrasena: valorDe(evento, 'contrasena') ?? contrasena,
+      confirmacion: valorDe(evento, 'confirmacion') ?? confirmacion,
       autorizaDatos: autoriza,
     });
     if (!revisado.ok) {
@@ -373,34 +365,63 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     );
   }
 
-  function enviarCodigo(evento: FormEvent<HTMLFormElement>) {
+  /**
+   * El documento ya consultado, para entrar o crear la contraseña. Si cambió algo raro (no
+   * debería), se vuelve a pedir.
+   */
+  function documentoConsultado() {
+    const revisado = revisarDocumento({ tipo: 'PERSONA_NATURAL', tipoDoc, documento, dv });
+    if (revisado.ok) return revisado.documento;
+    irA({ tipo: 'identificar' });
+    return null;
+  }
+
+  function enviarContrasena(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const escrito = normalizarCodigo(valorDe(evento, 'codigo') ?? codigo);
-    if (!esCodigoValido(escrito)) {
-      marcarErrores({ codigo: `Escriba los ${DIGITOS_CODIGO} dígitos del código.` });
+    const escrita = valorDe(evento, 'contrasena') ?? contrasena;
+    const problemas = revisarContrasena(escrita);
+    if (Object.keys(problemas).length > 0) {
+      marcarErrores(problemas);
       return;
     }
     setErrores({});
-    enviar('codigo', () => pedirApi('codigo/verificar', { cuerpo: { codigo: escrito } }));
+    const doc = documentoConsultado();
+    if (!doc) return;
+    const turnstile = tokenParaEnviar();
+    if (!turnstile) return;
+    enviar(
+      'contrasena',
+      () => pedirApi('ingresar', { cuerpo: { ...doc, contrasena: escrita, turnstile } }),
+      () => setReinicioTurnstile((n) => n + 1),
+    );
   }
 
-  function pedirOtroCodigo() {
-    if (esperaReenvio > 0) return;
-    enviar('reenvio', () => pedirApi('codigo/reenviar', { metodo: 'POST' }));
+  function enviarContrasenaNueva(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const nueva = {
+      contrasena: valorDe(evento, 'contrasena') ?? contrasena,
+      confirmacion: valorDe(evento, 'confirmacion') ?? confirmacion,
+    };
+    const problemas = revisarContrasenaNueva(nueva);
+    if (Object.keys(problemas).length > 0) {
+      marcarErrores(problemas);
+      return;
+    }
+    setErrores({});
+    const doc = documentoConsultado();
+    if (!doc) return;
+    const turnstile = tokenParaEnviar();
+    if (!turnstile) return;
+    enviar(
+      'crear',
+      () => pedirApi('contrasena', { cuerpo: { ...doc, contrasena: nueva.contrasena, turnstile } }),
+      () => setReinicioTurnstile((n) => n + 1),
+    );
   }
 
-  /**
-   * Vuelve a empezar con otro documento: la sesión que espera el código se cierra. Si no se
-   * pudo cerrar, identificarse de nuevo la reemplaza igual.
-   */
+  /** Vuelve a empezar con otro documento. Aún no hay sesión: no hay nada que cerrar. */
   function usarOtroDocumento() {
-    void conEnvio('salir', async () => {
-      // Quien sigue con otro documento puede ser otra persona: no le queda nada de antes.
-      olvidarFinSesion();
-      await salir();
-      setCodigo('');
-      irA({ tipo: 'identificar' });
-    });
+    if (!enviando) irA({ tipo: 'identificar' });
   }
 
   function cambiarTipo(nuevo: TipoCliente) {
@@ -434,7 +455,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             etiqueta={tipoDoc === 'NIT' ? 'NIT (sin el DV)' : 'Número de documento'}
             name="documento"
             inputMode="numeric"
-            autoComplete="off"
+            // El documento hace de usuario: así el gestor de contraseñas los guarda juntos.
+            autoComplete="username"
             spellCheck={false}
             maxLength={40}
             aria-required
@@ -478,8 +500,62 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     </>
   );
 
+  /** El documento escondido para el gestor de contraseñas, en los pasos que no lo muestran. */
+  const usuarioOculto = (
+    <input
+      type="text"
+      name="usuario"
+      autoComplete="username"
+      value={documentoEscrito}
+      readOnly
+      hidden
+    />
+  );
+
+  const camposContrasenaNueva = (
+    <>
+      <Campo
+        etiqueta="Contraseña"
+        name="contrasena"
+        type="password"
+        autoComplete="new-password"
+        spellCheck={false}
+        aria-required
+        value={contrasena}
+        onChange={(e) => {
+          setContrasena(e.target.value);
+          limpiar('contrasena');
+        }}
+        readOnly={enviando}
+        error={errores.contrasena ?? null}
+        ayuda={AYUDA_CONTRASENA_NUEVA}
+      />
+      <Campo
+        etiqueta="Repita la contraseña"
+        name="confirmacion"
+        type="password"
+        autoComplete="new-password"
+        spellCheck={false}
+        aria-required
+        value={confirmacion}
+        onChange={(e) => {
+          setConfirmacion(e.target.value);
+          limpiar('confirmacion');
+        }}
+        readOnly={enviando}
+        error={errores.confirmacion ?? null}
+      />
+    </>
+  );
+
+  const botonCambiarDocumento = (
+    <Boton variante="suave" ancho aria-disabled={enviando || undefined} onClick={usarOtroDocumento}>
+      Cambiar el documento
+    </Boton>
+  );
+
   const problemaTurnstile = PROBLEMAS_TURNSTILE.has(estadoTurnstile);
-  const verificacion = (accion: 'identificar' | 'registro') => (
+  const verificacion = (accion: AccionTurnstile) => (
     <div className="flex flex-col gap-2">
       <Turnstile
         // Una clave por acción: al pasar al registro se monta otro widget con su acción.
@@ -520,8 +596,14 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           <h2
             ref={titulo}
             tabIndex={-1}
-            // Al llegar al registro el foco va al título: el lector dice también por qué.
-            aria-describedby={paso.tipo === 'registro' ? idMotivoRegistro : undefined}
+            // El foco va al título al cambiar de paso: el lector dice también de qué se trata.
+            aria-describedby={
+              paso.tipo === 'registro'
+                ? idMotivoRegistro
+                : paso.tipo === 'contrasena' || paso.tipo === 'crear'
+                  ? idExplicacion
+                  : undefined
+            }
             className={`rounded-sm text-[1.3125rem] leading-tight font-bold text-indigo sm:text-[1.625rem] ${FOCO}`}
           >
             {TITULOS[paso.tipo]}
@@ -547,11 +629,11 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           className="flex flex-col gap-5"
         >
           <p className="text-suave">
-            Con su cédula o NIT le mostramos sus precios. Si es su primera vez, le pediremos unos
-            datos para registrarse.
+            Con su cédula o NIT y su contraseña le mostramos sus precios. Si aún no está registrado,
+            le pediremos unos datos.
           </p>
           {camposDocumento}
-          {verificacion('identificar')}
+          {verificacion(ACCION_TURNSTILE.identificar)}
           {/* Antes del botón, para leerlo antes de actuar. Aviso provisional: la política de
               tratamiento de datos la redacta Interoffice (context/12 B57). */}
           <p className="text-sm text-suave">
@@ -570,6 +652,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>.
             Todos los campos son obligatorios.
           </p>
+          {usuarioOculto}
           {/* Con cédula compra una persona; con NIT puede ser una empresa o una persona. */}
           {tipoDoc === 'NIT' ? (
             <Opciones
@@ -614,6 +697,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             error={errores.correo ?? null}
             ayuda="Allí le llegarán las cotizaciones."
           />
+          {camposContrasenaNueva}
           <Casilla
             name="autorizaDatos"
             aria-required
@@ -633,92 +717,86 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
               {errores.documento ?? errores.dv} {CORREGIR_DOCUMENTO}
             </p>
           ) : null}
-          {verificacion('registro')}
+          {verificacion(ACCION_TURNSTILE.registro)}
           <div className="flex flex-col gap-2">
             <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Registrando…">
               Continuar
             </Boton>
-            <Boton
-              variante="suave"
-              ancho
-              aria-disabled={enviando || undefined}
-              onClick={() => {
-                if (!enviando) irA({ tipo: 'identificar' });
-              }}
-            >
-              Cambiar el documento
-            </Boton>
+            {botonCambiarDocumento}
           </div>
         </form>
       ) : null}
 
-      {paso.tipo === 'codigo' ? (
-        <form ref={formulario} noValidate onSubmit={enviarCodigo} className="flex flex-col gap-5">
-          <p id={idExplicacionCodigo} className="text-suave">
-            Por seguridad, confirmamos que es usted.{' '}
-            {paso.correo ? (
-              <>
-                Lo enviamos a su correo registrado,{' '}
-                <strong className="font-semibold break-all text-tinta">{paso.correo}</strong>. Vence
-                en {MINUTOS_CODIGO} minutos.
-              </>
-            ) : (
-              <>
-                Le enviamos un código de {DIGITOS_CODIGO} dígitos a su correo registrado. Vence{' '}
-                {MINUTOS_CODIGO} minutos después de enviado.
-              </>
-            )}
+      {paso.tipo === 'contrasena' ? (
+        <form
+          ref={formulario}
+          noValidate
+          onSubmit={enviarContrasena}
+          className="flex flex-col gap-5"
+        >
+          <p id={idExplicacion} className="text-suave">
+            Documento{' '}
+            <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>.
           </p>
+          {usuarioOculto}
           <Campo
-            etiqueta={`Código de ${DIGITOS_CODIGO} dígitos`}
-            name="codigo"
-            inputMode="numeric"
-            autoComplete="one-time-code"
+            etiqueta="Contraseña"
+            name="contrasena"
+            type="password"
+            autoComplete="current-password"
             spellCheck={false}
-            maxLength={DIGITOS_CODIGO + 2}
             aria-required
-            value={codigo}
+            value={contrasena}
             onChange={(e) => {
-              setCodigo(e.target.value);
-              limpiar('codigo');
+              setContrasena(e.target.value);
+              limpiar('contrasena');
             }}
             readOnly={enviando}
-            error={errores.codigo ?? null}
-            ayuda="Si no le llega, revise la carpeta de correo no deseado."
-            describidoPor={idExplicacionCodigo}
-            claseCampo="text-2xl font-semibold tracking-[.4em] tabular-nums"
+            error={errores.contrasena ?? null}
+            describidoPor={idExplicacion}
           />
-          <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Verificando…">
-            Continuar
-          </Boton>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <Boton
-              variante="suave"
-              aria-disabled={enviando || undefined}
-              onClick={usarOtroDocumento}
-            >
-              Cambiar el documento
+          {verificacion(ACCION_TURNSTILE.contrasena)}
+          <div className="flex flex-col gap-2">
+            <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Entrando…">
+              Entrar
             </Boton>
-            {/* El nombre del botón no cambia cada segundo (el lector lo repetiría): la cuenta va
-                aparte, como descripción. */}
-            <span className="flex flex-wrap items-center gap-x-1">
-              <Boton
-                variante="suave"
-                aria-disabled={enviando || esperaReenvio > 0 || undefined}
-                aria-describedby={esperaReenvio > 0 ? idEsperaReenvio : undefined}
-                onClick={pedirOtroCodigo}
-              >
-                Pedir otro código
-              </Boton>
-              {esperaReenvio > 0 ? (
-                <span id={idEsperaReenvio} className="text-sm text-suave tabular-nums">
-                  Disponible en {esperaReenvio} s
-                </span>
-              ) : null}
-            </span>
+            {botonCambiarDocumento}
           </div>
           <div className="flex flex-col gap-1 text-sm text-suave">
-            <p>¿No tiene acceso a ese correo? Pídale a Interoffice que lo actualice.</p>
+            <p>
+              <strong className="font-semibold text-tinta">¿Olvidó su contraseña?</strong>{' '}
+              Comuníquese con Interoffice para borrarla; después, al entrar, usted crea una nueva.
+            </p>
+            <Contacto />
+          </div>
+        </form>
+      ) : null}
+
+      {paso.tipo === 'crear' ? (
+        <form
+          ref={formulario}
+          noValidate
+          onSubmit={enviarContrasenaNueva}
+          className="flex flex-col gap-5"
+        >
+          <p id={idExplicacion} className="text-suave">
+            Va a entrar con el documento{' '}
+            <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>. Cree
+            una contraseña: se la pediremos cada vez que entre. Cuando la cree, le enviaremos un
+            aviso a su correo registrado,{' '}
+            <strong className="font-semibold break-all text-tinta">{paso.correo}</strong>.
+          </p>
+          {usuarioOculto}
+          {camposContrasenaNueva}
+          {verificacion(ACCION_TURNSTILE.crear)}
+          <div className="flex flex-col gap-2">
+            <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Guardando…">
+              Crear y entrar
+            </Boton>
+            {botonCambiarDocumento}
+          </div>
+          <div className="flex flex-col gap-1 text-sm text-suave">
+            <p>¿Ese correo no es suyo o ya no lo usa? Pídale a Interoffice que lo actualice.</p>
             <Contacto />
           </div>
         </form>

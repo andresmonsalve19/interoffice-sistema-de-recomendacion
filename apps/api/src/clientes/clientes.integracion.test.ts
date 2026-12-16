@@ -227,7 +227,7 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
     });
   });
 
-  it('pasar a una lista con código a quien se registró avisa que su correo no se verificó (B33)', async () => {
+  it('pasar a la lista 2 a quien se registró ya no avisa del correo: entra con su contraseña (ADR-036)', async () => {
     await conApp(prisma, async ({ enviar, bd }) => {
       const { a, b } = await listas(bd);
       const registrado = await bd.client.create({
@@ -246,16 +246,7 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         select: { id: true },
       });
       const url = `/admin-api/clientes/${registrado.id}`;
-      const conAviso = cuerpo<{ avisos: { campo: string; mensaje: string }[] }>(
-        await enviar('PATCH', url, { listaId: b }),
-      );
-      expect(conAviso.avisos).toHaveLength(1);
-      expect(conAviso.avisos[0]?.campo).toBe('listaId');
-      expect(conAviso.avisos[0]?.mensaje).toContain('no se verificó');
-      // Solo al cambiar de lista (las que no son la de defecto piden código).
-      expect(cuerpo(await enviar('PATCH', url, { nombre: 'Otro nombre E2E' }))).toMatchObject({
-        avisos: [],
-      });
+      expect(cuerpo(await enviar('PATCH', url, { listaId: b }))).toMatchObject({ avisos: [] });
     });
   });
 

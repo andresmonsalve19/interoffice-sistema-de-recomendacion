@@ -1,11 +1,8 @@
-import { DIGITOS_CODIGO } from '@interoffice/shared';
-
 /**
- * Lectura de los códigos que la API envía a Mailpit (solo en desarrollo: SMTP localhost:1025).
+ * Lectura de los correos que la API envía a Mailpit (solo en desarrollo: SMTP localhost:1025).
  * Se busca por destinatario y por hora, para no leer un correo viejo ni el de otra prueba.
  */
 const MAILPIT = process.env['E2E_MAILPIT_URL'] ?? 'http://localhost:8025';
-const PATRON_CODIGO = new RegExp(`\\b(\\d{${DIGITOS_CODIGO}})\\b`);
 
 interface Resumen {
   ID: string;
@@ -14,7 +11,12 @@ interface Resumen {
   To: { Address: string }[];
 }
 
-export async function esperarCodigo(destinatario: string, desde: Date): Promise<string> {
+/** El primer correo a `destinatario` desde `desde` con ese asunto; falla si no llega en 20 s. */
+export async function esperarCorreo(
+  destinatario: string,
+  asunto: string,
+  desde: Date,
+): Promise<{ asunto: string; texto: string }> {
   const limite = Date.now() + 20_000;
   while (Date.now() < limite) {
     const respuesta = await fetch(`${MAILPIT}/api/v1/messages?limit=20`);
@@ -22,16 +24,16 @@ export async function esperarCodigo(destinatario: string, desde: Date): Promise<
     const correo = messages.find(
       (m) =>
         new Date(m.Created).getTime() >= desde.getTime() - 1000 &&
+        m.Subject === asunto &&
         m.To.some((t) => t.Address.toLowerCase() === destinatario.toLowerCase()),
     );
     if (correo) {
       const detalle = (await (await fetch(`${MAILPIT}/api/v1/message/${correo.ID}`)).json()) as {
         Text: string;
       };
-      const codigo = PATRON_CODIGO.exec(detalle.Text)?.[1];
-      if (codigo) return codigo;
+      return { asunto: correo.Subject, texto: detalle.Text };
     }
     await new Promise((r) => setTimeout(r, 500));
   }
-  throw new Error(`No llegó el código a ${destinatario}`);
+  throw new Error(`No llegó el correo «${asunto}» a ${destinatario}`);
 }

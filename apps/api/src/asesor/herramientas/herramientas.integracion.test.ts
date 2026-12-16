@@ -59,8 +59,11 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
 
   const unico = () => `ZQ${randomInt(0, 1e9)}`;
   /** Una palabra inventada, sin números (para buscarla por palabras). */
+  // Termina en «o»: con la «s» queda «-os», que el lematizador del español quita igual que la
+  // «o» sola. Con una letra final al azar, el plural a veces no llegaba a la misma raíz y la
+  // prueba fallaba de vez en cuando.
   const palabraUnica = () =>
-    `zafir${Array.from({ length: 6 }, () => String.fromCharCode(97 + randomInt(0, 26))).join('')}`;
+    `zafir${Array.from({ length: 6 }, () => String.fromCharCode(97 + randomInt(0, 26))).join('')}o`;
 
   async function categoria(bd: Bd) {
     const slug = `asesor-${unico().toLowerCase()}`;
@@ -116,38 +119,33 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
     return { l1: l1.id, l2: l2.id };
   }
 
-  /** Una sesión anónima en la lista 1, o de un cliente verificado en la lista 2 (ADR-011). */
+  /** La sesión de un cliente que entró con su contraseña, en su lista (ADR-011, ADR-036). */
   async function sesionEn(bd: Bd, priceListId: string): Promise<SesionValidada> {
-    const lista = await bd.priceList.findUniqueOrThrow({
-      where: { id: priceListId },
-      select: { requiereOtp: true },
+    const cliente = await bd.client.create({
+      data: {
+        tipo: 'PERSONA_NATURAL',
+        tipoDoc: 'CC',
+        documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
+        nombre: 'Cliente de prueba',
+        email: 'cliente.prueba@ejemplo.co',
+        priceListId,
+        origen: 'ADMIN',
+        esPrueba: true,
+      },
+      select: { id: true },
     });
-    const cliente = lista.requiereOtp
-      ? await bd.client.create({
-          data: {
-            tipo: 'PERSONA_NATURAL',
-            tipoDoc: 'CC',
-            documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
-            nombre: 'Cliente de prueba',
-            email: 'cliente.prueba@ejemplo.co',
-            priceListId,
-            origen: 'ADMIN',
-            esPrueba: true,
-          },
-          select: { id: true },
-        })
-      : null;
     const fila = await bd.clientSession.create({
       data: {
         priceListId,
-        ...(cliente ? { clientId: cliente.id, otpVerificadoAt: new Date() } : {}),
+        clientId: cliente.id,
+        otpVerificadoAt: new Date(),
         tokenHash: randomBytes(32).toString('hex'),
         expiresAt: new Date(Date.now() + 60 * 60_000),
         ipHash: 'ip-de-prueba',
       },
       select: { id: true, priceListId: true },
     });
-    return { ...fila, clienteVerificadoId: cliente?.id ?? null };
+    return { ...fila, clienteVerificadoId: cliente.id };
   }
 
   const servicios = (c: ContextoE2e) => ({
@@ -368,8 +366,14 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
 
         const todas = await ids({ texto: `sillas ${palabra}s ERGONÓMICAS` });
         expect(todas[0]).toBe(disponible.id);
-        expect(todas).toEqual(expect.arrayContaining([agotada.id, sinBrazos.id]));
         expect(todas).not.toContain(inactiva.id);
+        // Solo la palabra en plural: «sillas» empata con todas las sillas del catálogo y el tope de
+        // 15 podía dejar por fuera a la agotada o a la sin brazos.
+        const conPalabra = await ids({ texto: `${palabra}s` });
+        expect(conPalabra).toEqual(
+          expect.arrayContaining([disponible.id, agotada.id, sinBrazos.id]),
+        );
+        expect(conPalabra).not.toContain(inactiva.id);
 
         expect(await ids({ texto: palabra, soloDisponibles: true })).not.toContain(agotada.id);
         expect(await ids({ texto: palabra, tipo: 'PARTE' })).toEqual([parte.id]);

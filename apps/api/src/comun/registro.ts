@@ -28,6 +28,7 @@ const NOMBRES_OCULTOS = [
   'codigosRecuperacion',
   'uri',
   'passwordHash',
+  'contrasenaHash',
   'tokenHash',
   'secretoEnc',
   'totpSecretEnc',

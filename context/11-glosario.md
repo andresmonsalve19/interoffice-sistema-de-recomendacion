@@ -87,4 +87,4 @@
 | **Kit para tapizar** | 📄 Kit de partes para que el distribuidor arme y tapice la silla. |
 | **Lista 1 / Lista 2** | Lista 1 = "CLIENTE FINAL"; lista 2 = "CLIENTE FINAL REPETITIVO" (ver [07](07-listas-de-precios.md)). |
 | **DV** | Dígito de verificación del NIT (ver [08](08-clientes-y-asignacion.md)). |
-| **OTP** | Código de un solo uso enviado por correo para acceder a la lista 2. |
+| **OTP** | Código de un solo uso enviado por correo para acceder a la lista 2. Se usó hasta la 0.11; desde la 0.12 el cliente entra con contraseña (B88). |

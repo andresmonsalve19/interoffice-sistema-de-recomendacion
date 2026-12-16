@@ -20,7 +20,7 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className' | 'aria-descr
   error?: string | null;
   /** Id de otro texto que también describe el campo (un párrafo de la pantalla, por ejemplo). */
   describidoPor?: string;
-  /** Clases extra del campo (el código, por ejemplo, va grande y espaciado). */
+  /** Clases extra del campo. */
   claseCampo?: string;
 };
 
@@ -288,7 +288,7 @@ const VARIANTES = {
   // Marcado (aria-pressed): relleno índigo, que se distingue del borde a la vista (WCAG 1.4.11).
   secundario:
     'border-[1.5px] border-indigo bg-white text-indigo hover:bg-lila disabled:border-borde-campo disabled:text-suave aria-disabled:bg-lila aria-pressed:bg-indigo aria-pressed:text-white aria-pressed:hover:bg-indigo-osc',
-  // Acción de menos peso (cambiar el documento, pedir otro código): texto índigo, sin borde.
+  // Acción de menos peso (cambiar el documento, por ejemplo): texto índigo, sin borde.
   suave: 'text-indigo hover:bg-lila disabled:text-suave aria-disabled:text-suave',
   peligro:
     'bg-error text-white hover:bg-error-texto disabled:bg-error/60 aria-disabled:bg-error-texto',

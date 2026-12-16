@@ -46,6 +46,8 @@ Ya existían el carrito por sesión (`CartItem`) y las herramientas del cotizado
 - **Los límites son provisionales** (B62, B63).
 - **La imagen Docker del worker y la de la API deben reconstruirse** para que el contenedor envíe cotizaciones (el compose de desarrollo ya le da `SMTP_URL` de Mailpit).
 
+> **Nota (0.12, [ADR-036](036-contrasena-de-los-clientes.md)):** ya no hay código al correo; toda sesión entra con contraseña. Los topes del correo (buzón, conexión diaria y global) se aplican solo a los clientes que se registraron solos, cuyo correo nadie verificó ([docs/03 §30](../03-seguridad.md)).
+
 ## Enmienda (2026-12-15): siempre al correo registrado y copia a comercial
 
 El usuario pidió que el cliente no escriba ningún correo: la cotización le llega al que tiene registrado, y comercial recibe una copia del correo que fije el admin (context/12 B4 y B62).

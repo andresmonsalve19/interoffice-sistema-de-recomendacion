@@ -15,6 +15,10 @@ import type { Encolador } from '../cola/cola.js';
 
 /** IP de las solicitudes de la web en las pruebas (TEST-NET-2, RFC 5737). */
 export const IP_CLIENTE = '198.51.100.7';
+/** La contraseña con la que `entrarCliente` crea y usa la de cada cliente de prueba. */
+export const CONTRASENA_PRUEBA = 'mesa-verde-lampara-27';
+/** Una contraseña que el Pwned Passwords falso da por filtrada. */
+export const CONTRASENA_FILTRADA = 'filtrada-en-internet-1';
 
 /**
  * Pruebas de punta a punta de la API del admin contra PostgreSQL (PRUEBAS_BD=1 y
@@ -91,12 +95,19 @@ export interface ContextoE2e {
   ) => Promise<LightMyRequestResponse>;
   /** Marca la sesión como recién reautenticada (contraseña + TOTP). */
   reautenticar: () => Promise<void>;
-  /** Códigos que la API mandó por correo (no hay SMTP en estas pruebas). */
-  correos: { destino: string; codigo: string }[];
+  /** Avisos de contraseña creada que la API mandó por correo (no hay SMTP en estas pruebas). */
+  correos: { destino: string }[];
   /** Si es `true`, enviar el correo falla. */
   correoCaido: { valor: boolean };
   /** Lo que responde Turnstile (por defecto, válido). */
   turnstileValido: { valor: boolean };
+  /** Contraseñas que el Pwned Passwords falso da por filtradas. */
+  filtradas: Set<string>;
+  /**
+   * Entra como el cliente del documento por la API, con `CONTRASENA_PRUEBA`: la crea si no tiene
+   * y, si ya la tiene, entra con ella. Devuelve el token de la cookie.
+   */
+  entrarCliente: (documento: string, tipoDoc?: string) => Promise<string>;
   /**
    * Solicitud desde la web del cliente: su origen, la IP `ip` (por defecto IP_CLIENTE) y, si se
    * da, el token de su cookie. Sin la sesión del admin.
@@ -138,9 +149,10 @@ export async function conApp(
   const importacionesDir = await mkdtemp(join(tmpdir(), 'interoffice-importaciones-'));
   const encolados: { cola: string; datos: object }[] = [];
   const colaCaida = { valor: false };
-  const correos: { destino: string; codigo: string }[] = [];
+  const correos: { destino: string }[] = [];
   const correoCaido = { valor: false };
   const turnstileValido = { valor: true };
+  const filtradas = new Set([CONTRASENA_FILTRADA]);
   const encolador: Encolador = {
     enviar: (cola, datos) => {
       if (colaCaida.valor) return Promise.reject(new Error('cola caída'));
@@ -191,12 +203,13 @@ export async function conApp(
             identificacion: {
               turnstile: { verificar: () => Promise.resolve(turnstileValido.valor) },
               correo: {
-                enviarCodigo: (destino, codigo) => {
+                enviarAvisoContrasena: (destino) => {
                   if (correoCaido.valor) return Promise.reject(new Error('SMTP caído'));
-                  correos.push({ destino, codigo });
+                  correos.push({ destino });
                   return Promise.resolve();
                 },
               },
+              filtradas: { filtrada: (contrasena) => Promise.resolve(filtradas.has(contrasena)) },
               tiempoMinimoMs: 0,
             },
             authAdmin: {
@@ -207,6 +220,34 @@ export async function conApp(
           });
           await app.init();
           await app.getHttpAdapter().getInstance().ready();
+          const web: ContextoE2e['web'] = (metodo, url, cuerpo, opciones = {}) =>
+            app.inject({
+              method: metodo,
+              url,
+              remoteAddress: opciones.ip ?? IP_CLIENTE,
+              headers: {
+                origin: entorno.WEB_ORIGEN,
+                ...(opciones.galleta ? { cookie: `${GALLETA_CLIENTE}=${opciones.galleta}` } : {}),
+                ...opciones.cabeceras,
+              },
+              ...(cuerpo === undefined ? {} : { payload: cuerpo }),
+            });
+          const entrarCliente: ContextoE2e['entrarCliente'] = async (documento, tipoDoc = 'CC') => {
+            const datos = { tipoDoc, documento, turnstile: 'token-de-prueba' };
+            const fila = await bd.client.findFirst({
+              where: { documento },
+              select: { contrasenaAt: true },
+            });
+            const ruta = fila?.contrasenaAt ? '/api/cliente/ingresar' : '/api/cliente/contrasena';
+            const respuesta = await web('POST', ruta, { ...datos, contrasena: CONTRASENA_PRUEBA });
+            const galleta = galletaCliente(respuesta);
+            if (respuesta.statusCode !== 200 || !galleta) {
+              throw new Error(
+                `No pudo entrar el cliente (${respuesta.statusCode}): ${respuesta.body}`,
+              );
+            }
+            return galleta;
+          };
           try {
             await prueba({
               app,
@@ -235,20 +276,9 @@ export async function conApp(
               correos,
               correoCaido,
               turnstileValido,
-              web: (metodo, url, cuerpo, opciones = {}) =>
-                app.inject({
-                  method: metodo,
-                  url,
-                  remoteAddress: opciones.ip ?? IP_CLIENTE,
-                  headers: {
-                    origin: entorno.WEB_ORIGEN,
-                    ...(opciones.galleta
-                      ? { cookie: `${GALLETA_CLIENTE}=${opciones.galleta}` }
-                      : {}),
-                    ...opciones.cabeceras,
-                  },
-                  ...(cuerpo === undefined ? {} : { payload: cuerpo }),
-                }),
+              filtradas,
+              web,
+              entrarCliente,
               reautenticar: async () => {
                 await bd.adminSession.update({
                   where: { id: sesion.id },

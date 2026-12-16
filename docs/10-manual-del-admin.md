@@ -89,7 +89,7 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 - La vista previa vale **24 horas**. Después hay que subir el archivo otra vez.
 - Aplicar pide confirmar su identidad, salvo el stock en modo «Agregar y actualizar».
-- Cambiar el documento, el correo o la lista de un cliente, o desactivarlo, **cierra sus sesiones abiertas** en el sitio. Si la importación cambia correos, el panel lo avisa antes de aplicar: los códigos de acceso de esos clientes irán al correo nuevo.
+- Cambiar el documento, el correo o la lista de un cliente, o desactivarlo, **cierra sus sesiones abiertas** en el sitio. Si la importación cambia correos, el panel lo avisa antes de aplicar: sus cotizaciones y el aviso de contraseña irán al correo nuevo.
 - Las importaciones anteriores quedan en la lista de **Importaciones**, con quién las hizo y su resultado.
 - Los **productos nuevos** todavía no se cargan por Excel; falta definir la plantilla de productos ([context/12 B14](../context/12-pendientes-y-preguntas.md)). Por ahora, una lista o un stock con una referencia que no existe da error en esa fila.
 
@@ -108,16 +108,16 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 - En la ficha de cada lista se cambian el nombre, la descripción y la vigencia, y se ven sus precios.
 - Para poner el precio de un producto que no aparece en la lista, abra su ficha en **Productos**.
-- La **lista 1** es la de defecto. La **lista 2** exige que el cliente confirme un código enviado a su correo registrado.
+- La **lista 1** es la de defecto. La **lista 2** la ven solo los clientes asignados a ella. Todos entran igual, con su documento y su contraseña.
 
 ### Clientes
 
 - El **documento** del cliente define su lista de precios.
 - La ficha permite cambiar el nombre, el tipo, el documento, el correo, la lista y si está activo. Cambiar el documento, el correo o la lista, o desactivarlo, cierra sus sesiones abiertas.
-- Si un cliente que se registró solo en el sitio pasa a una lista con verificación sin haber verificado su correo, el panel lo advierte antes de guardar.
-- **Códigos equivocados**: muestra cuántos códigos equivocados se escribieron con el documento del cliente y si está bloqueado.
-  - Si el cliente confirma, por teléfono u otro medio, que fue él quien se equivocó, «Poner en cero» le devuelve los intentos.
-  - Si no fue él, **no lo ponga en cero**: le daría más intentos a otra persona.
+- **Contraseña**: cada cliente entra con su documento y su contraseña. La crea él mismo la primera vez que entra (o al registrarse), y le llega un aviso a su correo registrado. Nadie en Interoffice la conoce.
+  - La tarjeta «Contraseña» dice si la tiene y desde cuándo, cuántas contraseñas equivocadas se escribieron hoy y si la entrada está bloqueada.
+  - **Si el cliente la olvida**, o recibió el aviso sin haberla creado: confirme por teléfono que habla con el cliente, use «Borrar contraseña…» y luego «Borrar contraseña». Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Se cierran sus sesiones y la próxima vez que entre crea una nueva. Avísele que entre pronto: quien entre primero con su documento la crea.
+  - **Si la entrada está bloqueada** por muchas contraseñas equivocadas y el cliente confirma que fue él, «Liberar intentos» se la devuelve. Si no fue él, **no los libere**: le daría más intentos a otra persona. Mejor borre la contraseña para que el cliente cree otra.
 - **Suprimir los datos**: cuando el cliente lo pide (Ley 1581 de habeas data), «Suprimir datos…» y luego «Suprimir» borran sus datos para siempre. Sus conversaciones se anonimizan y sus cotizaciones quedan sin cliente. Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Si solo quiere que deje de entrar, desactívelo.
 - Desde la ficha se abren las conversaciones, las cotizaciones y el historial de cambios del cliente.
 

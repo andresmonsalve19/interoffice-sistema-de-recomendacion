@@ -1,5 +1,6 @@
 import type { TarjetaProducto } from '@interoffice/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
+import { entrar as entrarComo } from './entrar';
 
 /**
  * Tarea 6.2: el chat del asesor en un celular. La identificación es real (lista 1, dato ficticio
@@ -78,12 +79,7 @@ async function simularAsesor(pagina: Page) {
  * identificaciones por documento y conexión cada hora (docs/03 §15).
  */
 async function entrar(pagina: Page) {
-  await pagina.goto('/');
-  await pagina.getByLabel('Tipo de documento').selectOption('CC');
-  await pagina.getByRole('textbox', { name: 'Número de documento' }).fill('9990000002');
-  await expect(pagina.getByText('Verificación lista.')).toBeVisible();
-  await pagina.getByRole('button', { name: 'Continuar' }).click();
-  await expect(pagina).toHaveURL(/\/asesor$/);
+  await entrarComo(pagina, { tipo: 'Persona natural', numero: '9990000002' });
 }
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -98,7 +94,7 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   const enviados = await simularAsesor(page);
 
   await entrar(page);
-  await expect(page.getByRole('heading', { name: 'Offi · su asesor' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: /^Offi.*su asesor$/ })).toBeFocused();
 
   // En pantalla táctil Enter hace un salto de línea; se envía con el botón.
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
