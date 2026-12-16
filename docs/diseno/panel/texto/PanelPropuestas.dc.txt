@@ -1,0 +1,74 @@
+Propuestas · IA · Panel Interoffice
+Propuestas del optimizador
+El optimizador propone cambios pequeños al prompt de un agente y los mide con el set dorado contra el prompt activo. Solo llegan aquí las que mejoran. Nada se publica hasta que usted lo apruebe.
+Creada
+Agente
+Tipo
+Estado
+Cambio de puntaje
+Versiones
+{{p.fecha}}
+{{p.agente}}
+{{p.tipo}}
+{{p.estado}}
+{{p.delta}}
+{{p.versiones}}
+Volver a Propuestas
+Propuesta para el Asesor
+{{estado}} Cambio del prompt
+{{mensaje}}
+Por qué lo propuso
+En 6 de las últimas 40 conversaciones el asesor recomendó sin preguntar cuántas horas al día se usaría la silla. «Entendimiento de la necesidad» fue lo que más falló.
+Cambios del prompt · versión 3 → 4
+Revise con cuidado las líneas marcadas. Una línea agregada habla de condiciones, garantía, advertencias o datos del negocio. El agente debe citar las políticas literales con su herramienta: el prompt no puede cambiarlas ni resumirlas.
+Eres el asesor de Comercializadora Interoffice S.A.S. en Barranquilla.
+Pregunta para qué se usará la silla, cuántas horas y cuántas unidades antes de recomendar.
+Antes de recomendar, pregunta para qué se usará la silla, cuántas horas al día y cuántas unidades.
+Si el cliente ya lo dijo, no lo vuelvas a preguntar.
+Nunca escribas un precio: los precios los pone el sistema desde la lista del cliente.
+Al hablar de garantía, pide la cita al guardián de políticas.
+Cita las condiciones y la garantía tal como las entrega el guardián de políticas.
+Medición con el set dorado
+El prompt activo y el candidato, con los mismos casos y los mismos modelos. Cambio de puntaje: +0,3 ; 5 casos mejoraron y 1 empeoró.
+Medida
+Activo
+Candidato
+Cambio
+Puntaje del set dorado
+4,2
+4,5
++0,3, mejor
+Fallas críticas
+0
+0
+Igual
+Errores de la corrida
+0
+0
+Igual
+Tokens
+412.300
+418.900
++6.600
+Medido el
+14/12 22:10
+14/12 22:18
+—
+Casos que mejoraron (5) y empeoraron (1)
+Mejoró: sillas para call center de 24 horas
+Mejoró: silla para trabajo en casa
+Mejoró: 20 sillas para una sala de capacitación
+Mejoró: silla de gerente con cabecero
+Mejoró: silla para persona alta
+Empeoró: repuesto de pistón (una pregunta de más)
+Revisión
+Aprobar publica la versión 4 como activa. La 3 queda archivada y puede volver a ella en un clic.
+Aprobar y publicar
+Rechazar
+Confirme que es usted Para aprobar y publicar la versión 4 del Asesor.
+Contraseña
+Código de su aplicación
+Aprobar y publicar
+Cancelar
+La versión 4 está activa.
+Volver a la versión 3

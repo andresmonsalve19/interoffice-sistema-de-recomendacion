@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Inteligencia artificial · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.tabs{display:flex;gap:4px;border-bottom:2px solid #E6DFCF;flex-wrap:wrap}
+.tabs button{all:unset;cursor:pointer;padding:12px 18px;min-height:20px;font-weight:600;color:#5A5D74;border-bottom:3px solid transparent;margin-bottom:-2px}
+.tabs button[aria-selected="true"]{color:#2D318C;border-bottom-color:#2D318C}
+.tabs button:focus-visible{outline:3px solid #2D318C;outline-offset:-3px;border-radius:6px}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:14px}
+.ag-link{color:#2D318C;font-weight:700}
+.modal-capa{position:fixed;inset:0;z-index:60;background:rgba(27,31,59,.48);backdrop-filter:blur(3px);display:grid;place-items:center;padding:32px 20px;overflow-y:auto;animation:m-fondo .18s ease-out}
+.modal{position:relative;box-sizing:border-box;width:100%;max-width:640px;max-height:calc(100vh - 64px);overflow-y:auto;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(27,31,59,.30),0 2px 6px rgba(27,31,59,.12);display:flex;flex-direction:column;text-align:left;animation:m-caja .22s cubic-bezier(.2,.8,.2,1)}
+.modal.ancho{max-width:820px}
+.modal-cab{display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px;border-bottom:1px solid #EFE6D2;position:sticky;top:0;background:#fff;z-index:1;border-radius:18px 18px 0 0}
+.modal-cab h2{font:700 21px/1.25 Poppins,sans-serif;color:#2D318C;margin:0}
+.modal-cab p{margin:4px 0 0;font-size:14px;color:#5A5D74}
+.modal-cab .modal-ico{margin:0}
+.modal-x{all:unset;box-sizing:border-box;margin-left:auto;flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#5A5D74;cursor:pointer}
+.modal-x:hover{background:#F4EFE3;color:#1B1F3B}
+.modal-x:focus-visible{outline:3px solid #2D318C;outline-offset:2px}
+.modal-cuerpo{padding:20px 24px;display:flex;flex-direction:column;gap:14px}
+.modal-pie{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:16px 24px 20px;border-top:1px solid #EFE6D2;background:#FCFAF4;position:sticky;bottom:0;border-radius:0 0 18px 18px}
+.modal.chico{max-width:480px;padding:28px 26px 22px;gap:12px}
+.modal.chico > b{font:700 20px/1.3 Poppins,sans-serif;color:#1B1F3B}
+.modal.chico > div:last-child{justify-content:flex-end;margin-top:8px}
+.modal-ico{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;margin-bottom:4px}
+.modal-ico.peligro{background:#FDE8E6;color:#B3261E}
+.modal-ico.ind{background:#ECEDF6;color:#2D318C}
+@keyframes m-fondo{from{opacity:0}}
+@keyframes m-caja{from{opacity:0;transform:translateY(12px) scale(.98)}}
+@media (prefers-reduced-motion:reduce){.modal-capa,.modal{animation:none}}
+.otp{display:flex;gap:8px}
+.otp input{width:44px;height:52px;text-align:center;font-size:20px;font-variant-numeric:tabular-nums}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="ia" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+    <div>
+      <h1 style="font-size: 28px; color: #2D318C">Inteligencia artificial</h1>
+      <p style="margin-top: 6px; max-width: 76ch; color: #5A5D74">Las claves de los proveedores, el modelo de cada agente y sus prompts. Las claves se guardan cifradas: después de guardarlas solo se ven sus últimos 4 caracteres.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Secciones de la IA">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+        <button role="tab" type="button" aria-selected="{{t.sel}}" onClick="{{t.ir}}">{{t.nombre}}</button>
+      </sc-for>
+    </div>
+    <sc-if value="{{mensaje}}" hint-placeholder-val="{{ false }}"><p class="aviso ok" role="status"><span>{{mensaje}}</span></p></sc-if>
+
+    <sc-if value="{{tAgentes}}" hint-placeholder-val="{{ true }}">
+      <section class="sec-c">
+        <h2 style="font-size: 19px">Agentes de IA</h2>
+        <p class="ayuda">Cada agente usa el proveedor y el modelo que se elija en la página de cada agente, y la versión activa de su prompt.</p>
+        <div class="caja-t"><table class="t" style="width: 100%; min-width: 980px">
+          <thead><tr><th scope="col" style="width: 17%">Agente</th><th scope="col" style="width: 30%">Qué hace</th><th scope="col" style="width: 22%">Proveedor y modelo</th><th scope="col" style="width: 10%; text-align: right">Temperatura</th><th scope="col" style="width: 10%; text-align: right">Tope de tokens</th><th scope="col" style="width: 11%">Prompt activo</th></tr></thead>
+          <tbody>
+            <sc-for list="{{agentes}}" as="a" hint-placeholder-count="6">
+              <tr>
+                <th scope="row"><a class="ag-link" href="PanelAgente.dc.html">{{a.nombre}}</a></th>
+                <td class="ayuda">{{a.tarea}}</td>
+                <td><sc-if value="{{a.conModelo}}" hint-placeholder-val="{{ true }}">{{a.prov}} · <span class="mono">{{a.modelo}}</span></sc-if><sc-if value="{{a.sinModelo}}" hint-placeholder-val="{{ false }}"><span class="chip av">Sin configurar</span></sc-if></td>
+                <td class="cifra" style="text-align: right">{{a.temp}}</td>
+                <td class="cifra" style="text-align: right">{{a.tope}}</td>
+                <td><span class="chip {{a.tono}}">{{a.prompt}}</span></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table></div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{tClaves}}" hint-placeholder-val="{{ false }}">
+      <section class="sec-c">
+        <h2 style="font-size: 19px">Claves de los proveedores</h2>
+        <p class="ayuda">Guardar, cambiar o quitar una clave pide confirmar su identidad.</p>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px">
+          <sc-for list="{{claves}}" as="k" hint-placeholder-count="3">
+            <div style="border: 1px solid #E6DFCF; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; justify-content: space-between; align-items: center"><b style="font-size: 17px">{{k.prov}}</b><span class="chip {{k.tono}}">{{k.estado}}</span></div>
+              <span class="ayuda">{{k.detalle}}</span>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn sec chico" type="button" onClick="{{k.cambiar}}">{{k.accion}}</button><sc-if value="{{k.tiene}}" hint-placeholder-val="{{ true }}"><button class="btn suave chico" type="button">Quitar clave</button></sc-if></div>
+            </div>
+          </sc-for>
+        </div>
+        <h3 style="font-size: 16px; margin-top: 6px">Claves anteriores, ya borradas</h3>
+        <div class="caja-t"><table class="t" style="width: 100%; min-width: 680px">
+          <thead><tr><th scope="col" style="width: 18%">Proveedor</th><th scope="col" style="width: 16%">Terminaba en</th><th scope="col" style="width: 26%">Guardada por</th><th scope="col" style="width: 20%">Guardada el</th><th scope="col" style="width: 20%">Quitada el</th></tr></thead>
+          <tbody><tr><th scope="row">OpenAI</th><td class="mono">…Qx7d</td><td>admin@example.com</td><td class="cifra">20/11/2026</td><td class="cifra">02/12/2026</td></tr></tbody>
+        </table></div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{tPrecios}}" hint-placeholder-val="{{ false }}">
+      <section class="sec-c">
+        <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center"><h2 style="font-size: 19px">Precios de los modelos</h2><button class="btn chico" type="button">Registrar un precio</button></div>
+        <p class="ayuda">Precios en dólares por millón de tokens, del más reciente al más antiguo. Un precio no se puede editar ni borrar. Cifras de ejemplo.</p>
+        <div class="caja-t"><table class="t" style="width: 100%; min-width: 980px">
+          <thead><tr><th scope="col" style="width: 18%">Modelo</th><th scope="col" style="width: 11%">Proveedor</th><th scope="col" style="width: 10%">Estado</th><th scope="col" style="width: 10%; text-align: right">Entrada</th><th scope="col" style="width: 10%; text-align: right">Salida</th><th scope="col" style="width: 13%; text-align: right">Lectura de caché</th><th scope="col" style="width: 13%; text-align: right">Escritura en caché</th><th scope="col" style="width: 15%">Rige desde</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" class="mono">gpt-5.4-mini</th><td>OpenAI</td><td><span class="chip ok">Vigente</span></td><td class="cifra" style="text-align: right">0,25</td><td class="cifra" style="text-align: right">2,00</td><td class="cifra" style="text-align: right">0,025</td><td class="ayuda" style="text-align: right">Igual que la entrada</td><td class="cifra">01/12/2026 00:00</td></tr>
+            <tr><th scope="row" class="mono">claude-haiku-5-5</th><td>Anthropic</td><td><span class="chip ok">Vigente</span></td><td class="cifra" style="text-align: right">1,00</td><td class="cifra" style="text-align: right">5,00</td><td class="cifra" style="text-align: right">0,10</td><td class="cifra" style="text-align: right">1,25</td><td class="cifra">01/12/2026 00:00</td></tr>
+            <tr><th scope="row" class="mono">text-embedding-3-small</th><td>OpenAI</td><td><span class="chip ok">Vigente</span></td><td class="cifra" style="text-align: right">0,02</td><td class="cifra" style="text-align: right">0</td><td class="ayuda" style="text-align: right">—</td><td class="ayuda" style="text-align: right">—</td><td class="cifra">28/11/2026 00:00</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{tCasos}}" hint-placeholder-val="{{ false }}">
+      <section class="sec-c">
+        <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center"><h2 style="font-size: 19px">Casos exitosos</h2><button class="btn chico" type="button">Nuevo caso</button></div>
+        <p class="ayuda">El asesor recibe hasta 2 casos parecidos como ejemplo. Sin datos personales, precios ni promesas.</p>
+        <div class="caja-t"><table class="t" style="width: 100%; min-width: 760px">
+          <thead><tr><th scope="col" style="width: 14%">Creado</th><th scope="col" style="width: 54%">Lo que necesitaba el cliente</th><th scope="col" style="width: 14%">Estado</th><th scope="col" style="width: 18%">Origen</th></tr></thead>
+          <tbody>
+            <tr><th scope="row" class="cifra" style="font-weight: 400">15/12/2026</th><td>Sillas de gerente para jornadas de 8 horas, con apoyo lumbar.</td><td><span class="chip ok">Activo</span></td><td>De una conversación</td></tr>
+            <tr><th scope="row" class="cifra" style="font-weight: 400">10/12/2026</th><td>Rueda partida de una silla ejecutiva: qué repuesto le sirve.</td><td><span class="chip ok">Activo</span></td><td>Escrito a mano</td></tr>
+            <tr><th scope="row" class="cifra" style="font-weight: 400">03/12/2026</th><td>Interlocutoras para una sala de espera.</td><td><span class="chip neu">Archivado</span></td><td>Escrito a mano</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </sc-if>
+    <sc-if value="{{hayClave}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoModal}}" onKeyDown="{{teclaModal}}"><form class="modal chico" role="dialog" aria-modal="true" aria-labelledby="t-clave" onSubmit="{{guardarClave}}"><span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M17 6l3 3M15 8l2 2"></path></svg></span>
+        <b id="t-clave">{{tituloClave}}</b>
+        <span class="ayuda">Se guarda cifrada. Después solo se verán sus últimos 4 caracteres.</span>
+        <div class="campo"><label for="kc">Clave de {{claveDe}}</label><input id="kc" type="password" autocomplete="off" spellcheck="false" required=""></div>
+        <div class="campo"><label for="kp">Su contraseña</label><input id="kp" type="password" autocomplete="current-password" required=""></div>
+        <div class="campo"><span id="et-kotp" style="font-weight: 600">Código de su aplicación</span><div class="otp" role="group" aria-labelledby="et-kotp"><input inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 1"><input inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 2"><input inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 3"><input inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 4"><input inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 5"><input inputmode="numeric" maxlength="1" autocomplete="off" aria-label="Número 6"></div></div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn sec" type="button" onClick="{{cerrarClave}}">Cancelar</button><button class="btn" type="submit">Guardar clave</button></div>
+      </form></div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  state = { tab: 'agentes', mensaje: '', claveDe: '', accionDe: '' };
+  renderVals() {
+    const s = this.state;
+    const nombres = [['agentes', 'Agentes'], ['claves', 'Claves'], ['precios', 'Precios de los modelos'], ['casos', 'Casos exitosos']];
+    const ag = [
+      ['Asesor (Offi)', 'Orquestador: entrevista al cliente, recomienda y delega en los demás.', 'OpenAI', 'gpt-5.4-mini', '0,4', '1.200', 'Versión 3', 'ok'],
+      ['Experto en repuestos', 'Reparaciones y partes: la pieza dañada, compatibilidades y tapizados.', 'OpenAI', 'gpt-5.4-mini', '0,2', '800', 'Versión 1', 'ok'],
+      ['Cotizador', 'Convierte la selección en ítems, paquetes y cantidades del carrito.', 'OpenAI', 'gpt-5.4-mini', '0', '600', 'Versión 2', 'ok'],
+      ['Guardián de políticas', 'Cita literalmente condiciones, garantía y advertencias, y revisa las respuestas.', 'Anthropic', 'claude-haiku-5-5', '0', '600', 'Versión 1', 'ok'],
+      ['Evaluador', 'Califica cada conversación terminada con una rúbrica.', '', '', '—', '—', 'Sin prompt activo', 'neu'],
+      ['Optimizador', 'Propone cambios de prompt con evidencia de las evaluaciones.', '', '', '—', '—', 'Sin prompt activo', 'neu']
+    ];
+    const claves = [
+      { prov: 'OpenAI', estado: 'Activa', tono: 'ok', detalle: 'Termina en …8fK2. Guardada el 02/12/2026 por admin@example.com.', accion: 'Cambiar clave', tiene: true },
+      { prov: 'Anthropic', estado: 'Activa', tono: 'ok', detalle: 'Termina en …m4Lw. Guardada el 05/12/2026 por admin@example.com.', accion: 'Cambiar clave', tiene: true },
+      { prov: 'Google', estado: 'Sin clave', tono: 'neu', detalle: 'Los agentes no pueden usar modelos de Google hasta que se guarde una clave.', accion: 'Guardar clave', tiene: false }
+    ];
+    return {
+      teclaModal: (e) => { if (e.key === 'Escape') { this.setState({ claveDe: '' }); } },
+      fondoModal: (e) => { if (e.target === e.currentTarget) { this.setState({ claveDe: '' }); } },
+      mensaje: s.mensaje,
+      tabs: nombres.map(([id, nombre]) => ({ nombre, sel: s.tab === id ? 'true' : 'false', ir: () => this.setState({ tab: id, mensaje: '' }) })),
+      tAgentes: s.tab === 'agentes', tClaves: s.tab === 'claves', tPrecios: s.tab === 'precios', tCasos: s.tab === 'casos',
+      agentes: ag.map(a => ({ nombre: a[0], tarea: a[1], prov: a[2], modelo: a[3], conModelo: !!a[3], sinModelo: !a[3], temp: a[4], tope: a[5], prompt: a[6], tono: a[7] })),
+      claves: claves.map(k => ({ ...k, cambiar: () => { this.setState({ claveDe: k.prov, accionDe: k.accion, mensaje: '' }); this.enfocarModal(); } })),
+      hayClave: !!s.claveDe, claveDe: s.claveDe,
+      tituloClave: (s.accionDe === 'Guardar clave' ? 'Guardar la clave de ' : 'Cambiar la clave de ') + s.claveDe,
+      cerrarClave: () => this.setState({ claveDe: '' }),
+      guardarClave: (e) => { e.preventDefault(); this.setState({ claveDe: '', mensaje: 'Se guardó la clave de ' + s.claveDe + '. Solo se verán sus últimos 4 caracteres.' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

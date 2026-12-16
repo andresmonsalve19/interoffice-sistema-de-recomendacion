@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ingreso al panel · Asesor Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.paso{display:flex;align-items:center;gap:6px;font:600 13px Figtree,sans-serif;color:#5A5D74}
+.paso b{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#EFE6D2;color:#1B1F3B;font-size:12px}
+.paso.on{color:#2D318C}.paso.on b{background:#2D318C;color:#fff}
+.otp input{width:100%;height:58px;box-sizing:border-box;border:1.5px solid #8C8FA6;border-radius:10px;text-align:center;font:600 24px Poppins,sans-serif;background:#fff;color:#1B1F3B}
+.otp input:focus{outline:none;border-color:#2D318C;box-shadow:0 0 0 3px rgba(45,49,140,.22)}
+.sello{align-self:center;width:68px;height:68px;border-radius:50%;background:#ECEDF6;color:#2D318C;display:grid;place-items:center;box-shadow:0 0 0 8px #F6F6FB}
+.o-sep{display:flex;align-items:center;gap:12px;color:#5A5D74;font-size:13px;font-weight:600}
+.o-sep::before,.o-sep::after{content:'';flex:1;height:1px;background:#E6DFCF}
+.alt{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 14px;border:1.5px solid #D9D0BC;border-radius:14px;background:#FCFAF4;cursor:pointer;text-align:left;transition:background .15s,border-color .15s,box-shadow .15s}
+.alt .ic{width:42px;height:42px;border-radius:12px;background:#ECEDF6;color:#2D318C;display:grid;place-items:center;flex:none}
+.alt .tx{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.alt .tx b{font:700 15px Figtree,sans-serif;color:#1B1F3B}
+.alt .tx small{font:500 13px Figtree,sans-serif;color:#5A5D74}
+.alt .ir{color:#2D318C;flex:none;transition:transform .15s}
+.alt:hover{background:#fff;border-color:#2D318C;box-shadow:0 4px 14px rgba(45,49,140,.12)}
+.alt:hover .ir{transform:translateX(3px)}
+.alt:focus-visible{outline:3px solid #2D318C;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.alt,.alt .ir{transition:none}}
+.regreso{all:unset;box-sizing:border-box;align-self:flex-start;display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px 6px 6px;border:1.5px solid #D9D0BC;border-radius:999px;background:#fff;color:#2D318C;font:700 16px/1.15 Figtree,sans-serif;text-decoration:none;cursor:pointer;box-shadow:0 1px 2px rgba(27,31,59,.06);transition:background .15s,border-color .15s,box-shadow .15s}
+.regreso .flecha{width:40px;height:40px;border-radius:50%;background:#2D318C;display:grid;place-items:center;flex:none;transition:transform .18s ease-out,background .15s}
+.regreso .flecha svg{width:22px;height:22px}
+.regreso .txt{display:flex;flex-direction:column;gap:1px;text-align:left}
+.regreso .txt small{font:600 12px Figtree,sans-serif;color:#5A5D74;letter-spacing:.01em}
+.regreso:hover{background:#ECEDF6;border-color:#2D318C;box-shadow:0 4px 14px rgba(45,49,140,.14)}
+.regreso:hover .flecha{transform:translateX(-3px);background:#23266F}
+.regreso:focus-visible{outline:3px solid #2D318C;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.regreso,.regreso .flecha{transition:none}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(900px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <section style="flex: 1 1 420px; max-width: 560px; background: #2D318C; color: #fff; padding: 48px; display: flex; flex-direction: column; box-sizing: border-box">
+    <span style="align-self: flex-start; background: #fff; border-radius: 12px; padding: 8px 12px"><img src="/_blob/f92e967a818fb82a0326116614e86f9f" alt="Comercializadora Interoffice S.A.S." style="height: 48px; width: auto"></span>
+    <h1 style="font: 700 34px/1.2 Poppins, sans-serif; color: #fff; margin-top: auto">Panel de administración</h1>
+    <p style="color: #DCDDF5; margin-top: 10px; max-width: 380px">Catálogo, precios, clientes, inteligencia artificial y gasto del asesor.</p>
+    <p style="margin-top: 28px; font-size: 14px; color: #DCDDF5; border-top: 1px solid rgba(255,255,255,.2); padding-top: 16px">Acceso protegido: contraseña, código de su aplicación de autenticación y verificación de Cloudflare.</p>
+  </section>
+
+  <section style="flex: 999 1 520px; display: flex; align-items: center; justify-content: center; padding: 40px 24px">
+    <div class="card" style="width: 100%; max-width: 460px; padding: 36px; display: flex; flex-direction: column; gap: 18px; box-sizing: border-box">
+      <div style="display: flex; gap: 10px; align-items: center; justify-content: center">
+        <span class="{{claseP1}}"><b>{{marcaP1}}</b>Contraseña</span>
+        <span aria-hidden="true" style="color: #8C8FA6">—</span>
+        <span class="{{claseP2}}"><b>2</b>Código</span>
+      </div>
+
+      <sc-if value="{{pasoClave}}" hint-placeholder-val="{{ true }}">
+        <form style="display: flex; flex-direction: column; gap: 16px" onSubmit="{{aCodigo}}">
+          <h2 style="font-size: 24px; color: #2D318C; text-align: center">Ingrese al panel</h2>
+          <div class="campo">
+            <label for="correoA">Correo</label>
+            <input id="correoA" type="email" autocomplete="username" defaultValue="admin@example.com">
+          </div>
+          <div class="campo">
+            <label for="claveA">Contraseña</label>
+            <input id="claveA" type="password" autocomplete="current-password" defaultValue="ejemplo-de-prototipo">
+          </div>
+          <div class="aviso ok" style="align-items: center; gap: 8px">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+            Verificación lista.
+          </div>
+          <button class="btn" type="submit" style="width: 100%; min-height: 50px">Continuar</button>
+        </form>
+      </sc-if>
+
+      <sc-if value="{{pasoCodigo}}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 18px">
+          <span class="sello"><sc-if value="{{conApp}}" hint-placeholder-val="{{ true }}"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="3"></rect><path d="M10.5 18.5h3"></path><path d="M9.5 9.5l1.8 1.8 3.4-3.6"></path></svg></sc-if><sc-if value="{{conRecuperacion}}" hint-placeholder-val="{{ false }}"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M17 6l3 3M15 8l2 2"></path></svg></sc-if></span>
+          <div style="text-align: center; display: flex; flex-direction: column; gap: 6px">
+            <h2 style="font-size: 24px; color: #2D318C">{{tituloCodigo}}</h2>
+            <p class="ayuda" style="font-size: 15px; max-width: 34ch; margin: 0 auto">{{ayudaCodigo}}</p>
+          </div>
+          <sc-if value="{{conApp}}" hint-placeholder-val="{{ true }}">
+            <div class="otp" role="group" aria-label="Código de 6 números" style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px">
+              <input aria-label="Número 1" inputmode="numeric" maxlength="1" defaultValue="4">
+              <input aria-label="Número 2" inputmode="numeric" maxlength="1" defaultValue="8">
+              <input aria-label="Número 3" inputmode="numeric" maxlength="1" defaultValue="1">
+              <input aria-label="Número 4" inputmode="numeric" maxlength="1">
+              <input aria-label="Número 5" inputmode="numeric" maxlength="1">
+              <input aria-label="Número 6" inputmode="numeric" maxlength="1">
+            </div>
+          </sc-if>
+          <sc-if value="{{conRecuperacion}}" hint-placeholder-val="{{ false }}">
+            <div class="campo" style="text-align: center">
+              <label for="recA">Código de recuperación</label>
+              <input id="recA" autocomplete="off" placeholder="xxxx-xxxx-xxxx-xxxx-xxxx" style="text-align: center; font-family: ui-monospace, Consolas, monospace; letter-spacing: .04em">
+            </div>
+          </sc-if>
+          <a class="btn" href="PanelInicio.dc.html" style="width: 100%; min-height: 52px; font-size: 16px">Ingresar</a>
+          <div class="o-sep">o</div>
+          <button class="alt" type="button" onClick="{{alternarRec}}">
+            <span class="ic"><sc-if value="{{conApp}}" hint-placeholder-val="{{ true }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="M11 12l9-9M17 6l3 3M15 8l2 2"></path></svg></sc-if><sc-if value="{{conRecuperacion}}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="3"></rect><path d="M10.5 18.5h3"></path><path d="M9.5 9.5l1.8 1.8 3.4-3.6"></path></svg></sc-if></span>
+            <span class="tx"><b>{{textoRec}}</b><small>{{subRec}}</small></span>
+            <svg class="ir" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+          </button>
+          <button class="regreso" type="button" onClick="{{volver}}" style="align-self: center"><span class="flecha" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg></span><span class="txt"><small>Volver a</small>la contraseña</span></button>
+        </div>
+      </sc-if>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  state = { paso: 'clave', recuperacion: false };
+  renderVals() {
+    const s = this.state;
+    const enCodigo = s.paso === 'codigo';
+    return {
+      pasoClave: !enCodigo, pasoCodigo: enCodigo,
+      claseP1: enCodigo ? 'paso' : 'paso on', marcaP1: enCodigo ? '✓' : '1',
+      claseP2: enCodigo ? 'paso on' : 'paso',
+      conApp: !s.recuperacion, conRecuperacion: s.recuperacion,
+      tituloCodigo: s.recuperacion ? 'Use un código de recuperación' : 'Escriba el código de su aplicación',
+      ayudaCodigo: s.recuperacion ? 'Cada código sirve una sola vez. Después de usarlo, genere códigos nuevos en Mi cuenta.' : 'Abra su aplicación de autenticación y escriba los 6 números de «Interoffice».',
+      textoRec: s.recuperacion ? 'Usar la aplicación' : 'Usar un código de recuperación',
+      subRec: s.recuperacion ? 'Con los 6 números de su aplicación de autenticación.' : 'Si no tiene su teléfono a mano.',
+      aCodigo: (e) => { e.preventDefault(); this.setState({ paso: 'codigo' }); },
+      volver: () => this.setState({ paso: 'clave', recuperacion: false }),
+      alternarRec: () => this.setState({ recuperacion: !this.state.recuperacion })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,182 @@
+Importaciones · Panel Interoffice
+Nueva importación
+Clientes, stock o precios desde Excel. Nada cambia hasta que usted revise la vista previa y la aplique.
+{{p.n}} {{p.nombre}}
+Qué va a importar
+Precios de una lista
+El Excel de listas, con celdas combinadas.
+Stock
+Unidades y estado por código.
+Clientes
+Documento, correo y lista.
+Lista
+Lista 1 · CLIENTE FINAL
+Lista 2 · CLIENTE FINAL REPETITIVO
+Modo
+Agregar y actualizar
+Reemplazar
+¿No tiene el formato? Descargue la plantilla de {{tipoMin}}, llénela y súbala. Abajo está la guía. Descargar {{plantillaEj}}
+Continuar
+Cómo preparar el archivo · {{tipoNombre}}
+La guía cambia con lo que elija importar. Siga los pasos y el archivo se aceptará a la primera.
+{{g.n}} {{g.nombre}}
+{{p.t}} {{p.d}}
+Tipo de archivo
+Sí: libro de Excel .xlsx , de hasta 10 MB .
+No: .xls (Excel antiguo), .csv, .xlsm ni libros con macros.
+No: libros con contraseña o cifrados.
+Si lo tiene en otro formato: ábralo en Excel y use Archivo › Guardar como › Libro de Excel (.xlsx) .
+Nombre del archivo
+El sistema no exige un nombre, pero uno claro lo ayuda a encontrarlo en «Importaciones anteriores». Recomendado: qué es y la fecha, sin tildes ni espacios.
+{{nombreEj}}
+La plantilla se descarga como {{plantillaEj}} .
+Hojas y filas
+Una hoja de datos ( {{hojaEj}} ) con los títulos en la fila 1 y los datos desde la fila 2.
+La hoja INSTRUCCIONES de la plantilla se ignora: puede dejarla.
+Hasta 3.000 filas de datos y 5 hojas. Si tiene más, divídalas en varios archivos.
+Las filas vacías se ignoran.
+Así se ve la hoja por dentro. Los títulos deben quedar escritos igual; el orden de las columnas puede cambiar.
+Fila
+{{c.letra}}
+1
+{{c.titulo}}
+{{r.n}}
+{{v.t}}
+{{hojaEj}} INSTRUCCIONES
+Columna
+¿Obligatoria?
+Qué escribir
+Ejemplo
+{{c.titulo}}
+{{c.oblig}}
+{{c.ayuda}}
+{{c.ej}}
+{{k.t}}
+Importaciones anteriores
+Subida
+Qué se importa
+Archivo
+Estado
+Resultado
+Subida por
+12/12/2026 09:10
+Stock
+stock-diciembre.xlsx
+Aplicada
+38 cambios
+admin@example.com
+05/12/2026 14:22
+Precios de una lista · 2
+lista-2-abril.xlsx
+Aplicada
+243 cambios
+admin@example.com
+05/12/2026 14:05
+Precios de una lista · 2
+lista-2.xlsx
+Cancelada
+Sin resultado aún
+admin@example.com
+28/11/2026 11:00
+Clientes
+clientes-prueba.xlsx
+Falló
+4 errores
+admin@example.com
+Archivo de Excel · {{tipoNombre}}
+Arrastre el archivo aquí o elíjalo
+Formato .xlsx, hasta 10 MB.
+Volver a qué va a importar
+Subir y revisar
+Cómo preparar el archivo · {{tipoNombre}}
+La guía cambia con lo que elija importar. Siga los pasos y el archivo se aceptará a la primera.
+{{g.n}} {{g.nombre}}
+{{p.t}} {{p.d}}
+Tipo de archivo
+Sí: libro de Excel .xlsx , de hasta 10 MB .
+No: .xls (Excel antiguo), .csv, .xlsm ni libros con macros.
+No: libros con contraseña o cifrados.
+Si lo tiene en otro formato: ábralo en Excel y use Archivo › Guardar como › Libro de Excel (.xlsx) .
+Nombre del archivo
+El sistema no exige un nombre, pero uno claro lo ayuda a encontrarlo en «Importaciones anteriores». Recomendado: qué es y la fecha, sin tildes ni espacios.
+{{nombreEj}}
+La plantilla se descarga como {{plantillaEj}} .
+Hojas y filas
+Una hoja de datos ( {{hojaEj}} ) con los títulos en la fila 1 y los datos desde la fila 2.
+La hoja INSTRUCCIONES de la plantilla se ignora: puede dejarla.
+Hasta 3.000 filas de datos y 5 hojas. Si tiene más, divídalas en varios archivos.
+Las filas vacías se ignoran.
+Así se ve la hoja por dentro. Los títulos deben quedar escritos igual; el orden de las columnas puede cambiar.
+Fila
+{{c.letra}}
+1
+{{c.titulo}}
+{{r.n}}
+{{v.t}}
+{{hojaEj}} INSTRUCCIONES
+Columna
+¿Obligatoria?
+Qué escribir
+Ejemplo
+{{c.titulo}}
+{{c.oblig}}
+{{c.ayuda}}
+{{c.ej}}
+{{k.t}}
+Resumen · lista-2-diciembre.xlsx
+Por revisar
+241
+filas leídas
+3
+precios nuevos
+12
+precios que cambian
+2
+avisos
+{{errores}}
+errores
+Errores por fila
+El archivo tiene errores: no se puede aplicar. Corríjalos en el Excel y súbalo otra vez.
+Fila
+Columna
+Qué pasa
+48
+Precio
+«450.000,5» no es un entero en pesos.
+Ya lo corregí: subir otra vez
+Avisos (no impiden aplicar)
+Fila 112: «PRANNA» no tiene código.
+Fila 187: la fila está oculta en Excel y se importa igual.
+Lo que cambiaría
+Producto
+Código
+Antes
+Después
+MILO GR
+001-0102-000300
+$510.000
+$525.000
+BRUNA BR006PP
+600-0105-000010
+$360.000
+$372.000
+ISOMALLA
+600-0104-000036
+Sin dato
+$165.000
+Mostrando 3 de 15 cambios.
+Aplicar
+Descartar
+¿Aplicar la importación?
+Se cambian 15 precios de la lista 2. Queda en la auditoría.
+Aplicar
+Cancelar
+Se aplicó la importación. 15 precios de la lista 2 cambiaron. La IA ya cotiza con ellos.
+3
+agregados
+12
+actualizados
+1
+omitido
+Nueva importación
+Ver la lista 2

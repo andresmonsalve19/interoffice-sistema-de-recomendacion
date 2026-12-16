@@ -1,0 +1,136 @@
+Configuración · Panel Interoffice
+Configuración
+Ajustes del asesor y del panel, por tema. Guardar un cambio pide confirmar su identidad, y el cambio queda en la auditoría con el valor de antes y el de después.
+{{t.nombre}}
+{{mensaje}}
+Estos son los correos que envía el asesor. Puede cambiar el asunto y el texto; las palabras entre llaves, como {codigo}, se llenan solas al enviar. Los correos salen de la dirección que fija el servidor; esa no se cambia aquí.
+{{m.nombre}}
+{{m.chipTxt}}
+A quién: {{m.para}} Cuándo: {{m.cuando}}
+{{m.asunto}} {{m.cuerpo}}
+Editar el correo
+Restaurar el original
+Empresa y contacto
+Salen en la cotización en PDF, en los correos y en «Hablar con un asesor» del chat.
+Razón social
+Sitio web
+Dirección de la bodega
+Correo de comercial
+Teléfono de comercial
+Otro teléfono de comercial (opcional)
+Correo que recibe las respuestas a las cotizaciones (opcional)
+Cuando un cliente responde el correo de su cotización, la respuesta llega aquí.
+Guardar los cambios
+IVA: 19 % Se suma a todos los precios. No se cambia aquí: un error movería todos los totales. Si cambia la ley, se ajusta en el sistema.
+Condiciones, garantía y advertencias El asesor y el PDF las citan al pie de la letra del documento de políticas. No se editan aquí, para que nadie cambie una política sin querer.
+Textos de la cotización
+Lo que ve el cliente cuando una línea no se puede confirmar de una vez. Nunca dicen cuántas unidades hay.
+Cuando pide más unidades de las que hay
+Producto agotado
+Producto que llega próximamente
+Nota al pie de las líneas marcadas con asterisco
+Máximo de unidades por línea
+Evita cotizaciones con cantidades escritas por error.
+unidades
+Guardar los cambios
+Clientes y acceso
+Código al correo
+Dígitos del código
+El código que llega al correo para ver los precios de la lista 2.
+dígitos
+El código vence en
+También sale en el correo del código.
+minutos
+Intentos para escribir el código
+Al agotarlos, el cliente pide un código nuevo.
+intentos
+Verificación contra robots La casilla de Cloudflare antes de identificarse.
+Siempre activa
+Sesión y chat
+La sesión del cliente dura
+Después vuelve a identificarse.
+horas
+Largo máximo de un mensaje en el chat
+caracteres
+Largo máximo del comentario de un voto
+El comentario opcional que deja el cliente al calificar una respuesta.
+caracteres
+Autorización de datos
+El texto actual es un borrador: falta que lo apruebe quien lleva la parte legal.
+Texto que acepta quien se registra Versión borrador-2026-12
+Si cambia el texto, se crea una versión nueva. Quien se registre después acepta la nueva; los que ya se registraron conservan la que aceptaron.
+Guardar los cambios
+Seguridad del panel
+Valores más bajos protegen más. Cada campo tiene un tope para que nadie deje el panel desprotegido.
+Sesiones
+Cerrar la sesión tras un rato sin uso
+minutos
+Duración máxima de una sesión
+Aunque se esté usando.
+horas
+Confirmar la identidad vale por
+Tiempo en que puede guardar cambios sensibles sin volver a confirmar.
+minutos
+Tiempo para poner el código de la app
+Después de escribir la contraseña.
+minutos
+Bloqueo por intentos fallidos
+Bloquear la cuenta tras
+intentos fallidos
+Primer bloqueo
+Cada fallo de más duplica el bloqueo, hasta 24 horas.
+minutos
+Guardar los cambios
+Funciones de mejora de la IA
+Vienen apagadas. Enciéndalas cuando la autorización de datos las cubra.
+Calificar las conversaciones terminadas
+El evaluador revisa cada conversación con la rúbrica de 7 criterios. Gasta IA.
+{{ia.evaluadorTxt}}
+Usar los comentarios de los clientes en el optimizador
+Solo de clientes que verificaron su correo y aceptaron la autorización de datos.
+{{ia.comentariosTxt}}
+Crear casos de la memoria desde una conversación
+Sin datos personales, precios ni promesas.
+{{ia.memoriaTxt}}
+Una medición con el set dorado vale por
+Pasado ese tiempo, aprobar una propuesta pide medirla de nuevo.
+días
+Guardar los cambios
+Tope mensual y alertas del gasto Se ajustan en Gasto de la IA.
+Claves, modelos y prompts Se ajustan en Agentes y claves.
+Importaciones de Excel
+Límites para subir archivos. Protegen al servidor de archivos enormes o de muchas subidas seguidas.
+Tamaño máximo del archivo
+MB
+Subidas por hora de cada administrador
+subidas
+Importaciones abiertas a la vez por administrador
+Las que esperan que las aplique o las descarte.
+importaciones
+La vista previa vence en
+Si no la aplica en ese tiempo, hay que subir el archivo otra vez.
+horas
+Guardar los cambios
+{{ed.nombre}}
+A quién: {{ed.para}}
+{{a.etq}}
+Texto del correo
+{{ed.falta}}
+Palabras que se llenan solas
+Toque una para ponerla donde está el cursor en el texto.
+{{v.marca}} {{v.desc}}
+Vista previa con datos de ejemplo {{ed.previaAsunto}}
+{{ed.previaCuerpo}}
+Adjunto: {{ed.adjunto}}
+Restaurar el texto original
+Cancelar
+Guardar el correo
+¿Volver al texto original?
+El correo «{{restaurarNombre}}» vuelve al asunto y al texto con que vino el asesor. Se le pedirá confirmar su identidad.
+Cancelar
+Sí, volver al original
+Confirme su identidad
+Escriba el código de 6 dígitos de su app autenticadora para guardar.
+Código de la app
+Cancelar
+Confirmar y guardar

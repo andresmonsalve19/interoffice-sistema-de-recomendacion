@@ -1,0 +1,78 @@
+Gasto de la IA · Panel Interoffice
+Gasto de la IA
+En vivo
+Periodo
+{{periodoNombre}} {{periodoRango}}
+{{p.nombre}}
+{{p.nombre}}
+{{m.titulo}}
+{{m.titulo}}
+lun
+mar
+mié
+jue
+vie
+sáb
+dom
+{{d.num}}
+{{d.num}}
+Desde {{bDesde}}
+–
+Hasta {{bHasta}}
+{{bAyuda}}
+Comparar con el periodo anterior
+Se compara con {{bComparaTxt}}.
+Las fechas van en hora de Colombia (Bogotá).
+Cancelar
+Aplicar
+{{comparaLinea}}
+{{mensaje}}
+Hoy, martes 15 US${{hoy}} {{llamadas}} llamadas
+En el periodo US${{totalP}} {{periodoRango}} {{deltaTxt}}
+Tope de diciembre US${{mesV}}
+58 % del tope de US$60. El tope es mensual.
+Proyección del mes US$71,90 Pasaría el tope hacia el 26 de diciembre.
+Promedio por conversación US$0,26 {{convP}} conversaciones en el periodo
+{{tituloGraf}}
+{{y}}
+{{d.etq}} · US${{d.valor}}
+{{x}}
+Por agente
+Agente
+Hoy
+En el periodo
+Llamadas
+Tokens
+{{a.nombre}}
+US${{a.hoy}}
+US${{a.periodo}}
+{{a.llamadas}}
+{{a.tokens}} M
+Por modelo
+Modelo
+Proveedor
+En el periodo
+Llamadas
+Tokens
+{{m.nombre}}
+{{m.prov}}
+US${{m.periodo}}
+{{m.llamadas}}
+{{m.tokens}} M
+Presupuesto mensual
+Lo aplica la IA al atender clientes. Guardar pide confirmar su identidad.
+Tope mensual en dólares (US$)
+Alertas (% del tope)
+De 1 a 5 porcentajes enteros, separados por comas. Ejemplo: 50, 80, 100
+Al llegar al tope
+Seguir con un modelo más económico
+La IA sigue atendiendo con el modelo económico que elija abajo.
+Detener la IA
+La IA deja de responder hasta el mes siguiente o hasta que suba el tope.
+Proveedor del modelo económico
+OpenAI
+Anthropic
+Modelo económico
+gpt-5.4-nano
+gpt-5.4-mini
+Guardar

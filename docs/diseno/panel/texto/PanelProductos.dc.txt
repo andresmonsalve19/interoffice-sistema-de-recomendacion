@@ -1,0 +1,100 @@
+Productos · Panel Interoffice
+Productos
+245
+Importar desde Excel
+Nuevo producto
+Nuevo producto
+Para uno a la vez. Para muchos, use Importar desde Excel. Queda en la auditoría.
+Referencia
+Como aparece en la lista de precios.
+Nombre
+Código (opcional)
+Vacío para los adicionales sin código.
+Tipo
+Silla
+Parte
+Kit
+Tapizado
+Adicional
+Categoría
+Sillas gerente
+Sillas presidente
+Sillas ejecutivas
+Interlocutoras
+Estado
+Disponible
+Agotado
+Próximamente
+Sin inventario
+Unidades en stock
+{{stockAyuda}}
+Precio lista 1, sin IVA
+Precio lista 2, sin IVA
+Descripción
+La IA la lee para recomendar: medidas, materiales, mecanismo y para quién sirve.
+Visible para clientes y para la IA
+La imagen se sube después, en la ficha del producto.
+{{errorNuevo}}
+Cancelar
+Crear producto
+¿Eliminar {{bRef}}?
+Deja de estar en el catálogo y en el asesor. No se puede deshacer; queda en la auditoría.
+Cancelar
+Eliminar
+{{bRef}} no se puede eliminar
+Está en {{bUsos}} cotizaciones y borrarlo las dañaría. Puede ocultarlo: deja de verse en el asesor y el historial queda intacto.
+Cancelar
+Ocultarlo
+Buscar
+Categoría
+Todas
+Sillas gerente
+Sillas presidente
+Sillas ejecutivas
+Interlocutoras
+Tipo
+Todos
+Silla
+Parte
+Kit
+Tapizado
+Adicional
+Estado
+Todos
+Disponible
+Agotado
+Próximamente
+Sin inventario
+Visibilidad
+Todos
+Visibles para clientes
+Ocultos
+{{aviso}}
+Precio de {{guardado}} guardado. Queda en la auditoría.
+Toque un precio para cambiarlo. Enter guarda; Esc cancela. Precios en pesos, sin IVA.
+Foto
+Referencia
+Código
+Tipo
+Estado
+Stock
+Lista 1
+Lista 2
+Visible
+Acciones
+sin foto
+{{f.ref}}
+{{f.cat}}
+{{f.codigo}}
+{{f.tipo}}
+{{f.estado}}
+{{f.stock}}
+${{f.l1}}
+${{f.l2}}
+{{f.visible}}
+Eliminar
+Mostrando {{cuantos}} de 245
+1
+2
+3
+… 35

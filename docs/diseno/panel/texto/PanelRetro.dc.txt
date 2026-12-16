@@ -1,0 +1,23 @@
+Retroalimentación · Panel Interoffice
+Retroalimentación
+Las calificaciones «Útil» y «No útil» que dejaron los clientes, con su comentario y la respuesta del asesor que calificaron. Ver cada página queda registrado en la auditoría, porque los comentarios pueden traer datos personales.
+Calificación
+Todas
+Útil
+No útil
+Comentario
+Con o sin comentario
+Con comentario
+Sin comentario
+Desde
+Hasta
+Resumen del periodo
+Tiene en cuenta las fechas y el comentario elegidos, pero no la calificación.
+7 útiles (78 %) y 2 no útiles (22 %).
+Útil No útil
+{{conteo}}
+{{v.nombre}}
+{{v.fecha}} · {{v.cliente}}
+Comentario {{v.comentario}}
+Respuesta del asesor que calificó {{v.respuesta}}
+Toda la conversación

@@ -19,3 +19,6 @@ context/
 .claude/
 .agents/
 skills-lock.json
+
+# Copia literal del diseño del panel (docs/11): referencia, no se reformatea.
+docs/diseno/

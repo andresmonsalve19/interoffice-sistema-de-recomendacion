@@ -1,0 +1,19 @@
+Ingreso al panel · Asesor Interoffice
+Panel de administración
+Catálogo, precios, clientes, inteligencia artificial y gasto del asesor.
+Acceso protegido: contraseña, código de su aplicación de autenticación y verificación de Cloudflare.
+{{marcaP1}} Contraseña
+—
+2 Código
+Ingrese al panel
+Correo
+Contraseña
+Verificación lista.
+Continuar
+{{tituloCodigo}}
+{{ayudaCodigo}}
+Código de recuperación
+Ingresar
+o
+{{textoRec}} {{subRec}}
+Volver a la contraseña

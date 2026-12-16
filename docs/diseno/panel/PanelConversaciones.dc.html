@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Conversaciones · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.boton-fila{all:unset;cursor:pointer;color:#2D318C;font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center}
+.boton-fila:focus-visible{outline:3px solid #2D318C;outline-offset:2px;border-radius:4px}
+.hilo{display:flex;flex-direction:column;gap:12px;max-height:560px;overflow:auto;padding-right:6px}
+.msg{max-width:82%;padding:12px 14px;border-radius:14px;line-height:1.5}
+.msg.cli{align-self:flex-end;background:#2D318C;color:#fff;border-bottom-right-radius:4px}
+.msg.ia{align-self:flex-start;background:#F7F3E9;border:1px solid #E6DFCF;border-bottom-left-radius:4px}
+.msg small{display:block;font-size:12px;opacity:.8;margin-top:6px}
+.barra-p{display:inline-block;width:70px;height:8px;border-radius:4px;background:#EFE6D2;vertical-align:middle;margin-right:8px;overflow:hidden}
+.barra-p i{display:block;height:100%;background:#00843F}
+.barra-p i.baja{background:#B3261E}
+.regreso{all:unset;box-sizing:border-box;align-self:flex-start;display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px 6px 6px;border:1.5px solid #D9D0BC;border-radius:999px;background:#fff;color:#2D318C;font:700 16px/1.15 Figtree,sans-serif;text-decoration:none;cursor:pointer;box-shadow:0 1px 2px rgba(27,31,59,.06);transition:background .15s,border-color .15s,box-shadow .15s}
+.regreso .flecha{width:40px;height:40px;border-radius:50%;background:#2D318C;display:grid;place-items:center;flex:none;transition:transform .18s ease-out,background .15s}
+.regreso .flecha svg{width:22px;height:22px}
+.regreso .txt{display:flex;flex-direction:column;gap:1px;text-align:left}
+.regreso .txt small{font:600 12px Figtree,sans-serif;color:#5A5D74;letter-spacing:.01em}
+.regreso:hover{background:#ECEDF6;border-color:#2D318C;box-shadow:0 4px 14px rgba(45,49,140,.14)}
+.regreso:hover .flecha{transform:translateX(-3px);background:#23266F}
+.regreso:focus-visible{outline:3px solid #2D318C;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.regreso,.regreso .flecha{transition:none}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="conversaciones" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+
+    <sc-if value="{{enLista}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; align-items: center; gap: 10px"><h1 style="font-size: 28px; color: #2D318C">Conversaciones</h1><span class="chip neu cifra">132</span></div>
+      <p style="color: #5A5D74; max-width: 72ch">Abrir una conversación queda en la auditoría.</p>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+        <div class="campo"><label for="fe">Estado</label><select id="fe" onChange="{{filtrar}}"><option value="">Todos</option><option>Activa</option><option>Cerrada</option><option>Escalada</option></select></div>
+        <div class="campo"><label for="fl">Lista</label><select id="fl"><option>Todas</option><option>Lista 1</option><option>Lista 2</option></select></div>
+        <div class="campo"><label for="fd">Desde</label><input id="fd" type="date" defaultValue="2026-12-01"></div>
+        <div class="campo"><label for="fh">Hasta</label><input id="fh" type="date" defaultValue="2026-12-15"></div>
+      </div>
+      <div class="caja-t">
+        <table class="t" style="width: 100%; min-width: 1000px">
+          <thead><tr>
+            <th scope="col" style="width: 13%">Inicio</th><th scope="col" style="width: 20%">Cliente</th><th scope="col" style="width: 7%">Lista</th><th scope="col" style="width: 10%">Estado</th>
+            <th scope="col" style="width: 10%; text-align: right">Mensajes</th><th scope="col" style="width: 11%; text-align: right">Cotizaciones</th><th scope="col" style="width: 16%">Calificaciones</th><th scope="col" style="width: 13%; text-align: right">Costo IA</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{convs}}" as="c" hint-placeholder-count="6">
+              <tr>
+                <th scope="row" class="cifra" style="font-weight: 400"><button class="boton-fila" type="button" onClick="{{c.abrir}}">{{c.inicio}}</button></th>
+                <td>{{c.cliente}}</td><td class="cifra">{{c.lista}}</td><td><span class="chip {{c.tono}}">{{c.estado}}</span></td>
+                <td class="cifra" style="text-align: right">{{c.mensajes}}</td><td class="cifra" style="text-align: right">{{c.cot}}</td><td>{{c.calif}}</td><td class="cifra" style="text-align: right">{{c.costo}}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <p class="ayuda">Mostrando {{convs.length}} de 132.</p>
+    </sc-if>
+
+    <sc-if value="{{enDetalle}}" hint-placeholder-val="{{ false }}">
+      <button class="regreso" type="button" onClick="{{volver}}"><span class="flecha" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg></span><span class="txt"><small>Volver a</small>Conversaciones</span></button>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+        <h1 style="font-size: 26px; color: #2D318C">Conversación del 15/12/2026, 10:42</h1>
+        <span class="chip neu">Cerrada</span><span class="chip neu">Lista 2</span>
+      </div>
+      <p style="color: #5A5D74">ALMACÉN PROFESIONAL · 9 mensajes · 1 cotización (COT-0042) · Costo IA US$0,0412</p>
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+        <section class="sec-c" style="flex: 3 1 440px; min-width: 0">
+          <h2 style="font-size: 19px">Mensajes</h2>
+          <div class="hilo" tabindex="0" aria-label="Mensajes de la conversación">
+            <div class="msg cli">Necesito 12 sillas para gerentes, que sean cómodas para 8 horas.<small>10:42</small></div>
+            <div class="msg ia">Para jornadas largas le recomiendo la MILO GR: espaldar en malla, mecanismo syncro y apoyo lumbar. También le muestro la MILO PR y la BRUNA para comparar.<small>10:42 · Asesor</small></div>
+            <div class="msg cli">¿Cuál tiene cabecero?<small>10:43</small></div>
+            <div class="msg ia">De las tres, la MILO PR trae cabecero. La MILO GR y la BRUNA no.<small>10:43 · Asesor</small></div>
+            <div class="msg cli">Listo, cotíceme 12 MILO GR y 2 BRUNA.<small>10:45</small></div>
+            <div class="msg ia">Agregué 12 MILO GR y 2 BRUNA a su cotización. Puede revisarla y enviarla a su correo.<small>10:45 · Cotizador · Útil</small></div>
+          </div>
+        </section>
+        <div style="flex: 2 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+          <section class="sec-c">
+            <h2 style="font-size: 19px">Costo por agente</h2>
+            <div class="caja-t"><table class="t" style="width: 100%">
+              <thead><tr><th scope="col" style="width: 30%">Agente</th><th scope="col" style="width: 14%; text-align: right">Llamadas</th><th scope="col" style="width: 20%; text-align: right">Tokens de entrada</th><th scope="col" style="width: 18%; text-align: right">Tokens de salida</th><th scope="col" style="width: 18%; text-align: right">Costo</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Asesor</th><td class="cifra" style="text-align: right">4</td><td class="cifra" style="text-align: right">18.420</td><td class="cifra" style="text-align: right">1.236</td><td class="cifra" style="text-align: right">US$0,0298</td></tr>
+                <tr><th scope="row">Cotizador</th><td class="cifra" style="text-align: right">1</td><td class="cifra" style="text-align: right">3.910</td><td class="cifra" style="text-align: right">212</td><td class="cifra" style="text-align: right">US$0,0061</td></tr>
+                <tr><th scope="row">Guardián de políticas</th><td class="cifra" style="text-align: right">5</td><td class="cifra" style="text-align: right">4.350</td><td class="cifra" style="text-align: right">95</td><td class="cifra" style="text-align: right">US$0,0053</td></tr>
+              </tbody>
+            </table></div>
+          </section>
+          <section class="sec-c">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"><h2 style="font-size: 19px">Calificación del evaluador</h2><span class="chip ok cifra">4,6 de 5</span></div>
+            <div class="caja-t"><table class="t" style="width: 100%">
+              <thead><tr><th scope="col" style="width: 38%">Criterio</th><th scope="col" style="width: 24%">Puntaje</th><th scope="col" style="width: 38%">Motivo</th></tr></thead>
+              <tbody>
+                <sc-for list="{{rubrica}}" as="r" hint-placeholder-count="7">
+                  <tr><th scope="row">{{r.nombre}}</th><td class="cifra"><span class="barra-p"><i class="{{r.clase}}" style="width: {{r.ancho}}"></i></span>{{r.p}}</td><td class="ayuda">{{r.motivo}}</td></tr>
+                </sc-for>
+              </tbody>
+            </table></div>
+          </section>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <a class="btn sec" href="PanelIA.dc.html">Guardar como caso exitoso</a>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  state = { abierta: false, estado: '' };
+  renderVals() {
+    const s = this.state;
+    const todas = [
+      ['15/12/2026 10:42', 'ALMACÉN PROFESIONAL', '2', 'Cerrada', 9, 1, '1 útil', 'US$0,0412'],
+      ['15/12/2026 10:05', 'Sin registrar', '1', 'Activa', 4, 0, 'Sin calificar', 'US$0,0118'],
+      ['15/12/2026 09:31', 'COMERCIAL DEL CARIBE', '1', 'Escalada', 12, 0, '1 no útil', 'US$0,0587'],
+      ['14/12/2026 17:12', 'COMERCIALIZADORA ANDINA', '2', 'Cerrada', 7, 1, '2 útiles', 'US$0,0336'],
+      ['14/12/2026 15:48', 'ANDRÉS MORALES', '1', 'Cerrada', 5, 0, 'Sin calificar', 'US$0,0164'],
+      ['14/12/2026 11:20', 'COMERCIALIZADORA FÉNIX', '1', 'Cerrada', 11, 2, '1 útil', 'US$0,0491']
+    ];
+    const tono = { Activa: 'ok', Cerrada: 'neu', Escalada: 'av' };
+    const crit = [
+      ['Entendimiento de la necesidad', 5, 'Pidió uso y horas antes de recomendar.'],
+      ['Pertinencia', 5, 'Las tres sillas son de gerente.'],
+      ['Completitud (complementos y paquetes)', 4, 'No ofreció apoyapiés.'],
+      ['Exactitud (sin inventos)', 5, 'Todo sale del catálogo.'],
+      ['Cumplimiento de políticas', 5, 'Sin promesas de entrega.'],
+      ['Claridad', 4, 'Respuestas cortas y claras.'],
+      ['Eficiencia (turnos)', 4, 'Cotizó en tres turnos.']
+    ];
+    return {
+      enLista: !s.abierta, enDetalle: s.abierta,
+      convs: todas.filter(c => !s.estado || c[3] === s.estado).map(c => ({ inicio: c[0], cliente: c[1], lista: c[2], estado: c[3], tono: tono[c[3]], mensajes: c[4], cot: c[5], calif: c[6], costo: c[7], abrir: () => this.setState({ abierta: true }) })),
+      rubrica: crit.map(c => ({ nombre: c[0], p: c[1], ancho: (c[1] * 20) + '%', clase: c[1] <= 2 ? 'baja' : '', motivo: c[2] })),
+      filtrar: (e) => this.setState({ estado: e.target.value }),
+      volver: () => this.setState({ abierta: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

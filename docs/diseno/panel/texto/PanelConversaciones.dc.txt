@@ -1,0 +1,73 @@
+Conversaciones · Panel Interoffice
+Conversaciones
+132
+Abrir una conversación queda en la auditoría.
+Estado
+Todos
+Activa
+Cerrada
+Escalada
+Lista
+Todas
+Lista 1
+Lista 2
+Desde
+Hasta
+Inicio
+Cliente
+Lista
+Estado
+Mensajes
+Cotizaciones
+Calificaciones
+Costo IA
+{{c.inicio}}
+{{c.cliente}}
+{{c.lista}}
+{{c.estado}}
+{{c.mensajes}}
+{{c.cot}}
+{{c.calif}}
+{{c.costo}}
+Mostrando {{convs.length}} de 132.
+Volver a Conversaciones
+Conversación del 15/12/2026, 10:42
+Cerrada Lista 2
+ALMACÉN PROFESIONAL · 9 mensajes · 1 cotización (COT-0042) · Costo IA US$0,0412
+Mensajes
+Necesito 12 sillas para gerentes, que sean cómodas para 8 horas. 10:42
+Para jornadas largas le recomiendo la MILO GR: espaldar en malla, mecanismo syncro y apoyo lumbar. También le muestro la MILO PR y la BRUNA para comparar. 10:42 · Asesor
+¿Cuál tiene cabecero? 10:43
+De las tres, la MILO PR trae cabecero. La MILO GR y la BRUNA no. 10:43 · Asesor
+Listo, cotíceme 12 MILO GR y 2 BRUNA. 10:45
+Agregué 12 MILO GR y 2 BRUNA a su cotización. Puede revisarla y enviarla a su correo. 10:45 · Cotizador · Útil
+Costo por agente
+Agente
+Llamadas
+Tokens de entrada
+Tokens de salida
+Costo
+Asesor
+4
+18.420
+1.236
+US$0,0298
+Cotizador
+1
+3.910
+212
+US$0,0061
+Guardián de políticas
+5
+4.350
+95
+US$0,0053
+Calificación del evaluador
+4,6 de 5
+Criterio
+Puntaje
+Motivo
+{{r.nombre}}
+{{r.p}}
+{{r.motivo}}
+Guardar como caso exitoso

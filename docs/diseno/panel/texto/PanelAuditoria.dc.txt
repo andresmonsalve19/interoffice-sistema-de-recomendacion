@@ -1,0 +1,34 @@
+Auditoría · Panel Interoffice
+Auditoría
+Cada cambio del panel, cada ingreso y cada consulta de una conversación, una cotización o una página de retroalimentación, del más reciente al más antiguo. Los registros no se pueden editar ni borrar. Se muestran solo los campos que se guardan en la auditoría: nunca contraseñas, claves ni códigos.
+Tipo de registro
+Todos
+Precio
+Producto
+Administrador
+Propuesta del optimizador
+Conversación
+Acción
+Todas
+Precio cambiado
+Ingreso al panel
+Propuesta aprobada
+Identificador
+El código que aparece bajo el elemento, en la columna «Elemento».
+{{conteo}}
+Fecha
+Quién
+Acción
+Elemento
+Cambios
+IP
+{{r.fecha}}
+{{r.quien}}
+{{r.accion}}
+{{r.tipo}}
+{{r.id}}
+{{r.textoBoton}}
+{{c.campo}} Antes: {{c.antes}} . Después: {{c.despues}}
+Sin cambios de datos
+{{r.ip}}
+Cargar más antiguos
