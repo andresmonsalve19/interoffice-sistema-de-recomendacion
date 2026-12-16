@@ -302,6 +302,7 @@ El sistema no es cliente, servidor de autorización ni proveedor OAuth u OIDC. C
 | API | `<ACCESS_EQUIPO>/cdn-cgi/access/certs` | JWKS de Access | HTTPS |
 | API y worker | Servidor de `SMTP_URL` (por definir, docs/07) | Código al correo, cotizaciones y alertas de gasto | SMTP con TLS 1.2 o más |
 | API y worker | Sentry (`SENTRY_DSN`, opcional) | Errores sin datos personales | HTTPS |
+| Worker | Caddy :8080 en `aviso-kuma` → Kuma | Aviso del borrado de cada noche (solo `GET /api/push/<ficha>`) | HTTP interno sin redirecciones |
 | Respaldos (host) | Kuma (interno) y B2 o R2 | Aviso y copia cifrada | HTTP interno; HTTPS |
 | VPS | GHCR | Imágenes firmadas (se verifican con `cosign.pub`) | HTTPS |
 | VPS | Repositorios del sistema | Actualizaciones | HTTPS |
