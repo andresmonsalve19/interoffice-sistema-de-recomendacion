@@ -136,6 +136,11 @@ jobs:
           PRUEBAS_BD: '1'
           NODE_ENV: test
         run: pnpm --filter @interoffice/worker exec vitest run src/correos/alertas-gasto
+      - name: Borrado de las conversaciones de 90 días con el rol de la app (ADR-037)
+        env:
+          PRUEBAS_BD: '1'
+          NODE_ENV: test
+        run: pnpm --filter @interoffice/worker exec vitest run src/retencion
       - name: Autenticación, consola y CRUD del admin de punta a punta (rol de la app)
         env:
           PRUEBAS_BD: '1'

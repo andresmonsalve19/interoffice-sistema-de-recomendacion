@@ -21,13 +21,14 @@ import {
 import {
   Aviso,
   Boton,
+  Casilla,
   Confirmacion,
   FOCO,
   RegionMensaje,
   Selector,
 } from '../../../../componentes/ui';
 import { ErrorPanel, segmento } from '../../../../lib/api';
-import { fechaHora, numero } from '../../../../lib/catalogo';
+import { fechaHora, fechaLarga, numero } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { resultadoDeError } from '../../../../lib/errores';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../../lib/filtros';
@@ -42,7 +43,8 @@ import {
 } from '../../../../lib/ia';
 import { useSesion } from '../../../../lib/sesion';
 
-const DEFINICION = { estado: ESTADOS_CASO } as const;
+/** `pronto=1`: solo los activos que se borran pronto con su conversación (ADR-037). */
+const DEFINICION = { estado: ESTADOS_CASO, pronto: /^1$/ } as const;
 
 type Mensaje = { texto: string; tono: 'exito' | 'error' | 'info' };
 
@@ -102,6 +104,24 @@ function Casos() {
       </div>
 
       {guardado ? <AvisoGuardado /> : null}
+      {datos && datos.porBorrarse > 0 ? (
+        <Aviso tono="advertencia" titulo={tituloPorBorrarse(datos)}>
+          <p>
+            Los casos guardados desde una conversación se borran con su conversación cuando esta
+            cumple {numero(datos.diasRetencion)} días. Para conservar uno: retírelo, copie su texto
+            (el retirado sigue en la tabla hasta que se borre) y guárdelo con «Escribir un caso
+            nuevo». Los escritos a mano no se borran.
+          </p>
+          {filtros.pronto ? null : (
+            <p className="mt-1">
+              {/* El enlace desaparece al usarlo: el foco pasa al título y no se pierde. */}
+              <Link href="/ia/casos?pronto=1" className={ENLACE_SUELTO} onClick={enfocarTitulo}>
+                Ver solo los que se borran pronto
+              </Link>
+            </p>
+          )}
+        </Aviso>
+      ) : null}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -126,22 +146,39 @@ function Casos() {
 
       <BarraFiltros
         nombre="casos"
-        valores={filtros}
+        // «Se borran pronto» ya son solo los activos: el estado no aplica.
+        valores={{ estado: filtros.pronto ? '' : filtros.estado }}
         hrefLimpiar="/ia/casos"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) => {
           setGuardado(false);
           setMensaje(null);
           setConfirmando(null);
-          router.push(`/ia/casos${consulta({ estado: valorDe(valores, 'estado') })}`);
+          // «Se borran pronto» ya son solo los activos: con la casilla, el estado no aplica.
+          router.push(
+            `/ia/casos${consulta(
+              valorDe(valores, 'pronto') === '1'
+                ? { pronto: '1' }
+                : { estado: valorDe(valores, 'estado') },
+            )}`,
+          );
         }}
       >
         <Selector
           etiqueta="Estado"
           name="estado"
           vacia="Todos"
-          defaultValue={filtros.estado}
+          defaultValue={filtros.pronto ? '' : filtros.estado}
           opciones={ESTADOS_CASO.map((e) => [e, NOMBRE_ESTADO_CASO[e]])}
+        />
+        {/* La clave la vuelve a montar cuando cambia la dirección: BarraFiltros solo copia valores. */}
+        <Casilla
+          key={filtros.pronto ? 'pronto' : 'todos'}
+          etiqueta="Solo los que se borran pronto"
+          ayuda="Solo los activos; el estado no aplica."
+          name="pronto"
+          value="1"
+          defaultChecked={Boolean(filtros.pronto)}
         />
       </BarraFiltros>
 
@@ -151,6 +188,16 @@ function Casos() {
           alReintentar={casos.recargar}
           desactualizado={datos !== null}
         />
+      ) : null}
+
+      {filtros.pronto && datos ? (
+        <p className="text-sm text-neutral-900">
+          Se muestran solo los casos activos que se borran en los próximos {numero(datos.diasAviso)}{' '}
+          días, ordenados por fecha de borrado, el más próximo primero.{' '}
+          <Link href="/ia/casos" className={ENLACE} onClick={enfocarTitulo}>
+            Ver todos los casos
+          </Link>
+        </p>
       ) : null}
 
       <p role="status" className="text-sm text-neutral-700">
@@ -246,6 +293,23 @@ function Casos() {
 }
 
 /**
+ * «1 caso activo se borra el 30 de diciembre de 2026» o «3 casos activos se borran en los
+ * próximos 14 días; el primero, el 30 de diciembre de 2026».
+ */
+function tituloPorBorrarse(datos: ListadoCasos): string {
+  const fecha = datos.proximoBorrado ? fechaLarga(datos.proximoBorrado) : '';
+  if (datos.porBorrarse === 1) {
+    return fecha
+      ? `1 caso activo se borra el ${fecha}`
+      : `1 caso activo se borra en los próximos ${numero(datos.diasAviso)} días`;
+  }
+  const cuantos = `${numero(datos.porBorrarse)} casos activos se borran en los próximos ${numero(
+    datos.diasAviso,
+  )} días`;
+  return fecha ? `${cuantos}; el primero, el ${fecha}` : cuantos;
+}
+
+/**
  * Confirmación al volver de guardar un caso. Recibe el foco para que se lea (una región viva que
  * ya trae el texto al montarse no siempre se anuncia) y no deja el foco en el `<body>`.
  */
@@ -285,6 +349,7 @@ function Fila({
   const nombre = `«${resumenCaso(fila.consulta, 60)}», del ${fechaHora(fila.createdAt)}`;
   const activo = fila.estado === 'ACTIVO' && !retirado;
   const cortada = resumenCaso(fila.consulta) !== fila.consulta.replace(/\s+/g, ' ').trim();
+  const borraEl = fila.borraEl ? fechaLarga(fila.borraEl) : '';
 
   function cerrar() {
     alConfirmar(false);
@@ -354,10 +419,22 @@ function Fila({
         </td>
         <td className={`${TD} whitespace-nowrap`}>
           {fila.conversationId ? (
-            <Link href={`/conversaciones/${fila.conversationId}`} className={ENLACE_SUELTO}>
-              Ver la conversación
-              <span className="sr-only"> del caso {nombre}</span>
-            </Link>
+            <>
+              <Link href={`/conversaciones/${fila.conversationId}`} className={ENLACE_SUELTO}>
+                Ver la conversación
+                <span className="sr-only"> del caso {nombre}</span>
+              </Link>
+              {borraEl ? (
+                <span
+                  className={`mt-1 block text-xs whitespace-normal ${
+                    fila.seBorraPronto ? 'font-semibold text-neutral-900' : 'text-neutral-700'
+                  }`}
+                >
+                  {fila.seBorraPronto ? 'Se borra pronto: el ' : 'Se borra el '}
+                  {borraEl}
+                </span>
+              ) : null}
+            </>
           ) : (
             <span className="text-neutral-700">Escrito a mano</span>
           )}

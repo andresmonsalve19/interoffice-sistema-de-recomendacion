@@ -94,8 +94,13 @@ export {
   type TrabajoEnvioCotizacion,
 } from './cotizacion.js';
 export {
+  AVISO_BORRADO_CASOS_DIAS,
   COLA_RETENCION_CONVERSACIONES,
   conIva,
+  CRON_RETENCION_CONVERSACIONES,
+  fechaBorradoConversacion,
+  limiteBorradoHasta,
+  ZONA_RETENCION_CONVERSACIONES,
   ivaDe,
   LARGO_MAXIMO_MENSAJE_CHAT,
   limiteRetencionConversaciones,

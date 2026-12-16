@@ -8,6 +8,11 @@ import { CasosService, LIMITES_CASOS } from './casos.service.js';
 
 const esquemaFiltroCasos = z.strictObject({
   estado: z.enum(EstadoCaso).optional(),
+  // «Se borran pronto»: los activos que el worker borra en los próximos días (ADR-037).
+  pronto: z
+    .literal('1')
+    .optional()
+    .transform((valor) => valor === '1'),
   pagina: z.coerce.number().int().min(1).max(10_000).default(1),
 });
 const esquemaBorrador = z.strictObject({ conversacionId: z.uuid() });
