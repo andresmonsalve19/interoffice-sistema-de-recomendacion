@@ -45,4 +45,12 @@ describe('vueltaDeRetencion y el aviso a Kuma', () => {
     const avisar = vi.fn<AvisarKuma>().mockResolvedValue(false);
     await expect(vueltaDeRetencion(bdVacia(), () => {}, avisar)).resolves.toBeUndefined();
   });
+
+  it('si el aviso lanza, no se cuenta como un borrado que falló', async () => {
+    const log = vi.fn();
+    const avisar = vi.fn<AvisarKuma>().mockRejectedValue(new TypeError('x'));
+    await expect(vueltaDeRetencion(bdVacia(), log, avisar)).resolves.toBeUndefined();
+    expect(avisar).toHaveBeenCalledExactlyOnceWith('up', '0 conversaciones y 0 casos borrados.');
+    expect(log).toHaveBeenCalledExactlyOnceWith('[retencion] no se pudo avisar a Kuma: TypeError');
+  });
 });

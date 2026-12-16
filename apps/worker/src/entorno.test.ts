@@ -145,9 +145,14 @@ describe('leerEntorno (worker)', () => {
       'Ficha_1234',
       'http://localhost:3001',
     ]);
-    expect(() =>
-      leerEntornoCorreo({ DATABASE_URL: url, KUMA_PUSH_RETENCION: 'ficha mala, secreta!' }),
-    ).toThrow(/^(?!.*secreta).*KUMA_PUSH_RETENCION/);
+    expect(vacia.KUMA_PUSH_RETENCION_MALA).toBe(false);
+    expect(llena.KUMA_PUSH_RETENCION_MALA).toBe(false);
+    // Mal pegada: el worker arranca con el aviso apagado y lo dice, sin repetir la ficha.
+    const mala = leerEntornoCorreo({
+      DATABASE_URL: url,
+      KUMA_PUSH_RETENCION: 'ficha mala, secreta!',
+    });
+    expect([mala.KUMA_PUSH_RETENCION, mala.KUMA_PUSH_RETENCION_MALA]).toEqual([undefined, true]);
     expect(() => leerEntornoCorreo({ DATABASE_URL: url, KUMA_URL: 'file:///etc/passwd' })).toThrow(
       /KUMA_URL/,
     );

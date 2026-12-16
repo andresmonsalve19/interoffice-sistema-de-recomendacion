@@ -28,6 +28,12 @@ if (entorno.CORREO_RESPUESTAS !== CORREO_COMERCIAL) {
     '[worker] las respuestas a las cotizaciones no van a comercial (CORREO_RESPUESTAS).',
   );
 }
+// Sin la ficha: es la que deja marcar el monitor.
+if (entorno.KUMA_PUSH_RETENCION_MALA) {
+  console.warn(
+    '[worker] KUMA_PUSH_RETENCION no es una URL de push de Kuma: el aviso del borrado queda apagado.',
+  );
+}
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
 iniciarErroresRemotos({
   dsn: entorno.SENTRY_DSN,

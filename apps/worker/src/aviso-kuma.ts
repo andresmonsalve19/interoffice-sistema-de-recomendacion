@@ -4,22 +4,51 @@
  * llega nada, Kuma avisa por su cuenta: así se nota también un worker caído o un horario que no
  * corrió.
  *
- * El aviso va directo al contenedor de Kuma por una red interna del compose, sin pasar por
- * Cloudflare. La ficha (la parte final de la URL de push) solo deja marcar ese monitor, como el
- * DSN de Sentry: va en `.env` y nunca se escribe en los logs.
+ * El aviso va a la IP fija de Caddy en la red interna `aviso-kuma` del compose (solo Caddy y el
+ * worker), sin pasar por Cloudflare ni resolver nombres: Caddy solo deja pasar GET
+ * /api/push/<ficha> hacia Kuma, así el worker no llega al resto de Kuma. La ficha (la parte final
+ * de la URL de push) solo deja marcar ese monitor, como el DSN de Sentry: va en `.env` y nunca se
+ * escribe en los logs.
  */
 
 /** Lo que va después de `/api/push/` en la URL que da Kuma; igual que en respaldos.sh. */
 const FICHA = /^[A-Za-z0-9_-]{8,128}$/;
 
-/** El servicio `kuma` del compose, visto desde el worker. */
-export const URL_KUMA_COMPOSE = 'http://kuma:3001';
+/** Caddy en la red `aviso-kuma` del compose (infra/caddy/probar.sh revisa que coincidan). */
+export const URL_KUMA_COMPOSE = 'http://172.30.11.10:8080';
 
 /** Un aviso que tarda más no frena el trabajo: si no llega, Kuma avisa igual. */
 const ESPERA_MS = 10_000;
 
 /** Kuma guarda el mensaje del latido; corto y en una línea. */
 const LARGO_MENSAJE = 200;
+
+/** Kuma responde `{"ok":true}`: lo que pase de aquí no se lee. */
+const MAXIMO_RESPUESTA = 4096;
+
+/** El cuerpo de la respuesta hasta `MAXIMO_RESPUESTA` bytes, como JSON; `null` si no lo es. */
+async function leerJson(respuesta: Response): Promise<unknown> {
+  if (!respuesta.body) return null;
+  const lector = respuesta.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const partes: Uint8Array[] = [];
+  let leidos = 0;
+  try {
+    for (;;) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      leidos += value.byteLength;
+      if (leidos > MAXIMO_RESPUESTA) return null;
+      partes.push(value);
+    }
+  } finally {
+    await lector.cancel().catch(() => undefined);
+  }
+  try {
+    return JSON.parse(Buffer.concat(partes).toString('utf8')) as unknown;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * La ficha de lo que pegó quien administra: la URL de push completa (con o sin `?status=…`) o
@@ -57,12 +86,13 @@ export function crearAvisoKuma(opciones: {
       ping: '',
     });
     try {
-      const respuesta = await pedir(`${base}/api/push/${ficha}?${parametros.toString()}`, {
+      const url = `${base}/api/push/${encodeURIComponent(ficha)}?${parametros.toString()}`;
+      const respuesta = await pedir(url, {
         // Una redirección no es Kuma: no se sigue (docs/03 §41).
         redirect: 'error',
         signal: AbortSignal.timeout(ESPERA_MS),
       });
-      const cuerpo: unknown = await respuesta.json().catch(() => null);
+      const cuerpo = await leerJson(respuesta);
       if (respuesta.ok && (cuerpo as { ok?: unknown } | null)?.ok === true) return true;
       // Sin la URL ni el mensaje de Kuma: la URL lleva la ficha.
       log(`[kuma] no recibió el aviso (HTTP ${respuesta.status}).`);

@@ -169,18 +169,25 @@ export async function vueltaDeRetencion(
   avisar: AvisarKuma = sinAvisoKuma,
   ahora: Date = new Date(),
 ): Promise<void> {
+  let estado: 'up' | 'down';
+  let resumen: string;
   try {
     const r = await aplicarRetencion(bd, ahora);
-    const resumen =
+    estado = 'up';
+    resumen =
       `${r.borradas} conversaciones y ${r.casosBorrados} casos borrados` +
       (r.pendiente ? '; sigue la noche siguiente.' : '.');
     if (r.borradas > 0 || r.pendiente) log(`[retencion] ${resumen}`);
-    await avisar('up', resumen);
   } catch (error) {
     log(`[retencion] no se pudieron borrar las conversaciones viejas: ${nombreError(error)}`);
     reportarError(error, { cola: COLA_RETENCION_CONVERSACIONES });
-    await avisar('down', `No se pudieron borrar: ${nombreError(error)}`);
+    estado = 'down';
+    resumen = `No se pudieron borrar: ${nombreError(error)}`;
   }
+  // Fuera del try: un aviso que falla no se cuenta como un borrado que falló.
+  await avisar(estado, resumen).catch((error: unknown) => {
+    log(`[retencion] no se pudo avisar a Kuma: ${nombreError(error)}`);
+  });
 }
 
 /** Solo el tipo y el código: el mensaje de la BD puede traer la URL con credenciales. */

@@ -3,6 +3,7 @@
 #   {$DOMINIO_WEB}:   /api/cliente/* y /api/health → api · lo demás → web
 #   {$DOMINIO_ADMIN}: /admin-api/*                 → api · lo demás → admin
 #   {$DOMINIO_MONITOREO}:   la API valida el JWT de Access → Uptime Kuma (8.5)
+#   http://:8080 (solo red aviso-kuma): GET /api/push/<ficha> del worker → Uptime Kuma (ADR-037)
 # Las variables vienen del .env del servidor (infra/.env.example). RANGOS_CLOUDFLARE la exporta
 # infra/scripts/desplegar.sh desde el archivo que valida e instala infra/vps/endurecer.sh, el mismo
 # del filtro de red: Caddy expande la variable antes de separar los tokens, cosa que `import` no
@@ -30,11 +31,12 @@
 	}
 	# El registro por defecto, donde caen los errores de cada solicitud (un 502 mientras la API se
 	# reinicia, un 413), con los mismos campos fuera que el de acceso (ver `registro`, abajo): el
-	# filtro del sitio solo cubre el log de acceso (auditoría de la 8.6, ASVS 14.2.1).
+	# filtro del sitio solo cubre el log de acceso (auditoría de la 8.6, ASVS 14.2.1). Del aviso
+	# del worker a Kuma tampoco queda la ficha (la ruta /api/push/<ficha>), que deja marcar el monitor.
 	log {
 		output stdout
 		format filter {
-			request>uri regexp [?#].*$ ""
+			request>uri regexp (/api/push/)[^?#]*|[?#].*$ $1
 			request>headers>Referer delete
 			request>headers>Cf-Access-Jwt-Assertion delete
 			request>headers>Cf-Access-Authenticated-User-Email delete
@@ -268,6 +270,34 @@
 			header_up -X-Real-IP
 		}
 	}
+}
+
+# El aviso del borrado de cada noche (worker → monitor push de Kuma, ADR-037). Por HTTP y solo en
+# la IP de Caddy en la red interna `aviso-kuma`, que comparte solo con el worker (no en la
+# pública ni en los bordes): así el worker no llega al resto de Kuma (su ingreso, su API) y Kuma ve
+# la IP del worker que pone Caddy, no la que el worker diga. Solo GET /api/push/<ficha>; lo demás,
+# 404. Sin log de acceso: la ruta lleva la ficha (los errores sí, sin ella: ver el log global).
+http://:8080 {
+	bind {$IP_AVISO_KUMA:0.0.0.0}
+	@push {
+		method GET
+		path_regexp ^/api/push/[A-Za-z0-9_-]{8,128}$
+	}
+	handle @push {
+		request_body {
+			max_size 1KB
+		}
+		# X-Forwarded-For lo pone Caddy con la IP del worker: el worker no está en
+		# trusted_proxies y lo que mande en esa cabecera se descarta.
+		reverse_proxy kuma:3001 {
+			header_up -X-Real-IP
+			header_up -Forwarded
+		}
+	}
+	handle {
+		respond 404
+	}
+	import errores
 }
 
 # Por la IP o un host desconocido: nada.

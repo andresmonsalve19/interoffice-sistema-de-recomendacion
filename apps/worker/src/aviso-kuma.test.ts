@@ -32,13 +32,13 @@ describe('crearAvisoKuma', () => {
     expect(pedir).not.toHaveBeenCalled();
   });
 
-  it('manda el estado y el mensaje al Kuma del compose, sin seguir redirecciones', async () => {
+  it('manda el estado y el mensaje a Kuma por Caddy, sin seguir redirecciones', async () => {
     const pedir = vi.fn<typeof fetch>().mockResolvedValue(respuesta({ ok: true }));
     const avisar = crearAvisoKuma({ ficha: FICHA, log: () => {}, pedir });
     expect(await avisar('down', 'Falló:\nPrismaClientKnownRequestError P1001')).toBe(true);
     const [url, opciones] = pedir.mock.calls[0]!;
     const pedida = new URL(url);
-    expect(pedida.origin).toBe('http://kuma:3001');
+    expect(pedida.origin).toBe('http://172.30.11.10:8080');
     expect(pedida.pathname).toBe(`/api/push/${FICHA}`);
     expect(pedida.searchParams.get('status')).toBe('down');
     expect(pedida.searchParams.get('msg')).toBe('Falló: PrismaClientKnownRequestError P1001');
@@ -66,6 +66,8 @@ describe('crearAvisoKuma', () => {
       () => Promise.resolve(respuesta({ ok: false, msg: 'Monitor not found or not active.' }, 404)),
       () => Promise.resolve(respuesta({ ok: false })),
       () => Promise.resolve(new Response('no es json', { status: 200 })),
+      // Un `{"ok":true}` tras 8 KB de relleno: no se lee más allá de 4 KB.
+      () => Promise.resolve(new Response(`${' '.repeat(8192)}{"ok":true}`, { status: 200 })),
       () => Promise.reject(new TypeError('fetch failed')),
       () => Promise.reject(new DOMException('tiempo', 'TimeoutError')),
     ];
