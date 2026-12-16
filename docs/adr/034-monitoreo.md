@@ -64,7 +64,7 @@ Hay tres riesgos:
 - **A Sentry no le llega el mensaje del error.** Para saber qué pasó hay que cruzar la solicitud o la hora con el log del VPS. Se acepta: el mensaje puede llevar datos personales.
 - **Con los topes de Sentry, una cascada de errores se corta.** Lo demás sigue en el log.
 - **La imagen de Kuma no pasa por cosign ni Trivy.** No la construye la CI: se fija por digest y se actualiza a mano. Se acepta porque Kuma no tiene acceso a la BD ni a los secretos, y queda detrás de Access.
-- **El worker no tiene una URL que Kuma pueda revisar.** Si se cae, se nota en el log, en Sentry si alcanza a reportar y en las cotizaciones que no salen (B77).
+- **El worker no tiene una URL que Kuma pueda revisar.** Si se cae, se nota en el log, en Sentry si alcanza a reportar y en las cotizaciones que no salen (B77). Desde la 0.12, el borrado de cada noche avisa a un monitor *push* (ADR-037), así que un worker caído se nota al día siguiente.
 - Lo que crea el usuario (la cuenta de Sentry y el DSN, los monitores y las notificaciones de Kuma, la tercera aplicación de Access y el subdominio) queda en context/12 B77.
 
 ## Fuentes

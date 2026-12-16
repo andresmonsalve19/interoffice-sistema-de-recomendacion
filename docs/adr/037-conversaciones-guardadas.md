@@ -50,6 +50,9 @@ El usuario pidió tres cosas:
    - La copia de respaldo cifrada (ADR-033, retención 7/4/6) guarda lo borrado hasta unos 6 meses más; no se restaura salvo en un desastre.
    - La auditoría guarda `caso.borrado` por cada caso y un resumen `conversaciones.retencion` con las cantidades y la fecha de corte, sin texto ni datos del cliente.
    - La vista «Conversaciones» dice que se guardan 90 días.
+   - **Aviso a Kuma** (decidido por el usuario el 2026-12-16, B91). Si `KUMA_PUSH_RETENCION` tiene la URL de un monitor *push*, cada vuelta avisa `up` con los conteos (también con cero) o `down` con el tipo y el código del error, como los respaldos (ADR-034). Si una noche no llega nada, Kuma marca el monitor caído. El aviso va directo al contenedor de Kuma por la red interna `aviso-kuma` del compose, sin redirecciones y con 10 s de espera. Un aviso que no llega no hace fallar el borrado. La ficha solo deja marcar ese monitor, como el DSN de Sentry: va en `.env` y no se escribe en los logs (docs/05 §9).
+   - **Aviso en el panel** (decidido por el usuario el 2026-12-16, B91). La memoria de casos dice cuántos casos activos se borran con su conversación en los próximos 14 días y desde cuándo, y cada caso sacado de una conversación muestra su fecha de borrado. Al guardar uno desde una conversación, el formulario avisa la fecha antes. Para conservarlo, se escribe de nuevo a mano: los escritos a mano no se borran.
+   - **La CI prueba el borrado** contra PostgreSQL con el rol de la app (`ci.yml`, decidido por el usuario el 2026-12-16).
 
 ## Alternativas consideradas
 
@@ -66,7 +69,9 @@ El usuario pidió tres cosas:
 - **NIT compartido.** Si varios empleados de un distribuidor entran con el mismo NIT, todos ven las conversaciones de todos (B91).
 - El panel sigue viendo cada conversación en la última sesión que la usó; las sesiones anteriores ya no la muestran. Los mensajes no guardan de qué sesión vinieron, así que el panel no sabe qué parte se habló en cada equipo, y la cuota diaria de mensajes cuenta lo de antes en la sesión de ahora.
 - Si se borra una sesión (por ejemplo, al borrar su lista de precios), sus conversaciones quedan sin sesión (`clientSessionId` en nulo) y dejan de salir en la lista. No hay una tarea que borre las sesiones vencidas.
-- Las conversaciones duran 90 días (decisión 12). Lo que el admin aprendió de ellas en la memoria de casos se va con ellas; un caso que se quiera conservar se crea a mano, sin la conversación.
+- Las conversaciones duran 90 días (decisión 12). Lo que el admin aprendió de ellas en la memoria de casos se va con ellas; el panel lo avisa 14 días antes, y un caso que se quiera conservar se crea a mano, sin la conversación.
+- El worker ya tiene un latido que Kuma revisa: si el worker se cae, el monitor del borrado lo nota a la noche siguiente (ADR-034 decía que no lo tenía).
+- El worker ve el puerto 3001 de Kuma por la red `aviso-kuma`. Esa red es interna y solo la comparten los dos: Kuma no ve la BD ni el worker ve a Caddy. Desde el worker se podría llegar a la página de ingreso de Kuma, que pide su contraseña y su segundo factor; el worker solo llama `/api/push/`.
 - El tamaño de la lista (30) y los límites son provisionales (B91).
 - Si el equipo se queda sin red, el reloj de la web sigue y cierra a los 28 minutos aunque el servidor ya no conteste; el cierre en el servidor puede fallar, pero el servidor la da por cerrada a los 30.
 - Las pruebas e2e simulan la sesión para no pasar el tope de 10 identificaciones por conexión. La regla de que solo se abran las propias la prueban las pruebas de integración de la API (`historial.integracion.test.ts`).
