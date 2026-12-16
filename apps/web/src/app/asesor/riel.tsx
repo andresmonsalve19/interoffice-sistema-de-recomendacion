@@ -120,7 +120,10 @@ export function Riel({
         <button
           type="button"
           onClick={alNueva}
-          className={`mb-2 flex items-center rounded-[12px] bg-white font-semibold text-indigo shadow-[3px_3px_0_rgb(0_0_0/0.18)] hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${forma}`}
+          className={`mb-2 flex items-center justify-center rounded-[12px] bg-white font-semibold text-indigo shadow-[3px_3px_0_rgb(0_0_0/0.18)] hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${
+            // Abierto, en una sola línea y centrado: con el tamaño de las secciones no cabía.
+            abierto ? 'min-h-12 w-full gap-2 px-2 text-sm whitespace-nowrap' : forma
+          }`}
         >
           <Icono d={ICONOS.nueva} />
           {abierto ? (
