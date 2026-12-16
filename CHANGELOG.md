@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-16
+
 ### Agregado
 - Panel admin con el diseño «Luz del Caribe», etapa 2: productos y listas de precios (docs/11, ADR-040):
   - Productos con foto, barra de stock, filtros en vivo, páginas numeradas y el precio de cada lista editable en su celda;
