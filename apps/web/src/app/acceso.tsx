@@ -3,15 +3,16 @@
 import { DIGITOS_CODIGO, VIGENCIA_CODIGO_MS } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { Contacto } from '../componentes/contacto';
 import { type EstadoTurnstile, Turnstile } from '../componentes/turnstile';
 import {
-  Aviso,
   Boton,
   Campo,
   Casilla,
   FOCO,
   Opciones,
   RegionMensaje,
+  Selector,
   Tarjeta,
 } from '../componentes/ui';
 import { mensajeDe, pedirApi } from '../lib/api';
@@ -85,6 +86,8 @@ const TITULOS: Record<Exclude<Paso['tipo'], 'cargando'>, string> = {
   codigo: 'Escriba el código que le enviamos',
 };
 
+const CORREGIR_DOCUMENTO = 'Use «Cambiar el documento» para corregirlo.';
+
 const ORDEN_CAMPOS: readonly (keyof Errores)[] = [
   'documento',
   'dv',
@@ -114,6 +117,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   const navegando = useRef(false);
   const idExplicacionCodigo = useId();
   const idEsperaReenvio = useId();
+  const idMotivoRegistro = useId();
 
   const [paso, setPaso] = useState<Paso>({ tipo: 'cargando' });
   /** Qué se está enviando, o `null`. */
@@ -223,13 +227,19 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
    */
   function marcarErrores(nuevos: Errores) {
     setErrores(nuevos);
-    const cuantos = ORDEN_CAMPOS.filter((campo) => nuevos[campo]).length;
-    if (cuantos > 1) setMensaje({ texto: `Revise los ${cuantos} campos marcados.`, tono: 'error' });
-    const primero = ORDEN_CAMPOS.find((campo) => nuevos[campo]);
-    if (!primero) return;
+    const conError = ORDEN_CAMPOS.filter((campo) => nuevos[campo]);
+    if (conError.length > 1) {
+      setMensaje({ texto: `Revise los ${conError.length} campos marcados.`, tono: 'error' });
+    }
+    if (conError.length === 0) return;
     // Después de pintar el error, para que el lector lo lea con el campo.
     requestAnimationFrame(() => {
-      formulario.current?.querySelector<HTMLElement>(`[name="${primero}"]`)?.focus();
+      const campo = conError
+        .map((nombre) => formulario.current?.querySelector<HTMLElement>(`[name="${nombre}"]`))
+        .find((elemento) => elemento);
+      if (campo) campo.focus();
+      // El registro no muestra el documento: su error se anuncia arriba.
+      else setMensaje({ texto: `${nuevos[conError[0]!]} ${CORREGIR_DOCUMENTO}`, tono: 'error' });
     });
   }
 
@@ -264,6 +274,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           setReenvioDesde(Date.now() + ESPERA_REENVIO_S * 1000);
           setAhora(Date.now());
         }
+        // Con NIT lo más común es una empresa; con cédula, siempre una persona.
+        if (accion.paso.tipo === 'registro')
+          setTipo(tipoDoc === 'NIT' ? 'EMPRESA' : 'PERSONA_NATURAL');
         irA(accion.paso, accion.aviso);
         return;
       case 'campos':
@@ -313,8 +326,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 
   function enviarIdentificacion(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
+    // Para identificarse basta el documento: quién compra se pregunta solo al registrarse.
     const datos = {
-      tipo,
+      tipo: 'PERSONA_NATURAL' as const,
       tipoDoc,
       documento: valorDe(evento, 'documento') ?? documento,
       dv: valorDe(evento, 'dv') ?? dv,
@@ -396,38 +410,28 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     setErrores({});
   }
 
+  /** El documento como lo escribió, para nombrarlo en el registro. */
+  const documentoEscrito =
+    tipoDoc === 'NIT' && dv.trim() ? `${documento.trim()}-${dv.trim()}` : `${documento.trim()}`;
+
   const camposDocumento = (
     <>
-      <Opciones
-        leyenda="¿Quién compra?"
-        nombre="tipo"
-        valor={tipo}
-        opciones={(['PERSONA_NATURAL', 'EMPRESA'] as const).map((t) => [t, NOMBRES_TIPO[t]])}
-        alCambiar={cambiarTipo}
+      <Selector
+        etiqueta="Tipo de documento"
+        name="tipoDoc"
+        valor={tipoDoc}
+        opciones={DOCUMENTOS_POR_TIPO.PERSONA_NATURAL.map((t) => [t, NOMBRES_DOCUMENTO[t]])}
+        alCambiar={(nuevo) => {
+          setTipoDoc(nuevo);
+          setErrores({});
+        }}
         bloqueado={enviando}
       />
-      {DOCUMENTOS_POR_TIPO[tipo].length > 1 ? (
-        <Opciones
-          leyenda="Tipo de documento"
-          nombre="tipoDoc"
-          valor={tipoDoc}
-          opciones={DOCUMENTOS_POR_TIPO[tipo].map((t) => [t, NOMBRES_DOCUMENTO[t]])}
-          alCambiar={(nuevo) => {
-            setTipoDoc(nuevo);
-            setErrores({});
-          }}
-          bloqueado={enviando}
-        />
-      ) : null}
       {/* En pantallas angostas, el DV va debajo: así su ayuda y su error se leen enteros. */}
       <div className="flex flex-col gap-5 sm:flex-row sm:gap-3">
         <div className="min-w-0 flex-1">
           <Campo
-            etiqueta={
-              tipoDoc === 'NIT'
-                ? 'NIT (sin el DV)'
-                : `Número de ${NOMBRES_DOCUMENTO[tipoDoc].toLowerCase()}`
-            }
+            etiqueta={tipoDoc === 'NIT' ? 'NIT (sin el DV)' : 'Número de documento'}
             name="documento"
             inputMode="numeric"
             autoComplete="off"
@@ -451,7 +455,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           />
         </div>
         {tipoDoc === 'NIT' ? (
-          <div className="sm:w-36 sm:shrink-0">
+          <div className="sm:w-32 sm:shrink-0">
             <Campo
               etiqueta="DV"
               name="dv"
@@ -474,8 +478,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     </>
   );
 
+  const problemaTurnstile = PROBLEMAS_TURNSTILE.has(estadoTurnstile);
   const verificacion = (accion: 'identificar' | 'registro') => (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <Turnstile
         // Una clave por acción: al pasar al registro se monta otro widget con su acción.
         key={accion}
@@ -485,20 +490,29 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         alEstado={setEstadoTurnstile}
         reinicio={reinicioTurnstile}
       />
-      {/* Solo se anuncian los problemas: «Comprobando…» y «lista» no interrumpen. */}
-      <p className="text-sm text-suave">
-        {PROBLEMAS_TURNSTILE.has(estadoTurnstile) ? null : TEXTO_TURNSTILE[estadoTurnstile]}
-      </p>
-      <p className="text-sm font-medium text-error" role="status">
-        {PROBLEMAS_TURNSTILE.has(estadoTurnstile) ? TEXTO_TURNSTILE[estadoTurnstile] : null}
-      </p>
+      <div
+        className={`flex items-center gap-2.5 rounded-boton border bg-[#fafaf7] px-3 py-2.5 text-sm ${
+          problemaTurnstile ? 'border-error-borde' : 'border-filete'
+        }`}
+      >
+        <IconoVerificacion estado={estadoTurnstile} />
+        <div className="min-w-0 flex-1">
+          {/* Solo se anuncian los problemas: «Comprobando…» y «lista» no interrumpen. */}
+          <p className="text-tinta">
+            {problemaTurnstile ? null : TEXTO_TURNSTILE[estadoTurnstile]}
+          </p>
+          <p className="font-medium text-error" role="status">
+            {problemaTurnstile ? TEXTO_TURNSTILE[estadoTurnstile] : null}
+          </p>
+        </div>
+        <span className="shrink-0 text-xs text-suave">Cloudflare</span>
+      </div>
     </div>
   );
 
   return (
-    // Mientras carga, la tarjeta ya ocupa el alto del formulario de identificación (741 a 749 px
-    // medidos de 412 a 1280 px de ancho): así el pie no salta al llegar el formulario (CLS, 6.5).
-    <Tarjeta className={`flex flex-col gap-5 ${paso.tipo === 'cargando' ? 'min-h-[46rem]' : ''}`}>
+    // En el celular el formulario va directo sobre el fondo, sin tarjeta (diseño aprobado).
+    <Tarjeta className="flex flex-col gap-5 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
       <div>
         {paso.tipo === 'cargando' ? (
           <p className="text-suave">Cargando…</p>
@@ -506,7 +520,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           <h2
             ref={titulo}
             tabIndex={-1}
-            className={`rounded-sm text-2xl leading-tight font-bold text-indigo ${FOCO}`}
+            // Al llegar al registro el foco va al título: el lector dice también por qué.
+            aria-describedby={paso.tipo === 'registro' ? idMotivoRegistro : undefined}
+            className={`rounded-sm text-[1.3125rem] leading-tight font-bold text-indigo sm:text-[1.625rem] ${FOCO}`}
           >
             {TITULOS[paso.tipo]}
           </h2>
@@ -541,7 +557,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           <p className="text-sm text-suave">
             Usamos su documento para identificarlo y mostrarle los precios que le corresponden.
           </p>
-          <Boton type="submit" ancho ocupado={enviando} textoOcupado="Consultando…">
+          <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Consultando…">
             Continuar
           </Boton>
         </form>
@@ -549,8 +565,23 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 
       {paso.tipo === 'registro' ? (
         <form ref={formulario} noValidate onSubmit={enviarRegistro} className="flex flex-col gap-5">
-          <p className="text-sm text-suave">Todos los campos son obligatorios.</p>
-          {camposDocumento}
+          <p id={idMotivoRegistro} className="text-suave">
+            No encontramos el documento{' '}
+            <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>.
+            Todos los campos son obligatorios.
+          </p>
+          {/* Con cédula compra una persona; con NIT puede ser una empresa o una persona. */}
+          {tipoDoc === 'NIT' ? (
+            <Opciones
+              leyenda="¿Quién compra?"
+              nombre="tipo"
+              valor={tipo}
+              opciones={(['EMPRESA', 'PERSONA_NATURAL'] as const).map((t) => [t, NOMBRES_TIPO[t]])}
+              alCambiar={cambiarTipo}
+              bloqueado={enviando}
+              segmentado
+            />
+          ) : null}
           <Campo
             etiqueta={tipo === 'EMPRESA' ? 'Razón social' : 'Nombre completo'}
             name="nombre"
@@ -596,20 +627,26 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             etiqueta={AUTORIZACION_DATOS.etiqueta}
             ayuda={AUTORIZACION_DATOS.texto}
           />
+          {/* Errores del documento (la API lo revisa otra vez al registrar). */}
+          {errores.documento || errores.dv ? (
+            <p className="text-sm font-semibold text-error">
+              {errores.documento ?? errores.dv} {CORREGIR_DOCUMENTO}
+            </p>
+          ) : null}
           {verificacion('registro')}
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <Boton type="submit" ancho ocupado={enviando} textoOcupado="Registrando…">
-              Registrarme
+          <div className="flex flex-col gap-2">
+            <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Registrando…">
+              Continuar
             </Boton>
             <Boton
-              variante="secundario"
+              variante="suave"
               ancho
               aria-disabled={enviando || undefined}
               onClick={() => {
                 if (!enviando) irA({ tipo: 'identificar' });
               }}
             >
-              Volver
+              Cambiar el documento
             </Boton>
           </div>
         </form>
@@ -621,8 +658,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             Por seguridad, confirmamos que es usted.{' '}
             {paso.correo ? (
               <>
-                Le enviamos un código de {DIGITOS_CODIGO} dígitos a <strong>{paso.correo}</strong>.
-                Vence en {MINUTOS_CODIGO} minutos.
+                Lo enviamos a su correo registrado,{' '}
+                <strong className="font-semibold break-all text-tinta">{paso.correo}</strong>. Vence
+                en {MINUTOS_CODIGO} minutos.
               </>
             ) : (
               <>
@@ -648,16 +686,24 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             error={errores.codigo ?? null}
             ayuda="Si no le llega, revise la carpeta de correo no deseado."
             describidoPor={idExplicacionCodigo}
+            claseCampo="text-2xl font-semibold tracking-[.4em] tabular-nums"
           />
-          <Boton type="submit" ancho ocupado={enviando} textoOcupado="Verificando…">
-            Verificar
+          <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Verificando…">
+            Continuar
           </Boton>
-          <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <Boton
+              variante="suave"
+              aria-disabled={enviando || undefined}
+              onClick={usarOtroDocumento}
+            >
+              Cambiar el documento
+            </Boton>
             {/* El nombre del botón no cambia cada segundo (el lector lo repetiría): la cuenta va
                 aparte, como descripción. */}
-            <span className="flex flex-wrap items-center gap-x-2">
+            <span className="flex flex-wrap items-center gap-x-1">
               <Boton
-                variante="enlace"
+                variante="suave"
                 aria-disabled={enviando || esperaReenvio > 0 || undefined}
                 aria-describedby={esperaReenvio > 0 ? idEsperaReenvio : undefined}
                 onClick={pedirOtroCodigo}
@@ -670,19 +716,41 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
                 </span>
               ) : null}
             </span>
-            <Boton
-              variante="enlace"
-              aria-disabled={enviando || undefined}
-              onClick={usarOtroDocumento}
-            >
-              Usar otro documento
-            </Boton>
           </div>
-          <Aviso tono="info">
-            ¿No tiene acceso a ese correo? Pídale a Interoffice que lo actualice.
-          </Aviso>
+          <div className="flex flex-col gap-1 text-sm text-suave">
+            <p>¿No tiene acceso a ese correo? Pídale a Interoffice que lo actualice.</p>
+            <Contacto />
+          </div>
         </form>
       ) : null}
     </Tarjeta>
+  );
+}
+
+/** El ícono del recuadro de la verificación: el estado no se dice solo con el color. */
+function IconoVerificacion({ estado }: { estado: EstadoTurnstile }) {
+  if (estado === 'pendiente') {
+    return (
+      <span
+        aria-hidden="true"
+        className="size-5 shrink-0 rounded-full border-2 border-filete border-t-indigo motion-safe:animate-spin"
+      />
+    );
+  }
+  const listo = estado === 'listo';
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.25"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`size-5 shrink-0 ${listo ? 'text-accion' : 'text-error'}`}
+    >
+      <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" />
+      <path d={listo ? 'M8 12.5l2.7 2.7L16 9.8' : 'M12 8v5M12 16.5v.01'} />
+    </svg>
   );
 }

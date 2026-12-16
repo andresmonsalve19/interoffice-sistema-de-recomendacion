@@ -72,11 +72,9 @@ export function pasoSiguiente(estado: EstadoIdentificacion, envio: Envio): Accio
     case 'NO_REGISTRADO':
       return {
         tipo: 'ir',
+        // El formulario de registro ya dice que no encontramos el documento (diseño aprobado).
         paso: { tipo: 'registro' },
-        aviso: {
-          texto: 'No encontramos ese documento. Regístrese para ver sus precios.',
-          tono: 'info',
-        },
+        aviso: null,
         codigoNuevo: false,
       };
     default:

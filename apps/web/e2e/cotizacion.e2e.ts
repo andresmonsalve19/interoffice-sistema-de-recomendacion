@@ -178,8 +178,8 @@ async function simular(pagina: Page) {
 
 async function entrar(pagina: Page) {
   await pagina.goto('/');
-  await pagina.getByRole('radio', { name: 'Persona natural' }).check();
-  await pagina.getByRole('textbox', { name: /Número de/ }).fill('9990000003');
+  await pagina.getByLabel('Tipo de documento').selectOption('CC');
+  await pagina.getByRole('textbox', { name: 'Número de documento' }).fill('9990000003');
   await expect(pagina.getByText('Verificación lista.')).toBeVisible();
   await pagina.getByRole('button', { name: 'Continuar' }).click();
   await expect(pagina).toHaveURL(/\/asesor$/);
@@ -195,11 +195,12 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   const { cotizaciones } = await simular(page);
   await entrar(page);
 
-  const abrir = page.getByRole('button', { name: /^Cotización/ });
-  await expect(abrir).toBeVisible();
+  // En el escritorio «Mi cotización» está siempre a la derecha (diseño aprobado, AsesorChat).
+  const dialogo = page.getByRole('complementary', { name: 'Mi cotización' });
+  await expect(dialogo).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
-  await page.getByRole('button', { name: 'Enviar' }).click();
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   const productos = page.getByRole('list', { name: 'Productos recomendados' });
   const a = productos.getByRole('article', { name: 'SILLA PRUEBA A' });
   const b = productos.getByRole('article', { name: 'SILLA PRUEBA B' });
@@ -207,18 +208,14 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   await expect(b.getByRole('button', { name: /Agregar/ })).toHaveCount(0);
 
   // Después del turno, la web vuelve a leer el carrito: el asesor agregó la silla C.
-  await expect(abrir).toContainText('1');
+  const lineaC = dialogo.getByRole('article', { name: /SILLA PRUEBA C/ });
+  await expect(lineaC).toBeVisible();
   await a.getByRole('button', { name: 'Agregar a la cotización SILLA PRUEBA A' }).click();
   await expect(a.getByText('1 en la cotización')).toBeVisible();
-  await expect(abrir).toContainText('2');
   const otra = a.getByRole('button', { name: 'Agregar otra unidad de SILLA PRUEBA A' });
   await expect(otra).toHaveAccessibleDescription('1 en la cotización');
 
-  await abrir.click();
-  const dialogo = page.getByRole('dialog', { name: 'Su cotización' });
-  await expect(dialogo).toBeVisible();
   const lineaA = dialogo.getByRole('article', { name: 'SILLA PRUEBA A' });
-  const lineaC = dialogo.getByRole('article', { name: /SILLA PRUEBA C/ });
   const cantidadA = lineaA.getByRole('textbox', { name: 'Cantidad de SILLA PRUEBA A' });
   await lineaA.getByRole('button', { name: 'Agregar una unidad de SILLA PRUEBA A' }).click();
   await expect(cantidadA).toHaveValue('2');
@@ -277,11 +274,6 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   await expect(dialogo.getByText('Demasiadas descargas. Espere un poco.')).toHaveCount(0);
 
   await page.screenshot({ path: test.info().outputPath('cotizacion.png'), fullPage: true });
-
-  // Escape cierra y el foco vuelve al botón que abrió el diálogo.
-  await page.keyboard.press('Escape');
-  await expect(dialogo).toBeHidden();
-  await expect(abrir).toBeFocused();
 });
 
 test.describe('en un celular de 360 × 740', () => {
@@ -291,11 +283,11 @@ test.describe('en un celular de 360 × 740', () => {
     await simular(page);
     await entrar(page);
     await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
-    await page.getByRole('button', { name: 'Enviar' }).click();
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
     const abrir = page.getByRole('button', { name: /^Cotización/ });
     await expect(abrir).toContainText('1');
     await abrir.click();
-    const dialogo = page.getByRole('dialog', { name: 'Su cotización' });
+    const dialogo = page.getByRole('dialog', { name: 'Mi cotización' });
     await expect(dialogo.getByRole('article', { name: /SILLA PRUEBA C/ })).toBeVisible();
 
     const desborda = await page.evaluate(() => {
@@ -312,5 +304,10 @@ test.describe('en un celular de 360 × 740', () => {
     await dialogo.getByRole('button', { name: 'Quitar SILLA PRUEBA C' }).tap();
     await expect(dialogo.getByText(/Aún no hay productos/)).toBeFocused();
     await page.screenshot({ path: test.info().outputPath('cotizacion-celular.png') });
+
+    // «Volver con Offi» cierra la pantalla y el foco vuelve al botón que la abrió.
+    await dialogo.getByRole('button', { name: 'Volver con Offi' }).tap();
+    await expect(dialogo).toBeHidden();
+    await expect(abrir).toBeFocused();
   });
 });

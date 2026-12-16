@@ -74,3 +74,8 @@
 html {
   scroll-padding-bottom: calc(var(--alto-composer, 0px) + 1rem);
 }
+
+/* En el celular la cabecera índigo de Offi también queda fija, arriba; publica su alto. */
+html {
+  scroll-padding-top: calc(var(--alto-cabecera, 0px) + 0.5rem);
+}

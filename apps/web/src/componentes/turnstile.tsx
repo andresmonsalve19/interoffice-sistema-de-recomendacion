@@ -15,6 +15,7 @@ interface ApiTurnstile {
       language: string;
       theme: 'light';
       size: Tamano;
+      appearance: 'always' | 'interaction-only';
       callback: (token: string) => void;
       'expired-callback': () => void;
       'timeout-callback': () => void;
@@ -67,7 +68,6 @@ export type EstadoTurnstile = 'pendiente' | 'listo' | 'vencido' | 'error' | 'sin
 
 /** Ancho mínimo del widget normal (300 px); en pantallas más angostas se usa el compacto. */
 const ANCHO_NORMAL = 300;
-const ALTO: Record<Tamano, string> = { normal: 'min-h-[65px]', compact: 'min-h-[140px]' };
 
 interface Props {
   claveSitio: string;
@@ -119,6 +119,9 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
           language: 'es',
           theme: 'light',
           size: tamano,
+          // Como en el diseño aprobado: el widget solo aparece si Cloudflare le pide algo a la
+          // persona; el resto del tiempo el estado se ve en el recuadro de la verificación.
+          appearance: 'interaction-only',
           callback: (token) => {
             alCambiarRef.current(token);
             alEstadoRef.current('listo');
@@ -155,5 +158,6 @@ export function Turnstile({ claveSitio, accion, alCambiar, alEstado, reinicio }:
     api.current.reset(widget.current);
   }, [reinicio]);
 
-  return <div ref={contenedor} className={`w-full ${ALTO[tamano ?? 'normal']}`} />;
+  // Sin alto reservado: casi nunca se muestra. Si Cloudflare pide un desafío, aparece aquí.
+  return <div ref={contenedor} className="w-full" />;
 }

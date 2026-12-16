@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { connection } from 'next/server';
 import type { ReactNode } from 'react';
-import { Pie } from '../componentes/pie';
 import './globals.css';
 
 // Las fuentes se sirven desde la propia web (fuentes/LEEME.md): ninguna solicitud sale a Google.
@@ -42,7 +41,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Saltar al contenido
         </a>
         {children}
-        <Pie />
       </body>
     </html>
   );

@@ -34,6 +34,6 @@ La tarea 6.4 pide que el cliente califique las respuestas del asesor con 👍 o 
 - **La fecha del voto es la del primero**; el panel no ve cuándo cambió.
 - **El comentario es texto libre del cliente:** se guarda sin correos ni números largos, pero puede traer un nombre o una dirección. Se muestra en el panel escapado (React) y se anonimiza al suprimir al cliente (§22) solo si la sesión está ligada a él; el de un visitante sin cliente no se puede ubicar. El plazo de conservación espera B64.
 - **La espera del guardado vive en la memoria del proceso**, como el turno único por sesión: con varias instancias de la API, un voto inmediato que llegue a otra respondería 404.
-- **Junto al pie** (que ya muestra los teléfonos, con WhatsApp, y el correo en todas las páginas), el botón del encabezado acerca el contacto sin bajar hasta el final del chat.
+- **Junto al pie** (que ya muestra los teléfonos, con WhatsApp, y el correo en todas las páginas), el botón del encabezado acerca el contacto sin bajar hasta el final del chat. _Cambiado el 2026-12-15:_ ya no hay pie ni botón en el encabezado (diseño aprobado). El contacto se abre en una ventana desde «Contacto» del menú lateral y del menú de abajo, y desde «Hablar con un asesor» en «Mi cotización» (ADR-021).
 - **Los valores son provisionales** (B64).
 - **La imagen Docker de la API debe reconstruirse** para usar la ruta nueva.
