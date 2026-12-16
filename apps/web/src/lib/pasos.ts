@@ -26,8 +26,8 @@ export type Accion =
   | { tipo: 'ir'; paso: Paso; aviso: Mensaje | null }
   /** Errores por campo; el foco va al primero. `borrarContrasena`: vacía las contraseñas. */
   | { tipo: 'campos'; errores: Errores; borrarContrasena: boolean }
-  /** Un mensaje sobre el formulario, sin cambiar de paso. */
-  | { tipo: 'mensaje'; mensaje: Mensaje };
+  /** Un mensaje sobre el formulario, sin cambiar de paso; `borrarContrasena` como en `campos`. */
+  | { tipo: 'mensaje'; mensaje: Mensaje; borrarContrasena?: boolean };
 
 /** Qué envió la persona: algunos códigos de error solo tienen sentido en un paso. */
 export type Envio = 'identificar' | 'contrasena' | 'crear' | 'registro';
@@ -121,5 +121,11 @@ export function accionAnteError(error: unknown, envio: Envio): Accion {
     if (Object.keys(errores).length > 0)
       return { tipo: 'campos', errores, borrarContrasena: false };
   }
-  return { tipo: 'mensaje', mensaje: { texto: mensajeDe(error), tono: 'error' } };
+  // Con los intentos agotados, la contraseña escrita no sirve: el campo queda vacío.
+  const agotados = envio === 'contrasena' && error instanceof ErrorApi && error.estado === 429;
+  return {
+    tipo: 'mensaje',
+    mensaje: { texto: mensajeDe(error), tono: 'error' },
+    ...(agotados ? { borrarContrasena: true } : {}),
+  };
 }

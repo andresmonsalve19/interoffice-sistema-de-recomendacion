@@ -152,4 +152,13 @@ describe('accionAnteError', () => {
       mensaje: { texto: MENSAJE_DESCONOCIDO },
     });
   });
+
+  it('con los intentos de la contraseña agotados, también la borra', () => {
+    const agotados = error('demasiados_intentos', 429);
+    expect(accionAnteError(agotados, 'contrasena')).toEqual({
+      tipo: 'mensaje',
+      mensaje: { texto: agotados.message, tono: 'error' },
+      borrarContrasena: true,
+    });
+  });
 });

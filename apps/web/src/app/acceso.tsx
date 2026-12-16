@@ -62,7 +62,7 @@ const ACCION_TURNSTILE: Record<Exclude<Paso['tipo'], 'cargando'>, AccionTurnstil
   registro: 'registro',
 };
 
-const AYUDA_CONTRASENA_NUEVA = `Al menos ${MIN_CONTRASENA_CLIENTE} caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar; no use su nombre, su documento ni el de la empresa.`;
+const AYUDA_CONTRASENA_NUEVA = `Al menos ${MIN_CONTRASENA_CLIENTE} caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar; no use su nombre, su documento ni el nombre de la empresa.`;
 
 /** Estados de la verificación que piden algo a la persona: solo estos se anuncian. */
 const PROBLEMAS_TURNSTILE: ReadonlySet<EstadoTurnstile> = new Set([
@@ -273,6 +273,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         marcarErrores(accion.errores);
         return;
       case 'mensaje':
+        if (accion.borrarContrasena) borrarContrasenas();
         setMensaje(accion.mensaje);
     }
   }
@@ -595,8 +596,14 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           <h2
             ref={titulo}
             tabIndex={-1}
-            // Al llegar al registro el foco va al título: el lector dice también por qué.
-            aria-describedby={paso.tipo === 'registro' ? idMotivoRegistro : undefined}
+            // El foco va al título al cambiar de paso: el lector dice también de qué se trata.
+            aria-describedby={
+              paso.tipo === 'registro'
+                ? idMotivoRegistro
+                : paso.tipo === 'contrasena' || paso.tipo === 'crear'
+                  ? idExplicacion
+                  : undefined
+            }
             className={`rounded-sm text-[1.3125rem] leading-tight font-bold text-indigo sm:text-[1.625rem] ${FOCO}`}
           >
             {TITULOS[paso.tipo]}
@@ -622,8 +629,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           className="flex flex-col gap-5"
         >
           <p className="text-suave">
-            Con su cédula o NIT y su contraseña le mostramos sus precios. Si es su primera vez, le
-            pediremos unos datos para registrarse.
+            Con su cédula o NIT y su contraseña le mostramos sus precios. Si aún no está registrado,
+            le pediremos unos datos.
           </p>
           {camposDocumento}
           {verificacion(ACCION_TURNSTILE.identificar)}
@@ -645,6 +652,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>.
             Todos los campos son obligatorios.
           </p>
+          {usuarioOculto}
           {/* Con cédula compra una persona; con NIT puede ser una empresa o una persona. */}
           {tipoDoc === 'NIT' ? (
             <Opciones
@@ -757,7 +765,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           <div className="flex flex-col gap-1 text-sm text-suave">
             <p>
               <strong className="font-semibold text-tinta">¿Olvidó su contraseña?</strong>{' '}
-              Comuníquese con Interoffice: la borran y usted crea una nueva al entrar.
+              Comuníquese con Interoffice para borrarla; después, al entrar, usted crea una nueva.
             </p>
             <Contacto />
           </div>
@@ -772,10 +780,10 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           className="flex flex-col gap-5"
         >
           <p id={idExplicacion} className="text-suave">
-            Es la primera vez que entra con el documento{' '}
+            Va a entrar con el documento{' '}
             <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>. Cree
-            una contraseña: se la pediremos cada vez que entre. Le avisaremos a su correo
-            registrado,{' '}
+            una contraseña: se la pediremos cada vez que entre. Cuando la cree, le enviaremos un
+            aviso a su correo registrado,{' '}
             <strong className="font-semibold break-all text-tinta">{paso.correo}</strong>.
           </p>
           {usuarioOculto}
