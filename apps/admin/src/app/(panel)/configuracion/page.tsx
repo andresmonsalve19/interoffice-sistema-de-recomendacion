@@ -36,7 +36,9 @@ export default function PaginaConfiguracion() {
       {consulta.datos ? (
         <FormularioComercial ajustes={consulta.datos} alGuardar={consulta.recargar} />
       ) : consulta.error ? null : (
-        <p className="text-neutral-700">Cargando la configuración…</p>
+        <p role="status" className="text-neutral-700">
+          Cargando la configuración…
+        </p>
       )}
     </div>
   );
