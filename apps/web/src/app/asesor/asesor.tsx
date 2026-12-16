@@ -1228,6 +1228,13 @@ function MenuCelular({
         aria-expanded={contactoAbierto}
         aria-controls={contactoAbierto ? idContacto : undefined}
         onClick={alContacto}
+        // El foco se queda en este botón al abrir la hoja: Escape la cierra también desde aquí.
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && contactoAbierto) {
+            e.stopPropagation();
+            alContacto();
+          }
+        }}
         className={ITEM_CELULAR}
       >
         <Icono d={ICONOS.contacto} />
