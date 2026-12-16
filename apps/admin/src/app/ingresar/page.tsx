@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import { claveSitioTurnstile } from '../../lib/configuracion';
 import type { MotivoSalida } from '../../lib/sesion';
 import { FormularioIngreso } from './formulario-ingreso';
@@ -15,15 +16,38 @@ export default async function PaginaIngreso({
   const { motivo } = await searchParams;
   const conocido = MOTIVOS.find((m) => m === motivo) ?? null;
   return (
-    <main
-      id="contenido"
-      className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 p-4 sm:p-6"
-    >
-      <header className="flex flex-col gap-1 text-center">
-        <p className="text-sm font-medium tracking-wide text-neutral-700 uppercase">Interoffice</p>
-        <h1 className="text-2xl font-semibold text-neutral-900">Panel administrativo</h1>
+    <div className="flex min-h-dvh flex-wrap bg-sol lg:min-h-[max(900px,100dvh)]">
+      {/* Diseño PanelIngreso: la marca en índigo a la izquierda y el formulario en una tarjeta. */}
+      <header className="flex flex-[1_1_420px] flex-col bg-indigo px-6 py-6 text-white sm:p-12 lg:sticky lg:top-0 lg:h-dvh lg:max-w-[560px] lg:min-h-[640px] lg:self-start">
+        <span className="self-start rounded-xl bg-white px-3 py-2">
+          <Image
+            src="/marca/logo-interoffice.webp"
+            alt="Comercializadora Interoffice S.A.S."
+            width={165}
+            height={48}
+            priority
+            unoptimized
+            className="h-12 w-auto"
+          />
+        </span>
+        <h1 className="mt-6 font-titulo text-2xl leading-[1.2] font-bold text-white sm:mt-auto sm:text-[34px]">
+          Panel de administración
+        </h1>
+        {/* En el celular la marca se acorta: el formulario queda en la primera pantalla. */}
+        <p className="mt-2.5 hidden max-w-[380px] text-lila-texto sm:block">
+          Catálogo, precios, clientes, inteligencia artificial y gasto del asesor.
+        </p>
+        <p className="mt-7 hidden border-t border-white/20 pt-4 text-sm text-lila-texto sm:block">
+          Acceso protegido: contraseña, código de su aplicación de autenticación y verificación de
+          Cloudflare.
+        </p>
       </header>
-      <FormularioIngreso claveSitio={claveSitioTurnstile()} motivo={conocido} />
-    </main>
+      <main
+        id="contenido"
+        className="flex flex-[999_1_520px] items-center justify-center px-4 py-10 sm:px-6"
+      >
+        <FormularioIngreso claveSitio={claveSitioTurnstile()} motivo={conocido} />
+      </main>
+    </div>
   );
 }

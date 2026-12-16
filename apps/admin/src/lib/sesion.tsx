@@ -33,6 +33,8 @@ const MOTIVOS: readonly MotivoSalida[] = ['vencida', 'cerrada', 'todas'];
 
 interface ContextoSesion {
   nombre: string;
+  /** El correo con que ingresó (el menú de la cuenta lo muestra). */
+  correo: string;
   /**
    * Llama a la API con el token CSRF de la sesión. Si la API pide reautenticación, abre el
    * diálogo (con `accion` como explicación) y repite la acción una vez; si la sesión se perdió,
@@ -57,7 +59,7 @@ export function useSesion(): ContextoSesion {
 type Estado =
   | { tipo: 'cargando' }
   | { tipo: 'sin_conexion'; mensaje: string; reintentando: boolean }
-  | { tipo: 'lista'; nombre: string };
+  | { tipo: 'lista'; nombre: string; correo: string };
 
 /** Mensajes entre pestañas del panel. Nunca llevan tokens: solo horas y motivos. */
 type MensajeCanal = { tipo: 'actividad'; en: number } | { tipo: 'salida'; motivo: MotivoSalida };
@@ -133,7 +135,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     pedirApi<RespuestaSesion>('auth/sesion', { senal: control.signal })
       .then((sesion) => {
         aplicarSesion(sesion);
-        setEstado({ tipo: 'lista', nombre: sesion.nombre });
+        setEstado({ tipo: 'lista', nombre: sesion.nombre, correo: sesion.correo });
       })
       .catch((error: unknown) => {
         if (control.signal.aborted) return;
@@ -340,7 +342,11 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
 
   const leerCsrf = useCallback(() => csrf.current, []);
   const nombre = lista ? estado.nombre : '';
-  const valor = useMemo<ContextoSesion>(() => ({ nombre, pedir, salir }), [nombre, pedir, salir]);
+  const correo = lista ? estado.correo : '';
+  const valor = useMemo<ContextoSesion>(
+    () => ({ nombre, correo, pedir, salir }),
+    [nombre, correo, pedir, salir],
+  );
 
   if (estado.tipo !== 'lista') {
     const sinConexion = estado.tipo === 'sin_conexion';
@@ -377,6 +383,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         abierto={dialogo !== null}
         accion={dialogo?.accion ?? null}
         csrf={leerCsrf}
+        correo={correo}
         alConfirmar={confirmar}
         alCancelar={() => terminarReautenticacion(false)}
         alPerderSesion={() => {

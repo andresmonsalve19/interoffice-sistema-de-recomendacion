@@ -109,7 +109,7 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
       aria-labelledby={idTitulo}
       className="flex flex-col gap-4"
     >
-      <p id={idTitulo} className="font-semibold text-neutral-900">
+      <p id={idTitulo} className="font-semibold text-tinta">
         Inventario de {producto.referencia}
       </p>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />

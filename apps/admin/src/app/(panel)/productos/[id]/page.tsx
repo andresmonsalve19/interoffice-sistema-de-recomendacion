@@ -64,8 +64,8 @@ export default function PaginaProducto() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Producto no encontrado</h1>
-        <p className="text-neutral-700">La dirección no corresponde a un producto.</p>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Producto no encontrado</h1>
+        <p className="text-suave">La dirección no corresponde a un producto.</p>
       </div>
     );
   }
@@ -76,7 +76,7 @@ export default function PaginaProducto() {
       {volver}
       {producto.error && !datos ? (
         <>
-          <h1 className="text-2xl font-semibold text-neutral-900">Producto</h1>
+          <h1 className="text-[28px] leading-tight font-bold text-indigo">Producto</h1>
           <ErrorCarga mensaje={producto.error} alReintentar={producto.recargar} />
         </>
       ) : null}
@@ -85,15 +85,15 @@ export default function PaginaProducto() {
       ) : null}
       {!datos ? (
         producto.error ? null : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando producto…
           </p>
         )
       ) : (
         <>
           <div>
-            <h1 className="text-2xl font-semibold text-neutral-900">{datos.referencia}</h1>
-            <p className="mt-1 text-neutral-700">{datos.nombre}</p>
+            <h1 className="text-[28px] leading-tight font-bold text-indigo">{datos.referencia}</h1>
+            <p className="mt-1 text-suave">{datos.nombre}</p>
             <p className="mt-2 flex flex-wrap gap-2">
               <Etiqueta tono={datos.activo ? 'bien' : 'apagado'}>
                 {datos.activo ? 'Visible para clientes' : 'Oculto'}
@@ -111,8 +111,8 @@ export default function PaginaProducto() {
             }}
           />
           <Tarjeta>
-            <h2 className="text-lg font-semibold text-neutral-900">Inventario</h2>
-            <p className="mt-1 text-sm text-neutral-700">
+            <h2 className="text-[19px] leading-snug font-bold text-tinta">Inventario</h2>
+            <p className="mt-1 text-sm text-suave">
               Ahora: {ESTADOS_PRODUCTO[datos.estado]}
               {datos.stock === null ? '' : `, ${numero(datos.stock)} unidades`}.
             </p>
@@ -137,8 +137,8 @@ export default function PaginaProducto() {
           {/* Se vuelve a pedir cuando el producto cambia (un cambio de inventario deja otro). */}
           <Movimientos key={datos.updatedAt} id={datos.id} />
           <Tarjeta>
-            <h2 className="text-lg font-semibold text-neutral-900">Imágenes y paquetes</h2>
-            <p className="mt-1 text-sm text-neutral-700">
+            <h2 className="text-[19px] leading-snug font-bold text-tinta">Imágenes y paquetes</h2>
+            <p className="mt-1 text-sm text-suave">
               {datos.imagenes.length === 0
                 ? 'No tiene imágenes.'
                 : `${numero(datos.imagenes.length)} ${datos.imagenes.length === 1 ? 'imagen' : 'imágenes'}.`}{' '}
@@ -146,7 +146,7 @@ export default function PaginaProducto() {
                 ? 'No está en ningún paquete.'
                 : `Está en: ${datos.paquetes.map((paquete) => paquete.nombre).join(', ')}.`}
             </p>
-            <p className="mt-1 text-sm text-neutral-700">
+            <p className="mt-1 text-sm text-suave">
               Las imágenes y los paquetes se administran en una entrega siguiente del panel.
             </p>
           </Tarjeta>
@@ -267,7 +267,7 @@ function DatosCatalogo({
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Datos del catálogo</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Datos del catálogo</h2>
       <form ref={formulario} onSubmit={enviar} noValidate className="mt-4 flex flex-col gap-4">
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -351,21 +351,21 @@ function DatosCatalogo({
           </Boton>
         </div>
       </form>
-      <dl className="mt-6 grid gap-3 border-t border-neutral-200 pt-4 text-sm sm:grid-cols-2">
+      <dl className="mt-6 grid gap-3 border-t border-filete pt-4 text-sm sm:grid-cols-2">
         <div>
-          <dt className="font-medium text-neutral-900">Otros nombres (alias)</dt>
-          <dd className="text-neutral-700">
+          <dt className="font-medium text-tinta">Otros nombres (alias)</dt>
+          <dd className="text-suave">
             {producto.alias.length > 0 ? producto.alias.join(' · ') : 'Ninguno.'}
           </dd>
         </div>
         <div>
-          <dt className="font-medium text-neutral-900">Características</dt>
-          <dd className="text-neutral-700">
+          <dt className="font-medium text-tinta">Características</dt>
+          <dd className="text-suave">
             {caracteristicas.length > 0 ? caracteristicas.join(' · ') : 'Ninguna.'}
           </dd>
         </div>
       </dl>
-      <p className="mt-2 text-sm text-neutral-700">
+      <p className="mt-2 text-sm text-suave">
         Los alias y las características se editan en una entrega siguiente del panel.
       </p>
     </Tarjeta>
@@ -383,13 +383,13 @@ function Precios({
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Precios por lista</h2>
-      <p className="mt-1 text-sm text-neutral-700">En pesos, sin IVA.</p>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Precios por lista</h2>
+      <p className="mt-1 text-sm text-suave">En pesos, sin IVA.</p>
       <div className="mt-4">
         {listas.error ? (
           <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} />
         ) : !listas.datos ? (
-          <p className="text-neutral-700">Cargando listas…</p>
+          <p className="text-suave">Cargando listas…</p>
         ) : (
           <Tabla titulo={`Precios de ${producto.referencia}`}>
             <Encabezado>
@@ -407,7 +407,7 @@ function Precios({
                   <tr key={lista.id} className={FILA}>
                     <th scope="row" className={`${TD} text-left font-normal`}>
                       Lista {lista.numero}
-                      <span className="block text-neutral-700">{lista.nombre}</span>
+                      <span className="block text-suave">{lista.nombre}</span>
                     </th>
                     <td className={`${TD} text-right`}>
                       <EditorPrecio
@@ -440,17 +440,17 @@ function Movimientos({ id }: { id: string }) {
   const paginas = datos ? Math.max(1, Math.ceil(datos.total / MOVIMIENTOS_POR_PAGINA)) : 1;
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Movimientos de stock</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Movimientos de stock</h2>
       <div className="mt-4 flex flex-col gap-3">
         {movimientos.error ? (
           <ErrorCarga mensaje={movimientos.error} alReintentar={movimientos.recargar} />
         ) : null}
         {!datos ? (
           movimientos.error ? null : (
-            <p className="text-neutral-700">Cargando movimientos…</p>
+            <p className="text-suave">Cargando movimientos…</p>
           )
         ) : datos.total === 0 ? (
-          <p className="text-neutral-700">Aún no hay movimientos.</p>
+          <p className="text-suave">Aún no hay movimientos.</p>
         ) : (
           <>
             <Tabla titulo="Movimientos de stock" ocupada={movimientos.cargando}>
@@ -495,7 +495,7 @@ function Movimientos({ id }: { id: string }) {
                 >
                   Más recientes
                 </Boton>
-                <p className="text-sm text-neutral-700" aria-live="polite">
+                <p className="text-sm text-suave" aria-live="polite">
                   Página {numero(pagina)} de {numero(paginas)}
                 </p>
                 <Boton

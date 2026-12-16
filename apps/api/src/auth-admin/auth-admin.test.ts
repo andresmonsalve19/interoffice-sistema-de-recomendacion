@@ -574,6 +574,7 @@ describe('autenticación del admin (HTTP)', () => {
       expect(sesion.statusCode).toBe(200);
       expect(sesion.json()).toEqual({
         nombre: 'Admin de prueba',
+        correo: CORREO,
         csrf: tokenCsrf(completa),
         reautenticacionHasta: null,
         venceAt: new Date(ahora + 8 * 3_600_000).toISOString(),

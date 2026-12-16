@@ -34,7 +34,7 @@ const DEFINICION = { q: 'texto', de: ['producto', 'paquete'] } as const;
 
 export default function PaginaLista() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando lista…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando lista…</p>}>
       <ListaDePrecios />
     </Suspense>
   );
@@ -56,8 +56,8 @@ function ListaDePrecios() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Lista no encontrada</h1>
-        <p className="text-neutral-700">La dirección no corresponde a una lista de precios.</p>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Lista no encontrada</h1>
+        <p className="text-suave">La dirección no corresponde a una lista de precios.</p>
       </div>
     );
   }
@@ -67,7 +67,7 @@ function ListaDePrecios() {
       {volver}
       {lista.error && !datos ? (
         <>
-          <h1 className="text-2xl font-semibold text-neutral-900">Lista de precios</h1>
+          <h1 className="text-[28px] leading-tight font-bold text-indigo">Lista de precios</h1>
           <ErrorCarga mensaje={lista.error} alReintentar={lista.recargar} />
         </>
       ) : null}
@@ -76,17 +76,17 @@ function ListaDePrecios() {
       ) : null}
       {!datos ? (
         lista.error ? null : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando lista…
           </p>
         )
       ) : (
         <>
           <div>
-            <h1 className="text-2xl font-semibold text-neutral-900">
+            <h1 className="text-[28px] leading-tight font-bold text-indigo">
               Lista {datos.numero}: {datos.nombre}
             </h1>
-            <p className="mt-1 text-neutral-700">
+            <p className="mt-1 text-suave">
               {datos.esDefault
                 ? 'Lista por defecto: la ven los clientes que se registran solos y los asignados a ella, al entrar con su documento y su contraseña.'
                 : 'La ven solo los clientes asignados a ella, al entrar con su documento y su contraseña.'}{' '}
@@ -174,7 +174,7 @@ function DatosLista({ lista, alGuardar }: { lista: Lista; alGuardar: () => void 
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Datos de la lista</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Datos de la lista</h2>
       <form onSubmit={enviar} noValidate className="mt-4 flex max-w-2xl flex-col gap-4">
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
         <Campo
@@ -235,8 +235,8 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Precios</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Precios</h2>
+      <p className="mt-1 text-sm text-suave">
         En pesos, sin IVA. Para poner el precio de un producto que no aparece aquí, abra su ficha en
         Productos.
       </p>
@@ -279,12 +279,7 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
           />
         ) : null}
         {/* Recibe el foco cuando se quita un precio y su fila desaparece. */}
-        <p
-          ref={total}
-          tabIndex={-1}
-          role="status"
-          className="text-sm text-neutral-700 outline-none"
-        >
+        <p ref={total} tabIndex={-1} role="status" className="text-sm text-suave outline-none">
           {precios.cargando
             ? 'Cargando precios…'
             : datos
@@ -308,7 +303,7 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
               <tbody>
                 {datos.filas.length === 0 ? (
                   <tr>
-                    <td colSpan={3} className={`${TD} py-6 text-center text-neutral-700`}>
+                    <td colSpan={3} className={`${TD} py-6! text-center text-suave!`}>
                       No hay precios con estos filtros.
                     </td>
                   </tr>
@@ -340,7 +335,7 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
                             >
                               {fila.producto.referencia}
                             </Link>
-                            <span className="block text-neutral-700">
+                            <span className="block text-suave">
                               {fila.producto.nombre}
                               {fila.producto.activo ? '' : ' · oculto'}
                             </span>
@@ -348,7 +343,7 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
                         ) : (
                           <>
                             <span className="font-medium">{nombre}</span>
-                            <span className="block text-neutral-700">Paquete</span>
+                            <span className="block text-suave">Paquete</span>
                           </>
                         )}
                       </th>

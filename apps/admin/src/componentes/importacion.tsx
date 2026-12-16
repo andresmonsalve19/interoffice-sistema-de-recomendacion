@@ -5,7 +5,7 @@ import { Etiqueta } from './tabla';
 import { FOCO } from './ui';
 
 /** Un enlace con forma de botón principal (p. ej. «Nueva importación»). */
-export const ENLACE_BOTON = `inline-flex min-h-11 items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-base font-medium text-white hover:bg-neutral-700 ${FOCO}`;
+export const ENLACE_BOTON = `inline-flex min-h-11 items-center justify-center rounded-boton bg-accion px-[18px] text-[15px] font-semibold text-white shadow-boton hover:bg-accion-osc ${FOCO}`;
 
 const TONO_ESTADO = {
   PENDIENTE: 'neutro',

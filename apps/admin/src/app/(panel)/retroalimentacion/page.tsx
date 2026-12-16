@@ -42,7 +42,7 @@ type Respuesta = Pagina<RetroFila> & { resumen: { positivas: number; negativas: 
 
 export default function PaginaRetroalimentacion() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando calificaciones…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando calificaciones…</p>}>
       <Retroalimentacion />
     </Suspense>
   );
@@ -61,8 +61,8 @@ function Retroalimentacion() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Retroalimentación</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Retroalimentación</h1>
+        <p className="mt-1 text-suave">
           Las calificaciones «Útil» y «No útil» que dejaron los clientes, con su comentario y la
           respuesta del asesor que calificaron. Ver cada página queda registrado en la auditoría,
           porque los comentarios pueden traer datos personales.
@@ -117,7 +117,7 @@ function Retroalimentacion() {
 
       <Resumen resumen={datos?.resumen ?? null} />
 
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {retro.cargando
           ? 'Cargando calificaciones…'
           : datos
@@ -150,7 +150,7 @@ function Retroalimentacion() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={5} className={`${TD} py-6! text-center text-suave!`}>
                     No hay calificaciones con estos filtros.
                   </td>
                 </tr>
@@ -174,13 +174,11 @@ function Retroalimentacion() {
                     <div className="max-w-md wrap-anywhere">
                       {fila.mensaje ? (
                         <>
-                          <span className="block text-xs font-medium text-neutral-700">
+                          <span className="block text-xs font-medium text-suave">
                             {NOMBRE_ROL[fila.mensaje.rol]}
                           </span>
                           {fila.mensaje.extracto === null ? (
-                            <span className="text-neutral-700">
-                              Lea el mensaje en la conversación.
-                            </span>
+                            <span className="text-suave">Lea el mensaje en la conversación.</span>
                           ) : (
                             <span className="whitespace-pre-line">{fila.mensaje.extracto}</span>
                           )}
@@ -224,8 +222,8 @@ function Resumen({ resumen }: { resumen: { positivas: number; negativas: number 
   if (resumen === null) {
     return (
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Resumen del periodo</h2>
-        <p className="mt-1 text-neutral-700">Cargando…</p>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Resumen del periodo</h2>
+        <p className="mt-1 text-suave">Cargando…</p>
       </Tarjeta>
     );
   }
@@ -233,14 +231,14 @@ function Resumen({ resumen }: { resumen: { positivas: number; negativas: number 
   const total = positivas + negativas;
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Resumen del periodo</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Resumen del periodo</h2>
+      <p className="mt-1 text-sm text-suave">
         Tiene en cuenta las fechas y el comentario elegidos, pero no la calificación.
       </p>
       {total === 0 ? (
-        <p className="mt-1 text-neutral-700">Aún no hay calificaciones en este periodo.</p>
+        <p className="mt-1 text-suave">Aún no hay calificaciones en este periodo.</p>
       ) : (
-        <p className="mt-1 text-neutral-900">
+        <p className="mt-1 text-tinta">
           {numero(positivas)} {positivas === 1 ? 'útil' : 'útiles'} (
           {porcentaje((positivas / total) * 100)}) y {numero(negativas)}{' '}
           {negativas === 1 ? 'no útil' : 'no útiles'} ({porcentaje((negativas / total) * 100)}).

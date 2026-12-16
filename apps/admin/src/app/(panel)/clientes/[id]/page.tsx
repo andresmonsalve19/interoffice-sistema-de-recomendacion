@@ -56,8 +56,8 @@ export default function PaginaCliente() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Cliente no encontrado</h1>
-        <p className="text-neutral-700">La dirección no corresponde a un cliente.</p>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Cliente no encontrado</h1>
+        <p className="text-suave">La dirección no corresponde a un cliente.</p>
       </div>
     );
   }
@@ -67,7 +67,7 @@ export default function PaginaCliente() {
       {volver}
       {cliente.error && !datos ? (
         <>
-          <h1 className="text-2xl font-semibold text-neutral-900">Cliente</h1>
+          <h1 className="text-[28px] leading-tight font-bold text-indigo">Cliente</h1>
           <ErrorCarga mensaje={cliente.error} alReintentar={cliente.recargar} />
         </>
       ) : null}
@@ -76,15 +76,15 @@ export default function PaginaCliente() {
       ) : null}
       {!datos ? (
         cliente.error ? null : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando cliente…
           </p>
         )
       ) : (
         <>
           <div>
-            <h1 className="text-2xl font-semibold text-neutral-900">{datos.nombre}</h1>
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-neutral-700">
+            <h1 className="text-[28px] leading-tight font-bold text-indigo">{datos.nombre}</h1>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-suave">
               <span className="tabular-nums">{documentoCompleto(datos)}</span>
               <span aria-hidden="true">·</span>
               <span>
@@ -246,8 +246,8 @@ function DatosCliente({
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Datos del cliente</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Datos del cliente</h2>
+      <p className="mt-1 text-sm text-suave">
         Cambiar el documento, el correo o la lista, o desactivarlo, cierra las sesiones abiertas del
         cliente. Su contraseña se maneja aparte, en «Contraseña».
       </p>
@@ -355,22 +355,22 @@ function DatosCliente({
 function Registro({ cliente }: { cliente: ClienteDetalle }) {
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Registro</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Registro</h2>
       <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-[max-content_1fr]">
-        <dt className="font-medium text-neutral-900">Origen</dt>
-        <dd className="text-neutral-700">{ORIGENES_CLIENTE[cliente.origen]}</dd>
-        <dt className="font-medium text-neutral-900">Autorización de datos</dt>
-        <dd className="text-neutral-700">
+        <dt className="font-medium text-tinta">Origen</dt>
+        <dd className="text-suave">{ORIGENES_CLIENTE[cliente.origen]}</dd>
+        <dt className="font-medium text-tinta">Autorización de datos</dt>
+        <dd className="text-suave">
           {cliente.habeasDataAt
             ? `${fechaHora(cliente.habeasDataAt)}${cliente.habeasDataVersion ? ` (versión ${cliente.habeasDataVersion})` : ''}`
             : 'Sin registro'}
         </dd>
-        <dt className="font-medium text-neutral-900">Cotizaciones</dt>
-        <dd className="text-neutral-700">{numero(cliente.cotizaciones)}</dd>
-        <dt className="font-medium text-neutral-900">Creado</dt>
-        <dd className="text-neutral-700">{fechaHora(cliente.createdAt)}</dd>
-        <dt className="font-medium text-neutral-900">Última modificación</dt>
-        <dd className="text-neutral-700">{fechaHora(cliente.updatedAt)}</dd>
+        <dt className="font-medium text-tinta">Cotizaciones</dt>
+        <dd className="text-suave">{numero(cliente.cotizaciones)}</dd>
+        <dt className="font-medium text-tinta">Creado</dt>
+        <dd className="text-suave">{fechaHora(cliente.createdAt)}</dd>
+        <dt className="font-medium text-tinta">Última modificación</dt>
+        <dd className="text-suave">{fechaHora(cliente.updatedAt)}</dd>
       </dl>
     </Tarjeta>
   );
@@ -439,8 +439,8 @@ function Contrasena({ idCliente }: { idCliente: string }) {
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Contraseña</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Contraseña</h2>
+      <p className="mt-1 text-sm text-suave">
         El cliente entra con su documento y su contraseña. Si la olvidó, o dice que no fue él quien
         la creó, bórrela: la próxima vez que entre crea una nueva y le avisamos a su correo.
       </p>
@@ -455,21 +455,21 @@ function Contrasena({ idCliente }: { idCliente: string }) {
         ) : null}
         {!datos ? (
           estado.error ? null : (
-            <p role="status" className="text-neutral-700">
+            <p role="status" className="text-suave">
               Cargando…
             </p>
           )
         ) : (
           <>
             <div ref={textoEstado} tabIndex={-1} className="flex flex-col gap-1 outline-none">
-              <p className="text-neutral-700">
+              <p className="text-suave">
                 {datos.tiene
                   ? datos.creadaAt
                     ? conPunto(`Tiene contraseña, creada el ${fechaHora(datos.creadaAt)}`)
                     : 'Tiene contraseña.'
                   : 'No tiene contraseña: la crea la próxima vez que entre.'}
               </p>
-              <p className="text-neutral-700">
+              <p className="text-suave">
                 {datos.bloqueado
                   ? `Bloqueado: se escribieron ${numero(datos.fallidos)} contraseñas equivocadas en 24 horas (el tope es ${numero(datos.maximo)}). ${conPunto(`No puede entrar${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}`)}`
                   : `${numero(datos.fallidos)} de ${numero(datos.maximo)} contraseñas equivocadas en 24 horas. No está bloqueado.`}
@@ -478,7 +478,7 @@ function Contrasena({ idCliente }: { idCliente: string }) {
             {/* Mientras se confirma el borrado, una sola acción a la vista. */}
             {datos.fallidos > 0 && !confirmando ? (
               <div className="flex flex-col gap-2">
-                <p className="text-sm text-neutral-700">
+                <p className="text-sm text-suave">
                   Si no fue el cliente quien las escribió, liberar los intentos le da a esa persona
                   otros {numero(datos.maximo)}. Confírmelo con el cliente antes.
                 </p>
@@ -563,8 +563,8 @@ function Supresion({ cliente }: { cliente: ClienteDetalle }) {
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Suprimir los datos</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Suprimir los datos</h2>
+      <p className="mt-1 text-sm text-suave">
         Para atender una solicitud de supresión. Borra al cliente, su contraseña y sus sesiones; sus
         cotizaciones quedan sin cliente. No se puede deshacer. Para que solo deje de ver su lista,
         desactívelo.

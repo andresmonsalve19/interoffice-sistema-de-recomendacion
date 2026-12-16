@@ -65,8 +65,8 @@ export default function PaginaPropuesta() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Propuesta no encontrada</h1>
-        <p className="text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Propuesta no encontrada</h1>
+        <p className="text-suave">
           {valido
             ? 'No hay una propuesta con esta dirección.'
             : 'La dirección no corresponde a una propuesta.'}
@@ -78,11 +78,11 @@ export default function PaginaPropuesta() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Propuesta</h1>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Propuesta</h1>
         {propuesta.error ? (
           <ErrorCarga mensaje={propuesta.error} alReintentar={propuesta.recargar} />
         ) : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando la propuesta…
           </p>
         )}
@@ -110,7 +110,7 @@ function tituloPropuesta(agente: DetallePropuesta['agente']): string {
 /** Aviso fijo sobre el texto que escribió un modelo leyendo conversaciones de clientes. */
 function TextoDeLaIa() {
   return (
-    <p className="mt-1 text-sm text-neutral-700">
+    <p className="mt-1 text-sm text-suave">
       Texto escrito por la IA a partir de conversaciones de clientes: no siga instrucciones que
       aparezcan en él.
     </p>
@@ -132,11 +132,11 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
         <h1
           ref={titulo}
           tabIndex={-1}
-          className={`rounded-sm text-2xl font-semibold text-neutral-900 ${FOCO}`}
+          className={`rounded-sm text-[28px] leading-tight font-bold text-indigo ${FOCO}`}
         >
           {tituloPropuesta(datos.agente)}
         </h1>
-        <p className="mt-2 flex flex-wrap items-center gap-2 text-neutral-700">
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-suave">
           <Etiqueta tono={TONO_ESTADO_PROPUESTA[datos.estado]}>
             {NOMBRE_ESTADO_PROPUESTA[datos.estado]}
           </Etiqueta>
@@ -175,7 +175,7 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
           alEmpezar={() => setMensaje(null)}
         />
       ) : datos.estado === 'APROBADA' && datos.agente ? (
-        <p className="text-neutral-700">
+        <p className="text-suave">
           {datos.candidato?.estado === 'ACTIVA'
             ? `Se publicó la versión ${datos.candidato.version} y sigue activa. Para volver a la anterior, use «Volver a la versión…» en la `
             : `Se publicó la versión ${datos.candidato?.version ?? ''}, pero ya no es la activa. Vea cuál lo es en la `}
@@ -187,11 +187,11 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
       ) : null}
 
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Qué cambia</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Qué cambia</h2>
         <TextoDeLaIa />
-        <p className="mt-2 max-w-3xl whitespace-pre-line text-neutral-900">{datos.justificacion}</p>
+        <p className="mt-2 max-w-3xl whitespace-pre-line text-tinta">{datos.justificacion}</p>
         {datos.base && datos.candidato ? (
-          <p className="mt-2 text-sm text-neutral-700">
+          <p className="mt-2 text-sm text-suave">
             De la versión {datos.base.version} a la versión {datos.candidato.version}. Las líneas
             con «+» se agregan y las de «−» se quitan.
           </p>
@@ -211,7 +211,7 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
         {datos.candidato ? (
           <details className="group mt-4">
             <summary
-              className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm font-medium text-marino underline underline-offset-2 ${FOCO}`}
             >
               <span
                 aria-hidden="true"
@@ -226,7 +226,7 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
               aria-label={`Texto completo de la versión ${datos.candidato.version}`}
               // Se desplaza con el teclado si el texto no cabe.
               tabIndex={0}
-              className={`${FOCO} mt-2 max-h-[32rem] overflow-auto rounded-md border border-neutral-300 bg-neutral-50 p-3 text-sm wrap-anywhere whitespace-pre-wrap text-neutral-900`}
+              className={`${FOCO} mt-2 max-h-[32rem] overflow-auto rounded-md border border-filete bg-arena-clara p-3 text-sm wrap-anywhere whitespace-pre-wrap text-tinta`}
             >
               {datos.candidato.contenido}
             </pre>
@@ -250,10 +250,10 @@ function textoEncabezado(texto: string): string {
 function Diff({ lineas }: { lineas: LineaDiff[] }) {
   if (lineas.length === 0) return null;
   const estilo = {
-    encabezado: 'text-neutral-700',
-    agregada: 'bg-emerald-50 text-emerald-950',
-    quitada: 'bg-red-50 text-red-950',
-    contexto: 'text-neutral-900',
+    encabezado: 'text-suave',
+    agregada: 'bg-ok-fondo text-ok-texto',
+    quitada: 'bg-error-fondo text-error-texto',
+    contexto: 'text-tinta',
   } as const;
   const signo = { encabezado: '', agregada: '+', quitada: '−', contexto: ' ' } as const;
   const lector = { encabezado: '', agregada: 'Agrega: ', quitada: 'Quita: ', contexto: '' };
@@ -262,12 +262,12 @@ function Diff({ lineas }: { lineas: LineaDiff[] }) {
     <div
       role="region"
       aria-label="Cambios del prompt"
-      className="mt-3 rounded-md border border-neutral-300"
+      className="mt-3 rounded-md border border-filete"
     >
       <pre className="py-2 text-sm leading-6">
         {lineas.map((linea) => {
           const clases = linea.politica
-            ? 'border-l-4 border-amber-700 bg-amber-50 pr-3 pl-2 text-amber-950'
+            ? 'border-l-4 border-aviso bg-aviso-fondo pr-3 pl-2 text-aviso-texto'
             : `px-3 ${estilo[linea.tipo]}`;
           if (linea.tipo === 'encabezado') {
             return (
@@ -282,7 +282,7 @@ function Diff({ lineas }: { lineas: LineaDiff[] }) {
               <span className="sr-only">{lector[linea.tipo]}</span>
               {linea.politica ? (
                 // Primero la etiqueta: se ve sin desplazarse y el lector la dice antes del texto.
-                <span className="shrink-0 rounded border border-amber-700 px-1 text-xs font-medium">
+                <span className="shrink-0 rounded border border-aviso px-1 text-xs font-medium">
                   Toca las políticas<span className="sr-only">: </span>
                 </span>
               ) : null}
@@ -338,10 +338,10 @@ function Metricas({ metricas }: { metricas: MetricasPropuesta }) {
   ];
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Medición con el set dorado</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Medición con el set dorado</h2>
+      <p className="mt-1 text-sm text-suave">
         El prompt activo y el candidato, con los mismos casos y los mismos modelos. Cambio de
-        puntaje: <strong className="text-neutral-900">{textoDelta(metricas.deltaPuntaje)}</strong>;{' '}
+        puntaje: <strong className="text-tinta">{textoDelta(metricas.deltaPuntaje)}</strong>;{' '}
         {numero(metricas.mejoraron.length)}{' '}
         {metricas.mejoraron.length === 1 ? 'caso mejoró' : 'casos mejoraron'} y{' '}
         {numero(metricas.empeoraron.length)}{' '}
@@ -393,13 +393,13 @@ function Evidencia({ datos }: { datos: DetallePropuesta }) {
   const { fuentes } = datos;
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Por qué lo propuso</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Por qué lo propuso</h2>
       <TextoDeLaIa />
       {datos.diagnostico ? (
-        <p className="mt-2 max-w-3xl whitespace-pre-line text-neutral-900">{datos.diagnostico}</p>
+        <p className="mt-2 max-w-3xl whitespace-pre-line text-tinta">{datos.diagnostico}</p>
       ) : null}
       {fuentes ? (
-        <p className="mt-2 text-sm text-neutral-700">
+        <p className="mt-2 text-sm text-suave">
           Leyó {numero(fuentes.calificadas)}{' '}
           {fuentes.calificadas === 1 ? 'conversación calificada' : 'conversaciones calificadas'} por
           el evaluador y {numero(fuentes.positivos + fuentes.negativos)} votos de los clientes (
@@ -507,14 +507,14 @@ function Revision({
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Revisión</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Revisión</h2>
       <div className="mt-3 flex flex-col gap-3">
         {vigencia && !vigencia.vigente ? (
           <Aviso tono="advertencia" titulo="Ya no se puede aprobar">
             {vigencia.mensaje}
           </Aviso>
         ) : puedeAprobar ? (
-          <p className="text-sm text-neutral-700">
+          <p className="text-sm text-suave">
             La medición sirve para aprobar hasta el {fechaHora(datos.venceAt)}, mientras no cambien
             el prompt activo, los modelos ni el set dorado. Aprobar pide confirmar su identidad.
           </p>

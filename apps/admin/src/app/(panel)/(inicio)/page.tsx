@@ -31,32 +31,32 @@ export default function Inicio() {
   const { nombre } = useSesion();
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold text-neutral-900">Hola, {nombre}</h1>
+      <h1 className="text-[28px] leading-tight font-bold text-indigo">Hola, {nombre}</h1>
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Catálogo y clientes</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Catálogo y clientes</h2>
         <Atajos atajos={ATAJOS} />
       </Tarjeta>
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">IA y seguimiento</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">IA y seguimiento</h2>
         <Atajos atajos={ATAJOS_SEGUIMIENTO} />
       </Tarjeta>
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">En preparación</h2>
-        <p className="mt-1 text-neutral-700">
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">En preparación</h2>
+        <p className="mt-1 text-suave">
           Estas secciones se agregan al panel en las próximas entregas:
         </p>
-        <ul className="mt-3 list-disc pl-5 text-neutral-900">
+        <ul className="mt-3 list-disc pl-5 text-tinta">
           {PROXIMAS.map((seccion) => (
             <li key={seccion}>{seccion}</li>
           ))}
         </ul>
       </Tarjeta>
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Su cuenta</h2>
-        <p className="mt-1 text-neutral-700">
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Su cuenta</h2>
+        <p className="mt-1 text-suave">
           Cambie su contraseña, genere códigos de recuperación nuevos o cierre la sesión en todos
           los equipos desde{' '}
-          <Link href="/cuenta" className={`text-sky-800 underline underline-offset-2 ${FOCO}`}>
+          <Link href="/cuenta" className={`text-marino underline underline-offset-2 ${FOCO}`}>
             Mi cuenta
           </Link>
           .
@@ -73,11 +73,11 @@ function Atajos({ atajos }: { atajos: readonly (readonly [string, string, string
         <li key={ruta}>
           <Link
             href={ruta}
-            className={`inline-flex min-h-11 items-center font-medium text-sky-800 underline underline-offset-2 ${FOCO}`}
+            className={`inline-flex min-h-11 items-center font-medium text-marino underline underline-offset-2 ${FOCO}`}
           >
             {nombre}
           </Link>
-          <span className="text-neutral-700">: {texto}</span>
+          <span className="text-suave">: {texto}</span>
         </li>
       ))}
     </ul>

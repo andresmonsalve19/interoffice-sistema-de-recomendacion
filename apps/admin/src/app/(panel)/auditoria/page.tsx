@@ -67,7 +67,7 @@ const OPCIONES_ENTIDAD = Object.entries(NOMBRE_ENTIDAD).sort((a, b) =>
 
 export default function PaginaAuditoria() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando la auditoría…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando la auditoría…</p>}>
       <Auditoria />
     </Suspense>
   );
@@ -138,8 +138,8 @@ function Auditoria() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Auditoría</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Auditoría</h1>
+        <p className="mt-1 text-suave">
           Cada cambio del panel, cada ingreso y cada consulta de una conversación, una cotización o
           una página de retroalimentación, del más reciente al más antiguo. Los registros no se
           pueden editar ni borrar. Se muestran solo los campos que se guardan en la auditoría: nunca
@@ -148,7 +148,7 @@ function Auditoria() {
       </div>
 
       {conActor ? (
-        <p className="flex flex-wrap items-center gap-x-4 text-sm text-neutral-800">
+        <p className="flex flex-wrap items-center gap-x-4 text-sm text-tinta">
           <span>Solo lo que hizo {conActor}.</span>
           <Link
             href={`/auditoria${consulta({ ...filtros, actorId: '' })}`}
@@ -212,7 +212,7 @@ function Auditoria() {
           desactualizado={primera.datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {primera.cargando
           ? 'Cargando la auditoría…'
           : primera.datos
@@ -252,7 +252,7 @@ function Auditoria() {
             <tbody>
               {filas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={6} className={`${TD} py-6! text-center text-suave!`}>
                     No hay registros con estos filtros.
                   </td>
                 </tr>
@@ -286,7 +286,7 @@ function Auditoria() {
               </Boton>
             </div>
           ) : filas.length > 0 ? (
-            <p ref={finalRef} tabIndex={-1} className={`text-sm text-neutral-700 ${FOCO}`}>
+            <p ref={finalRef} tabIndex={-1} className={`text-sm text-suave ${FOCO}`}>
               No hay registros más antiguos.
             </p>
           ) : null}
@@ -346,7 +346,7 @@ function Registro({
       <td className={TD}>
         {nombreEntidad(fila.entidad)}
         {fila.entidadId ? (
-          <span className="block text-xs text-neutral-700">
+          <span className="block text-xs text-suave">
             {ficha ? (
               <Link href={ficha} className={ENLACE}>
                 <code className="wrap-anywhere">{fila.entidadId}</code>
@@ -364,7 +364,7 @@ function Registro({
         ) : (
           <details>
             <summary
-              className={`min-h-11 cursor-pointer py-2 text-sky-800 underline underline-offset-2 ${FOCO}`}
+              className={`min-h-11 cursor-pointer py-2 text-marino underline underline-offset-2 ${FOCO}`}
             >
               {numero(lista.length)} {lista.length === 1 ? 'campo' : 'campos'}
               {fila.antes === null ? ' (nuevo)' : fila.despues === null ? ' (borrado)' : ''}
@@ -372,10 +372,8 @@ function Registro({
             <dl className="mt-2 flex flex-col gap-1.5">
               {lista.map((cambio) => (
                 <div key={cambio.campo}>
-                  <dt className="text-xs font-semibold text-neutral-900">
-                    {nombreCampo(cambio.campo)}
-                  </dt>
-                  <dd className="text-xs wrap-anywhere text-neutral-800">
+                  <dt className="text-xs font-semibold text-tinta">{nombreCampo(cambio.campo)}</dt>
+                  <dd className="text-xs wrap-anywhere text-tinta">
                     {fila.antes === null ? (
                       valorLegible(cambio.despues)
                     ) : fila.despues === null ? (
@@ -383,7 +381,7 @@ function Registro({
                     ) : (
                       <>
                         <span className="sr-only">Antes: </span>
-                        <del className="text-neutral-700">{valorLegible(cambio.antes)}</del>
+                        <del className="text-suave">{valorLegible(cambio.antes)}</del>
                         <span aria-hidden="true"> → </span>
                         <span className="sr-only">. Después: </span>
                         <ins className="font-medium no-underline">

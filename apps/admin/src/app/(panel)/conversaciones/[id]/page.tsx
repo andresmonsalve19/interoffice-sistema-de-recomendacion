@@ -57,8 +57,10 @@ export default function PaginaConversacion() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Conversación no encontrada</h1>
-        <p className="text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">
+          Conversación no encontrada
+        </h1>
+        <p className="text-suave">
           {valido
             ? 'No hay una conversación con esta dirección: pudo borrarse.'
             : 'La dirección no corresponde a una conversación.'}
@@ -70,11 +72,11 @@ export default function PaginaConversacion() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Conversación</h1>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Conversación</h1>
         {conversacion.error ? (
           <ErrorCarga mensaje={conversacion.error} alReintentar={conversacion.recargar} />
         ) : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando la conversación…
           </p>
         )}
@@ -92,14 +94,14 @@ export default function PaginaConversacion() {
     <div className="flex flex-col gap-6">
       {volver}
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">
           Conversación del {fechaHora(datos.createdAt)}
         </h1>
-        <p className="mt-1 text-neutral-700">
+        <p className="mt-1 text-suave">
           Solo lectura. Abrirla quedó registrado en la auditoría con su nombre y la hora.
         </p>
         {datos.memoriaDesdeConversacion && !datos.suprimida && datos.mensajes.length > 0 ? (
-          <p className="mt-2 text-sm text-neutral-700">
+          <p className="mt-2 text-sm text-suave">
             ¿Salió bien?{' '}
             <Link href={`/ia/casos/nuevo?conversacion=${datos.id}`} className={ENLACE_SUELTO}>
               Guardar esta conversación como caso exitoso
@@ -110,7 +112,9 @@ export default function PaginaConversacion() {
       </div>
 
       <Tarjeta>
-        <h2 className="mb-3 text-lg font-semibold text-neutral-900">Datos de la conversación</h2>
+        <h2 className="mb-3 text-[19px] leading-snug font-bold text-tinta">
+          Datos de la conversación
+        </h2>
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           <Dato termino="Cliente">
             {datos.cliente ? (
@@ -146,8 +150,8 @@ export default function PaginaConversacion() {
         </dl>
         {datos.resumen ? (
           <div className="mt-4">
-            <h3 className="text-sm font-semibold text-neutral-900">Resumen del evaluador</h3>
-            <p className="mt-1 text-sm whitespace-pre-line text-neutral-800">{datos.resumen}</p>
+            <h3 className="text-sm font-semibold text-tinta">Resumen del evaluador</h3>
+            <p className="mt-1 text-sm whitespace-pre-line text-tinta">{datos.resumen}</p>
           </div>
         ) : null}
       </Tarjeta>
@@ -155,23 +159,23 @@ export default function PaginaConversacion() {
       <Rubrica evaluacion={datos.evaluacion} />
 
       <section aria-labelledby="titulo-mensajes" className="flex flex-col gap-3">
-        <h2 id="titulo-mensajes" className="text-lg font-semibold text-neutral-900">
+        <h2 id="titulo-mensajes" className="text-[19px] leading-snug font-bold text-tinta">
           Mensajes ({numero(datos.mensajes.length + datos.mensajesOmitidos)})
         </h2>
         {datos.mensajesOmitidos > 0 ? (
-          <p className="text-sm text-neutral-700">
+          <p className="text-sm text-suave">
             Se muestran los {numero(datos.mensajes.length)} más recientes; los{' '}
             {numero(datos.mensajesOmitidos)} más antiguos no se cargan en el panel.
           </p>
         ) : null}
         {omitidos.retroalimentacion > 0 ? (
-          <p className="text-sm text-neutral-700">
+          <p className="text-sm text-suave">
             Hay {numero(omitidos.retroalimentacion)} calificaciones más que no se cargan en el
             panel; están en Retroalimentación.
           </p>
         ) : null}
         {datos.mensajes.length === 0 ? (
-          <p className="text-neutral-700">La conversación no tiene mensajes.</p>
+          <p className="text-suave">La conversación no tiene mensajes.</p>
         ) : (
           <ol className="flex flex-col gap-3">
             {datos.mensajes.map((mensaje) => (
@@ -185,7 +189,7 @@ export default function PaginaConversacion() {
 
       {generales.length > 0 ? (
         <section aria-labelledby="titulo-generales" className="flex flex-col gap-2">
-          <h2 id="titulo-generales" className="text-lg font-semibold text-neutral-900">
+          <h2 id="titulo-generales" className="text-[19px] leading-snug font-bold text-tinta">
             Calificaciones de toda la conversación
           </h2>
           <ListaCalificaciones calificaciones={generales} />
@@ -194,23 +198,21 @@ export default function PaginaConversacion() {
 
       {deOmitidos.length > 0 ? (
         <section aria-labelledby="titulo-omitidas" className="flex flex-col gap-2">
-          <h2 id="titulo-omitidas" className="text-lg font-semibold text-neutral-900">
+          <h2 id="titulo-omitidas" className="text-[19px] leading-snug font-bold text-tinta">
             Calificaciones de mensajes no cargados
           </h2>
-          <p className="text-sm text-neutral-700">
-            Son de mensajes antiguos que no se muestran arriba.
-          </p>
+          <p className="text-sm text-suave">Son de mensajes antiguos que no se muestran arriba.</p>
           <ListaCalificaciones calificaciones={deOmitidos} />
         </section>
       ) : null}
 
       <section aria-labelledby="titulo-recomendaciones" className="flex flex-col gap-2">
-        <h2 id="titulo-recomendaciones" className="text-lg font-semibold text-neutral-900">
+        <h2 id="titulo-recomendaciones" className="text-[19px] leading-snug font-bold text-tinta">
           Recomendaciones ({numero(datos.recomendaciones.length + omitidos.recomendaciones)})
         </h2>
         <Omitidas cantidad={omitidos.recomendaciones} mostradas={datos.recomendaciones.length} />
         {datos.recomendaciones.length === 0 ? (
-          <p className="text-neutral-700">El asesor no recomendó productos.</p>
+          <p className="text-suave">El asesor no recomendó productos.</p>
         ) : (
           <Tabla titulo="Productos recomendados">
             <Encabezado>
@@ -239,7 +241,7 @@ export default function PaginaConversacion() {
                       'Producto eliminado'
                     )}
                     {recomendacion.producto ? (
-                      <span className="block text-xs text-neutral-700">
+                      <span className="block text-xs text-suave">
                         {recomendacion.producto.codigo ?? recomendacion.producto.referencia}
                       </span>
                     ) : null}
@@ -265,12 +267,12 @@ export default function PaginaConversacion() {
       </section>
 
       <section aria-labelledby="titulo-cotizaciones" className="flex flex-col gap-2">
-        <h2 id="titulo-cotizaciones" className="text-lg font-semibold text-neutral-900">
+        <h2 id="titulo-cotizaciones" className="text-[19px] leading-snug font-bold text-tinta">
           Cotizaciones ({numero(datos.cotizaciones.length + omitidos.cotizaciones)})
         </h2>
         <Omitidas cantidad={omitidos.cotizaciones} mostradas={datos.cotizaciones.length} />
         {datos.cotizaciones.length === 0 ? (
-          <p className="text-neutral-700">No se generaron cotizaciones.</p>
+          <p className="text-suave">No se generaron cotizaciones.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {datos.cotizaciones.map((cotizacion) => (
@@ -278,7 +280,7 @@ export default function PaginaConversacion() {
                 <Link href={`/cotizaciones/${cotizacion.id}`} className={ENLACE_SUELTO}>
                   Cotización N.º {cotizacion.numero}
                 </Link>
-                <span className="text-neutral-900">
+                <span className="text-tinta">
                   {fechaHora(cotizacion.createdAt)} · {pesos(cotizacion.total)} con IVA
                 </span>
               </li>
@@ -288,11 +290,11 @@ export default function PaginaConversacion() {
       </section>
 
       <section aria-labelledby="titulo-uso" className="flex flex-col gap-2">
-        <h2 id="titulo-uso" className="text-lg font-semibold text-neutral-900">
+        <h2 id="titulo-uso" className="text-[19px] leading-snug font-bold text-tinta">
           Uso de la IA por agente
         </h2>
         {datos.uso.porAgente.length === 0 ? (
-          <p className="text-neutral-700">No hay llamadas a la IA registradas.</p>
+          <p className="text-suave">No hay llamadas a la IA registradas.</p>
         ) : (
           <Tabla titulo="Llamadas, tokens y costo por agente">
             <Encabezado>
@@ -338,7 +340,7 @@ export default function PaginaConversacion() {
 function Omitidas({ cantidad, mostradas }: { cantidad: number; mostradas: number }) {
   if (cantidad === 0) return null;
   return (
-    <p className="text-sm text-neutral-700">
+    <p className="text-sm text-suave">
       Se muestran {numero(mostradas)}; las otras {numero(cantidad)} no se cargan en el panel.
     </p>
   );
@@ -361,26 +363,24 @@ function Burbuja({
       aria-label={`${NOMBRE_ROL[mensaje.rol]}, ${fechaHora(mensaje.createdAt)}`}
       className={`rounded-lg border p-3 ${
         delCliente
-          ? 'border-sky-300 bg-sky-50 sm:mr-12'
+          ? 'border-lila-texto bg-lila sm:mr-12'
           : mensaje.rol === 'ASISTENTE'
-            ? 'border-neutral-300 bg-white sm:ml-12'
-            : 'border-dashed border-neutral-400 bg-neutral-50'
+            ? 'border-filete bg-white sm:ml-12'
+            : 'border-dashed border-filete bg-arena-clara'
       }`}
     >
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold text-neutral-900">{NOMBRE_ROL[mensaje.rol]}</span>
-        <span className="text-xs text-neutral-700">
+        <span className="text-sm font-semibold text-tinta">{NOMBRE_ROL[mensaje.rol]}</span>
+        <span className="text-xs text-suave">
           {fechaHora(mensaje.createdAt)}
           {mensaje.rol === 'ASISTENTE' && mensaje.tokensIn + mensaje.tokensOut > 0
             ? ` · ${numero(mensaje.tokensIn)} + ${numero(mensaje.tokensOut)} tokens`
             : ''}
         </span>
       </header>
-      <p className="mt-1 text-sm break-words whitespace-pre-wrap text-neutral-900">
-        {mensaje.contenido}
-      </p>
+      <p className="mt-1 text-sm break-words whitespace-pre-wrap text-tinta">{mensaje.contenido}</p>
       {calificaciones.length > 0 ? (
-        <div className="mt-2 border-t border-neutral-200 pt-2">
+        <div className="mt-2 border-t border-filete pt-2">
           <ListaCalificaciones calificaciones={calificaciones} />
         </div>
       ) : null}
@@ -392,11 +392,11 @@ function ListaCalificaciones({ calificaciones }: { calificaciones: Calificacion[
   return (
     <ul className="flex flex-col gap-1">
       {calificaciones.map((calificacion) => (
-        <li key={calificacion.id} className="text-sm text-neutral-900">
+        <li key={calificacion.id} className="text-sm text-tinta">
           <Etiqueta tono={calificacion.valor === 'UP' ? 'bien' : 'alerta'}>
             {NOMBRE_RETRO[calificacion.valor]}
           </Etiqueta>{' '}
-          <span className="text-xs text-neutral-700">{fechaHora(calificacion.createdAt)}</span>
+          <span className="text-xs text-suave">{fechaHora(calificacion.createdAt)}</span>
           {calificacion.comentario ? (
             <span className="mt-0.5 block whitespace-pre-line">«{calificacion.comentario}»</span>
           ) : null}
@@ -434,11 +434,11 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
       : (evaluacion?.modelo ?? null);
   return (
     <section aria-labelledby="titulo-rubrica" className="flex flex-col gap-3">
-      <h2 id="titulo-rubrica" className="text-lg font-semibold text-neutral-900">
+      <h2 id="titulo-rubrica" className="text-[19px] leading-snug font-bold text-tinta">
         Rúbrica del evaluador
       </h2>
       {evaluacion === null ? (
-        <p className="text-sm text-neutral-700">
+        <p className="text-sm text-suave">
           Esta conversación aún no tiene evaluación. El evaluador califica las conversaciones
           terminadas cuando está activo.
         </p>
@@ -470,20 +470,20 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
             ) : null}
           </dl>
           {conPuntajes && evaluacion.estado !== 'CALIFICADA' ? (
-            <p className="text-sm text-neutral-700">
+            <p className="text-sm text-suave">
               Los puntajes de abajo son de una calificación anterior a los últimos mensajes de la
               conversación.
             </p>
           ) : null}
           {conPuntajes ? (
             <>
-              <p className="text-sm text-neutral-700">
+              <p className="text-sm text-suave">
                 Cada criterio va de 0 a {PUNTAJE_MAXIMO_CRITERIO}. Un puntaje de {UMBRAL_FALLA} o
                 menos es una falla. Los marcados como «Criterio crítico» son los que una propuesta
                 de mejora nunca puede empeorar.
               </p>
               {evaluacion.motivosSuprimidos ? (
-                <p className="text-sm text-neutral-700">
+                <p className="text-sm text-suave">
                   Los motivos se borraron al suprimir los datos del cliente a su solicitud; los
                   puntajes se conservan porque no contienen datos personales.
                 </p>
@@ -506,7 +506,7 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
                       <th scope="row" className={`${TD} text-left font-normal`}>
                         {NOMBRE_CRITERIO[c.criterio] ?? c.criterio}
                         {c.critico ? (
-                          <span className="block text-xs text-neutral-700">Criterio crítico</span>
+                          <span className="block text-xs text-suave">Criterio crítico</span>
                         ) : null}
                       </th>
                       <td className={`${TD} whitespace-nowrap tabular-nums`}>
@@ -538,7 +538,7 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
               </Tabla>
             </>
           ) : evaluacion.estado === 'EN_CURSO' ? (
-            <p className="text-sm text-neutral-700">
+            <p className="text-sm text-suave">
               La calificación está en curso o pendiente de retomarse; los puntajes aparecen al
               terminar.
             </p>

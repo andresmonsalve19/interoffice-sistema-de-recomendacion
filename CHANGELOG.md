@@ -5,6 +5,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 1 (docs/11, ADR-039):
+  - colores, fuentes Poppins y Figtree y componentes base del diseño;
+  - menú lateral índigo plegable, con íconos, el grupo «Inteligencia artificial», los totales de cada sección y el menú de la cuenta;
+  - cabecera y menú en un cajón en el celular y la tableta vertical;
+  - ingreso en dos pasos marcados, con el código de la app en 6 casillas.
+- `GET /admin-api/panel/conteos` con los totales del menú; la sesión del admin devuelve su correo (docs/03 §45).
+- Pruebas e2e del panel (`pnpm --filter @interoffice/admin e2e`).
+
 ## [0.13.0] - 2026-12-16
 
 ### Seguridad

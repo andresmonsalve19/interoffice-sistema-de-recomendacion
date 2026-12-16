@@ -45,8 +45,10 @@ export default function PaginaCotizacion() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Cotización no encontrada</h1>
-        <p className="text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">
+          Cotización no encontrada
+        </h1>
+        <p className="text-suave">
           {valido
             ? 'No hay una cotización con esta dirección: pudo borrarse.'
             : 'La dirección no corresponde a una cotización.'}
@@ -58,11 +60,11 @@ export default function PaginaCotizacion() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Cotización</h1>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Cotización</h1>
         {cotizacion.error ? (
           <ErrorCarga mensaje={cotizacion.error} alReintentar={cotizacion.recargar} />
         ) : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando la cotización…
           </p>
         )}
@@ -74,15 +76,19 @@ export default function PaginaCotizacion() {
     <div className="flex flex-col gap-6">
       {volver}
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Cotización {datos.numero}</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">
+          Cotización {datos.numero}
+        </h1>
+        <p className="mt-1 text-suave">
           Generada el {fechaHora(datos.createdAt)}. Solo lectura: los precios son los que tenía la
           lista en ese momento.
         </p>
       </div>
 
       <Tarjeta>
-        <h2 className="mb-3 text-lg font-semibold text-neutral-900">Datos de la cotización</h2>
+        <h2 className="mb-3 text-[19px] leading-snug font-bold text-tinta">
+          Datos de la cotización
+        </h2>
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           <Dato termino="Cliente">
             {datos.cliente ? (
@@ -158,9 +164,7 @@ export default function PaginaCotizacion() {
                 ) : (
                   item.descripcion
                 )}
-                <span className="block text-xs text-neutral-700">
-                  {item.codigo ?? item.referencia}
-                </span>
+                <span className="block text-xs text-suave">{item.codigo ?? item.referencia}</span>
                 {item.paqueteId ? (
                   <span className="mt-1 block">
                     <Etiqueta tono="neutro">Paquete</Etiqueta>
@@ -182,7 +186,7 @@ export default function PaginaCotizacion() {
             </tr>
           ))}
         </tbody>
-        <tfoot className="border-t border-neutral-300 bg-neutral-50">
+        <tfoot className="border-t border-filete bg-arena-clara">
           <Total texto="Subtotal sin IVA" valor={datos.subtotal} />
           <Total texto={`IVA ${numero(datos.ivaPorcentaje)} %`} valor={datos.iva} />
           <Total texto="Total con IVA" valor={datos.total} fuerte />

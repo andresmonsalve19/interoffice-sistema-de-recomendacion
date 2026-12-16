@@ -42,7 +42,7 @@ export interface SesionGuardada {
   mfaVerificadaAt: Date | null;
   reauthAt: Date | null;
   revokedAt: Date | null;
-  admin: { activo: boolean; nombre: string };
+  admin: { activo: boolean; nombre: string; email: string };
 }
 
 export interface TotpGuardado {

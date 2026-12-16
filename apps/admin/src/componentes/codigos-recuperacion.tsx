@@ -77,10 +77,10 @@ export function CodigosRecuperacion({
       <ol
         role="list"
         aria-label="Códigos de recuperación"
-        className="grid grid-cols-1 gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-4 font-mono text-base"
+        className="grid grid-cols-1 gap-2 rounded-md border border-filete bg-arena-clara p-4 font-mono text-base"
       >
         {codigos.map((codigo) => (
-          <li key={codigo} className="text-neutral-900 [overflow-wrap:anywhere]">
+          <li key={codigo} className="text-tinta [overflow-wrap:anywhere]">
             {codigo}
           </li>
         ))}
@@ -97,14 +97,14 @@ export function CodigosRecuperacion({
       {/* La etiqueta envuelve la fila: toda el área (44 px de alto) marca la casilla. */}
       <label
         htmlFor={idConfirmacion}
-        className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-neutral-900"
+        className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-tinta"
       >
         <input
           id={idConfirmacion}
           type="checkbox"
           checked={guardados}
           onChange={(evento) => setGuardados(evento.target.checked)}
-          className={`h-5 w-5 shrink-0 accent-neutral-900 ${FOCO}`}
+          className={`h-5 w-5 shrink-0 accent-accion ${FOCO}`}
         />
         Guardé los códigos en un lugar seguro.
       </label>

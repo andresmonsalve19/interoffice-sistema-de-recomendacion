@@ -71,8 +71,10 @@ export default function PaginaPrecios() {
             Volver a inteligencia artificial
           </Link>
         </p>
-        <h1 className="mt-2 text-2xl font-semibold text-neutral-900">Precios de los modelos</h1>
-        <p className="mt-1 max-w-3xl text-neutral-700">
+        <h1 className="mt-2 text-[28px] leading-tight font-bold text-indigo">
+          Precios de los modelos
+        </h1>
+        <p className="mt-1 max-w-3xl text-suave">
           Con estos precios se mide el gasto de cada llamada y se sabe cuándo se llega al tope del
           mes. Cópielos de la página de precios del proveedor, en dólares por millón de tokens. Un
           precio no se edita: para cambiarlo, registre otro con la fecha desde la que rige. El gasto
@@ -84,7 +86,7 @@ export default function PaginaPrecios() {
       ) : null}
       {datos === null ? (
         error ? null : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando precios…
           </p>
         )
@@ -92,7 +94,7 @@ export default function PaginaPrecios() {
         <>
           <SinPrecio listado={datos} />
           <Tarjeta>
-            <h2 className="text-lg font-semibold text-neutral-900">Registrar un precio</h2>
+            <h2 className="text-[19px] leading-snug font-bold text-tinta">Registrar un precio</h2>
             <FormularioPrecio listado={datos} alGuardar={recargar} />
           </Tarjeta>
           <TablaPrecios listado={datos} cargando={cargando} />
@@ -223,7 +225,7 @@ function FormularioPrecio({
       noValidate
       className="mt-4 flex max-w-2xl flex-col gap-4"
     >
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-suave">
         Registrar un precio pide confirmar su identidad: cambia cuánto se mide y cuándo se llega al
         tope.
       </p>
@@ -366,11 +368,11 @@ function ResumenPrecio({ datos, listado }: { datos: DatosPrecio; listado: Listad
 function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando: boolean }) {
   return (
     <section aria-labelledby="titulo-precios" className="flex flex-col gap-2">
-      <h2 id="titulo-precios" className="text-lg font-semibold text-neutral-900">
+      <h2 id="titulo-precios" className="text-[19px] leading-snug font-bold text-tinta">
         Precios registrados
       </h2>
       {listado.precios.length === 0 ? (
-        <p className="text-neutral-700">Aún no hay precios registrados.</p>
+        <p className="text-suave">Aún no hay precios registrados.</p>
       ) : (
         <Tabla
           titulo="Precios en dólares por millón de tokens, del más reciente al más antiguo"
@@ -420,14 +422,14 @@ function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando
                 <td className={`${TD} ${NUM}`}>{textoPrecio(fila.usdPorMTokOut)}</td>
                 <td className={`${TD} ${NUM}`}>
                   {fila.usdPorMTokCacheLectura === null ? (
-                    <span className="text-neutral-700">Igual que la entrada</span>
+                    <span className="text-suave">Igual que la entrada</span>
                   ) : (
                     textoPrecio(fila.usdPorMTokCacheLectura)
                   )}
                 </td>
                 <td className={`${TD} ${NUM}`}>
                   {fila.usdPorMTokCacheEscritura === null ? (
-                    <span className="text-neutral-700">Igual que la entrada</span>
+                    <span className="text-suave">Igual que la entrada</span>
                   ) : (
                     textoPrecio(fila.usdPorMTokCacheEscritura)
                   )}

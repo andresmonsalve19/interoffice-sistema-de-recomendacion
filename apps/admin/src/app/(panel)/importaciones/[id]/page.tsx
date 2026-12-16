@@ -107,7 +107,7 @@ export default function PaginaImportacion() {
   return (
     <Suspense
       fallback={
-        <p role="status" className="text-neutral-700">
+        <p role="status" className="text-suave">
           Cargando importación…
         </p>
       }
@@ -211,8 +211,10 @@ function Importacion() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Importación no encontrada</h1>
-        <p className="text-neutral-700">La dirección no corresponde a una importación.</p>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">
+          Importación no encontrada
+        </h1>
+        <p className="text-suave">La dirección no corresponde a una importación.</p>
       </div>
     );
   }
@@ -222,7 +224,7 @@ function Importacion() {
       {volver}
       {error && !datos ? (
         <>
-          <h1 className="text-2xl font-semibold text-neutral-900">Importación</h1>
+          <h1 className="text-[28px] leading-tight font-bold text-indigo">Importación</h1>
           <ErrorCarga mensaje={error} alReintentar={recargar} />
         </>
       ) : null}
@@ -234,7 +236,7 @@ function Importacion() {
         <ErrorCarga mensaje={error} alReintentar={recargar} desactualizado />
       ) : null}
       {!datos && !error ? (
-        <p role="status" className="text-neutral-700">
+        <p role="status" className="text-suave">
           Cargando importación…
         </p>
       ) : null}
@@ -242,24 +244,24 @@ function Importacion() {
       {datos ? (
         <>
           <div>
-            <h1 className="text-2xl font-semibold text-neutral-900">
+            <h1 className="text-[28px] leading-tight font-bold text-indigo">
               Importación de {TIPOS_IMPORTACION[datos.tipo].toLowerCase()}
             </h1>
             <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-              <dt className="font-medium text-neutral-900">Archivo</dt>
-              <dd className="break-all text-neutral-800">{datos.nombreOriginal}</dd>
+              <dt className="font-medium text-tinta">Archivo</dt>
+              <dd className="break-all text-tinta">{datos.nombreOriginal}</dd>
               {datos.lista ? (
                 <>
-                  <dt className="font-medium text-neutral-900">Lista</dt>
-                  <dd className="text-neutral-800">
+                  <dt className="font-medium text-tinta">Lista</dt>
+                  <dd className="text-tinta">
                     Lista {datos.lista.numero}: {datos.lista.nombre}
                   </dd>
                 </>
               ) : null}
-              <dt className="font-medium text-neutral-900">Modo</dt>
-              <dd className="text-neutral-800">{MODOS_IMPORTACION[datos.modo]}</dd>
-              <dt className="font-medium text-neutral-900">Subida</dt>
-              <dd className="text-neutral-800">
+              <dt className="font-medium text-tinta">Modo</dt>
+              <dd className="text-tinta">{MODOS_IMPORTACION[datos.modo]}</dd>
+              <dt className="font-medium text-tinta">Subida</dt>
+              <dd className="text-tinta">
                 {fechaHora(datos.createdAt)}
                 {datos.actor ? `, por ${datos.actor.nombre}` : ''}
               </dd>
@@ -275,7 +277,7 @@ function Importacion() {
               ref={estadoRef}
               role="status"
               tabIndex={-1}
-              className="text-sm text-neutral-800 outline-none"
+              className="text-sm text-tinta outline-none"
             >
               {textoEstado(datos)}
             </p>
@@ -310,7 +312,7 @@ function Contenido({ datos, alCambiar }: { datos: ImportacionDetalle; alCambiar:
     case 'VALIDANDO':
       return (
         <Tarjeta>
-          <p className="text-neutral-800">
+          <p className="text-tinta">
             La vista previa aparece aquí cuando termine la revisión; puede salir de la página y
             volver después.
           </p>
@@ -322,7 +324,7 @@ function Contenido({ datos, alCambiar }: { datos: ImportacionDetalle; alCambiar:
     case 'APLICANDO':
       return (
         <Tarjeta>
-          <p className="text-neutral-800">
+          <p className="text-tinta">
             Los cambios se aplican todos juntos: si algo falla, no queda ninguno a medias.
           </p>
         </Tarjeta>
@@ -416,9 +418,9 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
   return (
     <>
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Resumen</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Resumen</h2>
         {vista.hoja || vista.titulo ? (
-          <p className="mt-1 text-sm text-neutral-700">
+          <p className="mt-1 text-sm text-suave">
             {vista.hoja ? `Hoja «${vista.hoja}»` : ''}
             {vista.hoja && vista.titulo ? ', ' : ''}
             {vista.titulo ? `título «${vista.titulo}»` : ''}.
@@ -434,14 +436,14 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
       <TablaCambios vista={vista} tipo={datos.tipo} titulo="Lo que cambiaría" />
 
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Aplicar</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Aplicar</h2>
         {vencida ? (
-          <p className="mt-2 text-neutral-800">
+          <p className="mt-2 text-tinta">
             La vista previa venció el {fechaHora(vence.toISOString())}: suba el archivo otra vez.
           </p>
         ) : (
           <>
-            <p className="mt-2 text-neutral-800">
+            <p className="mt-2 text-tinta">
               Puede aplicarla hasta el {fechaHora(vence.toISOString())}. Si los datos cambiaron
               desde que se revisó el archivo, no se aplica y hay que subirlo otra vez.
             </p>
@@ -489,9 +491,9 @@ function Conteos({ resumen, tipo }: { resumen: ResumenImportacion; tipo: TipoImp
   return (
     <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {filas.map(([nombre, valor]) => (
-        <div key={nombre} className="rounded-md border border-neutral-300 px-3 py-2">
-          <dt className="text-sm text-neutral-700">{nombre}</dt>
-          <dd className="text-xl font-semibold text-neutral-900 tabular-nums">{numero(valor)}</dd>
+        <div key={nombre} className="rounded-md border border-filete px-3 py-2">
+          <dt className="text-sm text-suave">{nombre}</dt>
+          <dd className="text-xl font-semibold text-tinta tabular-nums">{numero(valor)}</dd>
         </div>
       ))}
     </dl>
@@ -618,15 +620,15 @@ function TablaCambios({
   if (vista.cambios.length === 0 && vista.cambiosOmitidos === 0) {
     return (
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">{titulo}</h2>
-        <p className="mt-2 text-neutral-800">Nada cambia: el archivo coincide con lo que hay.</p>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">{titulo}</h2>
+        <p className="mt-2 text-tinta">Nada cambia: el archivo coincide con lo que hay.</p>
       </Tarjeta>
     );
   }
 
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-lg font-semibold text-neutral-900">{titulo}</h2>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">{titulo}</h2>
       <div className="max-w-xs">
         <Selector
           etiqueta="Mostrar"
@@ -644,7 +646,7 @@ function TablaCambios({
           }}
         />
       </div>
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-suave">
         {`Se muestran ${numero(mostrados.length)} de ${numero(filtrados.length)}.`}
         {vista.cambiosOmitidos > 0
           ? ` Otros ${numero(vista.cambiosOmitidos)} cambios no se listan aquí, pero cuentan en el resumen y ${aplicada ? 'se aplicaron' : 'se aplican'}.`
@@ -668,7 +670,7 @@ function TablaCambios({
         <tbody>
           {mostrados.length === 0 ? (
             <tr>
-              <td colSpan={4} className={`${TD} py-6 text-center text-neutral-700`}>
+              <td colSpan={4} className={`${TD} py-6! text-center text-suave!`}>
                 No hay cambios de este tipo.
               </td>
             </tr>
@@ -684,7 +686,7 @@ function TablaCambios({
                 scope="row"
                 ref={indice === desde ? primeraNueva : undefined}
                 tabIndex={indice === desde ? -1 : undefined}
-                className={`${TD} text-left font-normal whitespace-nowrap focus:outline-2 focus:-outline-offset-2 focus:outline-sky-700`}
+                className={`${TD} text-left font-normal whitespace-nowrap focus:outline-2 focus:-outline-offset-2 focus:outline-accion-osc`}
               >
                 {textoFila(cambio.fila)}
               </th>

@@ -167,6 +167,7 @@ export class AuthAdminController {
     const token = leerToken(peticion.headers.cookie) ?? '';
     return {
       nombre: sesion.nombre,
+      correo: sesion.correo,
       csrf: tokenCsrf(token),
       reautenticacionHasta: this.auth.reautenticacionHasta(sesion)?.toISOString() ?? null,
       venceAt: sesion.expiraAt.toISOString(),

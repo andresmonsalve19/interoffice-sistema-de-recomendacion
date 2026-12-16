@@ -8,6 +8,7 @@ import {
   normalizarTotp,
   type RespuestaReautenticar,
 } from '../lib/contrato';
+import { CodigoSeis, type ControlCodigoSeis } from './codigo-seis';
 import { Boton, Campo, RegionMensaje } from './ui';
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
   alCancelar: () => void;
   /** La API cerró la sesión (p. ej. el fallo que alcanzó el umbral de bloqueo). */
   alPerderSesion: () => void;
+  /** El correo de la sesión: el gestor de contraseñas sabe de qué cuenta es la contraseña. */
+  correo: string;
 }
 
 /**
@@ -35,10 +38,11 @@ export function DialogoReautenticacion({
   alConfirmar,
   alCancelar,
   alPerderSesion,
+  correo,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const campoContrasena = useRef<HTMLInputElement>(null);
-  const campoCodigo = useRef<HTMLInputElement>(null);
+  const campoCodigo = useRef<ControlCodigoSeis | null>(null);
   const [contrasena, setContrasena] = useState('');
   const [codigo, setCodigo] = useState('');
   const [errorContrasena, setErrorContrasena] = useState<string | null>(null);
@@ -73,13 +77,17 @@ export function DialogoReautenticacion({
     evento.preventDefault();
     if (enviandoRef.current) return;
     const faltaContrasena = contrasena.length === 0;
-    const codigoInvalido = !esTotpValido(codigo);
+    const escrito = campoCodigo.current?.valor() ?? codigo;
+    const codigoInvalido = !esTotpValido(escrito);
     setErrorContrasena(faltaContrasena ? 'Escriba su contraseña.' : null);
     setErrorCodigo(
       codigoInvalido ? 'Escriba los 6 dígitos que muestra su app autenticadora.' : null,
     );
     if (faltaContrasena || codigoInvalido) {
-      (faltaContrasena ? campoContrasena : campoCodigo).current?.focus();
+      // Después de pintar el error, para que el lector lo lea con el campo (WCAG 3.3.1).
+      requestAnimationFrame(() =>
+        (faltaContrasena ? campoContrasena : campoCodigo).current?.focus(),
+      );
       return;
     }
     setMensaje(null);
@@ -87,7 +95,7 @@ export function DialogoReautenticacion({
     setEnviando(true);
     try {
       const respuesta = await pedirApi<RespuestaReautenticar>('auth/reautenticar', {
-        cuerpo: { contrasena, codigo: normalizarTotp(codigo) },
+        cuerpo: { contrasena, codigo: normalizarTotp(escrito) },
         csrf: csrf(),
       });
       setContrasena('');
@@ -101,7 +109,7 @@ export function DialogoReautenticacion({
       setMensaje(mensajeDe(error));
       setCodigo('');
       // El foco vuelve al formulario: no se queda en el botón ni cae al <body>.
-      campoContrasena.current?.focus();
+      requestAnimationFrame(() => campoContrasena.current?.focus());
     } finally {
       enviandoRef.current = false;
       setEnviando(false);
@@ -121,21 +129,19 @@ export function DialogoReautenticacion({
         // Si el navegador lo cerró por su cuenta, la acción pendiente no puede quedar colgada.
         if (abiertoRef.current) alCancelar();
       }}
-      className="m-auto w-[min(100%-2rem,28rem)] rounded-lg border border-neutral-300 bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-950/50"
+      className="m-auto max-h-[calc(100dvh-64px)] w-[min(100%-2.5rem,480px)] animate-[m-caja_.22s_cubic-bezier(.2,.8,.2,1)] rounded-dialogo border-0 bg-white p-0 text-tinta shadow-dialogo backdrop:bg-tinta/48 backdrop:backdrop-blur-[3px] motion-reduce:animate-none"
     >
       <form
         method="post"
         onSubmit={(evento) => void enviar(evento)}
-        className="flex flex-col gap-4 p-4 sm:p-6"
+        className="flex flex-col gap-3 px-[26px] pt-7 pb-[22px]"
         noValidate
       >
-        <h2 id="titulo-reautenticacion" className="text-lg font-semibold">
+        <IconoDialogo />
+        <h2 id="titulo-reautenticacion" className="text-xl leading-snug font-bold text-tinta">
           Confirme que es usted
         </h2>
-        <div
-          id="descripcion-reautenticacion"
-          className="flex flex-col gap-2 text-sm text-neutral-700"
-        >
+        <div id="descripcion-reautenticacion" className="flex flex-col gap-2 text-sm text-suave">
           <p>
             {accion
               ? `Para ${accion}, confirme con su contraseña y un código de la app autenticadora.`
@@ -147,6 +153,8 @@ export function DialogoReautenticacion({
           </p>
         </div>
         <RegionMensaje mensaje={mensaje} />
+        {/* El usuario de la cuenta, para el gestor de contraseñas (ASVS 6.2.7). */}
+        <input type="email" name="usuario" autoComplete="username" value={correo} readOnly hidden />
         <Campo
           ref={campoContrasena}
           etiqueta="Contraseña"
@@ -160,21 +168,15 @@ export function DialogoReautenticacion({
           error={errorContrasena}
           readOnly={enviando}
         />
-        <Campo
+        <CodigoSeis
           ref={campoCodigo}
-          etiqueta="Código de 6 dígitos"
-          name="codigo"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          pattern="[0-9 ]*"
-          required
-          maxLength={7}
-          value={codigo}
-          onChange={(evento) => setCodigo(evento.target.value)}
+          etiqueta="Código de su aplicación"
+          valor={codigo}
+          alCambiar={setCodigo}
           error={errorCodigo}
-          readOnly={enviando}
+          soloLectura={enviando}
         />
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Boton variante="secundario" onClick={cancelar} aria-disabled={enviando || undefined}>
             Cancelar
           </Boton>
@@ -184,5 +186,29 @@ export function DialogoReautenticacion({
         </div>
       </form>
     </dialog>
+  );
+}
+
+/** Diseño `.modal-ico.ind`: el escudo con la marca, en un círculo lila. */
+function IconoDialogo() {
+  return (
+    <span
+      aria-hidden="true"
+      className="mb-1 grid size-[52px] flex-none place-items-center rounded-full bg-lila text-indigo"
+    >
+      <svg
+        width="26"
+        height="26"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 3l8 3v6c0 4.8-3.4 8-8 9-4.6-1-8-4.2-8-9V6l8-3z" />
+        <path d="M9 12l2 2 4-4" />
+      </svg>
+    </span>
   );
 }
