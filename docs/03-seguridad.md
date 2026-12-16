@@ -906,3 +906,20 @@ Reemplaza el código al correo de la lista 2 (§15 y §28): ahora los clientes d
 - El aviso al correo no tiene cola ni reintentos: si el envío falla, el cliente entra igual y solo queda el error en el log (B90).
 
 **Pendiente** (B89): quitar la tabla `OtpCode`, la columna `requiereOtp` y la regla vieja de los códigos cuando la 0.12 lleve un tiempo en producción.
+
+## 43. Conversaciones guardadas (0.12, [ADR-037](adr/037-conversaciones-guardadas.md))
+
+El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del asesor (context/12 B91).
+
+- **Rutas** (`/api/cliente/conversaciones`, con `GuardiaCliente`: la sesión se revisa en cada uso como en §16):
+  - `GET` da hasta 30 conversaciones del cliente verificado de la sesión, de cualquiera de sus sesiones: solo `ACTIVA`, sin las suprimidas (§22) ni las del set dorado (`ipHash` de evaluación), y con al menos una pregunta. Cada una trae el id, el título (la primera pregunta, en una línea y recortada), la fecha del último mensaje y cuántas preguntas tiene.
+  - `POST /:id/abrir` revisa que sea del cliente y la pasa a la sesión de ahora en una sola sentencia (`updateMany` con el cliente en el `where`): no hay hueco entre revisar y mover. Una conversación ajena, suprimida, inexistente o del set dorado responde el mismo 404. El id se valida como UUID antes de tocar la BD.
+- **Sin precios guardados:** la respuesta de abrir trae los ids de los productos que el asesor pasó a `precio_para_cliente` (sin las llamadas que fallaron, hasta el tope de tarjetas). La web pide las tarjetas a `/api/cliente/tarjetas`, que cobra con la lista de la sesión (§16, regla 4 de CLAUDE.md).
+- **Solo lo que vio el cliente:** el texto de las preguntas y las respuestas, la nota del guardián aparte, si quedó interrumpida y el voto. No salen el prompt, los mensajes del SDK, los resultados de las herramientas, los tokens ni los costos.
+- **Seguir una conversación:** al moverla a la sesión de ahora, el chat, el voto (§31) y la cotización (§30) siguen con su regla de siempre: solo la sesión dueña. La sesión que la tenía antes ya no la puede seguir. Una conversación llena se lee y no se sigue.
+- **Límites:** 120 consultas por sesión y 600 por conexión (IPv6 por /64) cada 10 min, para la lista y para abrir. Son provisionales (B91).
+- **Panel:** la conversación se ve en la última sesión que la usó. La supresión (§22) la quita también de la lista del cliente.
+
+**Riesgos aceptados** (B91):
+- Quien tenga la contraseña del cliente ve sus conversaciones de cualquier sesión. Es el mismo riesgo de §42, no uno nuevo.
+- No hay retención definida: las conversaciones quedan hasta que el admin las suprime.
