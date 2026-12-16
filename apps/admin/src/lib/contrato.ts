@@ -26,6 +26,7 @@ export interface RespuestaActivar extends RespuestaSegundoPaso {
 
 export interface RespuestaSesion {
   nombre: string;
+  correo: string;
   csrf: string;
   /** ISO 8601; `null` si no hay reautenticación vigente. */
   reautenticacionHasta: string | null;
