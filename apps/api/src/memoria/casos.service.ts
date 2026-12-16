@@ -34,8 +34,7 @@ export const LIMITES_CASOS = {
 
 const NO_EXISTE = 'El caso no existe.';
 const NO_EXISTE_CONVERSACION = 'La conversación no existe o el cliente pidió suprimir sus datos.';
-const CONVERSACION_VENCIDA =
-  'La conversación ya cumplió los 90 días y se borra en la próxima vuelta: no sirve como caso.';
+const CONVERSACION_VENCIDA = `La conversación ya cumplió los ${RETENCION_CONVERSACIONES_DIAS} días y se borra en la próxima vuelta: no sirve como caso.`;
 
 /**
  * Los mensajes más recientes de un rol que caben en `maximo`, en orden. Si el último solo ya no

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   conIva,
+  CRON_RETENCION_CONVERSACIONES,
   fechaBorradoConversacion,
   ivaDe,
   limiteBorradoHasta,
   limiteRetencionConversaciones,
+  ZONA_RETENCION_CONVERSACIONES,
 } from './asesor.js';
 
 describe('IVA de los precios', () => {
@@ -47,6 +49,26 @@ describe('fecha de borrado de las conversaciones', () => {
       expect(vencida(fecha)).toBe(true);
       expect(vencida(fecha - DIA)).toBe(false);
     }
+  });
+
+  it('el worker, aunque tome el trabajo segundos tarde, borra justo lo anunciado', () => {
+    // Creada 2 s después de la hora de la vuelta: el panel dice «al día siguiente».
+    const creada = conHora('2026-01-01T08:30:02Z');
+    const fecha = fechaBorradoConversacion(creada).getTime();
+    expect(new Date(fecha).toISOString()).toBe('2026-04-02T08:30:00.000Z');
+    // pg-boss toma el trabajo de la vuelta anterior 5 s tarde: todavía no la borra.
+    const tarde = conHora('2026-04-01T08:30:05Z').getTime();
+    expect(creada.getTime() < limiteBorradoHasta(tarde).getTime()).toBe(false);
+    // Y en la vuelta anunciada, aunque también llegue tarde, sí.
+    expect(creada.getTime() < limiteBorradoHasta(fecha + 60_000).getTime()).toBe(true);
+  });
+
+  it('la hora de las fechas del panel es la del cron del worker, en Colombia (UTC−5)', () => {
+    const [minuto, hora] = CRON_RETENCION_CONVERSACIONES.split(' ').map(Number);
+    expect(ZONA_RETENCION_CONVERSACIONES).toBe('America/Bogota');
+    const fecha = fechaBorradoConversacion(conHora('2026-01-01T12:00:00Z'));
+    expect(fecha.getUTCHours()).toBe(((hora ?? NaN) + 5) % 24);
+    expect(fecha.getUTCMinutes()).toBe(minuto);
   });
 
   it('limiteBorradoHasta toma la última vuelta hasta ese momento', () => {

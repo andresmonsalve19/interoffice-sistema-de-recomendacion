@@ -20,7 +20,7 @@ import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   COLA_RETENCION_CONVERSACIONES,
   CRON_RETENCION_CONVERSACIONES,
-  limiteRetencionConversaciones,
+  limiteBorradoHasta,
   ZONA_RETENCION_CONVERSACIONES,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
@@ -100,12 +100,16 @@ async function borrarLote(
   });
 }
 
-/** Borra las conversaciones creadas hace más de 90 días, en lotes. */
+/**
+ * Borra las conversaciones creadas hace más de 90 días, en lotes. Cuenta desde la hora de la vuelta
+ * programada, no desde el instante en que pg-boss toma el trabajo (segundos o un minuto después):
+ * así borra justo lo que el panel anunció para hoy (`fechaBorradoConversacion`).
+ */
 export async function aplicarRetencion(
   bd: ClientePrisma,
   ahora: Date = new Date(),
 ): Promise<ResultadoRetencion> {
-  const limite = limiteRetencionConversaciones(ahora.getTime());
+  const limite = limiteBorradoHasta(ahora.getTime());
   let borradas = 0;
   let casosBorrados = 0;
   for (let lote = 0; lote < MAX_LOTES; lote++) {
