@@ -52,8 +52,8 @@ export const LIMITES_CHAT = {
   /** Al apagar, lo que se espera a los turnos en curso antes de cortarlos (Docker da 10 s). */
   esperaAlApagarMs: 6_000,
   /**
-   * Tokens (entrada + salida) por día de Colombia: por cliente verificado, o por IP para las
-   * demás sesiones. Que nadie agote solo el presupuesto del mes (provisional, context/12 B51).
+   * Tokens (entrada + salida) por día de Colombia y por cliente. Que nadie agote solo el
+   * presupuesto del mes (provisional, context/12 B51).
    */
   tokensPorDia: 400_000,
 } as const;
@@ -341,28 +341,22 @@ export class ChatService implements BeforeApplicationShutdown {
 
   /**
    * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
-   * cliente verificado o, si la sesión no lo tiene, de las sesiones de la misma IP. No se cuenta
-   * por el documento sin verificar: otro podría escribirlo y agotarle el cupo al cliente.
-   * Cuenta todo menos lo que gastan el evaluador al calificar la conversación (7.1) y el
-   * optimizador: no es del cliente. Un agente nuevo que converse cuenta sin tocar esto.
+   * cliente, que entró con su contraseña (ADR-036), en todas sus sesiones. Cuenta todo menos lo
+   * que gastan el evaluador al calificar la conversación (7.1) y el optimizador: no es del
+   * cliente. Un agente nuevo que converse cuenta sin tocar esto.
    */
   private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
     const p = periodos(new Date());
-    const grupo = sesion.clienteVerificadoId
-      ? Prisma.sql`s."clientId" = ${sesion.clienteVerificadoId}::uuid AND s."otpVerificadoAt" IS NOT NULL`
-      : Prisma.sql`s."ipHash" = (SELECT "ipHash" FROM "ClientSession" WHERE id = ${sesion.id}::uuid)`;
     const [fila] = await this.bd.$queryRaw<{ tokens: bigint }[]>`
       SELECT coalesce(sum(u."tokensIn" + u."tokensOut"), 0)::bigint AS tokens
       FROM "UsageEvent" u
       JOIN "Conversation" c ON c.id = u."conversationId"
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
-      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy} AND ${grupo}
+      WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy}
+        AND s."clientId" = ${sesion.clienteVerificadoId}::uuid
         AND u.agente NOT IN ('EVALUADOR', 'OPTIMIZADOR')`;
     if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
-    this.registro.warn({
-      evento: 'chat.cupo_diario',
-      verificado: sesion.clienteVerificadoId !== null,
-    });
+    this.registro.warn({ evento: 'chat.cupo_diario', sesion: sesion.id });
     throw new ErrorApi(429, 'cupo_diario', MENSAJE_CUPO_DIARIO);
   }
 

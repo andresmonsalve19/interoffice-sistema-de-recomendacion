@@ -12,7 +12,6 @@ import {
   conApp,
   conBd,
   cuerpo,
-  galletaCliente,
   productoEnBd,
   TOPE_E2E,
   type ContextoE2e,
@@ -125,36 +124,16 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
     });
   }
 
-  const identificar = (web: ContextoE2e['web'], documento: string) =>
-    web('POST', '/api/cliente/identificar', {
-      tipoDoc: 'CC',
-      documento,
-      turnstile: 'token-de-prueba',
-    });
-
   async function sesionLista1(contexto: ContextoE2e) {
     const { l1 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l1);
-    const galleta = galletaCliente(await identificar(contexto.web, cliente.documento));
-    if (!galleta) throw new Error('Sin cookie');
-    return galleta;
+    return contexto.entrarCliente(cliente.documento);
   }
 
   async function sesionLista2(contexto: ContextoE2e) {
     const { l2 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l2);
-    const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
-    const codigo = contexto.correos.at(-1)?.codigo;
-    if (!pendiente || !codigo) throw new Error('Sin código');
-    const verificada = await contexto.web(
-      'POST',
-      '/api/cliente/codigo/verificar',
-      { codigo },
-      { galleta: pendiente },
-    );
-    const galleta = galletaCliente(verificada);
-    if (!galleta) throw new Error('Sin cookie');
-    return galleta;
+    return contexto.entrarCliente(cliente.documento);
   }
 
   /** Un producto con 1.000 en la lista 1 y 800 en la lista 2. */
@@ -568,7 +547,7 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
     );
   });
 
-  it('el cupo diario de tokens corta por IP y por cliente verificado', async () => {
+  it('el cupo diario de tokens es por cliente, en todas sus sesiones', async () => {
     await conApp(
       prisma,
       async (contexto) => {
@@ -590,20 +569,27 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         const conversacionDe = (r: { body: string }) =>
           eventos(r.body)[0]?.messageMetadata?.conversacionId ?? '';
 
-        // Sin verificar: cuentan las sesiones de la misma IP, aunque sea otra sesión.
-        const primera = await chatear(contexto, await sesionLista1(contexto), 'Hola');
+        // Lo gastado en una sesión cuenta en las otras del mismo cliente.
+        const { l1 } = await listas(bd);
+        const cliente = await clienteEn(bd, l1);
+        const primera = await chatear(
+          contexto,
+          await contexto.entrarCliente(cliente.documento),
+          'Hola',
+        );
         expect(primera.statusCode).toBe(200);
         await gastar(conversacionDe(primera));
-        const otra = await chatear(contexto, await sesionLista1(contexto), 'Hola');
+        const otra = await chatear(
+          contexto,
+          await contexto.entrarCliente(cliente.documento),
+          'Hola',
+        );
         expect(otra.statusCode).toBe(429);
         expect(cuerpo(otra)).toEqual({ error: 'cupo_diario', mensaje: MENSAJE_CUPO_DIARIO });
 
-        // Verificado: cuenta lo del cliente, no lo de la IP.
-        const verificada = await sesionLista2(contexto);
-        const suya = await chatear(contexto, verificada, 'Hola');
-        expect(suya.statusCode).toBe(200);
-        await gastar(conversacionDe(suya));
-        expect((await chatear(contexto, verificada, 'Hola')).statusCode).toBe(429);
+        // Otro cliente, desde la misma conexión, no se queda sin cupo por el primero.
+        const ajeno = await chatear(contexto, await sesionLista2(contexto), 'Hola');
+        expect(ajeno.statusCode).toBe(200);
       },
       opciones,
     );
@@ -934,15 +920,17 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         const sesionCerrada = await contexto.bd.clientSession.update({
           where: { id: clientSessionId! },
           data: { revokedAt: new Date() },
-          select: { id: true, priceListId: true },
+          select: { id: true, priceListId: true, clientId: true },
         });
         await expect(
-          contexto.app
-            .get(RetroalimentacionService)
-            .votar(
-              { ...sesionCerrada, clienteVerificadoId: null },
-              { conversacionId: conversacionId!, mensajeId: mensajeId!, valor: 'UP' },
-            ),
+          contexto.app.get(RetroalimentacionService).votar(
+            {
+              id: sesionCerrada.id,
+              priceListId: sesionCerrada.priceListId,
+              clienteVerificadoId: sesionCerrada.clientId!,
+            },
+            { conversacionId: conversacionId!, mensajeId: mensajeId!, valor: 'UP' },
+          ),
         ).rejects.toMatchObject({ codigo: 'no_encontrado' });
         expect(
           await contexto.bd.feedback.findUniqueOrThrow({ where: { messageId: mensajeId! } }),

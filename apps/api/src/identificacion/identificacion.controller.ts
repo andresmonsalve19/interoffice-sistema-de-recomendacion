@@ -1,5 +1,9 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import { DIGITOS_CODIGO, VERSION_HABEAS_DATA } from '@interoffice/shared';
+import {
+  MAX_CONTRASENA_CLIENTE,
+  MIN_CONTRASENA_CLIENTE,
+  VERSION_HABEAS_DATA,
+} from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { origenValido, sitioPermitido } from '../auth-admin/csrf.js';
@@ -21,20 +25,44 @@ import { TIEMPO_MINIMO } from './tokens.js';
 /** El token del widget de Turnstile (hasta 2048 caracteres, según Cloudflare). */
 const turnstile = z.string().min(1).max(2048);
 
-const esquemaIdentificar = z
-  .strictObject({
-    tipoDoc: campos.tipoDoc,
-    documento: campos.documento,
-    dv: campos.dv.default(null),
-    turnstile,
-  })
-  .superRefine((valor, ctx) => {
-    // Las reglas del DV (context/08: el NIT se valida con su DV). El tipo no se pide aquí: con
-    // PERSONA_NATURAL solo se revisa el DV.
-    for (const { campo, mensaje } of problemasDeIdentidad({ ...valor, tipo: 'PERSONA_NATURAL' })) {
-      ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
-    }
+/** La contraseña al entrar: no se revisa su forma, solo el tope (no se calcula argon2 sobre basura). */
+const contrasena = z.string().min(1, 'Escriba su contraseña.').max(MAX_CONTRASENA_CLIENTE);
+
+/** La contraseña nueva: entre 8 y 256 puntos de código (ADR-036). */
+const contrasenaNueva = z
+  .string()
+  .max(MAX_CONTRASENA_CLIENTE)
+  .refine((texto) => [...texto].length >= MIN_CONTRASENA_CLIENTE, {
+    message: `Debe tener al menos ${MIN_CONTRASENA_CLIENTE} caracteres.`,
   });
+
+const documento = {
+  tipoDoc: campos.tipoDoc,
+  documento: campos.documento,
+  dv: campos.dv.default(null),
+  turnstile,
+};
+
+/**
+ * Las reglas del DV (context/08: el NIT se valida con su DV). El tipo no se pide aquí: con
+ * PERSONA_NATURAL solo se revisa el DV.
+ */
+function revisarDocumento(
+  valor: { tipoDoc: z.output<typeof campos.tipoDoc>; documento: string; dv: number | null },
+  ctx: z.RefinementCtx,
+) {
+  for (const { campo, mensaje } of problemasDeIdentidad({ ...valor, tipo: 'PERSONA_NATURAL' })) {
+    ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
+  }
+}
+
+const esquemaIdentificar = z.strictObject(documento).superRefine(revisarDocumento);
+
+const esquemaIngresar = z.strictObject({ ...documento, contrasena }).superRefine(revisarDocumento);
+
+const esquemaCrearContrasena = z
+  .strictObject({ ...documento, contrasena: contrasenaNueva })
+  .superRefine(revisarDocumento);
 
 const esquemaRegistro = z
   .strictObject({
@@ -44,6 +72,7 @@ const esquemaRegistro = z
     dv: campos.dv.default(null),
     nombre: campos.nombre,
     correo: campos.correo,
+    contrasena: contrasenaNueva,
     /** Autorización de tratamiento de datos (Ley 1581): sin ella no hay registro. */
     autorizaDatos: z.literal(true, { error: 'Debe autorizar el tratamiento de sus datos.' }),
     /** Versión del texto que vio la persona: debe ser la vigente (docs/03 §28). */
@@ -56,14 +85,8 @@ const esquemaRegistro = z
     }
   });
 
-const esquemaCodigo = z.strictObject({
-  codigo: z
-    .string()
-    .regex(new RegExp(`^\\d{${DIGITOS_CODIGO}}$`), `Debe tener ${DIGITOS_CODIGO} dígitos.`),
-});
-
 /**
- * Identificación del cliente (tarea 3.6, ADR-010). Públicas, desde la web: cada cambio exige
+ * Identificación del cliente (tarea 3.6, ADR-010; contraseña, ADR-036). Públicas, desde la web: cada cambio exige
  * el `Origin` exacto de la web (WEB_ORIGEN) y ninguna solicitud de otro sitio, además de la
  * cookie `__Host-` con SameSite=Strict y de aceptar solo JSON.
  */
@@ -115,29 +138,45 @@ export class IdentificacionController {
       dv: cuerpo.dv,
       nombre: cuerpo.nombre,
       correo: cuerpo.correo,
+      contrasena: cuerpo.contrasena,
     };
     return this.responder(peticion, respuesta, (contexto) =>
       this.servicio.registrar(datos, cuerpo.turnstile, contexto),
     );
   }
 
-  @Post('codigo/verificar')
+  @Post('ingresar')
   @HttpCode(200)
-  verificar(
-    @Body(new ValidacionZod(esquemaCodigo)) cuerpo: z.output<typeof esquemaCodigo>,
+  ingresar(
+    @Body(new ValidacionZod(esquemaIngresar)) cuerpo: z.output<typeof esquemaIngresar>,
     @Req() peticion: FastifyRequest,
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
     return this.responder(peticion, respuesta, (contexto) =>
-      this.servicio.verificarCodigo(cuerpo.codigo, contexto),
+      this.servicio.ingresar(
+        { tipoDoc: cuerpo.tipoDoc, documento: cuerpo.documento },
+        cuerpo.contrasena,
+        cuerpo.turnstile,
+        contexto,
+      ),
     );
   }
 
-  @Post('codigo/reenviar')
+  @Post('contrasena')
   @HttpCode(200)
-  reenviar(@Req() peticion: FastifyRequest, @Res({ passthrough: true }) respuesta: FastifyReply) {
+  crearContrasena(
+    @Body(new ValidacionZod(esquemaCrearContrasena))
+    cuerpo: z.output<typeof esquemaCrearContrasena>,
+    @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
+  ) {
     return this.responder(peticion, respuesta, (contexto) =>
-      this.servicio.reenviarCodigo(contexto),
+      this.servicio.crearContrasena(
+        { tipoDoc: cuerpo.tipoDoc, documento: cuerpo.documento },
+        cuerpo.contrasena,
+        cuerpo.turnstile,
+        contexto,
+      ),
     );
   }
 

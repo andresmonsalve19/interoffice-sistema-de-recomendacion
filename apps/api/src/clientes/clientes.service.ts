@@ -88,19 +88,8 @@ async function avisosDe(
 }
 
 /**
- * Quien se registró dio un correo que nadie verificó (context/12 B33): pasarlo a una lista con
- * código manda los códigos a ese correo, que puede no ser del dueño del documento.
- */
-const AVISO_CORREO_SIN_VERIFICAR: Aviso = {
-  campo: 'listaId',
-  mensaje:
-    'Este cliente se registró en el sitio y su correo no se verificó: los códigos de la lista ' +
-    'llegarán a ese correo. Confírmelo con el cliente por otro medio.',
-};
-
-/**
- * Clientes (tarea 3.4, RF-A3). Desactivar es `activo: false`: su documento deja de dar su lista
- * y usa la de defecto (3.6). Suprimir (`DELETE`, con reautenticación) borra sus datos de verdad
+ * Clientes (tarea 3.4, RF-A3). Desactivar es `activo: false`: el cliente ya no puede entrar
+ * (ADR-036). Suprimir (`DELETE`, con reautenticación) borra sus datos de verdad
  * (Ley 1581, context/12 B22). Cambiar la lista, el documento o el correo, o desactivarlo,
  * cierra sus sesiones abiertas: la lista vive en la sesión (docs/02) y no debe quedar la vieja.
  */
@@ -247,13 +236,6 @@ export class ClientesService {
           tx,
         );
         const avisos = await avisosDe(tx, despues);
-        if (despues.priceListId !== antes.priceListId && despues.origen === 'REGISTRO') {
-          const lista = await tx.priceList.findUniqueOrThrow({
-            where: { id: despues.priceListId },
-            select: { requiereOtp: true },
-          });
-          if (lista.requiereOtp) avisos.push(AVISO_CORREO_SIN_VERIFICAR);
-        }
         return { ...presentar(despues), sesionesCerradas, avisos };
       });
     } catch (error) {
@@ -408,8 +390,9 @@ async function anonimizarConversacionesDe(
 }
 
 /**
- * Cierra las sesiones del cliente, también las que esperan su código (aún sin cliente, 3.6), y
- * anula sus códigos pendientes: el siguiente va al correo y la lista nuevos.
+ * Cierra las sesiones del cliente. Desde la 0.12 toda sesión tiene cliente; las que esperaban un
+ * código (de antes, aún sin cliente) y los códigos pendientes se cierran igual mientras exista la
+ * tabla `OtpCode` (context/12 B89).
  */
 async function cerrarSesionesDe(
   tx: Pick<ClientePrisma, 'clientSession' | 'otpCode'>,

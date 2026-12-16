@@ -159,6 +159,11 @@ model Client {
   habeasDataVersion String?
   activo            Boolean       @default(true)
   esPrueba          Boolean       @default(false)
+  /// Hash argon2id (PHC) de la contraseña del cliente (ADR-036). Columna secreta: se omite en
+  /// toda consulta (`COLUMNAS_SECRETAS`). Nulo: aún no la crea o el admin la borró.
+  contrasenaHash    String?
+  /// Cuándo la creó. Va junto con el hash (CHECK).
+  contrasenaAt      DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 

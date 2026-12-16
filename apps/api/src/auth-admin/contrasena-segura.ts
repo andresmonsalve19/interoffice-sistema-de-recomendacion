@@ -81,13 +81,18 @@ export function palabrasDelContexto(correo: string, nombre: string): string[] {
 /**
  * ¿La contraseña queda por debajo del mínimo sin las palabras del contexto? Así una frase larga
  * que menciona la empresa sirve, pero `Interoffice2026!` no: sin la palabra quedan 5 caracteres.
+ * `minimo`: el del admin por defecto; el cliente tiene el suyo (ADR-036).
  */
-export function quedaCortaSinContexto(contrasena: string, palabras: readonly string[]): boolean {
+export function quedaCortaSinContexto(
+  contrasena: string,
+  palabras: readonly string[],
+  minimo: number = MIN_CONTRASENA,
+): boolean {
   let resto = normalizarParaComparar(contrasena);
   for (const palabra of [...palabras].sort((a, b) => b.length - a.length)) {
     resto = resto.replaceAll(palabra, '');
   }
-  return [...resto].length < MIN_CONTRASENA;
+  return [...resto].length < minimo;
 }
 
 /** ¿La contraseña aparece en filtraciones conocidas? Si no se puede saber, lanza un 503. */

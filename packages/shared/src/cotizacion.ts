@@ -59,12 +59,9 @@ export function totalesDe(
  * cliente tiene registrado, con copia oculta a comercial si el admin la fijó.
  */
 export type DestinoCotizacion =
-  /**
-   * Al correo registrado. Enmascarado solo si la sesión verificó el código: sin él basta el
-   * documento, que no prueba quién es, y la web no muestra datos del cliente (ADR-010).
-   */
-  | { tipo: 'registrado'; correo: string | null }
-  /** Sesión sin cliente (un cliente desactivado entra como visitante): se descarga el PDF. */
+  /** Al correo registrado del cliente de la sesión, enmascarado (ADR-036). */
+  | { tipo: 'registrado'; correo: string }
+  /** El cliente ya no está activo: la cotización se guarda y se descarga el PDF. */
   | { tipo: 'ninguno' };
 
 /** `GET /api/cliente/carrito` y la respuesta de cada cambio. */
@@ -89,23 +86,19 @@ export interface CotizacionCreada {
   id: string;
   /** Para mostrar: `numeroVisible(numero)`. */
   numero: number;
-  /** El correo de destino, enmascarado; `null` sin el código (ver `DestinoCotizacion`). */
+  /** El correo de destino, enmascarado; `null` si el cliente ya no está activo. */
   correo: string | null;
   totales: TotalesCotizacion;
   /**
    * El correo quedó en la cola del worker. `false` si no: la cotización quedó guardada y se
-   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`. Sin el código
-   * del correo, el tope del buzón y el cliente desactivado responden `true`, como un envío: si
-   * no, un tercero que sabe el documento confirmaría de quién es un correo (docs/03 §30).
+   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`.
    */
   correoEnCamino: boolean;
   /**
-   * Por qué no salió el correo: `tope` si el destino o el total del día llegaron a su límite
-   * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió y
-   * `sin_destino` si la sesión no tiene un cliente con correo registrado (con el código, o una
-   * sesión sin cliente).
+   * Por qué no salió el correo: `cola` si la cola no respondió y `sin_destino` si el cliente ya
+   * no está activo (no hay a dónde enviarla).
    */
-  sinCorreo: 'tope' | 'cola' | 'sin_destino' | null;
+  sinCorreo: 'cola' | 'sin_destino' | null;
 }
 
 /** Lo que se dice de una línea por encima del stock, sin decir cuánto hay (context/12 B45). */

@@ -12,7 +12,6 @@ import {
   conBd,
   type ContextoE2e,
   cuerpo,
-  galletaCliente,
   productoEnBd,
   TOPE_E2E,
 } from '../pruebas/app-bd.prueba.js';
@@ -79,42 +78,16 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
     });
   }
 
-  const identificar = (web: ContextoE2e['web'], documento: string) =>
-    web('POST', '/api/cliente/identificar', {
-      tipoDoc: 'CC',
-      documento,
-      turnstile: 'token-de-prueba',
-    });
-
-  async function sesionLista1(contexto: ContextoE2e, ip?: string, email?: string) {
+  async function sesionLista1(contexto: ContextoE2e) {
     const { l1 } = await listas(contexto.bd);
-    const cliente = await clienteEn(contexto.bd, l1, email);
-    const respuesta = await contexto.web(
-      'POST',
-      '/api/cliente/identificar',
-      { tipoDoc: 'CC', documento: cliente.documento, turnstile: 'token-de-prueba' },
-      ip ? { ip } : {},
-    );
-    const galleta = galletaCliente(respuesta);
-    if (!galleta) throw new Error('Sin cookie');
-    return galleta;
+    const cliente = await clienteEn(contexto.bd, l1);
+    return contexto.entrarCliente(cliente.documento);
   }
 
   async function sesionLista2(contexto: ContextoE2e) {
     const { l2 } = await listas(contexto.bd);
     const cliente = await clienteEn(contexto.bd, l2);
-    const pendiente = galletaCliente(await identificar(contexto.web, cliente.documento));
-    const codigo = contexto.correos.at(-1)?.codigo;
-    if (!pendiente || !codigo) throw new Error('Sin código');
-    const verificada = await contexto.web(
-      'POST',
-      '/api/cliente/codigo/verificar',
-      { codigo },
-      { galleta: pendiente },
-    );
-    const galleta = galletaCliente(verificada);
-    if (!galleta) throw new Error('Sin cookie');
-    return { cliente, galleta };
+    return { cliente, galleta: await contexto.entrarCliente(cliente.documento) };
   }
 
   const fijar = (web: ContextoE2e['web'], galleta: string, linea: object) =>
@@ -137,7 +110,10 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       const c1 = cuerpo<CarritoCliente>(r1);
       expect(c1.lineas[0]).toMatchObject({ id: p.id, precioSinIva: 100_000, cantidad: 3 });
       expect(c1.totales).toEqual({ subtotal: 300_000, iva: 57_000, total: 357_000 });
-      expect(c1).toMatchObject({ cotizable: true, destino: { tipo: 'registrado', correo: null } });
+      expect(c1).toMatchObject({
+        cotizable: true,
+        destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
+      });
 
       const { galleta: g2 } = await sesionLista2(contexto);
       await fijar(contexto.web, g2, { productoId: p.id, cantidad: 3 });
@@ -186,8 +162,8 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(r.statusCode).toBe(201);
       const creada = cuerpo<CotizacionCreada>(r);
       expect(creada.correoEnCamino).toBe(true);
-      // Sin el código verificado no se muestra a qué correo salió.
-      expect(creada.correo).toBeNull();
+      // El cliente entró con su contraseña: ve a qué correo salió, enmascarado.
+      expect(creada.correo).toBe('c***@ejemplo.co');
       expect(contexto.encolados.at(-1)).toEqual({
         cola: COLA_ENVIAR_COTIZACION,
         datos: { cotizacionId: creada.id },
@@ -200,11 +176,12 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(guardada).toMatchObject({
         priceListNumero: 1,
         ivaPorcentaje: 19,
-        clientId: null,
         enviadaA: ['cliente.prueba@ejemplo.co'],
         copiaA: null,
         envioEstado: 'PENDIENTE',
       });
+      // Toda cotización queda con su cliente, para el seguimiento (ADR-036).
+      expect(guardada.clientId).not.toBeNull();
       expect(guardada.items.map((i) => [i.referencia, i.cantidad, i.precioUnit])).toEqual([
         [a.referencia, 2, 410_000],
         [b.referencia, 30, 12_345],
@@ -265,7 +242,7 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(ajena.statusCode).toBe(404);
     }));
 
-  it('con el código verificado va al correo registrado, con copia a comercial', () =>
+  it('va al correo registrado del cliente, con copia a comercial', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 1000, 900);
       const { cliente, galleta } = await sesionLista2(contexto);
@@ -283,7 +260,7 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
         const r = await cotizar(contexto.web, galleta);
         expect(r.statusCode).toBe(201);
         const creada = cuerpo<CotizacionCreada>(r);
-        // Con el código verificado sí se le muestra, enmascarado.
+        // Se le muestra enmascarado.
         expect(creada.correo).toBe('c***@ejemplo.co');
         const guardada = await contexto.bd.quote.findUniqueOrThrow({ where: { id: creada.id } });
         expect(guardada).toMatchObject({
@@ -298,36 +275,11 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       }
     }));
 
-  it('una sesión sin cliente se guarda sin correo, y una conversación ajena es 404', () =>
+  it('una conversación ajena es 404', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 1000, 900);
-      // Un cliente que el admin desactivó entra como visitante: la sesión no tiene cliente
-      // (ADR-010). Si lo desactiva después, la guardia cierra la sesión (401, ADR-011).
-      const { l1 } = await listas(contexto.bd);
-      const cliente = await clienteEn(contexto.bd, l1, `inactivo.${randomInt(0, 1e9)}@ejemplo.co`);
-      await contexto.bd.client.update({ where: { id: cliente.id }, data: { activo: false } });
-      const g = galletaCliente(await identificar(contexto.web, cliente.documento));
-      if (!g) throw new Error('Sin cookie');
+      const g = await sesionLista1(contexto);
       await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
-      const encolados = contexto.encolados.length;
-      const carrito = await contexto.web('GET', '/api/cliente/carrito', undefined, { galleta: g });
-      expect(cuerpo<{ destino: unknown }>(carrito).destino).toEqual({ tipo: 'ninguno' });
-      const sinDestino = await cotizar(contexto.web, g);
-      expect(sinDestino.statusCode).toBe(201);
-      const guardada = cuerpo<CotizacionCreada>(sinDestino);
-      expect(guardada).toMatchObject({
-        correo: null,
-        correoEnCamino: false,
-        sinCorreo: 'sin_destino',
-      });
-      expect(
-        await contexto.bd.quote.findUniqueOrThrow({
-          where: { id: guardada.id },
-          select: { envioEstado: true, enviadaA: true, copiaA: true },
-        }),
-      ).toEqual({ envioEstado: 'NO_ENVIADA', enviadaA: [], copiaA: null });
-      expect(contexto.encolados.length).toBe(encolados);
-
       const ajena = await contexto.bd.conversation.create({
         data: { priceListNumero: 1 },
         select: { id: true },
@@ -349,68 +301,6 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(creada.sinCorreo).toBe('cola');
       const guardada = await contexto.bd.quote.findUniqueOrThrow({ where: { id: creada.id } });
       expect(guardada.envioEstado).toBe('FALLIDA');
-    }));
-
-  it('con el tope del correo lleno, la cotización se guarda sin correo y se descarga', () =>
-    conApp(prisma, async (contexto) => {
-      const p = await producto(contexto.bd, 1000, 900);
-      const max = REGLAS_COTIZACION.cotizarCorreo.max;
-      const correo = 'destino.limite@ejemplo.co';
-      let enviadas = 0;
-      let ultimaEnviada: CotizacionCreada | undefined;
-      // Varias sesiones desde conexiones distintas: el tope que se llena es el del destino.
-      for (let s = 0; enviadas < max; s++) {
-        const g = await sesionLista1(contexto, `203.0.113.${s + 1}`, correo);
-        await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
-        for (let i = 0; i < REGLAS_COTIZACION.cotizarSesion.max && enviadas < max; i++) {
-          const r = await cotizar(contexto.web, g);
-          expect(r.statusCode).toBe(201);
-          ultimaEnviada = cuerpo<CotizacionCreada>(r);
-          enviadas++;
-        }
-      }
-      const g = await sesionLista1(contexto, '203.0.113.200', correo);
-      await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
-      const encolados = contexto.encolados.length;
-      const excedida = await cotizar(contexto.web, g);
-      // Nadie se queda sin cotizar porque otro gastó el cupo: se guarda, sin correo. Sin el
-      // código, la respuesta es la de un envío: si dijera «tope», confirmaría de quién es el
-      // correo (docs/03 §30).
-      expect(excedida.statusCode).toBe(201);
-      const sinCorreo = cuerpo<CotizacionCreada>(excedida);
-      expect({ ...sinCorreo, id: '', numero: 0 }).toEqual({ ...ultimaEnviada, id: '', numero: 0 });
-      expect(sinCorreo).toMatchObject({ correoEnCamino: true, sinCorreo: null });
-      expect(
-        await contexto.bd.quote.findUniqueOrThrow({
-          where: { id: sinCorreo.id },
-          select: { envioEstado: true },
-        }),
-      ).toEqual({ envioEstado: 'NO_ENVIADA' });
-      expect(contexto.encolados.length).toBe(encolados);
-      const pdf = await contexto.web(
-        'GET',
-        `/api/cliente/cotizaciones/${sinCorreo.id}/pdf`,
-        undefined,
-        { galleta: g },
-      );
-      expect(pdf.statusCode).toBe(200);
-      // Una etiqueta +algo llega al mismo buzón: cuenta en el mismo tope.
-      const g2 = await sesionLista1(contexto, '203.0.113.201', 'destino.limite+2@ejemplo.co');
-      await fijar(contexto.web, g2, { productoId: p.id, cantidad: 1 });
-      const etiqueta = cuerpo<CotizacionCreada>(await cotizar(contexto.web, g2));
-      expect(etiqueta).toMatchObject({ correoEnCamino: true, sinCorreo: null });
-      expect(
-        await contexto.bd.quote.findUniqueOrThrow({
-          where: { id: etiqueta.id },
-          select: { envioEstado: true },
-        }),
-      ).toEqual({ envioEstado: 'NO_ENVIADA' });
-      // Otro cliente, con otro correo, sí recibe la suya.
-      const g3 = await sesionLista1(contexto, '203.0.113.202', 'otro.destino@ejemplo.co');
-      await fijar(contexto.web, g3, { productoId: p.id, cantidad: 1 });
-      const otro = await cotizar(contexto.web, g3);
-      expect(otro.statusCode).toBe(201);
-      expect(cuerpo<CotizacionCreada>(otro).correoEnCamino).toBe(true);
     }));
 
   // La guardia ya da el 401; la revisión dentro de la transacción cubre la revocación que llega
@@ -463,7 +353,5 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
   it('el carrito y el PDF tienen tope por conexión, además del de la sesión', () => {
     expect(REGLAS_COTIZACION.carritoIp.max).toBeGreaterThan(REGLAS_COTIZACION.carritoSesion.max);
     expect(REGLAS_COTIZACION.pdfIp.max).toBeGreaterThan(REGLAS_COTIZACION.pdfSesion.max);
-    // El global queda por debajo de la cuota diaria del proveedor de correo (context/12 C3).
-    expect(REGLAS_COTIZACION.cotizarEscritoGlobal.max).toBeLessThan(300);
   });
 });

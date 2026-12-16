@@ -119,38 +119,33 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
     return { l1: l1.id, l2: l2.id };
   }
 
-  /** Una sesión anónima en la lista 1, o de un cliente verificado en la lista 2 (ADR-011). */
+  /** La sesión de un cliente que entró con su contraseña, en su lista (ADR-011, ADR-036). */
   async function sesionEn(bd: Bd, priceListId: string): Promise<SesionValidada> {
-    const lista = await bd.priceList.findUniqueOrThrow({
-      where: { id: priceListId },
-      select: { requiereOtp: true },
+    const cliente = await bd.client.create({
+      data: {
+        tipo: 'PERSONA_NATURAL',
+        tipoDoc: 'CC',
+        documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
+        nombre: 'Cliente de prueba',
+        email: 'cliente.prueba@ejemplo.co',
+        priceListId,
+        origen: 'ADMIN',
+        esPrueba: true,
+      },
+      select: { id: true },
     });
-    const cliente = lista.requiereOtp
-      ? await bd.client.create({
-          data: {
-            tipo: 'PERSONA_NATURAL',
-            tipoDoc: 'CC',
-            documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
-            nombre: 'Cliente de prueba',
-            email: 'cliente.prueba@ejemplo.co',
-            priceListId,
-            origen: 'ADMIN',
-            esPrueba: true,
-          },
-          select: { id: true },
-        })
-      : null;
     const fila = await bd.clientSession.create({
       data: {
         priceListId,
-        ...(cliente ? { clientId: cliente.id, otpVerificadoAt: new Date() } : {}),
+        clientId: cliente.id,
+        otpVerificadoAt: new Date(),
         tokenHash: randomBytes(32).toString('hex'),
         expiresAt: new Date(Date.now() + 60 * 60_000),
         ipHash: 'ip-de-prueba',
       },
       select: { id: true, priceListId: true },
     });
-    return { ...fila, clienteVerificadoId: cliente?.id ?? null };
+    return { ...fila, clienteVerificadoId: cliente.id };
   }
 
   const servicios = (c: ContextoE2e) => ({

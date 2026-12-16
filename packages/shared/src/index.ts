@@ -12,11 +12,10 @@ export {
 export { DIGITOS_MAXIMOS_DOCUMENTO, normalizarDocumento } from './documentos/documento.js';
 export { calcularDvNit, esNitValido } from './documentos/nit.js';
 export {
-  DIGITOS_CODIGO,
-  MAX_INTENTOS_CODIGO,
+  MAX_CONTRASENA_CLIENTE,
+  MIN_CONTRASENA_CLIENTE,
   TEXTO_HABEAS_DATA,
   VERSION_HABEAS_DATA,
-  VIGENCIA_CODIGO_MS,
   type EstadoIdentificacion,
   type SesionCliente,
 } from './identificacion.js';

@@ -13,7 +13,6 @@ import {
   conApp,
   conBd,
   cuerpo,
-  galletaCliente,
   TOPE_E2E,
   type ContextoE2e,
 } from '../pruebas/app-bd.prueba.js';
@@ -447,13 +446,7 @@ describe.skipIf(!conBd)('Memoria de casos exitosos', { timeout: TOPE_E2E }, () =
         ).id;
 
         const { cliente } = await clienteConConversacion(bd);
-        const identificado = await web('POST', '/api/cliente/identificar', {
-          tipoDoc: 'CC',
-          documento: cliente.documento,
-          turnstile: 'token-de-prueba',
-        });
-        const galleta = galletaCliente(identificado);
-        if (!galleta) throw new Error('Sin cookie');
+        const galleta = await contexto.entrarCliente(cliente.documento);
         // Todos los turnos en la misma conversación: la memoria busca también con el anterior.
         let conversacionId: string | undefined;
         const chatear = async (mensaje: string) => {

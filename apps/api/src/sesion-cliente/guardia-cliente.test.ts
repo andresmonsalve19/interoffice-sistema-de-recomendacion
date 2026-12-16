@@ -7,7 +7,7 @@ import { GuardiaCliente } from './guardia-cliente.js';
 import type { SesionClienteService, SesionValidada } from './sesion-cliente.service.js';
 
 const WEB = 'https://web.ejemplo';
-const SESION: SesionValidada = { id: 's1', priceListId: 'l1', clienteVerificadoId: null };
+const SESION: SesionValidada = { id: 's1', priceListId: 'l1', clienteVerificadoId: 'c1' };
 
 /** La guardia con una sesión fija (o ninguna) y la petición que recibe. */
 function probar(cabeceras: Record<string, string>, metodo = 'GET', sesion = SESION) {
