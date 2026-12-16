@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Agregado
 - Panel admin, modelo de un agente: el modelo se elige de una lista con los modelos de conversación que la clave guardada del proveedor puede usar, con «Otro» para escribir uno; un agente sin modelo trae temperatura y tope de tokens sugeridos (context/12 B79).
 
