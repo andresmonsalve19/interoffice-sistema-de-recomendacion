@@ -8,6 +8,7 @@ import {
   type ResultadoCarrito,
 } from '@interoffice/ai';
 import type { Prisma } from '@interoffice/db';
+import { MAX_UNIDADES_LINEA } from '@interoffice/shared';
 import type { ClientePrisma } from '@interoffice/db';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
 import { PreciosClienteService } from '../../precios/precios-cliente.service.js';
@@ -76,17 +77,21 @@ export class CarritoService {
   /**
    * Deja `cantidad` unidades del producto o paquete (0 lo quita). Solo entra lo que se puede
    * cotizar (DISPONIBLE o NO_APLICA, context/09) y tiene precio en la lista de la sesión.
+   *
+   * Con `modo: 'sumar'`, `cantidad` se suma a lo que ya hay (sin pasar del tope de la línea):
+   * así el botón «Agregar» de la web no pisa lo que el asesor cambió entre tanto.
    */
   async fijar(
     sesion: SesionValidada,
     entrada: EntradaAgregarACotizacion,
+    modo: 'fijar' | 'sumar' = 'fijar',
   ): Promise<ResultadoCarrito> {
     const articulo = entrada.productoId
       ? { productId: entrada.productoId }
       : { bundleId: entrada.paqueteId ?? '' };
     const id = entrada.productoId ?? entrada.paqueteId ?? '';
 
-    if (entrada.cantidad === 0) {
+    if (entrada.cantidad === 0 && modo === 'fijar') {
       await this.bd.cartItem.deleteMany({ where: { sessionId: sesion.id, ...articulo } });
       return { ok: true, lineas: await this.lineas(sesion.id) };
     }
@@ -127,13 +132,14 @@ export class CarritoService {
       if (viva.length === 0) throw new ErrorDeHerramienta('SESION_VENCIDA', MENSAJE_SESION_VENCIDA);
       const existente = await tx.cartItem.findFirst({
         where: { sessionId: sesion.id, ...articulo },
-        select: { id: true },
+        select: { id: true, cantidad: true },
       });
       if (existente) {
-        await tx.cartItem.update({
-          where: { id: existente.id },
-          data: { cantidad: entrada.cantidad },
-        });
+        const cantidad =
+          modo === 'sumar'
+            ? Math.min(existente.cantidad + entrada.cantidad, MAX_UNIDADES_LINEA)
+            : entrada.cantidad;
+        await tx.cartItem.update({ where: { id: existente.id }, data: { cantidad } });
         return false;
       }
       await tx.cartItem.deleteMany({ where: { sessionId: sesion.id, ...LINEA_OCULTA } });

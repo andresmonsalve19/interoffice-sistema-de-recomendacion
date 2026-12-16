@@ -61,6 +61,7 @@ QuoteItem_producto_o_paquete
 Quote_iva_porcentaje
 Quote_montos_no_negativos
 Quote_total_cuadra
+SalesConfig_fila_unica
 SuccessCase_activo_con_vector
 SuccessCase_largos
 SuccessCase_retiro_con_fecha
@@ -198,6 +199,9 @@ debe_fallar 'Proveedor económico sin modelo' \
    VALUES (1, 10, '{50}', 'DEGRADAR', 'OPENAI', now())
    ON CONFLICT (id) DO UPDATE SET \"proveedorEconomico\" = 'OPENAI', \"modeloEconomico\" = NULL" \
   'BudgetConfig_economico_completo'
+debe_fallar 'Segunda fila de los ajustes de comercial' \
+  "INSERT INTO \"SalesConfig\" (id, \"updatedAt\") VALUES (2, now())" \
+  'SalesConfig_fila_unica'
 
 if ((fallos > 0)); then
   echo "${fallos} verificación(es) fallaron." >&2

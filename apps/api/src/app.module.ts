@@ -19,6 +19,7 @@ import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
 import { EvaluadorModule } from './evaluador/evaluador.module.js';
 import type { OpcionesEvaluador } from './evaluador/evaluador.service.js';
 import type { Encolador } from './cola/cola.js';
+import { ComercialModule } from './comercial/comercial.module.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
 import type { OpcionesGateway } from './ia/gateway.service.js';
@@ -118,6 +119,7 @@ export class AppModule {
         EvaluacionModule,
         EvaluadorModule.con(opciones.evaluador),
         GastoModule.con(opciones.gasto),
+        ComercialModule,
         ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),
       ],

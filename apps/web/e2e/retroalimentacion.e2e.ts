@@ -29,7 +29,7 @@ const CARRITO: CarritoCliente = {
   lineas: [],
   totales: totalesDe([]),
   cotizable: false,
-  destino: { tipo: 'escribir' },
+  destino: { tipo: 'registrado', correo: null },
 };
 
 /** `sesionDespues`: tras un 401, si ya hay otra sesión (alguien se identificó en otra pestaña). */
@@ -92,7 +92,7 @@ async function entrarYPreguntar(pagina: Page) {
   await expect(pagina.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   await pagina.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
   await pagina.getByRole('button', { name: 'Enviar', exact: true }).click();
-  return pagina.getByRole('group', { name: '¿Le sirvió la respuesta 1?' });
+  return pagina.getByRole('group', { name: '¿Le fue útil la respuesta 1?' });
 }
 
 test.beforeEach(async ({ context }) => {
@@ -108,26 +108,29 @@ test('califica con 👎 y un comentario, y cambia el voto a 👍', async ({ page
     },
   ]);
   const grupo = await entrarYPreguntar(page);
-  const si = grupo.getByRole('button', { name: 'Me sirvió', exact: true });
-  const no = grupo.getByRole('button', { name: 'No me sirvió', exact: true });
+  const si = grupo.getByRole('button', { name: 'Sí, me ayudó', exact: true });
+  const no = grupo.getByRole('button', { name: 'No del todo', exact: true });
   await expect(si).toHaveAttribute('aria-pressed', 'false');
 
   await no.click();
   await expect(no).toHaveAttribute('aria-pressed', 'true');
   await expect(
-    page.getByRole('status').filter({ hasText: 'cuéntenos qué le faltó' }),
+    page.getByRole('status').filter({ hasText: 'cuéntenos qué esperaba' }),
   ).toBeVisible();
 
-  const campo = page.getByRole('textbox', { name: '¿Qué le faltó?', exact: true });
+  const campo = page.getByRole('textbox', {
+    name: '¿Qué esperaba que le respondiera?',
+    exact: true,
+  });
   await expect(campo).toHaveAttribute('maxlength', '500');
   await expect(campo).toHaveAccessibleDescription(/Opcional: su voto ya quedó guardado/);
   const enviar = page.getByRole('button', { name: 'Enviar comentario' });
   // Vacío no se manda: se explica por qué, el error queda atado al campo y el foco va a él.
   await enviar.click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Escriba qué le faltó' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Escriba qué esperaba' })).toBeVisible();
   await expect(campo).toBeFocused();
   await expect(campo).toHaveAttribute('aria-invalid', 'true');
-  await expect(campo).toHaveAccessibleDescription(/Escriba qué le faltó/);
+  await expect(campo).toHaveAccessibleDescription(/Escriba qué esperaba/);
   expect(votos).toHaveLength(1);
 
   // El tope de la API se muestra y el comentario sigue escrito para reintentar.
@@ -169,7 +172,7 @@ test('sin sesión al calificar vuelve al inicio con un aviso y conserva lo escri
   ]);
   const grupo = await entrarYPreguntar(page);
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Y de color negro');
-  await grupo.getByRole('button', { name: 'Me sirvió', exact: true }).click();
+  await grupo.getByRole('button', { name: 'Sí, me ayudó', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   // WCAG 2.2.1: se dice por qué volvió al inicio.
   await expect(
@@ -285,7 +288,7 @@ test('al llegar al inicio con la sesión de otra persona, no se le pasa el borra
   const grupo = await entrarYPreguntar(page);
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
   await campo.fill('Texto de la persona A');
-  await grupo.getByRole('button', { name: 'Me sirvió', exact: true }).click();
+  await grupo.getByRole('button', { name: 'Sí, me ayudó', exact: true }).click();
   // Vuelve al inicio, que lo pasa al asesor con la otra sesión: el campo llega vacío.
   await expect(campo).toHaveValue('');
   await expect(page).toHaveURL(/\/asesor$/);
@@ -295,19 +298,22 @@ test('al llegar al inicio con la sesión de otra persona, no se le pasa el borra
 test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial', async ({ page }) => {
   await simular(page);
   await entrarYPreguntar(page);
-  // Está en «Mi cotización» y en el menú lateral («Contacto»); los dos abren la misma ventana.
+  // Como en el diseño (AsesorChat): una tarjeta en «Mi cotización», sin ventana modal. El botón y
+  // «Contacto» del menú lateral la abren y la cierran.
   const boton = page.getByRole('button', { name: 'Hablar con un asesor' });
   await boton.click();
-  const hoja = page.getByRole('dialog', { name: 'Hablar con una persona del equipo comercial' });
-  await expect(hoja).toBeVisible();
-  await expect(hoja.locator('a[href^="tel:"]').first()).toBeVisible();
-  await expect(hoja.locator('a[href^="mailto:"]').first()).toBeVisible();
-  await hoja.getByRole('button', { name: 'Cerrar' }).click();
-  await expect(hoja).toBeHidden();
-  await expect(boton).toBeFocused();
-  await page
+  await expect(boton).toHaveAttribute('aria-expanded', 'true');
+  const tarjeta = page.getByRole('region', { name: 'Hablar con una persona del equipo comercial' });
+  await expect(tarjeta).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(tarjeta.locator('a[href^="tel:"]').first()).toBeVisible();
+  await expect(tarjeta.locator('a[href^="mailto:"]').first()).toBeVisible();
+  await boton.click();
+  await expect(tarjeta).toBeHidden();
+  const contacto = page
     .getByRole('navigation', { name: 'Secciones' })
-    .getByRole('button', { name: 'Contacto' })
-    .click();
-  await expect(hoja).toBeVisible();
+    .getByRole('button', { name: 'Contacto' });
+  await contacto.click();
+  await expect(tarjeta).toBeVisible();
+  await expect(contacto).toHaveAttribute('aria-expanded', 'true');
 });

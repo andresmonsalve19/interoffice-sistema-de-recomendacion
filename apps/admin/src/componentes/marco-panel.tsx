@@ -19,6 +19,7 @@ export const SECCIONES = [
   { ruta: '/cotizaciones', nombre: 'Cotizaciones' },
   { ruta: '/retroalimentacion', nombre: 'Retroalimentación' },
   { ruta: '/auditoria', nombre: 'Auditoría' },
+  { ruta: '/configuracion', nombre: 'Configuración' },
 ] as const;
 
 export function esSeccionActual(rutaActual: string, ruta: string): boolean {

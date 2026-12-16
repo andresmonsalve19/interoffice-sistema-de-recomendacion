@@ -14,7 +14,6 @@ import {
 import { buzonDe, MAX_UNIDADES_LINEA } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { campos } from '../clientes/clientes.esquemas.js';
 import { pipeId, uuid } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { agruparIp } from '../identificacion/ip.js';
@@ -30,13 +29,15 @@ const HORA = 60 * MINUTO;
 const TODAS = 'todas';
 
 /**
- * Límites del carrito y la cotización (docs/03 §30). El correo sale a una dirección que puede
- * escribir quien no verificó el código: los topes por sesión, conexión, buzón de destino y el
- * global diario frenan que la web se use para mandar correos a terceros y que se gaste la cuota
- * del proveedor de la que también salen los códigos. Valores provisionales (context/12 B62, B63).
+ * Límites del carrito y la cotización (docs/03 §30). El correo sale siempre al correo registrado
+ * del cliente, pero sin el código basta el documento para pedirlo: los topes por sesión,
+ * conexión, buzón de destino y el global diario frenan que la web se use para llenarle el buzón
+ * a un cliente y que se gaste la cuota del proveedor de la que también salen los códigos.
+ * Valores provisionales (context/12 B62, B63).
  *
- * Los de sesión y conexión niegan la cotización (429). Los del correo escrito (`TOPES_CORREO`)
- * solo dejan la cotización sin correo: nadie se queda sin cotizar porque otro gastó el cupo.
+ * Los de sesión y conexión niegan la cotización (429). Los del correo sin código
+ * (`TOPES_CORREO`) solo dejan la cotización sin correo: nadie se queda sin cotizar porque otro
+ * gastó el cupo. Los nombres de las reglas no cambian: son las claves de los conteos guardados.
  */
 export const REGLAS_COTIZACION = {
   carritoSesion: {
@@ -76,7 +77,7 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Ese correo ya recibió varias cotizaciones hoy. Intente mañana.',
   },
   /**
-   * Correos escritos desde una conexión en un día (IPv6 por /64): una sola conexión no se lleva
+   * Correos sin código desde una conexión en un día (IPv6 por /64): una sola conexión no se lleva
    * el cupo global.
    */
   cotizarEscritoIp: {
@@ -86,8 +87,8 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Esta conexión ya envió varias cotizaciones por correo hoy.',
   },
   /**
-   * Todas las cotizaciones a un correo escrito (sin código), en un día. Lo comparten todos los
-   * clientes de la lista 1 sin código. Por debajo de la cuota diaria del proveedor (context/12
+   * Todas las cotizaciones de sesiones sin código, en un día. Lo comparten todos los clientes de
+   * la lista 1. Por debajo de la cuota diaria del proveedor (context/12
    * C3): si alguien abusa, los códigos siguen saliendo.
    */
   cotizarEscritoGlobal: {
@@ -95,8 +96,8 @@ export const REGLAS_COTIZACION = {
     max: 100,
     ventanaMs: 24 * HORA,
     mensaje:
-      'Por hoy no podemos enviar más cotizaciones a correos escritos. Escríbale a comercial o ' +
-      'intente mañana.',
+      'Por hoy no podemos enviar más cotizaciones por correo. Escríbale a comercial o intente ' +
+      'mañana.',
   },
   pdfSesion: {
     nombre: 'cotizacion-pdf-sesion',
@@ -120,20 +121,26 @@ const TOPES_CORREO = new Set<string>([
   REGLAS_COTIZACION.cotizarEscritoGlobal.nombre,
 ]);
 
-/** Como la herramienta del cotizador (ADR-017): un producto o un paquete, uno solo. */
+/**
+ * Como la herramienta del cotizador (ADR-017): un producto o un paquete, uno solo. `cantidad`
+ * deja ese número de unidades; `sumar` las suma a las que ya hay (el botón «Agregar»).
+ */
 const esquemaLinea = z
   .strictObject({
     productoId: uuid().optional(),
     paqueteId: uuid().optional(),
-    cantidad: z.int().min(0).max(MAX_UNIDADES_LINEA),
+    cantidad: z.int().min(0).max(MAX_UNIDADES_LINEA).optional(),
+    sumar: z.int().min(1).max(MAX_UNIDADES_LINEA).optional(),
   })
   .refine((e) => (e.productoId === undefined) !== (e.paqueteId === undefined), {
     error: 'Indique productoId o paqueteId, uno solo.',
+  })
+  .refine((e) => (e.cantidad === undefined) !== (e.sumar === undefined), {
+    error: 'Indique cantidad o sumar, uno solo.',
   });
 
-/** Sin precios ni lista: los pone el servidor. El correo, solo en la sesión sin código. */
+/** Sin precios, lista ni correo: los pone el servidor (el correo es el registrado). */
 const esquemaCotizacion = z.strictObject({
-  correo: campos.correo.optional(),
   conversacionId: uuid().optional(),
 });
 
@@ -166,7 +173,10 @@ export class CarritoClienteController {
     @Req() peticion: FastifyRequest,
   ) {
     await this.limitador.consumir(topesCarrito(sesion, peticion));
-    return this.cotizaciones.fijar(sesion, cuerpo);
+    const { sumar, cantidad, ...articulo } = cuerpo;
+    return sumar === undefined
+      ? this.cotizaciones.fijar(sesion, { ...articulo, cantidad: cantidad ?? 0 })
+      : this.cotizaciones.fijar(sesion, { ...articulo, cantidad: sumar }, 'sumar');
   }
 }
 
@@ -191,13 +201,22 @@ export class CotizacionesClienteController {
       { regla: REGLAS_COTIZACION.cotizarSesion, valor: sesion.id },
       { regla: REGLAS_COTIZACION.cotizarIp, valor: ip },
     ]);
-    // El destino de la sesión verificada es su correo registrado: su tope ya es el de la sesión.
+    // Con el código, el tope de la sesión basta: quien la pide es el dueño del correo. Sin él,
+    // cualquiera que sepa el documento la pide: cuentan el buzón, la conexión y el día.
     let enviarCorreo = true;
-    if (cuerpo.correo !== undefined) {
+    let topeOculto = false;
+    let destino;
+    try {
+      destino = await this.cotizaciones.destinoParaCotizar(sesion);
+    } catch (error) {
+      await this.limitador.liberar(usados);
+      throw error;
+    }
+    if (destino && !destino.verificado) {
       try {
         usados.push(
           ...(await this.limitador.consumir([
-            { regla: REGLAS_COTIZACION.cotizarCorreo, valor: buzonDe(cuerpo.correo) },
+            { regla: REGLAS_COTIZACION.cotizarCorreo, valor: buzonDe(destino.correo) },
             { regla: REGLAS_COTIZACION.cotizarEscritoIp, valor: ip },
             { regla: REGLAS_COTIZACION.cotizarEscritoGlobal, valor: TODAS },
           ])),
@@ -209,10 +228,17 @@ export class CotizacionesClienteController {
           throw error;
         }
         enviarCorreo = false;
+        // El del buzón no se dice: confirmaría de quién es el correo (docs/03 §30).
+        topeOculto = error.regla === REGLAS_COTIZACION.cotizarCorreo.nombre;
       }
     }
     try {
-      return await this.cotizaciones.crear(sesion, { ...cuerpo, enviarCorreo });
+      return await this.cotizaciones.crear(sesion, {
+        ...cuerpo,
+        enviarCorreo,
+        topeOculto,
+        correoContado: destino?.correo ?? null,
+      });
     } catch (error) {
       // Un carrito que no se podía enviar o un dato que falta no gasta el cupo.
       await this.limitador.liberar(usados);

@@ -11,10 +11,11 @@ import {
 } from '@interoffice/shared';
 import { type FormEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../../componentes/contacto';
-import { Aviso, Boton, Campo, FOCO, RegionMensaje } from '../../componentes/ui';
+import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
 import { pesos } from '../../lib/formato';
+import { TarjetaContacto } from './hoja-contacto';
 
 const MINIMO_UNA = 'Lleva una unidad. Para quitarlo use «Quitar».';
 
@@ -47,8 +48,12 @@ interface Props {
   alRecargar: () => void;
   /** La sesión venció: se vuelve al inicio. */
   alSinSesion: () => void;
-  /** Abre «Hablar con un asesor» (en la columna derecha, como en el diseño). */
+  /** «Hablar con un asesor» está abierto: la tarjeta va debajo del botón (diseño AsesorChat). */
+  contactoAbierto?: boolean;
+  /** Abre o cierra «Hablar con un asesor». */
   alContacto?: (() => void) | undefined;
+  /** El id de la tarjeta de contacto en el panel lateral (el menú la controla con él). */
+  idContacto?: string;
 }
 
 const esSinSesion = (e: unknown) =>
@@ -78,11 +83,12 @@ function PanelCarrito({
   alCambiar,
   alRecargar,
   alSinSesion,
+  contactoAbierto = false,
+  idContacto,
   alContacto,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
   const resultado = useRef<HTMLDivElement>(null);
-  const campoCorreo = useRef<HTMLInputElement>(null);
   const vacio = useRef<HTMLParagraphElement>(null);
   // Los botones «Quitar» de cada línea, para mover el foco al quitar una o al pedir el envío.
   const botonesQuitar = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -91,16 +97,17 @@ function PanelCarrito({
   const id = useId();
   const [cambiando, setCambiando] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [correo, setCorreo] = useState('');
-  const [errorCorreo, setErrorCorreo] = useState<string | null>(null);
-  // Cuenta los errores del correo: con cada uno el foco vuelve al campo, aunque el texto se repita.
-  const [fallasCorreo, setFallasCorreo] = useState(0);
   const [enviando, setEnviando] = useState(false);
   const [creada, setCreada] = useState<CotizacionCreada | null>(null);
   const [descargando, setDescargando] = useState(false);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
   // El carrito cambió después de crear la cotización: el resultado sigue, con una nota.
   const [desactualizada, setDesactualizada] = useState(false);
+  // En el diálogo del celular el contacto es propio: la hoja del chat queda detrás, inerte.
+  const [contactoPropio, setContactoPropio] = useState(false);
+  const verContacto = lateral ? contactoAbierto : contactoPropio;
+  const alternarContacto = lateral ? alContacto : () => setContactoPropio((v) => !v);
+  const idTarjetaContacto = (lateral && idContacto) || `${id}-contacto`;
 
   // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
   const [anuncio, setAnuncioCrudo] = useState('');
@@ -118,7 +125,6 @@ function PanelCarrito({
   if (lateral !== lateralAntes) {
     setLateralAntes(lateral);
     setError(null);
-    setErrorCorreo(null);
     setErrorPdf(null);
   }
 
@@ -133,7 +139,6 @@ function PanelCarrito({
   // al abrir otra vez se puede descargar sin enviar otra (y sin gastar cupo).
   const cerrar = () => {
     setError(null);
-    setErrorCorreo(null);
     setErrorPdf(null);
     setAnuncioCrudo('');
     alCerrar();
@@ -142,10 +147,6 @@ function PanelCarrito({
   useEffect(() => {
     if (creada) resultado.current?.focus();
   }, [creada]);
-
-  useEffect(() => {
-    if (fallasCorreo > 0) campoCorreo.current?.focus();
-  }, [fallasCorreo]);
 
   const lineas = carrito?.lineas;
   useEffect(() => {
@@ -199,20 +200,11 @@ function PanelCarrito({
       }
       return;
     }
-    const escribe = carrito.destino.tipo === 'escribir';
-    if (escribe && !correo.trim()) {
-      setErrorCorreo('Escriba el correo al que enviamos la cotización.');
-      setFallasCorreo((n) => n + 1);
-      return;
-    }
     setEnviando(true);
     setError(null);
-    setErrorCorreo(null);
     try {
-      const nueva = await pedirCotizacion({
-        ...(escribe ? { correo } : {}),
-        conversacionId: leerConversacion(),
-      });
+      // Va al correo que el cliente tiene registrado: aquí no se escribe ninguno (ADR-023).
+      const nueva = await pedirCotizacion({ conversacionId: leerConversacion() });
       setCreada(nueva);
       setErrorPdf(null);
       setDesactualizada(false);
@@ -223,10 +215,7 @@ function PanelCarrito({
       );
     } catch (e) {
       if (esSinSesion(e)) return alSinSesion();
-      if (e instanceof ErrorApi && e.detalles.some((d) => d.campo === 'correo')) {
-        setErrorCorreo(e.message);
-        setFallasCorreo((n) => n + 1);
-      } else setError(mensajeDe(e));
+      setError(mensajeDe(e));
       // Puede que el carrito haya cambiado (otra pestaña o el asesor): se vuelve a leer.
       if (esError(e, 'carrito_no_cotizable')) alRecargar();
     } finally {
@@ -344,10 +333,14 @@ function PanelCarrito({
               >
                 <p>
                   {creada.correoEnCamino
-                    ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
+                    ? creada.correo
+                      ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
+                      : 'La enviamos a su correo registrado. Si no le llega en unos minutos, descárguela aquí o escríbanos.'
                     : creada.sinCorreo === 'tope'
                       ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
-                      : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
+                      : creada.sinCorreo === 'sin_destino'
+                        ? 'Quedó guardada, pero no tenemos un correo registrado para enviarla. Descárguela aquí o escríbanos.'
+                        : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
                 </p>
                 {desactualizada ? (
                   <p className="mt-2 font-medium">
@@ -368,36 +361,27 @@ function PanelCarrito({
                   </Boton>
                 </p>
                 <RegionMensaje mensaje={errorPdf} />
-                {creada.correoEnCamino ? null : <Contacto className="mt-2" />}
+                {creada.correoEnCamino && creada.correo ? null : <Contacto className="mt-2" />}
               </Aviso>
             </div>
           ) : null}
 
           {carrito && todas.length > 0 ? (
             <form onSubmit={(e) => void enviar(e)} noValidate className="flex flex-col gap-3">
-              {carrito.destino.tipo === 'registrado' ? (
-                <p className="text-sm text-tinta">
-                  La enviamos a su correo registrado:{' '}
-                  <span className="font-medium break-all">{carrito.destino.correo}</span>
-                </p>
-              ) : (
-                <Campo
-                  ref={campoCorreo}
-                  etiqueta="Correo para recibir la cotización"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  aria-required
-                  value={correo}
-                  readOnly={enviando}
-                  error={errorCorreo}
-                  // Aviso provisional: la política de tratamiento de datos la redacta Interoffice
-                  // (context/12 B57).
-                  ayuda="Le enviamos el PDF a este correo y lo guardamos con la cotización."
-                  onChange={(e) => setCorreo(e.target.value)}
-                />
-              )}
+              <p className="text-sm text-tinta">
+                {carrito.destino.tipo === 'registrado' ? (
+                  carrito.destino.correo ? (
+                    <>
+                      La enviamos a su correo registrado:{' '}
+                      <span className="font-medium break-all">{carrito.destino.correo}</span>
+                    </>
+                  ) : (
+                    'La enviamos al correo que tiene registrado con nosotros.'
+                  )
+                ) : (
+                  'Queda guardada y puede descargar el PDF.'
+                )}
+              </p>
               {/* El error del envío, junto al botón: en un celular, arriba no se vería. */}
               <RegionMensaje mensaje={error} />
               {!carrito.cotizable ? (
@@ -421,16 +405,25 @@ function PanelCarrito({
             </form>
           ) : null}
           {alContacto ? (
-            <Boton variante="suave" ancho aria-haspopup="dialog" onClick={alContacto}>
-              Hablar con un asesor
-            </Boton>
+            <>
+              <Boton
+                variante="suave"
+                ancho
+                aria-expanded={verContacto}
+                aria-controls={verContacto ? idTarjetaContacto : undefined}
+                onClick={alternarContacto}
+              >
+                Hablar con un asesor
+              </Boton>
+              {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
+            </>
           ) : null}
         </div>
       </div>
     </>
   );
 
-  const ayuda = <p className="text-sm text-suave">Precios de su lista, más IVA {TASA_IVA} %.</p>;
+  const ayuda = <p className="text-sm text-suave">Mi selección + IVA {TASA_IVA}&nbsp;%</p>;
 
   if (lateral) {
     return (

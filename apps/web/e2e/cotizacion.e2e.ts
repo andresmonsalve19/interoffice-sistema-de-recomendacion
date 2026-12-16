@@ -98,7 +98,7 @@ function carritoSimulado() {
       totales: totalesDe(conPrecio),
       cotizable:
         lineas.length > 0 && lineas.every((l) => l.precioSinIva !== null && l.motivo !== 'AGOTADO'),
-      destino: { tipo: 'escribir' },
+      destino: { tipo: 'registrado', correo: null },
     };
   };
   return { cantidades, estado };
@@ -148,25 +148,14 @@ async function simular(pagina: Page) {
     await ruta.fulfill({ status: 200, json: carrito.estado() });
   });
   await pagina.route('**/api/cliente/cotizaciones', async (ruta) => {
-    const cuerpo = ruta.request().postDataJSON() as { correo?: string };
-    cotizaciones.push(cuerpo);
-    if (cuerpo.correo === 'otro@ejemplo') {
-      await ruta.fulfill({
-        status: 400,
-        json: {
-          error: 'correo_no_permitido',
-          mensaje: 'Revise el correo.',
-          detalles: [{ campo: 'correo', mensaje: 'Revise el correo.' }],
-        },
-      });
-      return;
-    }
+    cotizaciones.push(ruta.request().postDataJSON());
     await ruta.fulfill({
       status: 201,
       json: {
         id: COTIZACION,
         numero: 42,
-        correo: 'p*****@example.com',
+        // Sin el código del correo, la API no muestra el correo registrado (ADR-023).
+        correo: null,
         totales: carrito.estado().totales,
         correoEnCamino: true,
         sinCorreo: null,
@@ -246,24 +235,19 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   await expect(dialogo.getByText('$ 155.800')).toBeVisible();
   await expect(dialogo.getByText('$ 975.800')).toBeVisible();
 
-  // Sin código verificado escribe el correo; un error del correo se ve junto al campo.
-  const correo = dialogo.getByRole('textbox', { name: 'Correo para recibir la cotización' });
-  await enviar.click();
-  await expect(dialogo.getByText('Escriba el correo al que enviamos la cotización.')).toBeVisible();
-  await expect(correo).toBeFocused();
-  await correo.fill('otro@ejemplo');
-  await enviar.click();
-  await expect(dialogo.getByText('Revise el correo.')).toBeVisible();
-  await expect(correo).toBeFocused();
-  await correo.fill('prueba@example.com');
+  // Va al correo registrado: no se escribe ninguno (ADR-023).
+  await expect(dialogo.getByRole('textbox', { name: /correo/i })).toHaveCount(0);
+  await expect(
+    dialogo.getByText('La enviamos al correo que tiene registrado con nosotros.'),
+  ).toBeVisible();
   await enviar.click();
 
   const resultado = dialogo.getByRole('group', { name: 'Cotización N.º 000042' });
   await expect(resultado).toBeVisible();
   await expect(resultado).toBeFocused();
-  await expect(dialogo.getByText(/La enviamos a p\*{5}@example\.com/)).toBeVisible();
+  await expect(dialogo.getByText(/La enviamos a su correo registrado\./)).toBeVisible();
   await expect(dialogo.getByRole('button', { name: 'Enviar una cotización nueva' })).toBeVisible();
-  expect(cotizaciones.at(-1)).toMatchObject({ correo: 'prueba@example.com' });
+  expect(cotizaciones.at(-1)).not.toHaveProperty('correo');
 
   const pdf = dialogo.getByRole('button', { name: /Descargar el PDF/ });
   await pdf.click();

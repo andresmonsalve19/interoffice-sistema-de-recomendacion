@@ -245,6 +245,12 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
 - **Auditoría**: cada cambio del panel, cada ingreso y cada consulta de una conversación o una cotización, con quién lo hizo, cuándo y los valores de antes y después.
   - Los registros no se pueden editar ni borrar.
   - Nunca muestran contraseñas, claves ni códigos.
+- **Configuración**: el **correo de comercial** que recibe una copia oculta de cada cotización que se envía a un cliente.
+  - Escríbalo y pulse **Guardar**; el panel le pide su código de verificación otra vez.
+  - Déjelo vacío si no quiere recibir copia.
+  - El cambio vale para las cotizaciones nuevas; el detalle de cada cotización muestra a qué correo de comercial salió la copia.
+  - Cada vez que alguien cambia este correo, todos los administradores reciben un aviso con el correo anterior y el nuevo, ocultos en parte. Si usted no hizo el cambio, revise la **Auditoría** y cierre las sesiones desde **Mi cuenta**.
+  - Las copias quedan en el buzón de comercial: suprimir a un cliente no las borra de ahí.
 
 ## 7. Buenas prácticas
 

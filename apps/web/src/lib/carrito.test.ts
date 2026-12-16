@@ -28,7 +28,7 @@ const carrito = (lineas: LineaCarritoCliente[]): CarritoCliente => ({
   lineas,
   totales: { subtotal: 0, iva: 0, total: 0 },
   cotizable: true,
-  destino: { tipo: 'escribir' },
+  destino: { tipo: 'registrado', correo: null },
 });
 
 function respuestaJson(cuerpo: unknown, estado = 200) {
@@ -60,15 +60,15 @@ describe('carrito de la web', () => {
     ]);
   });
 
-  it('pide la cotización solo con lo que hay: sin correo vacío ni conversación nula', async () => {
+  it('pide la cotización sin correo (va al registrado) y sin conversación nula', async () => {
     const fetch = vi.fn(() => Promise.resolve(respuestaJson({ id: 'c' }, 201)));
     vi.stubGlobal('fetch', fetch);
     await pedirCotizacion({ conversacionId: null });
-    await pedirCotizacion({ correo: '  a@b.co ', conversacionId: 'conv' });
+    await pedirCotizacion({ conversacionId: 'conv' });
     const cuerpos = fetch.mock.calls.map(
       (c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string) as unknown,
     );
-    expect(cuerpos).toEqual([{}, { correo: 'a@b.co', conversacionId: 'conv' }]);
+    expect(cuerpos).toEqual([{}, { conversacionId: 'conv' }]);
   });
 
   it('arma la ruta del PDF solo con un id válido', () => {

@@ -54,12 +54,18 @@ export function totalesDe(
   return { subtotal, iva, total: subtotal + iva };
 }
 
-/** A dónde va la cotización (context/12 B62). */
+/**
+ * A dónde va la cotización (context/12 B62, cambiado el 2026-12-15): siempre al correo que el
+ * cliente tiene registrado, con copia oculta a comercial si el admin la fijó.
+ */
 export type DestinoCotizacion =
-  /** Sesión con el código del correo verificado: al correo registrado, enmascarado. */
-  | { tipo: 'registrado'; correo: string }
-  /** Sesión sin código (lista por defecto): el cliente escribe el correo. */
-  | { tipo: 'escribir' };
+  /**
+   * Al correo registrado. Enmascarado solo si la sesión verificó el código: sin él basta el
+   * documento, que no prueba quién es, y la web no muestra datos del cliente (ADR-010).
+   */
+  | { tipo: 'registrado'; correo: string | null }
+  /** Sesión sin cliente (un cliente desactivado entra como visitante): se descarga el PDF. */
+  | { tipo: 'ninguno' };
 
 /** `GET /api/cliente/carrito` y la respuesta de cada cambio. */
 export interface CarritoCliente {
@@ -83,19 +89,23 @@ export interface CotizacionCreada {
   id: string;
   /** Para mostrar: `numeroVisible(numero)`. */
   numero: number;
-  /** El correo de destino, enmascarado. */
-  correo: string;
+  /** El correo de destino, enmascarado; `null` sin el código (ver `DestinoCotizacion`). */
+  correo: string | null;
   totales: TotalesCotizacion;
   /**
    * El correo quedó en la cola del worker. `false` si no: la cotización quedó guardada y se
-   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`.
+   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`. Sin el código
+   * del correo, el tope del buzón y el cliente desactivado responden `true`, como un envío: si
+   * no, un tercero que sabe el documento confirmaría de quién es un correo (docs/03 §30).
    */
   correoEnCamino: boolean;
   /**
    * Por qué no salió el correo: `tope` si el destino o el total del día llegaron a su límite
-   * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió.
+   * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió y
+   * `sin_destino` si la sesión no tiene un cliente con correo registrado (con el código, o una
+   * sesión sin cliente).
    */
-  sinCorreo: 'tope' | 'cola' | null;
+  sinCorreo: 'tope' | 'cola' | 'sin_destino' | null;
 }
 
 /** Lo que se dice de una línea por encima del stock, sin decir cuánto hay (context/12 B45). */
@@ -132,6 +142,29 @@ export const COLA_ENVIAR_COTIZACION = 'cotizacion.enviar';
 export interface TrabajoEnvioCotizacion {
   cotizacionId: string;
 }
+
+/**
+ * Cola del worker que avisa a los admins activos que cambió el correo de la copia a comercial
+ * (docs/03 §30): con una sesión de admin robada, alguien podría ponerse a sí mismo de copia.
+ * Datos: `TrabajoAvisoCopiaComercial`.
+ */
+export const COLA_AVISO_COPIA_COMERCIAL = 'comercial.aviso-copia';
+
+export interface TrabajoAvisoCopiaComercial {
+  /** Los correos enmascarados (`a***@dominio`); `null`: nadie recibía o recibe copia. */
+  antes: string | null;
+  despues: string | null;
+}
+
+/** Unos reintentos: el aviso no es urgente, pero no debe perderse si el SMTP cae un rato. */
+export const OPCIONES_COLA_AVISO_COPIA = {
+  retryLimit: 4,
+  retryDelay: 60,
+  retryBackoff: true,
+  expireInSeconds: 5 * 60,
+  retentionSeconds: 24 * 60 * 60,
+  deleteAfterSeconds: 7 * 24 * 60 * 60,
+} as const;
 
 /**
  * Reintentos con espera creciente, de aproximadamente 1, 2, 4 y 8 minutos (pg-boss agrega algo
