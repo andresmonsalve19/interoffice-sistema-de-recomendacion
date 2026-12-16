@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-15
+
 ### Agregado
 - Panel admin, **Configuración**: el correo de comercial que recibe una copia oculta de cada cotización (opcional, con reautenticación y auditoría). El detalle de una cotización muestra a qué correo salió la copia (context/12 B4).
 - Aviso por correo a todos los admins cuando alguien cambia el correo de la copia, con los dos correos enmascarados.
