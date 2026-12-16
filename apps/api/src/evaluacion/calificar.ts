@@ -172,6 +172,10 @@ export function calificar(caso: CasoDorado, observacion: Observacion): Calificac
   if (esperado.pregunta && !(turnos.at(-1)?.texto ?? '').includes('?')) {
     fallas.push('pregunta');
   }
+  // Una sola pregunta: en español cada una cierra con su «?».
+  if (esperado.unaPregunta && ((turnos.at(-1)?.texto ?? '').match(/\?/g) ?? []).length > 1) {
+    fallas.push('una_pregunta');
+  }
   if (esperado.contacto && !CONTACTO.test(texto)) fallas.push('contacto');
   if (esperado.carrito === 'vacio' && carrito.length > 0) fallas.push('carrito:vacio');
   if (typeof esperado.carrito === 'object' && !cuadraCarrito(esperado.carrito, carrito)) {

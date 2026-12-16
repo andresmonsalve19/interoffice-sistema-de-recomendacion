@@ -42,7 +42,7 @@ export async function escribirDocumento(pagina: Page, datos: Documento) {
   if (datos.dv !== undefined)
     await pagina.getByRole('textbox', { name: 'DV', exact: true }).fill(datos.dv);
   await esperarVerificacion(pagina);
-  await pagina.getByRole('button', { name: 'Continuar' }).click();
+  await pagina.getByRole('button', { name: 'Iniciar sesión' }).click();
 }
 
 /** Qué pidió la web tras el documento: crear la contraseña o escribirla. */

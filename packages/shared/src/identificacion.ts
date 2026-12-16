@@ -28,6 +28,18 @@ export const VERSION_HABEAS_DATA = 'borrador-2026-12';
 export const TEXTO_HABEAS_DATA =
   'Autorizo a Comercializadora Interoffice S.A.S. a tratar mis datos personales (tipo y número de documento, nombre o razón social y correo) para identificarme, mostrarme los precios que me corresponden y enviarme las cotizaciones que pida, conforme a la Ley 1581 de 2012.';
 
+/**
+ * Minutos que sirve el enlace para cambiar la contraseña olvidada (ADR-038, context/12 B92).
+ * Provisional. La web lo dice al pedirlo y el correo también.
+ */
+export const VIGENCIA_ENLACE_RECUPERACION_MIN = 30;
+
+/**
+ * Ruta de la web que abre el enlace del correo. El token va después de `#`: el navegador no lo
+ * manda al servidor, no queda en los registros de Caddy ni sale en el `Referer` (ADR-038).
+ */
+export const RUTA_RESTABLECER = '/restablecer';
+
 /** Respuesta de identificar, entrar, crear la contraseña o registrarse. */
 export type EstadoIdentificacion =
   /** Hay sesión con la lista del cliente. */

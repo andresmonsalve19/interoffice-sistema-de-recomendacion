@@ -37,6 +37,6 @@ La API ya tiene el chat (`POST /api/cliente/chat`, ADR-018). Responde un flujo d
 
 - **El IVA redondeado al peso es provisional** (B58). Si Interoffice redondea distinto en sus cotizaciones, cambia `ivaDe` y lo siguen la cotización de la web y el PDF.
 - **Recargar pierde la conversación** (B59). La API la conserva para el panel (4.6).
-- **Si el modelo recomienda sin llamar `precio_para_cliente`, no hay tarjeta.** El set dorado mide que la llame (ADR-018).
+- ~~**Si el modelo recomienda sin llamar `precio_para_cliente`, no hay tarjeta.**~~ Desde la 0.13 (context/12 B93), si no la llama, las tarjetas son los productos que devolvieron sus búsquedas (`buscar_productos`, `obtener_producto`, `consultar_repuestos`) y que su texto nombra por la referencia, en el orden en que los nombra (`idsParaTarjetas` en `@interoffice/shared`, la misma regla en la web y al reabrir una conversación). Los precios siguen saliendo de `/tarjetas`.
 - **Las tarjetas cuestan un pedido más por respuesta**, con los mismos cupos de `/api/cliente/precios` (60 por sesión y 300 por IP cada 10 minutos entre las dos rutas, docs/03 §16 y §29).
 - **Las fotos se sirven desde la API** (`/api/cliente/imagenes/…`) sin optimizar en Next, porque la CSP solo deja imágenes del mismo origen (B60).

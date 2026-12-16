@@ -90,7 +90,8 @@ async function actualizarEnLote(
 
 /**
  * Cierra las sesiones de los clientes, también las que esperan su código (aún sin cliente,
- * tarea 3.6), y anula sus códigos pendientes: el siguiente va al correo y la lista nuevos.
+ * tarea 3.6), y anula sus códigos pendientes y sus enlaces para cambiar la contraseña (ADR-038):
+ * el siguiente va al correo y la lista nuevos.
  */
 async function cerrarSesiones(bd: Consultas, clientIds: readonly string[]) {
   let cerradas = 0;
@@ -107,6 +108,7 @@ async function cerrarSesiones(bd: Consultas, clientIds: readonly string[]) {
       where: { clientId: { in: lote }, usedAt: null },
       data: { usedAt: ahora },
     });
+    await bd.clientPasswordReset.deleteMany({ where: { clientId: { in: lote } } });
     cerradas += count;
   }
   return cerradas;

@@ -18,6 +18,7 @@ export const COLUMNAS_SECRETAS = {
   adminSession: { tokenHash: true },
   client: { contrasenaHash: true },
   clientSession: { tokenHash: true },
+  clientPasswordReset: { tokenHash: true },
   otpCode: { codeHash: true },
   aIProviderConfig: { apiKeyEnc: true },
 } as const;

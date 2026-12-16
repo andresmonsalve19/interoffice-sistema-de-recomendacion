@@ -1,5 +1,6 @@
 import { generateText, isStepCount, tool, type Tool, type ToolSet } from 'ai';
 import { z } from 'zod';
+import { posicionDeReferencia } from '@interoffice/shared';
 import { ErrorDeIA } from '../gateway/errores.js';
 import type { AgentePreparado } from '../gateway/gateway.js';
 import type {
@@ -207,29 +208,16 @@ export function productosMencionados(
   respuesta: string,
   llamadas: readonly LlamadaDeSubagente[],
 ): ProductoMencionado[] {
-  const texto = respuesta.toLocaleUpperCase('es-CO');
   const vistos = new Map<string, ProductoMencionado>();
   for (const { salida } of llamadas) {
     for (const producto of productosDe(salida)) {
       if (vistos.has(producto.id)) continue;
-      if (nombra(texto, producto.referencia.toLocaleUpperCase('es-CO'))) {
+      if (posicionDeReferencia(respuesta, producto.referencia) >= 0) {
         vistos.set(producto.id, producto);
       }
     }
   }
   return [...vistos.values()];
-}
-
-/**
- * Si el texto trae la referencia como palabra completa: "PL-MS" no nombra al "MS". Un guion, un
- * punto o una barra entre letras o números une la palabra; al final de una frase, no.
- */
-function nombra(texto: string, referencia: string): boolean {
-  if (referencia.trim() === '') return false;
-  const escapada = referencia.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const antes = '(?<![A-Z0-9]|[A-Z0-9][-./_])';
-  const despues = '(?![A-Z0-9]|[-./_][A-Z0-9])';
-  return new RegExp(`${antes}${escapada}${despues}`, 'u').test(texto);
 }
 
 /** La referencia en mayúsculas y sin espacios ni signos, para compararla exacta. */

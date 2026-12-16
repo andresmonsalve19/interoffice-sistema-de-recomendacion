@@ -1,13 +1,14 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type EntradaAgregarACotizacion, ErrorDeHerramienta } from '@interoffice/ai';
 import { cargarCotizacion, generarPdf, nombreArchivo } from '@interoffice/cotizacion';
-import type { ClientePrisma } from '@interoffice/db';
+import type { ClientePrisma, Prisma } from '@interoffice/db';
 import {
   type CarritoCliente,
   COLA_ENVIAR_COTIZACION,
   type CotizacionCreada,
   enmascararCorreo,
   type LineaCarritoCliente,
+  quitarInvisibles,
   TASA_IVA,
   totalesDe,
   type TrabajoEnvioCotizacion,
@@ -340,12 +341,29 @@ export class CotizacionesService {
     if (lineas.length === 0) return [];
     const ids = lineas.map((l) => l.id);
     const precios = await this.precios.paraSesion(sesion, ids, bd);
-    const codigos = await bd.product.findMany({
-      where: { id: { in: lineas.filter((l) => l.tipo === 'producto').map((l) => l.id) } },
-      select: { id: true, codigo: true },
-    });
+    const [productos, paquetes] = await Promise.all([
+      bd.product.findMany({
+        where: { id: { in: lineas.filter((l) => l.tipo === 'producto').map((l) => l.id) } },
+        select: { id: true, codigo: true, imagenes: PRIMERA_IMAGEN },
+      }),
+      bd.productBundle.findMany({
+        where: { id: { in: lineas.filter((l) => l.tipo === 'paquete').map((l) => l.id) } },
+        select: {
+          id: true,
+          items: {
+            select: { producto: { select: { imagenes: PRIMERA_IMAGEN } } },
+            orderBy: [{ orden: 'asc' }, { productId: 'asc' }],
+            take: 1,
+          },
+        },
+      }),
+    ]);
     const precioDe = new Map(precios.map((p) => [p.id, p.precioSinIva]));
-    const codigoDe = new Map(codigos.map((c) => [c.id, c.codigo]));
+    const codigoDe = new Map(productos.map((c) => [c.id, c.codigo]));
+    const imagenDe = new Map([
+      ...productos.map((p) => [p.id, aImagen(p.imagenes[0])] as const),
+      ...paquetes.map((p) => [p.id, aImagen(p.items[0]?.producto.imagenes[0])] as const),
+    ]);
     return lineas.map((l) => ({
       id: l.id,
       tipo: l.tipo,
@@ -356,6 +374,7 @@ export class CotizacionesService {
       precioSinIva: precioDe.get(l.id) ?? null,
       sujetaAConfirmacion: l.sujetaAConfirmacion,
       motivo: l.motivo,
+      imagen: imagenDe.get(l.id) ?? null,
     }));
   }
 
@@ -401,6 +420,19 @@ function tipoDeError(error: unknown): string {
   if (!(error instanceof Error)) return typeof error;
   const codigo = (error as { code?: unknown }).code;
   return typeof codigo === 'string' ? `${error.name} ${codigo}` : error.name;
+}
+
+/** La primera foto de un producto, como en las tarjetas del chat. */
+const PRIMERA_IMAGEN = {
+  select: { path: true, alt: true },
+  orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+  take: 1,
+} satisfies Prisma.ProductImageFindManyArgs;
+
+const limpio = (valor: string) => quitarInvisibles(valor).trim();
+
+function aImagen(fila: { path: string; alt: string } | undefined): LineaCarritoCliente['imagen'] {
+  return fila ? { ruta: limpio(fila.path), alt: limpio(fila.alt) } : null;
 }
 
 /** Hay líneas, todas con precio y ninguna agotada o próximamente (context/12 B62). */

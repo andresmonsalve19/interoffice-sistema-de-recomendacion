@@ -28,6 +28,11 @@ export interface LineaCarritoCliente {
   /** Comercial confirma la línea: pide más de lo que hay, o ya no se puede cotizar. */
   sujetaAConfirmacion: boolean;
   motivo: MotivoConfirmacion | null;
+  /**
+   * La primera foto del producto (de un paquete, la de su primer producto), para la miniatura
+   * del resumen (B93). Ruta relativa a `/api/cliente/imagenes/`, como en las tarjetas.
+   */
+  imagen: { ruta: string; alt: string } | null;
 }
 
 export interface TotalesCotizacion {

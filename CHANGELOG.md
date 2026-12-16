@@ -5,6 +5,28 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-16
+
+### Seguridad
+- **Recuperar la contraseña por correo** (ADR-038, context/12 B92). «¿Olvidó su contraseña?» pide el documento y envía al correo registrado un enlace que sirve 30 minutos y una sola vez. La respuesta no dice si el documento tiene cuenta. Al cambiarla se cierran las demás sesiones del cliente y le llega un aviso. Hay topes por conexión y por documento, y el token del enlace no llega al servidor ni a los logs.
+- Borrar la contraseña desde el panel también anula un enlace pendiente. La página del enlace dice de qué cuenta es (documento enmascarado), y el worker borra cada noche los enlaces vencidos.
+- Al cambiar la contraseña con el enlace, el cliente conserva sus conversaciones (decisión del usuario, B92).
+
+### Agregado
+- **«Crear una cuenta» en el inicio**, junto a «Iniciar sesión»: abre el registro con el documento en el mismo formulario.
+- Página `/restablecer` para crear la contraseña nueva con el enlace; un enlace vencido ofrece pedir otro.
+- **Miniatura de cada producto en «Mi cotización»** (B93).
+- Set dorado v4 (66 casos): la entrevista de una pregunta por mensaje, un repuesto sin datos y «muéstreme opciones».
+
+### Cambiado
+- **Offi entrevista primero** (B93): una sola pregunta por mensaje y solo lo que falte. En sillas pregunta el uso, las horas, el material y los brazos antes de mostrar, y no pregunta por el piso; la cantidad, los ajustes y el presupuesto van después, y la ciudad al cotizar. En repuestos y tapizado pregunta la pieza, el modelo y, en tapizado, el material y el color del catálogo. Con las tarjetas escribe una frase por opción. En producción se activa al crear y activar la versión nueva del prompt en el panel (B87).
+- En el computador, «Nueva conversación» queda solo en el menú lateral, centrada y en una línea; en el celular sigue arriba.
+- La cabecera del asesor en el computador es arena, con el título en índigo.
+- «Mi cotización» empieza plegada, se abre sola al agregar un producto y muestra plegada cuántos productos hay y el total.
+
+### Corregido
+- **Las tarjetas de los productos salen aunque el modelo no pida el precio** (B93): se toman los productos de sus búsquedas que la respuesta nombra. Antes, en ese caso, el cliente veía solo texto. Lo mismo al reabrir una conversación guardada.
+
 ## [0.12.0] - 2026-12-16
 
 ### Seguridad

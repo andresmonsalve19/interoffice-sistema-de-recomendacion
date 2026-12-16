@@ -1,7 +1,13 @@
 import type { EstadoIdentificacion, SesionCliente } from '@interoffice/shared';
 import { describe, expect, it } from 'vitest';
 import { ErrorApi, MENSAJE_DESCONOCIDO } from './api';
-import { accionAnteError, type Envio, pasoInicial, pasoSiguiente } from './pasos';
+import {
+  accionAnteError,
+  type Envio,
+  pasoInicial,
+  pasoSiguiente,
+  pasoTrasRecuperar,
+} from './pasos';
 
 const error = (codigo: string, estado = 400, detalles: ErrorApi['detalles'] = []) =>
   new ErrorApi(estado, codigo, `mensaje de ${codigo}`, detalles);
@@ -51,7 +57,7 @@ describe('pasoSiguiente', () => {
   it('NO_REGISTRADO lleva al registro, que dice por sí mismo que no encontró el documento', () => {
     expect(pasoSiguiente({ estado: 'NO_REGISTRADO' })).toEqual({
       tipo: 'ir',
-      paso: { tipo: 'registro' },
+      paso: { tipo: 'registro', origen: 'no_encontrado' },
       aviso: null,
     });
   });
@@ -159,6 +165,32 @@ describe('accionAnteError', () => {
       tipo: 'mensaje',
       mensaje: { texto: agotados.message, tono: 'error' },
       borrarContrasena: true,
+    });
+  });
+});
+
+describe('recuperar la contraseña (ADR-038)', () => {
+  it('tras pedir el enlace dice que va en camino, sin decir si el documento existe', () => {
+    expect(pasoTrasRecuperar()).toEqual({
+      tipo: 'ir',
+      paso: { tipo: 'enlaceEnviado' },
+      aviso: null,
+    });
+  });
+
+  it('un tope o un error del documento se muestran en el formulario', () => {
+    const tope = error('demasiados_intentos', 429);
+    expect(accionAnteError(tope, 'recuperar')).toEqual({
+      tipo: 'mensaje',
+      mensaje: { texto: tope.message, tono: 'error' },
+    });
+    const conDetalles = error('entrada_invalida', 400, [
+      { campo: 'documento', mensaje: 'Escriba solo números.' },
+    ]);
+    expect(accionAnteError(conDetalles, 'recuperar')).toEqual({
+      tipo: 'campos',
+      errores: { documento: 'Escriba solo números.' },
+      borrarContrasena: false,
     });
   });
 });

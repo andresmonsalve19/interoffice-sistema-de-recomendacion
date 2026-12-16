@@ -16,6 +16,7 @@ import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
 import { pesos } from '../../lib/formato';
 import { TarjetaContacto } from './contacto-comercial';
+import { Foto } from './tarjeta-producto';
 
 const MINIMO_UNA = 'Lleva una unidad. Para quitarlo use «Quitar».';
 
@@ -139,6 +140,22 @@ function PanelCarrito({
   }, [creada]);
 
   const lineas = carrito?.lineas;
+  const cuenta = lineas?.length ?? 0;
+  // En el escritorio el panel empieza plegado y se abre solo cuando se agrega un producto
+  // (B93). La primera lectura del carrito no lo abre: solo un producto nuevo después.
+  const [desplegado, setDesplegado] = useState(false);
+  const [cuentaAntes, setCuentaAntes] = useState<number | null>(null);
+  if (carrito && cuenta !== cuentaAntes) {
+    setCuentaAntes(cuenta);
+    if (cuentaAntes !== null && cuenta > cuentaAntes) setDesplegado(true);
+  }
+  // Un error al leer el carrito también lo abre: plegado no se vería ni se podría reintentar.
+  const [errorAntes, setErrorAntes] = useState(errorCarga);
+  if (errorCarga !== errorAntes) {
+    setErrorAntes(errorCarga);
+    if (errorCarga) setDesplegado(true);
+  }
+
   useEffect(() => {
     const posicion = quitada.current;
     if (posicion === null || !lineas) return;
@@ -232,12 +249,32 @@ function PanelCarrito({
   const marcadas = todas.some(sujetaAConfirmar);
   const bloqueantes = todas.filter(bloquea);
 
+  const contacto = (
+    <>
+      <Boton
+        variante="suave"
+        ancho
+        aria-expanded={verContacto}
+        aria-controls={verContacto ? idTarjetaContacto : undefined}
+        onClick={() => setVerContacto((v) => !v)}
+      >
+        Hablar con un asesor
+      </Boton>
+      {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
+    </>
+  );
+
+  /** Anuncios para lector de pantalla (los cambios del asesor, aunque el panel esté plegado). */
+  const regionAnuncio = (
+    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      {anuncio}
+    </div>
+  );
+
   const cuerpo = (
     <>
-      {/* Anuncios para lector de pantalla (con el diálogo abierto, lo de afuera queda inerte). */}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {anuncio}
-      </div>
+      {/* En el diálogo, dentro: con él abierto, lo de afuera queda inerte. */}
+      {lateral ? null : regionAnuncio}
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5 lg:px-[26px]">
         {/* Fuera de la zona con aria-busy y con su línea reservada: se anuncia y no mueve la lista. */}
@@ -388,16 +425,7 @@ function PanelCarrito({
               </Boton>
             </form>
           ) : null}
-          <Boton
-            variante="suave"
-            ancho
-            aria-expanded={verContacto}
-            aria-controls={verContacto ? idTarjetaContacto : undefined}
-            onClick={() => setVerContacto((v) => !v)}
-          >
-            Hablar con un asesor
-          </Boton>
-          {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
+          {lateral ? null : contacto}
         </div>
       </div>
     </>
@@ -406,15 +434,56 @@ function PanelCarrito({
   const ayuda = <p className="text-sm text-suave">Mi selección + IVA {TASA_IVA}&nbsp;%</p>;
 
   if (lateral) {
+    const idRegion = `${id}-region`;
     return (
       <aside aria-labelledby={`${id}-titulo`} className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-col gap-1 px-[26px] pt-[26px] pb-3">
+          {/* Desplegable (B93): el botón va dentro del h2, como un acordeón. */}
           <h2 id={`${id}-titulo`} className="text-[1.1875rem] font-bold text-indigo">
-            Mi cotización
+            <button
+              type="button"
+              aria-expanded={desplegado}
+              aria-controls={idRegion}
+              onClick={() => setDesplegado((d) => !d)}
+              className={`-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left hover:bg-lila ${FOCO}`}
+            >
+              <span>Mi cotización</span>{' '}
+              {cuenta > 0 ? (
+                <span className="rounded-full bg-indigo px-2 py-0.5 text-sm leading-none font-semibold text-white tabular-nums">
+                  {cuenta}
+                  <span className="sr-only">{cuenta === 1 ? ' producto' : ' productos'}</span>
+                </span>
+              ) : null}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.25"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className={`ml-auto size-5 shrink-0 transition-transform motion-reduce:transition-none ${desplegado ? 'rotate-180' : ''}`}
+              >
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
           </h2>
           {ayuda}
+          {!desplegado && carrito && cuenta > 0 ? (
+            <p className="text-sm text-tinta tabular-nums">
+              Total con IVA: <span className="font-semibold">{pesos(carrito.totales.total)}</span>
+            </p>
+          ) : null}
         </div>
-        {cuerpo}
+        {regionAnuncio}
+        {/* Plegado se oculta (hidden): fuera del orden del teclado y del lector. */}
+        <div id={idRegion} hidden={!desplegado} className="flex min-h-0 flex-1 flex-col">
+          {cuerpo}
+        </div>
+        {/* Plegado o no, el contacto de comercial queda al pie del panel. */}
+        <div className={`flex flex-col gap-4 px-[26px] pb-5 ${desplegado ? '' : 'mt-auto'}`}>
+          {contacto}
+        </div>
       </aside>
     );
   }
@@ -518,137 +587,144 @@ function Linea({
   return (
     <article
       aria-labelledby={`${id}-nombre`}
-      className={`flex flex-col gap-2 border-b border-filete py-3.5 ${bloquear ? 'border-l-4 border-l-error pl-3' : confirmarCantidad ? 'border-l-4 border-l-aviso pl-3' : ''}`}
+      className={`flex gap-3 border-b border-filete py-3.5 ${bloquear ? 'border-l-4 border-l-error pl-3' : confirmarCantidad ? 'border-l-4 border-l-aviso pl-3' : ''}`}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 id={`${id}-nombre`} className="font-semibold break-words">
-          {linea.nombre}
-          {confirmarCantidad ? (
-            <span aria-hidden="true" className="ml-1">
-              *
-            </span>
-          ) : null}
-        </h3>
-        <p className="font-semibold tabular-nums">
-          {linea.precioSinIva === null ? (
-            <span className="text-sm font-medium text-tinta">Precio a consultar</span>
-          ) : (
-            <>
-              <span className="sr-only">Valor de la línea: </span>
-              {pesos(linea.precioSinIva * linea.cantidad)}
-              <span aria-hidden="true" className="ml-1 text-sm font-medium text-suave">
-                + IVA {TASA_IVA} %
+      {/* La miniatura (B93): se ve qué producto es. Decorativa, el nombre va al lado. */}
+      <div className="shrink-0 self-start rounded-md border border-filete bg-white">
+        <Foto imagen={linea.imagen} tamano={56} decorativa />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 id={`${id}-nombre`} className="font-semibold break-words">
+            {linea.nombre}
+            {confirmarCantidad ? (
+              <span aria-hidden="true" className="ml-1">
+                *
               </span>
-              <span className="sr-only"> más IVA del {TASA_IVA} %</span>
+            ) : null}
+          </h3>
+          <p className="font-semibold tabular-nums">
+            {linea.precioSinIva === null ? (
+              <span className="text-sm font-medium text-tinta">Precio a consultar</span>
+            ) : (
+              <>
+                <span className="sr-only">Valor de la línea: </span>
+                {pesos(linea.precioSinIva * linea.cantidad)}
+                <span aria-hidden="true" className="ml-1 text-sm font-medium text-suave">
+                  + IVA {TASA_IVA} %
+                </span>
+                <span className="sr-only"> más IVA del {TASA_IVA} %</span>
+              </>
+            )}
+          </p>
+        </div>
+        <p className="text-sm break-words text-suave">
+          {linea.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
+          {linea.referencia}
+          {linea.codigo ? (
+            <>
+              {' '}
+              <span aria-hidden="true">·</span> Código{' '}
+              <span className="whitespace-nowrap">{linea.codigo}</span>
+            </>
+          ) : null}
+          {linea.precioSinIva === null ? null : (
+            <>
+              {' '}
+              <span aria-hidden="true">·</span>{' '}
+              <span aria-hidden="true" className="whitespace-nowrap">
+                {pesos(linea.precioSinIva)} + IVA c/u
+              </span>
+              <span className="sr-only">{pesos(linea.precioSinIva)} más IVA cada uno</span>
             </>
           )}
         </p>
-      </div>
-      <p className="text-sm break-words text-suave">
-        {linea.tipo === 'paquete' ? 'Paquete: ' : 'Referencia '}
-        {linea.referencia}
-        {linea.codigo ? (
-          <>
-            {' '}
-            <span aria-hidden="true">·</span> Código{' '}
-            <span className="whitespace-nowrap">{linea.codigo}</span>
-          </>
+        {nota ? (
+          <p
+            id={`${id}-nota`}
+            className={`text-sm font-medium ${bloquear ? 'text-error' : 'text-aviso-texto'}`}
+          >
+            <span className="sr-only">Nota: </span>
+            {nota}
+          </p>
         ) : null}
-        {linea.precioSinIva === null ? null : (
-          <>
-            {' '}
-            <span aria-hidden="true">·</span>{' '}
-            <span aria-hidden="true" className="whitespace-nowrap">
-              {pesos(linea.precioSinIva)} + IVA c/u
-            </span>
-            <span className="sr-only">{pesos(linea.precioSinIva)} más IVA cada uno</span>
-          </>
-        )}
-      </p>
-      {nota ? (
-        <p
-          id={`${id}-nota`}
-          className={`text-sm font-medium ${bloquear ? 'text-error' : 'text-aviso-texto'}`}
-        >
-          <span className="sr-only">Nota: </span>
-          {nota}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex items-center rounded-[8px] border border-filete bg-white">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex items-center rounded-[8px] border border-filete bg-white">
+            <Boton
+              variante="suave"
+              icono
+              aria-disabled={sinAccion ?? (linea.cantidad <= 1 || undefined)}
+              aria-label={`Restar una unidad de ${linea.nombre}`}
+              aria-describedby={linea.cantidad <= 1 ? `${id}-minimo` : undefined}
+              onClick={() => {
+                if (bloqueada) return;
+                if (linea.cantidad > 1) void pedir(linea.cantidad - 1);
+                else anunciar(MINIMO_UNA);
+              }}
+            >
+              <span aria-hidden="true">−</span>
+            </Boton>
+            {linea.cantidad <= 1 ? (
+              <span id={`${id}-minimo`} hidden>
+                {MINIMO_UNA}
+              </span>
+            ) : null}
+            <label htmlFor={`${id}-cantidad`} className="sr-only">
+              Cantidad de {linea.nombre}
+            </label>
+            <input
+              id={`${id}-cantidad`}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="off"
+              maxLength={4}
+              value={borrador}
+              readOnly={bloqueada}
+              aria-invalid={errorLinea ? true : undefined}
+              aria-describedby={errorLinea ? `${id}-error` : undefined}
+              onChange={(e) => setBorrador(e.target.value.replace(/\D/g, ''))}
+              onBlur={confirmar}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  confirmar();
+                }
+              }}
+              className={`min-h-11 w-14 border-x bg-white px-1 text-center text-base font-semibold tabular-nums read-only:bg-arena-clara ${errorLinea ? 'border-error' : 'border-filete'} ${FOCO}`}
+            />
+            <Boton
+              variante="suave"
+              icono
+              aria-disabled={sinAccion ?? (linea.cantidad >= MAX_UNIDADES_LINEA || undefined)}
+              aria-label={`Agregar una unidad de ${linea.nombre}`}
+              onClick={() => {
+                if (!bloqueada && linea.cantidad < MAX_UNIDADES_LINEA)
+                  void pedir(linea.cantidad + 1);
+              }}
+            >
+              <span aria-hidden="true">+</span>
+            </Boton>
+          </div>
           <Boton
-            variante="suave"
-            icono
-            aria-disabled={sinAccion ?? (linea.cantidad <= 1 || undefined)}
-            aria-label={`Restar una unidad de ${linea.nombre}`}
-            aria-describedby={linea.cantidad <= 1 ? `${id}-minimo` : undefined}
+            ref={refQuitar}
+            variante="enlace"
+            aria-disabled={sinAccion}
+            aria-describedby={nota ? `${id}-nota` : undefined}
             onClick={() => {
-              if (bloqueada) return;
-              if (linea.cantidad > 1) void pedir(linea.cantidad - 1);
-              else anunciar(MINIMO_UNA);
+              if (!bloqueada) void pedir(0);
             }}
           >
-            <span aria-hidden="true">−</span>
+            Quitar<span className="sr-only"> {linea.nombre}</span>
           </Boton>
-          {linea.cantidad <= 1 ? (
-            <span id={`${id}-minimo`} hidden>
-              {MINIMO_UNA}
-            </span>
-          ) : null}
-          <label htmlFor={`${id}-cantidad`} className="sr-only">
-            Cantidad de {linea.nombre}
-          </label>
-          <input
-            id={`${id}-cantidad`}
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoComplete="off"
-            maxLength={4}
-            value={borrador}
-            readOnly={bloqueada}
-            aria-invalid={errorLinea ? true : undefined}
-            aria-describedby={errorLinea ? `${id}-error` : undefined}
-            onChange={(e) => setBorrador(e.target.value.replace(/\D/g, ''))}
-            onBlur={confirmar}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                confirmar();
-              }
-            }}
-            className={`min-h-11 w-14 border-x bg-white px-1 text-center text-base font-semibold tabular-nums read-only:bg-arena-clara ${errorLinea ? 'border-error' : 'border-filete'} ${FOCO}`}
-          />
-          <Boton
-            variante="suave"
-            icono
-            aria-disabled={sinAccion ?? (linea.cantidad >= MAX_UNIDADES_LINEA || undefined)}
-            aria-label={`Agregar una unidad de ${linea.nombre}`}
-            onClick={() => {
-              if (!bloqueada && linea.cantidad < MAX_UNIDADES_LINEA) void pedir(linea.cantidad + 1);
-            }}
-          >
-            <span aria-hidden="true">+</span>
-          </Boton>
+          {ocupada ? <span className="text-sm text-suave">Guardando…</span> : null}
         </div>
-        <Boton
-          ref={refQuitar}
-          variante="enlace"
-          aria-disabled={sinAccion}
-          aria-describedby={nota ? `${id}-nota` : undefined}
-          onClick={() => {
-            if (!bloqueada) void pedir(0);
-          }}
-        >
-          Quitar<span className="sr-only"> {linea.nombre}</span>
-        </Boton>
-        {ocupada ? <span className="text-sm text-suave">Guardando…</span> : null}
+        {errorLinea ? (
+          <p id={`${id}-error`} className="text-sm font-medium text-error">
+            {errorLinea}
+          </p>
+        ) : null}
       </div>
-      {errorLinea ? (
-        <p id={`${id}-error`} className="text-sm font-medium text-error">
-          {errorLinea}
-        </p>
-      ) : null}
     </article>
   );
 }

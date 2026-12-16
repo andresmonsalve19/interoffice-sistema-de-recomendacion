@@ -33,19 +33,20 @@ export function esCotizable(tarjeta: Datos): boolean {
 /**
  * Foto del producto o, sin ella, un recuadro neutro (decorativo: el nombre está al lado). El
  * texto alternativo es el que escribió el admin; sin él, la foto es decorativa por la misma razón.
- * `decorativa` la oculta siempre (encabezado de la comparación, donde el nombre va debajo).
+ * `decorativa` la oculta siempre (encabezado de la comparación y miniatura de la cotización, donde
+ * el nombre va al lado).
  */
 export function Foto({
-  tarjeta,
+  imagen,
   tamano,
   decorativa = false,
 }: {
-  tarjeta: Datos;
+  imagen: Datos['imagen'];
   tamano: number;
   decorativa?: boolean;
 }) {
-  const url = tarjeta.imagen ? urlImagen(tarjeta.imagen.ruta) : null;
-  if (!url || !tarjeta.imagen) {
+  const url = imagen ? urlImagen(imagen.ruta) : null;
+  if (!url || !imagen) {
     return (
       <div
         aria-hidden="true"
@@ -59,7 +60,7 @@ export function Foto({
   return (
     <Image
       src={url}
-      alt={decorativa ? '' : tarjeta.imagen.alt}
+      alt={decorativa ? '' : imagen.alt}
       width={tamano}
       height={tamano}
       // Las sirve la API ya en su tamaño; el optimizador de Next no hace falta.
@@ -94,7 +95,7 @@ export const TarjetaProducto = memo(function TarjetaProducto({
     >
       {/* La foto sobre el piso arena del diseño «Luz del Caribe», de borde a borde. */}
       <div className="flex h-48 items-end justify-center bg-[linear-gradient(180deg,#fff_0_64%,var(--color-arena)_64%)] pb-3">
-        <Foto tarjeta={tarjeta} tamano={160} />
+        <Foto imagen={tarjeta.imagen} tamano={160} />
       </div>
 
       <div className="flex flex-1 flex-col items-center gap-3 px-5 pt-4 pb-5">

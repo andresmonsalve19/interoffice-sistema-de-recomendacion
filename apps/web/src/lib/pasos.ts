@@ -15,7 +15,15 @@ export type Paso =
   | { tipo: 'contrasena' }
   /** Primera vez (o el admin la borró): la crea. `correo`, el registrado y enmascarado. */
   | { tipo: 'crear'; correo: string }
-  | { tipo: 'registro' };
+  /**
+   * Registro: `nuevo` si la persona eligió «Crear una cuenta» (escribe su documento ahí);
+   * `no_encontrado` si escribió un documento que no está.
+   */
+  | { tipo: 'registro'; origen: 'nuevo' | 'no_encontrado' }
+  /** Pide el enlace para crear una contraseña nueva (ADR-038). */
+  | { tipo: 'recuperar' }
+  /** El enlace va en camino, si el documento tiene cuenta (no se dice si la tiene). */
+  | { tipo: 'enlaceEnviado' };
 
 export type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
 
@@ -30,7 +38,7 @@ export type Accion =
   | { tipo: 'mensaje'; mensaje: Mensaje; borrarContrasena?: boolean };
 
 /** Qué envió la persona: algunos códigos de error solo tienen sentido en un paso. */
-export type Envio = 'identificar' | 'contrasena' | 'crear' | 'registro';
+export type Envio = 'identificar' | 'contrasena' | 'crear' | 'registro' | 'recuperar';
 
 const ERROR_GENERICO: Accion = {
   tipo: 'mensaje',
@@ -63,10 +71,18 @@ export function pasoSiguiente(estado: EstadoIdentificacion): Accion {
       return { tipo: 'ir', paso: { tipo: 'crear', correo: estado.correo }, aviso: null };
     case 'NO_REGISTRADO':
       // El formulario de registro ya dice que no encontramos el documento (diseño aprobado).
-      return { tipo: 'ir', paso: { tipo: 'registro' }, aviso: null };
+      return { tipo: 'ir', paso: { tipo: 'registro', origen: 'no_encontrado' }, aviso: null };
     default:
       return desconocido(estado);
   }
+}
+
+/**
+ * Tras pedir el enlace: la API responde igual esté o no el documento (ADR-038), así que la web
+ * tampoco distingue. Las contraseñas escritas no siguen.
+ */
+export function pasoTrasRecuperar(): Accion {
+  return { tipo: 'ir', paso: { tipo: 'enlaceEnviado' }, aviso: null };
 }
 
 /**

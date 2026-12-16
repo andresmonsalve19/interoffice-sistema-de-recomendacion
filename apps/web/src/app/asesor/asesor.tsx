@@ -102,6 +102,8 @@ interface ErrorEnvio {
  * el chat, más claro, queda entre los dos.
  */
 const BANDA_ANCHA = 'lg:shadow-[0_0_0_100vmax_var(--color-sol)] lg:[clip-path:inset(0_-100vmax)]';
+/** La misma banda en arena: la cabecera del escritorio contrasta con el chat (B93). */
+const BANDA_ARENA = 'lg:shadow-[0_0_0_100vmax_var(--color-arena)] lg:[clip-path:inset(0_-100vmax)]';
 
 /** A esta distancia del final, la página sigue la respuesta mientras llega. */
 const MARGEN_SEGUIR_PX = 160;
@@ -1115,7 +1117,8 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         <button
           type="button"
           onClick={nuevaConversacion}
-          className="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-boton bg-white text-sm font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3.5 lg:bg-indigo lg:text-white lg:hover:bg-indigo-osc lg:focus-visible:outline-accion-osc"
+          // En el escritorio está en el menú lateral (B93): aquí solo en el celular y la tableta.
+          className="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-boton bg-white text-sm font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3.5 lg:hidden"
         >
           <svg
             viewBox="0 0 24 24"
@@ -1470,7 +1473,7 @@ function Cabecera({
   return (
     <header
       ref={caja}
-      className={`sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:mx-0 lg:bg-sol lg:px-0 lg:py-5 lg:text-tinta ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
+      className={`sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:mx-0 lg:bg-arena lg:px-0 lg:py-5 lg:text-tinta ${BANDA_ARENA} [@media(max-height:30rem)]:static`}
     >
       <span className="flex size-10 shrink-0 items-center overflow-hidden rounded-[10px] bg-white lg:hidden">
         <Image
