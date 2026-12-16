@@ -5,6 +5,7 @@ import {
   CORREO_COMERCIAL,
   LARGO_MAXIMO_COMENTARIO,
   LARGO_MAXIMO_MENSAJE_CHAT,
+  MAX_UNIDADES_LINEA,
   type TarjetaProducto as Datos,
   type ValorRetroalimentacion,
 } from '@interoffice/shared';
@@ -28,7 +29,7 @@ import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
-import { cantidadesDe, fijarLinea, leerCarrito, unidades } from '../../lib/carrito';
+import { cantidadesDe, leerCarrito, sumarUnidad, unidades } from '../../lib/carrito';
 import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
 import { marcarFinSesion, olvidarFinSesion, tomarBorrador } from '../../lib/fin-sesion';
 import {
@@ -43,7 +44,7 @@ import { calificar } from '../../lib/retroalimentacion';
 import { CANAL_SESION, leerSesion, MENSAJE_SALIDA, salir } from '../../lib/sesion';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
-import { HojaContacto } from './hoja-contacto';
+import { HojaContacto, TarjetaContacto } from './hoja-contacto';
 import { Icono, ICONOS, ItemSalir, Riel } from './riel';
 import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
 
@@ -67,6 +68,14 @@ interface ErrorEnvio {
   /** El asesor no puede atender ahora: se muestran los teléfonos y el correo. */
   contacto: boolean;
 }
+
+/**
+ * En el escritorio, el encabezado y la franja de escribir llevan su fondo de borde a borde de la
+ * columna del chat, aunque su contenido vaya centrado: una sombra sin desenfoque que se corta
+ * arriba y abajo (y a los lados lo corta `overflow-x: clip` de la columna). Sin bordes ni líneas:
+ * el chat, más claro, queda entre los dos.
+ */
+const BANDA_ANCHA = 'lg:shadow-[0_0_0_100vmax_var(--color-lila)] lg:[clip-path:inset(0_-100vmax)]';
 
 /** A esta distancia del final, la página sigue la respuesta mientras llega. */
 const MARGEN_SEGUIR_PX = 160;
@@ -214,7 +223,9 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   // No se pudo agregar desde una tarjeta: se ve sobre el campo del mensaje.
   const [errorAgregar, setErrorAgregar] = useState<string | null>(null);
   const [carritoAbierto, setCarritoAbierto] = useState(false);
-  const [agregando, setAgregando] = useState(false);
+  // Los «Agregar» van en fila (uno tras otro) y nunca bloquean las tarjetas: cada uno suma una
+  // unidad en el servidor, así no pisa lo que el asesor cambió entre tanto.
+  const colaAgregar = useRef<Promise<void>>(Promise.resolve());
   // Empieza en `true`: la primera lectura sale apenas se confirma la sesión.
   const [cargandoCarrito, setCargandoCarrito] = useState(true);
   const controlCarrito = useRef<AbortController | null>(null);
@@ -640,39 +651,35 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
 
   // Estables entre renders: así, mientras llega el texto, las respuestas ya dadas no se repintan.
   const cantidades = useMemo(() => cantidadesDe(carrito), [carrito]);
-  const cantidadesRef = useRef(cantidades);
-  useLayoutEffect(() => {
-    cantidadesRef.current = cantidades;
-  });
   const agregar = useCallback(
-    async (t: Datos) => {
+    (t: Datos) => {
       const gen = generacion.current;
-      const cantidad = (cantidadesRef.current[t.id] ?? 0) + 1;
-      setAgregando(true);
       setErrorAgregar(null);
-      try {
-        const nuevo = await fijarLinea(t, cantidad);
+      colaAgregar.current = colaAgregar.current.then(async () => {
         if (generacion.current !== gen) return;
-        aplicarCambio(nuevo);
-        setAnuncio(
-          `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
-        );
-      } catch (e) {
-        if (generacion.current !== gen) return;
-        if (esSinSesion(e)) return alInicio();
-        setErrorAgregar(mensajeDe(e));
-      } finally {
-        setAgregando(false);
-      }
+        try {
+          const nuevo = await sumarUnidad(t);
+          if (generacion.current !== gen) return;
+          aplicarCambio(nuevo);
+          const cantidad = cantidadesDe(nuevo)[t.id] ?? 1;
+          setAnuncio(
+            cantidad >= MAX_UNIDADES_LINEA
+              ? `${t.nombre} ya tiene el máximo de ${cantidad} unidades en la cotización.`
+              : `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
+          );
+        } catch (e) {
+          if (generacion.current !== gen) return;
+          if (esSinSesion(e)) return alInicio();
+          setErrorAgregar(mensajeDe(e));
+        }
+      });
     },
     [alInicio, aplicarCambio, setAnuncio],
   );
-  // La cantidad que se pide sale del carrito que tiene la página: mientras el asesor responde
-  // (su herramienta puede cambiar el carrito) o se lee de nuevo, no se agrega, para no pisarlo.
-  const alAgregar = useMemo(
-    () => (agregando || enCurso || cargandoCarrito ? null : (t: Datos) => void agregar(t)),
-    [agregando, enCurso, cargandoCarrito, agregar],
-  );
+  // Estable: agregar no espera a que el asesor termine ni a que se lea el carrito (antes las
+  // tarjetas quedaban sin responder varios segundos). Un cambio guardado manda sobre una lectura
+  // en camino (`aplicarCambio`) y, al terminar la respuesta, el carrito se vuelve a leer.
+  const alAgregar = agregar;
   const alReintentarTarjetas = useCallback((id: string, ids: string[]) => {
     void ultimas.current.cargarTarjetas(id, ids);
   }, []);
@@ -703,20 +710,27 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     if (sesion.tipo !== 'listo' || mensajes.length === 0) void cerrar();
     else setConfirmar(confirmar === 'salir' ? null : 'salir');
   };
-  const abrirContacto = useCallback(() => setContactoAbierto(true), []);
-  const cerrarContacto = useCallback(() => setContactoAbierto(false), []);
+  // «Contacto» abre y cierra los datos de comercial en el mismo lugar del diseño: la tarjeta en
+  // «Mi cotización» (escritorio) o la hoja sobre el menú de abajo (celular). No hay ventana modal.
+  const alternarContacto = useCallback(() => setContactoAbierto((abierto) => !abierto), []);
+  const botonContactoCelular = useRef<HTMLButtonElement>(null);
+  const cerrarContactoCelular = useCallback(() => {
+    setContactoAbierto(false);
+    botonContactoCelular.current?.focus();
+  }, []);
   const salirExpandido =
     sesion.tipo === 'listo' && mensajes.length > 0 ? confirmar === 'salir' : undefined;
   const riel = (
     <Riel
-      alContacto={abrirContacto}
+      alContacto={alternarContacto}
+      contactoAbierto={contactoAbierto}
+      idContacto={`${idComposer}-contacto`}
       alSalir={alSalir}
       saliendo={saliendo}
       salirExpandido={salirExpandido}
       inicialAbierto={rielAbierto}
     />
   );
-  const hojaContacto = <HojaContacto abierta={contactoAbierto} alCerrar={cerrarContacto} />;
 
   if (sesion.tipo !== 'listo') {
     return (
@@ -745,7 +759,8 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         {/* Sin sesión no hay menú de abajo en el celular: el contacto queda a la vista. */}
         {sesion.tipo === 'error' ? <Contacto className="text-sm text-suave lg:hidden" /> : null}
         <RegionMensaje mensaje={errorSalir} />
-        {hojaContacto}
+        {/* Sin sesión no hay «Mi cotización»: los datos de comercial van aquí. */}
+        {contactoAbierto ? <TarjetaContacto id={`${idComposer}-contacto`} nivel="h2" /> : null}
       </Marco>
     );
   }
@@ -772,7 +787,9 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           alCambiar={aplicarCambio}
           alRecargar={recargarCarrito}
           alSinSesion={alSinSesion}
-          alContacto={abrirContacto}
+          contactoAbierto={contactoAbierto}
+          alContacto={alternarContacto}
+          idContacto={`${idComposer}-contacto`}
         />
       }
     >
@@ -785,9 +802,21 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
               origenConfirmar.current = e.currentTarget;
               setConfirmar(confirmar === 'nueva' ? null : 'nueva');
             }}
-            className="ml-auto min-h-11 rounded-boton px-2.5 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white lg:text-indigo lg:hover:bg-lila lg:focus-visible:outline-accion-osc"
+            className="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-boton bg-white text-sm sm:px-3.5 font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white lg:bg-indigo lg:text-white lg:hover:bg-indigo-osc lg:focus-visible:outline-accion-osc"
           >
-            Nueva conversación
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              aria-hidden="true"
+              className="size-5 sm:size-4"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            {/* En el celular solo el «+»: con el texto, la cabecera ocupaba dos líneas. */}
+            <span className="sr-only sm:not-sr-only">Nueva conversación</span>
           </button>
         ) : null}
       </Cabecera>
@@ -860,6 +889,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
             <RespuestaAsesor
               key={m.id}
               numero={Math.floor(i / 2) + 1}
+              ultima={i === mensajes.length - 1}
               alReintentar={i === mensajes.length - 1 ? alReintentar : null}
               mensaje={m}
               tarjetas={tarjetas}
@@ -880,7 +910,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           celular lleva también la barra de la cotización y el menú de abajo (diseño ChatCel). */}
       <div
         ref={composer}
-        className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-sol/95 px-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pb-[max(1rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static"
+        className={`sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-lila px-4 pt-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))] ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
       >
         <RegionMensaje
           mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
@@ -1010,7 +1040,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
               {enCurso ? 'Detener' : 'Enviar'}
             </Boton>
           </div>
-          <p id={`${idComposer}-ayuda`} className="text-xs text-suave">
+          <p id={`${idComposer}-ayuda`} className="mt-1.5 text-xs text-suave">
             {tactil
               ? 'Envíe con el botón Enviar.'
               : 'Enter envía; Mayús + Enter hace un salto de línea.'}
@@ -1020,17 +1050,26 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           </p>
         </form>
 
-        <MenuCelular
-          unidades={unidades(carrito)}
-          alCotizacion={abrirCarrito}
-          alContacto={abrirContacto}
-          alSalir={alSalir}
-          saliendo={saliendo}
-          salirExpandido={salirExpandido}
-        />
+        {/* La hoja de contacto va sobre el menú de abajo, como en el diseño ChatCel, y en el
+            flujo: no tapa el campo del mensaje y su alto entra en --alto-composer. */}
+        <div className="-mx-4 mt-1 sm:-mx-6 lg:hidden">
+          {contactoAbierto && !lateral ? (
+            <HojaContacto id={`${idComposer}-contacto`} alCerrar={cerrarContactoCelular} />
+          ) : null}
+          <MenuCelular
+            unidades={unidades(carrito)}
+            alCotizacion={abrirCarrito}
+            alContacto={alternarContacto}
+            contactoAbierto={contactoAbierto}
+            refContacto={botonContactoCelular}
+            idContacto={`${idComposer}-contacto`}
+            alSalir={alSalir}
+            saliendo={saliendo}
+            salirExpandido={salirExpandido}
+          />
+        </div>
       </div>
 
-      {hojaContacto}
       <Comparacion
         tarjetas={enComparacion}
         abierta={comparacionAbierta}
@@ -1062,9 +1101,9 @@ function Marco({
       <main
         id="contenido"
         tabIndex={-1}
-        className="flex min-w-0 flex-[999_1_560px] flex-col focus:outline-none"
+        className="flex min-w-0 flex-[999_1_560px] flex-col overflow-x-clip focus:outline-none"
       >
-        <div className="mx-auto flex w-full max-w-[880px] flex-1 flex-col gap-4 px-4 sm:px-6 lg:px-11 lg:pt-[26px]">
+        <div className="mx-auto flex w-full max-w-[880px] flex-1 flex-col gap-4 px-4 sm:px-6 lg:gap-5 lg:px-11">
           {children}
         </div>
       </main>
@@ -1087,7 +1126,7 @@ function Cabecera({
   titulo?: React.Ref<HTMLHeadingElement>;
   children?: ReactNode;
 }) {
-  // Fija arriba en el celular: publica su alto para que lo enfocado no quede debajo
+  // Fija arriba: publica su alto para que lo enfocado no quede debajo
   // (WCAG 2.4.11, `scroll-padding-top` en globals.css), como el composer abajo.
   const caja = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -1112,7 +1151,7 @@ function Cabecera({
   return (
     <header
       ref={caja}
-      className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:text-tinta [@media(max-height:30rem)]:static"
+      className={`sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:mx-0 lg:bg-lila lg:px-0 lg:py-5 lg:text-tinta ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
     >
       <span className="flex size-10 shrink-0 items-center overflow-hidden rounded-[10px] bg-white lg:hidden">
         <Image
@@ -1136,9 +1175,6 @@ function Cabecera({
           <span aria-hidden="true">· </span>su asesor
         </span>
       </h1>
-      <span className="rounded-full bg-white/15 px-3 py-1 text-[0.8125rem] font-semibold lg:bg-lila lg:text-indigo">
-        Precios de su lista + IVA
-      </span>
       {children}
     </header>
   );
@@ -1152,6 +1188,9 @@ function MenuCelular({
   unidades: n,
   alCotizacion,
   alContacto,
+  contactoAbierto,
+  refContacto,
+  idContacto,
   alSalir,
   saliendo,
   salirExpandido,
@@ -1159,6 +1198,9 @@ function MenuCelular({
   unidades: number;
   alCotizacion: () => void;
   alContacto: () => void;
+  contactoAbierto: boolean;
+  refContacto: React.Ref<HTMLButtonElement>;
+  idContacto: string;
   alSalir: (e: { currentTarget: HTMLElement }) => void;
   saliendo: boolean;
   salirExpandido: boolean | undefined;
@@ -1166,7 +1208,7 @@ function MenuCelular({
   return (
     <nav
       aria-label="Secciones"
-      className="-mx-4 mt-1 grid grid-cols-4 border-t border-filete bg-white pb-[env(safe-area-inset-bottom)] sm:-mx-6 lg:hidden"
+      className="grid grid-cols-4 border-t border-filete bg-white pb-[env(safe-area-inset-bottom)]"
     >
       {/* Ya está en Offi: el enlace no recarga (perdería la conversación), solo lleva a ella. */}
       <a href="#contenido" aria-current="page" className={ITEM_CELULAR}>
@@ -1183,7 +1225,21 @@ function MenuCelular({
           </span>
         ) : null}
       </button>
-      <button type="button" aria-haspopup="dialog" onClick={alContacto} className={ITEM_CELULAR}>
+      <button
+        ref={refContacto}
+        type="button"
+        aria-expanded={contactoAbierto}
+        aria-controls={contactoAbierto ? idContacto : undefined}
+        onClick={alContacto}
+        // El foco se queda en este botón al abrir la hoja: Escape la cierra también desde aquí.
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && contactoAbierto) {
+            e.stopPropagation();
+            alContacto();
+          }
+        }}
+        className={ITEM_CELULAR}
+      >
         <Icono d={ICONOS.contacto} />
         Contacto
       </button>
@@ -1207,6 +1263,8 @@ type PropsRespuesta = {
   numero: number;
   /** Solo en la última respuesta, si terminó con error o detenida: reenvía el último mensaje. */
   alReintentar: (() => void) | null;
+  /** La última respuesta: solo ella lleva la nota de la calificación (no se repite). */
+  ultima: boolean;
   mensaje: MensajeAsesor;
   tarjetas: Record<string, Datos>;
   comparar: string[];
@@ -1281,6 +1339,7 @@ function MensajeOffi({ children }: { children: ReactNode }) {
 
 const RespuestaAsesor = memo(function RespuestaAsesor({
   numero,
+  ultima,
   alReintentar,
   mensaje,
   tarjetas,
@@ -1378,6 +1437,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
         partes.some((p) => p.texto.trim()) ? (
           <Calificacion
             numero={numero}
+            conNota={ultima}
             conversacionId={respuesta.conversacionId}
             mensajeId={respuesta.mensajeId}
             alSinSesion={alSinSesion}
@@ -1394,6 +1454,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
  */
 const COMO_COMPARAR = {
   numero: 'referencia',
+  ultima: 'referencia',
   alReintentar: 'referencia',
   mensaje: 'referencia',
   alComparar: 'referencia',
@@ -1426,7 +1487,7 @@ function mismasProps(a: PropsRespuesta, b: PropsRespuesta): boolean {
   );
 }
 
-const ERROR_COMENTARIO_VACIO = 'Escriba qué le faltó para enviar el comentario.';
+const ERROR_COMENTARIO_VACIO = 'Escriba qué esperaba para enviar el comentario.';
 
 /**
  * 👍/👎 de una respuesta terminada (6.4, ADR-024). Votar otra vez reemplaza el voto; tras 👎
@@ -1434,11 +1495,13 @@ const ERROR_COMENTARIO_VACIO = 'Escriba qué le faltó para enviar el comentario
  */
 function Calificacion({
   numero,
+  conNota,
   conversacionId,
   mensajeId,
   alSinSesion,
 }: {
   numero: number;
+  conNota: boolean;
   conversacionId: string;
   mensajeId: string;
   alSinSesion: () => void;
@@ -1496,7 +1559,7 @@ function Calificacion({
     setGracias(
       valor === 'UP'
         ? 'Gracias por su opinión.'
-        : 'Gracias por su opinión. Si quiere, cuéntenos qué le faltó.',
+        : 'Gracias por decírnoslo. Si quiere, cuéntenos qué esperaba.',
     );
   };
 
@@ -1523,22 +1586,25 @@ function Calificacion({
 
   // El error del comentario vacío queda atado al campo (WCAG 3.3.1).
   const vacioInvalido = error === ERROR_COMENTARIO_VACIO;
+  // Tras 👎 ya se pide el comentario: la nota diría lo mismo dos veces.
+  const verNota = conNota && voto !== 'DOWN';
 
   return (
-    <div className="flex flex-col text-sm">
+    <div className="mt-2 flex flex-col text-sm">
       <div
         role="group"
-        aria-label={`¿Le sirvió la respuesta ${numero}?`}
-        className="flex flex-col gap-1"
+        aria-label={`¿Le fue útil la respuesta ${numero}?`}
+        aria-describedby={verNota ? `${idComentario}-nota` : undefined}
+        className="flex flex-col gap-1.5"
       >
-        <span aria-hidden="true" className="text-suave">
-          ¿Le sirvió esta respuesta?
+        <span aria-hidden="true" className="font-medium text-tinta">
+          ¿Le fue útil esta respuesta?
         </span>
         <div className="flex flex-wrap gap-2">
           {(
             [
-              ['UP', '👍', 'Me sirvió'],
-              ['DOWN', '👎', 'No me sirvió'],
+              ['UP', '👍', 'Sí, me ayudó'],
+              ['DOWN', '👎', 'No del todo'],
             ] as const
           ).map(([valor, icono, etiqueta]) => (
             <Boton
@@ -1556,6 +1622,12 @@ function Calificacion({
             </Boton>
           ))}
         </div>
+        {verNota ? (
+          <p id={`${idComentario}-nota`} className="text-xs text-suave">
+            Si no era lo que buscaba, escríbale a Offi qué necesita o qué esperaba que le
+            respondiera.
+          </p>
+        ) : null}
       </div>
       {/* Una región para el agradecimiento y otra para el error; vacías no ocupan lugar. */}
       <p
@@ -1581,7 +1653,7 @@ function Calificacion({
           className="mt-2 flex scroll-mb-44 flex-col gap-2"
         >
           <label htmlFor={idComentario} className="font-medium">
-            ¿Qué le faltó?
+            ¿Qué esperaba que le respondiera?
           </label>
           <p id={`${idComentario}-ayuda`} className="text-suave">
             Opcional: su voto ya quedó guardado.

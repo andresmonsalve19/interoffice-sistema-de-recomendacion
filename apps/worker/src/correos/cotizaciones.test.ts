@@ -146,4 +146,28 @@ describe('enviadorSmtp', () => {
     });
     expect(enviados[0]?.replyTo).toBe('respuestas@prueba.test');
   });
+
+  it('la copia a comercial va oculta (bcc) y sin ella no hay bcc', async () => {
+    const enviados: { to?: string[]; bcc?: string }[] = [];
+    const enviador = enviadorSmtp(
+      {
+        sendMail: (mensaje) => {
+          enviados.push(mensaje);
+          return Promise.resolve();
+        },
+      },
+      'Interoffice <no-responder@interoffice.localhost>',
+      'comercial@interoffice.com.co',
+    );
+    const mensaje = {
+      para: ['cliente@prueba.test'],
+      asunto: 'Asunto',
+      texto: 'Texto',
+      adjunto: { nombre: 'cotizacion-000001.pdf', datos: Buffer.from('%PDF-1.7') },
+    };
+    await enviador.enviar({ ...mensaje, copiaOculta: 'ventas@prueba.test' });
+    await enviador.enviar({ ...mensaje, copiaOculta: null });
+    expect(enviados[0]).toMatchObject({ to: ['cliente@prueba.test'], bcc: 'ventas@prueba.test' });
+    expect(enviados[1]).not.toHaveProperty('bcc');
+  });
 });

@@ -42,18 +42,25 @@ export function fijarLinea(
 }
 
 /**
- * Pide la cotización. `correo` solo en una sesión sin el código del correo: con él, la API la
- * envía al correo registrado y rechaza otro.
+ * Suma una unidad en el servidor (no fija un total): si el asesor cambió la cantidad mientras
+ * tanto, «Agregar» no la pisa.
+ */
+export function sumarUnidad(linea: { tipo: 'producto' | 'paquete'; id: string }) {
+  return pedirApi<CarritoCliente>('carrito', {
+    metodo: 'PUT',
+    cuerpo: { [linea.tipo === 'producto' ? 'productoId' : 'paqueteId']: linea.id, sumar: 1 },
+  });
+}
+
+/**
+ * Pide la cotización. La API la envía al correo que el cliente tiene registrado (y una copia
+ * oculta a comercial si el admin la configuró): aquí no se escribe ningún correo (ADR-023).
  */
 export function pedirCotizacion(pedido: {
-  correo?: string;
   conversacionId?: string | null;
 }): Promise<CotizacionCreada> {
   return pedirApi<CotizacionCreada>('cotizaciones', {
-    cuerpo: {
-      ...(pedido.correo ? { correo: pedido.correo.trim() } : {}),
-      ...(pedido.conversacionId ? { conversacionId: pedido.conversacionId } : {}),
-    },
+    cuerpo: pedido.conversacionId ? { conversacionId: pedido.conversacionId } : {},
   });
 }
 

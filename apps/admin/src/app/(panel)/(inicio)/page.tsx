@@ -20,6 +20,11 @@ const ATAJOS_SEGUIMIENTO = [
   ['/cotizaciones', 'Cotizaciones', 'las generadas, con sus ítems y a quién se enviaron'],
   ['/retroalimentacion', 'Retroalimentación', 'las calificaciones «Útil» y «No útil»'],
   ['/auditoria', 'Auditoría', 'quién cambió qué y cuándo'],
+  [
+    '/configuracion',
+    'Configuración',
+    'el correo de comercial que recibe copia de las cotizaciones',
+  ],
 ] as const;
 
 export default function Inicio() {

@@ -213,6 +213,8 @@ export function envioVisible(estado: EstadoEnvio | null): {
 export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'destinatarios'> {
   ivaPorcentaje: number;
   enviadaA: string[];
+  /** Copia oculta a comercial fijada al cotizar; `null` si no la hubo. */
+  copiaA: string | null;
   items: {
     id: string;
     codigo: string | null;

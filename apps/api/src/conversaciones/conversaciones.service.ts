@@ -342,6 +342,7 @@ export class ConversacionesService {
         iva: true,
         total: true,
         enviadaA: true,
+        copiaA: true,
         envioEstado: true,
         enviadaAt: true,
         cliente: CLIENTE,

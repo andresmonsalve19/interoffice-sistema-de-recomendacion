@@ -69,11 +69,13 @@ export {
   TELEFONOS_COMERCIAL,
 } from './contacto.js';
 export {
+  COLA_AVISO_COPIA_COMERCIAL,
   COLA_ENVIAR_COTIZACION,
   DIGITOS_NUMERO_COTIZACION,
   MAX_UNIDADES_LINEA,
   NOTA_CONFIRMACION,
   numeroVisible,
+  OPCIONES_COLA_AVISO_COPIA,
   OPCIONES_COLA_COTIZACION,
   pesos,
   TEXTO_SOBRE_STOCK,
@@ -85,6 +87,7 @@ export {
   type MotivoConfirmacion,
   type MotivoRechazoCarrito,
   type TotalesCotizacion,
+  type TrabajoAvisoCopiaComercial,
   type TrabajoEnvioCotizacion,
 } from './cotizacion.js';
 export {
