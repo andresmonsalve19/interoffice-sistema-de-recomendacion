@@ -121,15 +121,22 @@ const TOPES_CORREO = new Set<string>([
   REGLAS_COTIZACION.cotizarEscritoGlobal.nombre,
 ]);
 
-/** Como la herramienta del cotizador (ADR-017): un producto o un paquete, uno solo. */
+/**
+ * Como la herramienta del cotizador (ADR-017): un producto o un paquete, uno solo. `cantidad`
+ * deja ese número de unidades; `sumar` las suma a las que ya hay (el botón «Agregar»).
+ */
 const esquemaLinea = z
   .strictObject({
     productoId: uuid().optional(),
     paqueteId: uuid().optional(),
-    cantidad: z.int().min(0).max(MAX_UNIDADES_LINEA),
+    cantidad: z.int().min(0).max(MAX_UNIDADES_LINEA).optional(),
+    sumar: z.int().min(1).max(MAX_UNIDADES_LINEA).optional(),
   })
   .refine((e) => (e.productoId === undefined) !== (e.paqueteId === undefined), {
     error: 'Indique productoId o paqueteId, uno solo.',
+  })
+  .refine((e) => (e.cantidad === undefined) !== (e.sumar === undefined), {
+    error: 'Indique cantidad o sumar, uno solo.',
   });
 
 /** Sin precios, lista ni correo: los pone el servidor (el correo es el registrado). */
@@ -166,7 +173,10 @@ export class CarritoClienteController {
     @Req() peticion: FastifyRequest,
   ) {
     await this.limitador.consumir(topesCarrito(sesion, peticion));
-    return this.cotizaciones.fijar(sesion, cuerpo);
+    const { sumar, cantidad, ...articulo } = cuerpo;
+    return sumar === undefined
+      ? this.cotizaciones.fijar(sesion, { ...articulo, cantidad: cantidad ?? 0 })
+      : this.cotizaciones.fijar(sesion, { ...articulo, cantidad: sumar }, 'sumar');
   }
 }
 
@@ -194,7 +204,14 @@ export class CotizacionesClienteController {
     // Con el código, el tope de la sesión basta: quien la pide es el dueño del correo. Sin él,
     // cualquiera que sepa el documento la pide: cuentan el buzón, la conexión y el día.
     let enviarCorreo = true;
-    const destino = await this.cotizaciones.destinoParaCotizar(sesion);
+    let topeOculto = false;
+    let destino;
+    try {
+      destino = await this.cotizaciones.destinoParaCotizar(sesion);
+    } catch (error) {
+      await this.limitador.liberar(usados);
+      throw error;
+    }
     if (destino && !destino.verificado) {
       try {
         usados.push(
@@ -211,10 +228,17 @@ export class CotizacionesClienteController {
           throw error;
         }
         enviarCorreo = false;
+        // El del buzón no se dice: confirmaría de quién es el correo (docs/03 §30).
+        topeOculto = error.regla === REGLAS_COTIZACION.cotizarCorreo.nombre;
       }
     }
     try {
-      return await this.cotizaciones.crear(sesion, { ...cuerpo, enviarCorreo });
+      return await this.cotizaciones.crear(sesion, {
+        ...cuerpo,
+        enviarCorreo,
+        topeOculto,
+        correoContado: destino?.correo ?? null,
+      });
     } catch (error) {
       // Un carrito que no se podía enviar o un dato que falta no gasta el cupo.
       await this.limitador.liberar(usados);

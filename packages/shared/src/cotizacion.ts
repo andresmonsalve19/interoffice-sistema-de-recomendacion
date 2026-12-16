@@ -94,13 +94,16 @@ export interface CotizacionCreada {
   totales: TotalesCotizacion;
   /**
    * El correo quedó en la cola del worker. `false` si no: la cotización quedó guardada y se
-   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`.
+   * descarga, pero el correo no sale (la web lo dice). El motivo, en `sinCorreo`. Sin el código
+   * del correo, el tope del buzón y el cliente desactivado responden `true`, como un envío: si
+   * no, un tercero que sabe el documento confirmaría de quién es un correo (docs/03 §30).
    */
   correoEnCamino: boolean;
   /**
    * Por qué no salió el correo: `tope` si el destino o el total del día llegaron a su límite
    * (la cotización no se le niega a nadie por eso), `cola` si la cola no respondió y
-   * `sin_destino` si la sesión no tiene un cliente con correo registrado.
+   * `sin_destino` si la sesión no tiene un cliente con correo registrado (con el código, o una
+   * sesión sin cliente).
    */
   sinCorreo: 'tope' | 'cola' | 'sin_destino' | null;
 }
@@ -139,6 +142,29 @@ export const COLA_ENVIAR_COTIZACION = 'cotizacion.enviar';
 export interface TrabajoEnvioCotizacion {
   cotizacionId: string;
 }
+
+/**
+ * Cola del worker que avisa a los admins activos que cambió el correo de la copia a comercial
+ * (docs/03 §30): con una sesión de admin robada, alguien podría ponerse a sí mismo de copia.
+ * Datos: `TrabajoAvisoCopiaComercial`.
+ */
+export const COLA_AVISO_COPIA_COMERCIAL = 'comercial.aviso-copia';
+
+export interface TrabajoAvisoCopiaComercial {
+  /** Los correos enmascarados (`a***@dominio`); `null`: nadie recibía o recibe copia. */
+  antes: string | null;
+  despues: string | null;
+}
+
+/** Unos reintentos: el aviso no es urgente, pero no debe perderse si el SMTP cae un rato. */
+export const OPCIONES_COLA_AVISO_COPIA = {
+  retryLimit: 4,
+  retryDelay: 60,
+  retryBackoff: true,
+  expireInSeconds: 5 * 60,
+  retentionSeconds: 24 * 60 * 60,
+  deleteAfterSeconds: 7 * 24 * 60 * 60,
+} as const;
 
 /**
  * Reintentos con espera creciente, de aproximadamente 1, 2, 4 y 8 minutos (pg-boss agrega algo

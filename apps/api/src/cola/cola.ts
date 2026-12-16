@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import {
+  COLA_AVISO_COPIA_COMERCIAL,
   COLA_ENVIAR_COTIZACION,
+  OPCIONES_COLA_AVISO_COPIA,
   OPCIONES_COLA_COTIZACION,
   OPCIONES_COLA_IMPORTACION,
 } from '@interoffice/shared';
@@ -22,6 +24,7 @@ export const ENCOLADOR = Symbol('ENCOLADOR');
  */
 const OPCIONES_COLA: Readonly<Record<string, object>> = {
   [COLA_ENVIAR_COTIZACION]: OPCIONES_COLA_COTIZACION,
+  [COLA_AVISO_COPIA_COMERCIAL]: OPCIONES_COLA_AVISO_COPIA,
 };
 
 /** Tiempo máximo para encolar: si pg-boss no responde, la subida falla con 503. */

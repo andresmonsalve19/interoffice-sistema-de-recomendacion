@@ -4,7 +4,8 @@
  * La tabla es inmutable y la Ley 1581 exige poder suprimir datos personales: por eso se usa
  * una **lista permitida** por entidad. Un campo que no esté aquí no llega a la auditoría,
  * aunque el código le pase la fila entera. Nunca se agregan secretos, hashes, documentos,
- * correos ni teléfonos. Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
+ * correos ni teléfonos (la única excepción es `SalesConfig.copia`, un correo de la empresa que
+ * llega enmascarado). Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
  * lista aquí, con revisión de auditor-seguridad.
  */
 export const CAMPOS_AUDITABLES = {

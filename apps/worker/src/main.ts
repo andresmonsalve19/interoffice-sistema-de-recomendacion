@@ -7,6 +7,7 @@ import {
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
+import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
@@ -73,6 +74,16 @@ try {
   ).catch((error: unknown) => {
     console.error('[worker] no se pudieron iniciar las alertas de gasto:', mensaje(error));
     reportarError(error, { origen: 'alertas-gasto' });
+  });
+  // Igual que las alertas: un aviso que no arranca no detiene las cotizaciones.
+  await iniciarAvisoCopia(
+    boss,
+    bd,
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    (texto) => console.info(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar el aviso de la copia:', mensaje(error));
+    reportarError(error, { origen: 'aviso-copia' });
   });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {

@@ -103,6 +103,16 @@ export interface PedidoCotizacion {
    * (`NO_ENVIADA`) y se descarga, pero el correo no se encola.
    */
   enviarCorreo?: boolean;
+  /**
+   * El tope que se llenó es el del buzón. Sin el código, la respuesta no lo dice: diría de quién
+   * es un correo (docs/03 §30).
+   */
+  topeOculto?: boolean;
+  /**
+   * El correo con que el controlador contó los topes. Si en la transacción es otro (el admin lo
+   * cambió o reactivó al cliente entre las dos lecturas), no se envía.
+   */
+  correoContado?: string | null;
 }
 
 /**
@@ -144,10 +154,14 @@ export class CotizacionesService {
    * Fija las unidades de un producto o paquete (0 lo quita) con las reglas del carrito del
    * asesor (ADR-017): lo que no se puede cotizar no entra. Un rechazo es 409 con su motivo.
    */
-  async fijar(sesion: SesionValidada, entrada: EntradaAgregarACotizacion): Promise<CarritoCliente> {
+  async fijar(
+    sesion: SesionValidada,
+    entrada: EntradaAgregarACotizacion,
+    modo: 'fijar' | 'sumar' = 'fijar',
+  ): Promise<CarritoCliente> {
     let resultado;
     try {
-      resultado = await this.carritos.fijar(sesion, entrada);
+      resultado = await this.carritos.fijar(sesion, entrada, modo);
     } catch (error) {
       if (error instanceof ErrorDeHerramienta && error.codigo === 'SESION_VENCIDA') {
         throw sesionVencida();
@@ -183,7 +197,11 @@ export class CotizacionesService {
       // Siempre al correo registrado del cliente de la sesión, con código o sin él: sin el
       // código basta el documento, pero el correo solo llega a quien lo registró.
       const correo = await correoRegistrado(tx, lista.clientId);
-      const enviarCorreo = correo !== null && (pedido.enviarCorreo ?? true);
+      const verificado = sesion.clienteVerificadoId !== null;
+      const otroCorreo =
+        !verificado && pedido.correoContado !== undefined && correo !== pedido.correoContado;
+      const enviarCorreo = correo !== null && (pedido.enviarCorreo ?? true) && !otroCorreo;
+      const oculto = !verificado && (pedido.topeOculto === true || otroCorreo);
       // La copia a comercial se copia al cotizar: si el admin la cambia después, esta
       // cotización sale a quien estaba fijado (y así lo ve el panel).
       const copiaA = correo
@@ -234,7 +252,15 @@ export class CotizacionesService {
         },
         select: { id: true, numero: true },
       });
-      return { ...cotizacion, correo, enviarCorreo, totales, lineas: lineas.length };
+      return {
+        ...cotizacion,
+        correo,
+        enviarCorreo,
+        oculto,
+        conCliente: lista.clientId !== null,
+        totales,
+        lineas: lineas.length,
+      };
     });
 
     // Sin datos del cliente: el id interno de la sesión y de la cotización.
@@ -250,6 +276,17 @@ export class CotizacionesService {
           : null,
       totales: creada.totales,
     };
+    // Sin el código basta el documento: si la respuesta dijera «tope del buzón» o «sin correo
+    // registrado», un tercero confirmaría de quién es un correo o si el cliente sigue activo.
+    // Se guarda sin correo y se responde como un envío (docs/03 §30, ADR-023).
+    if (
+      sesion.clienteVerificadoId === null &&
+      creada.conCliente &&
+      (creada.correo === null || (!creada.enviarCorreo && creada.oculto))
+    ) {
+      this.registro.warn(`Cotización ${creada.id} guardada sin correo (sin el código, no se dice)`);
+      return { ...respuesta, correoEnCamino: true, sinCorreo: null };
+    }
     if (creada.correo === null) {
       this.registro.warn(`Cotización ${creada.id} guardada sin correo: la sesión no tiene cliente`);
       return { ...respuesta, correoEnCamino: false, sinCorreo: 'sin_destino' };
@@ -347,21 +384,29 @@ export class CotizacionesService {
    * controlador lo usa para los topes por destino; al cotizar se vuelve a leer en la transacción.
    */
   async destinoParaCotizar(sesion: SesionValidada): Promise<DestinoParaCotizar | null> {
-    const fila = await this.bd.clientSession.findUnique({
-      where: { id: sesion.id },
-      select: { clientId: true },
-    });
-    const correo = await correoRegistrado(this.bd, fila?.clientId ?? null);
+    const { correo } = await this.leerDestino(sesion);
     return correo ? { correo, verificado: sesion.clienteVerificadoId !== null } : null;
   }
 
   private async destino(sesion: SesionValidada): Promise<CarritoCliente['destino']> {
-    const destino = await this.destinoParaCotizar(sesion);
-    if (!destino) return { tipo: 'ninguno' };
-    return {
-      tipo: 'registrado',
-      correo: destino.verificado ? enmascararCorreo(destino.correo) : null,
-    };
+    const { clientId, correo } = await this.leerDestino(sesion);
+    const verificado = sesion.clienteVerificadoId !== null;
+    if (correo) return { tipo: 'registrado', correo: verificado ? enmascararCorreo(correo) : null };
+    // Sin el código no se dice si el cliente sigue activo: solo una sesión sin cliente no tiene
+    // a dónde enviarla.
+    if (!verificado && clientId !== null) return { tipo: 'registrado', correo: null };
+    return { tipo: 'ninguno' };
+  }
+
+  private async leerDestino(
+    sesion: SesionValidada,
+  ): Promise<{ clientId: string | null; correo: string | null }> {
+    const fila = await this.bd.clientSession.findUnique({
+      where: { id: sesion.id },
+      select: { clientId: true },
+    });
+    const clientId = fila?.clientId ?? null;
+    return { clientId, correo: await correoRegistrado(this.bd, clientId) };
   }
 }
 

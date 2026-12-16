@@ -1,8 +1,8 @@
 /**
  * El envío de la cotización por correo (tarea 6.3, ADR-023). La API guarda la cotización con los
  * precios de la lista de la sesión y encola su id; aquí se arma el PDF solo con lo guardado y se
- * envía a los destinatarios que fijó la API, con copia oculta a comercial si la fijó (B4). Reintentos con espera creciente: un servidor de
- * correo caído suele volver pronto.
+ * envía a los destinatarios que fijó la API, con copia oculta a comercial si la fijó (B4).
+ * Reintentos con espera creciente: un servidor de correo caído suele volver pronto.
  */
 import {
   cargarCotizacion,
