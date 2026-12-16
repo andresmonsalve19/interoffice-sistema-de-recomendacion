@@ -1,6 +1,95 @@
 @import 'tailwindcss';
 
+/*
+ * «Luz del Caribe», el diseño del panel (docs/11, copia en docs/diseno/panel/): los mismos tokens de
+ * la web del cliente. Los contrastes se miden contra blanco y contra --sol:
+ * - tinta 15:1 y suave 6,2:1 para el texto; accion 4,8:1 con texto blanco;
+ * - borde-campo 3,8:1 sobre blanco. El diseño dibuja los campos con #B9B19D (2,1:1), que no llega
+ *   al 3:1 que pide WCAG 1.4.11; se usa el mismo borde más oscuro de la web;
+ * - el foco va en accion-osc sobre fondos claros y en blanco sobre el índigo del menú.
+ */
+@theme {
+  --color-indigo: #2d318c;
+  --color-indigo-osc: #23266f;
+  --color-marino: #00357a;
+  --color-verde: #00a551;
+  --color-accion: #00843f;
+  --color-accion-osc: #006b33;
+  --color-sol: #fcfaf4;
+  --color-arena: #efe6d2;
+  --color-arena-clara: #f6f2e8;
+  --color-arena-media: #f4efe3;
+  --color-tinta: #1b1f3b;
+  --color-tinta-media: #3d4060;
+  --color-suave: #5a5d74;
+  --color-filete: #e6dfcf;
+  --color-filete-claro: #efe9dc;
+  --color-borde-campo: #8a826e;
+  --color-lila: #ecedf6;
+  --color-lila-texto: #dcddf5;
+  --color-lila-suave: #b9bceb;
+  --color-aviso: #9a4a00;
+  --color-aviso-texto: #5c2c00;
+  --color-aviso-fondo: #fff1dc;
+  --color-aviso-borde: #f1d3a6;
+  --color-error: #b3261e;
+  --color-error-texto: #7a1913;
+  --color-error-fondo: #fce8e6;
+  --color-error-claro: #fdf3f2;
+  --color-error-borde: #f3c3be;
+  --color-ok: #00602e;
+  --color-ok-texto: #00461f;
+  --color-ok-fondo: #e3f4ea;
+  --color-ok-borde: #bfe3cc;
+
+  --font-sans: var(--fuente-texto), system-ui, sans-serif;
+  --font-titulo: var(--fuente-titulo), var(--fuente-texto), system-ui, sans-serif;
+
+  --radius-boton: 10px;
+  --radius-campo: 10px;
+  --radius-tabla: 12px;
+  --radius-tarjeta: 14px;
+  --radius-dialogo: 18px;
+
+  /* Sombra dura del diseño: desplazada y sin difuminado, en marino translúcido. */
+  --shadow-boton: 4px 4px 0 rgb(0 53 122 / 0.16);
+  --shadow-tarjeta: 8px 8px 0 rgb(0 53 122 / 0.16);
+  --shadow-actual: 4px 4px 0 rgb(0 0 0 / 0.2);
+  --shadow-dialogo: 0 24px 60px rgb(27 31 59 / 0.3), 0 2px 6px rgb(27 31 59 / 0.12);
+  --shadow-menu: 0 12px 32px rgb(27 31 59 / 0.28);
+}
+
 @layer base {
+  body {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-titulo);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    color: var(--color-tinta);
+  }
+
+  ::selection {
+    background-color: var(--color-lila);
+    color: var(--color-indigo-osc);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--color-accion);
+  }
+
+  /* Las cifras de las tablas y los contadores no bailan al cambiar (diseño: `.cifra`). */
+  .cifra {
+    font-variant-numeric: tabular-nums;
+  }
+
   /*
    * Tailwind 4 deja el cursor por defecto en los botones: lo que se puede pulsar muestra la
    * mano, y lo deshabilitado, que no se puede.
@@ -20,5 +109,42 @@
   button[aria-disabled='true'],
   [role='button'][aria-disabled='true'] {
     cursor: not-allowed;
+  }
+}
+
+/* Movimientos del diseño: el grupo de la IA, el menú de la cuenta y el cajón del celular. */
+@keyframes sub-ab {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes mc-ab {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes m-caja {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+}
+
+@keyframes cajon {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -50,8 +50,8 @@ export default function PaginaIa() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Inteligencia artificial</h1>
-        <p className="mt-1 max-w-3xl text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Inteligencia artificial</h1>
+        <p className="mt-1 max-w-3xl text-suave">
           Las claves de los proveedores, el modelo de cada agente y sus prompts. Las claves se
           guardan cifradas: después de guardarlas solo se ven sus últimos 4 caracteres.
         </p>
@@ -107,8 +107,8 @@ function Claves({
   const { datos, error, recargar, cargando } = consulta;
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Claves de los proveedores</h2>
-      <p className="mt-1 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Claves de los proveedores</h2>
+      <p className="mt-1 text-sm text-suave">
         Guardar, cambiar o quitar una clave pide confirmar su identidad.
       </p>
       <div className="mt-4 flex flex-col gap-4">
@@ -117,13 +117,13 @@ function Claves({
         ) : null}
         {datos === null ? (
           error ? null : (
-            <p role="status" className="text-neutral-700">
+            <p role="status" className="text-suave">
               Cargando claves…
             </p>
           )
         ) : (
           <>
-            <ul className="flex flex-col divide-y divide-neutral-200" aria-busy={cargando}>
+            <ul className="flex flex-col divide-y divide-filete" aria-busy={cargando}>
               {PROVEEDORES.map((proveedor) => (
                 <ClaveProveedor
                   key={proveedor}
@@ -244,10 +244,10 @@ function ClaveProveedor({
     <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0" aria-labelledby={idTitulo}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 id={idTitulo} className="font-semibold text-neutral-900">
+          <h3 id={idTitulo} className="font-semibold text-tinta">
             {nombre}
           </h3>
-          <p className="text-sm text-neutral-700">
+          <p className="text-sm text-suave">
             {activa ? (
               <>
                 {activa.requiereVolverAGuardar ? (
@@ -263,7 +263,7 @@ function ClaveProveedor({
             )}
           </p>
           {activa?.requiereVolverAGuardar ? (
-            <p className="mt-1 max-w-xl text-sm text-neutral-700">
+            <p className="mt-1 max-w-xl text-sm text-suave">
               Se cifró con una llave maestra anterior y los agentes no pueden usarla. Pegue de nuevo
               la clave con «Cambiar clave».
             </p>
@@ -365,7 +365,7 @@ function enmascarable(): boolean {
 function ClavesAnteriores({ filas }: { filas: ListadoClaves['anteriores'] }) {
   return (
     <details className="text-sm">
-      <summary className={`min-h-11 cursor-pointer py-2 font-medium text-neutral-900 ${FOCO}`}>
+      <summary className={`min-h-11 cursor-pointer py-2 font-medium text-tinta ${FOCO}`}>
         Claves anteriores ({filas.length})
       </summary>
       <div className="mt-2">
@@ -414,10 +414,10 @@ function Agentes({
   const { datos, error, recargar, cargando } = consulta;
   return (
     <section aria-labelledby="titulo-agentes" className="flex flex-col gap-3">
-      <h2 id="titulo-agentes" className="text-lg font-semibold text-neutral-900">
+      <h2 id="titulo-agentes" className="text-[19px] leading-snug font-bold text-tinta">
         Agentes
       </h2>
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-suave">
         Cada agente usa el proveedor y el modelo que se elija en la página de cada agente, y la
         versión activa de su prompt.
       </p>
@@ -426,7 +426,7 @@ function Agentes({
       ) : null}
       {datos === null ? (
         error ? null : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando agentes…
           </p>
         )
@@ -460,14 +460,14 @@ function Agentes({
                     {AGENTE[fila.agente].nombre}
                   </Link>
                 </th>
-                <td className={`${TD} max-w-xs text-neutral-700`}>{AGENTE[fila.agente].tarea}</td>
+                <td className={`${TD} max-w-xs text-suave`}>{AGENTE[fila.agente].tarea}</td>
                 <td className={TD}>
                   {fila.config ? (
                     <>
                       {NOMBRE_PROVEEDOR[fila.config.proveedor]} ·{' '}
                       <span className="font-mono break-words">{fila.config.modelo}</span>
                       {fila.config.proveedorRespaldo && fila.config.modeloRespaldo ? (
-                        <p className="mt-1 text-sm text-neutral-700">
+                        <p className="mt-1 text-sm text-suave">
                           Respaldo: {NOMBRE_PROVEEDOR[fila.config.proveedorRespaldo]} ·{' '}
                           <span className="font-mono break-words">
                             {fila.config.modeloRespaldo}
@@ -481,7 +481,7 @@ function Agentes({
                       )}
                     </>
                   ) : (
-                    <span className="text-neutral-700">Sin configurar</span>
+                    <span className="text-suave">Sin configurar</span>
                   )}
                 </td>
                 <td className={TD}>
@@ -502,7 +502,7 @@ function Agentes({
                   {fila.promptActivo ? (
                     `Versión ${fila.promptActivo.version}`
                   ) : (
-                    <span className="text-neutral-700">Sin prompt activo</span>
+                    <span className="text-suave">Sin prompt activo</span>
                   )}
                 </td>
               </tr>

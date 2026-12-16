@@ -82,8 +82,8 @@ export default function PaginaAgente() {
     return (
       <div className="flex flex-col gap-4">
         {volver}
-        <h1 className="text-2xl font-semibold text-neutral-900">Agente no encontrado</h1>
-        <p className="text-neutral-700">La dirección no corresponde a un agente de IA.</p>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Agente no encontrado</h1>
+        <p className="text-suave">La dirección no corresponde a un agente de IA.</p>
       </div>
     );
   }
@@ -91,8 +91,8 @@ export default function PaginaAgente() {
     <div className="flex flex-col gap-6">
       {volver}
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">{AGENTE[agente].nombre}</h1>
-        <p className="mt-1 text-neutral-700">{AGENTE[agente].tarea}</p>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">{AGENTE[agente].nombre}</h1>
+        <p className="mt-1 text-suave">{AGENTE[agente].tarea}</p>
       </div>
       <Detalle agente={agente} />
     </div>
@@ -106,7 +106,7 @@ function Detalle({ agente }: { agente: Agente }) {
   return (
     <>
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Modelo</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Modelo</h2>
         <div className="mt-4">
           {agentes.error ? (
             <ErrorCarga
@@ -117,7 +117,7 @@ function Detalle({ agente }: { agente: Agente }) {
           ) : null}
           {fila === null ? (
             agentes.error ? null : (
-              <p role="status" className="text-neutral-700">
+              <p role="status" className="text-suave">
                 Cargando configuración…
               </p>
             )
@@ -169,8 +169,8 @@ function Prueba({ agente }: { agente: Agente }) {
 
   return (
     <Tarjeta>
-      <h2 className="text-lg font-semibold text-neutral-900">Probar el modelo</h2>
-      <p className="mt-2 text-sm text-neutral-700">
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Probar el modelo</h2>
+      <p className="mt-2 text-sm text-suave">
         Envía un mensaje corto, sin el prompt ni datos de clientes, al modelo guardado (y a su
         respaldo si el principal falla). Cuesta unos pocos tokens y queda en el gasto y en la
         auditoría. «Probar el modelo económico» prueba, sin respaldo, el que la IA usa al llegar al
@@ -319,7 +319,7 @@ function FormularioModelo({
           </p>
         </Aviso>
       ) : null}
-      <p className="text-sm text-neutral-700">
+      <p className="text-sm text-suave">
         Elegir otro proveedor o modelo, principal o de respaldo, o subir el tope de tokens, pide
         confirmar su identidad.
       </p>
@@ -370,9 +370,9 @@ function FormularioModelo({
         error={errores['maxTokens'] ?? null}
         ayuda={`Un número entero de 1 a ${textoEntero(MAX_TOKENS)}.`}
       />
-      <fieldset className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
-        <legend className="text-base font-semibold text-neutral-900">Modelo de respaldo</legend>
-        <p className="text-sm text-neutral-700">
+      <fieldset className="flex flex-col gap-4 border-t border-filete pt-4">
+        <legend className="text-base font-semibold text-tinta">Modelo de respaldo</legend>
+        <p className="text-sm text-suave">
           Si el modelo principal falla o no responde, el agente pasa a este. Use otro proveedor para
           que una caída no los afecte a los dos.
         </p>
@@ -499,7 +499,7 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
   return (
     <Tarjeta>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-neutral-900">Prompt</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Prompt</h2>
         {nuevo === null ? (
           <Boton
             ref={botonNuevo}
@@ -515,7 +515,7 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
           </Boton>
         ) : null}
       </div>
-      <p className="mt-1 text-sm text-neutral-700">
+      <p className="mt-1 text-sm text-suave">
         Cada cambio es una versión nueva. Un borrador se puede editar o borrar; al activarlo, la
         versión activa queda archivada y se puede volver a ella. Activar pide confirmar su
         identidad.
@@ -560,12 +560,12 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
         ) : null}
         {filas === null ? (
           versiones.error ? null : (
-            <p role="status" className="text-neutral-700">
+            <p role="status" className="text-suave">
               Cargando versiones…
             </p>
           )
         ) : filas.length === 0 && nuevo === null ? (
-          <p className="text-neutral-700">
+          <p className="text-suave">
             Este agente aún no tiene prompt. Cree el primer borrador con «Nuevo borrador».
           </p>
         ) : filas.length > 0 ? (
@@ -590,7 +590,7 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
               id="titulo-vista"
               ref={titulo}
               tabIndex={-1}
-              className={`rounded-sm font-semibold text-neutral-900 ${FOCO}`}
+              className={`rounded-sm font-semibold text-tinta ${FOCO}`}
             >
               {tituloVista}
             </h3>
@@ -651,7 +651,7 @@ function Prompts({ agente, alActivar }: { agente: Agente; alActivar: () => void 
                     alCopiar={(texto) => abrirNuevo(texto, vistaCargada.version, 'copiar')}
                   />
                 ) : detalle.error ? null : (
-                  <p role="status" className="text-neutral-700">
+                  <p role="status" className="text-suave">
                     Cargando versión…
                   </p>
                 )}
@@ -762,7 +762,7 @@ function VolverAtras({
       >
         Volver a la versión {anterior.version}
       </Boton>
-      <span className="text-sm text-neutral-700">
+      <span className="text-sm text-suave">
         La activa es la versión {activa.version}; la {anterior.version} es la anterior.
       </span>
     </div>
@@ -801,7 +801,7 @@ function TablaVersiones({
       </Encabezado>
       <tbody>
         {filas.map((fila) => (
-          <tr key={fila.id} className={`${FILA} ${fila.id === vista ? 'bg-sky-50' : ''}`}>
+          <tr key={fila.id} className={`${FILA} ${fila.id === vista ? 'bg-lila' : ''}`}>
             <th scope="row" className={`${TD} font-medium`}>
               Versión {fila.version}
             </th>
@@ -812,7 +812,7 @@ function TablaVersiones({
             <td className={TD}>{fechaHora(fila.createdAt)}</td>
             <td className={TD}>
               {fila.id === vista ? (
-                <span className="text-neutral-700">En pantalla</span>
+                <span className="text-suave">En pantalla</span>
               ) : (
                 <Boton variante="enlace" onClick={() => alElegir(fila.id)}>
                   Ver<span className="sr-only"> versión {fila.version}</span>

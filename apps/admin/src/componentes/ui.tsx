@@ -2,9 +2,22 @@
 
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from 'react';
 
-/** Anillo de foco visible y con contraste suficiente sobre fondo claro (WCAG 2.4.7 y 2.4.11). */
+/**
+ * Anillo de foco del diseño (3 px), en verde oscuro: 6,5:1 sobre el fondo claro (WCAG 2.4.7 y
+ * 2.4.11). El diseño lo dibuja en #00A551, que sobre blanco no llega a 3:1.
+ */
 export const FOCO =
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700';
+  'focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accion-osc';
+
+/** Etiqueta de un campo (diseño `.campo label`). */
+const ETIQUETA = 'text-sm font-semibold text-tinta';
+/** Ayuda bajo un campo (diseño `.ayuda`). */
+export const AYUDA = 'text-[13px] leading-normal text-suave';
+/** Error bajo un campo. */
+const ERROR = 'text-[13px] leading-normal font-semibold text-error';
+/** Caja de los campos (diseño `.campo input`): 46 px de alto, borde de 1,5 px y radio de 10. */
+const CAJA =
+  'min-h-[46px] w-full rounded-campo border-[1.5px] bg-white px-3 py-2.5 text-base leading-snug text-tinta placeholder:text-suave disabled:bg-arena-media';
 
 type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
   etiqueta: string;
@@ -17,36 +30,47 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
    * gestor de contraseñas del navegador no debe ofrecer guardar (las claves de IA).
    */
   enmascarado?: boolean;
+  /** Texto centrado y en monoespaciada: para códigos (el de recuperación). */
+  centrado?: boolean;
 };
 
 /** Campo con etiqueta visible, ayuda y error ligados con `aria-describedby`. */
-export function Campo({ etiqueta, ayuda, error, enmascarado = false, ...props }: PropsCampo) {
+export function Campo({
+  etiqueta,
+  ayuda,
+  error,
+  enmascarado = false,
+  centrado = false,
+  ...props
+}: PropsCampo) {
   const id = useId();
   const idAyuda = `${id}-ayuda`;
   const idError = `${id}-error`;
   const descrito = [ayuda ? idAyuda : null, error ? idError : null].filter(Boolean).join(' ');
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
+      <label htmlFor={id} className={ETIQUETA}>
         {etiqueta}
       </label>
       <input
         id={id}
         aria-invalid={error ? true : undefined}
         aria-describedby={descrito || undefined}
-        className={`min-h-11 rounded-md border bg-white px-3 py-2 text-base text-neutral-900 placeholder:text-neutral-500 read-only:bg-neutral-100 disabled:bg-neutral-100 ${
+        className={`${CAJA} read-only:bg-arena-media ${
           // neutral-500 sobre blanco: 4,7:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
-          error ? 'border-red-700' : 'border-neutral-500'
-        } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${FOCO}`}
+          error ? 'border-error' : 'border-borde-campo'
+        } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${
+          centrado ? 'text-center font-mono tracking-[0.04em]' : ''
+        } ${FOCO}`}
         {...props}
       />
       {ayuda ? (
-        <p id={idAyuda} className="text-sm text-neutral-700">
+        <p id={idAyuda} className={AYUDA}>
           {ayuda}
         </p>
       ) : null}
       {error ? (
-        <p id={idError} className="text-sm font-medium text-red-800">
+        <p id={idError} className={ERROR}>
           {error}
         </p>
       ) : null}
@@ -63,12 +87,12 @@ function useDescripcion(ayuda: ReactNode, error: string | null | undefined) {
   const textos = (
     <>
       {ayuda ? (
-        <p id={idAyuda} className="text-sm text-neutral-700">
+        <p id={idAyuda} className={AYUDA}>
           {ayuda}
         </p>
       ) : null}
       {error ? (
-        <p id={idError} className="text-sm font-medium text-red-800">
+        <p id={idError} className={ERROR}>
           {error}
         </p>
       ) : null}
@@ -81,8 +105,7 @@ function useDescripcion(ayuda: ReactNode, error: string | null | undefined) {
   };
 }
 
-const CONTROL =
-  'rounded-md border bg-white px-3 py-2 text-base text-neutral-900 disabled:bg-neutral-100';
+const CONTROL = CAJA;
 
 type PropsSelector = Omit<ComponentProps<'select'>, 'id' | 'className' | 'children'> & {
   etiqueta: string;
@@ -99,13 +122,13 @@ export function Selector({ etiqueta, ayuda, error, opciones, vacia, ...props }: 
   const { id, props: aria, textos } = useDescripcion(ayuda, error);
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
+      <label htmlFor={id} className={ETIQUETA}>
         {etiqueta}
       </label>
       <select
         id={id}
         {...aria}
-        className={`min-h-11 ${CONTROL} ${error ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+        className={`${CONTROL} ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         {...props}
       >
         {vacia === undefined ? null : <option value="">{vacia}</option>}
@@ -130,7 +153,7 @@ export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsA
   const { id, props: aria, textos } = useDescripcion(ayuda, error);
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-neutral-900">
+      <label htmlFor={id} className={ETIQUETA}>
         {etiqueta}
       </label>
       <textarea
@@ -138,7 +161,7 @@ export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsA
         rows={rows}
         {...aria}
         // `read-only:` solo aquí: un <select> siempre cumple :read-only y se vería apagado.
-        className={`${CONTROL} read-only:bg-neutral-100 ${error ? 'border-red-700' : 'border-neutral-500'} ${FOCO}`}
+        className={`${CONTROL} min-h-[120px] resize-y read-only:bg-arena-media ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         {...props}
       />
       {textos}
@@ -162,10 +185,10 @@ export function Casilla({ etiqueta, ayuda, error, ...props }: PropsCasilla) {
           id={id}
           type="checkbox"
           {...aria}
-          className={`size-5 accent-neutral-900 ${FOCO}`}
+          className={`size-5 accent-accion ${FOCO}`}
           {...props}
         />
-        <label htmlFor={id} className="text-base text-neutral-900">
+        <label htmlFor={id} className="text-[15px] font-medium text-tinta">
           {etiqueta}
         </label>
       </div>
@@ -175,7 +198,12 @@ export function Casilla({ etiqueta, ayuda, error, ...props }: PropsCasilla) {
 }
 
 type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
-  variante?: 'principal' | 'secundario' | 'peligro' | 'enlace';
+  /** Diseño: `.btn` (principal), `.btn.sec`, `.btn.peligro`, `.btn.suave` y enlace subrayado. */
+  variante?: 'principal' | 'secundario' | 'peligro' | 'suave' | 'enlace';
+  /** `chico`: 36 px de alto (diseño `.btn.chico`), para acciones dentro de una fila o tarjeta. */
+  tamano?: 'normal' | 'chico';
+  /** Botón principal de un formulario corto (ingreso): 50 px de alto. */
+  alto?: boolean;
   /**
    * Mientras se envía: no responde (un doble envío cuenta como intento fallido) y se anuncia,
    * pero **no** se deshabilita: un botón deshabilitado pierde el foco y este cae al `<body>`
@@ -189,11 +217,14 @@ type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
 const VARIANTES = {
   // Ocupado (aria-disabled) conserva el contraste del texto: solo cambia el fondo y el cursor.
   principal:
-    'bg-neutral-900 text-white hover:bg-neutral-700 disabled:bg-neutral-500 aria-disabled:bg-neutral-700',
+    'bg-accion text-white shadow-boton hover:bg-accion-osc disabled:bg-suave disabled:shadow-none aria-disabled:bg-accion-osc',
   secundario:
-    'border border-neutral-500 bg-white text-neutral-900 hover:bg-neutral-100 disabled:text-neutral-500 aria-disabled:bg-neutral-100',
-  peligro: 'bg-red-800 text-white hover:bg-red-700 disabled:bg-red-400 aria-disabled:bg-red-700',
-  enlace: 'text-sky-800 underline underline-offset-2 hover:text-sky-950 disabled:text-neutral-500',
+    'border-[1.5px] border-indigo bg-white text-indigo hover:bg-lila disabled:border-filete disabled:text-suave aria-disabled:bg-lila',
+  peligro:
+    'bg-error text-white shadow-boton hover:bg-error-texto disabled:bg-error/60 aria-disabled:bg-error-texto',
+  suave: 'bg-transparent text-indigo hover:bg-lila disabled:text-suave aria-disabled:bg-lila',
+  enlace:
+    'font-semibold text-marino underline underline-offset-3 hover:text-indigo-osc disabled:text-suave',
 } as const;
 
 export function Boton({
@@ -201,6 +232,8 @@ export function Boton({
   ocupado = false,
   textoOcupado,
   ancho = false,
+  tamano = 'normal',
+  alto = false,
   disabled,
   children,
   type = 'button',
@@ -208,7 +241,11 @@ export function Boton({
   ...props
 }: PropsBoton) {
   const forma =
-    variante === 'enlace' ? 'min-h-11 px-1' : 'min-h-11 rounded-md px-4 py-2 font-medium';
+    variante === 'enlace'
+      ? 'min-h-11 px-1 text-[15px]'
+      : tamano === 'chico'
+        ? `min-h-9 rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-3'} text-sm font-semibold leading-tight whitespace-nowrap`
+        : `min-h-11 rounded-boton ${variante === 'suave' ? 'px-2.5' : 'px-[18px]'} text-[15px] font-semibold leading-tight whitespace-nowrap`;
   return (
     <button
       type={type}
@@ -220,7 +257,7 @@ export function Boton({
         if (ocupado) evento.preventDefault();
         else onClick?.(evento);
       }}
-      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} inline-flex items-center justify-center gap-2 text-base disabled:cursor-not-allowed ${ocupado ? 'cursor-progress' : 'aria-disabled:cursor-not-allowed'} ${FOCO}`}
+      className={`${forma} ${VARIANTES[variante]} ${ancho ? 'w-full' : ''} ${alto ? 'min-h-[50px] text-base' : ''} inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed ${ocupado ? 'cursor-progress' : 'aria-disabled:cursor-not-allowed'} ${FOCO}`}
       {...props}
     >
       {ocupado && textoOcupado ? textoOcupado : children}
@@ -228,11 +265,12 @@ export function Boton({
   );
 }
 
+/** Diseño `.aviso`: ámbar por defecto, `.ok` y `.er`; «info» usa el lila de las fichas neutras. */
 const TONOS = {
-  error: 'border-red-700 bg-red-50 text-red-900',
-  exito: 'border-emerald-700 bg-emerald-50 text-emerald-900',
-  info: 'border-sky-700 bg-sky-50 text-sky-950',
-  advertencia: 'border-amber-700 bg-amber-50 text-amber-950',
+  error: 'border-error-borde bg-error-fondo text-error-texto',
+  exito: 'border-ok-borde bg-ok-fondo text-ok-texto',
+  info: 'border-lila-texto bg-lila text-indigo-osc',
+  advertencia: 'border-aviso-borde bg-aviso-fondo text-aviso-texto',
 } as const;
 
 /** Mensaje en un recuadro, sin región viva: para anunciarlo, va dentro de `RegionMensaje`. */
@@ -249,7 +287,7 @@ export function Aviso({
   children: ReactNode;
 }) {
   return (
-    <div className={`rounded-md border-l-4 px-4 py-3 text-sm ${TONOS[tono]}`}>
+    <div className={`rounded-xl border px-4 py-3.5 text-[15px] leading-normal ${TONOS[tono]}`}>
       {titulo ? (
         <p id={idTitulo} className="font-semibold">
           {titulo}
@@ -291,7 +329,7 @@ export function RegionMensaje({
 export function Tarjeta({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={`rounded-lg border border-neutral-300 bg-white p-4 shadow-sm sm:p-6 ${className}`}
+      className={`rounded-tarjeta border border-filete bg-white p-4 sm:px-[22px] sm:py-5 ${className}`}
     >
       {children}
     </section>
@@ -302,8 +340,8 @@ export function Tarjeta({ children, className = '' }: { children: ReactNode; cla
 export function Dato({ termino, children }: { termino: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-sm font-medium text-neutral-700">{termino}</dt>
-      <dd className="mt-0.5 text-neutral-900">{children}</dd>
+      <dt className="text-[13px] font-semibold text-suave">{termino}</dt>
+      <dd className="mt-0.5 text-tinta">{children}</dd>
     </div>
   );
 }

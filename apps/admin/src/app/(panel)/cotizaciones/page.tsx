@@ -41,7 +41,7 @@ const DEFINICION = {
 
 export default function PaginaCotizaciones() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando cotizaciones…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando cotizaciones…</p>}>
       <Cotizaciones />
     </Suspense>
   );
@@ -61,8 +61,8 @@ function Cotizaciones() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Cotizaciones</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Cotizaciones</h1>
+        <p className="mt-1 text-suave">
           Las cotizaciones que generó el asesor, de la más reciente a la más antigua: el subtotal
           sin IVA, el IVA y el total con IVA, en pesos colombianos. Abrir una queda registrado en la
           auditoría, porque muestra los correos a los que se envió.
@@ -70,7 +70,7 @@ function Cotizaciones() {
       </div>
 
       {filtros.clienteId ? (
-        <p className="flex flex-wrap items-center gap-x-4 text-sm text-neutral-800">
+        <p className="flex flex-wrap items-center gap-x-4 text-sm text-tinta">
           <span>Solo las de un cliente.</span>
           <Link href={`/clientes/${filtros.clienteId}`} className={ENLACE_SUELTO}>
             Ver el cliente
@@ -132,7 +132,7 @@ function Cotizaciones() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {cotizaciones.cargando
           ? 'Cargando cotizaciones…'
           : datos
@@ -179,7 +179,7 @@ function Cotizaciones() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={9} className={`${TD} py-6 text-center text-suave`}>
                     No hay cotizaciones con estos filtros.
                   </td>
                 </tr>

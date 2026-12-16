@@ -22,7 +22,7 @@ import { useSesion } from '../../../../../lib/sesion';
 
 export default function PaginaCasoNuevo() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando…</p>}>
       <CasoNuevo />
     </Suspense>
   );
@@ -72,7 +72,7 @@ function CasoNuevo() {
   } else if (desdeConversacion && borrador.estadoError === 404) {
     // La API dice si no existe, si se suprimió o si ya cumplió los 90 días (ADR-037).
     contenido = (
-      <p className="text-neutral-700">
+      <p className="text-suave">
         {borrador.error ??
           'La conversación no existe o el cliente pidió suprimir sus datos: no puede ser un caso.'}{' '}
         {aMano}.
@@ -85,7 +85,7 @@ function CasoNuevo() {
   ) {
     // 403: guardar desde una conversación está apagado. 409: es una conversación de evaluación.
     contenido = (
-      <p className="text-neutral-700">
+      <p className="text-suave">
         {borrador.error} {aMano}.
       </p>
     );
@@ -110,8 +110,8 @@ function CasoNuevo() {
     <div className="flex flex-col gap-6">
       {volver}
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Nuevo caso exitoso</h1>
-        <p className="mt-1 max-w-3xl text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Nuevo caso exitoso</h1>
+        <p className="mt-1 max-w-3xl text-suave">
           {desdeConversacion
             ? 'El borrador trae lo que escribió el cliente y lo que respondió el asesor, sin los correos, teléfonos ni documentos que se reconocen. Resúmalo en lo esencial con sus palabras.'
             : 'Escriba lo que necesitaba el cliente y cómo se resolvió, en pocas frases.'}
@@ -146,7 +146,7 @@ function CasoNuevo() {
         </ul>
       </Aviso>
       {/* Región fija: se anuncia cuando aparece el texto, no cuando se monta. */}
-      <p role="status" className="text-neutral-700">
+      <p role="status" className="text-suave">
         {preparando ? 'Preparando el borrador…' : ''}
       </p>
       {contenido}

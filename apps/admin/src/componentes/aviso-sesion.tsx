@@ -67,19 +67,19 @@ export function AvisoSesion({ aviso, alSeguir, alSalir, alEnterarse }: Props) {
         evento.preventDefault();
         if (esTope) alEnterarse();
       }}
-      className="m-auto w-[min(100%-2rem,28rem)] rounded-lg border border-neutral-300 bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-950/50"
+      className="m-auto max-h-[calc(100dvh-64px)] w-[min(100%-2.5rem,480px)] animate-[m-caja_.22s_cubic-bezier(.2,.8,.2,1)] rounded-dialogo border-0 bg-white p-0 text-tinta shadow-dialogo backdrop:bg-tinta/48 backdrop:backdrop-blur-[3px] motion-reduce:animate-none"
     >
-      <div className="flex flex-col gap-4 p-4 sm:p-6">
-        <h2 id="titulo-aviso-sesion" className="text-lg font-semibold">
+      <div className="flex flex-col gap-3 px-[26px] pt-7 pb-[22px]">
+        <h2 id="titulo-aviso-sesion" className="text-xl leading-snug font-bold text-tinta">
           {esTope ? 'La sesión está por vencer' : '¿Sigue ahí?'}
         </h2>
-        <p id="descripcion-aviso-sesion" className="text-neutral-700">
+        <p id="descripcion-aviso-sesion" className="text-suave">
           {esTope
             ? `Por seguridad, la sesión dura 8 horas como máximo y vence a las ${hora}. Guarde lo que esté haciendo; después tendrá que ingresar de nuevo.`
             : `Por inactividad, la sesión se cerrará a las ${hora}.`}
         </p>
         <RegionMensaje mensaje={mensaje} />
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           {esTope ? (
             <Boton onClick={alEnterarse} autoFocus>
               Entendido

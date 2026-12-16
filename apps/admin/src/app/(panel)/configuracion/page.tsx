@@ -26,8 +26,8 @@ export default function PaginaConfiguracion() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold text-neutral-900">Configuración</h1>
-        <p className="max-w-3xl text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Configuración</h1>
+        <p className="max-w-3xl text-suave">
           Ajustes del asesor y del panel. Guardar un cambio pide confirmar su identidad, y el cambio
           queda en la auditoría con el valor de antes y el de después.
         </p>
@@ -36,7 +36,7 @@ export default function PaginaConfiguracion() {
       {consulta.datos ? (
         <FormularioComercial ajustes={consulta.datos} alGuardar={consulta.recargar} />
       ) : consulta.error ? null : (
-        <p role="status" className="text-neutral-700">
+        <p role="status" className="text-suave">
           Cargando la configuración…
         </p>
       )}
@@ -103,7 +103,7 @@ function FormularioComercial({
   return (
     <Tarjeta className="max-w-2xl">
       <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
-        <h2 className="text-lg font-semibold text-neutral-900">Empresa y contacto</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Empresa y contacto</h2>
         <Campo
           etiqueta="Correo de comercial (opcional)"
           name={CAMPO}
@@ -122,7 +122,7 @@ function FormularioComercial({
             Guardar los cambios
           </Boton>
           {ajustes.updatedAt ? (
-            <p className="text-sm text-neutral-700">Cambiado el {fechaHora(ajustes.updatedAt)}</p>
+            <p className="text-sm text-suave">Cambiado el {fechaHora(ajustes.updatedAt)}</p>
           ) : null}
         </div>
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />

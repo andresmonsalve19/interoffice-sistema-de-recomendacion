@@ -68,8 +68,8 @@ export default function PaginaGasto() {
             Volver a inteligencia artificial
           </Link>
         </p>
-        <h1 className="text-2xl font-semibold text-neutral-900">Gasto de la IA</h1>
-        <p className="max-w-3xl text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Gasto de la IA</h1>
+        <p className="max-w-3xl text-suave">
           Lo que cobran los proveedores de IA, en dólares, con el día y el mes en la hora de
           Colombia. Se actualiza solo mientras esta página está abierta.
         </p>
@@ -87,7 +87,7 @@ export default function PaginaGasto() {
         <Contenido resumen={resumen} refrescar={refrescar} />
       ) : error ? null : (
         // Sin región viva: la carga inicial es breve y anunciarla solo agrega ruido.
-        <p className="text-neutral-700">Cargando el gasto…</p>
+        <p className="text-suave">Cargando el gasto…</p>
       )}
     </div>
   );
@@ -105,13 +105,9 @@ function EstadoConexion({
   reintentar: () => void;
 }) {
   const color =
-    estado === 'en_vivo'
-      ? 'bg-emerald-700'
-      : estado === 'reconectando'
-        ? 'bg-amber-700'
-        : 'bg-neutral-500';
+    estado === 'en_vivo' ? 'bg-ok' : estado === 'reconectando' ? 'bg-aviso' : 'bg-suave';
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-neutral-800">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-tinta">
       {/*
         El texto visible no se lee en voz alta: cambia al volver a la pestaña o tras una
         reautenticación. Solo se anuncian un corte, la vuelta después de un corte y «ocupado».
@@ -204,7 +200,7 @@ function Contenido({
       </section>
 
       <Tarjeta>
-        <h2 className="text-lg font-semibold text-neutral-900">Presupuesto mensual</h2>
+        <h2 className="text-[19px] leading-snug font-bold text-tinta">Presupuesto mensual</h2>
         <AvisoPresupuesto resumen={resumen} />
         {presupuesto?.problemaEconomico ? (
           <div className="mt-3">
@@ -242,12 +238,12 @@ function Contenido({
 
 function Cifra({ titulo, valor, detalle }: { titulo: string; valor: ReactNode; detalle: string }) {
   return (
-    <div className="flex min-w-0 flex-col rounded-lg border border-neutral-300 bg-white p-4 shadow-sm">
-      <dt className="text-sm font-medium text-neutral-700">{titulo}</dt>
-      <dd className="mt-1 text-2xl font-semibold break-words text-neutral-900 tabular-nums sm:text-3xl">
+    <div className="flex min-w-0 flex-col rounded-lg border border-filete bg-white p-4 shadow-sm">
+      <dt className="text-sm font-medium text-suave">{titulo}</dt>
+      <dd className="mt-1 text-2xl font-semibold break-words text-tinta tabular-nums sm:text-3xl">
         {valor}
       </dd>
-      <dd className="mt-1 text-sm text-neutral-700">{detalle}</dd>
+      <dd className="mt-1 text-sm text-suave">{detalle}</dd>
     </div>
   );
 }
@@ -305,9 +301,9 @@ function AvisoPresupuesto({ resumen }: { resumen: ResumenGasto }) {
 }
 
 const COLOR_NIVEL = {
-  normal: 'bg-sky-700',
-  alerta: 'bg-amber-700',
-  tope: 'bg-red-700',
+  normal: 'bg-indigo',
+  alerta: 'bg-aviso',
+  tope: 'bg-error',
 } as const;
 
 function Medidor({
@@ -323,7 +319,7 @@ function Medidor({
   const texto = `${usd(gastoMes)} de ${usd(presupuesto.topeMensualUsd)} (${porcentaje(presupuesto.usadoPct)})`;
   return (
     <div className="mt-3 flex flex-col gap-2">
-      <p className="flex flex-wrap items-baseline justify-between gap-2 text-neutral-900">
+      <p className="flex flex-wrap items-baseline justify-between gap-2 text-tinta">
         <span id={etiqueta} className="font-medium">
           Usado en el mes
         </span>
@@ -336,7 +332,7 @@ function Medidor({
         aria-valuemax={100}
         aria-valuenow={ancho}
         aria-valuetext={texto}
-        className="relative h-3 w-full rounded-full border border-neutral-500 bg-neutral-100"
+        className="relative h-3 w-full rounded-full border border-borde-campo bg-arena-media"
       >
         <div
           className={`h-full rounded-full ${COLOR_NIVEL[nivel]}`}
@@ -348,12 +344,12 @@ function Medidor({
             <span
               key={pct}
               aria-hidden="true"
-              className="absolute -top-1 h-4 w-0.5 bg-neutral-900 ring-1 ring-white"
+              className="absolute -top-1 h-4 w-0.5 bg-indigo ring-1 ring-white"
               style={{ left: `${pct}%` }}
             />
           ))}
       </div>
-      <p className="text-sm text-neutral-700 [overflow-wrap:anywhere]">
+      <p className="text-sm text-suave [overflow-wrap:anywhere]">
         Alertas al {presupuesto.alertasPct.map((pct) => `${pct} %`).join(', ')}. Al llegar al tope:{' '}
         {accionEnFrase(presupuesto)}.{' '}
         {/* Sin punto final: la hora ya termina en «a. m.» o «p. m.». */}
@@ -451,7 +447,7 @@ function FormularioPresupuesto({
 
   return (
     <form onSubmit={enviar} noValidate className="mt-6 flex max-w-2xl flex-col gap-4">
-      <h3 className="text-base font-semibold text-neutral-900">
+      <h3 className="text-base font-semibold text-tinta">
         {presupuesto ? 'Cambiar el presupuesto' : 'Fijar el presupuesto'}
       </h3>
       <Campo
@@ -496,14 +492,14 @@ function FormularioPresupuesto({
           </Aviso>
         ) : null}
       </div>
-      <fieldset className="flex flex-col gap-4 border-t border-neutral-200 pt-4">
-        <legend className="text-base font-semibold text-neutral-900">Modelo económico</legend>
-        <p className="text-sm text-neutral-700">
+      <fieldset className="flex flex-col gap-4 border-t border-filete pt-4">
+        <legend className="text-base font-semibold text-tinta">Modelo económico</legend>
+        <p className="text-sm text-suave">
           Con «{NOMBRE_ACCION.DEGRADAR}», al llegar al tope todos los agentes pasan a este modelo,
           sin respaldo. Si no lo elige, la IA se detiene. Si el gasto llega al doble del tope, la IA
           se detiene igual. Con «{NOMBRE_ACCION.BLOQUEAR}», el modelo se guarda pero no se usa.
         </p>
-        <p className="text-sm text-neutral-700">
+        <p className="text-sm text-suave">
           Su proveedor necesita una{' '}
           <Link href="/ia" className={ENLACE}>
             clave registrada
@@ -553,7 +549,7 @@ function FormularioPresupuesto({
 function TablaAgentes({ resumen }: { resumen: ResumenGasto }) {
   return (
     <section aria-labelledby="titulo-agentes" className="flex flex-col gap-2">
-      <h2 id="titulo-agentes" className="text-lg font-semibold text-neutral-900">
+      <h2 id="titulo-agentes" className="text-[19px] leading-snug font-bold text-tinta">
         Por agente
       </h2>
       <Tabla titulo={`Gasto por agente, hoy y en ${nombreMes(resumen.mes)}`}>
@@ -599,11 +595,11 @@ function TablaAgentes({ resumen }: { resumen: ResumenGasto }) {
 function TablaModelos({ resumen }: { resumen: ResumenGasto }) {
   return (
     <section aria-labelledby="titulo-modelos" className="flex flex-col gap-2">
-      <h2 id="titulo-modelos" className="text-lg font-semibold text-neutral-900">
+      <h2 id="titulo-modelos" className="text-[19px] leading-snug font-bold text-tinta">
         Por modelo
       </h2>
       {resumen.porModelo.length === 0 ? (
-        <p className="text-neutral-700">{`Ningún modelo ha tenido gasto en ${nombreMes(resumen.mes)}.`}</p>
+        <p className="text-suave">{`Ningún modelo ha tenido gasto en ${nombreMes(resumen.mes)}.`}</p>
       ) : (
         <Tabla titulo={`Gasto por modelo en ${nombreMes(resumen.mes)}, de mayor a menor`}>
           <Encabezado>
@@ -653,17 +649,17 @@ function TablaConversaciones({ resumen }: { resumen: ResumenGasto }) {
   const mes = nombreMes(resumen.mes);
   return (
     <section aria-labelledby="titulo-conversaciones" className="flex flex-col gap-2">
-      <h2 id="titulo-conversaciones" className="text-lg font-semibold text-neutral-900">
+      <h2 id="titulo-conversaciones" className="text-[19px] leading-snug font-bold text-tinta">
         Conversaciones más costosas
       </h2>
       {conversaciones.sinConversacionUsd > 0 ? (
-        <p className="text-sm text-neutral-700">
+        <p className="text-sm text-suave">
           Además, {usd(conversaciones.sinConversacionUsd)} de {mes} son de llamadas que no
           pertenecen a una conversación.
         </p>
       ) : null}
       {conversaciones.mayores.length === 0 ? (
-        <p className="text-neutral-700">{`Ninguna conversación ha tenido gasto en ${mes}.`}</p>
+        <p className="text-suave">{`Ninguna conversación ha tenido gasto en ${mes}.`}</p>
       ) : (
         <Tabla
           titulo={`Las ${conversaciones.mayores.length} conversaciones con más gasto en ${mes}`}

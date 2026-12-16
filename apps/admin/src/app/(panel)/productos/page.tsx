@@ -51,7 +51,7 @@ const TONO_ESTADO = {
 
 export default function PaginaProductos() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando productos…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando productos…</p>}>
       <Productos />
     </Suspense>
   );
@@ -83,8 +83,8 @@ function Productos() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Productos</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Productos</h1>
+        <p className="mt-1 text-suave">
           Catálogo, inventario y precios por lista (sin IVA). Para cambiar los datos del producto o
           sus precios, abra su ficha.
         </p>
@@ -157,7 +157,7 @@ function Productos() {
         />
       ) : null}
 
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {productos.cargando
           ? 'Cargando productos…'
           : productos.datos
@@ -202,7 +202,7 @@ function Productos() {
             <tbody>
               {filas.length === 0 ? (
                 <tr>
-                  <td colSpan={columnas} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={columnas} className={`${TD} py-6 text-center text-suave`}>
                     No hay productos con estos filtros.
                   </td>
                 </tr>
@@ -220,7 +220,7 @@ function Productos() {
                         >
                           {producto.referencia}
                         </Link>
-                        <span className="block text-neutral-700">{producto.nombre}</span>
+                        <span className="block text-suave">{producto.nombre}</span>
                         {producto.esPrueba ? <Etiqueta tono="apagado">Prueba</Etiqueta> : null}
                       </th>
                       <td className={TD}>{producto.codigo ?? <SinDato texto="Sin código" />}</td>
@@ -273,7 +273,7 @@ function Productos() {
                       </td>
                     </tr>
                     {abierto ? (
-                      <tr id={idPanel} className={`${FILA} bg-neutral-50`}>
+                      <tr id={idPanel} className={`${FILA} bg-arena-clara`}>
                         <td colSpan={columnas} className="px-3 py-4">
                           <FormularioInventario
                             producto={producto}

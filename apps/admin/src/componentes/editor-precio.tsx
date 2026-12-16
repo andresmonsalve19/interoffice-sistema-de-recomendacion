@@ -103,13 +103,13 @@ export function EditorPrecio({
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? idError : undefined}
             className={`min-h-11 w-36 rounded-md border bg-white px-3 py-2 text-right text-base tabular-nums ${
-              error ? 'border-red-700' : 'border-neutral-500'
+              error ? 'border-error' : 'border-borde-campo'
             } ${FOCO}`}
           />
           {/* Siempre montada: el error se anuncia aunque el foco ya esté en el campo. */}
           <div role="alert" aria-atomic="true">
             {error ? (
-              <p id={idError} className="max-w-56 text-left text-sm font-medium text-red-800">
+              <p id={idError} className="max-w-56 text-left text-sm font-medium text-error">
                 {error}
               </p>
             ) : null}
@@ -138,7 +138,7 @@ export function EditorPrecio({
         aria-labelledby={`${id}-pregunta`}
         className="flex flex-wrap items-center justify-end gap-2"
       >
-        <p id={`${id}-pregunta`} className="text-sm text-neutral-900">
+        <p id={`${id}-pregunta`} className="text-sm text-tinta">
           ¿Quitar el precio de {descripcion}?
         </p>
         <Boton variante="peligro" ocupado={ocupado} textoOcupado="Quitando…" onClick={quitar}>
@@ -151,7 +151,7 @@ export function EditorPrecio({
           }}
         />
         <div role="alert" aria-atomic="true" className="w-full">
-          {error ? <p className="text-right text-sm font-medium text-red-800">{error}</p> : null}
+          {error ? <p className="text-right text-sm font-medium text-error">{error}</p> : null}
         </div>
       </div>
     );

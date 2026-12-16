@@ -39,7 +39,7 @@ const DEFINICION = {
 
 export default function PaginaClientes() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando clientes…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando clientes…</p>}>
       <Clientes />
     </Suspense>
   );
@@ -59,8 +59,8 @@ function Clientes() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Clientes</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Clientes</h1>
+        <p className="mt-1 text-suave">
           El documento del cliente define su lista de precios. Abra la ficha para editarlo, manejar
           su contraseña o suprimir sus datos.
         </p>
@@ -138,7 +138,7 @@ function Clientes() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {clientes.cargando
           ? 'Cargando clientes…'
           : datos
@@ -172,7 +172,7 @@ function Clientes() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={6} className={`${TD} py-6 text-center text-suave`}>
                     No hay clientes con estos filtros.
                   </td>
                 </tr>

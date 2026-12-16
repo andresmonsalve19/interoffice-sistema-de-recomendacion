@@ -44,7 +44,7 @@ const DEFINICION = {
 
 export default function PaginaConversaciones() {
   return (
-    <Suspense fallback={<p className="text-neutral-700">Cargando conversaciones…</p>}>
+    <Suspense fallback={<p className="text-suave">Cargando conversaciones…</p>}>
       <Conversaciones />
     </Suspense>
   );
@@ -64,8 +64,8 @@ function Conversaciones() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Conversaciones</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Conversaciones</h1>
+        <p className="mt-1 text-suave">
           Las conversaciones de los clientes con el asesor, de la más reciente a la más antigua, con
           las fechas en la hora de Colombia. Abrir una queda registrado en la auditoría: lo que
           escribe el cliente puede traer datos personales.
@@ -73,7 +73,7 @@ function Conversaciones() {
       </div>
 
       {filtros.clienteId ? (
-        <p className="flex flex-wrap items-center gap-x-4 text-sm text-neutral-800">
+        <p className="flex flex-wrap items-center gap-x-4 text-sm text-tinta">
           <span>Solo las de un cliente.</span>
           <Link href={`/clientes/${filtros.clienteId}`} className={ENLACE_SUELTO}>
             Ver el cliente
@@ -146,7 +146,7 @@ function Conversaciones() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-neutral-700">
+      <p role="status" className="text-sm text-suave">
         {conversaciones.cargando
           ? 'Cargando conversaciones…'
           : datos
@@ -190,7 +190,7 @@ function Conversaciones() {
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className={`${TD} py-6 text-center text-neutral-700`}>
+                  <td colSpan={8} className={`${TD} py-6 text-center text-suave`}>
                     No hay conversaciones con estos filtros.
                   </td>
                 </tr>

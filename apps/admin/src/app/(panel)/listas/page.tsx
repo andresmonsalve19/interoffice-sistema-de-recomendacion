@@ -20,8 +20,8 @@ export default function PaginaListas() {
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-2xl font-semibold text-neutral-900">Listas de precios</h1>
-        <p className="mt-1 text-neutral-700">
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Listas de precios</h1>
+        <p className="mt-1 text-suave">
           Cada cliente ve su lista al entrar con su documento y su contraseña. La lista por defecto
           la ven los clientes que se registran solos y los asignados a ella. Los precios son en
           pesos, sin IVA.
@@ -30,7 +30,7 @@ export default function PaginaListas() {
       {listas.error ? <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} /> : null}
       {!listas.datos ? (
         listas.error ? null : (
-          <p role="status" className="text-neutral-700">
+          <p role="status" className="text-suave">
             Cargando listas…
           </p>
         )
@@ -61,7 +61,7 @@ export default function PaginaListas() {
                     Lista {lista.numero}: {lista.nombre}
                   </Link>
                   {lista.descripcion ? (
-                    <span className="block text-neutral-700">{lista.descripcion}</span>
+                    <span className="block text-suave">{lista.descripcion}</span>
                   ) : null}
                 </th>
                 <td className={TD}>{lista.vigencia ?? <SinDato texto="Sin vigencia" />}</td>
