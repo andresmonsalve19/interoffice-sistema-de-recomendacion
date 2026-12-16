@@ -215,7 +215,11 @@ const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
   timeZone: 'America/Bogota',
 });
 
-/** Solo la fecha, en palabras («30 de diciembre de 2026»), en la hora de Colombia. */
+/**
+ * Solo la fecha, en palabras («30 de diciembre de 2026»), en la hora de Colombia: para lo que va a
+ * pasar un día (un borrado, un vencimiento), donde la hora no ayuda. Para lo que ya pasó y quedó
+ * registrado (creado, retirado, auditoría), `fechaHora`. `''` si la fecha no sirve.
+ */
 export function fechaLarga(iso: string): string {
   const fecha = new Date(iso);
   return Number.isNaN(fecha.getTime()) ? '' : FECHA_LARGA.format(fecha);

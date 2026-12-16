@@ -42,7 +42,8 @@ import {
 } from '../../../../lib/ia';
 import { useSesion } from '../../../../lib/sesion';
 
-const DEFINICION = { estado: ESTADOS_CASO } as const;
+/** `pronto=1`: solo los activos que se borran pronto con su conversación (ADR-037). */
+const DEFINICION = { estado: ESTADOS_CASO, pronto: /^1$/ } as const;
 
 type Mensaje = { texto: string; tono: 'exito' | 'error' | 'info' };
 
@@ -104,10 +105,19 @@ function Casos() {
       {guardado ? <AvisoGuardado /> : null}
       {datos && datos.porBorrarse > 0 ? (
         <Aviso tono="advertencia" titulo={tituloPorBorrarse(datos)}>
-          Los casos guardados desde una conversación se borran con ella cuando cumple{' '}
-          {numero(datos.diasRetencion)} días. Si quiere conservar uno, escríbalo de nuevo con
-          «Escribir un caso nuevo» y retire el viejo: los escritos a mano no se borran. En la tabla,
-          cada caso dice cuándo se borra.
+          <p>
+            Los casos guardados desde una conversación se borran con ella cuando cumple{' '}
+            {numero(datos.diasRetencion)} días. Para conservar uno, retírelo y escríbalo de nuevo
+            con «Escribir un caso nuevo»: el retirado se sigue viendo en la tabla hasta que se
+            borre, y los escritos a mano no se borran.
+          </p>
+          {filtros.pronto ? null : (
+            <p className="mt-2">
+              <Link href="/ia/casos?pronto=1" className={ENLACE}>
+                Ver solo los que se borran pronto
+              </Link>
+            </p>
+          )}
         </Aviso>
       ) : null}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
@@ -134,7 +144,8 @@ function Casos() {
 
       <BarraFiltros
         nombre="casos"
-        valores={filtros}
+        // «Se borran pronto» ya son solo los activos: el estado no aplica.
+        valores={{ estado: filtros.pronto ? '' : filtros.estado }}
         hrefLimpiar="/ia/casos"
         hayFiltros={hayFiltros(filtros)}
         alFiltrar={(valores) => {
@@ -148,7 +159,7 @@ function Casos() {
           etiqueta="Estado"
           name="estado"
           vacia="Todos"
-          defaultValue={filtros.estado}
+          defaultValue={filtros.pronto ? '' : filtros.estado}
           opciones={ESTADOS_CASO.map((e) => [e, NOMBRE_ESTADO_CASO[e]])}
         />
       </BarraFiltros>
@@ -159,6 +170,16 @@ function Casos() {
           alReintentar={casos.recargar}
           desactualizado={datos !== null}
         />
+      ) : null}
+
+      {filtros.pronto && datos ? (
+        <p className="text-sm text-neutral-900">
+          Se muestran solo los casos activos que se borran en los próximos {numero(datos.diasAviso)}{' '}
+          días, el primero arriba.{' '}
+          <Link href="/ia/casos" className={ENLACE}>
+            Ver todos los casos
+          </Link>
+        </p>
       ) : null}
 
       <p role="status" className="text-sm text-neutral-700">
@@ -253,15 +274,21 @@ function Casos() {
   );
 }
 
-/** «2 casos activos se borrarán desde el 30 de diciembre de 2026». */
+/**
+ * «1 caso activo se borra el 30 de diciembre de 2026» o «3 casos activos se borran en los
+ * próximos 14 días; el primero, el 30 de diciembre de 2026».
+ */
 function tituloPorBorrarse(datos: ListadoCasos): string {
-  const cuantos =
-    datos.porBorrarse === 1
-      ? '1 caso activo se borrará'
-      : `${numero(datos.porBorrarse)} casos activos se borrarán`;
-  return datos.proximoBorrado
-    ? `${cuantos} desde el ${fechaLarga(datos.proximoBorrado)}`
-    : `${cuantos} en los próximos ${numero(datos.diasAviso)} días`;
+  const fecha = datos.proximoBorrado ? fechaLarga(datos.proximoBorrado) : '';
+  if (datos.porBorrarse === 1) {
+    return fecha
+      ? `1 caso activo se borra el ${fecha}`
+      : `1 caso activo se borra en los próximos ${numero(datos.diasAviso)} días`;
+  }
+  const cuantos = `${numero(datos.porBorrarse)} casos activos se borran en los próximos ${numero(
+    datos.diasAviso,
+  )} días`;
+  return fecha ? `${cuantos}; el primero, el ${fecha}` : cuantos;
 }
 
 /**
@@ -304,6 +331,7 @@ function Fila({
   const nombre = `«${resumenCaso(fila.consulta, 60)}», del ${fechaHora(fila.createdAt)}`;
   const activo = fila.estado === 'ACTIVO' && !retirado;
   const cortada = resumenCaso(fila.consulta) !== fila.consulta.replace(/\s+/g, ' ').trim();
+  const borraEl = fila.borraEl ? fechaLarga(fila.borraEl) : '';
 
   function cerrar() {
     alConfirmar(false);
@@ -378,9 +406,14 @@ function Fila({
                 Ver la conversación
                 <span className="sr-only"> del caso {nombre}</span>
               </Link>
-              {fila.borraEl ? (
-                <span className="mt-1 block text-xs text-neutral-700">
-                  Se borra el {fechaLarga(fila.borraEl)}
+              {borraEl ? (
+                <span
+                  className={`mt-1 block text-xs ${
+                    fila.seBorraPronto ? 'font-semibold text-neutral-900' : 'text-neutral-700'
+                  }`}
+                >
+                  {fila.seBorraPronto ? 'Se borra pronto: el ' : 'Se borra el '}
+                  {borraEl}
                 </span>
               ) : null}
             </>

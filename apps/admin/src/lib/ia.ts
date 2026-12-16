@@ -683,8 +683,13 @@ export interface FilaCaso {
   retiradoAt: string | null;
   creadoPor: string | null;
   retiradoPor: string | null;
-  /** Desde cuándo se borra, con su conversación (90 días, ADR-037); `null` si se escribió a mano. */
+  /**
+   * Cuándo se borra, con su conversación (la vuelta del worker después de los 90 días, ADR-037);
+   * `null` si se escribió a mano.
+   */
   borraEl: string | null;
+  /** Activo y se borra en los próximos `diasAviso` días: cuenta en `porBorrarse`. */
+  seBorraPronto: boolean;
 }
 
 export interface ListadoCasos {
@@ -705,8 +710,10 @@ export interface ListadoCasos {
 
 export interface BorradorCaso {
   conversacionId: string;
-  /** Desde cuándo se borra el caso, con su conversación (ADR-037). */
+  /** Cuándo se borra el caso, con su conversación (ADR-037). */
   borraEl: string;
+  /** Días que se guarda una conversación. */
+  diasRetencion: number;
   consulta: string;
   respuesta: string;
   /** Quedaron mensajes por fuera o uno se cortó en el máximo. */
