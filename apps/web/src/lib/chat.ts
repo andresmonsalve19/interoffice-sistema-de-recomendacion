@@ -14,6 +14,7 @@ import {
   type Respuesta,
   SilencioDelFlujo,
 } from './flujo';
+import { anotarActividad } from './inactividad';
 
 /** La API late cada 15 s: con tres latidos perdidos, la conexión se dio por caída. */
 export const SILENCIO_MAXIMO_MS = 45_000;
@@ -59,6 +60,7 @@ export async function enviarMensaje(envio: EnvioChat): Promise<Respuesta> {
   } finally {
     clearTimeout(reloj);
   }
+  anotarActividad();
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (!respuesta.body) throw new ErrorApi(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);
 

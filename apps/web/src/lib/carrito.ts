@@ -21,6 +21,7 @@ import {
   rutaApi,
   SIN_CONEXION,
 } from './api';
+import { anotarActividad } from './inactividad';
 
 export function leerCarrito(senal?: AbortSignal): Promise<CarritoCliente> {
   return pedirApi<CarritoCliente>('carrito', senal ? { senal } : {});
@@ -89,6 +90,7 @@ export async function descargarPdf(id: string, numero: number): Promise<void> {
   } catch {
     throw new ErrorApi(0, SIN_CONEXION, MENSAJE_SIN_CONEXION);
   }
+  anotarActividad();
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   const url = URL.createObjectURL(await respuesta.blob());
   try {

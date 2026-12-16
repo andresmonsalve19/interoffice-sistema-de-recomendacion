@@ -1,5 +1,6 @@
 'use client';
 
+import { RETENCION_CONVERSACIONES_DIAS } from '@interoffice/shared';
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
@@ -126,8 +127,8 @@ export function VistaConversaciones({
           Conversaciones
         </h2>
         <p className="text-base text-suave">
-          Sus conversaciones con Offi quedan guardadas. Abra una para leerla o seguirla donde la
-          dejó; los precios se muestran con su lista de hoy.
+          Sus conversaciones con Offi quedan guardadas {RETENCION_CONVERSACIONES_DIAS} días. Abra
+          una para leerla o seguirla donde la dejó; los precios se muestran con su lista de hoy.
         </p>
       </header>
 

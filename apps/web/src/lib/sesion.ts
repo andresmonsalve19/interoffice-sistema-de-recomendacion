@@ -45,6 +45,16 @@ export async function salir(): Promise<boolean> {
   return hecho;
 }
 
+/**
+ * Cierra la sesión por inactividad sin avisar a las otras pestañas: ellas ven el mismo tiempo sin
+ * uso y vuelven al inicio guardando cada una lo que se escribía (con el aviso de `salir` lo
+ * borrarían). Hace falta cerrarla en el servidor: el inicio, con la sesión viva, volvería al
+ * asesor.
+ */
+export function cerrarPorInactividad(): Promise<boolean> {
+  return salirSinAviso();
+}
+
 async function salirSinAviso(): Promise<boolean> {
   try {
     await pedirApi('salir', { metodo: 'POST' });
