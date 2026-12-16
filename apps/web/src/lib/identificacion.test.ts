@@ -2,8 +2,8 @@ import { VERSION_HABEAS_DATA } from '@interoffice/shared';
 import { describe, expect, it } from 'vitest';
 import {
   erroresDeDetalles,
-  esCodigoValido,
-  normalizarCodigo,
+  revisarContrasena,
+  revisarContrasenaNueva,
   revisarDocumento,
   revisarRegistro,
   separarNitConDv,
@@ -82,6 +82,8 @@ describe('revisarRegistro', () => {
     ...empresa,
     nombre: '  Ofi \t Prueba  ',
     correo: ' Compras@Example.COM ',
+    contrasena: 'mesa-verde-lampara-27',
+    confirmacion: 'mesa-verde-lampara-27',
     autorizaDatos: true,
   };
 
@@ -95,6 +97,7 @@ describe('revisarRegistro', () => {
         dv: 2,
         nombre: 'Ofi Prueba',
         correo: 'compras@example.com',
+        contrasena: 'mesa-verde-lampara-27',
         autorizaDatos: true,
         versionAutorizacion: VERSION_HABEAS_DATA,
       },
@@ -108,6 +111,7 @@ describe('revisarRegistro', () => {
         dv: '',
         nombre: ' ',
         correo: 'sin-arroba',
+        confirmacion: 'otra-cosa',
         autorizaDatos: false,
       }),
     ).toEqual({
@@ -116,6 +120,7 @@ describe('revisarRegistro', () => {
         dv: 'Falta el DV del NIT.',
         nombre: 'Escriba el nombre o la razón social.',
         correo: 'El correo no es válido.',
+        confirmacion: 'No coincide con la contraseña.',
         autorizaDatos: 'Debe autorizar el tratamiento de sus datos.',
       },
     });
@@ -137,13 +142,33 @@ describe('revisarRegistro', () => {
   });
 });
 
-describe('código del correo', () => {
-  it('acepta 6 dígitos, también pegados con espacios o guion', () => {
-    expect(esCodigoValido(normalizarCodigo('123 456'))).toBe(true);
-    expect(esCodigoValido(normalizarCodigo('123-456'))).toBe(true);
-    expect(esCodigoValido('12345')).toBe(false);
-    expect(esCodigoValido('12345a')).toBe(false);
-    expect(esCodigoValido('1234567')).toBe(false);
+describe('contraseñas', () => {
+  it('al entrar basta que no esté vacía', () => {
+    expect(revisarContrasena('')).toEqual({ contrasena: 'Escriba su contraseña.' });
+    expect(revisarContrasena('x')).toEqual({});
+  });
+
+  it('una nueva exige 8 caracteres, contados como la API, y repetirla igual', () => {
+    expect(revisarContrasenaNueva({ contrasena: '', confirmacion: '' })).toEqual({
+      contrasena: 'Escriba una contraseña.',
+      confirmacion: 'Escriba otra vez la contraseña.',
+    });
+    expect(revisarContrasenaNueva({ contrasena: '1234567', confirmacion: '1234567' })).toEqual({
+      contrasena: 'Debe tener al menos 8 caracteres.',
+    });
+    // 8 emojis son 16 unidades de UTF-16 pero 8 caracteres para la API.
+    expect(
+      revisarContrasenaNueva({ contrasena: '🪑'.repeat(7), confirmacion: '🪑'.repeat(7) }),
+    ).toMatchObject({ contrasena: 'Debe tener al menos 8 caracteres.' });
+    expect(
+      revisarContrasenaNueva({ contrasena: 'a'.repeat(257), confirmacion: 'a'.repeat(257) }),
+    ).toEqual({ contrasena: 'Debe tener como máximo 256 caracteres.' });
+    expect(
+      revisarContrasenaNueva({ contrasena: 'mesa-verde', confirmacion: 'mesa-verdE' }),
+    ).toEqual({ confirmacion: 'No coincide con la contraseña.' });
+    expect(
+      revisarContrasenaNueva({ contrasena: 'mesa-verde', confirmacion: 'mesa-verde' }),
+    ).toEqual({});
   });
 });
 

@@ -29,7 +29,7 @@ const CARRITO: CarritoCliente = {
   lineas: [],
   totales: totalesDe([]),
   cotizable: false,
-  destino: { tipo: 'registrado', correo: null },
+  destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
 };
 
 /** `sesionDespues`: tras un 401, si ya hay otra sesión (alguien se identificó en otra pestaña). */

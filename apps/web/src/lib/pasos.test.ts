@@ -7,22 +7,20 @@ const error = (codigo: string, estado = 400, detalles: ErrorApi['detalles'] = []
   new ErrorApi(estado, codigo, `mensaje de ${codigo}`, detalles);
 
 describe('pasoInicial', () => {
-  it('con sesión entra, con código pendiente lo pide y sin sesión identifica', () => {
-    expect(pasoInicial({ estado: 'ACCESO', nombre: null, huella: 'h', etiqueta: null })).toEqual({
+  it('con sesión entra y sin sesión pide el documento', () => {
+    expect(pasoInicial({ estado: 'ACCESO', nombre: 'Ana', huella: 'h', etiqueta: 'e' })).toEqual({
       tipo: 'entrar',
     });
-    expect(pasoInicial({ estado: 'CODIGO_PENDIENTE' })).toMatchObject({
+    expect(pasoInicial({ estado: 'SIN_SESION' })).toEqual({
       tipo: 'ir',
-      paso: { tipo: 'codigo', correo: null },
-      codigoNuevo: false,
-    });
-    expect(pasoInicial({ estado: 'SIN_SESION' })).toMatchObject({
       paso: { tipo: 'identificar' },
+      aviso: null,
     });
   });
 
   it('un estado desconocido es un error, no un paso', () => {
-    expect(pasoInicial({ estado: 'OTRO' } as unknown as SesionCliente)).toEqual({
+    // Una web abierta desde antes de la 0.12 pudo guardar el estado del código por correo.
+    expect(pasoInicial({ estado: 'CODIGO_PENDIENTE' } as unknown as SesionCliente)).toEqual({
       tipo: 'mensaje',
       mensaje: { texto: MENSAJE_DESCONOCIDO, tono: 'error' },
     });
@@ -31,25 +29,27 @@ describe('pasoInicial', () => {
 
 describe('pasoSiguiente', () => {
   it('ACCESO entra', () => {
-    expect(pasoSiguiente({ estado: 'ACCESO' }, 'identificar')).toEqual({ tipo: 'entrar' });
+    expect(pasoSiguiente({ estado: 'ACCESO' })).toEqual({ tipo: 'entrar' });
   });
 
-  it('CODIGO_ENVIADO pide el código y arranca la espera; al reenviar avisa', () => {
-    const estado = { estado: 'CODIGO_ENVIADO', correo: 'c***@e***.co' } as const;
-    expect(pasoSiguiente(estado, 'identificar')).toEqual({
+  it('CONTRASENA la pide', () => {
+    expect(pasoSiguiente({ estado: 'CONTRASENA' })).toEqual({
       tipo: 'ir',
-      paso: { tipo: 'codigo', correo: 'c***@e***.co' },
+      paso: { tipo: 'contrasena' },
       aviso: null,
-      codigoNuevo: true,
     });
-    expect(pasoSiguiente(estado, 'reenvio')).toMatchObject({
-      aviso: { texto: 'Le enviamos un código nuevo a c***@e***.co.', tono: 'exito' },
-      codigoNuevo: true,
+  });
+
+  it('CREAR_CONTRASENA la hace crear y lleva el correo enmascarado', () => {
+    expect(pasoSiguiente({ estado: 'CREAR_CONTRASENA', correo: 'c***@ejemplo.co' })).toEqual({
+      tipo: 'ir',
+      paso: { tipo: 'crear', correo: 'c***@ejemplo.co' },
+      aviso: null,
     });
   });
 
   it('NO_REGISTRADO lleva al registro, que dice por sí mismo que no encontró el documento', () => {
-    expect(pasoSiguiente({ estado: 'NO_REGISTRADO' }, 'identificar')).toMatchObject({
+    expect(pasoSiguiente({ estado: 'NO_REGISTRADO' })).toEqual({
       tipo: 'ir',
       paso: { tipo: 'registro' },
       aviso: null,
@@ -57,48 +57,77 @@ describe('pasoSiguiente', () => {
   });
 
   it('un estado desconocido no manda al registro', () => {
-    const raro = { estado: 'NUEVO' } as unknown as EstadoIdentificacion;
-    expect(pasoSiguiente(raro, 'identificar')).toMatchObject({ tipo: 'mensaje' });
+    const raro = { estado: 'CODIGO_ENVIADO' } as unknown as EstadoIdentificacion;
+    expect(pasoSiguiente(raro)).toMatchObject({ tipo: 'mensaje' });
   });
 });
 
 describe('accionAnteError', () => {
-  it('ya_registrado en el registro vuelve a identificar', () => {
+  it('ya_registrado en el registro vuelve al documento', () => {
     expect(accionAnteError(error('ya_registrado', 409), 'registro')).toEqual({
       tipo: 'ir',
       paso: { tipo: 'identificar' },
       aviso: { texto: 'mensaje de ya_registrado', tono: 'info' },
-      codigoNuevo: false,
     });
   });
 
-  it.each<Envio>(['codigo', 'reenvio'])(
-    'sin_codigo_pendiente al %s vuelve a identificar',
-    (envio) => {
-      expect(accionAnteError(error('sin_codigo_pendiente', 409), envio)).toMatchObject({
-        tipo: 'ir',
-        paso: { tipo: 'identificar' },
-        aviso: { tono: 'error' },
-      });
-    },
-  );
-
-  it.each(['codigo_incorrecto', 'codigo_vencido'])('%s marca el código y lo borra', (codigo) => {
-    expect(accionAnteError(error(codigo), 'codigo')).toEqual({
+  it('contraseña equivocada: la marca y la borra', () => {
+    expect(accionAnteError(error('contrasena_incorrecta', 401), 'contrasena')).toEqual({
       tipo: 'campos',
-      errores: { codigo: `mensaje de ${codigo}` },
-      borrarCodigo: true,
+      errores: { contrasena: 'mensaje de contrasena_incorrecta' },
+      borrarContrasena: true,
+    });
+  });
+
+  it('sin_contrasena al entrar vuelve al documento para crearla', () => {
+    expect(accionAnteError(error('sin_contrasena', 409), 'contrasena')).toMatchObject({
+      tipo: 'ir',
+      paso: { tipo: 'identificar' },
+      aviso: { tono: 'info' },
+    });
+  });
+
+  it('ya_tiene_contrasena al crearla la pide', () => {
+    expect(accionAnteError(error('ya_tiene_contrasena', 409), 'crear')).toEqual({
+      tipo: 'ir',
+      paso: { tipo: 'contrasena' },
+      aviso: { texto: 'mensaje de ya_tiene_contrasena', tono: 'info' },
+    });
+  });
+
+  it.each<Envio>(['contrasena', 'crear'])('no_registrado al %s vuelve al documento', (envio) => {
+    expect(accionAnteError(error('no_registrado', 404), envio)).toMatchObject({
+      tipo: 'ir',
+      paso: { tipo: 'identificar' },
+      aviso: { tono: 'error' },
+    });
+  });
+
+  it.each<[string, Envio]>([
+    ['contrasena_adivinable', 'crear'],
+    ['contrasena_filtrada', 'crear'],
+    ['contrasena_adivinable', 'registro'],
+    ['contrasena_filtrada', 'registro'],
+  ])('%s al %s marca la contraseña', (codigo, envio) => {
+    expect(accionAnteError(error(codigo), envio)).toEqual({
+      tipo: 'campos',
+      errores: { contrasena: `mensaje de ${codigo}` },
+      borrarContrasena: true,
     });
   });
 
   it('un 400 con detalles conocidos los pone en sus campos', () => {
     const conDetalles = error('validacion', 400, [
       { campo: 'correo', mensaje: 'El correo no es válido.' },
+      { campo: 'contrasena', mensaje: 'Debe tener al menos 8 caracteres.' },
     ]);
     expect(accionAnteError(conDetalles, 'registro')).toEqual({
       tipo: 'campos',
-      errores: { correo: 'El correo no es válido.' },
-      borrarCodigo: false,
+      errores: {
+        correo: 'El correo no es válido.',
+        contrasena: 'Debe tener al menos 8 caracteres.',
+      },
+      borrarContrasena: false,
     });
   });
 
@@ -107,16 +136,19 @@ describe('accionAnteError', () => {
       error('demasiados_intentos', 429),
       error('no_disponible', 503),
       error('turnstile_invalido', 403),
+      error('cuenta_inactiva', 403),
       error('validacion', 400, [{ campo: 'turnstile', mensaje: 'Requerido' }]),
       // Un código que solo vale en otro paso tampoco cambia de paso.
       error('ya_registrado', 409),
+      error('ya_tiene_contrasena', 409),
+      error('contrasena_incorrecta', 401),
     ]) {
       expect(accionAnteError(e, 'identificar')).toEqual({
         tipo: 'mensaje',
         mensaje: { texto: e.message, tono: 'error' },
       });
     }
-    expect(accionAnteError(new Error('x'), 'codigo')).toMatchObject({
+    expect(accionAnteError(new Error('x'), 'contrasena')).toMatchObject({
       mensaje: { texto: MENSAJE_DESCONOCIDO },
     });
   });
