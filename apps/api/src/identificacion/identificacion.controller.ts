@@ -64,6 +64,16 @@ const esquemaCrearContrasena = z
   .strictObject({ ...documento, contrasena: contrasenaNueva })
   .superRefine(revisarDocumento);
 
+/** Pedir el enlace para cambiar la contraseña: el documento, como al identificarse (ADR-038). */
+const esquemaRecuperar = z.strictObject(documento).superRefine(revisarDocumento);
+
+/** El token del enlace: 32 bytes en base64url, sin relleno (`nuevoToken`). */
+const tokenEnlace = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'El enlace no es válido.');
+
+const esquemaRevisarEnlace = z.strictObject({ token: tokenEnlace });
+
+const esquemaRestablecer = z.strictObject({ token: tokenEnlace, contrasena: contrasenaNueva });
+
 const esquemaRegistro = z
   .strictObject({
     tipo: campos.tipo,
@@ -177,6 +187,47 @@ export class IdentificacionController {
         cuerpo.turnstile,
         contexto,
       ),
+    );
+  }
+
+  /** Pide el enlace al correo registrado. Responde lo mismo esté o no el documento (ADR-038). */
+  @Post('recuperar')
+  @HttpCode(200)
+  recuperar(
+    @Body(new ValidacionZod(esquemaRecuperar)) cuerpo: z.output<typeof esquemaRecuperar>,
+    @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
+  ) {
+    return this.responder(peticion, respuesta, (contexto) =>
+      this.servicio.solicitarRecuperacion(
+        { tipoDoc: cuerpo.tipoDoc, documento: cuerpo.documento },
+        cuerpo.turnstile,
+        contexto,
+      ),
+    );
+  }
+
+  /** ¿El enlace todavía sirve? El token va en el cuerpo, no en la URL. */
+  @Post('restablecer/revisar')
+  @HttpCode(200)
+  revisarEnlace(
+    @Body(new ValidacionZod(esquemaRevisarEnlace)) cuerpo: z.output<typeof esquemaRevisarEnlace>,
+    @Req() peticion: FastifyRequest,
+  ) {
+    this.exigirOrigen(peticion);
+    return this.servicio.revisarEnlace(cuerpo.token, contextoDe(peticion));
+  }
+
+  /** Cambia la contraseña con el enlace y entra. */
+  @Post('restablecer')
+  @HttpCode(200)
+  restablecer(
+    @Body(new ValidacionZod(esquemaRestablecer)) cuerpo: z.output<typeof esquemaRestablecer>,
+    @Req() peticion: FastifyRequest,
+    @Res({ passthrough: true }) respuesta: FastifyReply,
+  ) {
+    return this.responder(peticion, respuesta, (contexto) =>
+      this.servicio.restablecer(cuerpo.token, cuerpo.contrasena, contexto),
     );
   }
 

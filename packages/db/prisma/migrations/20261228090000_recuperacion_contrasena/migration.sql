@@ -6,7 +6,6 @@ CREATE TABLE "ClientPasswordReset" (
     "clientId" UUID NOT NULL,
     "tokenHash" TEXT NOT NULL,
     "expiresAt" TIMESTAMP(3) NOT NULL,
-    "usedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "ClientPasswordReset_pkey" PRIMARY KEY ("id")
@@ -14,6 +13,7 @@ CREATE TABLE "ClientPasswordReset" (
 
 CREATE UNIQUE INDEX "ClientPasswordReset_tokenHash_key" ON "ClientPasswordReset"("tokenHash");
 CREATE INDEX "ClientPasswordReset_clientId_idx" ON "ClientPasswordReset"("clientId");
+CREATE INDEX "ClientPasswordReset_expiresAt_idx" ON "ClientPasswordReset"("expiresAt");
 
 ALTER TABLE "ClientPasswordReset" ADD CONSTRAINT "ClientPasswordReset_clientId_fkey"
   FOREIGN KEY ("clientId") REFERENCES "Client"("id") ON DELETE CASCADE ON UPDATE CASCADE;

@@ -97,6 +97,10 @@ export interface ContextoE2e {
   reautenticar: () => Promise<void>;
   /** Avisos de contraseña creada que la API mandó por correo (no hay SMTP en estas pruebas). */
   correos: { destino: string }[];
+  /** Enlaces para cambiar la contraseña que la API mandó por correo (ADR-038). */
+  enlaces: { destino: string; enlace: string }[];
+  /** Avisos de contraseña cambiada con un enlace. */
+  cambios: { destino: string }[];
   /** Si es `true`, enviar el correo falla. */
   correoCaido: { valor: boolean };
   /** Lo que responde Turnstile (por defecto, válido). */
@@ -150,6 +154,8 @@ export async function conApp(
   const encolados: { cola: string; datos: object }[] = [];
   const colaCaida = { valor: false };
   const correos: { destino: string }[] = [];
+  const enlaces: { destino: string; enlace: string }[] = [];
+  const cambios: { destino: string }[] = [];
   const correoCaido = { valor: false };
   const turnstileValido = { valor: true };
   const filtradas = new Set([CONTRASENA_FILTRADA]);
@@ -206,6 +212,16 @@ export async function conApp(
                 enviarAvisoContrasena: (destino) => {
                   if (correoCaido.valor) return Promise.reject(new Error('SMTP caído'));
                   correos.push({ destino });
+                  return Promise.resolve();
+                },
+                enviarEnlaceRecuperacion: (destino, enlace) => {
+                  if (correoCaido.valor) return Promise.reject(new Error('SMTP caído'));
+                  enlaces.push({ destino, enlace });
+                  return Promise.resolve();
+                },
+                enviarAvisoContrasenaCambiada: (destino) => {
+                  if (correoCaido.valor) return Promise.reject(new Error('SMTP caído'));
+                  cambios.push({ destino });
                   return Promise.resolve();
                 },
               },
@@ -274,6 +290,8 @@ export async function conApp(
                       : { payload: cuerpo as object }),
                 }),
               correos,
+              enlaces,
+              cambios,
               correoCaido,
               turnstileValido,
               filtradas,

@@ -6,7 +6,8 @@ import { type Entorno, esSecretoTurnstileDePrueba } from '../entorno.js';
  * Acción declarada en el widget: un token de un formulario no sirve en otro. `admin-login` es
  * del panel; las demás, de la web.
  */
-export type AccionTurnstile = 'identificar' | 'contrasena' | 'registro' | 'admin-login';
+export type AccionTurnstile =
+  'identificar' | 'contrasena' | 'registro' | 'recuperar' | 'admin-login';
 
 export interface VerificadorTurnstile {
   /** ¿El token es válido, de esta web y de esta acción? Ante cualquier falla, `false`. */

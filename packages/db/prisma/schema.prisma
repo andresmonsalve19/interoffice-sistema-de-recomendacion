@@ -200,21 +200,22 @@ model OtpCode {
   @@index([clientSessionId])
 }
 
-/// Enlace para cambiar la contraseña olvidada (ADR-038). Llega al correo registrado; sirve una
-/// vez y por poco tiempo. Pedir otro, usarlo o cambiar el correo del cliente anula los pendientes.
+/// Enlace para cambiar la contraseña olvidada (ADR-038). Llega al correo registrado y sirve una
+/// vez, por poco tiempo. Usarlo, pedir otro o que el admin cambie el correo, desactive al cliente
+/// o le cambie la lista borra los pendientes: un enlace que no está ya no sirve.
 model ClientPasswordReset {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  clientId  String    @db.Uuid
+  id        String   @id @default(uuid(7)) @db.Uuid
+  clientId  String   @db.Uuid
   /// SHA-256 del token del enlace (32 bytes al azar), nunca el token.
-  tokenHash String    @unique
+  tokenHash String   @unique
   expiresAt DateTime
-  /// Se usó o quedó anulado.
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([clientId])
+  /// Para borrar los vencidos sin recorrer la tabla.
+  @@index([expiresAt])
 }
 
 model ClientSession {

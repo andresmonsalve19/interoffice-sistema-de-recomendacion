@@ -38,8 +38,8 @@ const HORA = 60 * MINUTO;
 
 /**
  * Límites de la identificación del cliente (docs/03 §2, §15 y §42). Los de identificar son los
- * de docs/03; los de registro, el total por documento y los de la contraseña son provisionales
- * (context/12 B32 y B88).
+ * de docs/03; los de registro, el total por documento, los de la contraseña y los del enlace para
+ * cambiarla son provisionales (context/12 B32, B88 y B92).
  */
 export const REGLAS = {
   identificarIp: {
@@ -100,6 +100,32 @@ export const REGLAS = {
     mensaje:
       'Por seguridad, se bloqueó la entrada de este cliente por hoy. Intente mañana o ' +
       'comuníquese con Interoffice.',
+  },
+  /** Pedir el enlace para cambiar la contraseña, desde una conexión (ADR-038). */
+  recuperarIp: {
+    nombre: 'recuperar-ip',
+    max: 5,
+    ventanaMs: HORA,
+    mensaje: 'Demasiadas solicitudes desde esta conexión. Intente más tarde.',
+  },
+  /**
+   * Enlaces pedidos para un documento desde cualquier conexión, esté o no registrado: nadie llena
+   * el correo de otro con enlaces, y la respuesta no dice si el documento existe.
+   */
+  recuperarDocumento: {
+    nombre: 'recuperar-documento',
+    max: 3,
+    ventanaMs: HORA,
+    mensaje:
+      'Ya pedimos varios enlaces para ese documento. Revise su correo, también la carpeta de ' +
+      'spam, o intente en una hora.',
+  },
+  /** Revisar o usar un enlace, desde una conexión (ADR-038). */
+  restablecerIp: {
+    nombre: 'restablecer-ip',
+    max: 20,
+    ventanaMs: 10 * MINUTO,
+    mensaje: 'Demasiados intentos desde esta conexión. Espere unos minutos.',
   },
 } as const satisfies Record<string, Regla>;
 

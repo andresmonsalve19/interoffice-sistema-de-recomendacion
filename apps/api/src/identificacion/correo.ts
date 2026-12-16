@@ -1,5 +1,9 @@
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
-import { CORREO_COMERCIAL, TELEFONOS_COMERCIAL } from '@interoffice/shared';
+import {
+  CORREO_COMERCIAL,
+  TELEFONOS_COMERCIAL,
+  VIGENCIA_ENLACE_RECUPERACION_MIN,
+} from '@interoffice/shared';
 import { createTransport } from 'nodemailer';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
@@ -10,18 +14,63 @@ export interface EnviadorCorreo {
    * llama a Interoffice. Falla si el servidor no lo acepta.
    */
   enviarAvisoContrasena(destino: string): Promise<void>;
+  /**
+   * Manda al correo registrado el enlace para cambiar la contraseña olvidada (ADR-038). Falla si
+   * el servidor no lo acepta.
+   */
+  enviarEnlaceRecuperacion(destino: string, enlace: string): Promise<void>;
+  /** Avisa al correo registrado que la contraseña se cambió con un enlace (ADR-038). */
+  enviarAvisoContrasenaCambiada(destino: string): Promise<void>;
+}
+
+/** «llame al … o al …, o escriba a …»: a quién acudir si no fue el cliente. */
+function contactoComercial(): string {
+  const telefonos = TELEFONOS_COMERCIAL.join(' o al ');
+  return `llame al ${telefonos}, o escriba a ${CORREO_COMERCIAL}`;
 }
 
 /** El aviso de contraseña creada, en texto plano: sin el nombre, el documento ni la lista. */
 export function textoAvisoContrasena(): { asunto: string; texto: string } {
-  const telefonos = TELEFONOS_COMERCIAL.join(' o al ');
   return {
     asunto: 'Se creó una contraseña para su cuenta en Interoffice',
     texto: [
       'Se creó una contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
       '',
       'Si fue usted, no tiene que hacer nada.',
-      `Si no fue usted, comuníquese con Interoffice cuanto antes: llame al ${telefonos}, o escriba a ${CORREO_COMERCIAL}.`,
+      `Si no fue usted, comuníquese con Interoffice cuanto antes: ${contactoComercial()}.`,
+    ].join('\n'),
+  };
+}
+
+/**
+ * El enlace para cambiar la contraseña, en texto plano: sin el nombre, el documento ni la lista.
+ * El enlace es lo único que sirve para entrar; el correo dice que no se comparta.
+ */
+export function textoEnlaceRecuperacion(enlace: string): { asunto: string; texto: string } {
+  return {
+    asunto: 'Cambie su contraseña de Interoffice',
+    texto: [
+      'Pidieron cambiar la contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
+      '',
+      'Para elegir una nueva, abra este enlace:',
+      enlace,
+      '',
+      `El enlace sirve una sola vez y durante ${VIGENCIA_ENLACE_RECUPERACION_MIN} minutos. No lo comparta: quien lo tenga puede cambiar su contraseña.`,
+      '',
+      'Si no lo pidió usted, ignore este correo: su contraseña sigue igual.',
+    ].join('\n'),
+  };
+}
+
+/** El aviso de contraseña cambiada con el enlace, en texto plano y sin datos del cliente. */
+export function textoAvisoContrasenaCambiada(): { asunto: string; texto: string } {
+  return {
+    asunto: 'Se cambió la contraseña de su cuenta en Interoffice',
+    texto: [
+      'Se cambió la contraseña para entrar con su documento al asesor de Comercializadora Interoffice, con el enlace que enviamos a este correo.',
+      '',
+      'Si fue usted, no tiene que hacer nada.',
+      `Si no fue usted, comuníquese con Interoffice cuanto antes: ${contactoComercial()}.`,
     ].join('\n'),
   };
 }
@@ -59,8 +108,19 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
     });
   }
 
-  async enviarAvisoContrasena(destino: string): Promise<void> {
-    const { asunto, texto } = textoAvisoContrasena();
+  enviarAvisoContrasena(destino: string): Promise<void> {
+    return this.enviar(destino, textoAvisoContrasena());
+  }
+
+  enviarEnlaceRecuperacion(destino: string, enlace: string): Promise<void> {
+    return this.enviar(destino, textoEnlaceRecuperacion(enlace));
+  }
+
+  enviarAvisoContrasenaCambiada(destino: string): Promise<void> {
+    return this.enviar(destino, textoAvisoContrasenaCambiada());
+  }
+
+  private async enviar(destino: string, { asunto, texto }: { asunto: string; texto: string }) {
     await this.transporte.sendMail({
       from: this.entorno.CORREO_REMITENTE,
       to: destino,

@@ -4,8 +4,10 @@ import {
   enmascararCorreo,
   type EstadoIdentificacion,
   MIN_CONTRASENA_CLIENTE,
+  RUTA_RESTABLECER,
   type SesionCliente,
   VERSION_HABEAS_DATA,
+  VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
@@ -20,7 +22,8 @@ import { hashContrasena, verificarContrasena } from '../auth-admin/contrasenas.j
 import { codigoPrisma, sqlstateCrudo } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { SesionClienteService } from '../sesion-cliente/sesion-cliente.service.js';
-import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
+import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
 import type { EnviadorCorreo } from './correo.js';
 import type { Huellas } from './huellas.js';
 import { agruparIp } from './ip.js';
@@ -64,8 +67,25 @@ export interface Registro extends Identificacion {
 type Consultas = Pick<ClientePrisma, 'clientSession' | 'priceList'>;
 type Transaccion = Pick<
   ClientePrisma,
-  'client' | 'clientSession' | 'priceList' | 'auditLog' | '$queryRaw' | '$executeRawUnsafe'
+  | 'client'
+  | 'clientSession'
+  | 'clientPasswordReset'
+  | 'priceList'
+  | 'auditLog'
+  | 'rateLimitHit'
+  | '$queryRaw'
+  | '$executeRawUnsafe'
 >;
+
+/** Lo que responde pedir el enlace, exista o no el documento (ADR-038). */
+export interface EnlaceSolicitado {
+  estado: 'ENVIADO';
+}
+
+/** Lo que responde revisar un enlace que todavía sirve. */
+export interface EnlaceVigente {
+  estado: 'VIGENTE';
+}
 
 /**
  * Espera máxima por la fila del cliente. Una importación que tiene a los clientes bloqueados no
@@ -99,6 +119,14 @@ const NO_REGISTRADO = () =>
 const SIN_CONTRASENA = () =>
   new ErrorApi(409, 'sin_contrasena', 'Este cliente aún no tiene contraseña. Créela para entrar.');
 
+/** El enlace no existe, ya se usó, se pidió otro o venció: para quien lo abre es lo mismo. */
+const ENLACE_VENCIDO = () =>
+  new ErrorApi(
+    410,
+    'enlace_vencido',
+    'Este enlace ya no sirve: se usó, se pidió otro o pasó su tiempo. Pida uno nuevo.',
+  );
+
 const YA_TIENE_CONTRASENA = () =>
   new ErrorApi(
     409,
@@ -130,6 +158,7 @@ export class IdentificacionService {
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(SesionClienteService) private readonly sesiones: SesionClienteService,
     @Inject(VERIFICADOR_FILTRADAS) private readonly filtradas: VerificadorFiltradas,
+    @Inject(ENTORNO) private readonly entorno: Entorno,
   ) {}
 
   /**
@@ -358,6 +387,168 @@ export class IdentificacionService {
     }
   }
 
+  /**
+   * Pide el enlace para cambiar la contraseña olvidada (ADR-038). Responde lo mismo esté o no
+   * registrado el documento, y el correo sale sin esperarlo: ni la respuesta ni su demora dicen si
+   * existe (el controlador iguala el tiempo). Solo un cliente activo recibe el enlace, en su
+   * correo registrado. Pedir otro borra los anteriores.
+   */
+  async solicitarRecuperacion(
+    datos: Identificacion,
+    turnstile: string,
+    contexto: Contexto,
+  ): Promise<Resultado<EnlaceSolicitado>> {
+    const ip = agruparIp(contexto.ip);
+    await this.limitador.consumir([{ regla: REGLAS.recuperarIp, valor: ip }]);
+    await this.exigirTurnstile(turnstile, contexto.ip, 'recuperar');
+    // Por documento, exista o no: el 429 tampoco dice si está registrado.
+    await this.limitador.consumir([
+      { regla: REGLAS.recuperarDocumento, valor: `${datos.tipoDoc}:${datos.documento}` },
+    ]);
+    const enviado: Resultado<EnlaceSolicitado> = {
+      respuesta: { estado: 'ENVIADO' },
+      galleta: null,
+    };
+    const cliente = await this.bd.client.findUnique({
+      where: { tipoDoc_documento: { tipoDoc: datos.tipoDoc, documento: datos.documento } },
+      select: { id: true, activo: true },
+    });
+    if (!cliente?.activo) return enviado;
+    const token = nuevoToken();
+    const ahora = this.reloj();
+    // De paso, los vencidos de todos los clientes, que no le sirven a nadie. Aparte de la
+    // transacción, que no toma filas de otros; si choca con otra limpieza, queda para la próxima.
+    await this.bd.clientPasswordReset
+      .deleteMany({ where: { expiresAt: { lt: new Date(ahora) } } })
+      .catch(() => undefined);
+    const destino = await this.conCliente([], async (tx) => {
+      // Con la fila bloqueada: si el admin cambia el correo a la vez, o el enlace se crea antes y
+      // su cambio lo borra, o se crea después y va al correo nuevo.
+      const fila = await this.bloquearCliente(tx, cliente.id, 'actualizar');
+      if (!fila?.activo) return null;
+      // Uno pendiente a la vez: el que se pide reemplaza a los anteriores.
+      await tx.clientPasswordReset.deleteMany({ where: { clientId: cliente.id } });
+      await tx.clientPasswordReset.create({
+        data: {
+          clientId: cliente.id,
+          tokenHash: sha256(token),
+          createdAt: new Date(ahora),
+          expiresAt: new Date(ahora + VIGENCIA_ENLACE_RECUPERACION_MIN * 60_000),
+        },
+        select: { id: true },
+      });
+      return fila.email;
+    });
+    if (destino === null) return enviado;
+    // El token va después de `#`: el navegador no lo manda al abrir la página (ni a Caddy ni en
+    // el `Referer`).
+    const enlace = `${this.entorno.WEB_ORIGEN}${RUTA_RESTABLECER}#${token}`;
+    void this.correo.enviarEnlaceRecuperacion(destino, enlace).catch((error: unknown) => {
+      this.registro.error(
+        `No se pudo enviar el enlace de recuperación del cliente ${cliente.id}: ${(error as Error).name}`,
+      );
+    });
+    return enviado;
+  }
+
+  /** ¿El enlace todavía sirve? Para que la web no pida la contraseña nueva en vano. */
+  async revisarEnlace(token: string, contexto: Contexto): Promise<EnlaceVigente> {
+    await this.limitador.consumir([{ regla: REGLAS.restablecerIp, valor: agruparIp(contexto.ip) }]);
+    const enlace = await this.bd.clientPasswordReset.findUnique({
+      where: { tokenHash: sha256(token) },
+      select: { expiresAt: true, client: { select: { activo: true } } },
+    });
+    if (!enlace || enlace.expiresAt.getTime() <= this.reloj() || !enlace.client.activo) {
+      throw ENLACE_VENCIDO();
+    }
+    return { estado: 'VIGENTE' };
+  }
+
+  /**
+   * Cambia la contraseña con el enlace del correo y entra (ADR-038). El enlace sirve una vez:
+   * se borra con los demás del cliente. Se cierran sus sesiones (quien tenía la contraseña vieja
+   * queda afuera) y se ponen en cero sus intentos, como cuando el admin la borra.
+   */
+  async restablecer(
+    token: string,
+    contrasena: string,
+    contexto: Contexto,
+  ): Promise<Resultado<EstadoIdentificacion>> {
+    const intento = await this.limitador.consumir([
+      { regla: REGLAS.restablecerIp, valor: agruparIp(contexto.ip) },
+    ]);
+    const tokenHash = sha256(token);
+    const enlace = await this.bd.clientPasswordReset.findUnique({
+      where: { tokenHash },
+      select: {
+        expiresAt: true,
+        client: {
+          select: { id: true, activo: true, email: true, nombre: true, documento: true },
+        },
+      },
+    });
+    if (!enlace || enlace.expiresAt.getTime() <= this.reloj() || !enlace.client.activo) {
+      throw ENLACE_VENCIDO();
+    }
+    const { client: cliente } = enlace;
+    // Una contraseña rechazada no gasta el intento: el cliente prueba otra con el mismo enlace.
+    await this.revisarContrasenaNueva(
+      contrasena,
+      { correo: cliente.email, nombre: cliente.nombre, documento: cliente.documento },
+      intento,
+    );
+    const hash = await hashContrasena(contrasena);
+    const hecho = await this.conCliente([], async (tx) => {
+      // El cliente primero, como en el resto de la identificación y en el panel: el mismo orden
+      // de bloqueo no deja esperas cruzadas.
+      const fila = await this.bloquearCliente(tx, cliente.id, 'actualizar');
+      // El enlace, con la fila del cliente ya tomada: dos usos a la vez no pasan los dos.
+      const vigente = await tx.$queryRaw<{ expiresAt: Date }[]>`
+        SELECT "expiresAt" FROM "ClientPasswordReset"
+        WHERE "tokenHash" = ${tokenHash} AND "clientId" = ${cliente.id}::uuid
+        FOR UPDATE`;
+      const ahora = this.reloj();
+      const enlaceVigente = vigente[0];
+      if (!fila?.activo || !enlaceVigente || enlaceVigente.expiresAt.getTime() <= ahora) {
+        throw ENLACE_VENCIDO();
+      }
+      await tx.clientPasswordReset.deleteMany({ where: { clientId: cliente.id } });
+      await tx.client.update({
+        where: { id: cliente.id },
+        data: { contrasenaHash: hash, contrasenaAt: new Date(ahora) },
+        select: { id: true },
+      });
+      const { count: sesionesCerradas } = await tx.clientSession.updateMany({
+        where: { clientId: cliente.id, revokedAt: null },
+        data: { revokedAt: new Date(ahora) },
+      });
+      const intentosFallidos = await this.reiniciarIntentos(tx, cliente.id);
+      await this.auditoria.registrarCambio(
+        {
+          actorId: null,
+          accion: 'cliente.contrasena_restablecida',
+          entidad: 'Client',
+          entidadId: cliente.id,
+          antes: { tieneContrasena: fila.contrasenaHash !== null, intentosFallidos },
+          despues: { tieneContrasena: true, intentosFallidos: 0, sesionesCerradas },
+          // La IP del cliente no queda en una tabla que no se puede borrar (Ley 1581).
+          ip: null,
+        },
+        tx,
+      );
+      // La de esta cookie, si es de otro cliente (las suyas ya se cerraron arriba).
+      await this.cerrar(tx, contexto.token);
+      const sesion = await this.crearSesion(tx, cliente.id, fila.priceListId, contexto);
+      return { token: sesion.token, email: fila.email };
+    });
+    void this.correo.enviarAvisoContrasenaCambiada(hecho.email).catch((error: unknown) => {
+      this.registro.error(
+        `No se pudo enviar el aviso de contraseña cambiada del cliente ${cliente.id}: ${(error as Error).name}`,
+      );
+    });
+    return { respuesta: { estado: 'ACCESO' }, galleta: this.galleta(hecho.token) };
+  }
+
   async salir(contexto: Contexto): Promise<Resultado<{ ok: true }>> {
     await this.cerrar(this.bd, contexto.token);
     return { respuesta: { ok: true }, galleta: 'borrar' };
@@ -455,6 +646,25 @@ export class IdentificacionService {
         'Esta contraseña aparece en filtraciones de datos conocidas. Elija otra.',
       );
     }
+  }
+
+  /**
+   * Pone en cero las contraseñas equivocadas del día y los intentos con su documento desde
+   * cualquier conexión, como «Liberar intentos» del panel. Devuelve cuántas equivocadas contaba.
+   */
+  private async reiniciarIntentos(tx: Transaccion, clienteId: string): Promise<number> {
+    const doc = await tx.client.findUniqueOrThrow({
+      where: { id: clienteId },
+      select: { tipoDoc: true, documento: true },
+    });
+    const { usados } = await this.limitador.estado(REGLAS.contrasenaFallidaTotal, clienteId, tx);
+    await this.limitador.reiniciar(REGLAS.contrasenaFallidaTotal, clienteId, tx);
+    await this.limitador.reiniciar(
+      REGLAS.identificarDocumentoTotal,
+      `${doc.tipoDoc}:${doc.documento}`,
+      tx,
+    );
+    return usados;
   }
 
   /**

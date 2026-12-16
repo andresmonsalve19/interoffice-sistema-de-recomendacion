@@ -390,12 +390,13 @@ async function anonimizarConversacionesDe(
 }
 
 /**
- * Cierra las sesiones del cliente. Desde la 0.12 toda sesión tiene cliente; las que esperaban un
- * código (de antes, aún sin cliente) y los códigos pendientes se cierran igual mientras exista la
- * tabla `OtpCode` (context/12 B89).
+ * Cierra las sesiones del cliente y borra sus enlaces pendientes para cambiar la contraseña
+ * (ADR-038): uno enviado al correo de antes ya no sirve. Desde la 0.12 toda sesión tiene cliente;
+ * las que esperaban un código (de antes, aún sin cliente) y los códigos pendientes se cierran
+ * igual mientras exista la tabla `OtpCode` (context/12 B89).
  */
 async function cerrarSesionesDe(
-  tx: Pick<ClientePrisma, 'clientSession' | 'otpCode'>,
+  tx: Pick<ClientePrisma, 'clientSession' | 'otpCode' | 'clientPasswordReset'>,
   clientId: string,
 ): Promise<number> {
   const ahora = new Date();
@@ -404,5 +405,6 @@ async function cerrarSesionesDe(
     data: { revokedAt: ahora },
   });
   await tx.otpCode.updateMany({ where: { clientId, usedAt: null }, data: { usedAt: ahora } });
+  await tx.clientPasswordReset.deleteMany({ where: { clientId } });
   return count;
 }
