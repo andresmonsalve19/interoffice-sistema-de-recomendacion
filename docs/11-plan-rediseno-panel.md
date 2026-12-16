@@ -250,6 +250,12 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - ~~**Etapa 2:** lo de hoy que el diseño no muestra.~~ **Respondida (2026-12-16):** se conservan con el estilo nuevo el botón «Inventario» de cada fila de Productos, «Quitar» un precio y el filtro «Mostrar: productos o paquetes» en el detalle de la lista. La etiqueta «Prueba» sale solo en la ficha, como el diseño.
 - ~~**Etapa 2:** dónde se ven las demás imágenes del producto.~~ **Respondida (2026-12-16):** en miniaturas debajo de la principal, cada una con «Hacer principal» y «Quitar». «Cambiar la imagen» reemplaza la principal.
 - ~~**Etapa 2:** lo de hoy que la ficha del diseño no muestra.~~ **Respondida (2026-12-16):** se conservan «Disponible desde» y «Nota de stock» (solo con Agotado o Próximamente, debajo de Motivo) y las características, solo para leer.
+- ~~**Etapa 3:** filtros, etiqueta «Prueba», textos del código al correo y «Última modificación».~~ **Respondida (2026-12-16):**
+  - filtros: Buscar, Lista, Tipo y Estado; se quita «Datos de prueba»;
+  - «Prueba» solo en la ficha, como el diseño y Productos;
+  - textos adaptados: sin la nota del código de la lista 2; Correo dice «Aquí le llegan las cotizaciones y los avisos de su contraseña.»; la tarjeta «Contraseña» de hoy reemplaza a «Códigos equivocados», con el estilo del diseño;
+  - se conserva «Última modificación» en la tarjeta del cliente;
+  - se conservan los enlaces «Sus conversaciones», «Sus cotizaciones» e «Historial de cambios», el aviso de que cambiar documento, correo, lista o activo cierra sus sesiones, y en Activo el texto de hoy («no puede entrar ni ver precios»).
 - **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.
