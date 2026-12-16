@@ -16,8 +16,10 @@ export {
   INACTIVIDAD_SESION_CLIENTE_MS,
   MAX_CONTRASENA_CLIENTE,
   MIN_CONTRASENA_CLIENTE,
+  RUTA_RESTABLECER,
   TEXTO_HABEAS_DATA,
   VERSION_HABEAS_DATA,
+  VIGENCIA_ENLACE_RECUPERACION_MIN,
   type EstadoIdentificacion,
   type SesionCliente,
 } from './identificacion.js';
@@ -111,3 +113,4 @@ export {
   type EstadoProducto,
   type TarjetaProducto,
 } from './asesor.js';
+export { idsParaTarjetas, type LlamadaVista, posicionDeReferencia } from './tarjetas.js';

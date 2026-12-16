@@ -5,7 +5,7 @@
  * fin y errores. Lo que no se conoce se ignora.
  */
 
-import { MAX_IDS_TARJETAS } from '@interoffice/shared';
+import { idsParaTarjetas, type LlamadaVista } from '@interoffice/shared';
 
 export interface ParteTexto {
   tipo: 'texto';
@@ -178,27 +178,26 @@ export function aplicarTrozo(respuesta: Respuesta, trozo: unknown): Respuesta {
   }
 }
 
-/** Un uuid como los de la API (con sus guiones en su lugar). */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
  * Los productos y paquetes que el asesor recomendó en la respuesta: los ids con los que pidió
- * `precio_para_cliente` (el prompt se lo exige para mostrar la tarjeta), en orden y sin repetir.
+ * `precio_para_cliente` o, si no lo llamó, los que trajeron sus búsquedas y su texto nombra
+ * (`idsParaTarjetas`, lo mismo que usa la API al reabrir una conversación guardada).
  */
 export function idsRecomendados(partes: readonly Parte[]): string[] {
-  const ids = new Set<string>();
+  const llamadas: LlamadaVista[] = [];
+  const texto: string[] = [];
   for (const parte of partes) {
-    if (parte.tipo !== 'herramienta' || parte.nombre !== 'precio_para_cliente') continue;
-    if (parte.estado === 'error') continue;
-    const entrada = parte.entrada;
-    if (typeof entrada !== 'object' || entrada === null) continue;
-    const lista = (entrada as Trozo)['ids'];
-    if (!Array.isArray(lista)) continue;
-    for (const id of lista) {
-      if (typeof id === 'string' && UUID.test(id)) ids.add(id.toLowerCase());
+    if (parte.tipo === 'texto') texto.push(parte.texto);
+    else {
+      llamadas.push({
+        herramienta: parte.nombre,
+        entrada: parte.entrada,
+        salida: parte.salida,
+        fallida: parte.estado === 'error',
+      });
     }
   }
-  return [...ids].slice(0, MAX_IDS_TARJETAS);
+  return idsParaTarjetas(llamadas, texto.join('\n\n'));
 }
 
 const ACTIVIDADES: Record<string, string> = {

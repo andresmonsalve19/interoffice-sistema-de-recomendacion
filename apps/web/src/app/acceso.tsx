@@ -1,6 +1,6 @@
 'use client';
 
-import { MIN_CONTRASENA_CLIENTE } from '@interoffice/shared';
+import { VIGENCIA_ENLACE_RECUPERACION_MIN } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../componentes/contacto';
@@ -17,6 +17,7 @@ import {
 } from '../componentes/ui';
 import { mensajeDe, pedirApi } from '../lib/api';
 import {
+  AYUDA_CONTRASENA_NUEVA,
   DOCUMENTOS_POR_TIPO,
   type Errores,
   LARGO_MAXIMO_NOMBRE,
@@ -26,6 +27,7 @@ import {
   revisarContrasenaNueva,
   revisarDocumento,
   revisarRegistro,
+  RUTA_ASESOR,
   separarNitConDv,
   type TipoCliente,
   type TipoDocumento,
@@ -38,13 +40,11 @@ import {
   type Paso,
   pasoInicial,
   pasoSiguiente,
+  pasoTrasRecuperar,
 } from '../lib/pasos';
 import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
-
-/** Adónde va quien ya tiene sesión con su lista. */
-export const RUTA_ASESOR = '/asesor';
 
 /** Lo que se anuncia mientras se envía (el botón cambia de texto, pero eso no se lee solo). */
 const TEXTO_ENVIANDO: Record<Envio, string> = {
@@ -52,17 +52,23 @@ const TEXTO_ENVIANDO: Record<Envio, string> = {
   contrasena: 'Revisando la contraseña…',
   crear: 'Guardando su contraseña…',
   registro: 'Registrando sus datos…',
+  recuperar: 'Enviando el enlace…',
 };
 
+/** Los pasos con formulario y verificación de Cloudflare. */
+type PasoConFormulario = Exclude<Paso['tipo'], 'cargando' | 'enlaceEnviado'>;
+
 /** La verificación de Cloudflare que pide cada paso: la API exige la acción que corresponde. */
-const ACCION_TURNSTILE: Record<Exclude<Paso['tipo'], 'cargando'>, AccionTurnstile> = {
+const ACCION_TURNSTILE: Record<PasoConFormulario, AccionTurnstile> = {
   identificar: 'identificar',
   contrasena: 'contrasena',
   crear: 'contrasena',
   registro: 'registro',
+  recuperar: 'recuperar',
 };
 
-const AYUDA_CONTRASENA_NUEVA = `Al menos ${MIN_CONTRASENA_CLIENTE} caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar; no use su nombre, su documento ni el nombre de la empresa.`;
+/** Cuánto sirve el enlace del correo (ADR-038, context/12 B92): el mismo valor que usa la API. */
+const MINUTOS_ENLACE = VIGENCIA_ENLACE_RECUPERACION_MIN;
 
 /** Estados de la verificación que piden algo a la persona: solo estos se anuncian. */
 const PROBLEMAS_TURNSTILE: ReadonlySet<EstadoTurnstile> = new Set([
@@ -80,12 +86,23 @@ const TEXTO_TURNSTILE: Record<EstadoTurnstile, string> = {
     'No cargó la verificación. Revise su conexión o desactive el bloqueador de contenido y recargue la página.',
 };
 
-const TITULOS: Record<Exclude<Paso['tipo'], 'cargando'>, string> = {
-  identificar: 'Le damos la bienvenida',
-  contrasena: 'Escriba su contraseña',
-  crear: 'Cree su contraseña',
-  registro: 'Regístrese para continuar',
-};
+/** El título de cada paso: también va en la pestaña (WCAG 2.4.2). */
+function tituloDe(paso: Exclude<Paso, { tipo: 'cargando' }>): string {
+  switch (paso.tipo) {
+    case 'identificar':
+      return 'Le damos la bienvenida';
+    case 'contrasena':
+      return 'Escriba su contraseña';
+    case 'crear':
+      return 'Cree su contraseña';
+    case 'registro':
+      return paso.origen === 'nuevo' ? 'Cree su cuenta' : 'Regístrese para continuar';
+    case 'recuperar':
+      return 'Recupere su contraseña';
+    case 'enlaceEnviado':
+      return 'Revise su correo';
+  }
+}
 
 const CORREGIR_DOCUMENTO = 'Use «Cambiar el documento» para corregirlo.';
 
@@ -141,7 +158,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   const [estadoTurnstile, setEstadoTurnstile] = useState<EstadoTurnstile>('pendiente');
   const [reinicioTurnstile, setReinicioTurnstile] = useState(0);
 
-  // Al cargar: quien ya tiene sesión sigue al asesor; los demás escriben su documento.
+  // Al cargar: quien ya tiene sesión sigue al asesor; los demás escriben su documento, o piden
+  // el enlace si llegan con «#recuperar» (desde un enlace vencido, ADR-038).
   useEffect(() => {
     const control = new AbortController();
     leerSesion(control.signal)
@@ -157,7 +175,11 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           navegando.current = true;
           router.replace(RUTA_ASESOR);
         } else if (accion.tipo === 'ir') {
-          setPaso(accion.paso);
+          const recuperar = window.location.hash === '#recuperar';
+          if (recuperar) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          setPaso(recuperar ? { tipo: 'recuperar' } : accion.paso);
           // La sesión terminó mientras usaba el asesor: se dice por qué volvió aquí (WCAG 2.2.1).
           if (finSesion) setMensaje({ texto: AVISO_FIN_SESION, tono: 'info' });
         } else {
@@ -176,9 +198,10 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   }, [router]);
 
   // El título de la pestaña dice en qué paso va (WCAG 2.4.2).
+  const textoTitulo = paso.tipo === 'cargando' ? null : tituloDe(paso);
   useEffect(() => {
-    if (paso.tipo !== 'cargando') document.title = `${TITULOS[paso.tipo]} · Asesor Interoffice`;
-  }, [paso.tipo]);
+    if (textoTitulo) document.title = `${textoTitulo} · Asesor Interoffice`;
+  }, [textoTitulo]);
 
   // Al cambiar de paso, el foco va al título: el lector de pantalla anuncia dónde está.
   const tipoPaso = paso.tipo;
@@ -264,8 +287,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         return;
       case 'ir':
         // Con NIT lo más común es una empresa; con cédula, siempre una persona.
-        if (accion.paso.tipo === 'registro')
-          setTipo(tipoDoc === 'NIT' ? 'EMPRESA' : 'PERSONA_NATURAL');
+        if (accion.paso.tipo === 'registro') tipoSegunDocumento(tipoDoc);
         irA(accion.paso, accion.aviso);
         return;
       case 'campos':
@@ -424,6 +446,50 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     if (!enviando) irA({ tipo: 'identificar' });
   }
 
+  /** Con NIT lo más común es una empresa; con cédula, siempre una persona. */
+  function tipoSegunDocumento(doc: TipoDocumento) {
+    setTipo(doc === 'NIT' ? 'EMPRESA' : 'PERSONA_NATURAL');
+  }
+
+  /** «Crear una cuenta»: el registro con el documento a la vista, con lo que ya escribió. */
+  function crearCuenta() {
+    if (enviando) return;
+    tipoSegunDocumento(tipoDoc);
+    irA({ tipo: 'registro', origen: 'nuevo' });
+  }
+
+  /** «¿Olvidó su contraseña?»: pide el enlace con el documento que ya escribió. */
+  function irARecuperar() {
+    if (!enviando) irA({ tipo: 'recuperar' });
+  }
+
+  function enviarRecuperacion(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const revisado = revisarDocumento({
+      tipo: 'PERSONA_NATURAL',
+      tipoDoc,
+      documento: valorDe(evento, 'documento') ?? documento,
+      dv: valorDe(evento, 'dv') ?? dv,
+    });
+    if (!revisado.ok) {
+      marcarErrores(revisado.errores);
+      return;
+    }
+    setErrores({});
+    const turnstile = tokenParaEnviar();
+    if (!turnstile) return;
+    void conEnvio('recuperar', async () => {
+      try {
+        await pedirApi('recuperar', { cuerpo: { ...revisado.documento, turnstile } });
+        aplicar(pasoTrasRecuperar());
+      } catch (error) {
+        aplicar(accionAnteError(error, 'recuperar'));
+      } finally {
+        setReinicioTurnstile((n) => n + 1);
+      }
+    });
+  }
+
   function cambiarTipo(nuevo: TipoCliente) {
     setTipo(nuevo);
     const permitidos = DOCUMENTOS_POR_TIPO[nuevo];
@@ -444,6 +510,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         opciones={DOCUMENTOS_POR_TIPO.PERSONA_NATURAL.map((t) => [t, NOMBRES_DOCUMENTO[t]])}
         alCambiar={(nuevo) => {
           setTipoDoc(nuevo);
+          // En el registro, quién compra sigue al documento (una cédula nunca es una empresa).
+          if (paso.tipo === 'registro') tipoSegunDocumento(nuevo);
           setErrores({});
         }}
         bloqueado={enviando}
@@ -600,13 +668,13 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             aria-describedby={
               paso.tipo === 'registro'
                 ? idMotivoRegistro
-                : paso.tipo === 'contrasena' || paso.tipo === 'crear'
-                  ? idExplicacion
-                  : undefined
+                : paso.tipo === 'identificar'
+                  ? undefined
+                  : idExplicacion
             }
             className={`rounded-sm text-[1.3125rem] leading-tight font-bold text-indigo sm:text-[1.625rem] ${FOCO}`}
           >
-            {TITULOS[paso.tipo]}
+            {textoTitulo}
           </h2>
         )}
 
@@ -630,25 +698,49 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         >
           <p className="text-suave">
             Ingrese con su cédula o NIT para consultar el catálogo y hablar con Offi, su asesor
-            virtual. Si aún no tiene cuenta, la crea en un momento.
+            virtual.
           </p>
           {camposDocumento}
           {verificacion(ACCION_TURNSTILE.identificar)}
           <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Consultando…">
-            Continuar
+            Iniciar sesión
           </Boton>
-          <AyudaEntrada />
+          {/* Crear una cuenta, a la vista junto a iniciar sesión (context/12 B92). */}
+          <div className="flex flex-col gap-2 border-t border-filete pt-5">
+            <p className="text-center text-sm text-suave">¿Aún no tiene cuenta?</p>
+            <Boton
+              variante="secundario"
+              ancho
+              aria-disabled={enviando || undefined}
+              onClick={crearCuenta}
+            >
+              Crear una cuenta
+            </Boton>
+          </div>
+          <AyudaEntrada alRecuperar={irARecuperar} />
         </form>
       ) : null}
 
       {paso.tipo === 'registro' ? (
         <form ref={formulario} noValidate onSubmit={enviarRegistro} className="flex flex-col gap-5">
-          <p id={idMotivoRegistro} className="text-suave">
-            No encontramos el documento{' '}
-            <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>.
-            Todos los campos son obligatorios.
-          </p>
-          {usuarioOculto}
+          {paso.origen === 'nuevo' ? (
+            <>
+              <p id={idMotivoRegistro} className="text-suave">
+                Con su cuenta consulta el catálogo, habla con Offi y recibe sus cotizaciones en su
+                correo. Todos los campos son obligatorios.
+              </p>
+              {camposDocumento}
+            </>
+          ) : (
+            <>
+              <p id={idMotivoRegistro} className="text-suave">
+                No encontramos el documento{' '}
+                <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong>.
+                Todos los campos son obligatorios.
+              </p>
+              {usuarioOculto}
+            </>
+          )}
           {/* Con cédula compra una persona; con NIT puede ser una empresa o una persona. */}
           {tipoDoc === 'NIT' ? (
             <Opciones
@@ -708,7 +800,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             ayuda={AUTORIZACION_DATOS.texto}
           />
           {/* Errores del documento (la API lo revisa otra vez al registrar). */}
-          {errores.documento || errores.dv ? (
+          {paso.origen === 'no_encontrado' && (errores.documento || errores.dv) ? (
             <p className="text-sm font-semibold text-error">
               {errores.documento ?? errores.dv} {CORREGIR_DOCUMENTO}
             </p>
@@ -716,10 +808,23 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           {verificacion(ACCION_TURNSTILE.registro)}
           <div className="flex flex-col gap-2">
             <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Registrando…">
-              Continuar
+              {paso.origen === 'nuevo' ? 'Crear mi cuenta' : 'Continuar'}
             </Boton>
-            {botonCambiarDocumento}
+            {paso.origen === 'nuevo' ? null : botonCambiarDocumento}
           </div>
+          {paso.origen === 'nuevo' ? (
+            <div className="flex flex-col gap-2 border-t border-filete pt-5">
+              <p className="text-center text-sm text-suave">¿Ya tiene cuenta?</p>
+              <Boton
+                variante="secundario"
+                ancho
+                aria-disabled={enviando || undefined}
+                onClick={usarOtroDocumento}
+              >
+                Iniciar sesión
+              </Boton>
+            </div>
+          ) : null}
         </form>
       ) : null}
 
@@ -758,14 +863,72 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             </Boton>
             {botonCambiarDocumento}
           </div>
+          <div className="flex justify-center">
+            <Boton variante="enlace" aria-disabled={enviando || undefined} onClick={irARecuperar}>
+              ¿Olvidó su contraseña?
+            </Boton>
+          </div>
+        </form>
+      ) : null}
+
+      {paso.tipo === 'recuperar' ? (
+        <form
+          ref={formulario}
+          noValidate
+          onSubmit={enviarRecuperacion}
+          className="flex flex-col gap-5"
+        >
+          <p id={idExplicacion} className="text-suave">
+            Escriba su documento. Le enviaremos a su correo registrado un enlace para crear una
+            contraseña nueva; sirve por {MINUTOS_ENLACE} minutos.
+          </p>
+          {camposDocumento}
+          {verificacion(ACCION_TURNSTILE.recuperar)}
+          <div className="flex flex-col gap-2">
+            <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Enviando…">
+              Enviarme el enlace
+            </Boton>
+            <Boton
+              variante="suave"
+              ancho
+              aria-disabled={enviando || undefined}
+              onClick={usarOtroDocumento}
+            >
+              Volver a iniciar sesión
+            </Boton>
+          </div>
           <div className="flex flex-col gap-1 text-sm text-suave">
-            <p>
-              <strong className="font-semibold text-tinta">¿Olvidó su contraseña?</strong>{' '}
-              Comuníquese con Interoffice para borrarla; después, al entrar, usted crea una nueva.
-            </p>
+            <p>¿Ya no usa el correo que registró? Pídale a Interoffice que lo actualice.</p>
             <Contacto />
           </div>
         </form>
+      ) : null}
+
+      {paso.tipo === 'enlaceEnviado' ? (
+        <div className="flex flex-col gap-5">
+          <p id={idExplicacion} className="text-suave">
+            Si el documento{' '}
+            <strong className="font-semibold break-all text-tinta">{documentoEscrito}</strong> tiene
+            una cuenta, le enviamos a su correo registrado un enlace para crear una contraseña
+            nueva. El enlace sirve por {MINUTOS_ENLACE} minutos y una sola vez.
+          </p>
+          <p className="text-suave">
+            Si no le llega en unos minutos, revise la carpeta de correo no deseado (spam) o pida
+            otro enlace.
+          </p>
+          <div className="flex flex-col gap-2">
+            <Boton variante="secundario" ancho onClick={irARecuperar}>
+              Pedir otro enlace
+            </Boton>
+            <Boton variante="suave" ancho onClick={usarOtroDocumento}>
+              Volver a iniciar sesión
+            </Boton>
+          </div>
+          <div className="flex flex-col gap-1 text-sm text-suave">
+            <p>¿Ya no usa el correo que registró? Pídale a Interoffice que lo actualice.</p>
+            <Contacto />
+          </div>
+        </div>
       ) : null}
 
       {paso.tipo === 'crear' ? (
@@ -802,10 +965,10 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 }
 
 /**
- * «¿Olvidó su contraseña?» desde el primer paso (ADR-036): no hay recuperación por correo; el
- * cliente habla con Interoffice, que la borra en su ficha, y al entrar crea una nueva.
+ * «¿Olvidó su contraseña o no puede entrar?» desde el primer paso: el enlace al correo
+ * (ADR-038) y qué hacer si cambió de correo.
  */
-function AyudaEntrada() {
+function AyudaEntrada({ alRecuperar }: { alRecuperar: () => void }) {
   return (
     <details className="group text-sm text-suave">
       <summary
@@ -827,12 +990,17 @@ function AyudaEntrada() {
       </summary>
       <div className="mt-3 flex flex-col gap-3 rounded-tarjeta border border-filete bg-white/70 p-4">
         <p>
-          <strong className="font-semibold text-tinta">Olvidé mi contraseña.</strong> Comuníquese
-          con Interoffice para borrarla; después, al entrar con su documento, usted crea una nueva.
+          <strong className="font-semibold text-tinta">Olvidé mi contraseña.</strong> Le enviamos a
+          su correo registrado un enlace para crear una nueva.
         </p>
+        <div>
+          <Boton variante="secundario" onClick={alRecuperar}>
+            Recuperar mi contraseña
+          </Boton>
+        </div>
         <p>
           <strong className="font-semibold text-tinta">Cambié de correo.</strong> Pídale a
-          Interoffice que lo actualice antes de crear la contraseña: allí le llega el aviso.
+          Interoffice que lo actualice: allí le llegan el enlace y las cotizaciones.
         </p>
         <Contacto />
       </div>

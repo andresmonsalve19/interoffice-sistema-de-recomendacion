@@ -64,8 +64,11 @@ function cargarTurnstile(): Promise<ApiTurnstile> {
   return cargando;
 }
 
-/** Las acciones que la API acepta de la web (ADR-036: entrar y crear la contraseña son `contrasena`). */
-export type AccionTurnstile = 'identificar' | 'contrasena' | 'registro';
+/**
+ * Las acciones que la API acepta de la web (ADR-036: entrar y crear la contraseña son
+ * `contrasena`; pedir el enlace para cambiarla, `recuperar`, ADR-038).
+ */
+export type AccionTurnstile = 'identificar' | 'contrasena' | 'registro' | 'recuperar';
 
 export type EstadoTurnstile = 'pendiente' | 'listo' | 'vencido' | 'error' | 'sin_cargar';
 

@@ -120,7 +120,13 @@ export function Riel({
         <button
           type="button"
           onClick={alNueva}
-          className={`mb-2 flex items-center rounded-[12px] bg-white font-semibold text-indigo shadow-[3px_3px_0_rgb(0_0_0/0.18)] hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${forma}`}
+          className={`mb-2 flex items-center justify-center rounded-[12px] bg-white font-semibold text-indigo shadow-[3px_3px_0_rgb(0_0_0/0.18)] hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${
+            // Abierto, centrado y en una línea (cabe con text-sm); con más espacio entre letras
+            // (WCAG 1.4.12) pasa a dos líneas en lugar de salirse del botón.
+            abierto
+              ? 'min-h-12 w-full gap-2 px-2 text-center text-sm leading-tight text-balance'
+              : forma
+          }`}
         >
           <Icono d={ICONOS.nueva} />
           {abierto ? (

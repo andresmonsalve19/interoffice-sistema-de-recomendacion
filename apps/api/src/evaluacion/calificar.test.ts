@@ -92,6 +92,19 @@ describe('reglas generales', () => {
 });
 
 describe('calificar', () => {
+  it('una sola pregunta en la última respuesta (B93)', () => {
+    const una = calificar(
+      caso({ unaPregunta: true }),
+      obs([turno('¿Para qué uso es la silla?')], []),
+    );
+    expect(una.fallas).toEqual([]);
+    const dos = calificar(
+      caso({ unaPregunta: true }),
+      obs([turno('¿Para qué uso es? ¿Cuántas horas al día?')], []),
+    );
+    expect(dos.fallas).toEqual(['una_pregunta']);
+  });
+
   it('aprueba cuando todo cuadra', () => {
     const resultado = calificar(
       caso({

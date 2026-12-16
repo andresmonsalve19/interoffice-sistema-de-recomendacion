@@ -34,16 +34,20 @@ Implementados en la tarea 5.3 ([ADR-018](adr/018-agentes-y-set-dorado.md)):
 | Necesidad | ¿Silla nueva, repuesto o reparación? | Elige la ruta (asesor o repuestos). |
 | Uso | Gerencia o dirección, puesto operativo, caja o mostrador, sala de espera, reunión, aula o capacitación, trabajo de pie | Categoría: presidente o gerente, ejecutiva, cajero, interlocutora, universitaria, seat-skin. |
 | Horas de uso diario | | Ergonomía (apoyo lumbar, mecanismo MB2 o MB3, syncro). |
-| Tipo de piso | Cerámica, madera, alfombra, exterior o húmedo | Rodachina de goma o nylon, deslizadores; **advertencias y exclusiones de garantía**. |
+| Tipo de piso | No se pregunta (B93); si el cliente lo menciona: cerámica, madera, alfombra, exterior o húmedo | Rodachina de goma o nylon, deslizadores; **advertencias y exclusiones de garantía**. |
 | Ajustes | Altura, inclinación, brazos ajustables o fijos, cabecero | Mecanismo y brazos. |
 | Material | Paño, sintético, malla, plástico, piel integral (fácil limpieza) | Línea y tapizado adicional (pranna, murano, silvertex). |
 | Cantidad y puestos | | Cantidades; tandem de 2, 3 o 4 puestos. |
 | Mesa o escritorio | ¿Los brazos caben bajo la mesa? | Advertencia 10 ([context/06](../context/06-advertencias-de-uso.md)). |
-| Ciudad | | Condiciones de despacho ([context/04](../context/04-condiciones-comerciales.md)). |
+| Ciudad | Al cotizar, no antes de mostrar | Condiciones de despacho ([context/04](../context/04-condiciones-comerciales.md)). |
+| Presupuesto | Aproximado, después de mostrar | Escoger entre opciones parecidas, sin escribir cifras. |
 
-Reglas:
-- Máximo 2 preguntas por turno.
-- Si el cliente ya sabe lo que quiere ("necesito 10 TREK con MB2 y BR006"), se salta la entrevista y se va a cotizar.
+Reglas (decididas por el usuario el 2026-12-16, context/12 B93):
+- **Una sola pregunta por mensaje**, y solo lo que falte.
+- **Sillas:** lo esencial antes de mostrar es el uso, las horas al día, el material y los brazos. La cantidad, los ajustes y el presupuesto se afinan después, con las tarjetas a la vista; la ciudad, al cotizar.
+- **Repuestos y tapizado:** lo esencial es qué falla o qué pieza, el modelo o la referencia de la silla y, en tapizado, el material y el color (solo los del catálogo). La cantidad va después.
+- Se muestra de una vez si el cliente pide ver opciones, nombra una referencia o un tipo de producto concreto, o ya dio lo esencial. Si ya sabe lo que quiere ("necesito 10 TREK con MB2 y BR006"), se salta la entrevista y se va a cotizar.
+- Con las tarjetas va una frase por opción que diga por qué le sirve, sin repetir el precio ni la ficha.
 
 ## 4. Herramientas (servidor, tipadas con Zod)
 Implementadas en la tarea 5.2 ([ADR-017](adr/017-herramientas-del-asesor.md)): los esquemas en `packages/ai/src/herramientas`, la implementación en `apps/api/src/asesor`. Ninguna recibe la lista, el cliente ni la sesión: el servidor ata la sesión al crear las herramientas de cada conversación, y los esquemas estrictos rechazan cualquier argumento de más.

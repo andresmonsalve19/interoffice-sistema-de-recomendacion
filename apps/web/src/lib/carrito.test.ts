@@ -21,6 +21,7 @@ const linea = (cambios: Partial<LineaCarritoCliente> = {}): LineaCarritoCliente 
   precioSinIva: 100_000,
   sujetaAConfirmacion: false,
   motivo: null,
+  imagen: null,
   ...cambios,
 });
 

@@ -80,7 +80,7 @@ test('lista 2: la primera vez crea la contraseña; después rechaza una equivoca
   const titulo = page.getByRole('heading', { name: 'Escriba su contraseña' });
   await expect(titulo).toBeVisible();
   await expect(titulo).toBeFocused();
-  await expect(page.getByText('¿Olvidó su contraseña?')).toBeVisible();
+  await expect(page.getByRole('button', { name: '¿Olvidó su contraseña?' })).toBeVisible();
 
   const campo = page.getByLabel('Contraseña', { exact: true });
   await escribirContrasena(page, 'no-es-la-contrasena');

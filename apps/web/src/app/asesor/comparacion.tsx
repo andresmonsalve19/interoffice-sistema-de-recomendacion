@@ -107,7 +107,7 @@ function TablaComparacion({ tarjetas, abierta, alCerrar, alQuitar }: Props) {
               {tarjetas.map((t) => (
                 <th key={t.id} scope="col" className="px-2 pb-2 text-left align-top">
                   <div className="flex flex-col gap-2">
-                    <Foto tarjeta={t} tamano={80} decorativa />
+                    <Foto imagen={t.imagen} tamano={80} decorativa />
                     <span className="font-semibold text-balance">{t.nombre}</span>
                   </div>
                 </th>

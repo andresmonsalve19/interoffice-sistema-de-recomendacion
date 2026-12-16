@@ -29,7 +29,7 @@ El usuario pidió una contraseña para todos los clientes, de la lista 1 y de la
    - Hay que reautenticarse.
    - El borrado cierra las sesiones del cliente y pone en cero sus intentos.
    - El cliente crea una nueva la próxima vez que entra.
-   - No hay recuperación por correo.
+   - No hay recuperación por correo. *(Cambió en la 0.13: [ADR-038](038-recuperar-la-contrasena-por-correo.md).)*
 7. **Topes:**
    - Se mantienen Turnstile y los límites de `identificar` por IP y por documento.
    - Hay 30 intentos de contraseña por IP cada 10 minutos.

@@ -184,8 +184,12 @@ test('abre una conversación guardada con sus productos, su voto y la sigue', as
   await page.goBack();
   await expect(titulo).toBeVisible();
 
-  // «Nueva conversación» vuelve al chat vacío y lo de antes queda en la lista.
-  await page.getByRole('main').getByRole('button', { name: 'Nueva conversación' }).click();
+  // «Nueva conversación» vuelve al chat vacío y lo de antes queda en la lista. En el computador
+  // está solo en el menú lateral, no arriba del chat (context/12 B93).
+  await expect(
+    page.getByRole('main').getByRole('button', { name: 'Nueva conversación' }),
+  ).toHaveCount(0);
+  await page.getByRole('button', { name: 'Nueva conversación' }).click();
   await expect(page).toHaveURL(/#chat$/);
   await expect(page.getByText('una opción')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Escriba su mensaje' })).toBeFocused();
