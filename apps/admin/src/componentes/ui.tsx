@@ -117,6 +117,9 @@ type PropsSelector = Omit<ComponentProps<'select'>, 'id' | 'className' | 'childr
   vacia?: string;
 };
 
+/** Un enlace con forma de botón secundario (`.btn.sec` del diseño): «Importar desde Excel». */
+export const ENLACE_SECUNDARIO = `inline-flex min-h-11 items-center justify-center rounded-boton border-[1.5px] border-indigo bg-white px-[18px] text-[15px] font-semibold whitespace-nowrap text-indigo hover:bg-lila ${FOCO}`;
+
 /**
  * Lista desplegable con etiqueta visible. Por sí sola no cambia nada al elegir; en una
  * `BarraFiltros` en vivo, filtra la tabla (solo el contenido, no el lugar: WCAG 3.2.2).
@@ -321,7 +324,9 @@ export function RegionMensaje({
 }) {
   const esError = tono === 'error';
   return (
-    <div id={id}>
+    // Vacía no ocupa lugar: en una columna con `gap`, un hueco de más arriba o abajo. Sigue montada
+    // (las regiones vivas tienen que existir antes del mensaje para que se anuncie).
+    <div id={id} className={mensaje ? undefined : 'absolute'}>
       <div role="alert" aria-atomic="true">
         {mensaje && esError ? <Aviso tono="error">{mensaje}</Aviso> : null}
       </div>

@@ -679,7 +679,7 @@ export class IdentificacionService {
 
   /**
    * Pone en cero las contraseñas equivocadas del día y los intentos con su documento desde
-   * cualquier conexión, como «Liberar intentos» del panel. Devuelve cuántas equivocadas contaba.
+   * cualquier conexión, como «Poner en cero» del panel. Devuelve cuántas equivocadas contaba.
    */
   private async reiniciarIntentos(tx: Transaccion, clienteId: string): Promise<number> {
     const doc = await tx.client.findUniqueOrThrow({
