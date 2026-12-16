@@ -22,8 +22,10 @@ opcionales: `E2E_WEB_URL` (por defecto `http://localhost:3000`) y `E2E_MAILPIT_U
 La API limita los intentos (docs/03 §15) y los cuenta en la base de datos, así que también cuentan
 los de las corridas anteriores:
 
-- 10 consultas de documento por IP cada 10 minutos: una corrida hace unas 7 (identificación, chat
-  y cotización).
+- 10 consultas de documento por IP cada 10 minutos: una corrida completa hace 10 (4 del chat, 2 de
+  la cotización y 4 de la identificación), y 11 la primera vez, cuando la prueba de lista 2 crea la
+  contraseña. Si la corrida completa se queda sin intentos, corra `identificacion` aparte o espere
+  la ventana.
 - 5 consultas por documento y conexión por hora: el chat (9990000002) y la cotización
   (9990000003) usan otros clientes de lista 1 para no sumar a los de la identificación.
 - 5 registros por IP por hora: una corrida hace 1.

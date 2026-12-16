@@ -51,3 +51,7 @@ Hay tres riesgos:
 - **Hace falta elegir el modelo del OPTIMIZADOR en el panel** y activar su prompt.
 - **La 7.4 lee la propuesta**, su diff y sus métricas, y activa la `PromptVersion` con la reautenticación de siempre. Debe mostrar el diff como texto plano, resaltar las líneas que tocan las políticas (también las protegidas que se ampliaron), activar solo si la huella del contenido coincide con la medida, volver a medir y rechazar la aprobación si `basePromptVersionId` ya no es el prompt activo.
 - **Los comentarios de los clientes no van al proveedor** hasta que el aviso de privacidad cubra esa finalidad y el usuario active `OPTIMIZADOR_COMENTARIOS` (B70).
+
+## Nota (0.12, 2026-12-16)
+
+Desde [ADR-036](036-contrasena-de-los-clientes.md) no hay código al correo: una sesión verificada es una que entró con su contraseña. Los comentarios de los 👎 salen además solo de clientes que no se registraron solos (`origen` distinto de `REGISTRO`), porque cualquiera se registra con un documento inventado. Hoy solo el registro guarda `habeasDataAt`, así que ningún cliente cumple las dos condiciones y la lista de comentarios sale vacía aunque se encienda `OPTIMIZADOR_COMENTARIOS` (context/12 B90, [docs/03 §35](../03-seguridad.md)).
