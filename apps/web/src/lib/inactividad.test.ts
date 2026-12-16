@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  reiniciarActividadEnMemoria();
   vi.unstubAllGlobals();
 });
 
@@ -102,6 +103,25 @@ describe('anotar el uso', () => {
     expect(alCambiar).toHaveBeenCalledOnce();
     quitar();
   });
+
+  it('sin almacenamiento, el uso de otra pestaña llega por el canal', async () => {
+    vi.stubGlobal('window', {
+      get localStorage(): Storage {
+        throw new Error('bloqueado');
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    });
+    const alCambiar = vi.fn();
+    const quitar = suscribirActividad(alCambiar);
+    const otraPestana = new BroadcastChannel('interoffice.actividad');
+    otraPestana.postMessage(9_000);
+    otraPestana.postMessage('dañado');
+    await vi.waitFor(() => expect(alCambiar).toHaveBeenCalledOnce());
+    expect(ultimaActividad()).toBe(9_000);
+    otraPestana.close();
+    quitar();
+  });
 });
 
 describe('pedirApi anota el uso', () => {
@@ -127,6 +147,15 @@ describe('pedirApi anota el uso', () => {
       vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))),
     );
     await pedirApi('salir', { metodo: 'POST' });
+    expect(ultimaActividad()).toBe(0);
+  });
+
+  it('no con un 5xx, que la API no contó (el proxy durante un despliegue)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('Bad Gateway', { status: 502 }))),
+    );
+    await expect(pedirApi('carrito')).rejects.toThrow();
     expect(ultimaActividad()).toBe(0);
   });
 });

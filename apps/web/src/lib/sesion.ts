@@ -52,16 +52,19 @@ export async function salir(): Promise<boolean> {
  * asesor.
  */
 export function cerrarPorInactividad(): Promise<boolean> {
-  return salirSinAviso();
+  // Aquí la salida de respaldo va aunque la API rechace el cierre (un 429 o un 500): la sesión ya
+  // no se usa y el servidor la da por cerrada a los 30 minutos. Sin la cookie, el inicio no vuelve
+  // al asesor ni la revive con su lectura.
+  return salirSinAviso(true);
 }
 
-async function salirSinAviso(): Promise<boolean> {
+async function salirSinAviso(respaldoSiempre = false): Promise<boolean> {
   try {
     await pedirApi('salir', { metodo: 'POST' });
     return true;
   } catch (error) {
     if (error instanceof ErrorApi && error.codigo === 'sin_sesion') return true;
-    if (!apiSinResponder(error)) return false;
+    if (!respaldoSiempre && !apiSinResponder(error)) return false;
   }
   try {
     const respuesta = await fetch('/salir', {

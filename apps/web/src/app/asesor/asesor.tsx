@@ -330,14 +330,19 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const [confirmandoSesion, setConfirmandoSesion] = useState(false);
   const [errorInactividad, setErrorInactividad] = useState<string | null>(null);
   const cerrandoInactiva = useRef(false);
+  // Un solo pedido a la vez, aunque Escape y el cierre del diálogo lleguen juntos; y mientras se
+  // confirma, la revisión de los 28 minutos no cierra (la persona acaba de decir que sigue).
+  const confirmando = useRef(false);
   const alInactivo = useCallback(() => {
-    if (cerrandoInactiva.current) return;
+    if (cerrandoInactiva.current || confirmando.current) return;
     cerrandoInactiva.current = true;
     setCierreInactividad(null);
     void cerrarPorInactividad().finally(() => alInicio());
   }, [alInicio]);
 
   const seguirConectado = useCallback(() => {
+    if (confirmando.current) return;
+    confirmando.current = true;
     setConfirmandoSesion(true);
     setErrorInactividad(null);
     leerSesion()
@@ -349,10 +354,19 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         if (esSinSesion(e)) alInicio();
         else setErrorInactividad(mensajeDe(e));
       })
-      .finally(() => setConfirmandoSesion(false));
+      .finally(() => {
+        confirmando.current = false;
+        setConfirmandoSesion(false);
+      });
   }, [alInicio]);
 
   useEffect(() => {
+    // Recargar (o que el navegador recargue una pestaña descartada) después del tiempo sin uso no
+    // revive la sesión: leerla cuenta como uso.
+    if (estadoInactividad(Date.now(), ultimaActividad()) === 'cerrar') {
+      alInactivo();
+      return;
+    }
     const c = new AbortController();
     leerSesion(c.signal)
       .then((s) => {
@@ -372,7 +386,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         if (!c.signal.aborted) setSesion({ tipo: 'error', mensaje: mensajeDe(e) });
       });
     return () => c.abort();
-  }, [alInicio, intento]);
+  }, [alInicio, alInactivo, intento]);
 
   useEffect(() => {
     if (sesion.tipo === 'listo') titulo.current?.focus();
@@ -449,8 +463,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     }
     const revisar = () => {
       if (huella.current === null) return;
-      // Volver a la pestaña después del tiempo sin uso no revive la sesión.
-      if (estadoInactividad(Date.now(), ultimaActividad()) === 'cerrar') return alInactivo();
+      // Volver a la pestaña después del tiempo sin uso no revive la sesión, y durante el aviso
+      // tampoco la refresca: leerla cuenta como uso y solo «Seguir conectado» debe hacerlo.
+      const estado = estadoInactividad(Date.now(), ultimaActividad());
+      if (estado === 'cerrar') return alInactivo();
+      if (estado === 'aviso') return;
       leerSesion()
         .then((s) => {
           if (s.estado !== 'ACCESO' || s.huella !== huella.current) alInicio();

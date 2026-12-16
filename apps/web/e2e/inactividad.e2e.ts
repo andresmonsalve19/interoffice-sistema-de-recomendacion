@@ -59,7 +59,9 @@ test('avisa antes de cerrar, «Seguir conectado» mantiene la sesión y sin resp
   // A los 26 minutos sin pedidos a la API aparece el aviso, con la hora del cierre.
   await page.clock.runFor('01:30');
   await expect(aviso).toBeVisible();
-  await expect(aviso).toContainText(/la sesión se cerrará a las \d{1,2}:\d{2}.* si no la usa\./);
+  await expect(aviso).toContainText(
+    /la sesión se cerrará a las \d{1,2}:\d{2}.* si no pulsa «Seguir conectado»\./,
+  );
   const seguir = aviso.getByRole('button', { name: 'Seguir conectado' });
   await expect(seguir).toBeFocused();
 
@@ -94,4 +96,48 @@ test('Escape en el aviso también sigue conectado', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(aviso).toBeHidden();
   expect(estado.salidas).toBe(0);
+});
+
+test('recargar después del tiempo sin uso cierra la sesión en vez de revivirla', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const estado = await simular(page);
+  // El último pedido a la API fue hace 29 minutos (una pestaña descartada que se recarga).
+  await page.addInitScript(() => {
+    localStorage.setItem('interoffice.actividad', String(Date.now() - 29 * 60_000));
+  });
+  await page.goto('/asesor');
+  await expect.poll(() => estado.salidas).toBe(1);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByText('Su sesión terminó. Identifíquese de nuevo para seguir.'),
+  ).toBeVisible();
+});
+
+test('si la API no deja cerrar, la web borra la cookie y no vuelve al asesor', async ({ page }) => {
+  await page.clock.install();
+  const estado = await simular(page);
+  let respaldos = 0;
+  // La API rechaza el cierre (un 429 del borde, por ejemplo).
+  await page.route('**/api/cliente/salir', (ruta) =>
+    ruta.fulfill({ status: 429, json: { error: 'demasiados', mensaje: 'Espere un momento.' } }),
+  );
+  // La salida de respaldo de la web borra la cookie: sin ella, ya no hay sesión.
+  await page.route(
+    (url) => url.pathname === '/salir',
+    (ruta) => {
+      respaldos += 1;
+      estado.viva = false;
+      return ruta.fulfill({ status: 204 });
+    },
+  );
+  await page.goto('/asesor');
+  await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
+  await page.clock.runFor('28:30');
+  await expect.poll(() => respaldos).toBe(1);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByText('Su sesión terminó. Identifíquese de nuevo para seguir.'),
+  ).toBeVisible();
 });

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
-import { Boton } from '../../componentes/ui';
+import { useId, useLayoutEffect, useRef } from 'react';
+import { Boton, RegionMensaje } from '../../componentes/ui';
 
 const HORA = new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit' });
 
@@ -37,7 +37,9 @@ export function AvisoInactividad({
   const abiertoRef = useRef(abierto);
   const id = useId();
 
-  useEffect(() => {
+  // Antes de pintar: el diálogo se abre o se cierra en el mismo cuadro en que cambia el texto, así
+  // no alcanza a verse vacío.
+  useLayoutEffect(() => {
     abiertoRef.current = abierto;
     const d = dialogo.current;
     if (!d) return;
@@ -58,7 +60,6 @@ export function AvisoInactividad({
     <dialog
       ref={dialogo}
       role="alertdialog"
-      aria-modal="true"
       aria-labelledby={`${id}-titulo`}
       aria-describedby={`${id}-texto`}
       onCancel={(evento) => {
@@ -67,8 +68,13 @@ export function AvisoInactividad({
         if (!ocupado) alSeguir();
       }}
       onClose={() => {
-        // El navegador lo cerró por su cuenta (Escape repetido): cuenta como seguir.
-        if (abiertoRef.current && !ocupado) alSeguir();
+        // El navegador lo cerró por su cuenta (Chrome no deja cancelar Escape sin una interacción
+        // reciente): cuenta como seguir, y se vuelve a abrir hasta que la sesión se confirme, para
+        // que un error (sin red) se vea y se pueda reintentar.
+        if (!abiertoRef.current) return;
+        dialogo.current?.showModal();
+        boton.current?.focus();
+        alSeguir();
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-md rounded-tarjeta bg-white p-0 text-tinta shadow-tarjeta backdrop:bg-tinta/55"
     >
@@ -79,12 +85,10 @@ export function AvisoInactividad({
         <p id={`${id}-texto`} className="text-base">
           {cierre === null
             ? null
-            : `Lleva un rato sin usar el asesor. Por seguridad, la sesión se cerrará a las ${hora(cierre)} si no la usa.`}
+            : `Lleva un rato sin escribirle a Offi. Por seguridad, la sesión se cerrará a las ${hora(cierre)} si no pulsa «Seguir conectado».`}
         </p>
-        {/* Siempre montado, para que el lector anuncie el error al aparecer. */}
-        <p role="alert" className="text-sm text-error-texto empty:hidden">
-          {error}
-        </p>
+        {/* Siempre montada, para que el lector anuncie el error al aparecer (WCAG 4.1.3). */}
+        <RegionMensaje mensaje={error} />
         <div className="flex justify-end pt-1">
           <Boton
             ref={boton}

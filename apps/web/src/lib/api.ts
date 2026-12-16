@@ -6,7 +6,7 @@
  * pedido, para el aviso de inactividad (`inactividad.ts`).
  */
 
-import { anotarActividad } from './inactividad';
+import { anotarActividad, respuestaCuentaComoUso } from './inactividad';
 
 export interface DetalleError {
   campo: string;
@@ -142,7 +142,7 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
     throw sinRespuesta(error);
   }
   // La API respondió: si la sesión seguía viva, contó el uso (salir no cuenta, la cierra).
-  if (ruta !== 'salir') anotarActividad();
+  if (ruta !== 'salir' && respuestaCuentaComoUso(respuesta.status)) anotarActividad();
 
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (respuesta.status === 204) return undefined as T;

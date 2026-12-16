@@ -127,8 +127,9 @@ export function VistaConversaciones({
           Conversaciones
         </h2>
         <p className="text-base text-suave">
-          Sus conversaciones con Offi quedan guardadas {RETENCION_CONVERSACIONES_DIAS} días. Abra
-          una para leerla o seguirla donde la dejó; los precios se muestran con su lista de hoy.
+          Sus conversaciones con Offi se guardan durante {RETENCION_CONVERSACIONES_DIAS} días y
+          después se borran. Abra una para leerla o seguirla donde la dejó; los precios se muestran
+          con su lista de hoy.
         </p>
       </header>
 
