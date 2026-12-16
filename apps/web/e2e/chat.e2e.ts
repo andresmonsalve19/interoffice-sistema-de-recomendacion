@@ -1,6 +1,6 @@
 import type { TarjetaProducto } from '@interoffice/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
-import { entrar as entrarComo } from './entrar';
+import { entrar as entrarComo, prepararContexto } from './entrar';
 
 /**
  * Tarea 6.2: el chat del asesor en un celular. La identificación es real (lista 1, dato ficticio
@@ -84,9 +84,7 @@ async function entrar(pagina: Page) {
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-test.beforeEach(async ({ context }) => {
-  await context.clearCookies();
-});
+test.beforeEach(({ context }) => prepararContexto(context));
 
 test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza de nuevo', async ({
   page,
@@ -94,7 +92,7 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   const enviados = await simularAsesor(page);
 
   await entrar(page);
-  await expect(page.getByRole('heading', { name: /^Offi.*su asesor$/ })).toBeFocused();
+  await expect(page.getByRole('heading', { name: /^Offi.*Tu asesor virtual$/ })).toBeFocused();
 
   // En pantalla táctil Enter hace un salto de línea; se envía con el botón.
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
@@ -160,9 +158,10 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   });
   await expect(page.getByRole('heading', { name: 'Respuesta 2 de Offi' })).toBeAttached();
 
-  // Nueva conversación pide confirmar, limpia el historial y no manda el id anterior.
-  await page.getByRole('button', { name: 'Nueva conversación' }).click();
-  await page.getByRole('button', { name: 'Sí, empezar otra' }).click();
+  // Nueva conversación no pide confirmar (la de antes queda guardada, ADR-037), limpia el chat
+  // y no manda el id anterior.
+  await page.getByRole('main').getByRole('button', { name: 'Nueva conversación' }).click();
+  await expect(page.getByRole('heading', { name: 'Respuesta 1 de Offi' })).toHaveCount(0);
   await expect(page.getByText('Puede empezar con una de estas preguntas:')).toBeVisible();
   await campo.fill('Otra pregunta');
   await enviar.click();
@@ -172,7 +171,7 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   // Salir con una conversación a la vista también pide confirmar.
   const salirBoton = page.getByRole('button', { name: 'Salir' });
   await salirBoton.click();
-  await expect(page.getByRole('group', { name: /se cierra la sesión/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: /queda guardada en Conversaciones/ })).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
   // Al cancelar, el foco vuelve al botón que abrió la confirmación (no al <body>).
@@ -217,8 +216,7 @@ test('una respuesta que llega después de «Nueva conversación» no aparece', a
   await campo.fill('Busco una silla');
   await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Detener' })).toBeVisible();
-  await page.getByRole('button', { name: 'Nueva conversación' }).click();
-  await page.getByRole('button', { name: 'Sí, empezar otra' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Nueva conversación' }).click();
   await expect(page.getByText('Puede empezar con una de estas preguntas:')).toBeVisible();
   soltar();
   // Sin la guarda de generación, la respuesta vieja se pintaría aquí.

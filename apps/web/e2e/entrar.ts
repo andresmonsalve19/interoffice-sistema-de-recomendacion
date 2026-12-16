@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Page } from '@playwright/test';
 
 /**
  * Entrada con documento y contraseña (ADR-036), compartida por las pruebas e2e. Los clientes de
@@ -8,6 +8,22 @@ import { expect, type Page } from '@playwright/test';
 export const CONTRASENA_E2E = 'mesa-verde-lampara-27';
 
 export type Documento = { tipo: 'Persona natural' | 'Empresa'; numero: string; dv?: string };
+
+/**
+ * Prepara cada prueba: sin cookies y sin el distintivo de Next.js en desarrollo, que en la esquina
+ * de abajo a la izquierda tapa «Salir» del menú lateral y «Offi» de la barra del celular
+ * (`devIndicators: false` ya no lo quita en Next 16). Solo existe en `next dev`.
+ */
+export async function prepararContexto(contexto: BrowserContext) {
+  await contexto.clearCookies();
+  await contexto.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const estilo = document.createElement('style');
+      estilo.textContent = 'nextjs-portal { display: none !important; }';
+      document.head.append(estilo);
+    });
+  });
+}
 
 /** Espera a que Turnstile (clave de prueba) entregue el token antes de enviar. */
 export async function esperarVerificacion(pagina: Page) {
