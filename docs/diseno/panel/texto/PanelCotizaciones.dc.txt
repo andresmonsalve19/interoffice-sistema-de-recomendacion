@@ -1,0 +1,60 @@
+Cotizaciones · Panel Interoffice
+Cotizaciones
+Las cotizaciones que generó el asesor, de la más reciente a la más antigua: el subtotal sin IVA, el IVA y el total con IVA, en pesos colombianos. Abrir una queda registrado en la auditoría, porque muestra los correos a los que se envió.
+Lista de precios
+Todas
+Lista 1
+Lista 2
+Desde
+Hasta
+5 cotizaciones.
+Número
+Fecha
+Cliente
+Lista
+Ítems
+Subtotal
+IVA
+Total
+{{c.num}}
+{{c.fecha}}
+{{c.cliente}}
+{{c.lista}}
+{{c.items}}
+${{c.sub}}
+${{c.iva}}
+${{c.total}}
+Volver a Cotizaciones
+Cotización COT-0042
+Dato de prueba
+Datos de la cotización
+Número COT-0042
+Fecha 15/12/2026, 10:58
+Cliente ALMACÉN PROFESIONAL
+Lista de precios Lista 2 · CLIENTE FINAL REPETITIVO
+Conversación Abrir la conversación
+Destino almacen.profesional@example.com
+Enviada el 15/12/2026, 10:59
+Productos
+Producto
+Cantidad
+Precio unitario
+Subtotal
+MILO GR
+6
+$510.000
+$3.060.000
+BRUNA
+Confirmar cantidad
+4
+$720.000
+$2.880.000
+MILO PR
+Paquete
+2
+$450.000
+$900.000
+Subtotal sin IVA $6.840.000
+IVA 19 % $1.299.600
+Total con IVA $8.139.600
+Los precios se copiaron de la lista 2 al momento de cotizar. Si la lista cambia después, esta cotización no cambia.

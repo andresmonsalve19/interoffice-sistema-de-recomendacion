@@ -146,6 +146,9 @@ El administrador controla catálogo, precios, clientes, inventario, la IA y su c
 | 9.3 Migrar a interoffice.com.co (subdominio `asesor.`) | devops-hostinger |
 | 9.4 Resolver los pendientes de `context/12` | usuario + Interoffice |
 
+### Fase 10 · Rediseño del panel admin
+El panel queda igual al diseño «Luz del Caribe», con las funciones que el diseño muestra y hoy no existen. Etapas, tareas y avance en [docs/11](11-plan-rediseno-panel.md) (context/12 B94).
+
 ## 5. Riesgos
 | Riesgo | Mitigación |
 |---|---|

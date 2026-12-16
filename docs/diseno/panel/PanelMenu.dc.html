@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Menú del panel</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.menu-p{width:248px;transition:width .2s ease-out}
+.menu-p.plegado{width:76px;padding-left:10px!important;padding-right:10px!important}
+.menu-p .cabeza{display:flex;align-items:center;gap:10px;padding:0 0 18px 6px}
+.menu-p.plegado .cabeza{flex-direction:column;padding:0 0 14px}
+.menu-p .marca-p{font:700 18px Poppins,sans-serif;color:#fff}
+.menu-p .alternar{all:unset;box-sizing:border-box;margin-left:auto;width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:10px;color:#DCDDF5;cursor:pointer}
+.menu-p.plegado .alternar{margin-left:0}
+.menu-p .alternar:hover{background:#23266F;color:#fff}
+.menu-p .alternar:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+.menu-p .alternar svg,.menu-p .ic{width:20px;height:20px;flex:none}
+.menu-p a.it{position:relative;display:flex;align-items:center;gap:12px;min-height:44px;box-sizing:border-box;padding:0 12px;border-radius:8px;color:#DCDDF5;text-decoration:none;font:500 15px Figtree,sans-serif}
+.menu-p a.it .nom{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu-p a.it:hover{background:#23266F;color:#fff}
+.menu-p a.it em{font-style:normal;font-size:13px;color:#B9BCEB}
+.menu-p a.it.sub{min-height:40px;padding-left:12px;font-size:14px}
+.menu-p a.it.sub .ic{width:18px;height:18px}
+.menu-p a.it:focus-visible,.menu-p .grupo:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+.menu-p .grupo{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border-radius:8px;color:#DCDDF5;font:500 15px Figtree,sans-serif;cursor:pointer}
+.menu-p .grupo .nom{flex:1}
+.menu-p .grupo:hover{background:#23266F;color:#fff}
+.menu-p .grupo.dentro{color:#fff;font-weight:700}
+.menu-p .grupo .chev{flex:none;transition:transform .2s ease-out}
+.menu-p .grupo[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.menu-p .subs{display:flex;flex-direction:column;gap:2px;margin:2px 0 6px 18px;padding-left:8px;border-left:2px solid rgba(255,255,255,.2);animation:sub-ab .18s ease-out}
+@keyframes sub-ab{from{opacity:0;transform:translateY(-4px)}}
+.menu-p a.it[aria-current]{background:#fff;color:#2D318C;font-weight:700;box-shadow:4px 4px 0 rgba(0,0,0,.2)}
+.menu-p a.it[aria-current] em{color:#2D318C}
+.menu-p .pie-m{position:relative;margin-top:auto;padding-top:14px;border-top:1px solid rgba(255,255,255,.16)}
+.menu-p .cuenta-b{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 10px 8px 8px;border-radius:12px;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;transition:background .15s}
+.menu-p .cuenta-b:hover,.menu-p .cuenta-b[aria-expanded="true"]{background:rgba(255,255,255,.16)}
+.menu-p .cuenta-b:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.menu-p .avatar{width:38px;height:38px;flex:none;border-radius:50%;background:#00843F;color:#fff;display:grid;place-items:center;font:700 14px Poppins,sans-serif;letter-spacing:.02em;box-shadow:0 0 0 2px rgba(255,255,255,.9)}
+.menu-p .cuenta-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;text-align:left}
+.menu-p .cuenta-txt b{font:600 14px Figtree,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu-p .cuenta-txt small{font:500 12px Figtree,sans-serif;color:#B9BCEB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu-p .cuenta-b .chev-c{width:18px;height:18px;flex:none;color:#B9BCEB}
+.menu-p .capa-cuenta{position:fixed;inset:0;z-index:4}
+.menu-p .menu-cuenta{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:6;background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:6px;box-shadow:0 12px 32px rgba(27,31,59,.28);animation:mc-ab .16s ease-out}
+@keyframes mc-ab{from{opacity:0;transform:translateY(6px)}}
+.menu-p .mc-cab{display:flex;align-items:center;gap:10px;padding:8px 10px 10px;border-bottom:1px solid #EFE9DC;margin-bottom:4px}
+.menu-p .mc-cab .avatar{width:34px;height:34px;font-size:13px;box-shadow:none}
+.menu-p .mc-cab span:last-child{display:flex;flex-direction:column;min-width:0}
+.menu-p .mc-cab b{font:600 14px Figtree,sans-serif;color:#1B1F3B}
+.menu-p .mc-cab small{font:500 12px Figtree,sans-serif;color:#5A5D74;overflow:hidden;text-overflow:ellipsis}
+.menu-p .mc-it{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 10px;border-radius:8px;color:#1B1F3B;text-decoration:none;font:500 14px Figtree,sans-serif}
+.menu-p .mc-it .ic{width:18px;height:18px;color:#5A5D74}
+.menu-p .mc-it:hover,.menu-p .mc-it:focus-visible{background:#ECEDF6;color:#2D318C;outline:none}
+.menu-p .mc-it:hover .ic,.menu-p .mc-it:focus-visible .ic{color:#2D318C}
+.menu-p .mc-it:focus-visible{box-shadow:inset 0 0 0 2px #2D318C}
+.menu-p .mc-sep{height:1px;background:#EFE9DC;margin:4px 6px}
+/* Plegado: solo íconos; el nombre sigue en el enlace para el lector de pantalla y sale en una etiqueta al pasar o enfocar. */
+.menu-p.plegado a.it{justify-content:center;padding:0;width:56px;margin:0 auto}
+.menu-p.plegado a.it.sub{padding:0}
+.menu-p.plegado .nom,.menu-p.plegado a.it em,.menu-p.plegado .marca-p{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.menu-p.plegado .subs{margin:4px 0;padding:4px 0;border-left:0;border-top:1px solid rgba(255,255,255,.16);border-bottom:1px solid rgba(255,255,255,.16);animation:none}
+.menu-p.plegado .cuenta-b{width:56px;margin:0 auto;padding:0;justify-content:center;background:transparent}
+.menu-p.plegado .cuenta-txt,.menu-p.plegado .chev-c{display:none}
+.menu-p.plegado .menu-cuenta{left:calc(100% + 14px);right:auto;bottom:0;width:260px}
+.menu-p.plegado [aria-expanded="true"]::after{display:none}
+.menu-p.plegado a.it[aria-current]{box-shadow:3px 3px 0 rgba(0,0,0,.2)}
+.menu-p.plegado [data-nombre]:hover::after,.menu-p.plegado [data-nombre]:focus-visible::after{content:attr(data-nombre);position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);z-index:5;white-space:nowrap;padding:6px 10px;border-radius:8px;background:#1B1F3B;color:#fff;font:600 13px Figtree,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
+.menu-p.plegado .cuenta-b{position:relative}
+@media (prefers-reduced-motion:reduce){.menu-p,.menu-p .grupo .chev,.menu-p .subs,.menu-p .cuenta-b,.menu-p .menu-cuenta{transition:none;animation:none}}
+</style>
+</helmet>
+<nav class="{{claseMenu}}" aria-label="Secciones del panel" style="height: 100%; min-height: max(980px, 100vh); box-sizing: border-box; background: #2D318C; display: flex; flex-direction: column; gap: 2px; padding: 18px 14px; font-family: Figtree, system-ui, sans-serif">
+  <div class="cabeza">
+    <span style="width: 44px; height: 44px; border-radius: 10px; background: #fff; overflow: hidden; display: flex; align-items: center; flex: none"><img src="/_blob/f92e967a818fb82a0326116614e86f9f" alt="Interoffice" style="height: 34px; width: auto"></span>
+    <b class="marca-p">Panel</b>
+    <button type="button" class="alternar" aria-expanded="{{menuAbierto}}" aria-label="{{textoAlternar}}" title="{{textoAlternar}}" onClick="{{alternarMenu}}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM9 4v16"></path><path d="{{flechaAlternar}}"></path></svg>
+    </button>
+  </div>
+  <sc-for list="{{antes}}" as="i" hint-placeholder-count="5">
+    <a class="{{i.clase}}" href="{{i.href}}" aria-current="{{i.actual}}" data-nombre="{{i.etiqueta}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{i.ico}}"></path></svg><span class="nom">{{i.nombre}}</span><em class="cifra">{{i.cuenta}}</em></a>
+  </sc-for>
+  <sc-if value="{{grupoVisible}}" hint-placeholder-val="{{ true }}">
+    <button type="button" class="grupo {{claseGrupo}}" aria-expanded="{{expandido}}" onClick="{{alternarIA}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"></path></svg><span class="nom">Inteligencia artificial</span><svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+  </sc-if>
+  <sc-if value="{{abierto}}" hint-placeholder-val="{{ false }}">
+    <div class="subs" role="group" aria-label="Inteligencia artificial">
+      <sc-for list="{{subs}}" as="i" hint-placeholder-count="3">
+      <a class="{{i.clase}}" href="{{i.href}}" aria-current="{{i.actual}}" data-nombre="{{i.etiqueta}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{i.ico}}"></path></svg><span class="nom">{{i.nombre}}</span><em class="cifra">{{i.cuenta}}</em></a>
+      </sc-for>
+    </div>
+  </sc-if>
+  <sc-for list="{{despues}}" as="i" hint-placeholder-count="5">
+    <a class="{{i.clase}}" href="{{i.href}}" aria-current="{{i.actual}}" data-nombre="{{i.etiqueta}}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{i.ico}}"></path></svg><span class="nom">{{i.nombre}}</span><em class="cifra">{{i.cuenta}}</em></a>
+  </sc-for>
+  <div class="pie-m">
+    <sc-if value="{{cuentaAbierta}}" hint-placeholder-val="{{ false }}">
+      <div class="capa-cuenta" onClick="{{cerrarCuenta}}"></div>
+      <div class="menu-cuenta" id="menu-cuenta" role="menu" aria-label="Mi cuenta" onKeyDown="{{teclaCuenta}}">
+        <div class="mc-cab"><span class="avatar" aria-hidden="true">AE</span><span><b>Administrador de ejemplo</b><small>admin@example.com</small></span></div>
+        <a class="mc-it" role="menuitem" href="PanelCuenta.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6"></path></svg>Mi cuenta</a>
+        <a class="mc-it" role="menuitem" href="PanelConfiguracion.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"></path></svg>Configuración</a>
+        <div class="mc-sep" role="separator"></div>
+        <a class="mc-it" role="menuitem" href="PanelIngreso.dc.html"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"></path></svg>Cerrar sesión</a>
+      </div>
+    </sc-if>
+    <button type="button" class="cuenta-b" id="boton-cuenta" aria-haspopup="menu" aria-expanded="{{cuentaExp}}" aria-controls="menu-cuenta" data-nombre="Mi cuenta" onClick="{{alternarCuenta}}">
+      <span class="avatar" aria-hidden="true">AE</span>
+      <span class="cuenta-txt nom"><b>Administrador de ejemplo</b><small>admin@example.com</small></span>
+      <svg class="chev-c" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9l4-4 4 4M8 15l4 4 4-4"></path></svg>
+    </button>
+  </div>
+</nav>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"activo":"inicio","$preview":{"width":248,"height":980}}'>
+const CLAVE_MENU = 'panel-menu-plegado';
+const ICONOS = {
+  inicio: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6',
+  productos: 'M7 3h10v9H7zM5 12h14M12 12v5M7 21l5-4 5 4',
+  listas: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
+  clientes: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2.4.6 4 2.6 4 6',
+  importaciones: 'M12 3v12M7 10l5 5 5-5M4 17v4h16v-4',
+  ia: 'M14.5 4a5.5 5.5 0 1 1-4.6 8.5L4 18.4V21h3v-2h2v-2h2l.9-.9A5.5 5.5 0 0 1 14.5 4zM16 8h.01',
+  gasto: 'M4 20V10M10 20V4M16 20v-7M2 20h20',
+  propuestas: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z',
+  conversaciones: 'M4 5h16v11H9l-5 4z',
+  cotizaciones: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5',
+  retro: 'M7 10v11H3V10zM7 10l4-7c1.7 0 3 1.3 3 3v3h5.5a2 2 0 0 1 2 2.4l-1.6 8a2 2 0 0 1-2 1.6H7',
+  auditoria: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+  configuracion: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4'
+};
+class Component extends DCLogic {
+  state = { abierto: null, plegado: false, cuenta: false };
+  items() { const m = document.getElementById('menu-cuenta'); return m ? [...m.querySelectorAll('[role=menuitem]')] : []; }
+  abrirCuenta() { this.setState({ cuenta: true }); setTimeout(() => { const x = this.items(); if (x[0]) x[0].focus(); }, 40); }
+  cerrarCuenta(volver) { this.setState({ cuenta: false }); if (volver) setTimeout(() => { const b = document.getElementById('boton-cuenta'); if (b) b.focus(); }, 20); }
+  componentDidMount() {
+    try { if (window.localStorage.getItem(CLAVE_MENU) === '1') this.setState({ plegado: true }); } catch (e) {}
+  }
+  renderVals() {
+    const a = this.props.activo || 'inicio';
+    const plegado = !!this.state.plegado;
+    const item = ([id, nombre, archivo, cuenta], clase) => ({
+      nombre, cuenta, href: archivo + '.dc.html', clase, ico: ICONOS[id],
+      etiqueta: cuenta ? nombre + ' · ' + cuenta : nombre,
+      actual: id === a ? 'page' : undefined
+    });
+    const antes = [
+      ['inicio', 'Inicio', 'PanelInicio', ''],
+      ['productos', 'Productos', 'PanelProductos', '245'],
+      ['listas', 'Listas de precios', 'PanelListas', '2'],
+      ['clientes', 'Clientes', 'PanelClientes', '58'],
+      ['importaciones', 'Importaciones', 'PanelImportacion', '7']
+    ];
+    const subs = [
+      ['ia', 'Agentes y claves', 'PanelIA', ''],
+      ['gasto', 'Gasto de la IA', 'PanelGasto', ''],
+      ['propuestas', 'Propuestas', 'PanelPropuestas', '1']
+    ];
+    const despues = [
+      ['conversaciones', 'Conversaciones', 'PanelConversaciones', '132'],
+      ['cotizaciones', 'Cotizaciones', 'PanelCotizaciones', '41'],
+      ['retro', 'Retroalimentación', 'PanelRetro', '9'],
+      ['auditoria', 'Auditoría', 'PanelAuditoria', ''],
+      ['configuracion', 'Configuración', 'PanelConfiguracion', '']
+    ];
+    const dentro = subs.some((x) => x[0] === a);
+    const abiertoIA = this.state.abierto === null ? dentro : this.state.abierto;
+    return {
+      claseMenu: plegado ? 'menu-p plegado' : 'menu-p',
+      menuAbierto: plegado ? 'false' : 'true',
+      textoAlternar: plegado ? 'Abrir el menú lateral' : 'Cerrar el menú lateral',
+      flechaAlternar: plegado ? 'M13 9l3 3-3 3' : 'M16 9l-3 3 3 3',
+      alternarMenu: () => {
+        const nuevo = !plegado;
+        try { window.localStorage.setItem(CLAVE_MENU, nuevo ? '1' : '0'); } catch (e) {}
+        this.setState({ plegado: nuevo });
+      },
+      cuentaAbierta: !!this.state.cuenta, cuentaExp: this.state.cuenta ? 'true' : 'false',
+      alternarCuenta: () => (this.state.cuenta ? this.cerrarCuenta(false) : this.abrirCuenta()),
+      cerrarCuenta: () => this.cerrarCuenta(false),
+      teclaCuenta: (e) => {
+        const x = this.items(); const i = x.indexOf(document.activeElement);
+        if (e.key === 'Escape') { e.preventDefault(); this.cerrarCuenta(true); }
+        else if (e.key === 'Tab') this.cerrarCuenta(false);
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+          e.preventDefault();
+          const n = e.key === 'Home' ? 0 : e.key === 'End' ? x.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + x.length) % x.length;
+          if (x[n]) x[n].focus();
+        }
+      },
+      antes: antes.map((x) => item(x, 'it')),
+      subs: subs.map((x) => item(x, 'it sub')),
+      despues: despues.map((x) => item(x, 'it')),
+      // Plegado, las tres secciones de la IA se ven como íconos sin el botón del grupo.
+      grupoVisible: !plegado,
+      abierto: plegado || abiertoIA,
+      expandido: abiertoIA ? 'true' : 'false', claseGrupo: dentro ? 'dentro' : '',
+      alternarIA: () => this.setState({ abierto: !abiertoIA })
+    };
+  }
+}
+</script>
+</body>
+</html>

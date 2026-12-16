@@ -1,0 +1,146 @@
+Inicio · Panel Interoffice
+Tablero del negocio
+Cómo llegan, qué piden y cuánto cotizan los clientes del asesor. Datos de ejemplo.
+Descargar en Excel
+En el panel real, este botón descarga las tablas del periodo elegido. En el prototipo no descarga nada.
+Periodo
+{{periodoNombre}} {{periodoRango}}
+{{p.nombre}}
+{{p.nombre}}
+{{m.titulo}}
+{{m.titulo}}
+lun
+mar
+mié
+jue
+vie
+sáb
+dom
+{{d.num}}
+{{d.num}}
+Desde {{bDesde}}
+–
+Hasta {{bHasta}}
+{{bAyuda}}
+Comparar con el periodo anterior
+Se compara con {{bComparaTxt}}.
+Las fechas van en hora de Colombia (Bogotá).
+Cancelar
+Aplicar
+Lista Las dos
+Lista 1
+Lista 2 (distribuidores)
+Tipo de cliente Todos
+Empresa
+Persona natural
+{{comparaLinea}}
+Conversaciones {{k.conv}} ▲ 12 % frente al anterior en el periodo
+Cotizaciones {{k.cot}} ▲ 8 % frente al anterior en el periodo
+Valor cotizado sin IVA ${{k.valor}} ▲ 15 % frente al anterior en el periodo
+Ticket promedio ${{k.ticket}} por cotización, sin IVA
+Conversan y cotizan {{k.tasa}} % ▼ 2 puntos frente al anterior en el periodo
+Costo de la IA US${{k.ia}} US${{k.iaCot}} por cotización · ver detalle
+{{t.nombre}} {{t.cuenta}}
+1 Embudo: cuánto avanzan los que llegan
+Cuántas personas pasan cada paso en el periodo y en cuál se quedan. El ancho de cada barra es el número de personas; el porcentaje es frente al paso anterior.
+{{e.nombre}} {{e.ayuda}}
+{{e.valor}} {{e.pct}}
+Aquí se pierden más: {{embPerdida}}
+Mensajes promedio hasta cotizar 9 Si pasa de 15, el asesor le está costando trabajo al cliente.
+Tiempo promedio hasta cotizar 6 min Desde el primer mensaje hasta pedir la cotización.
+Dato nuevo Productos que quitaron del carrito Hoy el carrito vive en la sesión y no deja historial. Para medir el abandono hay que guardar cada vez que agregan o quitan un producto.
+2 Clientes potenciales
+Las listas de llamadas para el equipo comercial.
+{{t.nombre}} {{t.cuenta}}
+{{potAyuda}}
+Sin usar el asesor hace más de 30 días
+60 días
+90 días
+Dato nuevo Hoy «Hablar con un asesor» solo muestra los teléfonos y el correo, y no guarda el clic. Es la señal más clara de interés: hay que empezar a registrarlo. Así se vería la lista.
+{{c.nombre}}
+{{f.a}}
+{{f.sub}}
+{{f.b}}
+{{f.c}}
+{{f.d}}
+{{f.accion}}
+No hay clientes con estos filtros.
+3 Mejores clientes por cotización
+Clasificados por qué tan reciente, qué tan seguido y por cuánto cotizan. Use el filtro «Lista» de arriba para ver solo distribuidores (lista 2) o solo lista 1.
+{{g.nombre}} · {{g.cuenta}}
+Cliente
+Lista
+Valor cotizado sin IVA
+Cotizaciones
+Ticket promedio
+Última actividad
+Grupo
+{{m.nombre}}
+{{m.tipo}}
+Lista {{m.lista}}
+${{m.valor}}
+{{m.cots}}
+${{m.ticket}}
+{{m.ultima}}
+{{m.grupo}}
+Activos de alto valor cotizaron en los últimos 30 días, varias veces y por montos altos.
+En riesgo antes cotizaban mucho y llevan más de 45 días sin volver.
+Nuevos su primera cotización fue en los últimos 30 días.
+Dato nuevo · decisión pendiente Tasa de cierre: qué cotizaciones se volvieron venta Para saberlo, comercial marcaría cada cotización como en seguimiento, ganada o perdida (con el motivo) desde el panel. La otra opción es importar las ventas del ERP por Excel. Recomiendo marcarlo en el panel: es más simple y da la tasa de cierre.
+4 Demanda de productos
+Lo que más cotizan los clientes y lo que pidieron y no había. Sirve para compras.
+Más cotizados
+{{m.nombre}}
+{{t.nombre}} {{t.valor}}
+Por categoría
+{{t.nombre}} {{t.valor}}
+Demanda que no se pudo atender
+Líneas cotizadas que quedaron por confirmar porque el producto estaba agotado o llega después. Dice qué importar o reponer.
+Producto
+Estado
+Unidades pedidas
+Cotizaciones
+Valor sin IVA
+{{f.nombre}}
+{{f.codigo}}
+{{f.estado}}
+{{f.unidades}}
+{{f.cots}}
+${{f.valor}}
+Dato nuevo Lo que buscaron y no está en el catálogo Hoy no se guarda. Por ejemplo: «silla gamer» 14 veces, «escritorio en L» 9 y «silla para niños» 5. Diría qué productos nuevos traer.
+Dato nuevo Más recomendados frente a más cotizados La tabla de recomendaciones existe, pero el asesor no la llena: hoy las recomendaciones solo quedan dentro de los mensajes. Al guardarlas se ve qué recomienda la IA y qué termina cotizando el cliente.
+5 Costos de la IA
+Lo que cuesta la IA frente a lo que produce. El detalle por día y el tope están en Gasto de la IA
+.
+Gasto del periodo US${{k.ia}} Diciembre lleva US$34,80 de un tope de US$60
+Por conversación US$0,26 promedio del periodo
+Por cotización US${{k.iaCot}} gasto dividido entre cotizaciones
+Proyección de diciembre US$71,90 Pasaría el tope hacia el 26 de diciembre.
+58 % del tope mensual. Al llegar al tope, la IA sigue con el modelo económico.
+Asesor (Offi) US$25,40
+Guardián de políticas US$3,70
+Experto en repuestos US$3,10
+Cotizador US$2,60
+6 Correo: cupo de Brevo
+El plan gratuito de Brevo permite 300 correos al día. Los códigos de verificación y las cotizaciones salen del mismo cupo.
+Hoy
+38 de 300
+24 códigos de verificación y 14 cotizaciones. Quedan 262. El panel avisa al pasar el 80 %.
+En el periodo {{k.correos}} correos enviados
+Día con más correos 41 el 9 de diciembre
+Fallidos 1 0 sin enviar por tope
+Dato nuevo · decisión pendiente Hoy el sistema envía por SMTP y no le pregunta a Brevo cuánto cupo queda. Hay dos opciones: contar los envíos propios (gratis y ya posible), o leer el saldo exacto de Brevo con una clave de su API de solo lectura, que sería un secreto más en el servidor.
+7 Calidad de la atención y horarios
+Agregado por Claude: qué tan útil le parece el asesor al cliente, y a qué horas llegan, para saber cuándo tener a alguien de comercial disponible.
+Respuestas útiles 78 % 7 de 9 calificaciones del periodo
+Calificación del evaluador 4,6 de 5 promedio de las conversaciones calificadas
+Conversaciones con cotización por confirmar 7 tienen una línea agotada o sobre el stock
+Cuándo llegan los clientes
+{{h}}
+{{c.dia}}
+{{c.tip}}
+Menos Más conversaciones
+{{antNombre}}
+Sección {{secNum}} de 7
+{{sigNombre}}
+Prototipo de diseño con datos de ejemplo. Las cifras cambian con el periodo y los filtros solo para mostrar cómo se comporta.

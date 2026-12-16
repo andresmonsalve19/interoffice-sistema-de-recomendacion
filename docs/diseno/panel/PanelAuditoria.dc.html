@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Auditoría · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.boton-fila{all:unset;cursor:pointer;color:#2D318C;font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center}
+.boton-fila:focus-visible{outline:3px solid #2D318C;outline-offset:2px;border-radius:4px}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:13px;color:#5A5D74}
+.cambio{display:flex;flex-direction:column;gap:6px;padding:12px 14px;background:#FCFAF4;border-radius:8px;border:1px solid #E6DFCF}
+.cambio div{display:flex;flex-direction:column;gap:2px;font-size:14px}
+.antes{color:#7A1913;text-decoration:line-through;text-decoration-color:rgba(122,25,19,.4)}
+.despues{color:#00461F;font-weight:600}
+.candado{display:flex;gap:10px;align-items:center;color:#5A5D74;font-size:14px}
+.candado svg{width:18px;height:18px;flex:none}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="auditoria" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+    <div>
+      <h1 style="font-size: 28px; color: #2D318C">Auditoría</h1>
+      <p style="margin-top: 6px; color: #5A5D74; max-width: 80ch">Cada cambio del panel, cada ingreso y cada consulta de una conversación, una cotización o una página de retroalimentación, del más reciente al más antiguo. Los registros no se pueden editar ni borrar. Se muestran solo los campos que se guardan en la auditoría: nunca contraseñas, claves ni códigos.</p>
+    </div>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start">
+      <div class="campo" style="min-width: 210px"><label for="ft">Tipo de registro</label><select id="ft" onChange="{{filtrar}}"><option value="">Todos</option><option>Precio</option><option>Producto</option><option>Administrador</option><option>Propuesta del optimizador</option><option>Conversación</option></select></div>
+      <div class="campo" style="min-width: 210px"><label for="fa">Acción</label><select id="fa"><option>Todas</option><option>Precio cambiado</option><option>Ingreso al panel</option><option>Propuesta aprobada</option></select></div>
+      <div class="campo" style="min-width: 260px"><label for="fi">Identificador</label><input id="fi" class="cifra" placeholder="prd_…"><span class="ayuda">El código que aparece bajo el elemento, en la columna «Elemento».</span></div>
+    </div>
+    <p class="candado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg><span>{{conteo}}</span></p>
+    <div class="caja-t">
+      <table class="t" style="width: 100%; min-width: 1000px">
+        <thead><tr><th scope="col" style="width: 13%">Fecha</th><th scope="col" style="width: 15%">Quién</th><th scope="col" style="width: 19%">Acción</th><th scope="col" style="width: 21%">Elemento</th><th scope="col" style="width: 20%">Cambios</th><th scope="col" style="width: 12%">IP</th></tr></thead>
+        <tbody>
+          <sc-for list="{{filas}}" as="r" hint-placeholder-count="7">
+            <tr>
+              <td class="cifra">{{r.fecha}}</td>
+              <td>{{r.quien}}</td>
+              <th scope="row" style="font-weight: 600">{{r.accion}}</th>
+              <td>{{r.tipo}}<br><span class="mono">{{r.id}}</span></td>
+              <td>
+                <sc-if value="{{r.conCambios}}" hint-placeholder-val="{{ true }}"><button class="boton-fila" type="button" onClick="{{r.alternar}}" aria-expanded="{{r.abierta}}">{{r.textoBoton}}</button>
+                  <sc-if value="{{r.verDetalle}}" hint-placeholder-val="{{ false }}"><div class="cambio"><sc-for list="{{r.campos}}" as="c" hint-placeholder-count="1"><div><b>{{c.campo}}</b><span>Antes: <span class="antes">{{c.antes}}</span>. Después: <span class="despues">{{c.despues}}</span></span></div></sc-for></div></sc-if></sc-if>
+                <sc-if value="{{r.sinCambios}}" hint-placeholder-val="{{ false }}"><span class="ayuda">Sin cambios de datos</span></sc-if>
+              </td>
+              <td class="mono">{{r.ip}}</td>
+            </tr>
+          </sc-for>
+        </tbody>
+      </table>
+    </div>
+    <div><button class="btn sec" type="button">Cargar más antiguos</button></div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  state = { abierta: 0, tipo: '' };
+  renderVals() {
+    const filas = [
+      { n: 1, fecha: '15/12/2026 11:02', quien: 'Admin de prueba', accion: 'Precio cambiado', tipo: 'Precio', id: 'prc_8f21c0', ip: '203.0.113.24', campos: [{ campo: 'Precio', antes: '$510.000', despues: '$520.000' }] },
+      { n: 2, fecha: '15/12/2026 10:59', quien: 'Admin de prueba', accion: 'Cotización consultada', tipo: 'Cotización', id: 'cot_0042', ip: '203.0.113.24' },
+      { n: 3, fecha: '15/12/2026 10:44', quien: 'Admin de prueba', accion: 'Propuesta aprobada', tipo: 'Propuesta del optimizador', id: 'prp_41ab90', ip: '203.0.113.24', campos: [{ campo: 'Estado', antes: 'Pendiente', despues: 'Aprobada' }] },
+      { n: 4, fecha: '15/12/2026 10:43', quien: 'Admin de prueba', accion: 'Confirmación de identidad', tipo: 'Administrador', id: 'adm_01c7e2', ip: '203.0.113.24' },
+      { n: 5, fecha: '15/12/2026 10:40', quien: 'Admin de prueba', accion: 'Inventario cambiado', tipo: 'Producto', id: 'prd_milo_gr', ip: '203.0.113.24', campos: [{ campo: 'Unidades', antes: '18', despues: '24' }, { campo: 'Motivo', antes: '—', despues: 'Llegó importación' }] },
+      { n: 6, fecha: '15/12/2026 08:15', quien: 'Admin de prueba', accion: 'Ingreso al panel', tipo: 'Administrador', id: 'adm_01c7e2', ip: '203.0.113.24' },
+      { n: 7, fecha: '14/12/2026 22:18', quien: 'Sistema o cliente', accion: 'Propuesta creada', tipo: 'Propuesta del optimizador', id: 'prp_41ab90', ip: '—' }
+    ];
+    const vista = filas.filter(f => !this.state.tipo || f.tipo === this.state.tipo);
+    return {
+      conteo: vista.length + ' registros. Los registros no se pueden editar ni borrar.',
+      filas: vista.map(f => {
+        const abierta = this.state.abierta === f.n;
+        return { ...f, conCambios: !!f.campos, sinCambios: !f.campos, campos: f.campos || [], abierta: String(abierta), verDetalle: abierta && !!f.campos,
+          textoBoton: abierta ? 'Ocultar los cambios' : (f.campos ? f.campos.length + (f.campos.length === 1 ? ' cambio' : ' cambios') : ''),
+          alternar: () => this.setState({ abierta: abierta ? 0 : f.n }) };
+      }),
+      filtrar: (e) => this.setState({ tipo: e.target.value, abierta: 0 })
+    };
+  }
+}
+</script>
+</body>
+</html>

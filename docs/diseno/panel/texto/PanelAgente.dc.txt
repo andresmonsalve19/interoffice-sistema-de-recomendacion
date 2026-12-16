@@ -1,0 +1,50 @@
+Asesor · IA · Panel Interoffice
+Volver a Agentes y claves
+Asesor · Offi para el cliente
+Orquestador: entrevista al cliente, recomienda y delega en los demás.
+{{mensaje}}
+Modelo
+Proveedor
+OpenAI
+Anthropic
+Google (sin clave)
+Modelo
+Elija un modelo
+{{m}}
+Otro (escribir el nombre)
+La lista la trae el proveedor con la clave guardada.
+Nombre del modelo
+Temperatura
+Tope de tokens por respuesta
+De 0 a 2, con hasta 2 decimales. Más baja, respuestas más previsibles; más alta, más variadas.
+Modelo de respaldo
+Proveedor del respaldo
+Anthropic
+OpenAI
+Sin respaldo
+Modelo del respaldo
+claude-haiku-5-5
+claude-sonnet-5-5
+Si no quiere respaldo, elija «Sin respaldo» en el proveedor.
+Guardar
+Probar el modelo
+Envía un mensaje corto, sin el prompt ni datos de clientes, al modelo guardado (y a su respaldo si el principal falla). Cuesta unos pocos tokens y queda en el gasto y en la auditoría.
+Probar
+Probar el modelo económico
+Respondió {{prueba.modelo}} {{prueba.detalle}}
+Prompt · versión {{ver.n}}
+{{ver.estado}}
+Texto del prompt
+Activar esta versión
+Guardar como borrador nuevo
+Activar una versión pide confirmar su identidad. La anterior queda archivada y se puede volver a ella.
+Versiones del prompt
+Versión
+Estado
+Autor
+Creada
+Versión {{v.n}}
+{{v.enPantalla}}
+{{v.estado}}
+{{v.autor}}
+{{v.fecha}}

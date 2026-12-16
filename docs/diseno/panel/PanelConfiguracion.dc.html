@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Configuración · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.tabs{display:flex;gap:4px;border-bottom:2px solid #E6DFCF;flex-wrap:wrap}
+.tabs button{all:unset;cursor:pointer;padding:12px 16px;min-height:20px;font-weight:600;color:#5A5D74;border-bottom:3px solid transparent;margin-bottom:-2px}
+.tabs button:hover{color:#1B1F3B}
+.tabs button[aria-selected="true"]{color:#2D318C;border-bottom-color:#2D318C}
+.tabs button:focus-visible{outline:3px solid #2D318C;outline-offset:-3px;border-radius:6px}
+.intro{display:flex;gap:12px;align-items:flex-start;background:#ECEDF6;border-radius:12px;padding:12px 16px;font-size:14px;color:#1B1F3B}
+.intro svg{flex:none;color:#2D318C;margin-top:1px}
+.mails{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.mail{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.mail h3{font:700 17px/1.3 Poppins,sans-serif;color:#1B1F3B;margin:0}
+.mail .meta{display:flex;flex-direction:column;gap:3px;font-size:13.5px;color:#5A5D74}
+.mail .meta b{color:#1B1F3B;font-weight:600}
+.sobre{background:#FCFAF4;border:1px solid #EFE6D2;border-radius:10px;padding:12px 14px;font-size:13.5px;display:flex;flex-direction:column;gap:6px}
+.sobre .asu{font-weight:700;color:#1B1F3B}
+.sobre .cue{color:#5A5D74;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mail .acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.aj{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,300px);gap:8px 24px;align-items:center;padding:16px 0;border-top:1px solid #EFE6D2}
+.aj:first-of-type{border-top:0;padding-top:4px}
+.aj-txt{display:flex;flex-direction:column;gap:3px}
+.aj-txt label,.aj-txt b{font-weight:600;font-size:15px;color:#1B1F3B}
+.aj-ctl{display:flex;align-items:center;gap:10px}
+.aj-ctl input[type=number]{width:110px;min-height:44px;box-sizing:border-box;border:1.5px solid #D9D0BC;border-radius:10px;padding:8px 12px;font:600 16px Figtree,sans-serif;color:#1B1F3B;background:#fff;font-variant-numeric:tabular-nums}
+.aj-ctl input:focus-visible{outline:3px solid #2D318C;outline-offset:1px}
+.aj-ctl span{color:#5A5D74;font-size:14px}
+.grupo{font:700 13px Figtree,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#5A5D74;margin:6px 0 0}
+.fijo{display:flex;gap:14px;align-items:flex-start;background:#F4EFE3;border-radius:12px;padding:14px 16px}
+.fijo .cand{width:40px;height:40px;border-radius:50%;background:#fff;color:#5A5D74;display:grid;place-items:center;flex:none}
+.interr{appearance:none;-webkit-appearance:none;margin:0;width:52px;height:30px;border-radius:999px;background:#C9BFA6;position:relative;cursor:pointer;flex:none;transition:background .15s}
+.interr::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(27,31,59,.3);transition:transform .18s ease-out}
+.interr:checked{background:#00843F}
+.interr:checked::after{transform:translateX(22px)}
+.interr:focus-visible{outline:3px solid #2D318C;outline-offset:3px}
+.enlace-c{display:flex;gap:14px;align-items:center;padding:14px 16px;border:1.5px solid #D9D0BC;border-radius:12px;color:#1B1F3B;text-decoration:none;background:#fff;min-height:44px}
+.enlace-c:hover{border-color:#2D318C;background:#ECEDF6}
+.enlace-c:focus-visible{outline:3px solid #2D318C;outline-offset:2px}
+.enlace-c .fl{margin-left:auto;color:#2D318C}
+.pie-f{display:flex;justify-content:flex-end;gap:10px;padding-top:6px}
+.editor{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px}
+.vars{display:flex;flex-wrap:wrap;gap:8px}
+.var{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;flex-direction:column;gap:1px;min-height:44px;padding:6px 12px;border:1.5px solid #D9D0BC;border-radius:10px;background:#fff}
+.var code{font:600 13.5px ui-monospace,Consolas,monospace;color:#2D318C}
+.var small{font-size:12px;color:#5A5D74}
+.var:hover{border-color:#2D318C;background:#ECEDF6}
+.var:focus-visible{outline:3px solid #2D318C;outline-offset:2px}
+.previa{border:1px solid #E6DFCF;border-radius:12px;overflow:hidden;background:#fff;align-self:start;position:sticky;top:0}
+.previa-cab{background:#F4EFE3;padding:12px 16px;display:flex;flex-direction:column;gap:3px;font-size:13px;color:#5A5D74;border-bottom:1px solid #E6DFCF}
+.previa-cab b{font-size:15px;color:#1B1F3B}
+.previa pre{margin:0;padding:16px;font:15px/1.55 Figtree,sans-serif;white-space:pre-wrap;color:#1B1F3B}
+.previa .adj{margin:0 16px 16px;padding:10px 12px;border:1px dashed #C9BFA6;border-radius:8px;font-size:13px;color:#5A5D74}
+textarea.cuerpo{font:15px/1.5 ui-monospace,Consolas,monospace;min-height:240px;resize:vertical}
+.modal-capa{position:fixed;inset:0;z-index:60;background:rgba(27,31,59,.48);backdrop-filter:blur(3px);display:grid;place-items:center;padding:32px 20px;overflow-y:auto;animation:m-fondo .18s ease-out}
+.modal-capa.arriba{z-index:70}
+.modal{position:relative;box-sizing:border-box;width:100%;max-width:640px;max-height:calc(100vh - 64px);overflow-y:auto;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(27,31,59,.30),0 2px 6px rgba(27,31,59,.12);display:flex;flex-direction:column;text-align:left;animation:m-caja .22s cubic-bezier(.2,.8,.2,1)}
+.modal.ancho{max-width:1040px}
+.modal-cab{display:flex;align-items:flex-start;gap:14px;padding:22px 24px 16px;border-bottom:1px solid #EFE6D2;position:sticky;top:0;background:#fff;z-index:1;border-radius:18px 18px 0 0}
+.modal-cab h2{font:700 21px/1.25 Poppins,sans-serif;color:#2D318C;margin:0}
+.modal-cab p{margin:4px 0 0;font-size:14px;color:#5A5D74}
+.modal-cab .modal-ico{margin:0}
+.modal-x{all:unset;box-sizing:border-box;margin-left:auto;flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#5A5D74;cursor:pointer}
+.modal-x:hover{background:#F4EFE3;color:#1B1F3B}
+.modal-x:focus-visible{outline:3px solid #2D318C;outline-offset:2px}
+.modal-cuerpo{padding:20px 24px;display:flex;flex-direction:column;gap:14px}
+.modal-pie{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding:16px 24px 20px;border-top:1px solid #EFE6D2;background:#FCFAF4;position:sticky;bottom:0;border-radius:0 0 18px 18px;z-index:1}
+.modal.chico{max-width:480px;padding:28px 26px 22px;gap:12px}
+.modal.chico > b{font:700 20px/1.3 Poppins,sans-serif;color:#1B1F3B}
+.modal.chico > div:last-child{justify-content:flex-end;margin-top:8px}
+.modal-ico{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;margin-bottom:4px}
+.modal-ico.peligro{background:#FDE8E6;color:#B3261E}
+.modal-ico.ind{background:#ECEDF6;color:#2D318C}
+@keyframes m-fondo{from{opacity:0}}
+@keyframes m-caja{from{opacity:0;transform:translateY(12px) scale(.98)}}
+@media (max-width:900px){.editor{grid-template-columns:1fr}.aj{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.modal-capa,.modal,.interr,.interr::after{animation:none;transition:none}}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="configuracion" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+    <div>
+      <h1 style="font-size: 28px; color: #2D318C">Configuración</h1>
+      <p class="ayuda" style="margin-top: 4px">Ajustes del asesor y del panel, por tema. Guardar un cambio pide confirmar su identidad, y el cambio queda en la auditoría con el valor de antes y el de después.</p>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Temas de la configuración">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="7">
+        <button role="tab" type="button" aria-selected="{{t.sel}}" onClick="{{t.ir}}">{{t.nombre}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{mensaje}}" hint-placeholder-val="{{ false }}"><p class="aviso ok" role="status"><span>{{mensaje}}</span></p></sc-if>
+
+    <!-- Correos -->
+    <sc-if value="{{verCorreos}}" hint-placeholder-val="{{ true }}">
+      <div role="tabpanel" aria-label="Correos" style="display: flex; flex-direction: column; gap: 16px">
+        <p class="intro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3.5 6.5l8.5 6.5 8.5-6.5"></path></svg><span>Estos son los correos que envía el asesor. Puede cambiar el asunto y el texto; las palabras entre llaves, como {codigo}, se llenan solas al enviar. Los correos salen de la dirección que fija el servidor; esa no se cambia aquí.</span></p>
+        <div class="mails">
+          <sc-for list="{{correos}}" as="m" hint-placeholder-count="3">
+            <article class="mail">
+              <div style="display: flex; justify-content: space-between; gap: 10px; align-items: flex-start">
+                <h3>{{m.nombre}}</h3>
+                <span class="{{m.chipClase}}">{{m.chipTxt}}</span>
+              </div>
+              <div class="meta"><span><b>A quién:</b> {{m.para}}</span><span><b>Cuándo:</b> {{m.cuando}}</span></div>
+              <div class="sobre"><span class="asu">{{m.asunto}}</span><span class="cue">{{m.cuerpo}}</span></div>
+              <div class="acc">
+                <button class="btn" type="button" onClick="{{m.editar}}">Editar el correo</button>
+                <sc-if value="{{m.editado}}" hint-placeholder-val="{{ false }}"><button class="btn suave" type="button" onClick="{{m.restaurar}}">Restaurar el original</button></sc-if>
+              </div>
+            </article>
+          </sc-for>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- Empresa y contacto -->
+    <sc-if value="{{verEmpresa}}" hint-placeholder-val="{{ false }}">
+      <form class="sec-c" role="tabpanel" aria-label="Empresa y contacto" onSubmit="{{guardarEmpresa}}">
+        <div><h2 style="font-size: 19px">Empresa y contacto</h2><p class="ayuda">Salen en la cotización en PDF, en los correos y en «Hablar con un asesor» del chat.</p></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 20px">
+          <div class="campo"><label for="rs">Razón social</label><input id="rs" type="text" defaultValue="COMERCIALIZADORA INTEROFFICE S.A.S." maxlength="160"></div>
+          <div class="campo"><label for="sw">Sitio web</label><input id="sw" type="text" defaultValue="www.interoffice.com.co" maxlength="120"></div>
+          <div class="campo"><label for="di">Dirección de la bodega</label><input id="di" type="text" defaultValue="Calle 77 #73-20, Barranquilla" maxlength="160"></div>
+          <div class="campo"><label for="cc">Correo de comercial</label><input id="cc" type="email" defaultValue="comercial@interoffice.com.co" maxlength="200"></div>
+          <div class="campo"><label for="t1">Teléfono de comercial</label><input id="t1" type="tel" defaultValue="313 529 34 49" maxlength="20"></div>
+          <div class="campo"><label for="t2">Otro teléfono de comercial (opcional)</label><input id="t2" type="tel" defaultValue="314 594 89 23" maxlength="20"></div>
+          <div class="campo"><label for="cr">Correo que recibe las respuestas a las cotizaciones (opcional)</label><input id="cr" type="email" placeholder="Si lo deja vacío, llegan a comercial" maxlength="200"><span class="ayuda">Cuando un cliente responde el correo de su cotización, la respuesta llega aquí.</span></div>
+        </div>
+        <div class="pie-f"><button class="btn" type="submit">Guardar los cambios</button></div>
+      </form>
+    </sc-if>
+
+    <!-- Cotizaciones -->
+    <sc-if value="{{verCotizaciones}}" hint-placeholder-val="{{ false }}">
+      <div role="tabpanel" aria-label="Cotizaciones" style="display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-wrap: wrap; gap: 16px">
+          <div class="fijo" style="flex: 1 1 320px">
+            <span class="cand" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 018 0v4"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 3px"><b>IVA: 19 %</b><span class="ayuda">Se suma a todos los precios. No se cambia aquí: un error movería todos los totales. Si cambia la ley, se ajusta en el sistema.</span></div>
+          </div>
+          <div class="fijo" style="flex: 1 1 320px">
+            <span class="cand" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"></path><path d="M14 3v5h5M9 13h7M9 17h7"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 3px"><b>Condiciones, garantía y advertencias</b><span class="ayuda">El asesor y el PDF las citan al pie de la letra del documento de políticas. No se editan aquí, para que nadie cambie una política sin querer.</span></div>
+          </div>
+        </div>
+        <form class="sec-c" onSubmit="{{guardarCotizaciones}}">
+          <div><h2 style="font-size: 19px">Textos de la cotización</h2><p class="ayuda">Lo que ve el cliente cuando una línea no se puede confirmar de una vez. Nunca dicen cuántas unidades hay.</p></div>
+          <div class="campo"><label for="ts">Cuando pide más unidades de las que hay</label><input id="ts" type="text" defaultValue="Comercial confirma la cantidad disponible." maxlength="160"></div>
+          <div class="campo"><label for="ta">Producto agotado</label><input id="ta" type="text" defaultValue="Agotado: comercial confirma la disponibilidad." maxlength="160"></div>
+          <div class="campo"><label for="tp">Producto que llega próximamente</label><input id="tp" type="text" defaultValue="Próximamente: comercial confirma la disponibilidad." maxlength="160"></div>
+          <div class="campo"><label for="tn">Nota al pie de las líneas marcadas con asterisco</label><input id="tn" type="text" defaultValue="* Línea sujeta a confirmación de comercial antes de la orden de compra." maxlength="200"></div>
+          <div class="aj" style="border-top: 1px solid #EFE6D2; padding-top: 16px">
+            <div class="aj-txt"><label for="mu">Máximo de unidades por línea</label><span class="ayuda">Evita cotizaciones con cantidades escritas por error.</span></div>
+            <div class="aj-ctl"><input id="mu" type="number" defaultValue="9999" min="1" max="99999"><span>unidades</span></div>
+          </div>
+          <div class="pie-f"><button class="btn" type="submit">Guardar los cambios</button></div>
+        </form>
+      </div>
+    </sc-if>
+
+    <!-- Clientes y acceso -->
+    <sc-if value="{{verClientes}}" hint-placeholder-val="{{ false }}">
+      <form class="sec-c" role="tabpanel" aria-label="Clientes y acceso" onSubmit="{{guardarClientes}}">
+        <h2 style="font-size: 19px">Clientes y acceso</h2>
+        <p class="grupo">Código al correo</p>
+        <div>
+          <div class="aj"><div class="aj-txt"><label for="cd">Dígitos del código</label><span class="ayuda">El código que llega al correo para ver los precios de la lista 2.</span></div><div class="aj-ctl"><input id="cd" type="number" defaultValue="6" min="6" max="8"><span>dígitos</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="cv">El código vence en</label><span class="ayuda">También sale en el correo del código.</span></div><div class="aj-ctl"><input id="cv" type="number" defaultValue="10" min="5" max="30"><span>minutos</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="ci">Intentos para escribir el código</label><span class="ayuda">Al agotarlos, el cliente pide un código nuevo.</span></div><div class="aj-ctl"><input id="ci" type="number" defaultValue="5" min="3" max="10"><span>intentos</span></div></div>
+          <div class="aj"><div class="aj-txt"><b>Verificación contra robots</b><span class="ayuda">La casilla de Cloudflare antes de identificarse.</span></div><div class="aj-ctl"><span class="chip ok">Siempre activa</span></div></div>
+        </div>
+        <p class="grupo">Sesión y chat</p>
+        <div>
+          <div class="aj"><div class="aj-txt"><label for="sh">La sesión del cliente dura</label><span class="ayuda">Después vuelve a identificarse.</span></div><div class="aj-ctl"><input id="sh" type="number" defaultValue="12" min="1" max="24"><span>horas</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="lm">Largo máximo de un mensaje en el chat</label></div><div class="aj-ctl"><input id="lm" type="number" defaultValue="2000" min="200" max="4000"><span>caracteres</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="lc">Largo máximo del comentario de un voto</label><span class="ayuda">El comentario opcional que deja el cliente al calificar una respuesta.</span></div><div class="aj-ctl"><input id="lc" type="number" defaultValue="500" min="100" max="1000"><span>caracteres</span></div></div>
+        </div>
+        <p class="grupo">Autorización de datos</p>
+        <div class="aviso av" role="note"><span>El texto actual es un borrador: falta que lo apruebe quien lleva la parte legal.</span></div>
+        <div class="campo"><label for="hd">Texto que acepta quien se registra <span class="chip neu" style="margin-left: 6px">Versión borrador-2026-12</span></label>
+          <textarea id="hd" rows="4" maxlength="2000" defaultValue="{{habeas}}"></textarea>
+          <span class="ayuda">Si cambia el texto, se crea una versión nueva. Quien se registre después acepta la nueva; los que ya se registraron conservan la que aceptaron.</span></div>
+        <div class="pie-f"><button class="btn" type="submit">Guardar los cambios</button></div>
+      </form>
+    </sc-if>
+
+    <!-- Seguridad del panel -->
+    <sc-if value="{{verSeguridad}}" hint-placeholder-val="{{ false }}">
+      <form class="sec-c" role="tabpanel" aria-label="Seguridad del panel" onSubmit="{{guardarSeguridad}}">
+        <div><h2 style="font-size: 19px">Seguridad del panel</h2><p class="ayuda">Valores más bajos protegen más. Cada campo tiene un tope para que nadie deje el panel desprotegido.</p></div>
+        <p class="grupo">Sesiones</p>
+        <div>
+          <div class="aj"><div class="aj-txt"><label for="in">Cerrar la sesión tras un rato sin uso</label></div><div class="aj-ctl"><input id="in" type="number" defaultValue="30" min="5" max="60"><span>minutos</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="vm">Duración máxima de una sesión</label><span class="ayuda">Aunque se esté usando.</span></div><div class="aj-ctl"><input id="vm" type="number" defaultValue="8" min="1" max="12"><span>horas</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="ra">Confirmar la identidad vale por</label><span class="ayuda">Tiempo en que puede guardar cambios sensibles sin volver a confirmar.</span></div><div class="aj-ctl"><input id="ra" type="number" defaultValue="5" min="1" max="15"><span>minutos</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="pe">Tiempo para poner el código de la app</label><span class="ayuda">Después de escribir la contraseña.</span></div><div class="aj-ctl"><input id="pe" type="number" defaultValue="10" min="2" max="15"><span>minutos</span></div></div>
+        </div>
+        <p class="grupo">Bloqueo por intentos fallidos</p>
+        <div>
+          <div class="aj"><div class="aj-txt"><label for="ub">Bloquear la cuenta tras</label></div><div class="aj-ctl"><input id="ub" type="number" defaultValue="5" min="3" max="10"><span>intentos fallidos</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="mb">Primer bloqueo</label><span class="ayuda">Cada fallo de más duplica el bloqueo, hasta 24 horas.</span></div><div class="aj-ctl"><input id="mb" type="number" defaultValue="15" min="5" max="60"><span>minutos</span></div></div>
+        </div>
+        <div class="pie-f"><button class="btn" type="submit">Guardar los cambios</button></div>
+      </form>
+    </sc-if>
+
+    <!-- Inteligencia artificial -->
+    <sc-if value="{{verIA}}" hint-placeholder-val="{{ false }}">
+      <div role="tabpanel" aria-label="Inteligencia artificial" style="display: flex; flex-direction: column; gap: 16px">
+        <form class="sec-c" onSubmit="{{guardarIA}}">
+          <div><h2 style="font-size: 19px">Funciones de mejora de la IA</h2><p class="ayuda">Vienen apagadas. Enciéndalas cuando la autorización de datos las cubra.</p></div>
+          <div>
+            <div class="aj"><div class="aj-txt"><label for="ev">Calificar las conversaciones terminadas</label><span class="ayuda">El evaluador revisa cada conversación con la rúbrica de 7 criterios. Gasta IA.</span></div><div class="aj-ctl"><input id="ev" class="interr" type="checkbox" role="switch" checked="{{ia.evaluador}}" onChange="{{alternarEvaluador}}"><span>{{ia.evaluadorTxt}}</span></div></div>
+            <div class="aj"><div class="aj-txt"><label for="oc">Usar los comentarios de los clientes en el optimizador</label><span class="ayuda">Solo de clientes que verificaron su correo y aceptaron la autorización de datos.</span></div><div class="aj-ctl"><input id="oc" class="interr" type="checkbox" role="switch" checked="{{ia.comentarios}}" onChange="{{alternarComentarios}}"><span>{{ia.comentariosTxt}}</span></div></div>
+            <div class="aj"><div class="aj-txt"><label for="mc">Crear casos de la memoria desde una conversación</label><span class="ayuda">Sin datos personales, precios ni promesas.</span></div><div class="aj-ctl"><input id="mc" class="interr" type="checkbox" role="switch" checked="{{ia.memoria}}" onChange="{{alternarMemoria}}"><span>{{ia.memoriaTxt}}</span></div></div>
+            <div class="aj"><div class="aj-txt"><label for="vme">Una medición con el set dorado vale por</label><span class="ayuda">Pasado ese tiempo, aprobar una propuesta pide medirla de nuevo.</span></div><div class="aj-ctl"><input id="vme" type="number" defaultValue="30" min="7" max="90"><span>días</span></div></div>
+          </div>
+          <div class="pie-f"><button class="btn" type="submit">Guardar los cambios</button></div>
+        </form>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px">
+          <a class="enlace-c" href="PanelGasto.dc.html"><div style="display: flex; flex-direction: column; gap: 2px"><b>Tope mensual y alertas del gasto</b><span class="ayuda">Se ajustan en Gasto de la IA.</span></div><svg class="fl" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+          <a class="enlace-c" href="PanelIA.dc.html"><div style="display: flex; flex-direction: column; gap: 2px"><b>Claves, modelos y prompts</b><span class="ayuda">Se ajustan en Agentes y claves.</span></div><svg class="fl" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- Importaciones -->
+    <sc-if value="{{verImportaciones}}" hint-placeholder-val="{{ false }}">
+      <form class="sec-c" role="tabpanel" aria-label="Importaciones" onSubmit="{{guardarImportaciones}}">
+        <div><h2 style="font-size: 19px">Importaciones de Excel</h2><p class="ayuda">Límites para subir archivos. Protegen al servidor de archivos enormes o de muchas subidas seguidas.</p></div>
+        <div>
+          <div class="aj"><div class="aj-txt"><label for="ta2">Tamaño máximo del archivo</label></div><div class="aj-ctl"><input id="ta2" type="number" defaultValue="10" min="1" max="20"><span>MB</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="sp">Subidas por hora de cada administrador</label></div><div class="aj-ctl"><input id="sp" type="number" defaultValue="20" min="1" max="60"><span>subidas</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="ic">Importaciones abiertas a la vez por administrador</label><span class="ayuda">Las que esperan que las aplique o las descarte.</span></div><div class="aj-ctl"><input id="ic" type="number" defaultValue="3" min="1" max="10"><span>importaciones</span></div></div>
+          <div class="aj"><div class="aj-txt"><label for="vp">La vista previa vence en</label><span class="ayuda">Si no la aplica en ese tiempo, hay que subir el archivo otra vez.</span></div><div class="aj-ctl"><input id="vp" type="number" defaultValue="24" min="1" max="72"><span>horas</span></div></div>
+        </div>
+        <div class="pie-f"><button class="btn" type="submit">Guardar los cambios</button></div>
+      </form>
+    </sc-if>
+
+    <!-- Editor de un correo -->
+    <sc-if value="{{editor}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoEditor}}" onKeyDown="{{teclaModal}}">
+        <form class="modal ancho" role="dialog" aria-modal="true" aria-labelledby="t-ed" onSubmit="{{guardarCorreo}}">
+          <div class="modal-cab">
+            <span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3.5 6.5l8.5 6.5 8.5-6.5"></path></svg></span>
+            <div><h2 id="t-ed">{{ed.nombre}}</h2><p>A quién: {{ed.para}}</p></div>
+            <button class="modal-x" type="button" aria-label="Cerrar" onClick="{{cerrarEditor}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+          </div>
+          <div class="modal-cuerpo">
+            <div class="editor">
+              <div style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
+                <sc-for list="{{ed.asuntos}}" as="a" hint-placeholder-count="1">
+                  <div class="campo"><label for="{{a.id}}">{{a.etq}}</label><input id="{{a.id}}" type="text" maxlength="160" defaultValue="{{a.texto}}" onInput="{{a.cambiar}}"></div>
+                </sc-for>
+                <div class="campo"><label for="cu">Texto del correo</label><textarea id="cu" class="cuerpo" rows="11" maxlength="4000" defaultValue="{{ed.cuerpo}}" onInput="{{cambiarCuerpo}}"></textarea></div>
+                <sc-if value="{{ed.falta}}" hint-placeholder-val="{{ false }}"><p class="aviso er" role="alert"><span>{{ed.falta}}</span></p></sc-if>
+                <div style="display: flex; flex-direction: column; gap: 8px">
+                  <b style="font-size: 14px">Palabras que se llenan solas</b>
+                  <span class="ayuda">Toque una para ponerla donde está el cursor en el texto.</span>
+                  <div class="vars">
+                    <sc-for list="{{ed.vars}}" as="v" hint-placeholder-count="3">
+                      <button class="var" type="button" onClick="{{v.poner}}"><code>{{v.marca}}</code><small>{{v.desc}}</small></button>
+                    </sc-for>
+                  </div>
+                </div>
+              </div>
+              <div class="previa" aria-label="Vista previa con datos de ejemplo">
+                <div class="previa-cab"><span>Vista previa con datos de ejemplo</span><b>{{ed.previaAsunto}}</b></div>
+                <pre>{{ed.previaCuerpo}}</pre>
+                <sc-if value="{{ed.adjunto}}" hint-placeholder-val="{{ false }}"><p class="adj">Adjunto: {{ed.adjunto}}</p></sc-if>
+              </div>
+            </div>
+          </div>
+          <div class="modal-pie">
+            <button class="btn suave" type="button" onClick="{{restaurarEnEditor}}" style="margin-right: auto">Restaurar el texto original</button>
+            <button class="btn sec" type="button" onClick="{{cerrarEditor}}">Cancelar</button>
+            <button class="btn" type="submit">Guardar el correo</button>
+          </div>
+        </form>
+      </div>
+    </sc-if>
+
+    <!-- Restaurar desde la tarjeta -->
+    <sc-if value="{{preguntandoRestaurar}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa" onClick="{{fondoPregunta}}" onKeyDown="{{teclaModal}}"><div class="modal chico" role="alertdialog" aria-modal="true" aria-labelledby="t-res"><span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg></span>
+        <b id="t-res">¿Volver al texto original?</b>
+        <p style="margin: 0">El correo «{{restaurarNombre}}» vuelve al asunto y al texto con que vino el asesor. Se le pedirá confirmar su identidad.</p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn sec" type="button" onClick="{{cancelarPregunta}}">Cancelar</button><button class="btn" type="button" onClick="{{confirmarRestaurar}}">Sí, volver al original</button></div>
+      </div></div>
+    </sc-if>
+
+    <!-- Confirmar la identidad -->
+    <sc-if value="{{pidiendoIdentidad}}" hint-placeholder-val="{{ false }}">
+      <div class="modal-capa arriba" onClick="{{fondoPregunta}}" onKeyDown="{{teclaModal}}">
+        <form class="modal chico" role="dialog" aria-modal="true" aria-labelledby="t-id" onSubmit="{{confirmarIdentidad}}">
+          <span class="modal-ico ind" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z"></path><path d="M8.5 12l2.5 2.5 4.5-5"></path></svg></span>
+          <b id="t-id">Confirme su identidad</b>
+          <p style="margin: 0">Escriba el código de 6 dígitos de su app autenticadora para guardar.</p>
+          <div class="campo"><label for="otp">Código de la app</label><input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" style="max-width: 200px; letter-spacing: .2em; font-size: 18px"></div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap"><button class="btn sec" type="button" onClick="{{cancelarPregunta}}">Cancelar</button><button class="btn" type="submit">Confirmar y guardar</button></div>
+        </form>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  base = [
+    { id: 'codigo', nombre: 'Código de acceso del cliente', para: 'el cliente que pide ver sus precios', cuando: 'cuando el cliente necesita el código para entrar.',
+      asuntos: [['Asunto', 'Su código de acceso a Interoffice']],
+      cuerpo: 'Su código para ver sus precios en el asesor de Interoffice es: {codigo}\n\nVence en {minutos} minutos. No lo comparta con nadie.\nSi usted no lo pidió, ignore este correo.',
+      vars: [['codigo', 'El código', '482915'], ['minutos', 'Minutos que dura', '10']],
+      requerida: 'codigo', porque: 'sin él, el cliente no recibe su código.', adjunto: '' },
+    { id: 'cotizacion', nombre: 'Cotización al cliente', para: 'el cliente que pidió la cotización; si responde, la respuesta llega a comercial', cuando: 'cuando el cliente pide que le envíen la cotización.',
+      asuntos: [['Asunto', 'Su cotización N.º {numero} de Interoffice']],
+      cuerpo: 'Adjuntamos la cotización N.º {numero} que pidió en el asesor de Interoffice.\n\nSubtotal: {subtotal}\nIVA {iva_porcentaje} %: {iva}\nTotal: {total}\n\n{nota_confirmacion}\n\nPara hacer el pedido, envíe la orden de compra como indican las condiciones comerciales\ndel PDF, o comuníquese con comercial: {telefonos}, {correo_comercial}.\n\nSi usted no pidió esta cotización, ignore este correo.',
+      vars: [['numero', 'Número', '000123'], ['subtotal', 'Subtotal', '$ 1.250.000'], ['iva_porcentaje', 'Porcentaje del IVA', '19'], ['iva', 'Valor del IVA', '$ 237.500'], ['total', 'Total', '$ 1.487.500'],
+        ['nota_confirmacion', 'Solo si hay líneas por confirmar', 'Algunas líneas están sujetas a confirmación de comercial.'], ['telefonos', 'Teléfonos de comercial', '313 529 34 49 o 314 594 89 23'], ['correo_comercial', 'Correo de comercial', 'comercial@interoffice.com.co']],
+      requerida: 'numero', porque: 'el cliente no sabría qué cotización recibió.', adjunto: 'cotizacion-000123.pdf, con las condiciones, la garantía y las advertencias al pie de la letra.' },
+    { id: 'alerta', nombre: 'Alerta del gasto de la IA', para: 'los administradores del panel', cuando: 'cuando el gasto del mes llega a un umbral de alerta, al tope o a 2 veces el tope.',
+      asuntos: [['Asunto al llegar a un umbral', 'Gasto de la IA: {porcentaje} % del tope de {mes}'], ['Asunto al alcanzar el tope', 'Gasto de la IA: se alcanzó el tope de {mes}'], ['Asunto al llegar a 2 veces el tope', 'Gasto de la IA: llegó a {veces} veces el tope de {mes}']],
+      cuerpo: 'El gasto de la IA del asesor de Interoffice alcanzó estos umbrales:\n\n{umbrales}\n\n{consecuencia}\nEl detalle está en el panel, en Gasto de IA.\n\nEste aviso es automático; no responda este correo.',
+      vars: [['umbrales', 'Umbrales alcanzados', '- diciembre de 2026: 80 % del tope (US$ 40,00 de US$ 50,00).'], ['consecuencia', 'Qué hace la IA al tope', 'Al llegar al tope, la IA se detiene.'], ['porcentaje', 'Porcentaje del tope', '80'], ['mes', 'Mes', 'diciembre de 2026'], ['veces', 'Veces el tope', '2']],
+      requerida: 'umbrales', porque: 'el aviso no diría cuánto se ha gastado.', adjunto: '' }
+  ];
+  state = { tab: 'correos', pregunta: '', pendiente: '', objetivo: '', mensaje: '', editando: '', borrador: null, guardados: {}, ia: { evaluador: false, comentarios: false, memoria: false } };
+  enfocar(sel) { setTimeout(() => { const m = document.querySelector(sel); const el = m && m.querySelector('input:not([disabled]), select, textarea, button:not(.modal-x)'); if (el) el.focus(); }, 60); }
+  actual(id) { const b = this.base.find((x) => x.id === id); const g = this.state.guardados[id]; return { asuntos: g ? g.asuntos : b.asuntos.map((a) => a[1]), cuerpo: g ? g.cuerpo : b.cuerpo }; }
+  renderVals() {
+    const s = this.state;
+    const llenar = (txt, vars) => vars.reduce((t, [k, , ej]) => t.split('{' + k + '}').join(ej), txt);
+    const tabs = [['correos', 'Correos'], ['empresa', 'Empresa y contacto'], ['cotizaciones', 'Cotizaciones'], ['clientes', 'Clientes y acceso'], ['seguridad', 'Seguridad del panel'], ['ia', 'Inteligencia artificial'], ['importaciones', 'Importaciones']];
+    const nombreTab = Object.fromEntries(tabs);
+    const pedir = (pendiente, objetivo) => { this.setState({ pregunta: 'identidad', pendiente, objetivo: objetivo || s.objetivo }); this.enfocar('.arriba .modal'); };
+    const guardar = (nombre) => (e) => { e.preventDefault(); pedir(nombre); };
+    const b = this.base.find((x) => x.id === s.editando);
+    let ed = null;
+    if (b && s.borrador) {
+      const d = s.borrador;
+      const falta = d.cuerpo.includes('{' + b.requerida + '}') ? '' : 'Falta {' + b.requerida + '} en el texto: ' + b.porque;
+      ed = { nombre: b.nombre, para: b.para, cuerpo: d.cuerpo, adjunto: b.adjunto, falta,
+        asuntos: b.asuntos.map(([etq], i) => ({ id: 'as' + i, etq, texto: d.asuntos[i],
+          cambiar: (e) => { const a = [...this.state.borrador.asuntos]; a[i] = e.target.value; this.setState({ borrador: { ...this.state.borrador, asuntos: a } }); } })),
+        vars: b.vars.map(([k, desc]) => ({ marca: '{' + k + '}', desc,
+          poner: () => { const ta = document.getElementById('cu'); if (!ta) return; const i = ta.selectionStart == null ? ta.value.length : ta.selectionStart; const j = ta.selectionEnd == null ? i : ta.selectionEnd;
+            ta.value = ta.value.slice(0, i) + '{' + k + '}' + ta.value.slice(j); const p = i + k.length + 2; ta.focus(); ta.setSelectionRange(p, p);
+            this.setState({ borrador: { ...this.state.borrador, cuerpo: ta.value } }); } })),
+        previaAsunto: llenar(d.asuntos[0], b.vars), previaCuerpo: llenar(d.cuerpo, b.vars) };
+    }
+    const cerrarEditor = () => this.setState({ editando: '', borrador: null });
+    const cerrarPregunta = () => this.setState({ pregunta: '' });
+    const ia = s.ia;
+    const alternar = (k) => () => this.setState({ ia: { ...ia, [k]: !ia[k] } });
+    const restaurarNombre = (this.base.find((x) => x.id === s.objetivo) || {}).nombre || '';
+    return {
+      tabs: tabs.map(([id, nombre]) => ({ nombre, sel: s.tab === id ? 'true' : 'false', ir: () => this.setState({ tab: id, mensaje: '' }) })),
+      verCorreos: s.tab === 'correos', verEmpresa: s.tab === 'empresa', verCotizaciones: s.tab === 'cotizaciones', verClientes: s.tab === 'clientes',
+      verSeguridad: s.tab === 'seguridad', verIA: s.tab === 'ia', verImportaciones: s.tab === 'importaciones',
+      mensaje: s.mensaje,
+      habeas: 'Autorizo a Comercializadora Interoffice S.A.S. a tratar mis datos personales (tipo y número de documento, nombre o razón social y correo) para identificarme, mostrarme los precios que me corresponden y enviarme las cotizaciones que pida, conforme a la Ley 1581 de 2012.',
+      correos: this.base.map((m) => { const a = this.actual(m.id); const editado = !!s.guardados[m.id]; return {
+        nombre: m.nombre, para: m.para, cuando: m.cuando, asunto: a.asuntos[0], cuerpo: a.cuerpo, editado,
+        chipClase: editado ? 'chip av' : 'chip neu', chipTxt: editado ? 'Editado' : 'Texto original',
+        editar: () => { this.setState({ editando: m.id, borrador: this.actual(m.id), mensaje: '' }); this.enfocar('.modal.ancho'); },
+        restaurar: () => { this.setState({ pregunta: 'restaurar', objetivo: m.id, mensaje: '' }); this.enfocar('.modal.chico'); } }; }),
+      editor: !!ed, ed: ed || { nombre: '', para: '', cuerpo: '', adjunto: '', falta: '', asuntos: [], vars: [], previaAsunto: '', previaCuerpo: '' },
+      cambiarCuerpo: (e) => this.setState({ borrador: { ...this.state.borrador, cuerpo: e.target.value } }),
+      restaurarEnEditor: () => { if (!b) return; const o = { asuntos: b.asuntos.map((a) => a[1]), cuerpo: b.cuerpo };
+        o.asuntos.forEach((t, i) => { const el = document.getElementById('as' + i); if (el) el.value = t; }); const ta = document.getElementById('cu'); if (ta) ta.value = o.cuerpo;
+        this.setState({ borrador: o }); },
+      guardarCorreo: (e) => { e.preventDefault(); if (ed && ed.falta) return; pedir('correo', s.editando); },
+      cerrarEditor,
+      fondoEditor: (e) => { if (e.target === e.currentTarget) cerrarEditor(); },
+      fondoPregunta: (e) => { if (e.target === e.currentTarget) cerrarPregunta(); },
+      teclaModal: (e) => { if (e.key !== 'Escape') return; e.stopPropagation(); if (this.state.pregunta) cerrarPregunta(); else cerrarEditor(); },
+      preguntandoRestaurar: s.pregunta === 'restaurar', restaurarNombre,
+      cancelarPregunta: cerrarPregunta,
+      confirmarRestaurar: () => pedir('restaurar', s.objetivo),
+      pidiendoIdentidad: s.pregunta === 'identidad',
+      confirmarIdentidad: (e) => { e.preventDefault();
+        if (s.pendiente === 'correo') { this.setState({ pregunta: '', editando: '', borrador: null, guardados: { ...s.guardados, [s.objetivo]: s.borrador }, mensaje: 'Correo guardado. Los próximos envíos usan el texto nuevo.' }); return; }
+        if (s.pendiente === 'restaurar') { const g = { ...s.guardados }; delete g[s.objetivo]; this.setState({ pregunta: '', guardados: g, mensaje: 'El correo volvió a su texto original.' }); return; }
+        this.setState({ pregunta: '', mensaje: 'Cambios guardados en «' + (nombreTab[s.pendiente] || '') + '». Quedan en la auditoría.' }); },
+      guardarEmpresa: guardar('empresa'), guardarCotizaciones: guardar('cotizaciones'), guardarClientes: guardar('clientes'),
+      guardarSeguridad: guardar('seguridad'), guardarIA: guardar('ia'), guardarImportaciones: guardar('importaciones'),
+      ia: { ...ia, evaluadorTxt: ia.evaluador ? 'Encendido' : 'Apagado', comentariosTxt: ia.comentarios ? 'Encendido' : 'Apagado', memoriaTxt: ia.memoria ? 'Encendido' : 'Apagado' },
+      alternarEvaluador: alternar('evaluador'), alternarComentarios: alternar('comentarios'), alternarMemoria: alternar('memoria')
+    };
+  }
+}
+</script>
+</body>
+</html>

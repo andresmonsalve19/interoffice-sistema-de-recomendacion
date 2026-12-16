@@ -1,0 +1,81 @@
+MILO GR · Panel Interoffice
+Volver a Productos
+MILO GR
+Disponible
+{{textoVis}}
+Dato de prueba
+{{mensaje}}
+Datos del catálogo
+Referencia
+Nombre
+Código (opcional)
+Modelo (opcional)
+Tipo
+Silla
+Parte
+Kit
+Tapizado
+Adicional
+Categoría
+Sillas gerente
+Sillas presidente
+Sillas ejecutivas
+Interlocutoras
+Descripción
+Otros nombres (alias)
+Separados por comas. La IA los usa para encontrar el producto.
+Visible para clientes y para la IA
+Guardar
+Precios por lista
+Cambiar precios
+En pesos. El IVA del 19 % se suma aparte; la columna «Con IVA» es solo de referencia.
+Lista
+Sin IVA
+Con IVA
+Lista {{p.num}} {{p.nombre}}
+{{p.sin}}
+{{p.con}}
+Movimientos de stock
+Fecha
+Cambio
+Motivo
+Hecho por
+{{m.fecha}}
+{{m.cambio}}
+{{m.motivo}}
+{{m.quien}}
+Inventario
+Ahora: Disponible, {{stock}} unidades.
+Estado
+Disponible
+Agotado
+Próximamente
+Sin inventario
+Unidades
+Motivo
+Guardar el inventario
+Imágenes y paquetes
+Imagen principal. JPG, PNG o WebP de hasta 5 MB; se revisa y se guarda en WebP de hasta 1600 px, sin metadatos.
+Cambiar la imagen
+Agregar otra
+Paquetes que la incluyen
+Ninguno todavía.
+Eliminar el producto
+Solo se puede eliminar un producto que nunca se cotizó ni está en un paquete. Si ya se cotizó, ocúltelo: deja de verse en el asesor y las cotizaciones viejas quedan intactas.
+Eliminar producto…
+MILO GR no se puede eliminar
+Está en 18 cotizaciones. Borrarlo dejaría esas cotizaciones sin su producto.
+Ocultarlo
+Cancelar
+Precios de MILO GR
+En pesos, sin IVA y sin decimales.
+Lista {{e.num}} · {{e.nombre}}
+Con IVA: {{e.conIva}} · Antes: {{e.antes}} sin IVA
+{{e.error}}
+Al guardar
+El asesor usa el precio nuevo desde su siguiente respuesta.
+Productos y Listas de precios lo muestran de una vez.
+Las cotizaciones ya creadas conservan el precio con que se hicieron.
+Queda en la auditoría, con el precio anterior y el nuevo.
+Cancelar
+Guardar precios

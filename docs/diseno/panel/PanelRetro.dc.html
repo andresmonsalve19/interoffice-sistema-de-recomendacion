@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Retroalimentación · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.reparto{display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px;background:#fff}
+.reparto i{display:block;height:100%}
+.voto{display:flex;flex-direction:column;gap:10px;padding:16px 18px;border:1px solid #E6DFCF;border-radius:12px;background:#fff}
+.voto blockquote{margin:0;padding:10px 14px;border-left:3px solid #C9BFA6;background:#FCFAF4;color:#1B1F3B;border-radius:0 8px 8px 0}
+.calif{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+.calif svg{width:18px;height:18px}
+.leyenda{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:#5A5D74}
+.leyenda span{display:inline-flex;align-items:center;gap:6px}
+.leyenda i{width:12px;height:12px;border-radius:3px;display:inline-block}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="retro" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+    <div>
+      <h1 style="font-size: 28px; color: #2D318C">Retroalimentación</h1>
+      <p style="margin-top: 6px; color: #5A5D74; max-width: 78ch">Las calificaciones «Útil» y «No útil» que dejaron los clientes, con su comentario y la respuesta del asesor que calificaron. Ver cada página queda registrado en la auditoría, porque los comentarios pueden traer datos personales.</p>
+    </div>
+    <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end">
+      <div class="campo" style="min-width: 180px"><label for="fc">Calificación</label><select id="fc" onChange="{{filtrar}}"><option value="">Todas</option><option value="u">Útil</option><option value="n">No útil</option></select></div>
+      <div class="campo" style="min-width: 200px"><label for="fm">Comentario</label><select id="fm"><option>Con o sin comentario</option><option>Con comentario</option><option>Sin comentario</option></select></div>
+      <div class="campo"><label for="fd">Desde</label><input id="fd" type="date" defaultValue="2026-12-01"></div>
+      <div class="campo"><label for="fh">Hasta</label><input id="fh" type="date" defaultValue="2026-12-15"></div>
+    </div>
+
+    <section class="sec-c">
+      <h2 style="font-size: 19px">Resumen del periodo</h2>
+      <p class="ayuda">Tiene en cuenta las fechas y el comentario elegidos, pero no la calificación.</p>
+      <p style="font-size: 17px"><b class="cifra">7 útiles</b> (78 %) y <b class="cifra">2 no útiles</b> (22 %).</p>
+      <div class="reparto" aria-hidden="true"><i style="width: 78%; background: #00357A"></i><i style="width: 22%; background: #C9BFA6"></i></div>
+      <div class="leyenda" aria-hidden="true"><span><i style="background: #00357A"></i>Útil</span><span><i style="background: #C9BFA6"></i>No útil</span></div>
+    </section>
+
+    <p class="ayuda" role="status">{{conteo}}</p>
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <sc-for list="{{votos}}" as="v" hint-placeholder-count="4">
+        <article class="voto">
+          <div style="display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center">
+            <span class="calif" style="color: {{v.color}}">
+              <sc-if value="{{v.util}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v11"></path><path d="M15 5.9 14 10h5.8a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 18.4 21H7V10l4-8a3 3 0 0 1 3 3.9z"></path></svg></sc-if>
+              <sc-if value="{{v.noUtil}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V3"></path><path d="M9 18.1 10 14H4.2a2 2 0 0 1-2-2.3l1.4-7A2 2 0 0 1 5.6 3H17v11l-4 8a3 3 0 0 1-3-3.9z"></path></svg></sc-if>
+              {{v.nombre}}</span>
+            <span class="ayuda cifra">{{v.fecha}} · {{v.cliente}}</span>
+          </div>
+          <div><span class="etq">Comentario</span><blockquote>{{v.comentario}}</blockquote></div>
+          <div><span class="etq">Respuesta del asesor que calificó</span><p style="margin: 4px 0 0; color: #5A5D74">{{v.respuesta}}</p></div>
+          <div><a href="PanelConversaciones.dc.html" style="color: #2D318C; font-weight: 700; min-height: 44px; display: inline-flex; align-items: center">Toda la conversación</a></div>
+        </article>
+      </sc-for>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1380}}'>
+class Component extends DCLogic {
+  state = { filtro: '' };
+  renderVals() {
+    const todos = [
+      { u: true, fecha: '15/12/2026, 10:51', cliente: 'ALMACÉN PROFESIONAL', comentario: 'Me sirvió que preguntara cuántas horas la usan.', respuesta: 'Para 8 horas diarias le recomiendo la MILO GR.' },
+      { u: false, fecha: '14/12/2026, 16:20', cliente: 'Sin identificar', comentario: 'Quería saber si tienen tienda en Medellín.', respuesta: 'No tengo ese dato. Puede hablar con un asesor al 313 529 34 49.' },
+      { u: true, fecha: '13/12/2026, 09:12', cliente: 'COMERCIALIZADORA ANDINA', comentario: 'Sin comentario', respuesta: 'Le dejé las 20 sillas en la cotización con los precios de su lista.' },
+      { u: false, fecha: '11/12/2026, 18:44', cliente: 'COMERCIAL DEL CARIBE', comentario: 'Me mostró una silla agotada.', respuesta: 'La BRUNA está agotada por ahora. Le muestro otra opción parecida.' }
+    ];
+    const lista = todos.filter(v => !this.state.filtro || (this.state.filtro === 'u') === v.u);
+    return {
+      conteo: lista.length + (lista.length === 1 ? ' calificación.' : ' calificaciones.'),
+      votos: lista.map(v => ({ ...v, util: v.u, noUtil: !v.u, nombre: v.u ? 'Útil' : 'No útil', color: v.u ? '#00602E' : '#B3261E' })),
+      filtrar: (e) => this.setState({ filtro: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>

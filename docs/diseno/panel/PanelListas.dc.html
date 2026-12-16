@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Listas de precios · Panel Interoffice</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/27cf6c2bb414f2046571c2f6d4b1f949">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;family=Poppins:wght@600;700&amp;display=swap" rel="stylesheet">
+<style>.cifra{font-variant-numeric:tabular-nums}
+body{margin:0}
+.sec-c{background:#fff;border:1px solid #E6DFCF;border-radius:14px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.fila-l{cursor:pointer}
+.fila-l:hover td,.fila-l:hover th{background:#F7F3E9}
+.boton-fila{all:unset;cursor:pointer;color:#2D318C;font-weight:700;text-decoration:underline;text-underline-offset:3px;min-height:44px;display:inline-flex;align-items:center}
+.boton-fila:focus-visible{outline:3px solid #2D318C;outline-offset:2px;border-radius:4px}
+.regreso{all:unset;box-sizing:border-box;align-self:flex-start;display:inline-flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px 6px 6px;border:1.5px solid #D9D0BC;border-radius:999px;background:#fff;color:#2D318C;font:700 16px/1.15 Figtree,sans-serif;text-decoration:none;cursor:pointer;box-shadow:0 1px 2px rgba(27,31,59,.06);transition:background .15s,border-color .15s,box-shadow .15s}
+.regreso .flecha{width:40px;height:40px;border-radius:50%;background:#2D318C;display:grid;place-items:center;flex:none;transition:transform .18s ease-out,background .15s}
+.regreso .flecha svg{width:22px;height:22px}
+.regreso .txt{display:flex;flex-direction:column;gap:1px;text-align:left}
+.regreso .txt small{font:600 12px Figtree,sans-serif;color:#5A5D74;letter-spacing:.01em}
+.regreso:hover{background:#ECEDF6;border-color:#2D318C;box-shadow:0 4px 14px rgba(45,49,140,.14)}
+.regreso:hover .flecha{transform:translateX(-3px);background:#23266F}
+.regreso:focus-visible{outline:3px solid #2D318C;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.regreso,.regreso .flecha{transition:none}}
+.celda-precio{background:none;border:0;font:inherit;color:inherit;cursor:pointer;padding:6px 8px;border-radius:6px;min-height:44px;width:100%;text-align:right}
+.celda-precio:hover{background:#ECEDF6}
+.ed input{width:110px;text-align:right;border:2px solid #2D318C;border-radius:6px;padding:6px 8px;font:600 14px Figtree,sans-serif;box-shadow:4px 4px 0 rgba(0,53,122,.16)}
+.celda-precio:focus-visible{outline:3px solid #2D318C;outline-offset:2px}
+</style>
+</helmet>
+<div style="display: flex; flex-wrap: wrap; min-height: max(980px, 100vh); background: #FCFAF4; font-family: Figtree, system-ui, sans-serif; color: #1B1F3B">
+  <div style="flex: 0 0 auto; background: #2D318C">
+    <dc-import name="PanelMenu" activo="listas" hint-size="248px,100%"></dc-import>
+  </div>
+  <main style="flex: 999 1 560px; min-width: 0; width: 100%; max-width: 1320px; margin: 0 auto; box-sizing: border-box; padding: 28px 36px; display: flex; flex-direction: column; gap: 18px">
+
+    <sc-if value="{{enLista}}" hint-placeholder-val="{{ true }}">
+      <div>
+        <h1 style="font-size: 28px; color: #2D318C">Listas de precios</h1>
+        <p style="margin-top: 6px; max-width: 72ch; color: #5A5D74">La lista por defecto la ven quienes no están registrados, los recién registrados, los clientes inactivos y los clientes asignados a ella. Las demás piden un código enviado al correo del cliente. Los precios son en pesos, sin IVA.</p>
+      </div>
+      <div class="caja-t">
+        <table class="t" style="width: 100%; min-width: 760px">
+          <thead><tr>
+            <th scope="col" style="width: 34%">Lista</th>
+            <th scope="col" style="width: 16%">Vigencia</th>
+            <th scope="col" style="width: 22%">Acceso</th>
+            <th scope="col" style="width: 14%; text-align: right">Precios</th>
+            <th scope="col" style="width: 14%; text-align: right">Clientes</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{listas}}" as="l" hint-placeholder-count="2">
+              <tr class="fila-l" onClick="{{l.abrir}}">
+                <th scope="row"><button class="boton-fila" type="button" onClick="{{l.abrir}}">Lista {{l.num}} · {{l.nombre}}</button></th>
+                <td>{{l.vigencia}}</td>
+                <td><span class="chip {{l.tono}}">{{l.acceso}}</span></td>
+                <td class="cifra" style="text-align: right">{{l.precios}}</td>
+                <td class="cifra" style="text-align: right">{{l.clientes}}</td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <p class="ayuda">Las listas 1 y 2 vienen con el sistema. Sus precios se cargan desde Excel en Importaciones, o se cambian uno a uno en el detalle de la lista o en la ficha del producto.</p>
+    </sc-if>
+
+    <sc-if value="{{enDetalle}}" hint-placeholder-val="{{ false }}">
+      <button class="regreso" type="button" onClick="{{volver}}"><span class="flecha" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"></path><path d="M11 6l-6 6 6 6"></path></svg></span><span class="txt"><small>Volver a</small>Listas de precios</span></button>
+      <div>
+        <h1 style="font-size: 28px; color: #2D318C">Lista {{sel.num}} · {{sel.nombre}}</h1>
+        <p style="margin-top: 6px; color: #5A5D74">{{sel.texto}} {{sel.precios}} precios · {{sel.clientes}} clientes.</p>
+      </div>
+      <sc-if value="{{mensaje}}" hint-placeholder-val="{{ false }}"><p class="aviso ok" role="status"><span>{{mensaje}}</span></p></sc-if>
+      <sc-if value="{{error}}" hint-placeholder-val="{{ false }}"><p class="aviso er" role="alert"><span>{{error}}</span></p></sc-if>
+      <div style="display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start">
+        <form class="sec-c" style="flex: 1 1 300px" onSubmit="{{guardar}}">
+          <h2 style="font-size: 19px">Datos de la lista</h2>
+          <div class="campo"><label for="ln">Nombre</label><input id="ln" defaultValue="{{sel.nombre}}"></div>
+          <div class="campo"><label for="ld">Descripción (opcional)</label><textarea id="ld" rows="2"></textarea></div>
+          <div class="campo"><label for="lv">Vigencia (opcional)</label><input id="lv" defaultValue="{{sel.vigencia}}"><span class="ayuda">Como viene en el Excel, p. ej. «ABRIL 2026».</span></div>
+          <p class="ayuda">El número y el acceso no cambian aquí.</p>
+          <div><button class="btn" type="submit">Guardar</button></div>
+        </form>
+        <section class="sec-c" style="flex: 2 1 460px; min-width: 0">
+          <h2 style="font-size: 19px">Productos y paquetes</h2>
+          <div class="campo"><label for="lb">Buscar</label><input id="lb" placeholder="Código, referencia o nombre." onInput="{{buscar}}"></div>
+          <div class="caja-t">
+            <table class="t" style="width: 100%; min-width: 520px">
+              <caption style="text-align: left; padding: 12px 14px; font-size: 14px; color: #5A5D74">Toque un precio para cambiarlo. Enter guarda; Esc cancela. En pesos, sin IVA.</caption>
+              <thead><tr><th scope="col" style="width: 46%">Producto</th><th scope="col" style="width: 30%">Código</th><th scope="col" style="width: 24%; text-align: right">Precio sin IVA</th></tr></thead>
+              <tbody>
+                <sc-for list="{{precios}}" as="p" hint-placeholder-count="5">
+                  <tr><th scope="row">{{p.ref}}</th><td class="cifra">{{p.cod}}</td><td class="cifra" style="text-align: right"><sc-if value="{{p.editando}}" hint-placeholder-val="{{ false }}"><span class="ed"><input id="editor-precio" inputmode="numeric" autocomplete="off" aria-label="Precio de {{p.ref}} en la lista {{sel.num}}, sin IVA" defaultValue="{{p.valor}}" onKeyDown="{{p.tecla}}"></span></sc-if><sc-if value="{{p.viendo}}" hint-placeholder-val="{{ true }}"><button class="celda-precio cifra" type="button" aria-label="Cambiar el precio de {{p.ref}} en la lista {{sel.num}}" onClick="{{p.editar}}">{{p.precio}}</button></sc-if></td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+          <p class="ayuda">Mostrando {{precios.length}} de {{sel.precios}}.</p>
+        </section>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  state = { sel: null, q: '', mensaje: '', error: '', editando: null, cambiados: {} };
+  enfocar() { setTimeout(() => { const el = document.getElementById('editor-precio'); if (el) { el.focus(); el.select(); } }, 40); }
+  renderVals() {
+    const s = this.state;
+    const fmt = (n) => '$' + n.toLocaleString('es-CO');
+    const listas = [
+      { num: 1, nombre: 'CLIENTE FINAL', vigencia: 'ABRIL 2026', acceso: 'Por defecto', tono: 'ok', precios: 245, clientes: 31, texto: 'Lista por defecto: la ven quienes no están registrados, los recién registrados, los clientes inactivos y los asignados a ella.', col: 'l1' },
+      { num: 2, nombre: 'CLIENTE FINAL REPETITIVO', vigencia: 'ABRIL 2026', acceso: 'Con código al correo', tono: 'av', precios: 243, clientes: 27, texto: 'Pide un código enviado al correo del cliente.', col: 'l2' }
+    ];
+    const prods = [
+      ['MILO GR', '001-0102-000300', 630000, 510000], ['BRUNA BR006PP', '600-0105-000010', 450000, 360000],
+      ['MILO PR', '001-0103-000177', 710000, 570000], ['EVO EJ-260.MS SIN BRAZO', '600-0103-000051', 260000, 210000],
+      ['EVO EJ-261.MS BR-T', '600-0103-000057', 287400, 231200], ['EJ-SKIN.B2', '600-0103-000341', 410000, 330000],
+      ['ISOMALLA', '600-0104-000036', 206000, 165000]
+    ];
+    const sel = s.sel ? listas.find(l => l.num === s.sel) : null;
+    const q = s.q.trim().toLowerCase();
+    return {
+      enLista: !sel, enDetalle: !!sel, sel: sel || listas[0], mensaje: s.mensaje,
+      listas: listas.map(l => ({ ...l, abrir: () => this.setState({ sel: l.num, q: '', mensaje: '', error: '', editando: null }) })),
+      precios: prods.filter(p => !q || (p[0] + ' ' + p[1]).toLowerCase().includes(q)).map(p => {
+        const num = sel ? sel.num : 1, clave = p[1] + '|' + num;
+        const valor = s.cambiados[clave] ?? (num === 2 ? p[3] : p[2]);
+        const guardar = (txt) => {
+          const limpio = String(txt).replace(/[.\s$]/g, '');
+          let error = '';
+          if (!/^\d+$/.test(limpio)) error = 'Escriba el precio en pesos, sin decimales.';
+          else if (parseInt(limpio, 10) < 1) error = 'El precio debe ser mayor que 0.';
+          else if (parseInt(limpio, 10) > 1000000000) error = 'El precio no puede pasar de $1.000.000.000.';
+          if (error) { this.setState({ error: p[0] + ': ' + error, mensaje: '' }); this.enfocar(); return; }
+          const n = parseInt(limpio, 10);
+          if (n === valor) { this.setState({ editando: null, error: '' }); return; }
+          this.setState({ cambiados: { ...this.state.cambiados, [clave]: n }, editando: null, error: '',
+            mensaje: 'Precio de ' + p[0] + ' en la lista ' + num + ' guardado: ' + fmt(n) + ' sin IVA. El asesor ya lo usa y queda en la auditoría.' });
+        };
+        return {
+          ref: p[0], cod: p[1], precio: fmt(valor), valor: String(valor),
+          editando: s.editando === clave, viendo: s.editando !== clave,
+          editar: () => { this.setState({ editando: clave, mensaje: '', error: '' }); this.enfocar(); },
+          tecla: (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); guardar(e.target.value); }
+            if (e.key === 'Escape') this.setState({ editando: null, error: '' });
+          }
+        };
+      }),
+      error: s.error,
+      volver: () => this.setState({ sel: null, editando: null, mensaje: '', error: '' }),
+      buscar: (e) => this.setState({ q: e.target.value }),
+      guardar: (e) => { e.preventDefault(); this.setState({ mensaje: 'Datos de la lista guardados.' }); }
+    };
+  }
+}
+</script>
+</body>
+</html>
