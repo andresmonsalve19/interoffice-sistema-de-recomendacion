@@ -3,6 +3,7 @@ import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remoto
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
+import { fichaDePush } from './aviso-kuma.js';
 
 /**
  * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
@@ -75,6 +76,22 @@ const esquemaEntornoCorreo = esquemaEntorno
      * correo comercial de context/01. Sirve para probar el piloto sin escribirle a Interoffice.
      */
     CORREO_RESPUESTAS: opcional(z.email().max(200)),
+    /**
+     * Monitor Push de Uptime Kuma del borrado de cada noche (ADR-037): su URL de push o solo la
+     * ficha. Vacía lo deja apagado; una mal pegada no deja arrancar, como el DSN.
+     */
+    KUMA_PUSH_RETENCION: opcional(
+      z.string().transform((valor, contexto) => {
+        const ficha = fichaDePush(valor);
+        if (ficha === null) {
+          contexto.addIssue({ code: 'custom', message: 'No es una URL de push de Kuma' });
+          return z.NEVER;
+        }
+        return ficha;
+      }),
+    ),
+    /** Dónde está Kuma; por defecto el servicio del compose. Para probar en una máquina local. */
+    KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })
   .refine((e) => e.NODE_ENV !== 'production' || e.SMTP_URL !== undefined, {
     path: ['SMTP_URL'],

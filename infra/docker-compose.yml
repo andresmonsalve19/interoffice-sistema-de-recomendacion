@@ -197,9 +197,12 @@ services:
       # Opcional (context/12 C3): vacía, las respuestas a las cotizaciones van a comercial.
       CORREO_RESPUESTAS: ${CORREO_RESPUESTAS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Opcional (docs/05 §9): la URL de push del monitor del borrado de cada noche (ADR-037).
+      KUMA_PUSH_RETENCION: ${KUMA_PUSH_RETENCION:-}
     secrets: [database_url_app, smtp_url]
     tmpfs: ['/tmp:size=32m']
-    networks: [datos, salida]
+    # aviso-kuma: solo para avisarle a Kuma, sin pasar por Cloudflare.
+    networks: [datos, salida, aviso-kuma]
     mem_limit: 512m
     pids_limit: 128
     depends_on:
@@ -280,7 +283,8 @@ services:
     volumes:
       - kuma-datos:/app/data
     tmpfs: ['/tmp:size=64m']
-    networks: [monitoreo]
+    # monitoreo: la ve Caddy y sale a revisar los hosts. aviso-kuma: recibe el aviso del worker.
+    networks: [monitoreo, aviso-kuma]
     mem_limit: 512m
     pids_limit: 128
 
@@ -326,6 +330,9 @@ networks:
     internal: true
   salida:
   monitoreo:
+  # Interna: el worker le avisa a Kuma (http://kuma:3001) y nada más sale por aquí.
+  aviso-kuma:
+    internal: true
 
 volumes:
   postgres-datos:

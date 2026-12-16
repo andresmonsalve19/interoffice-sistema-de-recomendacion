@@ -19,6 +19,7 @@ import { cambiosAuditables } from '@interoffice/db/auditoria';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import { COLA_RETENCION_CONVERSACIONES, limiteRetencionConversaciones } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
+import { sinAvisoKuma, type AvisarKuma } from '../aviso-kuma.js';
 
 /** Todos los días a las 3:30 de la mañana en Colombia, con poco tráfico. */
 const CRON_RETENCION = '30 3 * * *';
@@ -137,30 +138,44 @@ async function asegurarCola(boss: PgBoss) {
  * La cola y su horario. Sin reintentos de pg-boss: lo que falte se borra la noche siguiente (los
  * lotes ya hechos quedan hechos). Un trabajo a la vez por worker; con dos (un despliegue), el
  * candado y `SKIP LOCKED` evitan que se pisen.
+ *
+ * Cada vuelta avisa a Kuma (docs/05 §9): «up» con los conteos, también si no había nada que
+ * borrar, y «down» con el tipo del error. Si una noche no llega nada, Kuma avisa igual.
  */
 export async function iniciarRetencionConversaciones(
   boss: PgBoss,
   bd: ClientePrisma,
   log: (texto: string) => void,
+  avisar: AvisarKuma = sinAvisoKuma,
 ): Promise<void> {
   await asegurarCola(boss);
-  await boss.work(COLA_RETENCION_CONVERSACIONES, { localConcurrency: 1 }, async () => {
-    try {
-      const r = await aplicarRetencion(bd);
-      if (r.borradas > 0 || r.pendiente) {
-        log(
-          `[retencion] ${r.borradas} conversaciones y ${r.casosBorrados} casos borrados` +
-            (r.pendiente ? '; sigue la noche siguiente.' : '.'),
-        );
-      }
-    } catch (error) {
-      log(`[retencion] no se pudieron borrar las conversaciones viejas: ${nombreError(error)}`);
-      reportarError(error, { cola: COLA_RETENCION_CONVERSACIONES });
-    }
-  });
+  await boss.work(COLA_RETENCION_CONVERSACIONES, { localConcurrency: 1 }, () =>
+    vueltaDeRetencion(bd, log, avisar),
+  );
   await boss.schedule(COLA_RETENCION_CONVERSACIONES, CRON_RETENCION, null, {
     tz: 'America/Bogota',
   });
+}
+
+/** Una vuelta del trabajo: nunca lanza, para que pg-boss no la reintente. */
+export async function vueltaDeRetencion(
+  bd: ClientePrisma,
+  log: (texto: string) => void,
+  avisar: AvisarKuma = sinAvisoKuma,
+  ahora: Date = new Date(),
+): Promise<void> {
+  try {
+    const r = await aplicarRetencion(bd, ahora);
+    const resumen =
+      `${r.borradas} conversaciones y ${r.casosBorrados} casos borrados` +
+      (r.pendiente ? '; sigue la noche siguiente.' : '.');
+    if (r.borradas > 0 || r.pendiente) log(`[retencion] ${resumen}`);
+    await avisar('up', resumen);
+  } catch (error) {
+    log(`[retencion] no se pudieron borrar las conversaciones viejas: ${nombreError(error)}`);
+    reportarError(error, { cola: COLA_RETENCION_CONVERSACIONES });
+    await avisar('down', `No se pudieron borrar: ${nombreError(error)}`);
+  }
 }
 
 /** Solo el tipo y el código: el mensaje de la BD puede traer la URL con credenciales. */
