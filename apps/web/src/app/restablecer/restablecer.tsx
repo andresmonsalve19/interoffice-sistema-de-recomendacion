@@ -146,15 +146,31 @@ export function Restablecer() {
     setEnviando(false);
   }
 
-  const textoTitulo =
-    estado.tipo === 'vencido' ? 'Este enlace ya no sirve' : 'Cree una contraseña nueva';
+  const textoTitulo = {
+    revisando: 'Revisando el enlace',
+    error: 'No pudimos revisar el enlace',
+    vencido: 'Este enlace ya no sirve',
+    listo: 'Cree una contraseña nueva',
+  }[estado.tipo];
+  const idError = `${idExplicacion}-error`;
+
+  // El título de la pestaña sigue al de la página (WCAG 2.4.2).
+  useEffect(() => {
+    document.title = `${textoTitulo} · Asesor Interoffice`;
+  }, [textoTitulo]);
 
   return (
     <Tarjeta className="flex flex-col gap-5 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
       <h1
         ref={titulo}
         tabIndex={-1}
-        aria-describedby={estado.tipo === 'revisando' ? undefined : idExplicacion}
+        aria-describedby={
+          estado.tipo === 'revisando'
+            ? undefined
+            : estado.tipo === 'error'
+              ? `${idExplicacion} ${idError}`
+              : idExplicacion
+        }
         className={`rounded-sm text-[1.3125rem] leading-tight font-bold text-indigo sm:text-[1.625rem] ${FOCO}`}
       >
         {textoTitulo}
@@ -169,14 +185,16 @@ export function Restablecer() {
       {estado.tipo === 'error' ? (
         <div className="flex flex-col gap-4">
           <p id={idExplicacion} className="text-suave">
-            No pudimos revisar el enlace.
+            Revise su conexión e intente de nuevo.
           </p>
-          <RegionMensaje mensaje={estado.mensaje} />
+          <RegionMensaje id={idError} mensaje={estado.mensaje} />
           <Boton
             variante="secundario"
             onClick={() => {
               setEstado({ tipo: 'revisando' });
               setIntento((n) => n + 1);
+              // El botón desaparece mientras se revisa: el foco no se pierde.
+              titulo.current?.focus();
             }}
           >
             Intentar de nuevo
@@ -249,6 +267,12 @@ export function Restablecer() {
           <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Guardando…">
             Guardar y entrar
           </Boton>
+          <a
+            href="/"
+            className={`self-center rounded-sm font-semibold text-marino underline-offset-2 hover:underline ${FOCO}`}
+          >
+            Volver al inicio
+          </a>
         </form>
       ) : null}
     </Tarjeta>

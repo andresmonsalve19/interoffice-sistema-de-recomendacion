@@ -149,6 +149,12 @@ function PanelCarrito({
     setCuentaAntes(cuenta);
     if (cuentaAntes !== null && cuenta > cuentaAntes) setDesplegado(true);
   }
+  // Un error al leer el carrito también lo abre: plegado no se vería ni se podría reintentar.
+  const [errorAntes, setErrorAntes] = useState(errorCarga);
+  if (errorCarga !== errorAntes) {
+    setErrorAntes(errorCarga);
+    if (errorCarga) setDesplegado(true);
+  }
 
   useEffect(() => {
     const posicion = quitada.current;
@@ -460,7 +466,7 @@ function PanelCarrito({
           {ayuda}
           {!desplegado && carrito && cuenta > 0 ? (
             <p className="text-sm text-tinta tabular-nums">
-              Total: <span className="font-semibold">{pesos(carrito.totales.total)}</span>
+              Total con IVA: <span className="font-semibold">{pesos(carrito.totales.total)}</span>
             </p>
           ) : null}
         </div>
