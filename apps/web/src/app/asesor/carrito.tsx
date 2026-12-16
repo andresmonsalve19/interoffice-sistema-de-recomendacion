@@ -578,7 +578,7 @@ function Linea({
       className={`flex gap-3 border-b border-filete py-3.5 ${bloquear ? 'border-l-4 border-l-error pl-3' : confirmarCantidad ? 'border-l-4 border-l-aviso pl-3' : ''}`}
     >
       {/* La miniatura (B93): se ve qué producto es. Decorativa, el nombre va al lado. */}
-      <div className="rounded-md border border-filete bg-white">
+      <div className="shrink-0 self-start rounded-md border border-filete bg-white">
         <Foto imagen={linea.imagen} tamano={56} decorativa />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
