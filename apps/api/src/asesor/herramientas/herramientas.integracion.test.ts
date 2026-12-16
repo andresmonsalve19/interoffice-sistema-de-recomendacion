@@ -59,8 +59,11 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
 
   const unico = () => `ZQ${randomInt(0, 1e9)}`;
   /** Una palabra inventada, sin números (para buscarla por palabras). */
+  // Termina en «o»: con la «s» queda «-os», que el lematizador del español quita igual que la
+  // «o» sola. Con una letra final al azar, el plural a veces no llegaba a la misma raíz y la
+  // prueba fallaba de vez en cuando.
   const palabraUnica = () =>
-    `zafir${Array.from({ length: 6 }, () => String.fromCharCode(97 + randomInt(0, 26))).join('')}`;
+    `zafir${Array.from({ length: 6 }, () => String.fromCharCode(97 + randomInt(0, 26))).join('')}o`;
 
   async function categoria(bd: Bd) {
     const slug = `asesor-${unico().toLowerCase()}`;
@@ -368,8 +371,14 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
 
         const todas = await ids({ texto: `sillas ${palabra}s ERGONÓMICAS` });
         expect(todas[0]).toBe(disponible.id);
-        expect(todas).toEqual(expect.arrayContaining([agotada.id, sinBrazos.id]));
         expect(todas).not.toContain(inactiva.id);
+        // Solo la palabra en plural: «sillas» empata con todas las sillas del catálogo y el tope de
+        // 15 podía dejar por fuera a la agotada o a la sin brazos.
+        const conPalabra = await ids({ texto: `${palabra}s` });
+        expect(conPalabra).toEqual(
+          expect.arrayContaining([disponible.id, agotada.id, sinBrazos.id]),
+        );
+        expect(conPalabra).not.toContain(inactiva.id);
 
         expect(await ids({ texto: palabra, soloDisponibles: true })).not.toContain(agotada.id);
         expect(await ids({ texto: palabra, tipo: 'PARTE' })).toEqual([parte.id]);
