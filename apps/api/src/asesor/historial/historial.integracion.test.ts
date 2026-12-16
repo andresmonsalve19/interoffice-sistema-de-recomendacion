@@ -405,6 +405,40 @@ describe.skipIf(!conBd)('Conversaciones guardadas del cliente', { timeout: TOPE_
     });
   });
 
+  it('las de más de 90 días no se muestran ni se abren, aunque sigan en la BD (B91)', async () => {
+    await conApp(prisma, async (contexto) => {
+      const { bd } = contexto;
+      const yo = await cliente(bd);
+      const mia = await entrar(contexto, yo.id, yo.documento);
+      const dia = 24 * 60 * 60_000;
+      const vieja = await conversacion(bd, mia.sesionId, [
+        { rol: 'USUARIO', contenido: 'Una pregunta de hace mucho' },
+      ]);
+      const reciente = await conversacion(bd, mia.sesionId, [
+        { rol: 'USUARIO', contenido: 'Una pregunta de hace 89 días' },
+      ]);
+      await bd.conversation.update({
+        where: { id: vieja },
+        data: { createdAt: new Date(Date.now() - 91 * dia) },
+      });
+      await bd.conversation.update({
+        where: { id: reciente },
+        data: { createdAt: new Date(Date.now() - 89 * dia) },
+      });
+
+      const lista = await contexto.web('GET', RUTA, undefined, { galleta: mia.galleta });
+      const ids = lista.json<{ conversaciones: Resumen[] }>().conversaciones.map((c) => c.id);
+      expect(ids).toContain(reciente);
+      expect(ids).not.toContain(vieja);
+
+      const abrir = await contexto.web('POST', `${RUTA}/${vieja}/abrir`, undefined, {
+        galleta: mia.galleta,
+      });
+      expect(abrir.statusCode).toBe(404);
+      expect(abrir.body).not.toContain('hace mucho');
+    });
+  });
+
   it('una conversación llena se abre para leerla y avisa que no se puede seguir', async () => {
     await conApp(prisma, async (contexto) => {
       const { bd } = contexto;

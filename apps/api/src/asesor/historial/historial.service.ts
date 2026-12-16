@@ -1,15 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sinNotaDelGuardian } from '@interoffice/ai';
-import { MAX_IDS_TARJETAS } from '@interoffice/shared';
+import { limiteRetencionConversaciones, MAX_IDS_TARJETAS } from '@interoffice/shared';
 import type { ClientePrisma } from '@interoffice/db';
 import { ErrorApi } from '../../comun/error-api.js';
-import { PRISMA } from '../../configuracion.js';
+import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { ChatService, IP_EVALUACION, LIMITES_CHAT } from '../chat/chat.service.js';
 
 /**
- * Cuántas conversaciones ve el cliente en «Conversaciones» (las más recientes). Provisional,
- * como la retención, que sigue por definir (context/12 B91, docs/03 §43).
+ * Cuántas conversaciones ve el cliente en «Conversaciones» (las más recientes; context/12 B91,
+ * docs/03 §43). Además, solo las de los últimos `RETENCION_CONVERSACIONES_DIAS`: el worker borra
+ * las más viejas cada noche y, mientras tanto, aquí ya no se ven ni se abren.
  */
 export const MAX_CONVERSACIONES_CLIENTE = 30;
 /** Largo del título de cada conversación: el inicio del primer mensaje del cliente. */
@@ -106,6 +107,7 @@ export class HistorialService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(RELOJ) private readonly reloj: Reloj,
   ) {}
 
   async listar(sesion: SesionValidada): Promise<ResumenConversacion[]> {
@@ -129,6 +131,7 @@ export class HistorialService {
         AND s."ipHash" <> ${IP_EVALUACION}
         AND s."otpVerificadoAt" >= cl."contrasenaAt"
         AND c."suprimidaAt" IS NULL AND c.estado = 'ACTIVA'
+        AND c."createdAt" >= ${limiteRetencionConversaciones(this.reloj())}
         AND u.preguntas > 0
       ORDER BY u.ultimo DESC, c.id DESC
       LIMIT ${MAX_CONVERSACIONES_CLIENTE}
@@ -171,6 +174,7 @@ export class HistorialService {
         AND s."otpVerificadoAt" >= cl."contrasenaAt"
         AND c."suprimidaAt" IS NULL
         AND c.estado = 'ACTIVA'
+        AND c."createdAt" >= ${limiteRetencionConversaciones(this.reloj())}
     `;
     if (movidas === 0) {
       throw new ErrorApi(
