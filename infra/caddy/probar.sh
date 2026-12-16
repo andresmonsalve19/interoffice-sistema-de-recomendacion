@@ -112,6 +112,9 @@ done
 codigo="$(aviso -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
   "http://127.0.0.1:$PUERTO_AVISO/api/push/$FICHA_PRUEBA")"
 [[ "$codigo" == 404 ]] && ok "aviso: con Upgrade responde 404" || no "aviso: con Upgrade respondió $codigo"
+codigo="$(aviso --request-target 'http://kuma:3001/socket.io/?EIO=4' "http://127.0.0.1:$PUERTO_AVISO/")"
+[[ "$codigo" == 404 ]] && ok "aviso: destino absoluto al Socket.IO responde 404" ||
+  no "aviso: destino absoluto al Socket.IO respondió $codigo"
 sin_ficha() {
   if grep -q "$FICHA_PRUEBA" <<<"$(docker logs "$NOMBRE" 2>&1)"; then
     no "aviso, $1: el log guarda la ficha"
