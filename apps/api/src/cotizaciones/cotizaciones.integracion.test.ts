@@ -4,6 +4,7 @@ import {
   COLA_ENVIAR_COTIZACION,
   type CotizacionCreada,
   pesos,
+  VERSION_HABEAS_DATA,
 } from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -62,7 +63,12 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
     return { id, referencia };
   }
 
-  async function clienteEn(bd: Bd, lista: string, email = 'cliente.prueba@ejemplo.co') {
+  async function clienteEn(
+    bd: Bd,
+    lista: string,
+    email = 'cliente.prueba@ejemplo.co',
+    origen: 'ADMIN' | 'REGISTRO' = 'ADMIN',
+  ) {
     return bd.client.create({
       data: {
         tipo: 'PERSONA_NATURAL',
@@ -71,7 +77,11 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
         nombre: 'Cliente de prueba',
         email,
         priceListId: lista,
-        origen: 'ADMIN',
+        origen,
+        // Quien se registra solo acepta la autorización de datos al registrarse.
+        ...(origen === 'REGISTRO'
+          ? { habeasDataAt: new Date(), habeasDataVersion: VERSION_HABEAS_DATA }
+          : {}),
         esPrueba: true,
       },
       select: { id: true, documento: true },
@@ -286,6 +296,65 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       });
       const r = await cotizar(contexto.web, g, { conversacionId: ajena.id });
       expect(r.statusCode).toBe(404);
+    }));
+
+  it('un cliente registrado solo tiene tope por buzón: lleno, se guarda sin correo', () =>
+    conApp(prisma, async (contexto) => {
+      const p = await producto(contexto.bd, 1000, 900);
+      const { l1 } = await listas(contexto.bd);
+      const correo = 'destino.limite@ejemplo.co';
+      const max = REGLAS_COTIZACION.cotizarCorreo.max;
+      // Varios clientes registrados solos con el mismo buzón (una etiqueta +algo llega al mismo).
+      let enviadas = 0;
+      for (let c = 0; enviadas < max; c++) {
+        const cliente = await clienteEn(
+          contexto.bd,
+          l1,
+          `destino.limite+${c}@ejemplo.co`,
+          'REGISTRO',
+        );
+        const g = await contexto.entrarCliente(cliente.documento);
+        await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
+        for (let i = 0; i < REGLAS_COTIZACION.cotizarSesion.max && enviadas < max; i++) {
+          const r = await cotizar(contexto.web, g);
+          expect(r.statusCode).toBe(201);
+          expect(cuerpo<CotizacionCreada>(r)).toMatchObject({ correoEnCamino: true });
+          enviadas++;
+        }
+      }
+      const cliente = await clienteEn(contexto.bd, l1, correo, 'REGISTRO');
+      const g = await contexto.entrarCliente(cliente.documento);
+      await fijar(contexto.web, g, { productoId: p.id, cantidad: 1 });
+      const encolados = contexto.encolados.length;
+      const excedida = await cotizar(contexto.web, g);
+      // Nadie se queda sin cotizar porque se llenó el tope: se guarda, sin correo, y lo dice.
+      expect(excedida.statusCode).toBe(201);
+      const sinCorreo = cuerpo<CotizacionCreada>(excedida);
+      expect(sinCorreo).toMatchObject({ correoEnCamino: false, sinCorreo: 'tope' });
+      expect(
+        await contexto.bd.quote.findUniqueOrThrow({
+          where: { id: sinCorreo.id },
+          select: { envioEstado: true },
+        }),
+      ).toEqual({ envioEstado: 'NO_ENVIADA' });
+      expect(contexto.encolados.length).toBe(encolados);
+      const pdf = await contexto.web(
+        'GET',
+        `/api/cliente/cotizaciones/${sinCorreo.id}/pdf`,
+        undefined,
+        { galleta: g },
+      );
+      expect(pdf.statusCode).toBe(200);
+      // Un cliente que cargó Interoffice, con ese mismo correo, no cuenta en el tope.
+      const cargado = await clienteEn(contexto.bd, l1, correo);
+      const gc = await contexto.entrarCliente(cargado.documento);
+      await fijar(contexto.web, gc, { productoId: p.id, cantidad: 1 });
+      const suya = await cotizar(contexto.web, gc);
+      expect(suya.statusCode).toBe(201);
+      expect(cuerpo<CotizacionCreada>(suya)).toMatchObject({
+        correoEnCamino: true,
+        sinCorreo: null,
+      });
     }));
 
   it('si la cola no responde, la cotización queda guardada y marcada', () =>

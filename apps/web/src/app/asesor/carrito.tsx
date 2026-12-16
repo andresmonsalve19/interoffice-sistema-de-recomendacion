@@ -334,9 +334,11 @@ function PanelCarrito({
                 <p>
                   {creada.correoEnCamino && creada.correo
                     ? `La enviamos a ${creada.correo}. Puede tardar unos minutos en llegar.`
-                    : creada.sinCorreo === 'sin_destino'
-                      ? 'Quedó guardada, pero no tenemos un correo registrado para enviarla. Descárguela aquí o escríbanos.'
-                      : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
+                    : creada.sinCorreo === 'tope'
+                      ? 'Quedó guardada, pero hoy no podemos enviar más cotizaciones por correo. Descárguela aquí o escríbanos.'
+                      : creada.sinCorreo === 'sin_destino'
+                        ? 'Quedó guardada, pero no tenemos un correo registrado para enviarla. Descárguela aquí o escríbanos.'
+                        : 'Quedó guardada, pero no pudimos enviar el correo. Descárguela aquí o escríbanos.'}
                 </p>
                 {desactualizada ? (
                   <p className="mt-2 font-medium">

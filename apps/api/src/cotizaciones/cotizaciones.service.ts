@@ -89,8 +89,25 @@ export class Semaforo {
   }
 }
 
+/** El correo registrado del cliente de la sesión, al que va la cotización. */
+export interface DestinoParaCotizar {
+  correo: string;
+  /** El cliente se registró solo: su correo nadie lo verificó (ADR-036). */
+  registradoSolo: boolean;
+}
+
 export interface PedidoCotizacion {
   conversacionId?: string | undefined;
+  /**
+   * `false` si un tope del correo se llenó (docs/03 §30): la cotización se guarda igual
+   * (`NO_ENVIADA`) y se descarga, pero el correo no se encola.
+   */
+  enviarCorreo?: boolean;
+  /**
+   * El correo con que el controlador contó los topes. Si en la transacción es otro (el admin lo
+   * cambió entre las dos lecturas), no se envía: ese correo no se contó.
+   */
+  correoContado?: string | null | undefined;
 }
 
 /**
@@ -174,6 +191,8 @@ export class CotizacionesService {
 
       // Siempre al correo registrado del cliente de la sesión: nunca a uno que escriba el cliente.
       const correo = await correoRegistrado(tx, lista.clientId);
+      const otroCorreo = pedido.correoContado !== undefined && correo !== pedido.correoContado;
+      const enviarCorreo = correo !== null && (pedido.enviarCorreo ?? true) && !otroCorreo;
       // La copia a comercial se copia al cotizar: si el admin la cambia después, esta
       // cotización sale a quien estaba fijado (y así lo ve el panel).
       const copiaA = correo
@@ -207,7 +226,7 @@ export class CotizacionesService {
           total: BigInt(totales.total),
           enviadaA: correo ? [correo] : [],
           copiaA,
-          ...(correo ? {} : { envioEstado: 'NO_ENVIADA' as const }),
+          ...(enviarCorreo ? {} : { envioEstado: 'NO_ENVIADA' as const }),
           items: {
             create: conPrecio.map((l, orden) => ({
               productId: l.tipo === 'producto' ? l.id : null,
@@ -227,6 +246,7 @@ export class CotizacionesService {
       return {
         ...cotizacion,
         correo,
+        enviarCorreo,
         totales,
         lineas: lineas.length,
       };
@@ -245,6 +265,10 @@ export class CotizacionesService {
     if (creada.correo === null) {
       this.registro.warn(`Cotización ${creada.id} guardada sin correo: el cliente no está activo`);
       return { ...respuesta, correoEnCamino: false, sinCorreo: 'sin_destino' };
+    }
+    if (!creada.enviarCorreo) {
+      this.registro.warn(`Cotización ${creada.id} guardada sin correo: tope del día`);
+      return { ...respuesta, correoEnCamino: false, sinCorreo: 'tope' };
     }
     const trabajo: TrabajoEnvioCotizacion = { cotizacionId: creada.id };
     try {
@@ -328,6 +352,21 @@ export class CotizacionesService {
       sujetaAConfirmacion: l.sujetaAConfirmacion,
       motivo: l.motivo,
     }));
+  }
+
+  /**
+   * El correo registrado del cliente de la sesión y si se registró solo, o `null` si ya no está
+   * activo. El controlador lo usa para los topes del correo; al cotizar se vuelve a leer en la
+   * transacción.
+   */
+  async destinoParaCotizar(sesion: SesionValidada): Promise<DestinoParaCotizar | null> {
+    const cliente = await this.bd.client.findFirst({
+      where: { id: sesion.clienteVerificadoId, activo: true },
+      select: { email: true, origen: true },
+    });
+    return cliente
+      ? { correo: cliente.email, registradoSolo: cliente.origen === 'REGISTRO' }
+      : null;
   }
 
   private async destino(sesion: SesionValidada): Promise<CarritoCliente['destino']> {

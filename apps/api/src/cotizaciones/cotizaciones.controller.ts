@@ -11,13 +11,13 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { MAX_UNIDADES_LINEA } from '@interoffice/shared';
+import { buzonDe, MAX_UNIDADES_LINEA } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { pipeId, uuid } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { agruparIp } from '../identificacion/ip.js';
-import { Limitador, type Regla } from '../identificacion/limitador.js';
+import { ErrorLimite, Limitador, type Regla } from '../identificacion/limitador.js';
 import { GuardiaCliente, SesionDelCliente } from '../sesion-cliente/guardia-cliente.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
 import { CotizacionesService } from './cotizaciones.service.js';
@@ -25,12 +25,20 @@ import { CotizacionesService } from './cotizaciones.service.js';
 const MINUTO = 60_000;
 const HORA = 60 * MINUTO;
 
+/** La clave del tope global: uno solo para todas las sesiones. */
+const TODAS = 'todas';
+
 /**
  * Límites del carrito y la cotización (docs/03 §30). El correo sale siempre al correo registrado
- * del cliente, y toda sesión es de un cliente que entró con su contraseña (ADR-036): bastan los
- * topes por sesión y por conexión, que niegan la cotización (429). Valores provisionales
- * (context/12 B62, B63). Los nombres de las reglas no cambian: son las claves de los conteos
- * guardados.
+ * del cliente. Los topes por sesión y por conexión niegan la cotización (429).
+ *
+ * La contraseña prueba que quien entra es quien se registró, no que el correo sea suyo: nadie
+ * verifica el correo del registro (ADR-036). Para los clientes que se registraron solos cuentan
+ * además el buzón de destino, la conexión en el día y el total del día (`TOPES_CORREO`): que la
+ * web no sirva para llenarle el buzón a un tercero ni para gastar la cuota del proveedor de la
+ * que salen los avisos de contraseña. Llenos, solo dejan la cotización sin correo: se guarda y
+ * se descarga. Los que cargó Interoffice no los cuentan. Valores provisionales (context/12 B62,
+ * B63). Los nombres de las reglas no cambian: son las claves de los conteos guardados.
  */
 export const REGLAS_COTIZACION = {
   carritoSesion: {
@@ -59,6 +67,39 @@ export const REGLAS_COTIZACION = {
     ventanaMs: HORA,
     mensaje: 'Demasiadas cotizaciones desde esta conexión. Intente más tarde.',
   },
+  /**
+   * Por buzón de destino (`buzonDe`: sin `+etiqueta` y, en Gmail, sin puntos). Se guarda su
+   * huella, no el correo.
+   */
+  cotizarCorreo: {
+    nombre: 'cotizar-correo',
+    max: 10,
+    ventanaMs: 24 * HORA,
+    mensaje: 'Ese correo ya recibió varias cotizaciones hoy. Intente mañana.',
+  },
+  /**
+   * Correos a clientes registrados solos desde una conexión en un día (IPv6 por /64): una sola
+   * conexión no se lleva el cupo global.
+   */
+  cotizarEscritoIp: {
+    nombre: 'cotizar-escrito-ip',
+    max: 20,
+    ventanaMs: 24 * HORA,
+    mensaje: 'Esta conexión ya envió varias cotizaciones por correo hoy.',
+  },
+  /**
+   * Todas las cotizaciones por correo de clientes registrados solos, en un día. Por debajo de la
+   * cuota diaria del proveedor (context/12 C3): si alguien abusa, los avisos de contraseña y las
+   * cotizaciones de los demás clientes siguen saliendo.
+   */
+  cotizarEscritoGlobal: {
+    nombre: 'cotizar-escrito-global',
+    max: 100,
+    ventanaMs: 24 * HORA,
+    mensaje:
+      'Por hoy no podemos enviar más cotizaciones por correo. Escríbale a comercial o intente ' +
+      'mañana.',
+  },
   pdfSesion: {
     nombre: 'cotizacion-pdf-sesion',
     max: 30,
@@ -73,6 +114,13 @@ export const REGLAS_COTIZACION = {
     mensaje: 'Demasiadas descargas desde esta conexión. Espere unos minutos.',
   },
 } as const satisfies Record<string, Regla>;
+
+/** Los topes que, llenos, dejan la cotización sin correo en lugar de negarla. */
+const TOPES_CORREO = new Set<string>([
+  REGLAS_COTIZACION.cotizarCorreo.nombre,
+  REGLAS_COTIZACION.cotizarEscritoIp.nombre,
+  REGLAS_COTIZACION.cotizarEscritoGlobal.nombre,
+]);
 
 /**
  * Como la herramienta del cotizador (ADR-017): un producto o un paquete, uno solo. `cantidad`
@@ -154,8 +202,31 @@ export class CotizacionesClienteController {
       { regla: REGLAS_COTIZACION.cotizarSesion, valor: sesion.id },
       { regla: REGLAS_COTIZACION.cotizarIp, valor: ip },
     ]);
+    // Un cliente que se registró solo escribió su correo sin probarlo: cuentan el buzón, la
+    // conexión y el día. Un tope lleno deja la cotización sin correo, no la niega.
+    let correoContado: string | null | undefined;
+    let enviarCorreo = true;
     try {
-      return await this.cotizaciones.crear(sesion, cuerpo);
+      const destino = await this.cotizaciones.destinoParaCotizar(sesion);
+      if (destino?.registradoSolo) {
+        correoContado = destino.correo;
+        usados.push(
+          ...(await this.limitador.consumir([
+            { regla: REGLAS_COTIZACION.cotizarCorreo, valor: buzonDe(destino.correo) },
+            { regla: REGLAS_COTIZACION.cotizarEscritoIp, valor: ip },
+            { regla: REGLAS_COTIZACION.cotizarEscritoGlobal, valor: TODAS },
+          ])),
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof ErrorLimite && TOPES_CORREO.has(error.regla ?? ''))) {
+        await this.limitador.liberar(usados);
+        throw error;
+      }
+      enviarCorreo = false;
+    }
+    try {
+      return await this.cotizaciones.crear(sesion, { ...cuerpo, enviarCorreo, correoContado });
     } catch (error) {
       // Un carrito que no se podía enviar o un dato que falta no gasta el cupo.
       await this.limitador.liberar(usados);

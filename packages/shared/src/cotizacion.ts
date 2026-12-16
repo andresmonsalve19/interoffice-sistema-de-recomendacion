@@ -95,10 +95,12 @@ export interface CotizacionCreada {
    */
   correoEnCamino: boolean;
   /**
-   * Por qué no salió el correo: `cola` si la cola no respondió y `sin_destino` si el cliente ya
-   * no está activo (no hay a dónde enviarla).
+   * Por qué no salió el correo: `tope` si el buzón, la conexión o el total del día llegaron a su
+   * límite (solo cuentan los clientes que se registraron solos; la cotización no se le niega a
+   * nadie por eso), `cola` si la cola no respondió y `sin_destino` si el cliente ya no está
+   * activo (no hay a dónde enviarla).
    */
-  sinCorreo: 'cola' | 'sin_destino' | null;
+  sinCorreo: 'tope' | 'cola' | 'sin_destino' | null;
 }
 
 /** Lo que se dice de una línea por encima del stock, sin decir cuánto hay (context/12 B45). */
