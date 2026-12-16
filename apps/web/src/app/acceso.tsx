@@ -809,7 +809,7 @@ function AyudaEntrada() {
   return (
     <details className="group text-sm text-suave">
       <summary
-        className={`flex cursor-pointer list-none items-center justify-center gap-1.5 rounded-sm py-1 font-semibold text-marino underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden ${FOCO}`}
+        className={`flex cursor-pointer list-none min-h-11 items-center justify-center gap-1.5 rounded-sm py-1 font-semibold text-marino underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden ${FOCO}`}
       >
         ¿Olvidó su contraseña o no puede entrar?
         <svg

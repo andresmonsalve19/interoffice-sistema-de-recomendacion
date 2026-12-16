@@ -51,12 +51,15 @@ const PILDORA = `inline-flex min-h-11 items-center gap-1.5 rounded-full px-1 tex
 /** Una fila: el ícono, el rótulo y su contenido, alineados en dos columnas. */
 function Fila({ icono, rotulo, children }: { icono: string; rotulo: string; children: ReactNode }) {
   return (
+    // Dentro de un <dl>, cada grupo solo lleva <dt> y <dd>: el ícono va en el <dt> (axe).
     <div className="grid grid-cols-[1.25rem_1fr] gap-x-3 gap-y-0.5 py-3 first:pt-0 last:pb-0">
-      <span className="row-span-2 pt-0.5 text-indigo">
-        <Trazo d={icono} />
-      </span>
-      <dt className="text-xs font-semibold tracking-wide text-suave uppercase">{rotulo}</dt>
-      <dd className="min-w-0 text-[0.9375rem] text-tinta">{children}</dd>
+      <dt className="col-span-2 flex items-center gap-3 text-xs font-semibold tracking-wide text-suave uppercase">
+        <span className="text-indigo">
+          <Trazo d={icono} />
+        </span>
+        {rotulo}
+      </dt>
+      <dd className="col-start-2 min-w-0 text-[0.9375rem] text-tinta">{children}</dd>
     </div>
   );
 }

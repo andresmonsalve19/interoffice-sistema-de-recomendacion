@@ -28,13 +28,19 @@ const esSinSesion = (e: unknown) =>
 export function VistaConversaciones({
   refTitulo,
   actual,
+  respondiendo,
   alAbierta,
+  alVolver,
   alSinSesion,
 }: {
   refTitulo: Ref<HTMLHeadingElement>;
   /** La conversación que está en el chat, si hay una. */
   actual: string | null;
+  /** Offi está respondiendo en el chat: abrir otra cortaría la respuesta. */
+  respondiendo: boolean;
   alAbierta: (conversacion: ConversacionGuardada, titulo: string) => void;
+  /** Vuelve al chat sin pedir nada (la conversación ya está en pantalla). */
+  alVolver: () => void;
   alSinSesion: () => void;
 }) {
   const idTitulo = useId();
@@ -43,6 +49,16 @@ export function VistaConversaciones({
   const [abriendo, setAbriendo] = useState<string | null>(null);
   const [errorAbrir, setErrorAbrir] = useState<string | null>(null);
   const control = useRef<AbortController | null>(null);
+
+  /** Lee la lista otra vez; si el foco quedó en la nada (el botón se fue), va al título. */
+  const recargar = useCallback(() => {
+    setEstado({ tipo: 'cargando' });
+    setIntento((n) => n + 1);
+    requestAnimationFrame(() => {
+      const enfocado = document.activeElement;
+      if (!enfocado || enfocado === document.body) document.getElementById(idTitulo)?.focus();
+    });
+  }, [idTitulo]);
 
   useEffect(() => {
     const c = new AbortController();
@@ -61,6 +77,14 @@ export function VistaConversaciones({
   const abrir = useCallback(
     async (resumen: ResumenConversacion) => {
       if (abriendo) return;
+      // La que está en pantalla no se pide otra vez: se vuelve a ella tal como está.
+      if (resumen.id === actual) return alVolver();
+      if (respondiendo) {
+        setErrorAbrir(
+          'Offi todavía está respondiendo. Espere a que termine, o deténgala en el chat, para abrir otra conversación.',
+        );
+        return;
+      }
       control.current?.abort();
       const c = new AbortController();
       control.current = c;
@@ -75,7 +99,7 @@ export function VistaConversaciones({
         if (esSinSesion(e)) return alSinSesion();
         setErrorAbrir(mensajeDe(e));
         // Ya no está (otra pestaña la cerró, por ejemplo): se lee la lista otra vez.
-        if (esError(e, 'no_encontrado')) setIntento((n) => n + 1);
+        if (esError(e, 'no_encontrado')) recargar();
       } finally {
         if (control.current === c) {
           control.current = null;
@@ -83,7 +107,7 @@ export function VistaConversaciones({
         }
       }
     },
-    [abriendo, alAbierta, alSinSesion],
+    [abriendo, actual, respondiendo, alAbierta, alVolver, alSinSesion, recargar],
   );
 
   return (
@@ -108,6 +132,11 @@ export function VistaConversaciones({
       </header>
 
       <RegionMensaje mensaje={errorAbrir} />
+      {/* Montadas desde el principio, para que el lector de pantalla oiga cuando cambian. */}
+      <RegionMensaje mensaje={estado.tipo === 'error' ? estado.mensaje : null} />
+      <p role="status" className="sr-only">
+        {estado.tipo === 'lista' ? anuncioLista(estado.conversaciones.length) : ''}
+      </p>
 
       {estado.tipo === 'cargando' ? (
         <p className="text-suave">Cargando sus conversaciones…</p>
@@ -115,14 +144,7 @@ export function VistaConversaciones({
 
       {estado.tipo === 'error' ? (
         <div className="flex flex-col items-start gap-3">
-          <RegionMensaje mensaje={estado.mensaje} />
-          <Boton
-            variante="secundario"
-            onClick={() => {
-              setEstado({ tipo: 'cargando' });
-              setIntento((n) => n + 1);
-            }}
-          >
+          <Boton variante="secundario" onClick={recargar}>
             Intentar de nuevo
           </Boton>
         </div>
@@ -179,12 +201,15 @@ function Fila({
   alAbrir: (resumen: ResumenConversacion) => Promise<void>;
 }) {
   const idDetalle = useId();
+  const idNombre = useId();
+  const idAccion = useId();
   const preguntas = `${resumen.preguntas} ${resumen.preguntas === 1 ? 'pregunta' : 'preguntas'}`;
   return (
     <li>
-      {/* Toda la fila es el botón: el título es su nombre y la fecha, su descripción. */}
+      {/* Toda la fila es el botón: el título y «Abrir» son su nombre y la fecha, su descripción. */}
       <button
         type="button"
+        aria-labelledby={`${idNombre} ${idAccion}`}
         aria-describedby={idDetalle}
         aria-current={actual || undefined}
         aria-busy={abriendo || undefined}
@@ -193,7 +218,10 @@ function Fila({
         className={`group flex min-h-[72px] w-full items-center gap-4 px-4 py-3 text-left hover:bg-arena-clara aria-disabled:cursor-not-allowed sm:px-5 ${abriendo ? 'cursor-progress' : ''} focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-accion-osc`}
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="line-clamp-2 font-semibold break-words text-tinta group-hover:text-indigo">
+          <span
+            id={idNombre}
+            className="line-clamp-2 font-semibold break-words text-tinta group-hover:text-indigo"
+          >
             {resumen.titulo}
           </span>
           <span id={idDetalle} className="flex flex-wrap items-center gap-x-2 text-sm text-suave">
@@ -208,12 +236,21 @@ function Fila({
             ) : null}
           </span>
         </span>
-        <span className="shrink-0 text-sm font-semibold text-marino underline-offset-[3px] group-hover:underline">
+        <span
+          id={idAccion}
+          className="shrink-0 text-sm font-semibold text-marino underline-offset-[3px] group-hover:underline"
+        >
           {abriendo ? 'Abriendo…' : 'Abrir'}
         </span>
       </button>
     </li>
   );
+}
+
+/** Lo que oye el lector de pantalla cuando llega la lista. */
+function anuncioLista(cuantas: number): string {
+  if (cuantas === 0) return 'Todavía no tiene conversaciones guardadas.';
+  return cuantas === 1 ? '1 conversación guardada.' : `${cuantas} conversaciones guardadas.`;
 }
 
 /** El punto que separa la fecha y las preguntas: el lector de pantalla oye una pausa. */

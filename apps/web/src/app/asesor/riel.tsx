@@ -123,7 +123,13 @@ export function Riel({
           className={`mb-2 flex items-center rounded-[12px] bg-white font-semibold text-indigo shadow-[3px_3px_0_rgb(0_0_0/0.18)] hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white ${forma}`}
         >
           <Icono d={ICONOS.nueva} />
-          {abierto ? 'Nueva conversación' : 'Nueva'}
+          {abierto ? (
+            'Nueva conversación'
+          ) : (
+            <span>
+              Nueva<span className="sr-only"> conversación</span>
+            </span>
+          )}
         </button>
       ) : null}
       {/* Enlaces de la misma página: cambian la vista sin recargar (no se pierde la conversación). */}

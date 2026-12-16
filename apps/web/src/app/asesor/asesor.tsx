@@ -50,7 +50,7 @@ import { VistaContacto } from './contacto-comercial';
 import { VistaConversaciones } from './conversaciones';
 import { Icono, ICONOS, ItemSalir, Riel } from './riel';
 import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
-import { HASH_VISTA, type Vista, vistaDeHash } from './vistas';
+import { HASH_VISTA, TITULO_VISTA, type Vista, vistaDeHash } from './vistas';
 
 type EstadoSesion =
   | { tipo: 'cargando' }
@@ -264,8 +264,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   }, []);
   useEffect(() => () => window.clearTimeout(relojAnuncio.current), []);
 
-  /** Corta lo que esté en curso y borra las tarjetas guardadas (traen precios de la sesión). */
-  const olvidar = useCallback(() => {
+  /**
+   * Corta lo que esté en curso y borra las tarjetas guardadas (traen precios de la sesión). Al
+   * cambiar de conversación en la misma sesión se conservan: la lista de precios es la misma.
+   */
+  const olvidar = useCallback((conservarTarjetas = false) => {
     generacion.current += 1;
     const c = control.current;
     control.current = null;
@@ -275,7 +278,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     controlCarrito.current?.abort();
     controlCarrito.current = null;
     setCargandoCarrito(false);
-    cargadas.current = {};
+    if (!conservarTarjetas) cargadas.current = {};
   }, []);
 
   /**
@@ -497,6 +500,19 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   // Al cambiar de vista: el chat vuelve a donde estaba (o al final, si lo seguía) y las otras
   // empiezan arriba. El foco va al título de la vista o a la conversación (WCAG 2.4.3).
   const vistaAnterior = useRef<Vista>('chat');
+  // El título de la pestaña dice en qué vista está (WCAG 2.4.2); el del chat es el de la página.
+  const tituloPagina = useRef<string | null>(null);
+  useEffect(() => {
+    tituloPagina.current ??= document.title;
+    document.title =
+      vista === 'chat' ? tituloPagina.current : `${TITULO_VISTA[vista]} · ${tituloPagina.current}`;
+  }, [vista]);
+  useEffect(
+    () => () => {
+      if (tituloPagina.current) document.title = tituloPagina.current;
+    },
+    [],
+  );
   useLayoutEffect(() => {
     const antes = vistaAnterior.current;
     vistaAnterior.current = vista;
@@ -517,11 +533,13 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     }
   }, [vista]);
 
-  // El alto del composer fijo, para que el desplazamiento (al tabular o al seguir la respuesta)
-  // no deje lo enfocado debajo de él (WCAG 2.4.11): lo usa `scroll-padding-bottom` en globals.css.
+  // El alto de lo fijo abajo (el composer en el chat; en las otras vistas, el menú del celular),
+  // para que el desplazamiento (al tabular o al seguir la respuesta) no deje lo enfocado debajo
+  // de él (WCAG 2.4.11): lo usa `scroll-padding-bottom` en globals.css.
   const listo = sesion.tipo === 'listo';
+  const barraAbajo = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const caja = composer.current;
+    const caja = vista === 'chat' ? composer.current : barraAbajo.current;
     if (!listo || !caja || typeof ResizeObserver !== 'function') return;
     const raiz = document.documentElement;
     const medir = () => {
@@ -537,7 +555,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       window.removeEventListener('resize', medir);
       raiz.style.removeProperty('--alto-composer');
     };
-  }, [listo]);
+  }, [listo, vista]);
 
   const cambiarAsesor = (id: string, cambio: (m: MensajeAsesor) => MensajeAsesor) =>
     setMensajes((lista) => lista.map((m) => (m.id === id && m.rol === 'asesor' ? cambio(m) : m)));
@@ -658,7 +676,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   function nuevaConversacion(evento: { detail: number }) {
     setConfirmar(null);
     origenConfirmar.current = null;
-    olvidar();
+    olvidar(true);
     conversacion.current = null;
     setUltimoMensaje(null);
     setTarjetas({});
@@ -666,8 +684,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     setComparar([]);
     setErrorEnvio(null);
     setErrorAgregar(null);
-    setBorrador('');
-    setRecuperado(false);
+    // Lo escrito y no enviado se queda: puede ser justo la primera pregunta de la nueva.
     setAnuncio('Nueva conversación.');
     // En táctil, el foco en el campo abriría el teclado: va a la conversación, salvo con teclado.
     posicionChat.current = 'final';
@@ -675,39 +692,63 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     else irA('chat', () => alQuitarControl(evento));
   }
 
+  /** «Abrir» en la conversación que ya está en el chat: se vuelve a ella tal como está. */
+  const alVolverAlChat = useCallback(() => irA('chat'), [irA]);
+
   /** Las tarjetas de una conversación guardada, en lotes del tope de la API, con un anuncio. */
   async function cargarTarjetasGuardadas(lista: MensajeAsesor[], titulo: string) {
     const gen = generacion.current;
-    const ids = [...new Set(lista.flatMap((m) => m.ids))];
-    const conTarjetas = new Set(lista.filter((m) => m.ids.length > 0).map((m) => m.id));
-    const marcar = (estado: EstadoTarjetas) =>
-      setMensajes((actual) =>
-        actual.map((m) =>
-          m.rol === 'asesor' && conTarjetas.has(m.id) ? { ...m, tarjetas: estado } : m,
-        ),
-      );
     const abierta = `Se abrió la conversación «${titulo}».`;
-    if (ids.length === 0) return setAnuncio(abierta);
+    const conTarjetas = lista.filter((m) => m.ids.length > 0);
+    if (conTarjetas.length === 0) return setAnuncio(abierta);
     controlTarjetas.current ??= new AbortController();
     const senal = controlTarjetas.current.signal;
+    // Lotes uno tras otro (no en paralelo: comparten el límite de /tarjetas con el chat), con los
+    // mensajes en orden; cada mensaje queda listo, o con su error, cuando llegan los suyos.
     const lotes: string[][] = [];
-    for (let i = 0; i < ids.length; i += MAX_IDS_TARJETAS)
-      lotes.push(ids.slice(i, i + MAX_IDS_TARJETAS));
-    try {
-      const nuevas = (await Promise.all(lotes.map((lote) => pedirTarjetas(lote, senal)))).flat();
-      if (generacion.current !== gen) return;
-      const todas = { ...cargadas.current };
-      for (const t of nuevas) todas[t.id] = t;
-      cargadas.current = todas;
-      setTarjetas(todas);
-      marcar('listas');
-      setAnuncio(abierta);
-    } catch (e) {
-      if (generacion.current !== gen) return;
-      if (esSinSesion(e)) return alInicio();
-      marcar('error');
-      setAnuncio(`${abierta} No pudimos mostrar los productos.`);
+    let lote: string[] = [];
+    const vistos = new Set<string>();
+    for (const m of conTarjetas) {
+      for (const id of m.ids) {
+        if (vistos.has(id)) continue;
+        vistos.add(id);
+        lote.push(id);
+        if (lote.length === MAX_IDS_TARJETAS) {
+          lotes.push(lote);
+          lote = [];
+        }
+      }
     }
+    if (lote.length > 0) lotes.push(lote);
+    const pedidos = new Set<string>();
+    const fallidos = new Set<string>();
+    const actualizar = () =>
+      setMensajes((actual) =>
+        actual.map((m) => {
+          if (m.rol !== 'asesor' || m.ids.length === 0 || m.tarjetas !== 'cargando') return m;
+          if (m.ids.some((id) => fallidos.has(id))) return { ...m, tarjetas: 'error' };
+          return m.ids.every((id) => pedidos.has(id)) ? { ...m, tarjetas: 'listas' } : m;
+        }),
+      );
+    for (const ids of lotes) {
+      // Lo que ya está (de esta sesión) no se pide otra vez.
+      const faltan = ids.filter((id) => !cargadas.current[id]);
+      try {
+        const nuevas = faltan.length > 0 ? await pedirTarjetas(faltan, senal) : [];
+        if (generacion.current !== gen) return;
+        const todas = { ...cargadas.current };
+        for (const t of nuevas) todas[t.id] = t;
+        cargadas.current = todas;
+        setTarjetas(todas);
+      } catch (e) {
+        if (generacion.current !== gen) return;
+        if (esSinSesion(e)) return alInicio();
+        for (const id of ids) fallidos.add(id);
+      }
+      for (const id of ids) pedidos.add(id);
+      actualizar();
+    }
+    setAnuncio(fallidos.size > 0 ? `${abierta} No pudimos mostrar algunos productos.` : abierta);
   }
 
   /**
@@ -717,7 +758,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const alAbierta = (guardada: ConversacionGuardada, titulo: string) => {
     setConfirmar(null);
     origenConfirmar.current = null;
-    olvidar();
+    olvidar(true);
     conversacion.current = guardada.id;
     setUltimoMensaje(null);
     setTarjetas({});
@@ -836,6 +877,13 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     void ultimas.current.enviar(`Muéstreme otra opción parecida a ${nombre} (${referencia}).`);
   }, []);
   const alOtraOpcion = enCurso ? null : otraOpcion;
+  // «Su mensaje N» y «Respuesta N», cada uno con su cuenta: una conversación guardada puede tener
+  // dos mensajes seguidos del cliente (una respuesta que no llegó a guardarse).
+  const numeros = useMemo(() => {
+    let cliente = 0;
+    let asesor = 0;
+    return mensajes.map((m) => (m.rol === 'cliente' ? ++cliente : ++asesor));
+  }, [mensajes]);
   const leerConversacion = useCallback(() => conversacion.current, []);
 
   // Estables entre renders: así, mientras llega el texto, las respuestas ya dadas no se repintan.
@@ -1060,14 +1108,14 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
             m.rol === 'cliente' ? (
               <div key={m.id} className="flex justify-end">
                 <div className="max-w-[min(85%,440px)] rounded-[16px_16px_4px_16px] border-[1.5px] border-indigo bg-white px-4 py-2.5">
-                  <h2 className="sr-only">Su mensaje {Math.floor(i / 2) + 1}</h2>
+                  <h2 className="sr-only">Su mensaje {numeros[i]}</h2>
                   <p className="break-words whitespace-pre-wrap">{m.texto}</p>
                 </div>
               </div>
             ) : (
               <RespuestaAsesor
                 key={m.id}
-                numero={Math.floor(i / 2) + 1}
+                numero={numeros[i] ?? 1}
                 ultima={i === mensajes.length - 1}
                 alReintentar={i === mensajes.length - 1 ? alReintentar : null}
                 mensaje={m}
@@ -1238,14 +1286,18 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         <VistaConversaciones
           refTitulo={tituloVista}
           actual={conversacionEnPantalla(mensajes)}
+          respondiendo={enCurso}
           alAbierta={alAbierta}
+          alVolver={alVolverAlChat}
           alSinSesion={alSinSesion}
         />
       ) : null}
       {vista === 'contacto' ? <VistaContacto refTitulo={tituloVista} /> : null}
       {vista !== 'chat' ? (
         // Fuera del chat, el menú de abajo queda pegado al borde inferior.
-        <div className="sticky bottom-0 z-10 -mx-4 mt-auto sm:-mx-6 lg:hidden">{menuCelular}</div>
+        <div ref={barraAbajo} className="sticky bottom-0 z-10 -mx-4 mt-auto sm:-mx-6 lg:hidden">
+          {menuCelular}
+        </div>
       ) : null}
 
       <Comparacion

@@ -140,6 +140,10 @@ test('abre una conversación guardada con sus productos, su voto y la sigue', as
   await expect(historial).toHaveAttribute('aria-current', 'page');
   const titulo = page.getByRole('heading', { name: 'Conversaciones', level: 2 });
   await expect(titulo).toBeFocused();
+  await expect(page).toHaveTitle(/^Conversaciones · /);
+  await expect(
+    page.getByRole('status').filter({ hasText: '2 conversaciones guardadas.' }),
+  ).toBeAttached();
   await expect(page.getByRole('textbox', { name: 'Escriba su mensaje' })).toBeHidden();
   const fila = page.getByRole('button', { name: /Sillas para la sala de espera/ });
   await expect(fila).toHaveAccessibleDescription(/^Hoy, .* ?, 2 preguntas$/);
@@ -172,11 +176,51 @@ test('abre una conversación guardada con sus productos, su voto y la sigue', as
   await expect(fila).toHaveAccessibleDescription(/, En pantalla$/);
   await expect(fila).toHaveAttribute('aria-current', 'true');
 
+  // Abrir la que está en pantalla vuelve a ella tal como está, sin pedirla otra vez.
+  await fila.click();
+  await expect(page).toHaveURL(/#chat$/);
+  await expect(page.getByText('También la hay en negro.', { exact: true })).toBeVisible();
+  expect(abiertas).toEqual(['POST']);
+  await page.goBack();
+  await expect(titulo).toBeVisible();
+
   // «Nueva conversación» vuelve al chat vacío y lo de antes queda en la lista.
   await page.getByRole('main').getByRole('button', { name: 'Nueva conversación' }).click();
   await expect(page).toHaveURL(/#chat$/);
   await expect(page.getByText('una opción')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Escriba su mensaje' })).toBeFocused();
+});
+
+test('mientras Offi responde no se abre otra conversación', async ({ page }) => {
+  const { abiertas } = await simular(page);
+  let soltar = () => {};
+  const espera = new Promise<void>((r) => {
+    soltar = r;
+  });
+  // La respuesta no termina hasta el final de la prueba.
+  await page.route('**/api/cliente/chat', async (ruta) => {
+    await espera;
+    await ruta.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+      body: RESPUESTA_CHAT,
+    });
+  });
+  await page.goto('/asesor');
+  await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Detener' })).toBeVisible();
+
+  await secciones(page)
+    .getByRole('link', { name: /Conversaciones|Historial/ })
+    .click();
+  await page.getByRole('button', { name: /Repuestos para una silla gerente/ }).click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Offi todavía está respondiendo' }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/#conversaciones$/);
+  expect(abiertas).toEqual([]);
+  soltar();
 });
 
 test('una conversación llena se lee, pero no se sigue', async ({ page }) => {
@@ -221,7 +265,7 @@ test('«Contacto» tiene su vista con los teléfonos, el WhatsApp y el horario',
 });
 
 test.describe('en un celular', () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
 
   test('la barra de abajo lleva a las vistas y cabe sin barra horizontal', async ({ page }) => {
     await simular(page);

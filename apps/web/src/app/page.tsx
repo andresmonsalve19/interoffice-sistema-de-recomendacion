@@ -36,7 +36,7 @@ export default function Inicio() {
       tabIndex={-1}
       className="flex w-full flex-1 flex-col focus:outline-none lg:min-h-dvh lg:flex-row"
     >
-      <section className="flex min-w-0 flex-col bg-white px-5 pt-[18px] sm:px-8 sm:pt-8 lg:basis-2/3 lg:shrink-0 lg:grow-0 lg:px-16 lg:pt-12">
+      <section className="flex min-w-0 flex-col bg-white px-5 pt-[18px] sm:px-8 sm:pt-8 lg:basis-3/5 lg:shrink-0 xl:basis-2/3 lg:grow-0 lg:px-16 lg:pt-12">
         <Image
           src="/marca/logo-interoffice.webp"
           alt="Interoffice"
@@ -78,7 +78,7 @@ export default function Inicio() {
       </section>
       <section
         aria-label="Identificación"
-        className="flex flex-1 items-start justify-center bg-sol px-5 py-6 sm:px-8 sm:py-10 lg:basis-1/3 lg:items-start lg:pt-[12vh] lg:border-l lg:border-filete lg:px-10 lg:py-10 xl:px-14"
+        className="flex flex-1 items-start justify-center bg-sol px-5 py-6 sm:px-8 sm:py-10 lg:basis-2/5 lg:items-start xl:basis-1/3 lg:pt-[12vh] lg:border-l lg:border-filete lg:px-10 lg:py-10 xl:px-14"
       >
         <div className="w-full max-w-[440px] lg:max-w-[520px]">
           <Acceso claveSitio={claveSitioTurnstile()} />

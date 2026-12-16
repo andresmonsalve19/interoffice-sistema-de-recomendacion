@@ -11,6 +11,13 @@ export const HASH_VISTA: Record<Vista, string> = {
   contacto: '#contacto',
 };
 
+/** El nombre de cada vista en el título de la pestaña (el chat lleva el de la página). */
+export const TITULO_VISTA: Record<Vista, string> = {
+  chat: 'Chat',
+  conversaciones: 'Conversaciones',
+  contacto: 'Contacto',
+};
+
 /**
  * La vista de un hash. `null` si el hash no es de una vista: «Saltar al contenido» (#contenido)
  * solo mueve el foco y deja la vista como está.

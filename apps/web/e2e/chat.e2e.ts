@@ -159,9 +159,11 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   await expect(page.getByRole('heading', { name: 'Respuesta 2 de Offi' })).toBeAttached();
 
   // Nueva conversación no pide confirmar (la de antes queda guardada, ADR-037), limpia el chat
-  // y no manda el id anterior.
+  // y no manda el id anterior. Lo escrito y no enviado se queda en el campo.
+  await campo.fill('Borrador sin enviar');
   await page.getByRole('main').getByRole('button', { name: 'Nueva conversación' }).click();
   await expect(page.getByRole('heading', { name: 'Respuesta 1 de Offi' })).toHaveCount(0);
+  await expect(campo).toHaveValue('Borrador sin enviar');
   await expect(page.getByText('Puede empezar con una de estas preguntas:')).toBeVisible();
   await campo.fill('Otra pregunta');
   await enviar.click();
