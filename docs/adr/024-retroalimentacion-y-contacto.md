@@ -37,3 +37,8 @@ La tarea 6.4 pide que el cliente califique las respuestas del asesor con 👍 o 
 - **Junto al pie** (que ya muestra los teléfonos, con WhatsApp, y el correo en todas las páginas), el botón del encabezado acerca el contacto sin bajar hasta el final del chat. _Cambiado el 2026-12-15:_ ya no hay pie ni botón en el encabezado (diseño aprobado). El contacto se abre en una ventana desde «Contacto» del menú lateral y del menú de abajo, y desde «Hablar con un asesor» en «Mi cotización» (ADR-021).
 - **Los valores son provisionales** (B64).
 - **La imagen Docker de la API debe reconstruirse** para usar la ruta nueva.
+
+## Enmienda (2026-12-15): calificación y contacto como en el diseño
+
+- **Calificación.** El grupo pregunta «¿Le fue útil esta respuesta?» con «👍 Sí, me ayudó» y «👎 No del todo», y una nota pequeña invita a escribirle a Offi qué buscaba o qué esperaba. Tras 👎, el campo opcional se llama «¿Qué esperaba que le respondiera?». La API no cambia.
+- **Contacto sin ventana.** Como en el diseño aprobado (AsesorChat y ChatCel), el contacto ya no es un diálogo modal. En el escritorio, «Hablar con un asesor» de «Mi cotización» y «Contacto» del menú lateral abren y cierran una tarjeta debajo del botón (`aria-expanded`). En el celular, «Contacto» del menú de abajo abre una hoja sobre el menú, sin bloquear la página, con «Cerrar», que devuelve el foco al botón.

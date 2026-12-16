@@ -5,6 +5,20 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin, **Configuración**: el correo de comercial que recibe una copia oculta de cada cotización (opcional, con reautenticación y auditoría). El detalle de una cotización muestra a qué correo salió la copia (context/12 B4).
+
+### Cambiado
+- La cotización se envía siempre al correo registrado del cliente: ya no se escribe un correo en «Mi cotización» (ADR-023, enmienda).
+- Web del cliente: el contacto con comercial se abre como en el diseño, en una tarjeta debajo de «Hablar con un asesor» en el escritorio y en una hoja sobre el menú en el celular, sin ventana modal (ADR-024, enmienda).
+- La calificación pregunta «¿Le fue útil esta respuesta?» con «Sí, me ayudó» y «No del todo», y una nota invita a contarle a Offi qué esperaba.
+- Cabecera y caja de escribir con un fondo lila suave que separa el chat sin bordes; la cabecera queda fija también en el escritorio. «Nueva conversación» se ve más (índigo con un +). Sin el aviso «Precios de su lista + IVA»; «Mi cotización» dice «Mi selección + IVA 19%».
+- Tarjetas de producto centradas: título, referencia, estado, características y precio al centro, botón a todo el ancho y los botones alineados entre tarjetas vecinas.
+
+### Corregido
+- Agregar varios productos seguidos a la cotización ya no se bloquea mientras Offi responde: los clics se ponen en fila.
+- Los botones, las casillas y las etiquetas que se pueden pulsar muestran la mano al pasar el mouse, en la web y en el panel.
+
 ## [0.10.1] - 2026-12-15
 
 ### Cambiado
