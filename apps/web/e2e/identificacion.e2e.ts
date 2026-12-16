@@ -14,15 +14,17 @@ async function esperarVerificacion(pagina: Page) {
 
 async function identificar(
   pagina: Page,
-  datos: { tipo: 'Persona natural' | 'Empresa'; doc?: string; numero: string; dv?: string },
+  datos: { tipo: 'Persona natural' | 'Empresa'; numero: string; dv?: string },
 ) {
   await pagina.goto('/');
   await expect(
     pagina.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
   ).toBeVisible();
-  await pagina.getByRole('radio', { name: datos.tipo }).check();
-  if (datos.doc) await pagina.getByRole('radio', { name: datos.doc }).check();
-  await pagina.getByRole('textbox', { name: /NIT|Número de/ }).fill(datos.numero);
+  const nit = datos.tipo === 'Empresa';
+  await pagina.getByLabel('Tipo de documento').selectOption(nit ? 'NIT' : 'CC');
+  await pagina
+    .getByRole('textbox', { name: nit ? 'NIT (sin el DV)' : 'Número de documento' })
+    .fill(datos.numero);
   if (datos.dv !== undefined)
     await pagina.getByRole('textbox', { name: 'DV', exact: true }).fill(datos.dv);
   await esperarVerificacion(pagina);
@@ -82,7 +84,7 @@ test('lista 2: pide el código del correo, rechaza uno equivocado y entra con el
   const campo = page.getByRole('textbox', { name: `Código de ${DIGITOS_CODIGO} dígitos` });
   const equivocado = (codigo === '0'.repeat(DIGITOS_CODIGO) ? '1' : '0').repeat(DIGITOS_CODIGO);
   await campo.fill(equivocado);
-  await page.getByRole('button', { name: 'Verificar' }).click();
+  await page.getByRole('button', { name: 'Continuar' }).click();
   await expect(page.getByText(/El código no es correcto/)).toBeVisible();
   await expect(campo).toBeFocused();
   await expect(campo).toHaveAttribute('aria-invalid', 'true');
@@ -92,7 +94,7 @@ test('lista 2: pide el código del correo, rechaza uno equivocado y entra con el
   await expect(titulo).toBeVisible();
 
   await campo.fill(codigo);
-  await page.getByRole('button', { name: 'Verificar' }).click();
+  await page.getByRole('button', { name: 'Continuar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
   await expect(page.getByText(`¡Hola, ${cliente.nombre}! 👋 Soy Offi`)).toBeVisible();
   await salir(page);
@@ -106,14 +108,11 @@ test('no registrado: se registra con autorización de datos y entra con la lista
   await identificar(page, { tipo: 'Persona natural', numero });
 
   await expect(page.getByRole('heading', { name: 'Regístrese para continuar' })).toBeVisible();
-  await expect(page.getByText('No encontramos ese documento.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Número de cédula de ciudadanía' })).toHaveValue(
-    numero,
-  );
+  await expect(page.getByText(`No encontramos el documento ${numero}.`)).toBeVisible();
 
   // Sin datos: cada campo dice qué falta y el foco va al primero.
   await esperarVerificacion(page);
-  await page.getByRole('button', { name: 'Registrarme' }).click();
+  await page.getByRole('button', { name: 'Continuar' }).click();
   await expect(page.getByRole('textbox', { name: 'Nombre completo' })).toBeFocused();
   await expect(page.getByText('Debe autorizar el tratamiento de sus datos.')).toBeVisible();
   await expect(page.getByText(/Revise los \d campos marcados\./)).toBeVisible();
@@ -126,7 +125,7 @@ test('no registrado: se registra con autorización de datos y entra con la lista
     .getByRole('checkbox', { name: 'Acepto la autorización de tratamiento de datos personales' })
     .check();
   await esperarVerificacion(page);
-  await page.getByRole('button', { name: 'Registrarme' }).click();
+  await page.getByRole('button', { name: 'Continuar' }).click();
 
   await expect(page).toHaveURL(/\/asesor$/);
   await expect(page.getByRole('heading', { name: 'Offi · su asesor' })).toBeVisible();

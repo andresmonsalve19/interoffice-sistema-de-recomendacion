@@ -5,6 +5,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-15
+
+### Cambiado
+- Web del cliente fiel al diseño aprobado: la entrada tiene la lista «Tipo de documento» y botones «Continuar»; ya no hay pie. En el escritorio, Offi tiene el menú lateral índigo plegable (Offi, Contacto, Salir) y «Mi cotización» fija a la derecha. En el celular, cabecera índigo, barra de la cotización con el subtotal + IVA, menú de abajo y la cotización a pantalla completa con «Volver con Offi». El contacto con comercial se abre en una hoja con «Llamar» y «Escribir» (ADR-021 y ADR-024 actualizados).
+
+### Corregido
+- Accesibilidad del rediseño: la cabecera fija no tapa lo enfocado, la página actual del menú no se marca solo con color, los errores del documento en el registro se anuncian y el aviso de Turnstile se lee.
+
 ## [0.10.0] - 2026-12-15
 
 ### Agregado

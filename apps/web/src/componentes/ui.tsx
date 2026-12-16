@@ -20,6 +20,8 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className' | 'aria-descr
   error?: string | null;
   /** Id de otro texto que también describe el campo (un párrafo de la pantalla, por ejemplo). */
   describidoPor?: string;
+  /** Clases extra del campo (el código, por ejemplo, va grande y espaciado). */
+  claseCampo?: string;
 };
 
 /**
@@ -60,7 +62,14 @@ function useDescripcion(
 }
 
 /** Campo con etiqueta visible, ayuda y error ligados con `aria-describedby`. */
-export function Campo({ etiqueta, ayuda, error, describidoPor, ...props }: PropsCampo) {
+export function Campo({
+  etiqueta,
+  ayuda,
+  error,
+  describidoPor,
+  claseCampo = '',
+  ...props
+}: PropsCampo) {
   const { id, props: aria, textos } = useDescripcion(ayuda, error, describidoPor);
   return (
     <div className="flex flex-col gap-1.5">
@@ -73,9 +82,80 @@ export function Campo({ etiqueta, ayuda, error, describidoPor, ...props }: Props
         className={`min-h-[46px] rounded-boton border-[1.5px] bg-white px-3 py-2.5 text-base text-tinta placeholder:text-suave read-only:bg-arena-clara disabled:bg-arena-clara ${
           // borde-campo sobre blanco: 3,8:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
           error ? 'border-error' : 'border-borde-campo'
-        } ${FOCO}`}
+        } ${claseCampo} ${FOCO}`}
         {...props}
       />
+      {textos}
+    </div>
+  );
+}
+
+type PropsSelector<T extends string> = Omit<
+  ComponentProps<'select'>,
+  'id' | 'className' | 'aria-describedby' | 'value' | 'onChange'
+> & {
+  etiqueta: string;
+  valor: T;
+  /** Opciones `[valor, texto]`. */
+  opciones: readonly (readonly [T, string])[];
+  alCambiar: (valor: T) => void;
+  ayuda?: ReactNode;
+  error?: string | null;
+  /** Mientras se envía: no cambia (un `select` no tiene solo lectura). */
+  bloqueado?: boolean;
+};
+
+/** Lista desplegable nativa con etiqueta visible: en el celular abre el selector del sistema. */
+export function Selector<T extends string>({
+  etiqueta,
+  valor,
+  opciones,
+  alCambiar,
+  ayuda,
+  error,
+  bloqueado = false,
+  ...props
+}: PropsSelector<T>) {
+  const { id, props: aria, textos } = useDescripcion(ayuda, error);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-semibold text-tinta">
+        {etiqueta}
+      </label>
+      <div className="relative">
+        <select
+          id={id}
+          {...aria}
+          value={valor}
+          aria-disabled={bloqueado || undefined}
+          onChange={(e) => {
+            const elegido = opciones.find(([opcion]) => opcion === e.target.value);
+            if (!bloqueado && elegido) alCambiar(elegido[0]);
+          }}
+          className={`min-h-[46px] w-full cursor-pointer appearance-none rounded-boton border-[1.5px] bg-white py-2.5 pr-10 pl-3 text-base text-tinta ${
+            error ? 'border-error' : 'border-borde-campo'
+          } ${FOCO}`}
+          {...props}
+        >
+          {opciones.map(([opcion, texto]) => (
+            <option key={opcion} value={opcion}>
+              {texto}
+            </option>
+          ))}
+        </select>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-indigo"
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </div>
       {textos}
     </div>
   );
@@ -124,6 +204,8 @@ type PropsOpciones<T extends string> = {
   alCambiar: (valor: T) => void;
   /** Mientras se envía: no cambia (los campos de texto quedan de solo lectura). */
   bloqueado?: boolean;
+  /** Dos o tres opciones en una sola barra: la elegida va rellena de índigo. */
+  segmentado?: boolean;
 };
 
 /**
@@ -137,15 +219,27 @@ export function Opciones<T extends string>({
   opciones,
   alCambiar,
   bloqueado = false,
+  segmentado = false,
 }: PropsOpciones<T>) {
   return (
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1.5 text-sm font-semibold text-tinta">{leyenda}</legend>
-      <div className="flex flex-wrap gap-2">
+      <div
+        className={
+          segmentado
+            ? 'grid auto-cols-fr grid-flow-col rounded-boton border-[1.5px] border-indigo bg-white p-0.5'
+            : 'flex flex-wrap gap-2'
+        }
+      >
         {opciones.map(([opcion, texto]) => (
           <label
             key={opcion}
-            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-boton border-[1.5px] border-borde-campo bg-white px-3 has-checked:border-indigo has-checked:bg-lila has-checked:text-indigo has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-accion-osc"
+            className={
+              segmentado
+                ? // La elegida se ve por el relleno y por el peso del texto (WCAG 1.4.1).
+                  'group/opcion flex min-h-11 forced-colors:has-checked:outline-3 forced-colors:has-checked:outline-offset-[-3px] cursor-pointer items-center justify-center rounded-[8px] px-3 text-center text-indigo has-checked:bg-indigo has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-accion-osc [&:not(:has(:checked))]:hover:bg-lila'
+                : 'flex min-h-11 cursor-pointer items-center gap-2 rounded-boton border-[1.5px] border-borde-campo bg-white px-3 has-checked:border-indigo has-checked:bg-lila has-checked:text-indigo has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-accion-osc'
+            }
           >
             <input
               type="radio"
@@ -156,9 +250,13 @@ export function Opciones<T extends string>({
                 if (!bloqueado) alCambiar(opcion);
               }}
               aria-disabled={bloqueado || undefined}
-              className="size-4 accent-indigo focus-visible:outline-none"
+              className={segmentado ? 'sr-only' : 'size-4 accent-indigo focus-visible:outline-none'}
             />
-            <span className="text-base font-medium">{texto}</span>
+            <span
+              className={`text-base ${segmentado ? 'font-medium group-has-checked/opcion:font-semibold' : 'font-medium'}`}
+            >
+              {texto}
+            </span>
           </label>
         ))}
       </div>
@@ -167,7 +265,7 @@ export function Opciones<T extends string>({
 }
 
 type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
-  variante?: 'principal' | 'secundario' | 'peligro' | 'enlace';
+  variante?: 'principal' | 'secundario' | 'suave' | 'peligro' | 'enlace';
   /**
    * Mientras se envía: no responde (un doble envío cuenta como intento fallido) y se anuncia,
    * pero **no** se deshabilita: un botón deshabilitado pierde el foco y este cae al `<body>`
@@ -178,6 +276,8 @@ type PropsBoton = Omit<ComponentProps<'button'>, 'className'> & {
   ancho?: boolean;
   /** Solo un símbolo (− o +): al menos 44 × 44 px. */
   icono?: boolean;
+  /** La acción principal de un formulario: 50 px de alto, como en el diseño. */
+  grande?: boolean;
 };
 
 const VARIANTES = {
@@ -188,6 +288,8 @@ const VARIANTES = {
   // Marcado (aria-pressed): relleno índigo, que se distingue del borde a la vista (WCAG 1.4.11).
   secundario:
     'border-[1.5px] border-indigo bg-white text-indigo hover:bg-lila disabled:border-borde-campo disabled:text-suave aria-disabled:bg-lila aria-pressed:bg-indigo aria-pressed:text-white aria-pressed:hover:bg-indigo-osc',
+  // Acción de menos peso (cambiar el documento, pedir otro código): texto índigo, sin borde.
+  suave: 'text-indigo hover:bg-lila disabled:text-suave aria-disabled:text-suave',
   peligro:
     'bg-error text-white hover:bg-error-texto disabled:bg-error/60 aria-disabled:bg-error-texto',
   // Sin acción (aria-disabled): sin subrayado y en gris (6:1), así no parece un enlace.
@@ -201,6 +303,7 @@ export function Boton({
   textoOcupado,
   ancho = false,
   icono = false,
+  grande = false,
   disabled,
   children,
   type = 'button',
@@ -211,7 +314,9 @@ export function Boton({
   const forma =
     variante === 'enlace'
       ? 'min-h-11 px-1'
-      : `min-h-11 rounded-boton py-2 font-semibold ${icono ? 'min-w-11 px-3' : 'px-4'}`;
+      : `${grande ? 'min-h-[50px]' : 'min-h-11'} rounded-boton py-2 font-semibold ${
+          icono ? 'min-w-11 px-3' : variante === 'suave' ? 'px-2.5' : 'px-4'
+        }`;
   return (
     <button
       type={type}
@@ -321,7 +426,7 @@ export function RegionMensaje({
 export function Tarjeta({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
     <section
-      className={`rounded-tarjeta border border-filete bg-white p-5 shadow-tarjeta sm:p-8 ${className}`}
+      className={`rounded-tarjeta border border-filete bg-white p-5 shadow-tarjeta sm:px-9 sm:pt-9 sm:pb-8 ${className}`}
     >
       {children}
     </section>

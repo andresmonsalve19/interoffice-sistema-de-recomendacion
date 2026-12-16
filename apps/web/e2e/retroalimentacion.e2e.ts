@@ -91,7 +91,7 @@ async function entrarYPreguntar(pagina: Page) {
   await pagina.goto('/asesor');
   await expect(pagina.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   await pagina.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
-  await pagina.getByRole('button', { name: 'Enviar' }).click();
+  await pagina.getByRole('button', { name: 'Enviar', exact: true }).click();
   return pagina.getByRole('group', { name: '¿Le sirvió la respuesta 1?' });
 }
 
@@ -203,7 +203,7 @@ test('si la sesión vence al enviar, el mensaje vuelve al campo al entrar de nue
   await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   vencerAlEnviar();
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco sillas de visita');
-  await page.getByRole('button', { name: 'Enviar' }).click();
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toBeVisible();
 
@@ -222,7 +222,7 @@ test('lo que escribió un cliente no pasa a otro que se identifique en la misma 
   await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
   vencerAlEnviar();
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Mi celular es 3001234567');
-  await page.getByRole('button', { name: 'Enviar' }).click();
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toBeVisible();
 
   comoOtroCliente();
@@ -295,14 +295,19 @@ test('al llegar al inicio con la sesión de otra persona, no se le pasa el borra
 test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial', async ({ page }) => {
   await simular(page);
   await entrarYPreguntar(page);
+  // Está en «Mi cotización» y en el menú lateral («Contacto»); los dos abren la misma ventana.
   const boton = page.getByRole('button', { name: 'Hablar con un asesor' });
-  await expect(boton).toHaveAttribute('aria-expanded', 'false');
   await boton.click();
-  await expect(boton).toHaveAttribute('aria-expanded', 'true');
-  const panel = page.getByRole('heading', { name: 'Hablar con una persona del equipo comercial' });
-  await expect(panel).toBeVisible();
-  await expect(page.locator('a[href^="tel:"]').first()).toBeVisible();
-  await expect(page.locator('a[href^="mailto:"]').first()).toBeVisible();
-  await boton.click();
-  await expect(panel).toHaveCount(0);
+  const hoja = page.getByRole('dialog', { name: 'Hablar con una persona del equipo comercial' });
+  await expect(hoja).toBeVisible();
+  await expect(hoja.locator('a[href^="tel:"]').first()).toBeVisible();
+  await expect(hoja.locator('a[href^="mailto:"]').first()).toBeVisible();
+  await hoja.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(hoja).toBeHidden();
+  await expect(boton).toBeFocused();
+  await page
+    .getByRole('navigation', { name: 'Secciones' })
+    .getByRole('button', { name: 'Contacto' })
+    .click();
+  await expect(hoja).toBeVisible();
 });

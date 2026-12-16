@@ -79,8 +79,8 @@ async function simularAsesor(pagina: Page) {
  */
 async function entrar(pagina: Page) {
   await pagina.goto('/');
-  await pagina.getByRole('radio', { name: 'Persona natural' }).check();
-  await pagina.getByRole('textbox', { name: /Número de/ }).fill('9990000002');
+  await pagina.getByLabel('Tipo de documento').selectOption('CC');
+  await pagina.getByRole('textbox', { name: 'Número de documento' }).fill('9990000002');
   await expect(pagina.getByText('Verificación lista.')).toBeVisible();
   await pagina.getByRole('button', { name: 'Continuar' }).click();
   await expect(pagina).toHaveURL(/\/asesor$/);
@@ -104,7 +104,7 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
   await campo.fill('Busco una silla para gerencia');
   await expect(page.getByText('Envíe con el botón Enviar.')).toBeVisible();
-  const enviar = page.getByRole('button', { name: 'Enviar' });
+  const enviar = page.getByRole('button', { name: 'Enviar', exact: true });
   await enviar.click();
 
   await expect(page.getByText('Busco una silla para gerencia')).toBeVisible();
@@ -219,7 +219,7 @@ test('una respuesta que llega después de «Nueva conversación» no aparece', a
 
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
   await campo.fill('Busco una silla');
-  await page.getByRole('button', { name: 'Enviar' }).click();
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Detener' })).toBeVisible();
   await page.getByRole('button', { name: 'Nueva conversación' }).click();
   await page.getByRole('button', { name: 'Sí, empezar otra' }).click();
@@ -245,7 +245,7 @@ test('si el asesor no está disponible, el mensaje vuelve al campo con el aviso'
 
   const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
   await campo.fill('Hola');
-  await page.getByRole('button', { name: 'Enviar' }).click();
+  await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'no está disponible' })).toBeVisible();
   await expect(campo).toHaveValue('Hola');
   await expect(page.getByRole('link', { name: '313 529 34 49' }).first()).toBeVisible();

@@ -1,21 +1,13 @@
 import type { Metadata } from 'next';
-import { Encabezado } from '../../componentes/encabezado';
+import { cookies } from 'next/headers';
 import { Asesor } from './asesor';
+import { COOKIE_RIEL } from './preferencias';
 
 // Mismo formato que los pasos del inicio: «qué es · Asesor Interoffice» (WCAG 2.4.2).
 export const metadata: Metadata = { title: 'Offi, su asesor · Asesor Interoffice' };
 
-export default function PaginaAsesor() {
-  return (
-    <>
-      <Encabezado ancho="max-w-4xl" />
-      <main
-        id="contenido"
-        tabIndex={-1}
-        className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 pt-6 sm:px-6 focus:outline-none"
-      >
-        <Asesor />
-      </main>
-    </>
-  );
+/** La página de Offi: el menú, la conversación y la cotización los arma `Asesor`. */
+export default async function PaginaAsesor() {
+  const rielAbierto = (await cookies()).get(COOKIE_RIEL)?.value === 'abierto';
+  return <Asesor rielAbierto={rielAbierto} />;
 }

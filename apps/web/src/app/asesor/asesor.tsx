@@ -8,6 +8,7 @@ import {
   type TarjetaProducto as Datos,
   type ValorRetroalimentacion,
 } from '@interoffice/shared';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   type FormEvent,
@@ -37,11 +38,13 @@ import {
   type Respuesta,
   textos,
 } from '../../lib/flujo';
-import { textoPlano } from '../../lib/formato';
+import { pesos, textoPlano } from '../../lib/formato';
 import { calificar } from '../../lib/retroalimentacion';
 import { CANAL_SESION, leerSesion, MENSAJE_SALIDA, salir } from '../../lib/sesion';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
+import { HojaContacto } from './hoja-contacto';
+import { Icono, ICONOS, ItemSalir, Riel } from './riel';
 import { MAX_COMPARAR, TarjetaProducto } from './tarjeta-producto';
 
 type EstadoSesion =
@@ -105,6 +108,17 @@ const suscribirPuntero = (avisar: () => void) => {
   return () => consulta.removeEventListener('change', avisar);
 };
 
+/** Desde este ancho «Mi cotización» va fija a la derecha en vez de en un diálogo. */
+const ANCHO_LATERAL = '(min-width: 64rem)';
+const esAncho = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia(ANCHO_LATERAL).matches;
+const suscribirAncho = (avisar: () => void) => {
+  if (typeof window.matchMedia !== 'function') return () => undefined;
+  const consulta = window.matchMedia(ANCHO_LATERAL);
+  consulta.addEventListener('change', avisar);
+  return () => consulta.removeEventListener('change', avisar);
+};
+
 /** La activación vino del teclado (un clic de ratón o un toque tiene `detail` mayor que 0). */
 const conTeclado = (evento: { detail: number }) => evento.detail === 0;
 
@@ -152,7 +166,7 @@ const CON_CONTACTO = new Set(['asesor_no_disponible', 'cupo_diario']);
  * recomendado con el precio de su lista, comparación y «ver otra opción». La sesión y la lista
  * las revisa la API en cada llamada (docs/03 §16); sin sesión, se vuelve al inicio.
  */
-export function Asesor() {
+export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const router = useRouter();
   const idComposer = useId();
   const titulo = useRef<HTMLHeadingElement>(null);
@@ -207,8 +221,10 @@ export function Asesor() {
   // Confirmación antes de descartar la conversación (empezar otra o salir).
   const [confirmar, setConfirmar] = useState<'nueva' | 'salir' | null>(null);
   const [contactoAbierto, setContactoAbierto] = useState(false);
-  const idContacto = useId();
   const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
+  // En pantallas anchas el carrito va en la columna derecha; en las angostas, en un diálogo.
+  const lateral = useSyncExternalStore(suscribirAncho, esAncho, () => false);
+  if (lateral && carritoAbierto) setCarritoAbierto(false);
 
   // Se vacía la región antes de cada anuncio: así un texto igual al anterior también se lee.
   const relojAnuncio = useRef<number | undefined>(undefined);
@@ -682,23 +698,33 @@ export function Asesor() {
     [comparar, tarjetas],
   );
 
+  const alSalir = (e: { currentTarget: HTMLElement }) => {
+    origenConfirmar.current = e.currentTarget;
+    if (sesion.tipo !== 'listo' || mensajes.length === 0) void cerrar();
+    else setConfirmar(confirmar === 'salir' ? null : 'salir');
+  };
+  const abrirContacto = useCallback(() => setContactoAbierto(true), []);
+  const cerrarContacto = useCallback(() => setContactoAbierto(false), []);
+  const salirExpandido =
+    sesion.tipo === 'listo' && mensajes.length > 0 ? confirmar === 'salir' : undefined;
+  const riel = (
+    <Riel
+      alContacto={abrirContacto}
+      alSalir={alSalir}
+      saliendo={saliendo}
+      salirExpandido={salirExpandido}
+      inicialAbierto={rielAbierto}
+    />
+  );
+  const hojaContacto = <HojaContacto abierta={contactoAbierto} alCerrar={cerrarContacto} />;
+
   if (sesion.tipo !== 'listo') {
     return (
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-3">
-          <AvatarOffi className="size-12 shrink-0" />
-          <div>
-            <h1 className="text-2xl font-bold text-indigo">
-              Offi{' '}
-              <span className="font-sans text-base font-medium text-suave">
-                <span aria-hidden="true">· </span>su asesor
-              </span>
-            </h1>
-            {/* El mismo párrafo que con la sesión lista, en el HTML del servidor: el contenido
-                más grande se pinta sin esperar a leer la sesión (LCP, tarea 6.5). */}
-            {sesion.tipo === 'cargando' ? <p className="text-suave">{INTRODUCCION}</p> : null}
-          </div>
-        </div>
+      <Marco riel={riel} derecha={null}>
+        <Cabecera />
+        {/* El mismo párrafo que con la sesión lista, en el HTML del servidor: el contenido más
+            grande se pinta sin esperar a leer la sesión (LCP, tarea 6.5). */}
+        {sesion.tipo === 'cargando' ? <p className="text-suave">{INTRODUCCION}</p> : null}
         <RegionMensaje mensaje={sesion.tipo === 'error' ? sesion.mensaje : null} />
         {sesion.tipo === 'cargando' ? <p className="text-suave">Cargando…</p> : null}
         {sesion.tipo === 'error' ? (
@@ -716,92 +742,56 @@ export function Asesor() {
             </Boton>
           </div>
         ) : null}
-      </div>
+        {/* Sin sesión no hay menú de abajo en el celular: el contacto queda a la vista. */}
+        {sesion.tipo === 'error' ? <Contacto className="text-sm text-suave lg:hidden" /> : null}
+        <RegionMensaje mensaje={errorSalir} />
+        {hojaContacto}
+      </Marco>
     );
   }
 
+  const abrirCarrito = () => {
+    recargarCarrito();
+    setErrorAgregar(null);
+    setCarritoAbierto(true);
+  };
+  const productos = carrito?.lineas.length ?? 0;
+
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <AvatarOffi className="size-12 shrink-0" />
-          <div>
-            <h1
-              ref={titulo}
-              tabIndex={-1}
-              className={`rounded-sm text-2xl font-bold text-indigo ${FOCO}`}
-            >
-              Offi{' '}
-              <span className="font-sans text-base font-medium text-suave">
-                <span aria-hidden="true">· </span>su asesor
-              </span>
-            </h1>
-            <p className="text-suave">{INTRODUCCION}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Boton
-            variante="secundario"
-            aria-expanded={contactoAbierto}
-            aria-controls={idContacto}
-            onClick={() => setContactoAbierto((abierto) => !abierto)}
-          >
-            Hablar con un asesor
-          </Boton>
-          <Boton
-            variante="secundario"
-            aria-haspopup="dialog"
-            onClick={() => {
-              recargarCarrito();
-              setErrorAgregar(null);
-              setCarritoAbierto(true);
-            }}
-          >
-            Cotización
-            {unidades(carrito) > 0 ? (
-              <span className="min-w-6 rounded-full bg-indigo px-1.5 text-sm text-white tabular-nums">
-                {unidades(carrito)}
-                <span className="sr-only">{unidades(carrito) === 1 ? ' unidad' : ' unidades'}</span>
-              </span>
-            ) : null}
-          </Boton>
-          {mensajes.length > 0 ? (
-            <Boton
-              variante="secundario"
-              aria-expanded={confirmar === 'nueva'}
-              onClick={(e) => {
-                origenConfirmar.current = e.currentTarget;
-                setConfirmar(confirmar === 'nueva' ? null : 'nueva');
-              }}
-            >
-              Nueva conversación
-            </Boton>
-          ) : null}
-          <Boton
-            variante="secundario"
-            ocupado={saliendo}
-            textoOcupado="Saliendo…"
-            aria-expanded={mensajes.length > 0 ? confirmar === 'salir' : undefined}
+    <Marco
+      riel={riel}
+      derecha={
+        <Carrito
+          lateral={lateral}
+          abierto={carritoAbierto}
+          carrito={carrito}
+          errorCarga={errorCarrito}
+          cargando={cargandoCarrito}
+          leerConversacion={leerConversacion}
+          alCerrar={cerrarCarrito}
+          alCambiar={aplicarCambio}
+          alRecargar={recargarCarrito}
+          alSinSesion={alSinSesion}
+          alContacto={abrirContacto}
+        />
+      }
+    >
+      <Cabecera titulo={titulo}>
+        {mensajes.length > 0 ? (
+          <button
+            type="button"
+            aria-expanded={confirmar === 'nueva'}
             onClick={(e) => {
               origenConfirmar.current = e.currentTarget;
-              if (mensajes.length === 0) void cerrar();
-              else setConfirmar(confirmar === 'salir' ? null : 'salir');
+              setConfirmar(confirmar === 'nueva' ? null : 'nueva');
             }}
+            className="ml-auto min-h-11 rounded-boton px-2.5 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white lg:text-indigo lg:hover:bg-lila lg:focus-visible:outline-accion-osc"
           >
-            Salir
-          </Boton>
-        </div>
-      </div>
-      <div id={idContacto} hidden={!contactoAbierto}>
-        {contactoAbierto ? (
-          <div className="rounded-tarjeta border border-filete bg-white p-5 shadow-tarjeta">
-            <h2 className="text-lg font-bold text-indigo">
-              Hablar con una persona del equipo comercial
-            </h2>
-            <Contacto className="mt-1" />
-          </div>
+            Nueva conversación
+          </button>
         ) : null}
-      </div>
+      </Cabecera>
+      <p className="text-suave">{INTRODUCCION}</p>
       {confirmar ? (
         <Confirmacion
           texto={
@@ -831,7 +821,7 @@ export function Asesor() {
         ref={seccion}
         tabIndex={-1}
         aria-label="Conversación"
-        className="flex flex-1 flex-col gap-4 outline-none"
+        className="flex flex-1 flex-col gap-5 outline-none"
       >
         <MensajeOffi>
           <p>{saludoOffi(sesion.nombre)}</p>
@@ -861,7 +851,7 @@ export function Asesor() {
         {mensajes.map((m, i) =>
           m.rol === 'cliente' ? (
             <div key={m.id} className="flex justify-end">
-              <div className="max-w-[85%] rounded-[16px_16px_4px_16px] border-[1.5px] border-indigo bg-white px-4 py-2.5">
+              <div className="max-w-[min(85%,440px)] rounded-[16px_16px_4px_16px] border-[1.5px] border-indigo bg-white px-4 py-2.5">
                 <h2 className="sr-only">Su mensaje {Math.floor(i / 2) + 1}</h2>
                 <p className="break-words whitespace-pre-wrap">{m.texto}</p>
               </div>
@@ -886,10 +876,11 @@ export function Asesor() {
         <div ref={final} />
       </section>
 
-      {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. */}
+      {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. En el
+          celular lleva también la barra de la cotización y el menú de abajo (diseño ChatCel). */}
       <div
         ref={composer}
-        className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-filete bg-sol/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur [@media(max-height:30rem)]:static"
+        className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-sol/95 px-4 pt-3 backdrop-blur sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pb-[max(1rem,env(safe-area-inset-bottom))] [@media(max-height:30rem)]:static"
       >
         <RegionMensaje
           mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
@@ -936,8 +927,26 @@ export function Asesor() {
           </div>
         ) : null}
 
-        <form onSubmit={alEnviar} className="flex flex-col gap-1">
-          <label htmlFor={idComposer} className="text-sm font-medium">
+        {!lateral && productos > 0 && carrito ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={abrirCarrito}
+            className="flex min-h-12 items-center gap-3 rounded-boton bg-marino px-4 text-left text-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accion-osc"
+          >
+            <span className="min-w-0 flex-1 font-semibold">
+              Mi cotización <span aria-hidden="true">·</span> {productos}{' '}
+              {productos === 1 ? 'producto' : 'productos'}
+            </span>
+            <span className="tabular-nums">
+              {pesos(carrito.totales.subtotal)} <span className="text-sm">+ IVA</span>
+            </span>
+            <span className="font-semibold underline underline-offset-2">Ver</span>
+          </button>
+        ) : null}
+
+        <form onSubmit={alEnviar} className="flex flex-col gap-1.5">
+          <label htmlFor={idComposer} className="sr-only">
             Escriba su mensaje
           </label>
           {recuperado && borrador ? (
@@ -956,12 +965,14 @@ export function Asesor() {
               </Boton>
             </div>
           ) : null}
-          <div className="flex items-end gap-2">
+          {/* La caja del diseño: borde índigo y sombra corrida; el anillo de foco va en la caja. */}
+          <div className="flex items-end gap-2 rounded-tarjeta border-[1.5px] border-indigo bg-white py-2 pr-2 pl-4 shadow-[6px_6px_0_rgb(0_53_122/0.16)] has-[textarea:focus-visible]:outline-3 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accion-osc">
             <textarea
               ref={campo}
               id={idComposer}
               value={borrador}
-              rows={2}
+              rows={1}
+              placeholder="Escriba su mensaje…"
               maxLength={LARGO_MAXIMO_MENSAJE_CHAT}
               aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
               enterKeyHint={tactil ? 'enter' : 'send'}
@@ -980,7 +991,7 @@ export function Asesor() {
                   void enviar(borrador);
                 }
               }}
-              className={`max-h-40 min-h-11 flex-1 resize-y rounded-boton border border-borde-campo bg-white px-3 py-2 text-base ${FOCO}`}
+              className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-base outline-none [field-sizing:content] placeholder:text-suave"
             />
             {/* Un solo botón que cambia de acción: así el foco no se pierde al cambiar. */}
             <Boton
@@ -1008,27 +1019,183 @@ export function Asesor() {
               : null}
           </p>
         </form>
+
+        <MenuCelular
+          unidades={unidades(carrito)}
+          alCotizacion={abrirCarrito}
+          alContacto={abrirContacto}
+          alSalir={alSalir}
+          saliendo={saliendo}
+          salirExpandido={salirExpandido}
+        />
       </div>
 
-      <Carrito
-        abierto={carritoAbierto}
-        carrito={carrito}
-        errorCarga={errorCarrito}
-        cargando={cargandoCarrito}
-        leerConversacion={leerConversacion}
-        alCerrar={cerrarCarrito}
-        alCambiar={aplicarCambio}
-        alRecargar={recargarCarrito}
-        alSinSesion={alSinSesion}
-      />
-
+      {hojaContacto}
       <Comparacion
         tarjetas={enComparacion}
         abierta={comparacionAbierta}
         alCerrar={alCerrarComparacion}
         alQuitar={quitarDeComparacion}
       />
+    </Marco>
+  );
+}
+
+/**
+ * La estructura del diseño aprobado (AsesorChat): el menú índigo a la izquierda, la conversación
+ * al centro y «Mi cotización» a la derecha. En pantallas angostas la columna derecha no ocupa
+ * lugar (`display: contents`): el carrito es un diálogo.
+ */
+function Marco({
+  riel,
+  derecha,
+  children,
+}: {
+  riel: ReactNode;
+  derecha: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex w-full flex-1">
+      {riel}
+      {/* tabIndex -1: el enlace «Saltar al contenido» deja el foco aquí. */}
+      <main
+        id="contenido"
+        tabIndex={-1}
+        className="flex min-w-0 flex-[999_1_560px] flex-col focus:outline-none"
+      >
+        <div className="mx-auto flex w-full max-w-[880px] flex-1 flex-col gap-4 px-4 sm:px-6 lg:px-11 lg:pt-[26px]">
+          {children}
+        </div>
+      </main>
+      {/* Siempre está, también mientras carga: en el escritorio reserva su ancho (sin CLS). */}
+      <div className="max-lg:contents lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[clamp(340px,30vw,420px)] lg:shrink-0 lg:flex-col lg:border-l lg:border-filete lg:bg-white">
+        {derecha}
+      </div>
     </div>
+  );
+}
+
+/**
+ * El título: en el escritorio, «Offi · su asesor» sobre el fondo; en el celular, la barra índigo
+ * con el logo (ChatCel). Un solo h1 en los dos.
+ */
+function Cabecera({
+  titulo,
+  children,
+}: {
+  titulo?: React.Ref<HTMLHeadingElement>;
+  children?: ReactNode;
+}) {
+  // Fija arriba en el celular: publica su alto para que lo enfocado no quede debajo
+  // (WCAG 2.4.11, `scroll-padding-top` en globals.css), como el composer abajo.
+  const caja = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const cabecera = caja.current;
+    if (!cabecera) return;
+    const raiz = document.documentElement;
+    const medir = () => {
+      const fija = getComputedStyle(cabecera).position === 'sticky';
+      raiz.style.setProperty('--alto-cabecera', fija ? `${cabecera.offsetHeight}px` : '0px');
+    };
+    const observador = new ResizeObserver(medir);
+    observador.observe(cabecera);
+    window.addEventListener('resize', medir);
+    medir();
+    return () => {
+      observador.disconnect();
+      window.removeEventListener('resize', medir);
+      raiz.style.removeProperty('--alto-cabecera');
+    };
+  }, []);
+
+  return (
+    <header
+      ref={caja}
+      className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-2 bg-indigo px-4 py-3 text-white sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:text-tinta [@media(max-height:30rem)]:static"
+    >
+      <span className="flex size-10 shrink-0 items-center overflow-hidden rounded-[10px] bg-white lg:hidden">
+        <Image
+          src="/marca/logo-interoffice.webp"
+          alt="Interoffice"
+          width={386}
+          height={112}
+          priority
+          unoptimized
+          className="h-7 w-[97px] max-w-none object-cover object-left pl-1"
+        />
+      </span>
+      {/* Recibe el foco por código al cargar (lector de pantalla): no es un control, sin anillo. */}
+      <h1
+        ref={titulo}
+        tabIndex={-1}
+        className="text-xl font-bold outline-none lg:text-2xl lg:text-indigo"
+      >
+        Offi{' '}
+        <span className="font-sans text-[0.9375rem] font-medium text-white/80 lg:text-suave">
+          <span aria-hidden="true">· </span>su asesor
+        </span>
+      </h1>
+      <span className="rounded-full bg-white/15 px-3 py-1 text-[0.8125rem] font-semibold lg:bg-lila lg:text-indigo">
+        Precios de su lista + IVA
+      </span>
+      {children}
+    </header>
+  );
+}
+
+const ITEM_CELULAR =
+  'relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-xs font-semibold text-suave hover:text-indigo aria-[current=page]:text-indigo aria-[current=page]:shadow-[inset_0_3px_0_var(--color-indigo)] focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-accion-osc';
+
+/** El menú de abajo del celular (diseño ChatCel): Offi, Cotización, Contacto y Salir. */
+function MenuCelular({
+  unidades: n,
+  alCotizacion,
+  alContacto,
+  alSalir,
+  saliendo,
+  salirExpandido,
+}: {
+  unidades: number;
+  alCotizacion: () => void;
+  alContacto: () => void;
+  alSalir: (e: { currentTarget: HTMLElement }) => void;
+  saliendo: boolean;
+  salirExpandido: boolean | undefined;
+}) {
+  return (
+    <nav
+      aria-label="Secciones"
+      className="-mx-4 mt-1 grid grid-cols-4 border-t border-filete bg-white pb-[env(safe-area-inset-bottom)] sm:-mx-6 lg:hidden"
+    >
+      {/* Ya está en Offi: el enlace no recarga (perdería la conversación), solo lleva a ella. */}
+      <a href="#contenido" aria-current="page" className={ITEM_CELULAR}>
+        <Icono d={ICONOS.offi} />
+        Offi
+      </a>
+      <button type="button" aria-haspopup="dialog" onClick={alCotizacion} className={ITEM_CELULAR}>
+        <Icono d={ICONOS.cotizacion} />
+        Cotización
+        {n > 0 ? (
+          <span className="absolute top-1 left-[calc(50%+6px)] min-w-5 rounded-full bg-accion px-1 text-[0.6875rem] leading-5 text-white tabular-nums">
+            {n}
+            <span className="sr-only">{n === 1 ? ' unidad' : ' unidades'}</span>
+          </span>
+        ) : null}
+      </button>
+      <button type="button" aria-haspopup="dialog" onClick={alContacto} className={ITEM_CELULAR}>
+        <Icono d={ICONOS.contacto} />
+        Contacto
+      </button>
+      <ItemSalir
+        clase={ITEM_CELULAR}
+        alSalir={alSalir}
+        saliendo={saliendo}
+        expandido={salirExpandido}
+      >
+        <Icono d={ICONOS.salir} />
+      </ItemSalir>
+    </nav>
   );
 }
 
