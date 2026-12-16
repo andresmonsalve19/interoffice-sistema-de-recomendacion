@@ -103,7 +103,8 @@ export default function PaginaProducto() {
 
   const datos = producto.datos;
   return (
-    <div className="flex flex-col gap-[18px]">
+    // Diseño de la ficha: 24 px arriba, no 28 como las demás páginas.
+    <div className="-mt-1 flex flex-col gap-[18px]">
       <EnlaceRegreso href="/productos" destino="Productos" />
       {producto.error && !datos ? (
         <>
@@ -555,6 +556,8 @@ function EditorPrecios({
       setErrores(locales);
       const primero = Object.keys(locales)[0];
       if (primero) {
+        // Si el foco ya está en el campo con error, enfocarlo no anuncia nada: el aviso sí.
+        setMensaje('Revise los precios marcados.');
         requestAnimationFrame(() =>
           cuerpo.current?.querySelector<HTMLElement>(`[name="precio-${primero}"]`)?.focus(),
         );
@@ -761,6 +764,11 @@ function Imagenes({
   const { ocupado, ejecutar } = useEnvio();
   const archivo = useRef<HTMLInputElement>(null);
   const modo = useRef<'cambiar' | 'agregar'>('agregar');
+  const [subiendo, setSubiendo] = useState<'cambiar' | 'agregar' | null>(null);
+  // Tras quitar una miniatura o hacerla principal, su botón desaparece: el foco va a estos.
+  const botones = useRef<HTMLDivElement>(null);
+  const enfocarBotones = () =>
+    requestAnimationFrame(() => botones.current?.querySelector<HTMLElement>('button')?.focus());
   const [principal, ...otras] = producto.imagenes;
   const base = `productos/${segmento(producto.id)}/imagenes`;
 
@@ -774,16 +782,20 @@ function Imagenes({
 
   function subir(elegido: File) {
     void ejecutar(async () => {
-      setMensaje(null);
+      setSubiendo(modo.current);
+      setMensaje({ texto: 'Subiendo la imagen…', tono: 'info' });
       const reemplaza = modo.current === 'cambiar' && principal ? principal : null;
       try {
         await pedir(reemplaza ? `${base}?reemplaza=${segmento(reemplaza.id)}` : base, {
           metodo: 'POST',
           archivo: { datos: elegido, tipo: elegido.type },
         });
+        setMensaje(null);
         alCambiar(reemplaza ? 'Imagen principal cambiada.' : 'Imagen agregada.');
       } catch (error) {
         setMensaje(resultadoDeError(error));
+      } finally {
+        setSubiendo(null);
       }
     });
   }
@@ -794,6 +806,7 @@ function Imagenes({
       try {
         await pedir(`${base}/${segmento(imagen.id)}/principal`, { metodo: 'POST' });
         alCambiar('Imagen principal cambiada.');
+        enfocarBotones();
       } catch (error) {
         setMensaje(resultadoDeError(error));
       }
@@ -806,6 +819,7 @@ function Imagenes({
         await pedir(`${base}/${segmento(imagen.id)}`, { metodo: 'DELETE' });
         setQuitando(null);
         alCambiar('Imagen quitada.');
+        enfocarBotones();
       } catch (error) {
         setQuitando(null);
         setMensaje(resultadoDeError(error));
@@ -838,13 +852,14 @@ function Imagenes({
           if (elegido) subir(elegido);
         }}
       />
-      <div className="flex flex-wrap gap-2">
+      <div ref={botones} className="flex flex-wrap gap-2">
         {principal ? (
           <>
             <Boton
               variante="secundario"
               tamano="chico"
               ocupado={ocupado}
+              {...(subiendo === 'cambiar' ? { textoOcupado: 'Subiendo…' } : {})}
               onClick={() => elegir('cambiar')}
             >
               Cambiar la imagen
@@ -853,6 +868,7 @@ function Imagenes({
               variante="suave"
               tamano="chico"
               ocupado={ocupado}
+              {...(subiendo === 'agregar' ? { textoOcupado: 'Subiendo…' } : {})}
               onClick={() => elegir('agregar')}
             >
               Agregar otra
@@ -908,7 +924,9 @@ function Imagenes({
       ) : null}
       <Dialogo
         abierto={quitando !== null}
-        alCerrar={() => setQuitando(null)}
+        alCerrar={() => {
+          if (!ocupado) setQuitando(null);
+        }}
         tamano="chico"
         peligro
         icono="alerta"
@@ -919,7 +937,9 @@ function Imagenes({
           <>
             <Boton
               variante="secundario"
-              onClick={() => setQuitando(null)}
+              onClick={() => {
+                if (!ocupado) setQuitando(null);
+              }}
               aria-disabled={ocupado || undefined}
             >
               Cancelar

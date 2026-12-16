@@ -9,6 +9,20 @@ export interface PrecioDeLista {
   precio: number;
 }
 
+/**
+ * Pone en fila los cambios de un mismo precio (lista + artículo) hasta el final de la
+ * transacción. Los bloqueos de la lista y del producto son compartidos y no se esperan entre sí:
+ * sin esto, dos guardados a la vez leerían el mismo «antes» y la auditoría perdería uno.
+ */
+export async function bloquearPrecio(
+  tx: Pick<ClientePrisma, '$queryRaw'>,
+  listaId: string,
+  articulo: string,
+): Promise<void> {
+  const clave = `precio:${listaId}:${articulo}`;
+  await tx.$queryRaw`SELECT 1 AS listo FROM pg_advisory_xact_lock(hashtext(${clave}))`;
+}
+
 const CAMPOS = {
   id: true,
   priceListId: true,
@@ -46,6 +60,7 @@ export async function fijarPreciosAuditados(
   }
   const resultado = [];
   for (const { listaId, precio } of ordenados) {
+    await bloquearPrecio(tx, listaId, `producto:${productoId}`);
     const antes = await tx.priceListItem.findFirst({
       where: { priceListId: listaId, productId: productoId },
       select: CAMPOS,

@@ -192,16 +192,22 @@ const FECHA_HORA = new Intl.DateTimeFormat('es-CO', {
   timeZone: 'America/Bogota',
 });
 
-/** Pesos colombianos sin decimales (los precios de la BD son sin IVA). */
 /** IVA de Colombia que se suma a los precios de las listas (CLAUDE.md: precios más IVA 19 %). */
 export const IVA_PORCENTAJE = 19;
 
-/** Precio con IVA, solo de referencia en el panel (la cotización lo calcula en la API). */
+/**
+ * Precio con IVA, solo de referencia en el panel (la cotización lo calcula en la API). Es la
+ * misma cuenta de `conIva` en `@interoffice/shared`: el IVA redondeado al peso y sumado. Ese
+ * redondeo es provisional (context/12 B58): si cambia allá, cambia aquí.
+ */
 export function conIva(precio: number): number {
-  return Math.round((precio * (100 + IVA_PORCENTAJE)) / 100);
+  return precio + Math.round((precio * IVA_PORCENTAJE) / 100);
 }
 
-/** Pesos como los escribe el diseño del panel: «$410.000», sin decimales y sin espacio. */
+/**
+ * Pesos como los escribe el diseño del panel: «$410.000», sin decimales y sin espacio (los
+ * precios de la BD son sin IVA).
+ */
 export function pesos(valor: number): string {
   return `${valor < 0 ? '-' : ''}$${NUMERO.format(Math.abs(valor))}`;
 }
@@ -261,7 +267,13 @@ export function problemaInventario(estado: EstadoProducto, stock: number | null)
       ? null
       : 'Un producto sin inventario no lleva stock: deje el campo vacío.';
   }
-  if (stock === null) return 'Escriba el stock (un número entero, 0 o más).';
+  if (stock === null) {
+    return estado === 'DISPONIBLE'
+      ? 'Escriba las unidades: mayor que 0.'
+      : estado === 'AGOTADO'
+        ? 'Un producto agotado tiene stock 0.'
+        : 'Escriba las unidades (0 o más).';
+  }
   if (stock > STOCK_MAXIMO) return `El stock no puede pasar de ${numero(STOCK_MAXIMO)}.`;
   if (estado === 'AGOTADO' && stock !== 0) return 'Un producto agotado tiene stock 0.';
   if (estado === 'DISPONIBLE' && stock === 0) {

@@ -3,6 +3,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { Controller, Get, Inject, Param, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { SinActividad } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
@@ -118,6 +119,8 @@ export class ImagenesPublicasController {
  * nada de la web del cliente y su CSP solo permite imágenes propias.
  */
 @Controller('admin-api/imagenes')
+// Pintar una foto no es actividad del admin: no estira los 30 minutos sin uso ni escribe la sesión.
+@SinActividad()
 export class ImagenesPanelController {
   private readonly lector: LectorImagenes;
 

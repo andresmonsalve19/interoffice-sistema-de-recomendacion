@@ -116,6 +116,7 @@ function ListaDePrecios() {
                 setMensaje({ texto, tono: 'exito' });
                 lista.recargar();
               }}
+              alFallar={(texto) => setMensaje({ texto, tono: 'error' })}
             />
           </div>
         </>
@@ -241,7 +242,15 @@ interface Quitando {
  * (context/12 B94) y el precio editable en su celda. Mientras se edita, «Quitar» deja el artículo
  * sin precio en esta lista, con confirmación.
  */
-function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: string) => void }) {
+function Precios({
+  lista,
+  alCambiar,
+  alFallar,
+}: {
+  lista: Lista;
+  alCambiar: (mensaje: string) => void;
+  alFallar: (mensaje: string) => void;
+}) {
   const { pedir } = useSesion();
   const router = useRouter();
   const parametros = useSearchParams();
@@ -262,7 +271,11 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
   useEffect(() => {
     if (enfocarTotal.current && !precios.cargando) {
       enfocarTotal.current = false;
-      total.current?.focus();
+      // A un lugar que se ve: el buscador de la sección (el total es solo para el lector).
+      const buscar = document.querySelector<HTMLElement>(
+        'form[aria-label="Filtrar precios"] input[name="q"]',
+      );
+      (buscar ?? total.current)?.focus();
     }
   }, [precios.cargando, datos]);
 
@@ -391,7 +404,11 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
                         nombreBoton={`Cambiar el precio de ${nombre} en la lista ${lista.numero}`}
                         editando={editando === fila.id}
                         alEditar={() => setEditando(fila.id)}
-                        alTerminar={() => setEditando(null)}
+                        alTerminar={() =>
+                          setEditando((abierta) => (abierta === fila.id ? null : abierta))
+                        }
+                        alFallar={alFallar}
+                        alto={44}
                         alGuardar={(valor) => {
                           precios.actualizar((anteriores) => ({
                             ...anteriores,
@@ -433,7 +450,9 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
       ) : null}
       <Dialogo
         abierto={quitando !== null}
-        alCerrar={() => setQuitando(null)}
+        alCerrar={() => {
+          if (!ocupado) setQuitando(null);
+        }}
         tamano="chico"
         peligro
         icono="alerta"
@@ -444,7 +463,9 @@ function Precios({ lista, alCambiar }: { lista: Lista; alCambiar: (mensaje: stri
           <>
             <Boton
               variante="secundario"
-              onClick={() => setQuitando(null)}
+              onClick={() => {
+                if (!ocupado) setQuitando(null);
+              }}
               aria-disabled={ocupado || undefined}
             >
               Cancelar

@@ -29,7 +29,7 @@ type Errores = Record<string, string>;
 
 /**
  * «Nuevo producto» (diseño de PanelProductos): uno a la vez, con sus precios en cada lista
- * (`POST productos` con `precios`, ADR-039). Para muchos, la importación de Excel. Todo queda en
+ * (`POST productos` con `precios`, ADR-040). Para muchos, la importación de Excel. Todo queda en
  * la auditoría; la imagen se sube después, en la ficha. La página le cambia la `key` al abrirlo:
  * así cada vez empieza vacío.
  */
@@ -78,7 +78,7 @@ export function NuevoProducto({
     const stock = estado === 'NO_APLICA' ? null : enteroDe(textoStock);
     const problemaStock =
       estado !== 'NO_APLICA' && textoStock !== '' && stock === null
-        ? 'Escriba el stock (un número entero, 0 o más).'
+        ? problemaInventario(estado, null)
         : problemaInventario(estado, stock);
     if (problemaStock) locales['stock'] = problemaStock;
     const precios = listas.map((lista) => {
@@ -90,7 +90,8 @@ export function NuevoProducto({
     if (!descripcion) locales['descripcion'] = 'Escriba la descripción.';
     setErrores(locales);
     if (Object.keys(locales).length > 0) {
-      setMensaje('Revise los campos marcados.');
+      // Cada campo dice su error y el foco va al primero: un resumen abajo quedaría tapado por el pie.
+      setMensaje(null);
       enfocar(Object.keys(locales));
       return;
     }
@@ -115,13 +116,15 @@ export function NuevoProducto({
       });
       alCrear(creado);
     } catch (fallo) {
-      const porCampo = erroresPorCampo(fallo);
-      setErrores(porCampo);
-      setMensaje(
-        Object.keys(porCampo).length > 0
-          ? 'Revise los campos marcados.'
-          : resultadoDeError(fallo).texto,
+      // La API marca un precio como `precios.<id de la lista>`; aquí el campo es `precio-<id>`.
+      const porCampo = Object.fromEntries(
+        Object.entries(erroresPorCampo(fallo)).map(([campo, texto]) => [
+          campo.startsWith('precios.') ? `precio-${campo.slice('precios.'.length)}` : campo,
+          texto,
+        ]),
       );
+      setErrores(porCampo);
+      setMensaje(Object.keys(porCampo).length > 0 ? null : resultadoDeError(fallo).texto);
       enfocar(Object.keys(porCampo));
     } finally {
       enviandoRef.current = false;

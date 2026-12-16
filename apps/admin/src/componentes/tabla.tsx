@@ -66,46 +66,52 @@ export function Tabla({
     if (elemento.firstElementChild) observador.observe(elemento.firstElementChild);
     return () => observador.disconnect();
   }, []);
+  const envuelta = Boolean(pie || leyenda);
   const region = (
     <div
       ref={contenedor}
       role="region"
-      aria-labelledby={leyenda ? undefined : id}
-      aria-label={leyenda ? titulo : undefined}
+      aria-labelledby={id}
       tabIndex={desborda ? 0 : undefined}
       // `relative`: los textos solo para el lector (`sr-only`) quedan dentro y no ensanchan la página.
       className={`relative overflow-x-auto ${
-        pie ? 'rounded-t-tabla' : 'rounded-tabla border border-filete bg-white'
+        envuelta ? '' : 'rounded-tabla border border-filete bg-white'
       } ${FOCO}`}
     >
       <table
         aria-busy={ocupada || undefined}
+        aria-describedby={leyenda ? `${id}-leyenda` : undefined}
         style={anchoMinimo ? { minWidth: anchoMinimo } : undefined}
+        // `compacta` gana a `px-3.5` de TD por especificidad (`.x td`), sin `!important`.
         className={`cifra w-full border-collapse text-sm ${ocupada ? 'opacity-80' : ''} ${
-          compacta ? '[&_td]:px-2.5! [&_th]:px-2.5!' : ''
+          compacta ? '[&_td]:px-2.5 [&_th]:px-2.5' : ''
         }`}
       >
         <caption
           id={id}
           className={
-            leyenda
-              ? 'px-3.5 py-3 text-left text-sm text-suave'
-              : tituloVisible
-                ? 'px-3.5 pt-3.5 pb-2 text-left font-titulo text-base font-semibold text-tinta'
-                : 'sr-only'
+            tituloVisible && !leyenda
+              ? 'px-3.5 pt-3.5 pb-2 text-left font-titulo text-base font-semibold text-tinta'
+              : 'sr-only'
           }
         >
-          {leyenda ?? titulo}
+          {titulo}
         </caption>
         {children}
       </table>
     </div>
   );
-  if (!pie) return region;
+  if (!envuelta) return region;
   return (
-    <div className="rounded-tabla border border-filete bg-white">
+    <div className="overflow-hidden rounded-tabla border border-filete bg-white">
+      {/* La instrucción va fuera de lo que se desplaza: en el celular se lee entera. */}
+      {leyenda ? (
+        <p id={`${id}-leyenda`} className="px-3.5 py-3 text-sm text-suave">
+          {leyenda}
+        </p>
+      ) : null}
       {region}
-      <div className="border-t border-filete px-3.5 py-3">{pie}</div>
+      {pie ? <div className="border-t border-filete px-3.5 py-3">{pie}</div> : null}
     </div>
   );
 }
@@ -119,7 +125,7 @@ export function Encabezado({ children }: { children: ReactNode }) {
 }
 
 /** Fila del cuerpo con línea divisoria. */
-export const FILA = 'border-b border-filete last:border-b-0 hover:bg-sol';
+export const FILA = 'border-b border-filete last:border-b-0 hover:bg-arena-hover';
 
 /**
  * Los números de página que se muestran: la primera, la última, la actual con sus vecinas y,
@@ -133,7 +139,9 @@ export function numerosDePagina(pagina: number, paginas: number): (number | null
   const resultado: (number | null)[] = [];
   for (const [indice, numeroPagina] of ordenadas.entries()) {
     const anterior = ordenadas[indice - 1];
-    if (anterior !== undefined && numeroPagina - anterior > 1) resultado.push(null);
+    // Si falta una sola página, va ella y no «…»: «1 2 3», no «1 … 3».
+    if (anterior !== undefined && numeroPagina - anterior === 2) resultado.push(anterior + 1);
+    else if (anterior !== undefined && numeroPagina - anterior > 2) resultado.push(null);
     resultado.push(numeroPagina);
   }
   return resultado;
@@ -275,6 +283,8 @@ export function Etiqueta({
 
 /** Espera tras la última tecla antes de buscar (filtros en vivo). */
 export const ESPERA_BUSQUEDA_MS = 400;
+/** Espera tras cambiar una lista desplegable antes de filtrar (las flechas la cambian en cada paso). */
+export const ESPERA_LISTA_MS = 300;
 
 /**
  * Filtros de un listado, que quedan en la dirección. `alFiltrar` recibe los valores del
@@ -295,6 +305,7 @@ export function BarraFiltros({
   hrefLimpiar,
   hayFiltros,
   enVivo = false,
+  clase = '',
   children,
 }: {
   nombre: string;
@@ -304,6 +315,8 @@ export function BarraFiltros({
   hrefLimpiar?: string;
   hayFiltros?: boolean;
   enVivo?: boolean;
+  /** Clases de más, como la base de ancho de un filtro en particular (diseño de Productos). */
+  clase?: string;
   children: ReactNode;
 }) {
   const formulario = useRef<HTMLFormElement>(null);
@@ -321,7 +334,10 @@ export function BarraFiltros({
     for (const [clave, valor] of Object.entries(JSON.parse(firma) as Record<string, string>)) {
       const campo = elementos.namedItem(clave);
       if (campo instanceof HTMLInputElement || campo instanceof HTMLSelectElement) {
-        campo.value = valor;
+        // Lo que se está escribiendo no se toca: la dirección llega recortada («silla» por
+        // «silla ») y con retraso, y pisaría el espacio o las letras nuevas.
+        if (campo === document.activeElement) continue;
+        if (campo.value.trim() !== valor) campo.value = valor;
       }
     }
   }, [firma]);
@@ -340,16 +356,16 @@ export function BarraFiltros({
         const campo = evento.target;
         const formularioActual = evento.currentTarget;
         if (espera.current) clearTimeout(espera.current);
-        if (campo instanceof HTMLSelectElement) {
-          alFiltrar(new FormData(formularioActual), { reemplazar: false });
-          return;
-        }
-        espera.current = setTimeout(() => {
-          alFiltrar(new FormData(formularioActual), { reemplazar: true });
-        }, ESPERA_BUSQUEDA_MS);
+        // Una lista también espera un poco: con las flechas cambia en cada paso y no debe
+        // dejar una entrada del historial por cada opción que se cruza.
+        const esLista = campo instanceof HTMLSelectElement;
+        espera.current = setTimeout(
+          () => alFiltrar(new FormData(formularioActual), { reemplazar: !esLista }),
+          esLista ? ESPERA_LISTA_MS : ESPERA_BUSQUEDA_MS,
+        );
       }}
       // Diseño: los filtros en una fila que se parte sola; la búsqueda, el doble de ancha.
-      className="flex flex-wrap items-start gap-3 [&>*]:flex-[1_1_150px] [&>*:first-child]:flex-[2_1_260px]"
+      className={`flex flex-wrap items-start gap-3 [&>*]:flex-[1_1_150px] [&>*:first-child]:flex-[2_1_260px] ${clase}`}
     >
       {children}
       {enVivo ? null : (

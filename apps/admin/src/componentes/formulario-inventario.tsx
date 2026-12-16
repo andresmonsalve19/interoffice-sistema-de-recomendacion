@@ -82,7 +82,13 @@ export function FormularioInventario({ producto, completo = false, alGuardar, al
             estado,
             stock: valorStock,
             ...(motivo.trim() ? { motivo: motivo.trim() } : {}),
-            ...(completo ? { disponibleDesde: fecha || null, notaStock: nota.trim() || null } : {}),
+            // La fecha y la nota solo valen para Agotado o Próximamente: con otro estado, los
+            // campos no se ven y se borran, para no guardar lo que el admin no ve.
+            ...(completo
+              ? estado === 'AGOTADO' || estado === 'PROXIMAMENTE'
+                ? { disponibleDesde: fecha || null, notaStock: nota.trim() || null }
+                : { disponibleDesde: null, notaStock: null }
+              : {}),
           },
         });
         setMotivo('');

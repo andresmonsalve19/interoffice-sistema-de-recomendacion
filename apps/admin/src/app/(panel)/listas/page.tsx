@@ -66,9 +66,13 @@ export default function PaginaListas() {
                 // Toda la fila abre la lista con el ratón; con el teclado, el enlace de la primera celda.
                 onClick={(evento) => {
                   if ((evento.target as HTMLElement).closest('a')) return;
+                  // Ni al seleccionar texto ni con Ctrl, Cmd o Mayús (eso es del enlace).
+                  if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.button !== 0)
+                    return;
+                  if (window.getSelection()?.toString()) return;
                   router.push(`/listas/${lista.id}`);
                 }}
-                className="cursor-pointer border-b border-filete last:border-b-0 hover:bg-[#F7F3E9]"
+                className="cursor-pointer border-b border-filete last:border-b-0 hover:bg-arena-hover"
               >
                 <th scope="row" className={`${TD} text-left font-normal`}>
                   <Link

@@ -147,7 +147,11 @@ export class ProductosService {
         activo: true,
         esPrueba: true,
         categoria: { select: { id: true, nombre: true } },
-        imagenes: { orderBy: { orden: 'asc' }, take: 1, select: { id: true, path: true } },
+        imagenes: {
+          orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+          take: 1,
+          select: { id: true, path: true },
+        },
         precios: { select: { priceListId: true, precio: true } },
       },
     });

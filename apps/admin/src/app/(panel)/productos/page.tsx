@@ -31,6 +31,7 @@ import {
   type EstadoProducto,
   type Lista,
   type Pagina,
+  numero,
   type ProductoFila,
   TIPOS_PRODUCTO,
 } from '../../../lib/catalogo';
@@ -56,7 +57,7 @@ const TONO_ESTADO = {
 } as const satisfies Record<EstadoProducto, string>;
 
 /** Botón de acción de una fila (diseño `.btn.suave.chico`). */
-const ACCION_FILA = `inline-flex min-h-9 items-center rounded-boton px-2 text-sm font-semibold whitespace-nowrap text-indigo hover:bg-lila ${FOCO}`;
+const ACCION_FILA = `inline-flex min-h-9 pointer-coarse:min-h-11 items-center rounded-boton px-2 text-sm font-semibold whitespace-nowrap text-indigo hover:bg-lila ${FOCO}`;
 
 export default function PaginaProductos() {
   return (
@@ -131,6 +132,17 @@ function Productos() {
             </Link>
             <Boton
               onClick={() => {
+                // Sin las listas, el producto se crearía sin precios y sin aviso.
+                if (!listas.datos || !categorias.datos) {
+                  setMensaje({
+                    texto:
+                      listas.error || categorias.error
+                        ? 'No se pudieron cargar las listas de precios o las categorías. Recargue la página e intente de nuevo.'
+                        : 'Aún se están cargando las listas de precios. Intente en un momento.',
+                    tono: 'error',
+                  });
+                  return;
+                }
                 setMensaje(null);
                 setNuevo((anterior) => ({ abierto: true, vez: anterior.vez + 1 }));
               }}
@@ -162,6 +174,8 @@ function Productos() {
         nombre="productos"
         valores={filtros}
         enVivo
+        // Diseño: Tipo y Visibilidad tienen su propia base de ancho.
+        clase="[&>*:nth-child(3)]:flex-[1_1_130px] [&>*:nth-child(5)]:flex-[1_1_170px]"
         alFiltrar={(valores, { reemplazar }) => {
           const destino = `/productos${consulta(
             Object.fromEntries(
@@ -228,7 +242,7 @@ function Productos() {
         {productos.cargando
           ? 'Cargando productos…'
           : productos.datos
-            ? `${productos.datos.total} ${productos.datos.total === 1 ? 'producto' : 'productos'}.`
+            ? `${numero(productos.datos.total)} ${productos.datos.total === 1 ? 'producto' : 'productos'}.`
             : ''}
       </p>
 
@@ -254,7 +268,7 @@ function Productos() {
             <th scope="col" className={`${TH} w-[6%]`}>
               <span className="sr-only">Foto</span>
             </th>
-            <th scope="col" className={`${TH} w-[19%]`}>
+            <th scope="col" className={`${TH} w-[17%]`}>
               Referencia
             </th>
             <th scope="col" className={`${TH} w-[12%]`}>
@@ -341,7 +355,11 @@ function Productos() {
                               setMensaje(null);
                               setPrecio(clave);
                             }}
-                            alTerminar={() => setPrecio(null)}
+                            // Solo cierra si sigue abierta esta celda: un guardado lento no cierra otra.
+                            alTerminar={() =>
+                              setPrecio((abierta) => (abierta === clave ? null : abierta))
+                            }
+                            alFallar={(texto) => setMensaje({ texto, tono: 'error' })}
                             alGuardar={(valor) => {
                               productos.actualizar((datos) => ({
                                 ...datos,

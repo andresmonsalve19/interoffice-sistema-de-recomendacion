@@ -31,8 +31,9 @@ export interface DatosImagen {
 
 /**
  * Imágenes de los productos (tarea 3.4). Se guardan recodificadas a WebP con un nombre
- * aleatorio en `IMAGENES_DIR/productos/` (volumen del VPS, docs/02). Servirlas a la web y al
- * panel es de las fases 4 y 6 (con `nosniff` y `Content-Disposition`, docs/03 §2).
+ * aleatorio en `IMAGENES_DIR/productos/` (volumen del VPS, docs/02). Se sirven a la web por
+ * `/api/cliente/imagenes` y al panel por `/admin-api/imagenes` (imagenes-publicas.controller.ts,
+ * docs/03 §29 y §45).
  */
 @Injectable()
 export class ImagenesService {
@@ -55,6 +56,15 @@ export class ImagenesService {
       select: { nombre: true, _count: { select: { imagenes: true } } },
     });
     if (!producto) throw noEncontrado(SIN_PRODUCTO);
+    // Antes de recodificar: la imagen a reemplazar debe ser de este producto (se revisa otra vez
+    // dentro de la transacción, con el producto bloqueado).
+    if (reemplaza !== undefined) {
+      const propia = await this.bd.productImage.findFirst({
+        where: { id: reemplaza, productId: productoId },
+        select: { id: true },
+      });
+      if (!propia) throw noEncontrado(SIN_IMAGEN);
+    }
     if (reemplaza === undefined && producto._count.imagenes >= MAX_IMAGENES) {
       throw new ErrorApi(
         409,
@@ -130,8 +140,13 @@ export class ImagenesService {
         );
         return creada;
       });
-      // Después de confirmar: si la BD fallara, la imagen vieja seguiría sirviendo.
-      if (reemplazada) await this.borrarArchivos([reemplazada]);
+      // Después de confirmar: si borrar el archivo viejo falla, el cambio ya quedó y solo
+      // queda un archivo huérfano (borrarArchivos lo registra), nunca un error al admin.
+      if (reemplazada) {
+        await this.borrarArchivos([reemplazada]).catch(() =>
+          this.registro.warn('No se pudo borrar la imagen reemplazada del disco'),
+        );
+      }
       return creada;
     } catch (error) {
       await this.borrarArchivos([ruta]);

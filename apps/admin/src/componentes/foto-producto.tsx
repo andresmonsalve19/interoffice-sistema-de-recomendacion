@@ -13,7 +13,7 @@ export function urlImagen(ruta: string): string {
 export function MiniFoto({ ruta }: { ruta: string | null }) {
   if (!ruta) {
     return (
-      <span className="flex size-11 items-center justify-center rounded-lg border border-dashed border-filete bg-sol text-[10px] text-suave">
+      <span className="flex size-11 items-center justify-center rounded-lg border border-dashed border-filete bg-sol text-xs leading-none text-suave">
         sin foto
       </span>
     );
@@ -71,6 +71,8 @@ export function Stock({ stock }: { stock: number }) {
         />
       </span>
       {numero(stock)}
+      {/* El rojo no basta (WCAG 1.4.1): el texto también lo dice. */}
+      {stock < STOCK_BAJO ? <span className="ml-1 text-[13px] text-error">bajo</span> : null}
     </>
   );
 }

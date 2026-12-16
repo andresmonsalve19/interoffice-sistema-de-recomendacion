@@ -33,12 +33,14 @@ test.afterAll(async () => {
 
 test('«Nuevo producto» pide los datos y crea el producto con el precio de cada lista', async () => {
   await pagina.goto('/productos');
+  // Con las listas cargadas (las columnas de precio): antes, el botón avisa que aún cargan.
+  await pagina.getByRole('columnheader', { name: 'Lista 1' }).waitFor();
   await pagina.getByRole('button', { name: 'Nuevo producto' }).click();
   const dialogo = pagina.getByRole('dialog', { name: 'Nuevo producto' });
   await expect(dialogo.getByLabel('Referencia')).toBeFocused();
   await dialogo.getByRole('button', { name: 'Crear producto' }).click();
-  await expect(dialogo.getByText('Revise los campos marcados.')).toBeVisible();
   await expect(dialogo.getByLabel('Referencia')).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialogo.getByLabel('Referencia')).toBeFocused();
 
   await dialogo.getByLabel('Referencia').fill(REFERENCIA);
   await dialogo.getByLabel('Nombre').fill('Silla de prueba e2e');
@@ -60,6 +62,15 @@ test('la búsqueda filtra al escribir, sin botón, y el precio se cambia en su c
   await expect(filas.first()).toContainText('$410.000');
   await expect(pagina.getByLabel('Buscar')).toBeFocused();
 
+  // Al escribir letra por letra, con pausas, la dirección no pisa lo que se escribe (el espacio).
+  const buscar = pagina.getByLabel('Buscar');
+  await buscar.fill('');
+  await buscar.pressSequentially('E2E ');
+  await expect(pagina).toHaveURL(/q=E2E(&|$)/);
+  await buscar.pressSequentially(REFERENCIA.slice('E2E '.length));
+  await expect(buscar).toHaveValue(REFERENCIA);
+  await expect(filas).toHaveCount(1);
+
   // Esc cancela sin guardar.
   const celda = pagina.getByRole('button', {
     name: `Cambiar el precio de lista 1 de ${REFERENCIA}`,
@@ -70,7 +81,7 @@ test('la búsqueda filtra al escribir, sin botón, y el precio se cambia en su c
   await campo.fill('999');
   await pagina.keyboard.press('Escape');
   await expect(celda).toBeFocused();
-  await expect(celda).toHaveText('$410.000');
+  await expect(celda).toHaveText(/^\$410\.000\. /);
 
   // Enter guarda; un valor que no es precio no se envía.
   await celda.click();
@@ -79,7 +90,7 @@ test('la búsqueda filtra al escribir, sin botón, y el precio se cambia en su c
   await expect(pagina.getByText('Escriba el precio en pesos, sin decimales.')).toBeVisible();
   await campo.fill('420000');
   await pagina.keyboard.press('Enter');
-  await expect(celda).toHaveText('$420.000');
+  await expect(celda).toHaveText(/^\$420\.000\. /);
   await expect(celda).toBeFocused();
   await expect(
     pagina.getByText(`Precio de ${REFERENCIA} guardado. Queda en la auditoría.`),

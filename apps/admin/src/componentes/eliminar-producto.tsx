@@ -61,14 +61,23 @@ export function useEliminarProducto({
     return pedirApi<Usos>(`productos/${segmento(id)}/usos`);
   }
 
+  const pidiendo = useRef(false);
+
+  /** Pregunta los usos y abre el diálogo que toca. Un doble clic no pregunta dos veces. */
   async function pedir(producto: ProductoAEliminar) {
+    if (pidiendo.current) return;
+    pidiendo.current = true;
     setError(null);
-    const usos = await usosDe(producto.id);
-    setEstado(
-      usos.cotizaciones + usos.paquetes > 0
-        ? { fase: 'en-uso', producto, usos }
-        : { fase: 'libre', producto },
-    );
+    try {
+      const usos = await usosDe(producto.id);
+      setEstado(
+        usos.cotizaciones + usos.paquetes > 0
+          ? { fase: 'en-uso', producto, usos }
+          : { fase: 'libre', producto },
+      );
+    } finally {
+      pidiendo.current = false;
+    }
   }
 
   async function ejecutar(accion: () => Promise<void>) {
@@ -97,7 +106,11 @@ export function useEliminarProducto({
       } catch (fallo) {
         // Alguien lo cotizó mientras tanto: ahora toca ocultarlo.
         if (esError(fallo, 'en_uso')) {
-          setEstado({ fase: 'en-uso', producto, usos: await usosDe(producto.id) });
+          try {
+            setEstado({ fase: 'en-uso', producto, usos: await usosDe(producto.id) });
+          } catch (otro) {
+            setError(resultadoDeError(otro).texto);
+          }
           return;
         }
         setError(resultadoDeError(fallo).texto);
