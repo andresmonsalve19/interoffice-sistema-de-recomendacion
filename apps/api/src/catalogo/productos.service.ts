@@ -7,6 +7,7 @@ import { ErrorApi } from '../comun/error-api.js';
 import { definidos } from '../comun/esquemas.js';
 import { type Pagina, type Paginacion, rango } from '../comun/paginacion.js';
 import { PRISMA } from '../configuracion.js';
+import { fijarPreciosAuditados, type PrecioDeLista } from '../precios/fijar-precios.js';
 import { quitarPreciosAuditados } from '../precios/quitar-precios.js';
 import { ImagenesService } from './imagenes.service.js';
 import type {
@@ -15,6 +16,12 @@ import type {
   ProductoEdicion,
   ProductoNuevo,
 } from './productos.esquemas.js';
+
+/** Precios del producto con su lista, de la lista 1 en adelante. */
+const PRECIOS_CON_LISTA = {
+  orderBy: { lista: { numero: 'asc' } },
+  select: { precio: true, lista: { select: { id: true, numero: true, nombre: true } } },
+} as const satisfies Prisma.Product$preciosArgs;
 
 const NO_EXISTE = 'El producto no existe.';
 const DUPLICADO = 'Ya existe un producto con ese código y referencia.';
@@ -140,7 +147,11 @@ export class ProductosService {
         activo: true,
         esPrueba: true,
         categoria: { select: { id: true, nombre: true } },
-        imagenes: { orderBy: { orden: 'asc' }, take: 1, select: { id: true, path: true } },
+        imagenes: {
+          orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+          take: 1,
+          select: { id: true, path: true },
+        },
         precios: { select: { priceListId: true, precio: true } },
       },
     });
@@ -158,10 +169,7 @@ export class ProductosService {
           orderBy: [{ orden: 'asc' }, { id: 'asc' }],
           select: { id: true, path: true, alt: true, orden: true },
         },
-        precios: {
-          orderBy: { lista: { numero: 'asc' } },
-          select: { precio: true, lista: { select: { id: true, numero: true, nombre: true } } },
-        },
+        precios: PRECIOS_CON_LISTA,
         paquetes: { select: { paquete: { select: { id: true, nombre: true } } } },
       },
     });
@@ -171,7 +179,7 @@ export class ProductosService {
   }
 
   async crear(datos: ProductoNuevo, actor: Actor) {
-    const { categoriaId, disponibleDesde, notaStock, ...resto } = datos;
+    const { categoriaId, disponibleDesde, notaStock, precios, ...resto } = datos;
     try {
       return await this.bd.$transaction(async (tx) => {
         await exigirCategoria(tx, categoriaId);
@@ -206,6 +214,7 @@ export class ProductosService {
           },
           tx,
         );
+        await fijarPreciosAuditados(tx, this.auditoria, actor, creado.id, precios);
         return creado;
       });
     } catch (error) {
@@ -375,6 +384,45 @@ export class ProductosService {
         return despues;
       })
       .catch((error: unknown) => traducirErrorBd(error, {}));
+  }
+
+  /**
+   * Precios del producto en varias listas a la vez («Cambiar precios» de la ficha): todos
+   * quedan o ninguno, y cada uno en la auditoría con el antes y el después.
+   */
+  async fijarPrecios(id: string, precios: readonly PrecioDeLista[], actor: Actor) {
+    try {
+      return await this.bd.$transaction(async (tx) => {
+        // Comparte la fila: un borrado del producto a la vez espera a que esto termine.
+        const fila = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Product" WHERE id = ${id}::uuid FOR SHARE`;
+        if (fila.length === 0) throw noEncontrado(NO_EXISTE);
+        await fijarPreciosAuditados(tx, this.auditoria, actor, id, precios);
+        const filas = await tx.priceListItem.findMany({
+          where: { productId: id },
+          ...PRECIOS_CON_LISTA,
+        });
+        return { precios: filas };
+      });
+    } catch (error) {
+      traducirErrorBd(error, { enUso: NO_EXISTE });
+    }
+  }
+
+  /**
+   * En cuántas cotizaciones y paquetes está el producto. «Eliminar» lo pregunta antes: si está
+   * en alguna, ofrece ocultarlo en vez de borrarlo (la misma regla de `borrar`).
+   */
+  async usos(id: string) {
+    const producto = await this.bd.product.findUnique({
+      where: { id },
+      select: { _count: { select: { paquetes: true } } },
+    });
+    if (!producto) throw noEncontrado(NO_EXISTE);
+    const cotizaciones = await this.bd.quote.count({
+      where: { items: { some: { productId: id } } },
+    });
+    return { cotizaciones, paquetes: producto._count.paquetes };
   }
 
   async movimientos(id: string, pagina: Paginacion): Promise<Pagina<unknown>> {

@@ -101,17 +101,23 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 ### Productos
 
-- La tabla se filtra por categoría, tipo, estado y visibilidad.
+- La tabla se filtra mientras escribe o elige: buscar, categoría, tipo, estado y visibilidad. No hay botón «Filtrar».
+- **Cambiar un precio en la tabla:** toque el precio, escriba el nuevo y oprima Enter. Esc cancela. En el celular o la tableta salen los botones «Guardar» y «Cancelar». Los precios van en pesos, **sin IVA**.
+- **Nuevo producto:** pide referencia, nombre, tipo, categoría, estado, unidades, el precio de cada lista y la descripción. La imagen se sube después, en la ficha. Para muchos productos a la vez, use **Importar desde Excel**.
+- **Eliminar:** si el producto ya está en una cotización o en un paquete, no se puede borrar y el panel ofrece **Ocultarlo**: deja de verse en el asesor, pero las cotizaciones viejas lo conservan. Borrar pide confirmar su identidad.
 - La ficha de cada producto tiene:
-  - **Datos del catálogo**: referencia, nombre, código, modelo, tipo, categoría y descripción. La casilla «Visible para clientes y para la IA» saca un producto de las recomendaciones sin borrarlo.
-  - **Precios por lista**: el precio en pesos, **sin IVA**. El IVA del 19 % se suma en la cotización.
-  - **Inventario** y **Movimientos de stock**: cada cambio con su fecha, el motivo y quién lo hizo.
-- El panel no crea productos nuevos, ni edita las imágenes, los paquetes, los alias o las características: esas pantallas llegan en una entrega siguiente.
+  - **Datos del catálogo**: referencia, nombre, código, modelo, tipo, categoría, alias (separados por coma) y descripción. La casilla «Visible para clientes y para la IA» saca un producto de las recomendaciones sin borrarlo.
+  - **Precios por lista**: sin IVA y, como referencia, con el IVA del 19 %. **Cambiar precios** cambia todas las listas a la vez y muestra el precio de antes.
+  - **Inventario** y **Movimientos de stock**: cada cambio con su fecha, el motivo y quién lo hizo. «Disponible desde» y «Nota de stock» salen solo con Agotado o Próximamente.
+  - **Imágenes**: «Cambiar la imagen» reemplaza la principal y «Agregar otra» suma una. Las demás salen en miniaturas, cada una con «Hacer principal» y «Quitar».
+  - **Paquetes que la incluyen** y **Eliminar el producto**.
+- Todo cambio queda en la auditoría con el antes y el después.
 
 ### Listas de precios
 
-- En la ficha de cada lista se cambian el nombre, la descripción y la vigencia, y se ven sus precios.
-- Para poner el precio de un producto que no aparece en la lista, abra su ficha en **Productos**.
+- En la ficha de cada lista se cambian el nombre, la descripción y la vigencia.
+- Sus precios se buscan y se cambian en la celda, como en Productos. **Mostrar** filtra productos o paquetes, y al editar un precio sale **Quitar**, que lo saca de la lista.
+- Para poner el precio de un producto que no aparece en la lista, abra su ficha en **Productos** y use **Cambiar precios**.
 - La **lista 1** es la de defecto. La **lista 2** la ven solo los clientes asignados a ella. Todos entran igual, con su documento y su contraseña.
 
 ### Clientes

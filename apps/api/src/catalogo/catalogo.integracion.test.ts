@@ -417,6 +417,164 @@ describe.skipIf(!conBd)('Catálogo del admin contra la BD', { timeout: TOPE_E2E 
     });
   });
 
+  describe('precios y usos del producto (rediseño del panel, etapa 2)', () => {
+    const listas = (contexto: ContextoE2e) =>
+      contexto.bd.priceList.findMany({ orderBy: { numero: 'asc' }, select: { id: true } });
+
+    it('crea el producto con sus precios y cada precio queda en la auditoría', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar, bd } = contexto;
+        const [l1, l2] = await listas(contexto);
+        if (!l1 || !l2) throw new Error('faltan las listas 1 y 2');
+        const p = await producto(contexto, {
+          precios: [
+            { listaId: l1.id, precio: 410_000 },
+            { listaId: l2.id, precio: 380_000 },
+          ],
+        });
+        const precios = await bd.priceListItem.findMany({
+          where: { productId: p.id },
+          select: { id: true, priceListId: true, precio: true },
+        });
+        expect(precios).toHaveLength(2);
+        for (const precio of precios) {
+          expect(await auditoria(contexto, precio.id)).toEqual([
+            expect.objectContaining({ accion: 'precio.creado', antes: null }),
+          ]);
+        }
+
+        // Una lista que no existe: no se crea nada, ni el producto.
+        const cat = await categoria(contexto, 'Cat sin lista');
+        const malo = await enviar('POST', '/admin-api/productos', {
+          ...productoBase(cat.id),
+          codigo: 'E2E-SIN-LISTA',
+          precios: [{ listaId: '00000000-0000-4000-8000-000000000000', precio: 1000 }],
+        });
+        expect(malo.statusCode).toBe(400);
+        expect(await bd.product.count({ where: { codigo: 'E2E-SIN-LISTA' } })).toBe(0);
+
+        const repetida = await enviar('POST', '/admin-api/productos', {
+          ...productoBase(cat.id),
+          codigo: 'E2E-REPETIDA',
+          precios: [
+            { listaId: l1.id, precio: 1000 },
+            { listaId: l1.id, precio: 2000 },
+          ],
+        });
+        expect(repetida.statusCode).toBe(400);
+      });
+    });
+
+    it('«Cambiar precios» guarda todas las listas juntas, con el antes y el después', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar } = contexto;
+        const [l1, l2] = await listas(contexto);
+        if (!l1 || !l2) throw new Error('faltan las listas 1 y 2');
+        const p = await producto(contexto, { precios: [{ listaId: l1.id, precio: 100_000 }] });
+        const url = `/admin-api/productos/${p.id}/precios`;
+
+        const respuesta = await enviar('PUT', url, {
+          precios: [
+            { listaId: l1.id, precio: 120_000 },
+            { listaId: l2.id, precio: 90_000 },
+          ],
+        });
+        expect(respuesta.statusCode).toBe(200);
+        const guardados = cuerpo<{
+          precios: { precio: number; lista: { id: string; numero: number } }[];
+        }>(respuesta).precios;
+        expect(guardados.map((p) => [p.lista.id, p.lista.numero, p.precio])).toEqual([
+          [l1.id, 1, 120_000],
+          [l2.id, 2, 90_000],
+        ]);
+        const item = await contexto.bd.priceListItem.findFirstOrThrow({
+          where: { productId: p.id, priceListId: l1.id },
+          select: { id: true },
+        });
+        expect((await auditoria(contexto, item.id)).map((fila) => fila.accion)).toEqual([
+          'precio.creado',
+          'precio.cambiado',
+        ]);
+        expect((await auditoria(contexto, item.id)).at(-1)).toMatchObject({
+          antes: { precio: 100_000 },
+          despues: { precio: 120_000 },
+        });
+
+        // El mismo precio otra vez no deja otra fila en la auditoría.
+        await enviar('PUT', url, { precios: [{ listaId: l1.id, precio: 120_000 }] });
+        expect(await auditoria(contexto, item.id)).toHaveLength(2);
+
+        // Si una lista falla, no cambia ninguna.
+        const malo = await enviar('PUT', url, {
+          precios: [
+            { listaId: l1.id, precio: 1 },
+            { listaId: '00000000-0000-4000-8000-000000000000', precio: 1 },
+          ],
+        });
+        expect(malo.statusCode).toBe(400);
+        const sigue = await contexto.bd.priceListItem.findUniqueOrThrow({
+          where: { id: item.id },
+          select: { precio: true },
+        });
+        expect(sigue.precio).toBe(120_000);
+
+        expect((await enviar('PUT', url, { precios: [] })).statusCode).toBe(400);
+        expect(
+          (
+            await enviar('PUT', `/admin-api/productos/${p.id}/precios`, {
+              precios: [{ listaId: l1.id, precio: 0 }],
+            })
+          ).statusCode,
+        ).toBe(400);
+        const inexistente = await enviar(
+          'PUT',
+          '/admin-api/productos/00000000-0000-4000-8000-000000000000/precios',
+          { precios: [{ listaId: l1.id, precio: 1000 }] },
+        );
+        expect(inexistente.statusCode).toBe(404);
+      });
+    });
+
+    it('cuenta las cotizaciones (una vez cada una) y los paquetes del producto', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar, bd } = contexto;
+        const p = await producto(contexto, { codigo: 'E2E-USOS' });
+        const url = `/admin-api/productos/${p.id}/usos`;
+        expect(cuerpo(await enviar('GET', url))).toEqual({ cotizaciones: 0, paquetes: 0 });
+
+        const item = {
+          productId: p.id,
+          referencia: 'SILLA E2E',
+          descripcion: 'Silla de prueba',
+          cantidad: 1,
+          precioUnit: 100,
+        };
+        const cotizacion = {
+          priceListNumero: 1,
+          ivaPorcentaje: 19,
+          subtotal: 200n,
+          iva: 38n,
+          total: 238n,
+        };
+        // Dos renglones del mismo producto en una cotización cuentan como una.
+        await bd.quote.create({ data: { ...cotizacion, items: { create: [item, item] } } });
+        await bd.quote.create({ data: { ...cotizacion, items: { create: [item] } } });
+        await bd.productBundle.create({
+          data: {
+            clave: 'PAQ:E2E-USOS+X',
+            nombre: 'Paquete E2E',
+            items: { create: [{ productId: p.id }] },
+          },
+        });
+        expect(cuerpo(await enviar('GET', url))).toEqual({ cotizaciones: 2, paquetes: 1 });
+        expect(
+          (await enviar('GET', '/admin-api/productos/00000000-0000-4000-8000-000000000000/usos'))
+            .statusCode,
+        ).toBe(404);
+      });
+    });
+  });
+
   describe('imágenes', () => {
     const png = () =>
       sharp({ create: { width: 3000, height: 1000, channels: 3, background: '#336699' } })
@@ -580,6 +738,102 @@ describe.skipIf(!conBd)('Catálogo del admin contra la BD', { timeout: TOPE_E2E 
 
         expect((await enviar('DELETE', `${url}/${semilla.id}`)).statusCode).toBe(204);
         expect(existsSync(archivoSemilla)).toBe(true);
+      });
+    });
+
+    it('«Cambiar la imagen» pone la nueva en su lugar y borra la vieja del disco', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar, imagenesDir } = contexto;
+        const p = await producto(contexto);
+        const url = `/admin-api/productos/${p.id}/imagenes`;
+        const tipo = { 'content-type': 'image/png' };
+        const a = cuerpo<Fila>(await enviar('POST', url, await png(), tipo));
+        const b = cuerpo<Fila>(await enviar('POST', url, await png(), tipo));
+        await enviar('PATCH', `${url}/${a.id}`, { alt: 'Vista frontal' });
+
+        const nueva = await enviar('POST', `${url}?reemplaza=${a.id}`, await png(), tipo);
+        expect(nueva.statusCode).toBe(201);
+        const c = cuerpo<Fila>(nueva);
+        // Toma el lugar y el texto alternativo de la que reemplaza.
+        expect(c).toMatchObject({ orden: 0, alt: 'Vista frontal' });
+        expect(existsSync(join(imagenesDir, String(a['path'])))).toBe(false);
+        const detalle = cuerpo<{ imagenes: Fila[] }>(
+          await enviar('GET', `/admin-api/productos/${p.id}`),
+        );
+        expect(detalle.imagenes.map((i) => i.id)).toEqual([c.id, b.id]);
+        expect((await auditoria(contexto, a.id)).at(-1)).toMatchObject({
+          accion: 'imagen.borrada',
+        });
+
+        // La que reemplaza debe ser de este producto; si no, no se guarda nada.
+        const otro = await producto(contexto, { codigo: 'E2E-OTRO' });
+        const ajena = await enviar(
+          'POST',
+          `/admin-api/productos/${otro.id}/imagenes?reemplaza=${b.id}`,
+          await png(),
+          tipo,
+        );
+        expect(ajena.statusCode).toBe(404);
+        expect(await contexto.bd.productImage.count({ where: { productId: otro.id } })).toBe(0);
+        const malformada = await enviar('POST', `${url}?reemplaza=no`, await png(), tipo);
+        expect(malformada.statusCode).toBe(400);
+      });
+    });
+
+    it('«Hacer principal» la pasa primero y las demás conservan su orden', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar } = contexto;
+        const p = await producto(contexto);
+        const url = `/admin-api/productos/${p.id}/imagenes`;
+        const tipo = { 'content-type': 'image/png' };
+        const [a, b, c] = [
+          cuerpo<Fila>(await enviar('POST', url, await png(), tipo)),
+          cuerpo<Fila>(await enviar('POST', url, await png(), tipo)),
+          cuerpo<Fila>(await enviar('POST', url, await png(), tipo)),
+        ];
+        if (!a || !b || !c) throw new Error('faltan imágenes');
+        const respuesta = await enviar('POST', `${url}/${c.id}/principal`);
+        expect(respuesta.statusCode).toBe(200);
+        expect(
+          cuerpo<{ imagenes: Fila[] }>(respuesta).imagenes.map((i) => [i.id, i['orden']]),
+        ).toEqual([
+          [c.id, 0],
+          [a.id, 1],
+          [b.id, 2],
+        ]);
+        expect((await auditoria(contexto, c.id)).at(-1)).toMatchObject({
+          accion: 'imagen.editada',
+          antes: { orden: 2 },
+          despues: { orden: 0 },
+        });
+        const otro = await producto(contexto, { codigo: 'E2E-OTRO' });
+        expect(
+          (await enviar('POST', `/admin-api/productos/${otro.id}/imagenes/${a.id}/principal`))
+            .statusCode,
+        ).toBe(404);
+      });
+    });
+
+    it('el panel ve la foto por /admin-api con su sesión, y nada sin ella', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar, app } = contexto;
+        const p = await producto(contexto);
+        const subida = await enviar('POST', `/admin-api/productos/${p.id}/imagenes`, await png(), {
+          'content-type': 'image/png',
+        });
+        const url = `/admin-api/imagenes/${String(cuerpo<Fila>(subida)['path'])}`;
+        const vista = await enviar('GET', url);
+        expect(vista.statusCode).toBe(200);
+        expect(vista.headers).toMatchObject({
+          'content-type': 'image/webp',
+          'cache-control': 'private, max-age=86400',
+          'x-content-type-options': 'nosniff',
+        });
+        expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+        const deOtroSitio = await enviar('GET', url, undefined, { 'sec-fetch-site': 'cross-site' });
+        expect(deOtroSitio.statusCode).toBe(403);
+        const rara = await enviar('GET', '/admin-api/imagenes/productos/..%2F..%2Fsecreto.webp');
+        expect(rara.statusCode).toBe(404);
       });
     });
 

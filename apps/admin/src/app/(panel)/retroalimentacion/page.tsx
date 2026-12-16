@@ -206,6 +206,7 @@ function Retroalimentacion() {
             pagina={pagina}
             porPagina={POR_PAGINA}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(otra) => `/retroalimentacion${consulta({ ...filtros, pagina: otra })}`}
           />
         </>

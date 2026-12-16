@@ -19,6 +19,7 @@
   --color-arena: #efe6d2;
   --color-arena-clara: #f6f2e8;
   --color-arena-media: #f4efe3;
+  --color-arena-hover: #f7f3e9;
   --color-tinta: #1b1f3b;
   --color-tinta-media: #3d4060;
   --color-suave: #5a5d74;
@@ -124,6 +125,12 @@
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+@keyframes m-fondo {
+  from {
+    opacity: 0;
   }
 }
 

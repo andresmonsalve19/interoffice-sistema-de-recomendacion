@@ -284,6 +284,7 @@ function Casos() {
             pagina={pagina}
             porPagina={datos.porPagina}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(p) => `/ia/casos${consulta({ ...filtros, pagina: p })}`}
           />
         </>

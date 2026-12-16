@@ -197,6 +197,7 @@ function Propuestas() {
             pagina={pagina}
             porPagina={datos.porPagina}
             total={datos.total}
+            enPagina={datos.filas.length}
             hrefDe={(p) => `/ia/propuestas${consulta({ ...filtros, pagina: p })}`}
           />
         </>

@@ -354,7 +354,10 @@ export function MarcoPanel({ children }: { children: ReactNode }) {
         tabIndex={-1}
         className="mx-auto flex w-full max-w-[1320px] min-w-0 flex-1 flex-col gap-[18px] px-4 py-6 outline-none sm:px-6 lg:px-9 lg:py-7"
       >
-        <RegionMensaje mensaje={errorSalida} />
+        {/* Sin mensaje no ocupa lugar: si no, el `gap` del main sumaría 18 px arriba de cada página. */}
+        <div className={errorSalida ? undefined : 'absolute'}>
+          <RegionMensaje mensaje={errorSalida} />
+        </div>
         {children}
       </main>
     </div>
