@@ -814,6 +814,29 @@ describe.skipIf(!conBd)('Catálogo del admin contra la BD', { timeout: TOPE_E2E 
       });
     });
 
+    it('el panel ve la foto por /admin-api con su sesión, y nada sin ella', async () => {
+      await conApp(prisma, async (contexto) => {
+        const { enviar, app } = contexto;
+        const p = await producto(contexto);
+        const subida = await enviar('POST', `/admin-api/productos/${p.id}/imagenes`, await png(), {
+          'content-type': 'image/png',
+        });
+        const url = `/admin-api/imagenes/${String(cuerpo<Fila>(subida)['path'])}`;
+        const vista = await enviar('GET', url);
+        expect(vista.statusCode).toBe(200);
+        expect(vista.headers).toMatchObject({
+          'content-type': 'image/webp',
+          'cache-control': 'private, max-age=86400',
+          'x-content-type-options': 'nosniff',
+        });
+        expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
+        const deOtroSitio = await enviar('GET', url, undefined, { 'sec-fetch-site': 'cross-site' });
+        expect(deOtroSitio.statusCode).toBe(403);
+        const rara = await enviar('GET', '/admin-api/imagenes/productos/..%2F..%2Fsecreto.webp');
+        expect(rara.statusCode).toBe(404);
+      });
+    });
+
     it('al borrar el producto se borran sus archivos', async () => {
       await conApp(prisma, async (contexto) => {
         const { enviar, imagenesDir, reautenticar } = contexto;
