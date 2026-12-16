@@ -5,6 +5,7 @@ import {
   CORREO_COMERCIAL,
   LARGO_MAXIMO_COMENTARIO,
   LARGO_MAXIMO_MENSAJE_CHAT,
+  MAX_UNIDADES_LINEA,
   type TarjetaProducto as Datos,
   type ValorRetroalimentacion,
 } from '@interoffice/shared';
@@ -662,7 +663,9 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           aplicarCambio(nuevo);
           const cantidad = cantidadesDe(nuevo)[t.id] ?? 1;
           setAnuncio(
-            `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
+            cantidad >= MAX_UNIDADES_LINEA
+              ? `${t.nombre} ya tiene el máximo de ${cantidad} unidades en la cotización.`
+              : `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
           );
         } catch (e) {
           if (generacion.current !== gen) return;

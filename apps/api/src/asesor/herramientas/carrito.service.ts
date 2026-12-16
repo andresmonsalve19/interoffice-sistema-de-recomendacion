@@ -77,8 +77,7 @@ export class CarritoService {
   /**
    * Deja `cantidad` unidades del producto o paquete (0 lo quita). Solo entra lo que se puede
    * cotizar (DISPONIBLE o NO_APLICA, context/09) y tiene precio en la lista de la sesión.
-   */
-  /**
+   *
    * Con `modo: 'sumar'`, `cantidad` se suma a lo que ya hay (sin pasar del tope de la línea):
    * así el botón «Agregar» de la web no pisa lo que el asesor cambió entre tanto.
    */
