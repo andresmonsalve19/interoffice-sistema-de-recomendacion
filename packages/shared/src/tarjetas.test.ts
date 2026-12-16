@@ -61,6 +61,31 @@ describe('idsParaTarjetas', () => {
     expect(idsParaTarjetas(llamadas, 'TREK, EVO y AMARI')).toEqual([]);
   });
 
+  it('lo nombrado solo dentro de una pregunta no da tarjeta', () => {
+    const llamadas = [
+      busqueda([
+        { id: A, referencia: 'PRANNA' },
+        { id: B, referencia: 'MURANO' },
+        { id: C, referencia: 'TREK' },
+      ]),
+    ];
+    expect(idsParaTarjetas(llamadas, '¿Lo prefiere en pranna o en murano?')).toEqual([]);
+    expect(
+      idsParaTarjetas(llamadas, 'Le recomiendo la TREK. ¿La quiere en pranna o en murano?'),
+    ).toEqual([C]);
+  });
+
+  it('las variantes de una ficha no dan tarjeta', () => {
+    const llamadas: LlamadaVista[] = [
+      {
+        herramienta: 'obtener_producto',
+        entrada: { id: A },
+        salida: { id: A, referencia: 'EVO', variantes: [{ id: B, referencia: 'EVO B3' }] },
+      },
+    ];
+    expect(idsParaTarjetas(llamadas, 'La EVO; también existe la EVO B3.')).toEqual([A]);
+  });
+
   it('sin productos nombrados no hay tarjetas (una pregunta de la entrevista)', () => {
     const llamadas = [busqueda([{ id: A, referencia: 'TREK' }])];
     expect(idsParaTarjetas(llamadas, '¿Para cuántas horas al día la necesita?')).toEqual([]);

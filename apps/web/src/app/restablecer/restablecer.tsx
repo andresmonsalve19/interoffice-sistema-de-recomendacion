@@ -5,9 +5,15 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../../componentes/contacto';
 import { Boton, Campo, FOCO, RegionMensaje, Tarjeta } from '../../componentes/ui';
 import { esError, mensajeDe, pedirApi } from '../../lib/api';
-import { type Errores, revisarContrasenaNueva } from '../../lib/identificacion';
+import {
+  AYUDA_CONTRASENA_NUEVA,
+  type Errores,
+  NOMBRES_DOCUMENTO,
+  revisarContrasenaNueva,
+  RUTA_ASESOR,
+  type TipoDocumento,
+} from '../../lib/identificacion';
 import { avisarCambioSesion } from '../../lib/sesion';
-import { AYUDA_CONTRASENA_NUEVA, RUTA_ASESOR } from '../acceso';
 
 /** El token del enlace: 32 bytes en base64url, como lo genera la API (ADR-038). */
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -17,11 +23,21 @@ const CONTRASENA_DEBIL = ['contrasena_adivinable', 'contrasena_filtrada'] as con
 
 type Estado =
   | { tipo: 'revisando' }
-  | { tipo: 'listo'; token: string }
+  /** El enlace sirve; `cuenta`, el documento de la cuenta enmascarado («Cédula … ***456»). */
+  | { tipo: 'listo'; token: string; cuenta: string }
   /** El enlace no sirve: se usó, se pidió otro, pasó su tiempo o llegó incompleto. */
   | { tipo: 'vencido' }
   /** No se pudo revisar (sin conexión, por ejemplo): se puede intentar otra vez. */
   | { tipo: 'error'; mensaje: string };
+
+/** «Cédula de ciudadanía terminada en 456» o «NIT terminado en 456», desde lo que devuelve la API («***456»). */
+function cuentaVisible(tipoDoc: string, documento: string): string {
+  const nombre = NOMBRES_DOCUMENTO[tipoDoc as TipoDocumento] ?? 'Documento';
+  const final = documento.replace(/^\*+/, '');
+  // «la cédula … terminada», «el NIT … terminado».
+  const terminado = tipoDoc === 'NIT' ? 'terminado' : 'terminada';
+  return final ? `${nombre} ${terminado} en ${final}` : nombre;
+}
 
 /** El enlace no sirve (410) o no es un token (400): se pide otro. */
 const esEnlaceInvalido = (error: unknown) =>
@@ -61,8 +77,13 @@ export function Restablecer() {
       return;
     }
     const control = new AbortController();
-    pedirApi('restablecer/revisar', { cuerpo: { token: leido }, senal: control.signal })
-      .then(() => setEstado({ tipo: 'listo', token: leido }))
+    pedirApi<{ tipoDoc: string; documento: string }>('restablecer/revisar', {
+      cuerpo: { token: leido },
+      senal: control.signal,
+    })
+      .then(({ tipoDoc, documento }) =>
+        setEstado({ tipo: 'listo', token: leido, cuenta: cuentaVisible(tipoDoc, documento) }),
+      )
       .catch((error: unknown) => {
         if (control.signal.aborted) return;
         setEstado(
@@ -229,8 +250,10 @@ export function Restablecer() {
           className="flex flex-col gap-5"
         >
           <p id={idExplicacion} className="text-suave">
-            Escríbala dos veces. Al guardarla entra al asesor, y las sesiones que tenía abiertas en
-            otros equipos se cierran.
+            Es para la cuenta con{' '}
+            <strong className="font-semibold text-tinta">{estado.cuenta}</strong>. Escríbala dos
+            veces. Al guardarla entra al asesor, y las sesiones que tenía abiertas en otros equipos
+            se cierran. Si ese no es su documento, no siga: este enlace no es suyo.
           </p>
           <RegionMensaje mensaje={mensaje} />
           <Campo

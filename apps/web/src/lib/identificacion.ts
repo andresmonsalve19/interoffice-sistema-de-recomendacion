@@ -25,6 +25,12 @@ export const NOMBRES_TIPO: Record<TipoCliente, string> = {
   EMPRESA: 'Empresa',
 };
 
+/** La ayuda de una contraseña nueva: al crearla, al registrarse y al cambiarla con el enlace. */
+export const AYUDA_CONTRASENA_NUEVA = `Al menos ${MIN_CONTRASENA_CLIENTE} caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar; no use su nombre, su documento ni el nombre de la empresa.`;
+
+/** Adónde va quien ya tiene sesión con su lista. */
+export const RUTA_ASESOR = '/asesor';
+
 export const NOMBRES_DOCUMENTO: Record<TipoDocumento, string> = {
   CC: 'Cédula de ciudadanía',
   CE: 'Cédula de extranjería',

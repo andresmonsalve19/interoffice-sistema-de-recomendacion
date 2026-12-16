@@ -264,12 +264,17 @@ function PanelCarrito({
     </>
   );
 
+  /** Anuncios para lector de pantalla (los cambios del asesor, aunque el panel esté plegado). */
+  const regionAnuncio = (
+    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      {anuncio}
+    </div>
+  );
+
   const cuerpo = (
     <>
-      {/* Anuncios para lector de pantalla (con el diálogo abierto, lo de afuera queda inerte). */}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {anuncio}
-      </div>
+      {/* En el diálogo, dentro: con él abierto, lo de afuera queda inerte. */}
+      {lateral ? null : regionAnuncio}
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5 lg:px-[26px]">
         {/* Fuera de la zona con aria-busy y con su línea reservada: se anuncia y no mueve la lista. */}
@@ -470,6 +475,7 @@ function PanelCarrito({
             </p>
           ) : null}
         </div>
+        {regionAnuncio}
         {/* Plegado se oculta (hidden): fuera del orden del teclado y del lector. */}
         <div id={idRegion} hidden={!desplegado} className="flex min-h-0 flex-1 flex-col">
           {cuerpo}

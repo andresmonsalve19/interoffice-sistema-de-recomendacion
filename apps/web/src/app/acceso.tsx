@@ -1,6 +1,6 @@
 'use client';
 
-import { MIN_CONTRASENA_CLIENTE } from '@interoffice/shared';
+import { VIGENCIA_ENLACE_RECUPERACION_MIN } from '@interoffice/shared';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../componentes/contacto';
@@ -17,6 +17,7 @@ import {
 } from '../componentes/ui';
 import { mensajeDe, pedirApi } from '../lib/api';
 import {
+  AYUDA_CONTRASENA_NUEVA,
   DOCUMENTOS_POR_TIPO,
   type Errores,
   LARGO_MAXIMO_NOMBRE,
@@ -26,6 +27,7 @@ import {
   revisarContrasenaNueva,
   revisarDocumento,
   revisarRegistro,
+  RUTA_ASESOR,
   separarNitConDv,
   type TipoCliente,
   type TipoDocumento,
@@ -43,9 +45,6 @@ import {
 import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
-
-/** Adónde va quien ya tiene sesión con su lista. */
-export const RUTA_ASESOR = '/asesor';
 
 /** Lo que se anuncia mientras se envía (el botón cambia de texto, pero eso no se lee solo). */
 const TEXTO_ENVIANDO: Record<Envio, string> = {
@@ -68,10 +67,8 @@ const ACCION_TURNSTILE: Record<PasoConFormulario, AccionTurnstile> = {
   recuperar: 'recuperar',
 };
 
-/** Cuánto sirve el enlace del correo (ADR-038, context/12 B92). */
-const MINUTOS_ENLACE = 30;
-
-export const AYUDA_CONTRASENA_NUEVA = `Al menos ${MIN_CONTRASENA_CLIENTE} caracteres. Una frase de varias palabras es fácil de recordar y difícil de adivinar; no use su nombre, su documento ni el nombre de la empresa.`;
+/** Cuánto sirve el enlace del correo (ADR-038, context/12 B92): el mismo valor que usa la API. */
+const MINUTOS_ENLACE = VIGENCIA_ENLACE_RECUPERACION_MIN;
 
 /** Estados de la verificación que piden algo a la persona: solo estos se anuncian. */
 const PROBLEMAS_TURNSTILE: ReadonlySet<EstadoTurnstile> = new Set([

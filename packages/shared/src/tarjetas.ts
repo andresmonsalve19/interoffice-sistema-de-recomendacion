@@ -52,7 +52,8 @@ function productosDe(salida: unknown): { id: string; referencia: string }[] {
   };
   agregar(salida);
   agregar(salida['exacto']);
-  for (const clave of ['productos', 'partes', 'variantes'] as const) {
+  // Sin las variantes de una ficha: son otras combinaciones, no lo que se buscó.
+  for (const clave of ['productos', 'partes'] as const) {
     const lista = salida[clave];
     if (Array.isArray(lista)) lista.forEach(agregar);
   }
@@ -63,7 +64,7 @@ function productosDe(salida: unknown): { id: string; referencia: string }[] {
  * Los ids de las tarjetas de una respuesta, en orden y sin repetir:
  * 1. Los que el asesor pasó a `precio_para_cliente` (lo que pide su prompt).
  * 2. Si no llamó esa herramienta, los productos que devolvieron sus búsquedas y que su texto
- *    nombra por la referencia, en el orden en que los nombra. Así el cliente ve las tarjetas
+ *    nombra por la referencia fuera de una pregunta, en el orden en que los nombra. Así el cliente ve las tarjetas
  *    aunque el modelo olvide pedir el precio: el precio lo pone la API igual.
  */
 export function idsParaTarjetas(llamadas: readonly LlamadaVista[], texto: string): string[] {
@@ -78,12 +79,15 @@ export function idsParaTarjetas(llamadas: readonly LlamadaVista[], texto: string
   }
   if (deprecio.size > 0) return [...deprecio].slice(0, MAX_IDS_TARJETAS);
 
+  // Lo nombrado dentro de una pregunta («¿La prefiere en pranna o en murano?») no es una
+  // recomendación: en la entrevista Offi pregunta sin mostrar productos (context/12 B93).
+  const afirmado = texto.replace(/¿[^¿?]*\?/g, (pregunta) => ' '.repeat(pregunta.length));
   const nombrados = new Map<string, number>();
   for (const llamada of llamadas) {
     if (llamada.fallida || !CON_PRODUCTOS.has(llamada.herramienta)) continue;
     for (const { id, referencia } of productosDe(llamada.salida)) {
       if (nombrados.has(id)) continue;
-      const posicion = posicionDeReferencia(texto, referencia);
+      const posicion = posicionDeReferencia(afirmado, referencia);
       if (posicion >= 0) nombrados.set(id, posicion);
     }
   }
