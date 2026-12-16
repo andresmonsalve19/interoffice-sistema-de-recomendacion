@@ -40,11 +40,14 @@ El usuario pidió tres cosas:
 11. **La sesión se cierra tras 30 minutos sin uso** (decidido por el usuario el 2026-12-16, B91). Antes duraba hasta 12 horas, y en un equipo compartido eso dejaba leer todo el historial.
    - **En el servidor:** `ClientSession.ultimoUsoAt` guarda el último uso. La revisión de cada pedido (ADR-011) rechaza una sesión con más de 30 minutos sin uso, y anota el uso como mucho una vez por minuto, con un `UPDATE` condicionado que no revive una sesión ya cerrada. El tope de 12 horas sigue.
    - **En la web:** guarda en `localStorage` la hora del último pedido que llegó a la API; la comparten las pestañas, porque la cookie es una. A los 26 minutos muestra «Su sesión se cerrará pronto», con la hora del cierre y el botón «Seguir conectado», que confirma la sesión con la API (WCAG 2.2.1). A los 28 minutos cierra la sesión en el servidor y vuelve al inicio con el aviso de siempre y el borrador guardado. Cierra 2 minutos antes que el servidor, porque el servidor anota el uso cada minuto.
-   - Volver a una pestaña dormida revisa primero el tiempo sin uso: si pasó, cierra en lugar de seguir.
+   - Volver a una pestaña dormida, o recargarla, revisa primero el tiempo sin uso: si pasó, cierra en lugar de leer la sesión (leerla cuenta como uso). Durante el aviso, volver a la pestaña tampoco la lee: solo «Seguir conectado» la mantiene.
+   - Si la API no deja cerrar (un 429 o un 500), la salida de respaldo de la web borra la cookie igual; sin eso, el inicio vería la sesión viva y volvería al asesor.
+   - Las respuestas 5xx no cuentan como uso: no pasaron por la revisión de la sesión. La hora también va por un `BroadcastChannel`, para que sin `localStorage` una pestaña quieta no cierre la sesión que otra está usando.
 12. **Las conversaciones se guardan 90 días desde que se crearon** (decidido por el usuario el 2026-12-16, B91).
    - Desde el día 90, la lista y abrir ya no las muestran.
    - El worker las borra cada noche (3:30 a. m., hora de Colombia), en lotes, con el candado del asesor. No toca una conversación cuya sesión sigue abierta: se borra otra noche.
    - El borrado arrastra sus mensajes, recomendaciones, votos, la evaluación y los casos de la memoria sacados de ella (ADR-029). Las cotizaciones y el uso de la IA quedan, sin la conversación.
+   - La copia de respaldo cifrada (ADR-033, retención 7/4/6) guarda lo borrado hasta unos 6 meses más; no se restaura salvo en un desastre.
    - La auditoría guarda `caso.borrado` por cada caso y un resumen `conversaciones.retencion` con las cantidades y la fecha de corte, sin texto ni datos del cliente.
    - La vista «Conversaciones» dice que se guardan 90 días.
 
