@@ -900,7 +900,7 @@ Reemplaza el código al correo de la lista 2 (§15 y §28): ahora los clientes d
 **Riesgos aceptados** (B88):
 - Quien sepa el documento de un cliente sin contraseña y entre primero la crea y se queda con la cuenta, también la de la lista 2, hasta que el cliente avise y el admin la borre.
 - La lista 2 queda con un solo factor.
-- No hay recuperación por correo: un olvido lo resuelve comercial.
+- ~~No hay recuperación por correo~~: desde la 0.13 el cliente pide un enlace a su correo registrado (§44, ADR-038).
 - Las sesiones abiertas antes de la 0.12: las de la lista 1 (sin `otpVerificadoAt`) se cierran en su primer uso; las de la lista 2 que verificaron el código duran hasta 12 h. `admin cerrar-sesiones --todas --confirmar` las corta todas.
 - **Bloqueo masivo:** quien conozca muchos documentos puede escribir 30 contraseñas equivocadas por cliente al día desde varias conexiones y dejarlos fuera hasta el día siguiente. Lo frenan Turnstile, los límites por IP y por documento, y el admin puede liberar los intentos. Una cookie firmada de dispositivo conocido lo evitaría (B90).
 - El aviso al correo no tiene cola ni reintentos: si el envío falla, el cliente entra igual y solo queda el error en el log (B90).
@@ -932,3 +932,25 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - En un equipo compartido, una sesión abierta deja leer todo el historial hasta que se cierra por inactividad (30 minutos).
 - Un NIT que usan varios empleados comparte el historial entre ellos.
 - Durante sus 90 días, una conversación queda guardada aunque el cliente no vuelva; antes de eso solo la quita la supresión del admin (§22).
+
+## 44. Recuperar la contraseña por correo (0.13, [ADR-038](adr/038-recuperar-la-contrasena-por-correo.md))
+
+- **Pedir el enlace** (`POST /api/cliente/recuperar`): el documento y Turnstile (acción `recuperar`).
+  - Responde siempre `{ estado: 'ENVIADO' }`, con el tiempo mínimo de §2, esté o no el documento. El correo sale sin esperarlo.
+  - Solo un cliente activo recibe el enlace, y solo en su correo registrado.
+  - Límites: 5 por IP cada hora (`recuperar-ip`) y 3 por documento cada hora (`recuperar-documento`), que se gasta exista o no el documento.
+- **El enlace:** `https://<web>/restablecer#<token>`, con 32 bytes aleatorios en base64url.
+  - En `ClientPasswordReset` se guarda solo el SHA-256 del token (oculto en las consultas normales) y el vencimiento: 30 minutos.
+  - El token va en el hash: no llega a Caddy, a los logs ni al `Referer`. La página lo borra de la barra de direcciones con `history.replaceState` y no se indexa.
+  - Uno vigente por cliente: pedir otro borra los anteriores. Los vencidos de todos se borran al pedir uno.
+- **Usarlo:** `restablecer/revisar` y `restablecer` exigen el origen de la web y comparten 20 llamadas por IP cada 10 minutos (`restablecer-ip`).
+  - Un enlace inexistente, vencido, usado o de un cliente inactivo da el mismo 410 `enlace_vencido`.
+  - La contraseña nueva sigue §42. Una rechazada no gasta el intento: se prueba otra con el mismo enlace.
+  - En una transacción con la fila del cliente y el enlace bloqueados (`FOR UPDATE`): se borran sus enlaces, se guarda el hash, se cierran sus sesiones, sus intentos vuelven a cero, se audita `cliente.contrasena_restablecida` (sin IP, correo ni token) y se abre una sesión nueva.
+  - Después sale el aviso «Se cambió la contraseña…» al correo registrado, en texto plano y sin datos del cliente.
+- **Los enlaces pendientes se borran** también al borrar la contraseña en el panel, al cambiar el correo, el documento o la lista del cliente, al desactivarlo o suprimirlo, y cuando una importación cierra sus sesiones.
+- **Probado:** 16 pruebas de integración (pedir, usar, vencer, reusar, límites, origen y Turnstile) y la prueba e2e `recuperacion.e2e.ts` con Mailpit.
+
+**Riesgos aceptados:**
+- Quien controla el correo registrado del cliente controla su cuenta (ya pasaba con el aviso de §42). El correo lo cambia solo el admin.
+- El correo no tiene cola ni reintentos: si falla, queda el error en el log y el cliente pide otro enlace (B90).
