@@ -44,14 +44,18 @@ export class ImagenesService {
     @Inject(ENTORNO) private readonly entorno: Entorno,
   ) {}
 
-  /** El texto alternativo empieza con el nombre del producto; se cambia después. */
-  async subir(productoId: string, datos: Buffer, actor: Actor) {
+  /**
+   * El texto alternativo empieza con el nombre del producto; se cambia después. Con `reemplaza`
+   * («Cambiar la imagen»), la nueva toma el lugar de esa imagen y la otra se borra en la misma
+   * transacción: no queda un momento con las dos ni sin ninguna.
+   */
+  async subir(productoId: string, datos: Buffer, actor: Actor, reemplaza?: string) {
     const producto = await this.bd.product.findUnique({
       where: { id: productoId },
       select: { nombre: true, _count: { select: { imagenes: true } } },
     });
     if (!producto) throw noEncontrado(SIN_PRODUCTO);
-    if (producto._count.imagenes >= MAX_IMAGENES) {
+    if (reemplaza === undefined && producto._count.imagenes >= MAX_IMAGENES) {
       throw new ErrorApi(
         409,
         'demasiadas_imagenes',
@@ -62,8 +66,9 @@ export class ImagenesService {
     const ruta = `${CARPETA}/${randomUUID()}.webp`;
     await mkdir(join(this.entorno.IMAGENES_DIR, CARPETA), { recursive: true });
     await writeFile(join(this.entorno.IMAGENES_DIR, ruta), webp, { flag: 'wx', mode: 0o640 });
+    let reemplazada: string | null = null;
     try {
-      return await this.bd.$transaction(async (tx) => {
+      const creada = await this.bd.$transaction(async (tx) => {
         // Bloquea el producto: dos subidas a la vez no pasan juntas del tope ni del orden.
         const bloqueado = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM "Product" WHERE id = ${productoId}::uuid FOR UPDATE`;
@@ -73,22 +78,45 @@ export class ImagenesService {
           _count: true,
           _max: { orden: true },
         });
-        if (_count >= MAX_IMAGENES) {
+        const vieja =
+          reemplaza === undefined
+            ? null
+            : await tx.productImage.findFirst({
+                where: { id: reemplaza, productId: productoId },
+                select: CAMPOS,
+              });
+        if (reemplaza !== undefined && !vieja) throw noEncontrado(SIN_IMAGEN);
+        if (!vieja && _count >= MAX_IMAGENES) {
           throw new ErrorApi(
             409,
             'demasiadas_imagenes',
             `Un producto tiene como máximo ${MAX_IMAGENES} imágenes.`,
           );
         }
+        if (vieja) {
+          await tx.productImage.delete({ where: { id: vieja.id } });
+          await this.auditoria.registrarCambio(
+            {
+              ...actor,
+              accion: 'imagen.borrada',
+              entidad: 'ProductImage',
+              entidadId: vieja.id,
+              antes: vieja,
+              despues: null,
+            },
+            tx,
+          );
+        }
         const creada = await tx.productImage.create({
           data: {
             productId: productoId,
             path: ruta,
-            alt: producto.nombre.slice(0, 200),
-            orden: (_max.orden ?? -1) + 1,
+            alt: (vieja?.alt ?? producto.nombre).slice(0, 200),
+            orden: vieja ? vieja.orden : (_max.orden ?? -1) + 1,
           },
           select: CAMPOS,
         });
+        reemplazada = vieja?.path ?? null;
         await this.auditoria.registrarCambio(
           {
             ...actor,
@@ -102,10 +130,52 @@ export class ImagenesService {
         );
         return creada;
       });
+      // Después de confirmar: si la BD fallara, la imagen vieja seguiría sirviendo.
+      if (reemplazada) await this.borrarArchivos([reemplazada]);
+      return creada;
     } catch (error) {
       await this.borrarArchivos([ruta]);
       throw error;
     }
+  }
+
+  /**
+   * «Hacer principal»: la imagen pasa a la primera posición y las demás conservan su orden
+   * detrás de ella (0, 1, 2…). Cada orden que cambia queda en la auditoría.
+   */
+  async hacerPrincipal(productoId: string, imagenId: string, actor: Actor) {
+    return this.bd.$transaction(async (tx) => {
+      const bloqueado = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Product" WHERE id = ${productoId}::uuid FOR UPDATE`;
+      if (bloqueado.length === 0) throw noEncontrado(SIN_PRODUCTO);
+      const imagenes = await tx.productImage.findMany({
+        where: { productId: productoId },
+        orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+        select: CAMPOS,
+      });
+      const elegida = imagenes.find((imagen) => imagen.id === imagenId);
+      if (!elegida) throw noEncontrado(SIN_IMAGEN);
+      const nuevas = [elegida, ...imagenes.filter((imagen) => imagen.id !== imagenId)];
+      const cambios = [];
+      for (const [orden, imagen] of nuevas.entries()) {
+        if (imagen.orden === orden) continue;
+        const despues = await tx.productImage.update({
+          where: { id: imagen.id },
+          data: { orden },
+          select: CAMPOS,
+        });
+        cambios.push({
+          ...actor,
+          accion: 'imagen.editada',
+          entidad: 'ProductImage' as const,
+          entidadId: imagen.id,
+          antes: imagen,
+          despues,
+        });
+      }
+      if (cambios.length > 0) await this.auditoria.registrarCambios(cambios, tx);
+      return { imagenes: nuevas.map((imagen, orden) => ({ ...imagen, orden })) };
+    });
   }
 
   async editar(productoId: string, imagenId: string, datos: Edicion<DatosImagen>, actor: Actor) {
