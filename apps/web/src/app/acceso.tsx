@@ -81,7 +81,7 @@ const TEXTO_TURNSTILE: Record<EstadoTurnstile, string> = {
 };
 
 const TITULOS: Record<Exclude<Paso['tipo'], 'cargando'>, string> = {
-  identificar: 'Identifíquese para ver sus precios',
+  identificar: 'Le damos la bienvenida',
   contrasena: 'Escriba su contraseña',
   crear: 'Cree su contraseña',
   registro: 'Regístrese para continuar',
@@ -629,19 +629,15 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
           className="flex flex-col gap-5"
         >
           <p className="text-suave">
-            Con su cédula o NIT y su contraseña le mostramos sus precios. Si aún no está registrado,
-            le pediremos unos datos.
+            Ingrese con su cédula o NIT para consultar el catálogo y hablar con Offi, su asesor
+            virtual. Si aún no tiene cuenta, la crea en un momento.
           </p>
           {camposDocumento}
           {verificacion(ACCION_TURNSTILE.identificar)}
-          {/* Antes del botón, para leerlo antes de actuar. Aviso provisional: la política de
-              tratamiento de datos la redacta Interoffice (context/12 B57). */}
-          <p className="text-sm text-suave">
-            Usamos su documento para identificarlo y mostrarle los precios que le corresponden.
-          </p>
           <Boton type="submit" ancho grande ocupado={enviando} textoOcupado="Consultando…">
             Continuar
           </Boton>
+          <AyudaEntrada />
         </form>
       ) : null}
 
@@ -802,6 +798,45 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
         </form>
       ) : null}
     </Tarjeta>
+  );
+}
+
+/**
+ * «¿Olvidó su contraseña?» desde el primer paso (ADR-036): no hay recuperación por correo; el
+ * cliente habla con Interoffice, que la borra en su ficha, y al entrar crea una nueva.
+ */
+function AyudaEntrada() {
+  return (
+    <details className="group text-sm text-suave">
+      <summary
+        className={`flex cursor-pointer list-none items-center justify-center gap-1.5 rounded-sm py-1 font-semibold text-marino underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden ${FOCO}`}
+      >
+        ¿Olvidó su contraseña o no puede entrar?
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className="size-4 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+        >
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </summary>
+      <div className="mt-3 flex flex-col gap-3 rounded-tarjeta border border-filete bg-white/70 p-4">
+        <p>
+          <strong className="font-semibold text-tinta">Olvidé mi contraseña.</strong> Comuníquese
+          con Interoffice para borrarla; después, al entrar con su documento, usted crea una nueva.
+        </p>
+        <p>
+          <strong className="font-semibold text-tinta">Cambié de correo.</strong> Pídale a
+          Interoffice que lo actualice antes de crear la contraseña: allí le llega el aviso.
+        </p>
+        <Contacto />
+      </div>
+    </details>
   );
 }
 

@@ -192,9 +192,7 @@ test('sin sesión al calificar vuelve al inicio con un aviso y conserva lo escri
   await expect(page.getByText('Recuperamos lo que estaba escribiendo.')).toHaveCount(0);
   conSesion(false);
   await page.goto('/');
-  await expect(
-    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 });
 
@@ -249,9 +247,7 @@ test('salir en otra pestaña no deja aviso ni borrador en esta', async ({ contex
   await expect(otra).toHaveURL(/\/$/);
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('interoffice.borrador'))).toBeNull();
 });
@@ -263,9 +259,7 @@ test('al salir a propósito no queda aviso ni borrador', async ({ page }) => {
   await page.getByRole('button', { name: 'Salir' }).click();
   await page.getByRole('button', { name: 'Sí, salir' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 
   conSesion(true);

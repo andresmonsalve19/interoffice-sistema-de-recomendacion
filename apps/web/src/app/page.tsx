@@ -36,7 +36,7 @@ export default function Inicio() {
       tabIndex={-1}
       className="flex w-full flex-1 flex-col focus:outline-none lg:min-h-dvh lg:flex-row"
     >
-      <section className="flex min-w-0 flex-col bg-white px-5 pt-[18px] sm:px-8 sm:pt-8 lg:flex-[999_1_620px] lg:px-16 lg:pt-12">
+      <section className="flex min-w-0 flex-col bg-white px-5 pt-[18px] sm:px-8 sm:pt-8 lg:basis-2/3 lg:shrink-0 lg:grow-0 lg:px-16 lg:pt-12">
         <Image
           src="/marca/logo-interoffice.webp"
           alt="Interoffice"
@@ -46,12 +46,13 @@ export default function Inicio() {
           unoptimized
           className="h-[46px] w-auto self-start lg:h-14"
         />
-        <h1 className="mt-4 max-w-[640px] text-[1.625rem] leading-[1.15] font-bold text-indigo sm:mt-10 sm:text-4xl lg:mt-16 lg:text-[2.75rem]">
-          Le ayudamos a escoger la silla correcta, con sus precios.
+        <h1 className="mt-4 max-w-[720px] text-[1.625rem] leading-[1.15] font-bold text-balance text-indigo sm:mt-10 sm:text-4xl lg:mt-16 lg:text-[2.75rem]">
+          Para su negocio o para su oficina, le ayudamos a encontrar lo que necesita.
         </h1>
-        <p className="mt-3 max-w-[560px] text-base text-pretty text-suave sm:mt-4 sm:text-lg lg:text-[1.1875rem]">
-          Cuéntele a Offi, su asesor, qué necesita: sillas de oficina, de espera o repuestos. Le
-          recomienda del catálogo y le envía la cotización a su correo.
+        <p className="mt-3 max-w-[600px] text-base text-pretty text-suave sm:mt-4 sm:text-lg lg:text-[1.1875rem]">
+          Offi, nuestro asesor virtual, conoce el catálogo de Interoffice: sillas, partes, repuestos
+          y kits para tapizar. Le recomienda, le muestra sus precios y le envía la cotización a su
+          correo.
         </p>
         {/* El piso: blanco arriba y arena abajo, con la sombra de cada silla. */}
         <div
@@ -77,9 +78,9 @@ export default function Inicio() {
       </section>
       <section
         aria-label="Identificación"
-        className="flex flex-1 items-start justify-center bg-sol px-5 py-6 sm:px-8 sm:py-10 lg:flex-[1_1_440px] lg:items-start lg:pt-[12vh] lg:border-l lg:border-filete lg:px-8 lg:py-10"
+        className="flex flex-1 items-start justify-center bg-sol px-5 py-6 sm:px-8 sm:py-10 lg:basis-1/3 lg:items-start lg:pt-[12vh] lg:border-l lg:border-filete lg:px-10 lg:py-10 xl:px-14"
       >
-        <div className="w-full max-w-[440px]">
+        <div className="w-full max-w-[440px] lg:max-w-[520px]">
           <Acceso claveSitio={claveSitioTurnstile()} />
         </div>
       </section>

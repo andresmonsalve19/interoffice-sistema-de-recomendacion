@@ -17,9 +17,7 @@ export async function esperarVerificacion(pagina: Page) {
 /** Escribe el documento en la pantalla de inicio y continúa. */
 export async function escribirDocumento(pagina: Page, datos: Documento) {
   await pagina.goto('/');
-  await expect(
-    pagina.getByRole('heading', { name: 'Identifíquese para ver sus precios' }),
-  ).toBeVisible();
+  await expect(pagina.getByRole('heading', { name: 'Le damos la bienvenida' })).toBeVisible();
   const nit = datos.tipo === 'Empresa';
   await pagina.getByLabel('Tipo de documento').selectOption(nit ? 'NIT' : 'CC');
   await pagina
