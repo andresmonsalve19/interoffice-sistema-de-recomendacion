@@ -131,10 +131,10 @@ function CasoNuevo() {
           <li>{AVISO_PROPUESTAS_CASO}</li>
           {datosBorrado && borradoEl ? (
             <li>
-              <strong className="font-semibold">Este caso se borrará el {borradoEl}</strong>, con su
-              conversación, cuando ella cumpla {numero(datosBorrado.diasRetencion)} días. Si quiere
-              conservarlo más tiempo, escríbalo a mano como caso nuevo: los escritos a mano no se
-              borran.
+              <strong className="font-semibold">Este caso se borra el {borradoEl}</strong>, con su
+              conversación, cuando la conversación cumpla {numero(datosBorrado.diasRetencion)} días.
+              Para conservarlo más tiempo, copie el texto y guárdelo desde {aMano}: los escritos a
+              mano no se borran.
             </li>
           ) : null}
           {desdeConversacion ? null : (

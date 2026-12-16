@@ -21,6 +21,7 @@ import {
 import {
   Aviso,
   Boton,
+  Casilla,
   Confirmacion,
   FOCO,
   RegionMensaje,
@@ -106,14 +107,15 @@ function Casos() {
       {datos && datos.porBorrarse > 0 ? (
         <Aviso tono="advertencia" titulo={tituloPorBorrarse(datos)}>
           <p>
-            Los casos guardados desde una conversación se borran con ella cuando cumple{' '}
-            {numero(datos.diasRetencion)} días. Para conservar uno, retírelo y escríbalo de nuevo
-            con «Escribir un caso nuevo»: el retirado se sigue viendo en la tabla hasta que se
-            borre, y los escritos a mano no se borran.
+            Los casos guardados desde una conversación se borran con su conversación cuando esta
+            cumple {numero(datos.diasRetencion)} días. Para conservar uno: retírelo, copie su texto
+            (el retirado sigue en la tabla hasta que se borre) y guárdelo con «Escribir un caso
+            nuevo». Los escritos a mano no se borran.
           </p>
           {filtros.pronto ? null : (
-            <p className="mt-2">
-              <Link href="/ia/casos?pronto=1" className={ENLACE}>
+            <p className="mt-1">
+              {/* El enlace desaparece al usarlo: el foco pasa al título y no se pierde. */}
+              <Link href="/ia/casos?pronto=1" className={ENLACE_SUELTO} onClick={enfocarTitulo}>
                 Ver solo los que se borran pronto
               </Link>
             </p>
@@ -152,7 +154,14 @@ function Casos() {
           setGuardado(false);
           setMensaje(null);
           setConfirmando(null);
-          router.push(`/ia/casos${consulta({ estado: valorDe(valores, 'estado') })}`);
+          // «Se borran pronto» ya son solo los activos: con la casilla, el estado no aplica.
+          router.push(
+            `/ia/casos${consulta(
+              valorDe(valores, 'pronto') === '1'
+                ? { pronto: '1' }
+                : { estado: valorDe(valores, 'estado') },
+            )}`,
+          );
         }}
       >
         <Selector
@@ -161,6 +170,15 @@ function Casos() {
           vacia="Todos"
           defaultValue={filtros.pronto ? '' : filtros.estado}
           opciones={ESTADOS_CASO.map((e) => [e, NOMBRE_ESTADO_CASO[e]])}
+        />
+        {/* La clave la vuelve a montar cuando cambia la dirección: BarraFiltros solo copia valores. */}
+        <Casilla
+          key={filtros.pronto ? 'pronto' : 'todos'}
+          etiqueta="Solo los que se borran pronto"
+          ayuda="Solo los activos; el estado no aplica."
+          name="pronto"
+          value="1"
+          defaultChecked={Boolean(filtros.pronto)}
         />
       </BarraFiltros>
 
@@ -175,8 +193,8 @@ function Casos() {
       {filtros.pronto && datos ? (
         <p className="text-sm text-neutral-900">
           Se muestran solo los casos activos que se borran en los próximos {numero(datos.diasAviso)}{' '}
-          días, el primero arriba.{' '}
-          <Link href="/ia/casos" className={ENLACE}>
+          días, ordenados por fecha de borrado, el más próximo primero.{' '}
+          <Link href="/ia/casos" className={ENLACE} onClick={enfocarTitulo}>
             Ver todos los casos
           </Link>
         </p>
@@ -408,7 +426,7 @@ function Fila({
               </Link>
               {borraEl ? (
                 <span
-                  className={`mt-1 block text-xs ${
+                  className={`mt-1 block text-xs whitespace-normal ${
                     fila.seBorraPronto ? 'font-semibold text-neutral-900' : 'text-neutral-700'
                   }`}
                 >
