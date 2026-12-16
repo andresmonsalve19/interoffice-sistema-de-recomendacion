@@ -10,7 +10,7 @@
 | Vigencia | Encabezado de ambas hojas: **"ABRIL 2026"**. |
 | IVA | **"Precios mas IVA 19%"**: los valores **no incluyen IVA**. La cotización muestra subtotal, IVA 19% y total. |
 | Lista por defecto | Cliente no registrado o recién registrado → **lista 1**. |
-| Lista 2 | Clientes "repetitivos" asignados por Interoffice. El acceso exige **OTP al correo registrado**. |
+| Lista 2 | Clientes "repetitivos" asignados por Interoffice. Desde la 0.12 el cliente entra con su documento y su **contraseña**, igual que en la lista 1 (B88; antes era un código al correo registrado). |
 | Origen del precio | El precio **siempre sale de la base de datos** según la lista de la sesión; nunca del texto del modelo de IA. |
 | Moneda | Pesos colombianos (COP), sin decimales. |
 

@@ -18,8 +18,8 @@
 
 | Amenaza                                                             | Controles                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Enumerar NIT o cédulas** para descubrir clientes o ver la lista 2 | La lista 2 exige **OTP al correo registrado**. Turnstile en `/api/cliente/identificar`. Límite por IP (10/10 min) y por documento (5/h). **Tiempo mínimo** de respuesta (400 ms con azar). Correo enmascarado. Alertas por picos (fase 8). Riesgos que quedan: §15.                                                                                                                                                                                                                        |
-| Fuerza bruta al OTP                                                 | 6 dígitos, **10 min**, **máx. 5 intentos** reservados antes de comparar, HMAC del código atado a su sesión (no texto plano), un solo uso, reenvío limitado (1/min, 5/h por cliente) y límite por IP de las verificaciones (§15).                                                                                                                                                                                                                                                           |
+| **Enumerar NIT o cédulas** para descubrir clientes o ver la lista 2 | Desde la 0.12 todo cliente entra con **documento y contraseña** (§42); antes la lista 2 exigía OTP al correo registrado. Turnstile en `/api/cliente/identificar`. Límite por IP (10/10 min) y por documento (5/h). **Tiempo mínimo** de respuesta (400 ms con azar). Correo enmascarado. Alertas por picos (fase 8). Riesgos que quedan: §15.                                                                                                                                                                                                                        |
+| Fuerza bruta al OTP (hasta la 0.11; la contraseña del cliente, en §42) | 6 dígitos, **10 min**, **máx. 5 intentos** reservados antes de comparar, HMAC del código atado a su sesión (no texto plano), un solo uso, reenvío limitado (1/min, 5/h por cliente) y límite por IP de las verificaciones (§15).                                                                                                                                                                                                                                                           |
 | Manipular la lista desde el cliente                                 | La lista vive en `ClientSession` **en el servidor**; ninguna ruta ni herramienta acepta `priceListId` desde el navegador.                                                                                                                                                                                                                                                                                                                                                                  |
 | Acceso no autorizado al admin                                       | **Cloudflare Access** delante del subdominio (lista de correos permitidos + OTP o SSO); subdominio no obvio. **Argon2id** (m=64MB, t=3). **TOTP obligatorio** con 10 códigos de recuperación. Límites del login por conexión, por correo y conexión (5 fallos/15 min) y por correo (50/día), sin bloquear la cuenta. Bloqueo progresivo (5 fallos → 15 min, luego exponencial) en los fallos con sesión (TOTP, reautenticación). Turnstile en el login (§11). |
 | Robo de sesión del admin                                            | Sesión en servidor; cookie `__Host-` con httpOnly, Secure y **SameSite=Strict**; **30 min de inactividad / 8 h absolutas**; rotación al iniciar sesión; cierre de todas las sesiones; IP y user-agent registrados.                                                                                                                                                                                                                                                                         |
@@ -349,6 +349,8 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 
 ## 15. Identificación del cliente (tarea 3.6, [ADR-010](adr/010-identificacion-del-cliente.md))
 
+> Desde la 0.12, el código al correo de la lista 2 lo reemplaza la contraseña de todos los clientes (§42). Lo que sigue describe la 0.11 y antes, salvo Turnstile, los límites de `identificar` y el tiempo mínimo, que siguen igual.
+
 - **Rutas** bajo `/api/cliente`:
   - `POST identificar`, `POST registro`, `POST codigo/verificar`, `POST codigo/reenviar` y `POST salir`.
   - `GET sesion`.
@@ -664,6 +666,8 @@ Auditoría de `auditor-seguridad` sobre `packages/importacion` (2026-12-11). exc
 
 ## 28. Web del cliente: identificación (tarea 6.1, [ADR-021](adr/021-web-del-cliente.md))
 
+> Desde la 0.12, el código al correo de la lista 2 lo reemplaza la contraseña de todos los clientes (§42). Lo que sigue describe la 0.11 y antes, salvo Turnstile, los límites de `identificar` y el tiempo mínimo, que siguen igual.
+
 - **La API decide.** La web solo muestra lo que responde `/api/cliente` (§15 y §16): qué lista tiene el documento, si pide código, la cookie `__Host-interoffice-cliente` (`httpOnly`, `SameSite=Strict`), el origen exacto, Turnstile y los límites. La web nunca recibe ni guarda la lista; solo ve si la API pidió código.
 - **Mismo origen:** la web llama a `/api/cliente/...` en su propio host, con `credentials: 'same-origin'`, `cache: 'no-store'` y a lo sumo 30 s por pedido. `pedirApi` rechaza toda ruta fuera de `/api/cliente/`. Solo con `NODE_ENV=development` los _rewrites_ de Next la reenvían a `API_DESARROLLO_URL`; en producción la enruta Caddy (fase 8; en `pnpm docker:dev`, el Caddy local `borde`), en el mismo host, para que valgan la cookie `__Host-` y el origen. **Requisito para la fase 8:** Caddy debe mandar a la API **todo** `/api/*` del host de la web, no solo `/api/cliente/*`: si una ruta de `/api/` cayera en Next, respondería la web con sus cabeceras. `pedirApi` rechaza además `\` y `%` en la ruta, para que una ruta codificada (`..%2f`) no salga de `/api/cliente/`. `next dev` escucha solo en `127.0.0.1`.
 - **Páginas de cliente:** `src/proxy.ts` no revisa la sesión. La entrada y `/asesor` piden el estado a `GET /api/cliente/sesion` desde el navegador; ningún HTML del servidor trae datos del cliente. Nada del cliente va a `localStorage`, `sessionStorage` ni a la URL: recargar la pantalla del código la recupera porque la API responde `CODIGO_PENDIENTE`. La única excepción es el borrador que se guarda cuando la sesión termina sin que la persona salga (§32).
@@ -859,3 +863,41 @@ Revisión de los requisitos L1 y L2 de OWASP ASVS 5.0.0, capítulos V1 a V16. El
 **Riesgos aceptados** ([context/12 B78](../context/12-pendientes-y-preguntas.md)): tráfico interno sin TLS dentro de redes de Docker separadas (12.3.1 y 12.3.3), secretos de Docker sin bóveda y con credenciales fijas para PostgreSQL (13.2.1 y 13.3.1), sin filtro de salida (13.2.4 y 13.2.5), sin antivirus para los archivos subidos (5.4.3), logs que no salen del VPS (16.4.3), Pwned Passwords que falla cerrado y exige salida a `api.pwnedpasswords.com`, el TOTP con ±1 paso (6.5.5), la lista 2 del cliente con un solo factor (6.3.3), `includeSubDomains` si el dominio es el raíz, las URL que registra Cloudflare y la `q` de las búsquedas del panel en el historial del navegador.
 
 **Pendiente de producción:** TLS del borde (12.1.1 y 12.1.2), la redirección de HTTP a HTTPS en Cloudflare (4.1.2) y el escaneo externo con SSL Labs, securityheaders.com y nmap (docs/09, al final).
+
+## 42. Contraseña de los clientes (0.12, [ADR-036](adr/036-contrasena-de-los-clientes.md))
+
+Reemplaza el código al correo de la lista 2 (§15 y §28): ahora los clientes de la lista 1 y de la 2 entran con documento y contraseña, sin segundo factor y sin visitantes (context/12 B88).
+
+- **Flujo** (`/api/cliente`):
+  - `identificar` dice si el documento tiene contraseña (`CONTRASENA`), si debe crearla (`CREAR_CONTRASENA`, con el correo enmascarado) o si no está registrado (`NO_REGISTRADO`). No abre sesión y cierra la que traiga la cookie.
+  - `ingresar` recibe la contraseña. `contrasena` la crea la primera vez y entra; si dos la crean a la vez, gana la primera. `registro` la pide junto con los datos.
+  - Las tres exigen Turnstile (`contrasena` o `registro` como acción) y responden con el tiempo mínimo de §2.
+- **Contraseña nueva:**
+  - Mínimo 8 caracteres sin las palabras del contexto: las de §41, más el nombre, el correo y el documento del cliente.
+  - Se consulta Pwned Passwords como en §41, sin seguir redirecciones y fallando cerrado.
+  - Se guarda con argon2id en `Client.contrasenaHash`, junto con `contrasenaAt`. Un CHECK obliga a tener las dos o ninguna, y el hash no sale en las consultas normales.
+- **Aviso al correo registrado** al crearla, en texto plano y sin el nombre, el documento ni la lista. Lleva los teléfonos y el correo de comercial. Si el envío falla, solo se registra el tipo de error con el id interno.
+- **Contra adivinar:**
+  - 30 intentos por IP cada 10 min (`contrasena-ip`).
+  - 10 contraseñas equivocadas por cliente y conexión en una hora (`contrasena-fallida-ip`), para que quien adivina desde su red no deje fuera al dueño desde la suya.
+  - 30 equivocadas por cliente en 24 h desde cualquier conexión (`contrasena-fallida`).
+  - El intento se reserva antes de comparar y se devuelve si acierta, así que ni en paralelo se pasa el tope.
+  - Siguen los límites de `identificar` por IP (10/10 min), por documento y conexión (5/h) y por documento (20/h).
+- **Sin pistas:**
+  - Un documento sin cliente da el mismo error que una contraseña equivocada.
+  - La cuenta inactiva se revela solo después de acertar.
+  - Cada contraseña equivocada deja un aviso en el log con el id interno del cliente, sin el documento.
+- **Panel** (`/admin-api/clientes/:id/contrasena`):
+  - `GET` da si tiene contraseña, desde cuándo, los fallidos del día y si está bloqueado.
+  - `POST …/borrar` exige reautenticación. Cierra las sesiones del cliente, borra el hash y la fecha y pone en cero sus intentos.
+  - `POST …/liberar` pone en cero el tope de 24 h.
+  - Se auditan `cliente.contrasena_creada`, `cliente.contrasena_borrada` y `cliente.intentos_liberados`, sin hashes, IP del cliente ni correos completos.
+- **Sesión:** se revisa en cada uso como en §16. Si el admin borra la contraseña mientras alguien entra, el ingreso compara el hash con la fila bloqueada y falla.
+
+**Riesgos aceptados** (B88):
+- Quien sepa el documento de un cliente sin contraseña y entre primero la crea y se queda con la cuenta, también la de la lista 2, hasta que el cliente avise y el admin la borre.
+- La lista 2 queda con un solo factor.
+- No hay recuperación por correo: un olvido lo resuelve comercial.
+- Las sesiones abiertas antes de la 0.12 duran hasta 12 h; `admin cerrar-sesiones --todas --confirmar` las corta.
+
+**Pendiente** (B89): quitar la tabla `OtpCode`, la columna `requiereOtp` y la regla vieja de los códigos cuando la 0.12 lleve un tiempo en producción.

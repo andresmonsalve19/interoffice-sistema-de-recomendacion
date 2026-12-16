@@ -15,7 +15,7 @@ Un sitio web con IA que atienda 24/7 a los clientes de Interoffice (distribuidor
 | RF-C1 | Acceso **sin login**: elige persona natural o empresa e ingresa su cédula o NIT. | Usuario |
 | RF-C2 | Si el documento está registrado se usa su lista. **No registrado → lista 1.** | Usuario |
 | RF-C3 | Registro con: **tipo** (natural o jurídica), **nombre o razón social**, **documento** y **correo**, más autorización de Habeas Data. | Usuario |
-| RF-C4 | **Lista 2 protegida con OTP** enviado al correo registrado. | Usuario (opción 1) |
+| RF-C4 | **Todo cliente entra con documento y contraseña** (lista 1 y lista 2), sin código al correo; antes era OTP al correo para la lista 2. | Usuario (opción 1; cambiado en B88) |
 | RF-C5 | Chat con el asesor IA: preguntas guiadas, recomendación con justificación, alternativas, complementos y comparación. | Usuario + reunión |
 | RF-C6 | Tarjetas de producto con foto, características, precio de su lista (más IVA) y disponibilidad. | Usuario |
 | RF-C7 | Carrito y **cotización en PDF enviada por correo** (al cliente, con copia a comercial). | Usuario |
@@ -61,7 +61,7 @@ Un sitio web con IA que atienda 24/7 a los clientes de Interoffice (distribuidor
 | Tema | Decisión |
 |---|---|
 | Datos | Todos los datos entregados son **ficticios**. NIT, cédulas, correos y stock **inventados** y marcados como prueba. |
-| Lista 2 | OTP por correo; el registro pide correo. |
+| Lista 2 | Documento y contraseña, como la lista 1 (B88); el registro pide correo y contraseña. |
 | Hosting | Hostinger **VPS KVM 2**. |
 | Alcance adicional | **Cotización por correo: sí.** WhatsApp, estado de pedidos e historial: **futuro**. |
 | Inventario | Estado por producto + stock numérico desde el admin (ficticio por ahora). |
