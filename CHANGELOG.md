@@ -14,6 +14,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
   - Hay topes de contraseñas equivocadas por conexión y por cliente. Entrar con documentos desconocidos gasta los intentos del documento.
   - El cupo diario del asesor es por cliente y, más alto, por conexión: registrar más documentos no da más cupo.
   - Los topes de correos de las cotizaciones quedan para los clientes que se registraron solos.
+- **Historial solo con la contraseña vigente** (ADR-037). «Conversaciones» muestra solo lo hablado en sesiones que entraron con la contraseña de hoy: no salen las de antes de la 0.12 ni las de antes de una contraseña borrada. No se abre una conversación mientras Offi responde en ella.
 
 ### Agregado
 - Registro con contraseña.
@@ -33,6 +34,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Web del cliente: los pasos «Escriba su contraseña» y «Cree su contraseña» reemplazan al del código.
 
 ### Corregido
+- La cotización ya no falla si su conversación se abrió en otro equipo: sale sin enlazarla.
+- «Nueva conversación» conserva lo escrito y no enviado.
+- Accesibilidad de las vistas: el foco no queda debajo de la barra del celular, la lista anuncia cuántas conversaciones hay y el título de la pestaña dice la vista.
 - El distintivo de desarrollo de Next.js ya no tapa «Salir» al probar en local.
 
 ## [0.11.0] - 2026-12-15
