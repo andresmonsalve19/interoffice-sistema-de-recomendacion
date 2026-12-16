@@ -286,10 +286,11 @@ export function BarraFiltros({
         evento.preventDefault();
         alFiltrar(new FormData(evento.currentTarget));
       }}
-      className="flex flex-wrap items-end gap-3"
+      // Diseño: los filtros en una fila que se parte sola; la búsqueda, el doble de ancha.
+      className="flex flex-wrap items-start gap-3 [&>*]:flex-[1_1_150px] [&>*:first-child]:flex-[2_1_260px]"
     >
-      <div className="grid flex-[999_1_560px] gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
-      <div className="flex flex-wrap items-center gap-3">
+      {children}
+      <div className="flex flex-none! flex-wrap items-center gap-3 self-start pt-[27px]">
         <Boton type="submit">Filtrar</Boton>
         {hayFiltros ? (
           <Link href={hrefLimpiar} className={`min-h-11 content-center px-1 ${ENLACE}`}>
