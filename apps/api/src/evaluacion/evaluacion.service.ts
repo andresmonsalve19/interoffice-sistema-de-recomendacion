@@ -531,6 +531,7 @@ export class EvaluacionService {
         otpVerificadoAt: ahora,
         tokenHash: `${PREFIJO_SESION}${randomBytes(24).toString('hex')}`,
         expiresAt: new Date(ahora.getTime() + VIGENCIA_SESION_MS),
+        ultimoUsoAt: ahora,
         ipHash: IP_EVALUACION,
       },
       select: { id: true },

@@ -534,6 +534,8 @@ export class IdentificacionService {
         otpVerificadoAt: new Date(ahora),
         tokenHash: sha256(token),
         expiresAt: new Date(ahora + VIGENCIA_SESION_MS),
+        // Con el reloj de la API, no con el de la BD: la inactividad se mide con el mismo.
+        ultimoUsoAt: new Date(ahora),
         ipHash: this.huellas.ip(agruparIp(contexto.ip)),
       },
       select: { id: true },
