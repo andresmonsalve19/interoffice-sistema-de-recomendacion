@@ -31,6 +31,7 @@ BudgetConfig_tope_no_negativo
 CartItem_cantidad_rango
 CartItem_producto_o_paquete
 ClientSession_otp_con_cliente
+Client_contrasena_con_fecha
 Client_documento_solo_digitos
 Client_dv_rango
 Client_dv_solo_nit
