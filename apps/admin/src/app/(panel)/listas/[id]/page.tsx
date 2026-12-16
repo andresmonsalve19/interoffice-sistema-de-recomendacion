@@ -88,7 +88,7 @@ function ListaDePrecios() {
             </h1>
             <p className="mt-1 text-neutral-700">
               {datos.esDefault
-                ? 'Lista por defecto: la ven quienes no están registrados, los recién registrados, los clientes inactivos y los asignados a ella.'
+                ? 'Lista por defecto: la ven los clientes que se registran solos y los asignados a ella, al entrar con su documento y su contraseña.'
                 : 'La ven solo los clientes asignados a ella, al entrar con su documento y su contraseña.'}{' '}
               {numero(datos.precios)} precios · {numero(datos.clientes)} clientes.
             </p>

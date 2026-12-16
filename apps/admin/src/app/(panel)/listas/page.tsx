@@ -22,9 +22,9 @@ export default function PaginaListas() {
       <div>
         <h1 className="text-2xl font-semibold text-neutral-900">Listas de precios</h1>
         <p className="mt-1 text-neutral-700">
-          La lista por defecto la ven quienes no están registrados, los recién registrados, los
-          clientes inactivos y los clientes asignados a ella. Las demás piden un código enviado al
-          correo del cliente. Los precios son en pesos, sin IVA.
+          Cada cliente ve su lista al entrar con su documento y su contraseña. La lista por defecto
+          la ven los clientes que se registran solos y los asignados a ella. Los precios son en
+          pesos, sin IVA.
         </p>
       </div>
       {listas.error ? <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} /> : null}

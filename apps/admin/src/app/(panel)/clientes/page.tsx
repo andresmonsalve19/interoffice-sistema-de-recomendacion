@@ -61,8 +61,8 @@ function Clientes() {
       <div>
         <h1 className="text-2xl font-semibold text-neutral-900">Clientes</h1>
         <p className="mt-1 text-neutral-700">
-          El documento del cliente define su lista de precios. Abra la ficha para editarlo, ver sus
-          códigos equivocados o suprimir sus datos.
+          El documento del cliente define su lista de precios. Abra la ficha para editarlo, manejar
+          su contraseña o suprimir sus datos.
         </p>
       </div>
 

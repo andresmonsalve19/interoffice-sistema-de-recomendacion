@@ -150,6 +150,11 @@ export default function PaginaCliente() {
   );
 }
 
+/** Cierra una frase con punto, sin doblarlo tras «p. m.» o «a. m.». */
+function conPunto(frase: string): string {
+  return frase.endsWith('.') ? frase : `${frase}.`;
+}
+
 /** Edición (`PATCH clientes/:id`): manda solo lo que cambió; la API revisa NIT, DV y tipo. */
 function DatosCliente({
   cliente,
@@ -333,7 +338,7 @@ function DatosCliente({
           name="activo"
           checked={activo}
           onChange={(e) => cambiar('activo', e.target.checked)}
-          ayuda="Inactivo, su documento ya no da su lista: ve la lista por defecto."
+          ayuda="Inactivo, no puede entrar ni ver precios; sus sesiones se cierran."
           error={errores['activo'] ?? null}
         />
         <div>
@@ -458,17 +463,20 @@ function Contrasena({ idCliente }: { idCliente: string }) {
           <>
             <div ref={textoEstado} tabIndex={-1} className="flex flex-col gap-1 outline-none">
               <p className="text-neutral-700">
-                {datos.tiene && datos.creadaAt
-                  ? `Tiene contraseña, creada el ${fechaHora(datos.creadaAt)}.`
+                {datos.tiene
+                  ? datos.creadaAt
+                    ? conPunto(`Tiene contraseña, creada el ${fechaHora(datos.creadaAt)}`)
+                    : 'Tiene contraseña.'
                   : 'No tiene contraseña: la crea la próxima vez que entre.'}
               </p>
               <p className="text-neutral-700">
                 {datos.bloqueado
-                  ? `Bloqueado: se escribieron ${numero(datos.fallidos)} contraseñas equivocadas en 24 horas (el tope es ${numero(datos.maximo)}). No puede entrar${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}.`
+                  ? `Bloqueado: se escribieron ${numero(datos.fallidos)} contraseñas equivocadas en 24 horas (el tope es ${numero(datos.maximo)}). ${conPunto(`No puede entrar${datos.hasta ? ` hasta ${fechaHora(datos.hasta)}` : ''}`)}`
                   : `${numero(datos.fallidos)} de ${numero(datos.maximo)} contraseñas equivocadas en 24 horas. No está bloqueado.`}
               </p>
             </div>
-            {datos.fallidos > 0 ? (
+            {/* Mientras se confirma el borrado, una sola acción a la vista. */}
+            {datos.fallidos > 0 && !confirmando ? (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-neutral-700">
                   Si no fue el cliente quien las escribió, liberar los intentos le da a esa persona
