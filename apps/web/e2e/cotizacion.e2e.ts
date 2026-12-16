@@ -75,6 +75,7 @@ function carritoSimulado() {
       precioSinIva: 410_000,
       sujetaAConfirmacion: false,
       motivo: null,
+      imagen: null,
     },
     // Agotada después de que el asesor la agregó: bloquea el envío hasta quitarla.
     [ID_C]: {
@@ -86,6 +87,7 @@ function carritoSimulado() {
       precioSinIva: 200_000,
       sujetaAConfirmacion: true,
       motivo: 'AGOTADO',
+      imagen: null,
     },
   };
   const cantidades = new Map<string, number>();
@@ -181,9 +183,12 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   const { cotizaciones } = await simular(page);
   await entrar(page);
 
-  // En el escritorio «Mi cotización» está siempre a la derecha (diseño aprobado, AsesorChat).
-  const dialogo = page.getByRole('complementary', { name: 'Mi cotización' });
+  // En el escritorio «Mi cotización» está siempre a la derecha (diseño aprobado, AsesorChat),
+  // plegada hasta que se agrega un producto (B93).
+  const dialogo = page.getByRole('complementary', { name: /Mi cotización/ });
   await expect(dialogo).toBeVisible();
+  const plegar = dialogo.getByRole('button', { name: /^Mi cotización/ });
+  await expect(plegar).toHaveAttribute('aria-expanded', 'false');
 
   await page.getByRole('textbox', { name: 'Escriba su mensaje' }).fill('Busco una silla');
   await page.getByRole('button', { name: 'Enviar', exact: true }).click();
@@ -196,6 +201,9 @@ test('lista 1: agrega desde la tarjeta, ajusta, quita lo agotado y envía la cot
   // Después del turno, la web vuelve a leer el carrito: el asesor agregó la silla C.
   const lineaC = dialogo.getByRole('article', { name: /SILLA PRUEBA C/ });
   await expect(lineaC).toBeVisible();
+  // Se abrió sola al llegar el producto, con la miniatura y la cuenta en el botón.
+  await expect(plegar).toHaveAttribute('aria-expanded', 'true');
+  await expect(plegar).toHaveAccessibleName('Mi cotización 1 producto');
   await a.getByRole('button', { name: 'Agregar a la cotización SILLA PRUEBA A' }).click();
   await expect(a.getByText('1 en la cotización')).toBeVisible();
   const otra = a.getByRole('button', { name: 'Agregar otra unidad de SILLA PRUEBA A' });

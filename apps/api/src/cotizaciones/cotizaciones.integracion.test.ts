@@ -111,6 +111,32 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect((await web('POST', '/api/cliente/cotizaciones', {})).statusCode).toBe(401);
     }));
 
+  it('cada línea trae la primera foto del producto para la miniatura (B93)', () =>
+    conApp(prisma, async (contexto) => {
+      const conFoto = await producto(contexto.bd, 100_000, 80_000);
+      const sinFoto = await producto(contexto.bd, 50_000, 40_000);
+      await contexto.bd.productImage.createMany({
+        data: [
+          { productId: conFoto.id, path: 'productos/segunda.webp', alt: 'Segunda', orden: 2 },
+          {
+            productId: conFoto.id,
+            path: 'productos/primera.webp',
+            alt: 'Silla vista de frente',
+            orden: 1,
+          },
+        ],
+      });
+      const galleta = await sesionLista1(contexto);
+      await fijar(contexto.web, galleta, { productoId: conFoto.id, cantidad: 1 });
+      const r = await fijar(contexto.web, galleta, { productoId: sinFoto.id, cantidad: 1 });
+      const lineas = cuerpo<CarritoCliente>(r).lineas;
+      expect(lineas.find((l) => l.id === conFoto.id)?.imagen).toEqual({
+        ruta: 'productos/primera.webp',
+        alt: 'Silla vista de frente',
+      });
+      expect(lineas.find((l) => l.id === sinFoto.id)?.imagen).toBeNull();
+    }));
+
   it('el carrito suma con la lista de la sesión y no acepta una lista en el cuerpo', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 100_000, 80_000);
