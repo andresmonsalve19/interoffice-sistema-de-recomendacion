@@ -547,20 +547,23 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
     );
   });
 
-  it('el cupo diario de tokens es por cliente, en todas sus sesiones', async () => {
+  it('el cupo diario de tokens es por cliente y, más alto, por conexión', async () => {
     await conApp(
       prisma,
       async (contexto) => {
         await configurar(contexto);
         const { bd } = contexto;
         guiones.set('modelo-asesor', () => ({ texto: 'Hola.' }));
-        const gastar = async (conversationId: string) =>
+        const gastar = async (
+          conversationId: string,
+          tokensIn: number = LIMITES_CHAT.tokensPorDia,
+        ) =>
           bd.usageEvent.create({
             data: {
               agente: 'ASESOR',
               proveedor: 'OPENAI',
               modelo: 'modelo-asesor',
-              tokensIn: LIMITES_CHAT.tokensPorDia,
+              tokensIn,
               tokensOut: 0,
               costoUsd: 0,
               conversationId,
@@ -590,6 +593,15 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         // Otro cliente, desde la misma conexión, no se queda sin cupo por el primero.
         const ajeno = await chatear(contexto, await sesionLista2(contexto), 'Hola');
         expect(ajeno.statusCode).toBe(200);
+
+        // Pero registrar más documentos no multiplica el cupo de la conexión.
+        await gastar(
+          conversacionDe(ajeno),
+          LIMITES_CHAT.tokensPorDiaConexion - LIMITES_CHAT.tokensPorDia,
+        );
+        const tercero = await chatear(contexto, await sesionLista1(contexto), 'Hola');
+        expect(tercero.statusCode).toBe(429);
+        expect(cuerpo(tercero)).toEqual({ error: 'cupo_diario', mensaje: MENSAJE_CUPO_DIARIO });
       },
       opciones,
     );

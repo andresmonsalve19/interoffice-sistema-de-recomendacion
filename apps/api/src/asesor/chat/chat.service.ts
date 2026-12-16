@@ -56,6 +56,12 @@ export const LIMITES_CHAT = {
    * presupuesto del mes (provisional, context/12 B51).
    */
   tokensPorDia: 400_000,
+  /**
+   * Los mismos tokens por conexión (la huella de la IP de la sesión): registrarse con varios
+   * documentos no multiplica el cupo. Más alto: una oficina comparte la conexión (provisional,
+   * context/12 B51).
+   */
+  tokensPorDiaConexion: 1_200_000,
 } as const;
 
 export interface EntradaTurno {
@@ -340,23 +346,39 @@ export class ChatService implements BeforeApplicationShutdown {
   }
 
   /**
-   * El cupo diario de tokens (context/12 B51): lo gastado hoy en las conversaciones del mismo
-   * cliente, que entró con su contraseña (ADR-036), en todas sus sesiones. Cuenta todo menos lo
-   * que gastan el evaluador al calificar la conversación (7.1) y el optimizador: no es del
-   * cliente. Un agente nuevo que converse cuenta sin tocar esto.
+   * El cupo diario de tokens (context/12 B51): lo gastado hoy por el cliente, que entró con su
+   * contraseña (ADR-036), en todas sus sesiones; y lo gastado hoy desde la misma conexión, en
+   * las sesiones de cualquier cliente: el registro no verifica nada más que el documento, y
+   * varias cuentas no deben multiplicar el cupo. Cuenta todo menos lo que gastan el evaluador al
+   * calificar la conversación (7.1) y el optimizador: no es del cliente. Un agente nuevo que
+   * converse cuenta sin tocar esto.
    */
   private async exigirCupoDiario(sesion: SesionValidada): Promise<void> {
     const p = periodos(new Date());
-    const [fila] = await this.bd.$queryRaw<{ tokens: bigint }[]>`
-      SELECT coalesce(sum(u."tokensIn" + u."tokensOut"), 0)::bigint AS tokens
+    const [fila] = await this.bd.$queryRaw<{ cliente: bigint; conexion: bigint }[]>`
+      WITH propia AS (SELECT "ipHash" FROM "ClientSession" WHERE id = ${sesion.id}::uuid)
+      SELECT
+        coalesce(sum(u."tokensIn" + u."tokensOut")
+          FILTER (WHERE s."clientId" = ${sesion.clienteVerificadoId}::uuid), 0)::bigint AS cliente,
+        coalesce(sum(u."tokensIn" + u."tokensOut")
+          FILTER (WHERE s."ipHash" = (SELECT "ipHash" FROM propia)), 0)::bigint AS conexion
       FROM "UsageEvent" u
       JOIN "Conversation" c ON c.id = u."conversationId"
       JOIN "ClientSession" s ON s.id = c."clientSessionId"
       WHERE u."createdAt" >= ${p.inicioHoy} AND u."createdAt" < ${p.finHoy}
-        AND s."clientId" = ${sesion.clienteVerificadoId}::uuid
+        AND (s."clientId" = ${sesion.clienteVerificadoId}::uuid
+          OR s."ipHash" = (SELECT "ipHash" FROM propia))
         AND u.agente NOT IN ('EVALUADOR', 'OPTIMIZADOR')`;
-    if (Number(fila?.tokens ?? 0) < LIMITES_CHAT.tokensPorDia) return;
-    this.registro.warn({ evento: 'chat.cupo_diario', sesion: sesion.id });
+    const cliente = Number(fila?.cliente ?? 0);
+    const conexion = Number(fila?.conexion ?? 0);
+    if (cliente < LIMITES_CHAT.tokensPorDia && conexion < LIMITES_CHAT.tokensPorDiaConexion) {
+      return;
+    }
+    this.registro.warn({
+      evento: 'chat.cupo_diario',
+      sesion: sesion.id,
+      por: cliente >= LIMITES_CHAT.tokensPorDia ? 'cliente' : 'conexion',
+    });
     throw new ErrorApi(429, 'cupo_diario', MENSAJE_CUPO_DIARIO);
   }
 
