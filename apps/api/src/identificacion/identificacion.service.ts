@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma, TipoCliente, TipoDocumento } from '@interoffice/db';
 import {
   enmascararCorreo,
+  enmascararDocumento,
   type EstadoIdentificacion,
   MIN_CONTRASENA_CLIENTE,
   RUTA_RESTABLECER,
@@ -85,6 +86,9 @@ export interface EnlaceSolicitado {
 /** Lo que responde revisar un enlace que todavía sirve. */
 export interface EnlaceVigente {
   estado: 'VIGENTE';
+  /** El documento de la cuenta, enmascarado («***456»). */
+  tipoDoc: string;
+  documento: string;
 }
 
 /**
@@ -402,8 +406,10 @@ export class IdentificacionService {
     await this.limitador.consumir([{ regla: REGLAS.recuperarIp, valor: ip }]);
     await this.exigirTurnstile(turnstile, contexto.ip, 'recuperar');
     // Por documento, exista o no: el 429 tampoco dice si está registrado.
+    const documento = `${datos.tipoDoc}:${datos.documento}`;
     await this.limitador.consumir([
-      { regla: REGLAS.recuperarDocumento, valor: `${datos.tipoDoc}:${datos.documento}` },
+      { regla: REGLAS.recuperarDocumento, valor: documento },
+      { regla: REGLAS.recuperarDocumentoDia, valor: documento },
     ]);
     const enviado: Resultado<EnlaceSolicitado> = {
       respuesta: { estado: 'ENVIADO' },
@@ -438,6 +444,14 @@ export class IdentificacionService {
         select: { id: true },
       });
       return fila.email;
+    }).catch((error: unknown) => {
+      // Una importación tiene la fila bloqueada: el 503 diría que el documento existe. Se
+      // responde igual y el cliente pide otro enlace si no le llega.
+      if (error instanceof ErrorApi && error.codigo === 'servicio_ocupado') {
+        this.registro.warn(`Recuperación: fila del cliente ${cliente.id} ocupada; no se envió`);
+        return null;
+      }
+      throw error;
     });
     if (destino === null) return enviado;
     // El token va después de `#`: el navegador no lo manda al abrir la página (ni a Caddy ni en
@@ -456,12 +470,21 @@ export class IdentificacionService {
     await this.limitador.consumir([{ regla: REGLAS.restablecerIp, valor: agruparIp(contexto.ip) }]);
     const enlace = await this.bd.clientPasswordReset.findUnique({
       where: { tokenHash: sha256(token) },
-      select: { expiresAt: true, client: { select: { activo: true } } },
+      select: {
+        expiresAt: true,
+        client: { select: { activo: true, tipoDoc: true, documento: true } },
+      },
     });
     if (!enlace || enlace.expiresAt.getTime() <= this.reloj() || !enlace.client.activo) {
       throw ENLACE_VENCIDO();
     }
-    return { estado: 'VIGENTE' };
+    // De qué cuenta es, enmascarado: quien abre un enlace que le mandó otra persona ve que no es
+    // su documento. Quien tiene el token ya controla la cuenta: no revela nada nuevo.
+    return {
+      estado: 'VIGENTE',
+      tipoDoc: enlace.client.tipoDoc,
+      documento: enmascararDocumento(enlace.client.documento),
+    };
   }
 
   /**
@@ -515,7 +538,13 @@ export class IdentificacionService {
       await tx.clientPasswordReset.deleteMany({ where: { clientId: cliente.id } });
       await tx.client.update({
         where: { id: cliente.id },
-        data: { contrasenaHash: hash, contrasenaAt: new Date(ahora) },
+        // `contrasenaAt` marca desde cuándo se ven sus conversaciones (ADR-037). Cambiarla con el
+        // enlace las conserva (decisión del usuario, context/12 B92); solo si no tenía (el admin
+        // la borró o nunca la creó) empieza aquí, como al crearla.
+        data: {
+          contrasenaHash: hash,
+          ...(fila.contrasenaHash === null ? { contrasenaAt: new Date(ahora) } : {}),
+        },
         select: { id: true },
       });
       const { count: sesionesCerradas } = await tx.clientSession.updateMany({

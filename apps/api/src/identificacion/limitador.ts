@@ -120,6 +120,15 @@ export const REGLAS = {
       'Ya pedimos varios enlaces para ese documento. Revise su correo, también la carpeta de ' +
       'spam, o intente en una hora.',
   },
+  /** Y al día: con el documento público (un NIT), nadie le manda más de 6 correos en 24 h. */
+  recuperarDocumentoDia: {
+    nombre: 'recuperar-documento-dia',
+    max: 6,
+    ventanaMs: 24 * HORA,
+    mensaje:
+      'Ya pedimos varios enlaces para ese documento hoy. Revise su correo, también la carpeta ' +
+      'de spam, o escríbale a Interoffice.',
+  },
   /** Revisar o usar un enlace, desde una conexión (ADR-038). */
   restablecerIp: {
     nombre: 'restablecer-ip',

@@ -178,7 +178,12 @@ describe.skipIf(!conBd)('Recuperación de la contraseña contra la BD', { timeou
         const token = ultimoToken(enlaces);
         const vigente = await revisar(web, token);
         expect(vigente.statusCode).toBe(200);
-        expect(cuerpo(vigente)).toEqual({ estado: 'VIGENTE' });
+        // Dice de qué cuenta es, enmascarado (un enlace ajeno se reconoce).
+        expect(cuerpo(vigente)).toEqual({
+          estado: 'VIGENTE',
+          tipoDoc: 'CC',
+          documento: `***${cliente.documento.slice(-3)}`,
+        });
 
         const respuesta = await restablecer(web, token);
         expect(respuesta.statusCode).toBe(200);
@@ -288,6 +293,54 @@ describe.skipIf(!conBd)('Recuperación de la contraseña contra la BD', { timeou
         const desconocido = 'b'.repeat(43);
         expect((await revisar(web, desconocido)).statusCode).toBe(410);
         expect((await restablecer(web, desconocido)).statusCode).toBe(410);
+      }));
+  });
+
+  describe('las conversaciones de antes (context/12 B92)', () => {
+    it('cambiarla con el enlace conserva las conversaciones de antes', () =>
+      conApp(prisma, async (contexto) => {
+        const { web, bd, enlaces } = contexto;
+        const cliente = await conContrasena(contexto);
+        const vieja = galletaCliente(await ingresar(web, cliente.documento))!;
+        const sesion = await sesionDe(bd, vieja);
+        const { id: conversacionId } = await bd.conversation.create({
+          data: { clientSessionId: sesion!.id, priceListNumero: 2 },
+          select: { id: true },
+        });
+        await bd.message.create({
+          data: { conversationId: conversacionId, rol: 'USUARIO', contenido: 'Busco una silla' },
+        });
+        const antes = await bd.client.findUniqueOrThrow({
+          where: { id: cliente.id },
+          select: { contrasenaAt: true },
+        });
+
+        await pedir(web, cliente.documento);
+        const nueva = galletaCliente(await restablecer(web, ultimoToken(enlaces)))!;
+        const despues = await bd.client.findUniqueOrThrow({
+          where: { id: cliente.id },
+          select: { contrasenaAt: true },
+        });
+        expect(despues.contrasenaAt).toEqual(antes.contrasenaAt);
+        const lista = await web('GET', '/api/cliente/conversaciones', undefined, {
+          galleta: nueva,
+        });
+        expect(lista.statusCode).toBe(200);
+        expect(cuerpo<{ conversaciones: { id: string }[] }>(lista).conversaciones).toEqual([
+          expect.objectContaining({ id: conversacionId }),
+        ]);
+      }));
+
+    it('sin contraseña (el admin la borró), el enlace la crea y el historial empieza ahí', () =>
+      conApp(prisma, async ({ web, bd, enlaces }) => {
+        const cliente = await clienteEn(bd);
+        await pedir(web, cliente.documento);
+        expect((await restablecer(web, ultimoToken(enlaces))).statusCode).toBe(200);
+        const fila = await bd.client.findUniqueOrThrow({
+          where: { id: cliente.id },
+          select: { contrasenaAt: true },
+        });
+        expect(fila.contrasenaAt).not.toBeNull();
       }));
   });
 

@@ -11,6 +11,7 @@ function bdVacia(): ClientePrisma {
   };
   return {
     $transaction: (trabajo: (t: typeof tx) => Promise<unknown>) => trabajo(tx),
+    clientPasswordReset: { deleteMany: () => Promise.resolve({ count: 0 }) },
   } as unknown as ClientePrisma;
 }
 
@@ -20,7 +21,10 @@ function bdCaida(): ClientePrisma {
     new Error('No se pudo conectar a postgresql://app:clave-secreta@postgres:5432/interoffice'),
     { code: 'P1001' },
   );
-  return { $transaction: () => Promise.reject(error) } as unknown as ClientePrisma;
+  return {
+    $transaction: () => Promise.reject(error),
+    clientPasswordReset: { deleteMany: () => Promise.reject(error) },
+  } as unknown as ClientePrisma;
 }
 
 describe('vueltaDeRetencion y el aviso a Kuma', () => {
@@ -28,7 +32,10 @@ describe('vueltaDeRetencion y el aviso a Kuma', () => {
     const log = vi.fn();
     const avisar = vi.fn<AvisarKuma>().mockResolvedValue(true);
     await vueltaDeRetencion(bdVacia(), log, avisar);
-    expect(avisar).toHaveBeenCalledExactlyOnceWith('up', '0 conversaciones y 0 casos borrados.');
+    expect(avisar).toHaveBeenCalledExactlyOnceWith(
+      'up',
+      '0 conversaciones, 0 casos y 0 enlaces vencidos borrados.',
+    );
     expect(log).not.toHaveBeenCalled();
   });
 
@@ -50,7 +57,10 @@ describe('vueltaDeRetencion y el aviso a Kuma', () => {
     const log = vi.fn();
     const avisar = vi.fn<AvisarKuma>().mockRejectedValue(new TypeError('x'));
     await expect(vueltaDeRetencion(bdVacia(), log, avisar)).resolves.toBeUndefined();
-    expect(avisar).toHaveBeenCalledExactlyOnceWith('up', '0 conversaciones y 0 casos borrados.');
+    expect(avisar).toHaveBeenCalledExactlyOnceWith(
+      'up',
+      '0 conversaciones, 0 casos y 0 enlaces vencidos borrados.',
+    );
     expect(log).toHaveBeenCalledExactlyOnceWith('[retencion] no se pudo avisar a Kuma: TypeError');
   });
 });

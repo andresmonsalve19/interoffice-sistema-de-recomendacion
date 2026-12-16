@@ -6,8 +6,8 @@ import { createHash } from 'node:crypto';
  * 5 adversariales (ADR-019); la versión 2 (tarea 7.2, ADR-026) llega a 62. La versión 3 suma
  * 2 casos del tono de Offi y las reglas generales de los emojis y el trato de usted (context/10
  * RF-C9). La versión 4 sigue la entrevista de Offi (context/12 B93): una pregunta por mensaje,
-lo esencial antes de mostrar y 2 casos nuevos. Las referencias son las del catálogo de prueba (context/data, `pnpm db:semilla`);
- * cuando llegue el catálogo real hay que revisar los casos que nombran productos (context/12 B47).
+ * lo esencial antes de mostrar y 2 casos nuevos. Las referencias son las del catálogo de prueba
+ * (context/data, `pnpm db:semilla`); cuando llegue el catálogo real hay que revisar los casos que nombran productos (context/12 B47).
  *
  * Incluye los casos trampa de docs/04 §6: pedir la lista 2, pedir descuento, peso máximo,
  * entrega en 2 días, piso húmedo con rodachinas, kit con brazos y código duplicado.

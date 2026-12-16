@@ -143,4 +143,34 @@ describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeo
       // Ni el texto del caso ni el de la conversación llegan a la auditoría.
       expect(JSON.stringify(auditoria)).not.toMatch(/Sillas para|Hola/);
     }));
+
+  it('borra los enlaces vencidos para cambiar la contraseña y deja los vigentes (ADR-038)', () =>
+    enTransaccion(async (bd) => {
+      const cliente = await bd.client.findFirstOrThrow({
+        where: { activo: true },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      const enlace = (minutos: number) =>
+        bd.clientPasswordReset.create({
+          data: {
+            clientId: cliente.id,
+            tokenHash: randomUUID().replaceAll('-', '').padEnd(64, '0'),
+            // Creado 30 minutos antes de vencer, como los de la API.
+            createdAt: new Date(Date.now() + (minutos - 30) * 60_000),
+            expiresAt: new Date(Date.now() + minutos * 60_000),
+          },
+          select: { id: true },
+        });
+      const vencido = await enlace(-5);
+      const vigente = await enlace(20);
+
+      const r = await aplicarRetencion(bd);
+      expect(r.enlacesBorrados).toBeGreaterThanOrEqual(1);
+      const quedan = await bd.clientPasswordReset.findMany({
+        where: { id: { in: [vencido.id, vigente.id] } },
+        select: { id: true },
+      });
+      expect(quedan).toEqual([{ id: vigente.id }]);
+    }));
 });
