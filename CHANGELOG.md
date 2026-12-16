@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
 ### Seguridad
 - **Contraseña de los clientes** (ADR-036, context/12 B88). Los clientes de la lista 1 y de la lista 2 entran con su documento y su contraseña. Ya no basta saber el NIT o la cédula de alguien para entrar como él.
   - La primera vez, el cliente crea su contraseña y le llega un aviso a su correo registrado.
@@ -12,6 +14,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
   - Hay topes de contraseñas equivocadas por conexión y por cliente. Entrar con documentos desconocidos gasta los intentos del documento.
   - El cupo diario del asesor es por cliente y, más alto, por conexión: registrar más documentos no da más cupo.
   - Los topes de correos de las cotizaciones quedan para los clientes que se registraron solos.
+- **Historial solo con la contraseña vigente** (ADR-037). «Conversaciones» muestra solo lo hablado en sesiones que entraron con la contraseña de hoy: no salen las de antes de la 0.12 ni las de antes de una contraseña borrada. No se abre una conversación mientras Offi responde en ella.
 - **La sesión del cliente se cierra tras 30 minutos sin uso** (ADR-037, context/12 B91). A los 26 minutos la web avisa «Su sesión se cerrará pronto» con la hora del cierre y el botón «Seguir conectado»; a los 28 cierra la sesión y guarda lo escrito. El servidor también la rechaza a los 30 minutos.
 - **Las conversaciones se guardan 90 días desde que se crean** (ADR-037, B91). Después el cliente ya no las ve y el worker las borra cada noche, con sus mensajes, votos y los casos de la memoria sacados de ellas; las cotizaciones quedan. La auditoría guarda cuántas se borraron.
 
@@ -37,6 +40,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Web del cliente: los pasos «Escriba su contraseña» y «Cree su contraseña» reemplazan al del código.
 
 ### Corregido
+- La cotización ya no falla si su conversación se abrió en otro equipo: sale sin enlazarla.
+- «Nueva conversación» conserva lo escrito y no enviado.
+- Accesibilidad de las vistas: el foco no queda debajo de la barra del celular, la lista anuncia cuántas conversaciones hay y el título de la pestaña dice la vista.
 - El distintivo de desarrollo de Next.js ya no tapa «Salir» al probar en local.
 
 ## [0.11.0] - 2026-12-15
