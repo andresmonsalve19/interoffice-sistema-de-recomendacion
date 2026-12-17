@@ -1073,7 +1073,7 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 **Lo que se guarda del asesor:**
 - **Cambios del carrito** (`CartEvent`): tipo, cantidades, producto o paquete y quién lo hizo (cliente u Offi).
   - Se guardan en la misma transacción del cambio, con la fila de la sesión tomada.
-  - Hay un tope de 20.000 en 24 horas, para que un abuso no llene el disco.
+  - Hay topes de 300 por sesión y 20.000 en total cada 24 horas, para que un abuso no llene el disco ni deje sin datos a los demás. Las sesiones de las evaluaciones no guardan cambios.
 - **Búsquedas sin resultado** (`SearchMiss`):
   - el texto pasa por el ocultador de ADR-019 (correos, teléfonos, documentos y números largos) y se corta a 200 caracteres;
   - si guardarlo falla, la respuesta sigue;

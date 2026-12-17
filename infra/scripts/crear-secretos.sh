@@ -125,6 +125,9 @@ pedir smtp_url 'URL del SMTP con TLS (smtps://usuario:clave@servidor:465)' '^smt
 pedir openai_api_key 'Clave de OpenAI solo para los embeddings (Enter para omitir)' '^[^[:space:]]{20,}$' si
 pedir brevo_api_key 'Clave de la API de Brevo, para el cupo del correo (Enter para omitir)' '^[^[:space:]]{20,500}$' si
 # Sin clave, la marca: el compose monta el secreto siempre y el worker arranca sin leer el cupo.
-[[ -e "$DESTINO/brevo_api_key" ]] || printf 'ninguna' | escribir brevo_api_key
+# Con SECRETOS_SIN_PREGUNTAR=si queda pendiente (y la pone desplegar.sh), como dice `pedir`.
+if [[ "${SECRETOS_SIN_PREGUNTAR:-}" != si && ! -e "$DESTINO/brevo_api_key" ]]; then
+  printf 'ninguna' | escribir brevo_api_key
+fi
 
 echo "Listo: $DESTINO. Los valores no se muestran; para revisarlos, ls -l $DESTINO."

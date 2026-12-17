@@ -25,6 +25,8 @@ Las decisiones del usuario (2026-12-17) están en B94 puntos (19) y (20). El pun
 
 1. La autorización que acepta el cliente cubre identificarlo, mostrarle sus precios y enviarle sus cotizaciones. **No cubre el análisis de su uso ni el seguimiento comercial.**
 2. Por eso, los cambios del carrito y los clics en «Hablar con un asesor» **se guardan sin el cliente ni la conversación**. Se guardan como cifras, sin saber de quién son.
+   - Las búsquedas sin resultado y las recomendaciones siguen atadas a la conversación. Ese vínculo sirve solo para borrarlas con ella, con la retención y al suprimir al cliente, y el tablero las muestra agregadas.
+   - Si eso también debe esperar la autorización nueva es una pregunta abierta para el usuario (B94 (20)).
 3. **Cuando llegue el texto nuevo** de la autorización (lo escribe el usuario o su asesor legal; B94 (20)):
    - su versión se agrega a `VERSIONES_AUTORIZACION_CON_SEGUIMIENTO` (`@interoffice/shared`);
    - desde entonces, a quien la acepte se le guardan el cliente y la conversación (`vinculoDeSeguimiento`);
@@ -52,7 +54,12 @@ Las decisiones del usuario (2026-12-17) están en B94 puntos (19) y (20). El pun
    - el producto o el paquete;
    - el cliente y la conversación, solo según el punto 3.
 9. **Quién lo hizo:** `CLIENTE` (la web, en «Mi cotización») u `ASESOR` (Offi con su herramienta, con la conversación de ese turno). Si la cantidad no cambia, no se guarda nada.
-10. **Tope de 20.000 eventos en 24 horas.** Pasado el tope no se guardan más, pero el carrito sigue funcionando. Así nadie llena el disco alternando cantidades con una cuenta creada para eso.
+10. **Topes:**
+    - 300 cambios guardados por sesión en 24 horas (regla silenciosa `evento-carrito-sesion` del `Limitador`). Así una sola cuenta no agota el tope de todos.
+    - 20.000 en total en 24 horas. Así nadie llena el disco alternando cantidades desde muchas cuentas.
+
+    Pasado un tope no se guardan más cambios, pero el carrito sigue funcionando. Los dos valores son provisionales (B94 (20)). **Riesgo aceptado:** quien use muchas cuentas a la vez puede llenar el tope total y dejar sin historial del carrito al tablero hasta 24 horas.
+    - Las sesiones del set dorado, del optimizador y de «volver a medir» (`ipHash = 'evaluacion'`) no guardan cambios del carrito.
 
 ### «Hablar con un asesor»
 
@@ -109,7 +116,7 @@ Las decisiones del usuario (2026-12-17) están en B94 puntos (19) y (20). El pun
     - el tablero lo mostrará en el Inicio (etapa 9);
     - el aviso se marca antes de enviarlo, así dos workers no lo mandan dos veces, y se desmarca si el envío falla.
 23. **Sin clave no se lee el cupo.**
-    - `crear-secretos.sh` pide la clave como opcional y, si se omite, escribe la marca `ninguna`. `desplegar.sh` hace lo mismo si falta el archivo.
+    - `crear-secretos.sh` pide la clave como opcional y, si se omite, escribe la marca `ninguna` (con `SECRETOS_SIN_PREGUNTAR=si` la deja pendiente). `desplegar.sh` la escribe si falta el archivo.
     - Una clave mal formada se trata como «sin clave», con un aviso en el log: no detiene las cotizaciones.
     - Sin clave, el horario de la cola se quita.
 24. **Al subir a la 0.21, antes del despliegue:** el compose monta el secreto siempre, y el `interoffice-desplegar` instalado en el VPS es el de antes (no viaja con la imagen). Hay que hacer las dos cosas (docs/05 §5):
