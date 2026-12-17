@@ -256,6 +256,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - textos adaptados: sin la nota del código de la lista 2; Correo dice «Aquí le llegan las cotizaciones y los avisos de su contraseña.»; la tarjeta «Contraseña» de hoy reemplaza a «Códigos equivocados», con el estilo del diseño;
   - se conserva «Última modificación» en la tarjeta del cliente;
   - se conservan los enlaces «Sus conversaciones», «Sus cotizaciones» e «Historial de cambios», el aviso de que cambiar documento, correo, lista o activo cierra sus sesiones, y en Activo el texto de hoy («no puede entrar ni ver precios»).
+- ~~**Etapa 4:** filtros de «Importaciones anteriores» y textos de las plantillas.~~ **Respondida (2026-12-16):** se conservan los filtros («Qué se importa» y «Estado») y las páginas de hoy; las plantillas, la guía y las ayudas dejan de hablar del código al correo («2 = cliente final repetitivo»; «A este correo le llegan las cotizaciones y los avisos de su contraseña.»).
 - **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.
