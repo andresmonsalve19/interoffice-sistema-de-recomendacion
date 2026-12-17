@@ -18,7 +18,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - El PDF y los correos de la cotización, los correos de la contraseña del cliente y la alerta del gasto salen de Configuración; con los valores de siempre quedan iguales.
 - Offi y la web toman el contacto de comercial de Configuración, sin una versión nueva del prompt.
 - La seguridad del panel (sesiones, confirmación, código de la app y bloqueo), el cierre del cliente por inactividad, los largos del chat, el máximo por línea y los límites de las importaciones se leen de Configuración.
-- `EVALUADOR_ACTIVO`, `OPTIMIZADOR_COMENTARIOS` y `MEMORIA_DESDE_CONVERSACION` pasan a ser el valor de partida y el freno: con `no`, el panel no enciende esa función.
+- `EVALUADOR_ACTIVO`, `OPTIMIZADOR_COMENTARIOS` y `MEMORIA_DESDE_CONVERSACION` pasan a ser el valor de partida y el freno: con `no`, el panel no enciende esa función. El compose ya no pone `no` si faltan, así que vacías se encienden desde el panel.
 
 ### Seguridad
 - Cambiar la app autenticadora o el correo en Mi cuenta cierra las demás sesiones; al cambiar la app llega un aviso al correo.
@@ -26,6 +26,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Los correos editables no aceptan direcciones web escritas a mano, y `{enlace}` va una sola vez y solo en el texto.
 - Acortar la duración de las sesiones del panel también cierra las ya abiertas que pasaron de ese tiempo.
 - El código del correo nuevo del admin se guarda con HMAC; la ruta pública de la configuración tiene un límite por IP.
+- `DOMINIOS_CORREO_EMPRESA` limita el correo de comercial y el de respuestas a los dominios de la empresa.
 
 ### Corregido
 - La consola del set dorado (`evaluar`) volvía a arrancar sin los ajustes; una prueba comprueba que las tres consolas arrancan.

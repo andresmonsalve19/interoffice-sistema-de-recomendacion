@@ -70,6 +70,8 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (16).
    - `si`: valor de partida encendido;
    - vacío: apagado y se puede encender desde el panel;
    - `no`: siempre apagado. El panel lo muestra así y responde 409 si se intenta encender.
+
+   El compose pasa la variable vacía si falta (`${EVALUADOR_ACTIVO:-}`) y la API toma la cadena vacía como «no fijada»: en producción, sin tocar el `.env`, el panel las puede encender (decisión del usuario del 2026-12-17, B94 punto 18). Encenderlas sigue esperando B68, B70 y B72.
 9. **Contacto de Offi.**
    - Al leer el prompt activo, el gateway cambia el renglón del contacto (el de los prompts sembrados) y la marca `{contacto_comercial}` por el contacto que rige. Por eso cambiar el contacto no exige una versión nueva del prompt.
    - La nota del guardián y el mensaje de falla del chat usan el mismo contacto.
@@ -93,6 +95,7 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (16).
     - `{enlace}` en el asunto, o más de una vez en el texto.
 
     Un correo escrito (por ejemplo `ventas@…`) sí se puede. Los correos de la empresa deben tener una forma sencilla: sin comillas, comas, `<>` ni espacios, que en el encabezado de respuesta podrían agregar otro destinatario.
+13. **Correos de la empresa solo de sus dominios** (decisión del usuario, B94 punto 18). Con `DOMINIOS_CORREO_EMPRESA` en el `.env` (por ejemplo `interoffice.com.co`), el correo de comercial y el de las respuestas solo se pueden cambiar a un correo de esos dominios (400 `dominio_no_permitido` en su campo). Solo se revisa lo que cambia: un valor de antes sigue sirviendo hasta que alguien lo toque. Vacío, se acepta cualquier correo.
 
 ## Consecuencias
 
@@ -100,5 +103,5 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (16).
 - Un admin con la sesión robada podría acortar las sesiones, poner otro teléfono o desviar las respuestas de las cotizaciones. Esos cambios piden confirmar la identidad, quedan en la auditoría y les llegan por correo a todos los admins.
 - La caché de 15 s hace que un cambio tarde hasta 15 s en llegar a otras réplicas de la API. Hoy hay una sola.
 - La web arranca con los originales y se pone al día al recibir la configuración. Como los límites solo bajan, la web nunca rechaza algo que la API acepte. Lo contrario sí puede pasar un momento: mientras llega la configuración, o con una página abierta desde antes, la web deja escribir hasta el original y la API responde 400. La web avisa que el mensaje es muy largo en vez de no enviarlo sin decir nada.
-- El PDF de una cotización se arma al descargarlo, con la empresa y los textos de ese momento: una cotización vieja descargada hoy sale con los datos de hoy. Los precios sí quedan copiados en la cotización (ADR-023). Si eso se debe cambiar está pendiente en B94 (18).
+- El PDF de una cotización se arma al descargarlo, con la empresa y los textos de ese momento: una cotización vieja descargada hoy sale con los datos de hoy. Los precios sí quedan copiados en la cotización (ADR-023). El usuario decidió dejarlo así (B94 punto 18): el PDF siempre lleva el contacto vigente.
 - Las consolas (set dorado, evaluador y optimizador) arman solo una parte de la app. Sus módulos están en `cli.module.ts` y una prueba comprueba que los tres arrancan.

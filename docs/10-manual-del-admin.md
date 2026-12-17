@@ -316,6 +316,7 @@ Son los correos que envía el asesor: los tres de la contraseña del cliente, la
 Razón social, sitio web, bodega, correo y teléfonos de comercial. Salen en el PDF de la cotización, en los correos, en «Hablar con un asesor» del chat y en lo que dice Offi. Un cambio aquí llega a Offi sin tocar su prompt. Si cambia el correo o los teléfonos de comercial, o el correo que recibe las respuestas, todos los administradores reciben un aviso.
 
 - **Correo que recibe las respuestas:** cuando un cliente responde el correo de su cotización, la respuesta llega aquí. Vacío, llega a comercial.
+- Si el servidor tiene los dominios de la empresa en `DOMINIOS_CORREO_EMPRESA`, el correo de comercial y el de respuestas solo pueden ser de esos dominios; el panel lo dice en el campo.
 - **Correo con copia oculta:** recibe una copia de cada cotización, con el PDF. Si lo cambia, todos los administradores reciben un aviso.
 
 ### Cotizaciones
