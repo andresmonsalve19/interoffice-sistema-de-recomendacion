@@ -547,10 +547,11 @@ export const NOMBRE_ESTADO_PROPUESTA: Record<EstadoPropuesta, string> = {
   APROBADA: 'Aprobada',
   RECHAZADA: 'Rechazada',
 };
-export const TONO_ESTADO_PROPUESTA: Record<EstadoPropuesta, 'alerta' | 'bien' | 'apagado'> = {
+/** Diseño PanelPropuestas: pendiente en ámbar, aprobada en verde y rechazada en lila. */
+export const TONO_ESTADO_PROPUESTA: Record<EstadoPropuesta, 'alerta' | 'bien' | 'neutro'> = {
   PENDIENTE: 'alerta',
   APROBADA: 'bien',
-  RECHAZADA: 'apagado',
+  RECHAZADA: 'neutro',
 };
 
 export type TipoPropuesta = 'PROMPT' | 'REGLA' | 'FAQ' | 'EJEMPLO';
