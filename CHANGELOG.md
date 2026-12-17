@@ -5,6 +5,21 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 7: Mi cuenta y Configuración (docs/11):
+  - Mi cuenta en pestañas: mis datos, contraseña, verificación en dos pasos y sesiones abiertas;
+  - cambiar el nombre y el correo (el correo nuevo se confirma con un código que llega a ese correo y se avisa al anterior);
+  - cambiar de app autenticadora, también sin la app vieja con la contraseña y un código de recuperación;
+  - Configuración por temas: correos editables con vista previa, empresa y contacto, textos de la cotización, clientes y acceso, seguridad del panel, funciones de mejora de la IA e importaciones.
+- API: tabla `Ajuste` y rutas `admin-api/configuracion` con topes, auditoría y confirmación de identidad; `GET api/cliente/configuracion` para la web ([ADR-042](docs/adr/042-configuracion-en-la-bd.md)).
+- Correo de respuestas de las cotizaciones (Reply-To), aparte de la copia oculta a comercial.
+
+### Cambiado
+- El PDF y los correos de la cotización, los correos de la contraseña del cliente y la alerta del gasto salen de Configuración; con los valores de siempre quedan iguales.
+- Offi y la web toman el contacto de comercial de Configuración, sin una versión nueva del prompt.
+- La seguridad del panel (sesiones, confirmación, código de la app y bloqueo), el cierre del cliente por inactividad, los largos del chat, el máximo por línea y los límites de las importaciones se leen de Configuración.
+- `EVALUADOR_ACTIVO`, `OPTIMIZADOR_COMENTARIOS` y `MEMORIA_DESDE_CONVERSACION` pasan a ser el valor de partida y el freno: con `no`, el panel no enciende esa función.
+
 ## [0.19.0] - 2026-12-17
 
 ### Agregado

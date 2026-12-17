@@ -48,16 +48,23 @@ El menú de la izquierda tiene todas las secciones, con el total de cada una. El
 
 Abajo del menú están su nombre y su correo. Al tocarlos se abre el menú de la cuenta: **Mi cuenta**, **Configuración** y **Cerrar sesión**.
 
-En **Mi cuenta** puede:
+En **Mi cuenta** hay cuatro pestañas:
 
-- «Cambiar la contraseña»: se cierran sus sesiones en los demás equipos.
-- «Generar códigos nuevos» de recuperación: los anteriores dejan de servir.
-- Ver las **Sesiones abiertas** y cerrar las de los equipos que no reconozca. Si ve una que no es suya, ciérrela y cambie la contraseña.
-- «Cerrar la sesión en todos los equipos»: cierra todas sus sesiones, incluida esta. Se confirma con «Sí, cerrar todas».
+- **Mis datos.** Con «Editar» cambia su nombre o su correo.
+  - Para cambiar el correo, al correo nuevo le llega un código de 6 dígitos que dura 15 minutos. Escríbalo en «Confirme el correo nuevo».
+  - Hasta que lo confirme, sigue entrando con el correo de antes. Al correo anterior le llega un aviso del cambio.
+- **Contraseña.** «Cambiar la contraseña» cierra sus sesiones en los demás equipos.
+- **Verificación en dos pasos.**
+  - «Cambiar de app» le muestra un código QR nuevo. Escanéelo con la app nueva y escriba el código que le da: desde ahí, la app vieja ya no sirve.
+  - Si ya no tiene la app vieja, use «¿Perdió la app? Use un código de recuperación». Le pide su contraseña y uno de sus códigos de recuperación, que queda gastado.
+  - «Generar códigos nuevos» de recuperación hace que los anteriores dejen de servir.
+- **Sesiones abiertas.**
+  - Cierre las de los equipos que no reconozca. Si ve una que no es suya, ciérrela y cambie la contraseña.
+  - «Cerrar la sesión en todos los equipos» cierra todas sus sesiones, incluida esta. Se confirma con «Sí, cerrar todas».
 
 ### Si pierde el celular y los códigos
 
-Pida a quien administra el servidor que restablezca su cuenta. Recibirá otra contraseña temporal y volverá a configurar la app como en el primer ingreso.
+Si tiene sus códigos de recuperación, entre con uno y use «Cambiar de app» en Mi cuenta. Si tampoco tiene los códigos, pida a quien administra el servidor que restablezca su cuenta: recibirá otra contraseña temporal y volverá a configurar la app como en el primer ingreso.
 
 ## 2. Cargar información desde Excel
 
@@ -284,7 +291,61 @@ Si una versión aprobada no funciona bien, en **Revisión** de la misma propuest
   - Cada vez que alguien cambia este correo, todos los administradores reciben un aviso con el correo anterior y el nuevo, ocultos en parte. Si usted no hizo el cambio, revise la **Auditoría** y cierre las sesiones desde **Mi cuenta**.
   - Las copias quedan en el buzón de comercial: suprimir a un cliente no las borra de ahí.
 
-## 7. Buenas prácticas
+## 7. Configuración
+
+Está en el menú de la cuenta, abajo a la izquierda. Tiene un tema por pestaña.
+
+Cada pestaña tiene su botón «Guardar los cambios». Para guardar, el panel le pide confirmar su identidad. Cada cambio queda en la **Auditoría** con el valor de antes y el de después.
+
+Los valores con los que vino el asesor son los **originales**. Cada número muestra hasta dónde se puede llegar (por ejemplo, «De 5 a 30 minutos»): el panel no deja pasar de ahí.
+
+### Correos
+
+Son los correos que envía el asesor: los tres de la contraseña del cliente, la cotización y la alerta del gasto de la IA.
+
+- «Editar el correo» abre el asunto, el texto y una vista previa con datos de ejemplo.
+- Las palabras entre llaves, como `{enlace}` o `{numero}`, se llenan solas al enviar. Para ponerlas, toque la palabra en «Palabras que se llenan solas» y queda donde está el cursor.
+- Cada correo tiene una palabra que no puede faltar, como el enlace en el correo para cambiar la contraseña. Sin ella, el panel no deja guardar.
+- «Restaurar el original» devuelve el correo al texto con que vino.
+- Los correos de seguridad de los administradores no se editan.
+
+### Empresa y contacto
+
+Razón social, sitio web, bodega, correo y teléfonos de comercial. Salen en el PDF de la cotización, en los correos, en «Hablar con un asesor» del chat y en lo que dice Offi. Un cambio aquí llega a Offi sin tocar su prompt.
+
+- **Correo que recibe las respuestas:** cuando un cliente responde el correo de su cotización, la respuesta llega aquí. Vacío, llega a comercial.
+- **Correo con copia oculta:** recibe una copia de cada cotización, con el PDF. Si lo cambia, todos los administradores reciben un aviso.
+
+### Cotizaciones
+
+Los textos que ve el cliente cuando una línea no se puede confirmar de una vez (pasa del stock, agotado o próximamente), la nota al pie de esas líneas y el máximo de unidades por línea.
+
+El IVA y las condiciones, la garantía y las advertencias no se cambian aquí.
+
+### Clientes y acceso
+
+- **Cerrar la sesión del cliente tras un rato sin uso:** de 10 a 30 minutos. El chat le avisa antes de cerrarla.
+- **Largo de los mensajes del chat y de los comentarios** de los votos.
+- **Autorización de datos:** se ve el texto que acepta quien se registra, con su versión. No se cambia aquí: un texto nuevo es una versión nueva y la hace quien administra el sistema.
+
+### Seguridad del panel
+
+Cuánto dura la sesión sin uso y en total, cuánto vale confirmar la identidad, el tiempo para escribir el código de la app, tras cuántos intentos se bloquea la cuenta y cuánto dura el primer bloqueo.
+
+Los tiempos solo se pueden acortar y el bloqueo solo se puede alargar. Los cambios valen desde la siguiente acción de cada administrador.
+
+### Inteligencia artificial
+
+- Encienda o apague el evaluador, el uso de los comentarios de los clientes en el optimizador y la creación de casos desde una conversación. Vienen apagados: enciéndalos cuando la autorización de datos los cubra.
+- Si uno dice «Apagado por el servidor», quien administra el servidor lo apagó y no se puede encender desde aquí.
+- **Una medición vale por** los días que fije. Pasado ese tiempo, aprobar una propuesta pide medirla de nuevo.
+- El tope del gasto está en **Gasto de la IA**; las claves, los modelos y los prompts, en **Agentes y claves**.
+
+### Importaciones
+
+Tamaño máximo del archivo, subidas por hora, importaciones abiertas a la vez y cuánto dura la vista previa. Solo se pueden bajar.
+
+## 8. Buenas prácticas
 
 - No comparta su cuenta ni sus códigos. Cada persona entra con la suya, para que la auditoría diga quién hizo cada cambio.
 - Cierre la sesión al terminar, sobre todo en equipos compartidos.
@@ -292,13 +353,12 @@ Si una versión aprobada no funciona bien, en **Revisión** de la misma propuest
 - Mire el **Gasto de la IA** una vez por semana y ajuste el tope si hace falta.
 - Ante algo raro (un ingreso que no reconoce o un cambio que nadie hizo), revise la **Auditoría**, cierre las sesiones desde **Mi cuenta** y avise a quien administra el servidor.
 
-## 8. Lo que todavía no está en el panel
+## 9. Lo que todavía no está en el panel
 
 | Qué falta | Dónde está o qué lo bloquea |
 |---|---|
 | Crear productos y editar categorías, imágenes, paquetes, alias y características | En preparación |
 | Plantilla de productos por Excel | Pendiente de definir ([B14](../context/12-pendientes-y-preguntas.md)) |
 | Frecuencia del optimizador | Pendiente de decidir ([B70](../context/12-pendientes-y-preguntas.md)) |
-| Encendido del evaluador | Pendiente de decidir ([B68](../context/12-pendientes-y-preguntas.md)) |
 | Guardar una conversación como caso | Pendiente del aviso de privacidad ([B72](../context/12-pendientes-y-preguntas.md)) |
 | Crear, restablecer o desbloquear cuentas de admin, y cerrar las sesiones de todos (admins y clientes) | Desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)) |
