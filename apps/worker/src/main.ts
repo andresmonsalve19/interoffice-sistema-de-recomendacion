@@ -117,6 +117,9 @@ try {
     reportarError(error, { origen: 'retencion-conversaciones' });
   });
   // El cupo de Brevo es un dato del tablero: si no arranca, el correo sigue saliendo.
+  if (entorno.BREVO_API_KEY_MALA) {
+    console.warn('[worker] la clave de Brevo no tiene el formato esperado: no se lee el cupo.');
+  }
   await iniciarCupoBrevo(
     boss,
     bd,

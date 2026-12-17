@@ -228,7 +228,9 @@ contiene "$C/despliegues.log" "ok $A" "deja constancia en despliegues.log"
 
 echo "▶ desplegar.sh: segundo despliegue"
 : >"$LOG"
+rm -f "$C/secretos/brevo_api_key" && printf 'clave-de-prueba-brevo-0001' >"$C/secretos/brevo_api_key"
 pasa "despliega B" por_ssh "desplegar $B"
+iguales "$(cat "$C/secretos/brevo_api_key")" "clave-de-prueba-brevo-0001" "no pisa una clave de Brevo que existe"
 iguales "$(actual)" "$B" "actual → B"
 iguales "$(anterior)" "$A" "anterior → A"
 iguales "$(de_version "$B" ARCHIVOS_CADDY)" "$CADDY_A" "mismo Caddyfile, misma carpeta (Caddy no se recrea)"
@@ -431,6 +433,8 @@ iguales "$(cat "$S/secretos/database_url_app")" \
 iguales "$(cat "$S/secretos/database_url_migraciones")" \
   "postgresql://duenio:$(cat "$S/secretos/postgres_clave")@postgres:5432/interoffice" "URL de las migraciones"
 [[ ! -e "$S/secretos/smtp_url" ]] && ok "deja pendientes los que se piden" || no "creó smtp_url"
+iguales "$(cat "$S/secretos/brevo_api_key")" "ninguna" "sin clave de Brevo deja la marca"
+iguales "$(stat -c %a "$S/secretos/brevo_api_key")" 444 "la marca de Brevo con 444"
 antes="$(cat "$S/secretos/master_key")"
 pasa "segunda corrida" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=si bash "$DIR/crear-secretos.sh"
 iguales "$(cat "$S/secretos/master_key")" "$antes" "no sobrescribe"

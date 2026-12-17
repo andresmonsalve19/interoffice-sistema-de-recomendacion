@@ -121,15 +121,6 @@ export async function aplicarRetencion(
   const { count: enlacesBorrados } = await bd.clientPasswordReset.deleteMany({
     where: { expiresAt: { lt: ahora } },
   });
-  // Lo del tablero que toca a un cliente, con el mismo corte de 90 días (las visitas y el cupo
-  // del correo son contadores sin datos de nadie y se quedan).
-  const viejos = { createdAt: { lt: limite } };
-  const tablero = await Promise.all([
-    bd.cartEvent.deleteMany({ where: viejos }),
-    bd.contactClick.deleteMany({ where: viejos }),
-    bd.searchMiss.deleteMany({ where: viejos }),
-  ]);
-  const datosTableroBorrados = tablero.reduce((suma, r) => suma + r.count, 0);
   let borradas = 0;
   let casosBorrados = 0;
   for (let lote = 0; lote < MAX_LOTES; lote++) {
@@ -137,10 +128,27 @@ export async function aplicarRetencion(
     borradas += r.borradas;
     casosBorrados += r.casosBorrados;
     if (r.borradas < LOTE_RETENCION) {
+      const datosTableroBorrados = await borrarDatosTablero(bd, limite);
       return { borradas, casosBorrados, enlacesBorrados, datosTableroBorrados, pendiente: false };
     }
   }
+  const datosTableroBorrados = await borrarDatosTablero(bd, limite);
   return { borradas, casosBorrados, enlacesBorrados, datosTableroBorrados, pendiente: true };
+}
+
+/**
+ * Lo del tablero con el mismo corte de 90 días (ADR-043). Después de las conversaciones: si esto
+ * falla, lo prometido por ADR-037 ya quedó hecho. Las visitas y el cupo del correo son contadores
+ * sin datos de nadie y se quedan.
+ */
+async function borrarDatosTablero(bd: ClientePrisma, limite: Date): Promise<number> {
+  const viejos = { createdAt: { lt: limite } };
+  const tablero = await Promise.all([
+    bd.cartEvent.deleteMany({ where: viejos }),
+    bd.contactClick.deleteMany({ where: viejos }),
+    bd.searchMiss.deleteMany({ where: viejos }),
+  ]);
+  return tablero.reduce((suma, r) => suma + r.count, 0);
 }
 
 const OPCIONES_COLA = {

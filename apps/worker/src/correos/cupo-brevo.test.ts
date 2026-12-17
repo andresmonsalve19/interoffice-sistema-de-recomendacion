@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AvisoAdmin } from './alertas-gasto.js';
 import {
   diaDeColombia,
+  iniciarCupoBrevo,
   lectorBrevo,
   revisarCupo,
   saldoDeCuenta,
@@ -125,6 +126,24 @@ describe('el cupo de correos de Brevo (ADR-043)', () => {
       avisado: true,
     });
     expect(enviar).toHaveBeenCalledTimes(2);
+  });
+
+  it('sin clave (o con la marca «ninguna») no crea la cola y quita el horario viejo', async () => {
+    for (const clave of [undefined, 'ninguna']) {
+      const boss = {
+        unschedule: vi.fn(() => Promise.resolve()),
+        work: vi.fn(),
+        schedule: vi.fn(),
+        getQueue: vi.fn(),
+      };
+      const log = vi.fn();
+      expect(
+        await iniciarCupoBrevo(boss as never, {} as never, clave, { enviar: vi.fn() }, log),
+      ).toBe(false);
+      expect(boss.unschedule).toHaveBeenCalledWith('correo.cupo-brevo');
+      expect(boss.work).not.toHaveBeenCalled();
+      expect(boss.schedule).not.toHaveBeenCalled();
+    }
   });
 
   it('el día es el de Colombia: a las 11 p. m. del 17 sigue siendo el 17', () => {

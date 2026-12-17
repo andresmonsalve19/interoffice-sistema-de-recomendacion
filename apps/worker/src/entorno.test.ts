@@ -190,4 +190,22 @@ describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
       leerEntorno({ DATABASE_URL: 'postgresql://u:p@db/x', DATABASE_URL_FILE: archivo('d', 'x') }),
     ).toThrow('DATABASE_URL y DATABASE_URL_FILE no pueden venir juntas.');
   });
+
+  it('la clave de Brevo llega por archivo; una mal formada no detiene el worker (ADR-043)', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@db:5432/x' };
+    const buena = leerEntornoCorreo({
+      ...base,
+      BREVO_API_KEY_FILE: archivo('brevo', 'clave-de-prueba-brevo-123\n'),
+    });
+    expect(buena.BREVO_API_KEY).toBe('clave-de-prueba-brevo-123');
+    expect(buena.BREVO_API_KEY_MALA).toBe(false);
+    // La marca del despliegue pasa tal cual: el lector del cupo la trata como «sin clave».
+    expect(
+      leerEntornoCorreo({ ...base, BREVO_API_KEY_FILE: archivo('marca', 'ninguna') }).BREVO_API_KEY,
+    ).toBe('ninguna');
+    const mala = leerEntornoCorreo({ ...base, BREVO_API_KEY: 'con espacios en medio' });
+    expect(mala.BREVO_API_KEY).toBeUndefined();
+    expect(mala.BREVO_API_KEY_MALA).toBe(true);
+    expect(leerEntornoCorreo({ ...base, BREVO_API_KEY: '' }).BREVO_API_KEY).toBeUndefined();
+  });
 });

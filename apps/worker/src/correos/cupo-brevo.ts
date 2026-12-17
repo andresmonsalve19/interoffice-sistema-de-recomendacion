@@ -174,6 +174,8 @@ export async function iniciarCupoBrevo(
 ): Promise<boolean> {
   if (!clave || clave === SIN_CLAVE_BREVO) {
     log('[cupo] sin clave de Brevo: no se lee el cupo del correo.');
+    // Si antes había clave, el horario quedó guardado: sin él no se crean trabajos sin atender.
+    await boss.unschedule(COLA_CUPO_CORREOS);
     return false;
   }
   const leer = lectorBrevo(clave);
