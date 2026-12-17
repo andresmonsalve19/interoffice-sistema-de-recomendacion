@@ -90,7 +90,7 @@ function verificarFicticio(contrasena: string) {
   return hashFicticio.then((hash) => verificarContrasena(hash, contrasena));
 }
 
-const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
+export const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
 
 /** La cola de argon2 estaba llena: la contraseña no llegó a verificarse (contrasenas.ts). */
 const esServicioOcupado = (error: unknown) =>
@@ -414,6 +414,63 @@ export class AuthAdminService {
 
   reautenticacionVigente(sesion: SesionAdmin): boolean {
     return this.reautenticacionHasta(sesion) !== null;
+  }
+
+  /**
+   * Verifica un código de la persona contando el intento para el bloqueo, como la
+   * reautenticación (Mi cuenta, etapa 7): reserva el intento, corre `verificar` y, si devuelve
+   * `null`, registra el fallo (al quinto se bloquea la cuenta y se cierra esta sesión).
+   */
+  async verificarConIntento<T>(
+    sesion: SesionAdmin,
+    contexto: Contexto,
+    motivo: string,
+    verificar: () => Promise<T | null>,
+  ): Promise<T> {
+    const admin = await this.adminDeSesion(sesion);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    const resultado = await verificar();
+    if (resultado === null) {
+      await this.registrarFallo(admin, intento, motivo, contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    await this.repositorio.limpiarIntentos(admin.id);
+    return resultado;
+  }
+
+  /**
+   * Confirma la identidad sin la app autenticadora, solo para cambiarla (Mi cuenta, etapa 7):
+   * la contraseña y un código de recuperación, que se gasta. Cuenta para el bloqueo como la
+   * reautenticación. Devuelve cuántos códigos quedan.
+   */
+  async confirmarSinApp(
+    sesion: SesionAdmin,
+    contrasena: string,
+    codigo: string,
+    contexto: Contexto,
+  ): Promise<number> {
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    if (!(await verificarContrasena(admin.passwordHash, contrasena))) {
+      await this.registrarFallo(admin, intento, 'cambio_app_contrasena', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    const restantes = await this.repositorio.consumirCodigo(
+      admin.id,
+      hashCodigoRecuperacion(codigo),
+      this.ahora(),
+    );
+    if (restantes === null) {
+      await this.registrarFallo(admin, intento, 'cambio_app_recuperacion', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    await this.repositorio.limpiarIntentos(admin.id);
+    return restantes;
+  }
+
+  /** Deja un evento de la cuenta en la auditoría (Mi cuenta, etapa 7). */
+  auditarCuenta(evento: Omit<EventoAuditoria, 'ip'>, contexto: Contexto) {
+    return this.auditar(evento, contexto);
   }
 
   /** Una reautenticación posterior a esto sigue vigente. */

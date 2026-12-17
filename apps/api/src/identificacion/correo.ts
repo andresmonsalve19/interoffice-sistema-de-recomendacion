@@ -75,6 +75,32 @@ export function textoAvisoContrasenaCambiada(): { asunto: string; texto: string 
   };
 }
 
+/** El transporte SMTP de la API, con topes cortos y TLS 1.2 o más; lo comparte el del panel. */
+export function crearTransporteSmtp(entorno: Pick<Entorno, 'SMTP_URL' | 'SMTP_EXIGE_TLS'>) {
+  const url = new URL(entorno.SMTP_URL);
+  const seguro = url.protocol === 'smtps:';
+  return createTransport({
+    host: url.hostname,
+    port: url.port === '' ? (seguro ? 465 : 587) : Number(url.port),
+    secure: seguro,
+    requireTLS: !seguro && entorno.SMTP_EXIGE_TLS,
+    ...(url.username === ''
+      ? {}
+      : {
+          auth: {
+            user: decodeURIComponent(url.username),
+            pass: decodeURIComponent(url.password),
+          },
+        }),
+    tls: { minVersion: 'TLSv1.2' },
+    connectionTimeout: 5_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 10_000,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
+}
+
 /**
  * Correo por SMTP (context/12 C3: Brevo en producción, Mailpit en desarrollo), con topes cortos.
  * Texto plano, sin el nombre del cliente ni otros datos.
@@ -84,28 +110,7 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
   private readonly transporte;
 
   constructor(@Inject(ENTORNO) private readonly entorno: Entorno) {
-    const url = new URL(entorno.SMTP_URL);
-    const seguro = url.protocol === 'smtps:';
-    this.transporte = createTransport({
-      host: url.hostname,
-      port: url.port === '' ? (seguro ? 465 : 587) : Number(url.port),
-      secure: seguro,
-      requireTLS: !seguro && entorno.SMTP_EXIGE_TLS,
-      ...(url.username === ''
-        ? {}
-        : {
-            auth: {
-              user: decodeURIComponent(url.username),
-              pass: decodeURIComponent(url.password),
-            },
-          }),
-      tls: { minVersion: 'TLSv1.2' },
-      connectionTimeout: 5_000,
-      greetingTimeout: 5_000,
-      socketTimeout: 10_000,
-      disableFileAccess: true,
-      disableUrlAccess: true,
-    });
+    this.transporte = crearTransporteSmtp(entorno);
   }
 
   enviarAvisoContrasena(destino: string): Promise<void> {

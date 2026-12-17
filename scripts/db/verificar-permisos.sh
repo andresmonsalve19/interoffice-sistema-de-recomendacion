@@ -73,7 +73,12 @@ SuccessCase_activo_con_vector
 SuccessCase_largos
 SuccessCase_retiro_con_fecha
 UsageEvent_cache_valida
-UsageEvent_no_negativos'
+UsageEvent_no_negativos
+AdminUser_correo_nuevo_codigo
+AdminUser_correo_nuevo_completo
+AdminUser_correo_nuevo_fallos
+AdminUser_correo_nuevo_minusculas
+AdminUser_totp_nuevo_completo'
 TRIGGERS_ESPERADOS='AuditLog_sin_truncate
 AuditLog_sin_update_delete'
 

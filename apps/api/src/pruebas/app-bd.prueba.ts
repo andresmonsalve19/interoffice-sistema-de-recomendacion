@@ -101,6 +101,8 @@ export interface ContextoE2e {
   enlaces: { destino: string; enlace: string }[];
   /** Avisos de contraseña cambiada con un enlace. */
   cambios: { destino: string }[];
+  /** Correos de la cuenta del admin (Mi cuenta): el código al correo nuevo y el aviso al anterior. */
+  correosAdmin: { tipo: 'codigo' | 'aviso'; destino: string; contenido: string }[];
   /** Si es `true`, enviar el correo falla. */
   correoCaido: { valor: boolean };
   /** Lo que responde Turnstile (por defecto, válido). */
@@ -156,6 +158,7 @@ export async function conApp(
   const correos: { destino: string }[] = [];
   const enlaces: { destino: string; enlace: string }[] = [];
   const cambios: { destino: string }[] = [];
+  const correosAdmin: ContextoE2e['correosAdmin'] = [];
   const correoCaido = { valor: false };
   const turnstileValido = { valor: true };
   const filtradas = new Set([CONTRASENA_FILTRADA]);
@@ -231,6 +234,17 @@ export async function conApp(
             authAdmin: {
               turnstile: { verificar: () => Promise.resolve(turnstileValido.valor) },
               tiempoMinimoMs: 0,
+              correo: {
+                enviarCodigoCorreoNuevo: (destino, codigo) => {
+                  if (correoCaido.valor) return Promise.reject(new Error('SMTP caído'));
+                  correosAdmin.push({ tipo: 'codigo', destino, contenido: codigo });
+                  return Promise.resolve();
+                },
+                enviarAvisoCorreoCambiado: (destino, nuevo) => {
+                  correosAdmin.push({ tipo: 'aviso', destino, contenido: nuevo });
+                  return Promise.resolve();
+                },
+              },
             },
             ...opcionesExtra,
           });
@@ -292,6 +306,7 @@ export async function conApp(
               correos,
               enlaces,
               cambios,
+              correosAdmin,
               correoCaido,
               turnstileValido,
               filtradas,

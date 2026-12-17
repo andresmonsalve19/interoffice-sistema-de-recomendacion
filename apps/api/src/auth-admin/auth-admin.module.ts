@@ -14,7 +14,9 @@ import {
   VERIFICADOR_FILTRADAS,
   type VerificadorFiltradas,
 } from './contrasena-segura.js';
+import { CORREO_ADMIN, type CorreoAdmin, CorreoAdminSmtp } from './correo-admin.js';
 import { CuentaController } from './cuenta.controller.js';
+import { CuentaService } from './cuenta.service.js';
 import { GuardiaAdmin } from './guardia.js';
 import {
   LIMITES_LOGIN,
@@ -30,6 +32,8 @@ export interface OpcionesAuthAdmin {
   /** Sin Pwned Passwords: las pruebas no salen a internet. */
   filtradas?: VerificadorFiltradas;
   tiempoMinimoMs?: number;
+  /** Sin SMTP: las pruebas guardan los correos de la cuenta en memoria. */
+  correo?: CorreoAdmin;
 }
 
 /**
@@ -46,6 +50,10 @@ export class AuthAdminModule {
       providers: [
         repositorio,
         AuthAdminService,
+        CuentaService,
+        opciones.correo
+          ? { provide: CORREO_ADMIN, useValue: opciones.correo }
+          : { provide: CORREO_ADMIN, useClass: CorreoAdminSmtp },
         opciones.limites
           ? { provide: LIMITES_LOGIN, useValue: opciones.limites }
           : {

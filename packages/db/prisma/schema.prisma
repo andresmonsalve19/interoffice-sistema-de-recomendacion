@@ -59,6 +59,17 @@ model AdminUser {
   enrolarAntesDe    DateTime?
   activo            Boolean   @default(true)
   ultimoLoginAt     DateTime?
+  /// Cambio de correo pendiente (etapa 7): el correo nuevo, el SHA-256 del código de 6 dígitos
+  /// que se le envió, cuándo vence y cuántos códigos equivocados lleva. Todo nulo si no hay.
+  correoNuevo         String?
+  correoNuevoCodigo   String?
+  correoNuevoVence    DateTime?
+  correoNuevoFallos   Int       @default(0) @db.SmallInt
+  /// Cambio de app autenticadora pendiente (etapa 7): el secreto nuevo cifrado, su versión de la
+  /// clave y cuándo vence. La app de hoy sigue sirviendo hasta confirmar la nueva.
+  totpNuevoEnc        Bytes?
+  totpNuevoKeyVersion Int?      @db.SmallInt
+  totpNuevoVence      DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
