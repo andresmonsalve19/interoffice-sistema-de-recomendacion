@@ -71,9 +71,11 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 
 ### Pasos
 
-1. **Importaciones → Nueva importación.** Elija qué va a importar. Si es una lista, elija cuál (lista 1 o lista 2).
-2. Si no tiene el formato, pulse «Descargar la plantilla», llénela y guárdela como Excel (`.xlsx`). El archivo puede pesar hasta 10 MB.
-3. Elija el **modo**:
+El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va a importar», «Archivo», «Vista previa» y «Resultado». Debajo está la guía **«Cómo preparar el archivo»**, que cambia con lo que elija. Tiene cuatro partes: «Paso a paso», «Nombre y formato», «Columnas» (la hoja de ejemplo y qué escribir en cada columna) y «Recomendaciones».
+
+1. **Importaciones.** Elija qué va a importar. Si es una lista, elija cuál (lista 1 o lista 2); la lista 1 viene elegida.
+2. Si no tiene el formato, pulse «Descargar plantilla-…xlsx», llénela y guárdela como Excel (`.xlsx`). El archivo puede pesar hasta 10 MB.
+3. Elija el **modo** y pulse «Continuar»:
 
    | Tipo | «Agregar y actualizar» | «Reemplazar» |
    |---|---|---|
@@ -81,20 +83,23 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
    | Stock | Actualiza el stock de los productos del archivo, que ya deben existir. Los demás no cambian. | No aplica: el stock siempre se agrega y actualiza. |
    | Precios de una lista | Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir. Los demás precios quedan igual. | Además, **quita** de la lista los precios que no estén en el archivo. |
 
-4. Pulse «Subir y revisar». El panel revisa el archivo; puede tardar hasta un minuto.
+4. Arrastre el archivo al recuadro o pulse «Seleccionar archivo», y luego «Subir y revisar». El panel revisa el archivo; puede tardar hasta un minuto. «Volver a qué va a importar» regresa al primer paso.
 5. **Lea la vista previa**:
-   - Si hay **errores**, aparecen con el número de fila del Excel. Corríjalos en el archivo y súbalo de nuevo: no se cambió nada.
-   - Si no hay errores, verá cuántos registros son nuevos, cuántos se modifican y cuántos se quitan o desactivan, y la tabla «Lo que cambiaría».
-6. Pulse «Aplicar la importación» y confirme con «Aplicar». Todo se aplica junto: si algo falla, no queda nada a medias. **No se puede deshacer desde el panel.** Para corregir, suba otro archivo.
+   - El **resumen** muestra las filas leídas, cuántos son nuevos, cuántos cambian (y cuántos se quitan o desactivan, en «Reemplazar»), los avisos y los errores.
+   - Si hay **errores**, aparecen en «Errores por fila» con el número de fila del Excel, y «Aplicar» queda apagado. Corríjalos en el archivo y pulse «Ya lo corregí: subir otra vez»: vuelve al paso del archivo con lo mismo elegido. No se cambió nada.
+   - Los **avisos** no impiden aplicar, pero léalos.
+   - La tabla «Lo que cambiaría» muestra cada cambio con su fila, el antes (tachado) y el después. «Mostrar» deja ver solo los nuevos, los modificados o los que se quitan.
+6. Pulse «Aplicar» y confirme con «Aplicar». Todo se aplica junto: si algo falla, no queda nada a medias. **No se puede deshacer desde el panel.** Para corregir, suba otro archivo.
    - Si los datos cambiaron desde la revisión, no se aplica nada y hay que subir el archivo de nuevo.
-   - «Descartar» deja la importación sin aplicar.
+   - «Descartar» deja la importación sin aplicar y vuelve al primer paso, sin preguntar.
+7. El **resultado** dice cuántos se agregaron, se actualizaron o quedaron sin cambios. «Ver la lista», «Ver productos» o «Ver clientes» lleva a lo que cambió.
 
 ### Tenga en cuenta
 
 - La vista previa vale **24 horas**. Después hay que subir el archivo otra vez.
 - Aplicar pide confirmar su identidad, salvo el stock en modo «Agregar y actualizar».
 - Cambiar el documento, el correo o la lista de un cliente, o desactivarlo, **cierra sus sesiones abiertas** en el sitio. Si la importación cambia correos, el panel lo avisa antes de aplicar: sus cotizaciones y el aviso de contraseña irán al correo nuevo.
-- Las importaciones anteriores quedan en la lista de **Importaciones**, con quién las hizo y su resultado.
+- Las importaciones anteriores quedan en **«Importaciones anteriores»**, debajo del asistente, con quién las hizo y su resultado. Se filtran por lo que se importó y por estado; la fecha abre cada una con lo que cambió o sus errores.
 - Los **productos nuevos** todavía no se cargan por Excel; falta definir la plantilla de productos ([context/12 B14](../context/12-pendientes-y-preguntas.md)). Por ahora, una lista o un stock con una referencia que no existe da error en esa fila.
 
 ## 3. Catálogo, precios y clientes
