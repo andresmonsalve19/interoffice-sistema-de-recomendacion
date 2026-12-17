@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**6 de 10 etapas hechas y publicadas** · 40 de 63 tareas hechas (63 %) · **En curso: etapa 7, Mi cuenta y Configuración (falta la 7.4: revisiones y publicar).**
+**7 de 10 etapas hechas** (6 publicadas; la 7 sale en la 0.20.0) · 41 de 63 tareas hechas (65 %) · **Siguiente: etapa 8, datos nuevos para el tablero.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | 4 | Importaciones | ✅ Hecha y publicada | v0.17.0 |
 | 5 | Inteligencia artificial (agentes, claves, gasto y propuestas) | ✅ Hecha y publicada | v0.18.0 |
 | 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha y publicada | v0.19.0 |
-| 7 | Mi cuenta y Configuración | 🔄 En curso | 0.20.0 |
+| 7 | Mi cuenta y Configuración | ✅ Hecha | 0.20.0 |
 | 8 | Datos nuevos para el tablero | ⬜ Pendiente | 0.21.0 |
 | 9 | Inicio: tablero del negocio | ⬜ Pendiente | 0.22.0 |
 | 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
@@ -209,7 +209,7 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **6.5** Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
 - [x] ✅ **6.6** Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
 
-### Etapa 7 · Mi cuenta y Configuración (0.20.0) · 🔄 En curso · 3 de 4 tareas hechas
+### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ✅ Hecha · 4 de 4 tareas hechas
 - [x] ✅ **7.1** Mi cuenta (`PanelCuenta`):
   - cabecera con iniciales y «Verificación en dos pasos activa»;
   - **editar nombre y correo** (nuevo, con reautenticación);
@@ -225,7 +225,9 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
   - **Funciones de mejora de la IA:** evaluador, comentarios en el optimizador, memoria desde una conversación y vigencia de la medición.
   - **Importaciones de Excel:** tamaño, subidas por hora, abiertas a la vez y vencimiento de la vista previa.
 - [x] ✅ **7.3** [ADR-042](adr/042-configuracion-en-la-bd.md) (ajustes en la BD) y docs/03 §45: valores, topes, quién los cambia y qué pasa con los del `.env`.
-- [ ] ⬜ **7.4** Auditoría de diseño, revisiones (seguridad obligatoria), e2e. Publicar.
+- [x] ✅ **7.4** Auditoría de diseño, revisiones (seguridad obligatoria), e2e. Publicar.
+  - Arreglos de las revisiones: las consolas arrancan con los ajustes; el optimizador propone sobre el prompt guardado; cambiar la app o el correo cierra las demás sesiones; aviso a todos los admins al cambiar el contacto o un correo; correos sin enlaces escritos a mano; dominios de la empresa con `DOMINIOS_CORREO_EMPRESA`; las banderas de la IA vacías se encienden desde el panel.
+  - Diferencias con el diseño, a propósito: la ayuda de «Seguridad del panel» dice que los tiempos solo se acortan y el bloqueo solo se alarga (los topes de la decisión de la etapa 7), y en «Clientes y acceso» la fila es «Cerrar la sesión del cliente tras un rato sin uso … minutos» en vez de «La sesión del cliente dura» y del código al correo, que ya no existen (decisión 1).
 
 ### Etapa 8 · Datos nuevos para el tablero (0.21.0) · ⬜ Pendiente · 0 de 7 tareas hechas
 Todo sin datos personales de más y dentro de la retención de 90 días, salvo los contadores, que no tienen datos personales.
