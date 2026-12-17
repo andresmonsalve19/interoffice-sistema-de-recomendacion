@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
 ### Agregado
 - Panel admin con el diseño «Luz del Caribe», etapa 4: importaciones (docs/11):
   - asistente por pasos en Importaciones: qué va a importar, archivo (se puede soltar), vista previa y resultado;
