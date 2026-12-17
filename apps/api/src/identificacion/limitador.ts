@@ -240,6 +240,20 @@ export class Limitador {
     return resultado.ids;
   }
 
+  /**
+   * Anota un uso en la regla para el valor, sin revisar el máximo (quien llama ya miró `estado`
+   * en la misma transacción). Para topes que no responden 429 sino que dejan de guardar algo.
+   */
+  async anotar(
+    regla: Regla,
+    valor: string,
+    bd: Pick<ClientePrisma, 'rateLimitHit'> = this.bd,
+  ): Promise<void> {
+    await bd.rateLimitHit.create({
+      data: { clave: this.huellas.limite(regla.nombre, valor), createdAt: new Date(this.reloj()) },
+    });
+  }
+
   /** Devuelve los intentos de algo que no llegó a hacerse (p. ej. un correo que falló). */
   async liberar(ids: readonly string[]): Promise<void> {
     if (ids.length > 0) await this.bd.rateLimitHit.deleteMany({ where: { id: { in: [...ids] } } });

@@ -1,4 +1,3 @@
-import { vinculoDeSeguimiento } from '../../datos-tablero/seguimiento.js';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   type EntradaAgregarACotizacion,
@@ -13,6 +12,9 @@ import { MAX_UNIDADES_LINEA, TOPE_EVENTOS_CARRITO_DIA } from '@interoffice/share
 import type { ClientePrisma } from '@interoffice/db';
 import { AjustesService } from '../../ajustes/ajustes.service.js';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
+import { vinculoDeSeguimiento } from '../../datos-tablero/seguimiento.js';
+import { Limitador, type Regla } from '../../identificacion/limitador.js';
+import { IP_EVALUACION } from '../sesion-evaluacion.js';
 import { PreciosClienteService } from '../../precios/precios-cliente.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { COTIZABLES, estadoDePaquete, PAQUETE_VIGENTE } from './catalogo-asesor.service.js';
@@ -64,11 +66,25 @@ const LINEA_OCULTA = {
   ],
 } satisfies Prisma.CartItemWhereInput;
 
+/**
+ * Cambios del carrito que se guardan por sesión en 24 horas (ADR-043): una sola cuenta no agota
+ * el tope de todos ni deja sin datos al tablero. Pasado, el carrito sigue; solo no se guarda.
+ */
+export const REGLA_EVENTOS_CARRITO_SESION = {
+  nombre: 'evento-carrito-sesion',
+  max: 300,
+  ventanaMs: 24 * 60 * 60_000,
+  mensaje: '',
+  silenciosa: true,
+} as const satisfies Regla;
+
 /** Quién cambió el carrito y, si fue Offi, en qué conversación. */
 interface QuienCambia {
   origen: OrigenEventoCarrito;
   conversacionId?: string;
   ahora: Date;
+  /** Anota el cambio en el cupo de la sesión; `false` si ya estaba lleno. */
+  cupoSesion: (tx: Prisma.TransactionClient) => Promise<boolean>;
 }
 
 /**
@@ -87,9 +103,16 @@ async function registrarEvento(
   quien: QuienCambia,
 ) {
   if (antes === despues) return;
+  // Las corridas del set dorado y del optimizador no son clientes: no van al tablero.
+  const deSesion = await tx.clientSession.findUnique({
+    where: { id: sesion.id },
+    select: { ipHash: true },
+  });
+  if (deSesion?.ipHash === IP_EVALUACION) return;
   const desde = new Date(quien.ahora.getTime() - 24 * 60 * 60_000);
   const recientes = await tx.cartEvent.count({ where: { createdAt: { gt: desde } } });
   if (recientes >= TOPE_EVENTOS_CARRITO_DIA) return;
+  if (!(await quien.cupoSesion(tx))) return;
   const vinculo = await vinculoDeSeguimiento(tx, sesion, quien.conversacionId);
   await tx.cartEvent.create({
     data: {
@@ -114,6 +137,7 @@ export class CarritoService {
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
     @Inject(AjustesService) private readonly ajustes: Pick<AjustesService, 'leer'>,
+    @Inject(Limitador) private readonly limitador: Pick<Limitador, 'estado' | 'anotar'>,
   ) {}
 
   /**
@@ -135,6 +159,12 @@ export class CarritoService {
     const quien = (): QuienCambia => ({
       origen,
       ahora: new Date(this.reloj()),
+      cupoSesion: async (tx) => {
+        const regla = REGLA_EVENTOS_CARRITO_SESION;
+        if ((await this.limitador.estado(regla, sesion.id, tx)).llena) return false;
+        await this.limitador.anotar(regla, sesion.id, tx);
+        return true;
+      },
       ...(conversacionId === undefined ? {} : { conversacionId }),
     });
     const articulo = entrada.productoId

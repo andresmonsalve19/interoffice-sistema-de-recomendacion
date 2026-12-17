@@ -1,3 +1,4 @@
+import { IP_EVALUACION } from '../sesion-evaluacion.js';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -39,7 +40,7 @@ import { crearOcultador } from './ocultador.js';
 export const MOTIVO_TARJETA = 'tarjeta';
 
 /** El `ipHash` de las sesiones del set dorado (`evaluacion.service`): no es una conexión real. */
-export const IP_EVALUACION = 'evaluacion';
+export { IP_EVALUACION };
 
 /**
  * El turno del chat del cliente (tarea 5.3, ADR-018): guarda el mensaje, rearma el historial,

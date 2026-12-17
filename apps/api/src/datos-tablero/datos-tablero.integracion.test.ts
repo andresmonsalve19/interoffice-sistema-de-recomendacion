@@ -10,6 +10,9 @@ import {
 } from '../pruebas/app-bd.prueba.js';
 import { REGLAS_DATOS_TABLERO } from './datos-tablero.controller.js';
 import { vinculoDeSeguimiento } from './seguimiento.js';
+import { REGLA_EVENTOS_CARRITO_SESION } from '../asesor/herramientas/carrito.service.js';
+import { Limitador } from '../identificacion/limitador.js';
+import { IP_EVALUACION } from '../asesor/sesion-evaluacion.js';
 
 type Bd = ContextoE2e['bd'];
 
@@ -67,6 +70,8 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
   it('el clic en «Hablar con un asesor» guarda el valor del carrito de la lista de la sesión', () =>
     conApp(prisma, async (contexto) => {
       const { web, bd } = contexto;
+      // Solo los de esta prueba (la transacción se deshace al final).
+      await bd.contactClick.deleteMany();
       expect((await web('POST', '/api/cliente/contacto')).statusCode).toBe(401);
       const l1 = await lista1(bd);
       const cliente = await bd.client.create({
@@ -126,6 +131,83 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
         429,
       );
       expect(await bd.contactClick.count()).toBe(REGLAS_DATOS_TABLERO.contactoSesion.max);
+    }));
+
+  it('pasado el cupo de la sesión, el carrito cambia pero el cambio ya no se guarda', () =>
+    conApp(prisma, async (contexto) => {
+      const { web, bd, app } = contexto;
+      const l1 = await lista1(bd);
+      const cliente = await bd.client.create({
+        data: {
+          tipo: 'PERSONA_NATURAL',
+          tipoDoc: 'CC',
+          documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
+          nombre: 'Cliente del cupo',
+          email: 'cupo@ejemplo.co',
+          priceListId: l1,
+          origen: 'ADMIN',
+          esPrueba: true,
+        },
+        select: { id: true, documento: true },
+      });
+      const galleta = await contexto.entrarCliente(cliente.documento);
+      const sesion = await bd.clientSession.findFirstOrThrow({
+        where: { clientId: cliente.id },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      const { id } = await productoEnBd(bd, {
+        codigo: `${randomInt(1000, 9999)}`,
+        referencia: `T8C-${randomInt(0, 1e9)}`,
+      });
+      await bd.priceListItem.create({ data: { priceListId: l1, productId: id, precio: 1_000 } });
+      const limitador = app.get(Limitador);
+      for (let i = 0; i < REGLA_EVENTOS_CARRITO_SESION.max; i++) {
+        await limitador.anotar(REGLA_EVENTOS_CARRITO_SESION, sesion.id);
+      }
+      const cambio = await web(
+        'PUT',
+        '/api/cliente/carrito',
+        { productoId: id, cantidad: 2 },
+        { galleta },
+      );
+      expect(cambio.statusCode).toBe(200);
+      expect(await bd.cartItem.count({ where: { sessionId: sesion.id, productId: id } })).toBe(1);
+      expect(await bd.cartEvent.count({ where: { productId: id } })).toBe(0);
+    }));
+
+  it('las sesiones del set dorado y del optimizador no dejan cambios del carrito', () =>
+    conApp(prisma, async (contexto) => {
+      const { web, bd } = contexto;
+      const l1 = await lista1(bd);
+      const cliente = await bd.client.create({
+        data: {
+          tipo: 'PERSONA_NATURAL',
+          tipoDoc: 'CC',
+          documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
+          nombre: 'Cliente de evaluación',
+          email: 'evaluacion@ejemplo.co',
+          priceListId: l1,
+          origen: 'ADMIN',
+          esPrueba: true,
+        },
+        select: { id: true, documento: true },
+      });
+      const galleta = await contexto.entrarCliente(cliente.documento);
+      await bd.clientSession.updateMany({
+        where: { clientId: cliente.id },
+        data: { ipHash: IP_EVALUACION },
+      });
+      const { id } = await productoEnBd(bd, {
+        codigo: `${randomInt(1000, 9999)}`,
+        referencia: `T8E-${randomInt(0, 1e9)}`,
+      });
+      await bd.priceListItem.create({ data: { priceListId: l1, productId: id, precio: 1_000 } });
+      expect(
+        (await web('PUT', '/api/cliente/carrito', { productoId: id, cantidad: 1 }, { galleta }))
+          .statusCode,
+      ).toBe(200);
+      expect(await bd.cartEvent.count({ where: { productId: id } })).toBe(0);
     }));
 
   it('con una autorización que cubre el seguimiento, guarda el cliente y su conversación', () =>
