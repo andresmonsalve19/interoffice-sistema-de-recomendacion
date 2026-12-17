@@ -13,7 +13,11 @@ import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
 import {
   alertasAlcanzadas,
+  DESFASE_COLOMBIA_MS,
+  instantesDelRango,
+  type Periodos,
   periodos,
+  type RangoDias,
   porcentajeUsado,
   proyectarMes,
   redondearUsd,
@@ -52,6 +56,8 @@ export const OPCIONES_GASTO_DEFECTO: OpcionesGasto = {
 
 /** Conversaciones más costosas del mes que muestra el tablero. */
 export const MAX_CONVERSACIONES = 10;
+/** Cuánto se reusan las cuentas de un periodo que ya terminó. */
+export const VIGENCIA_CERRADO_MS = 10 * 60_000;
 
 /** Llave del bloqueo de Postgres que ordena dos cambios del presupuesto a la vez. */
 const BLOQUEO_PRESUPUESTO = 4_005_001;
@@ -102,6 +108,37 @@ const SUMA = {
 type Resumen = Awaited<ReturnType<GastoService['resumen']>>;
 
 /**
+ * Lo que muestra el tablero aparte de hoy y del mes: un periodo de días de Colombia y, si se
+ * pide, otro para comparar (el panel lo calcula: «Este mes» se compara con los mismos días del
+ * mes anterior; los demás, con los días justo antes).
+ */
+export interface PeriodoGasto {
+  rango: RangoDias;
+  comparar: RangoDias | null;
+}
+
+const dos = (n: number) => String(n).padStart(2, '0');
+
+/** Sin periodo elegido: este mes hasta hoy, comparado con los mismos días del mes anterior. */
+export function periodoPorDefecto(p: Pick<Periodos, 'hoy' | 'mes'>): PeriodoGasto {
+  const [anio, mes, dia] = p.hoy.split('-').map(Number) as [number, number, number];
+  const anterior = new Date(Date.UTC(anio, mes - 2, 1));
+  const ultimoAnterior = new Date(Date.UTC(anio, mes - 1, 0)).getUTCDate();
+  const prefijo = `${anterior.getUTCFullYear()}-${dos(anterior.getUTCMonth() + 1)}`;
+  return {
+    rango: { desde: `${p.mes}-01`, hasta: p.hoy },
+    comparar: { desde: `${prefijo}-01`, hasta: `${prefijo}-${dos(Math.min(dia, ultimoAnterior))}` },
+  };
+}
+
+/** La llave de un periodo, para compartir su resumen entre los flujos que lo miran. */
+export function llaveDelPeriodo(periodo: PeriodoGasto | null): string {
+  if (!periodo) return '';
+  const { rango, comparar } = periodo;
+  return [rango.desde, rango.hasta, comparar?.desde ?? '', comparar?.hasta ?? ''].join('|');
+}
+
+/**
  * Gasto de la IA (tarea 4.5, docs/04 §7): suma los `UsageEvent` que registra el gateway (fase
  * 5) por día y mes de Colombia, por agente, por modelo y por conversación, y el presupuesto
  * del mes. Todo en dólares, como cobran los proveedores (context/12 B41).
@@ -114,13 +151,33 @@ export class GastoService {
     @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
   ) {
     this.firmas = new Compartida<string>(opciones.intervaloMs / 2);
-    this.resumenes = new Compartida<Resumen>(opciones.intervaloMs);
+    // Una llave por firma y periodo; tantas como flujos caben abiertos.
+    this.resumenes = new Compartida<Resumen>(opciones.intervaloMs, opciones.maxTotal);
+    // Dos por flujo: el periodo y el de comparar.
+    this.cerrados = new Compartida<unknown>(VIGENCIA_CERRADO_MS, opciones.maxTotal * 2);
   }
 
   /** Una sola firma por medio intervalo, sin importar cuántos flujos haya abiertos. */
   private readonly firmas: Compartida<string>;
-  /** Un solo resumen por firma y por intervalo. */
+  /** Un resumen por firma, periodo e intervalo, con hasta `maxTotal` periodos a la vez. */
   private readonly resumenes: Compartida<Resumen>;
+  /**
+   * Las cuentas de un periodo que terminó antes de hoy: un gasto nuevo no las cambia (la firma
+   * solo mira el mes), así que no se repiten con cada gasto. Duran `VIGENCIA_CERRADO_MS` por si
+   * el borrado nocturno quita la conversación de alguna llamada.
+   */
+  private readonly cerrados: Compartida<unknown>;
+
+  /** Calcula, o reusa si el periodo ya está cerrado. */
+  private delRango<T>(
+    tipo: string,
+    rango: RangoDias,
+    hoy: string,
+    calcular: () => Promise<T>,
+  ): Promise<T> {
+    if (rango.hasta >= hoy) return calcular();
+    return this.cerrados.obtener(`${tipo}#${rango.desde}#${rango.hasta}`, calcular) as Promise<T>;
+  }
 
   /**
    * La firma para los flujos (auditoría de la 4.5): cada flujo puede ver un cambio hasta medio
@@ -135,88 +192,52 @@ export class GastoService {
    * intervalo, se reusa. Así un gasto nuevo no lanza las consultas del resumen una vez por
    * flujo, compitiendo con el chat por el pool de la BD.
    */
-  resumenCompartido(firma: string): Promise<Resumen> {
-    return this.resumenes.obtener(firma, () => this.resumen());
+  resumenCompartido(firma: string, periodo: PeriodoGasto | null = null): Promise<Resumen> {
+    return this.resumenes.obtener(`${firma}#${llaveDelPeriodo(periodo)}`, () =>
+      this.resumen(periodo),
+    );
   }
 
-  async resumen() {
+  async resumen(elegido: PeriodoGasto | null = null) {
     const ahora = this.opciones.ahora();
     const p = periodos(ahora);
+    const periodo = elegido ?? periodoPorDefecto(p);
+    const comparar = periodo.comparar;
     const enMes = { createdAt: { gte: p.inicioMes, lt: p.finMes } };
     const enHoy = { createdAt: { gte: p.inicioHoy, lt: p.finHoy } };
 
-    const [hoy, mes, agentesMes, agentesHoy, modelos, conversaciones, mayores, presupuesto] =
-      await Promise.all([
-        this.bd.usageEvent.aggregate({ where: enHoy, ...SUMA }),
-        this.bd.usageEvent.aggregate({ where: enMes, ...SUMA }),
-        this.bd.usageEvent.groupBy({ by: ['agente'], where: enMes, ...SUMA }),
-        this.bd.usageEvent.groupBy({ by: ['agente'], where: enHoy, _sum: { costoUsd: true } }),
-        this.bd.usageEvent.groupBy({
-          by: ['proveedor', 'modelo'],
-          where: enMes,
-          ...SUMA,
-          orderBy: [{ _sum: { costoUsd: 'desc' } }, { proveedor: 'asc' }, { modelo: 'asc' }],
-        }),
-        this.bd.$queryRaw<{ cantidad: number; con: Prisma.Decimal; sin: Prisma.Decimal }[]>`
-          SELECT count(DISTINCT "conversationId")::int AS cantidad,
-                 coalesce(sum("costoUsd") FILTER (WHERE "conversationId" IS NOT NULL), 0) AS con,
-                 coalesce(sum("costoUsd") FILTER (WHERE "conversationId" IS NULL), 0) AS sin
-          FROM "UsageEvent"
-          WHERE "createdAt" >= ${p.inicioMes} AND "createdAt" < ${p.finMes}`,
-        this.bd.usageEvent.groupBy({
-          by: ['conversationId'],
-          where: { ...enMes, conversationId: { not: null } },
-          ...SUMA,
-          // Con empates, el id: la tabla no cambia de orden entre un resumen y el siguiente.
-          orderBy: [{ _sum: { costoUsd: 'desc' } }, { conversationId: 'asc' }],
-          take: MAX_CONVERSACIONES,
-        }),
-        this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
-      ]);
+    const [hoy, mes, agentesHoy, presupuesto, delPeriodo, anterior] = await Promise.all([
+      this.bd.usageEvent.aggregate({ where: enHoy, ...SUMA }),
+      this.bd.usageEvent.aggregate({ where: enMes, ...SUMA }),
+      this.bd.usageEvent.groupBy({ by: ['agente'], where: enHoy, _sum: { costoUsd: true } }),
+      this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
+      this.delRango('gasto', periodo.rango, p.hoy, () => this.gastoDelRango(periodo.rango)),
+      comparar ? this.delRango('total', comparar, p.hoy, () => this.totalDelRango(comparar)) : null,
+    ]);
 
     const economico = presupuesto ? economicoDe(presupuesto) : null;
     const problemaEconomico = economico ? await this.problemaDelEconomico(economico) : null;
-    const inicios = await this.bd.conversation.findMany({
-      where: { id: { in: mayores.flatMap((fila) => fila.conversationId ?? []) } },
-      select: { id: true, createdAt: true, estado: true },
-    });
     const totalMes = totales(mes);
-    const fila = conversaciones[0];
-    const cantidad = fila?.cantidad ?? 0;
-    const conConversacion = num(fila?.con);
-
     return {
       generadoAt: ahora,
       zonaHoraria: ZONA_HORARIA,
       dia: p.hoy,
       mes: p.mes,
       diasDelMes: p.diasDelMes,
+      /** Fracción del mes que ya pasó (de 0 a 1): con ella el panel dice cuándo se pasaría el tope. */
+      transcurridoMes: p.transcurrido,
       hoy: totales(hoy),
       totalMes,
       proyeccionMesUsd: proyectarMes(totalMes.costoUsd, p),
-      porAgente: Object.values(AgenteIA).map((agente) => {
-        const delMes = agentesMes.find((a) => a.agente === agente);
-        const deHoy = agentesHoy.find((a) => a.agente === agente);
-        return {
-          agente,
-          hoyUsd: num(deHoy?._sum.costoUsd),
-          mes: delMes ? totales(delMes) : { costoUsd: 0, llamadas: 0, tokensIn: 0, tokensOut: 0 },
-        };
-      }),
-      porModelo: modelos.map((m) => ({ proveedor: m.proveedor, modelo: m.modelo, ...totales(m) })),
-      conversaciones: {
-        cantidad,
-        promedioUsd: cantidad > 0 ? redondearUsd(conConversacion / cantidad) : null,
-        sinConversacionUsd: num(fila?.sin),
-        mayores: mayores.map((m) => {
-          const conversacion = inicios.find((c) => c.id === m.conversationId);
-          return {
-            id: m.conversationId,
-            inicio: conversacion?.createdAt ?? null,
-            estado: conversacion?.estado ?? null,
-            ...totales(m),
-          };
-        }),
+      /** Lo de hoy de cada agente; lo del periodo va en `periodo.porAgente`. */
+      hoyPorAgente: Object.values(AgenteIA).map((agente) => ({
+        agente,
+        costoUsd: num(agentesHoy.find((a) => a.agente === agente)?._sum.costoUsd),
+      })),
+      periodo: {
+        ...periodo.rango,
+        ...delPeriodo,
+        anterior: periodo.comparar && anterior ? { ...periodo.comparar, total: anterior } : null,
       },
       presupuesto: presupuesto
         ? {
@@ -236,6 +257,92 @@ export class GastoService {
             topeAlcanzado: topeAlcanzado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
           }
         : null,
+    };
+  }
+
+  /** El total de un periodo (solo para comparar). */
+  private async totalDelRango(rango: RangoDias) {
+    const { inicio, fin } = instantesDelRango(rango);
+    return totales(
+      await this.bd.usageEvent.aggregate({
+        where: { createdAt: { gte: inicio, lt: fin } },
+        ...SUMA,
+      }),
+    );
+  }
+
+  /**
+   * El gasto de un periodo de días de Colombia: el total, cuánto cada día (solo los días con
+   * gasto: el panel pone 0 en los demás), por agente, por modelo y por conversación.
+   */
+  private async gastoDelRango(rango: RangoDias) {
+    const { inicio, fin } = instantesDelRango(rango);
+    const enRango = { createdAt: { gte: inicio, lt: fin } };
+    const desfaseSegundos = DESFASE_COLOMBIA_MS / 1000;
+    const [total, porDia, agentes, modelos, conversaciones, mayores] = await Promise.all([
+      this.bd.usageEvent.aggregate({ where: enRango, ...SUMA }),
+      this.bd.$queryRaw<{ dia: string; costo: Prisma.Decimal }[]>`
+        SELECT to_char(("createdAt" - make_interval(secs => ${desfaseSegundos}))::date, 'YYYY-MM-DD') AS dia,
+               sum("costoUsd") AS costo
+        FROM "UsageEvent"
+        WHERE "createdAt" >= ${inicio} AND "createdAt" < ${fin}
+        GROUP BY 1
+        ORDER BY 1`,
+      this.bd.usageEvent.groupBy({ by: ['agente'], where: enRango, ...SUMA }),
+      this.bd.usageEvent.groupBy({
+        by: ['proveedor', 'modelo'],
+        where: enRango,
+        ...SUMA,
+        orderBy: [{ _sum: { costoUsd: 'desc' } }, { proveedor: 'asc' }, { modelo: 'asc' }],
+      }),
+      this.bd.$queryRaw<{ cantidad: number; con: Prisma.Decimal; sin: Prisma.Decimal }[]>`
+        SELECT count(DISTINCT "conversationId")::int AS cantidad,
+               coalesce(sum("costoUsd") FILTER (WHERE "conversationId" IS NOT NULL), 0) AS con,
+               coalesce(sum("costoUsd") FILTER (WHERE "conversationId" IS NULL), 0) AS sin
+        FROM "UsageEvent"
+        WHERE "createdAt" >= ${inicio} AND "createdAt" < ${fin}`,
+      this.bd.usageEvent.groupBy({
+        by: ['conversationId'],
+        where: { ...enRango, conversationId: { not: null } },
+        ...SUMA,
+        orderBy: [{ _sum: { costoUsd: 'desc' } }, { conversationId: 'asc' }],
+        take: MAX_CONVERSACIONES,
+      }),
+    ]);
+    const inicios = await this.bd.conversation.findMany({
+      where: { id: { in: mayores.flatMap((fila) => fila.conversationId ?? []) } },
+      select: { id: true, createdAt: true, estado: true },
+    });
+    const fila = conversaciones[0];
+    const cantidad = fila?.cantidad ?? 0;
+    const conConversacion = num(fila?.con);
+    return {
+      total: totales(total),
+      porDia: porDia.map((d) => ({ dia: d.dia, costoUsd: num(d.costo) })),
+      porAgente: Object.values(AgenteIA).map((agente) => {
+        const delRango = agentes.find((a) => a.agente === agente);
+        return {
+          agente,
+          ...(delRango
+            ? totales(delRango)
+            : { costoUsd: 0, llamadas: 0, tokensIn: 0, tokensOut: 0 }),
+        };
+      }),
+      porModelo: modelos.map((m) => ({ proveedor: m.proveedor, modelo: m.modelo, ...totales(m) })),
+      conversaciones: {
+        cantidad,
+        promedioUsd: cantidad > 0 ? redondearUsd(conConversacion / cantidad) : null,
+        sinConversacionUsd: num(fila?.sin),
+        mayores: mayores.map((m) => {
+          const conversacion = inicios.find((c) => c.id === m.conversationId);
+          return {
+            id: m.conversationId,
+            inicio: conversacion?.createdAt ?? null,
+            estado: conversacion?.estado ?? null,
+            ...totales(m),
+          };
+        }),
+      },
     };
   }
 

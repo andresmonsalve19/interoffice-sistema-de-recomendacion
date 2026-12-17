@@ -64,21 +64,33 @@ export interface ResumenGasto {
   dia: string;
   mes: string;
   diasDelMes: number;
+  /** Fracción del mes que ya pasó (de 0 a 1). */
+  transcurridoMes: number;
   hoy: Totales;
   totalMes: Totales;
   /** Gasto del mes a este ritmo; `null` el primer día (muy poco para proyectar). */
   proyeccionMesUsd: number | null;
-  porAgente: { agente: Agente; hoyUsd: number; mes: Totales }[];
-  porModelo: ({ proveedor: string; modelo: string } & Totales)[];
-  conversaciones: {
-    cantidad: number;
-    promedioUsd: number | null;
-    sinConversacionUsd: number;
-    mayores: ({
-      id: string;
-      inicio: string | null;
-      estado: EstadoConversacion | null;
-    } & Totales)[];
+  hoyPorAgente: { agente: Agente; costoUsd: number }[];
+  /** El periodo elegido (sin elegir: este mes hasta hoy, comparado con el mes anterior). */
+  periodo: {
+    desde: string;
+    hasta: string;
+    total: Totales;
+    /** Solo los días con gasto. */
+    porDia: { dia: string; costoUsd: number }[];
+    porAgente: ({ agente: Agente } & Totales)[];
+    porModelo: ({ proveedor: string; modelo: string } & Totales)[];
+    conversaciones: {
+      cantidad: number;
+      promedioUsd: number | null;
+      sinConversacionUsd: number;
+      mayores: ({
+        id: string;
+        inicio: string | null;
+        estado: EstadoConversacion | null;
+      } & Totales)[];
+    };
+    anterior: { desde: string; hasta: string; total: Totales } | null;
   };
   presupuesto:
     | (Presupuesto & {
@@ -119,6 +131,15 @@ const PORCENTAJE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
  */
 export function usd(valor: number): string {
   return (Math.abs(valor) < 1 ? USD_FINO : USD).format(valor);
+}
+
+/**
+ * Dólares con 2 decimales fijos, como el diseño del gasto (PanelGasto). Un gasto mayor que cero
+ * pero menor que un centavo dice «< US$ 0,01»: redondearlo a «US$ 0,00» lo escondería.
+ */
+export function dolares(valor: number): string {
+  if (valor > 0 && valor < 0.01) return `< ${USD.format(0.01)}`;
+  return USD.format(valor);
 }
 
 export function entero(valor: number): string {

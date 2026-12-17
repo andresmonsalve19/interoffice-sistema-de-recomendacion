@@ -146,6 +146,17 @@ const USD_POR_MTOK = new Intl.NumberFormat('es-CO', {
 });
 
 /** Un precio de la API («0.15») como se lee en Colombia: «US$ 0,15», como el resto del panel. */
+const CIFRA_POR_MTOK = new Intl.NumberFormat('es-CO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+/** La cifra sola («0,25»), para la tabla: su título ya dice que son dólares por millón. */
+export function cifraPrecio(valor: string): string {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? CIFRA_POR_MTOK.format(numero) : valor;
+}
+
 export function textoPrecio(valor: string): string {
   const numero = Number(valor);
   return Number.isFinite(numero) ? USD_POR_MTOK.format(numero) : valor;
