@@ -23,6 +23,26 @@ export const CIERRE_INACTIVIDAD_MS = INACTIVIDAD_SESION_CLIENTE_MS - 2 * ANOTAR_
 /** Cuándo aparece el aviso: dos minutos antes del cierre. */
 export const AVISO_INACTIVIDAD_MS = CIERRE_INACTIVIDAD_MS - 2 * 60_000;
 
+/**
+ * Los tiempos que rigen: los de arriba, o los que salen de los minutos sin uso de Configuración
+ * (ADR-042, entre 10 y 30) cuando la web los recibe (`fijarMinutosSinUso`).
+ */
+let cierreMs = CIERRE_INACTIVIDAD_MS;
+let avisoMs = AVISO_INACTIVIDAD_MS;
+
+/** Los tiempos de la web para `minutos` sin uso en la API, con el mismo margen de arriba. */
+export function tiemposInactividad(minutos: number): { cierre: number; aviso: number } {
+  const api = Math.min(minutos * 60_000, INACTIVIDAD_SESION_CLIENTE_MS);
+  const cierre = api - 2 * ANOTAR_USO_SESION_MS;
+  return { cierre, aviso: cierre - 2 * 60_000 };
+}
+
+/** Pone los tiempos de los minutos sin uso de Configuración. Un valor raro no cambia nada. */
+export function fijarMinutosSinUso(minutos: number): void {
+  if (!Number.isInteger(minutos) || minutos < 10 || minutos > 30) return;
+  ({ cierre: cierreMs, aviso: avisoMs } = tiemposInactividad(minutos));
+}
+
 /** Cada cuánto la página revisa el tiempo sin uso. */
 export const REVISION_INACTIVIDAD_MS = 15_000;
 
@@ -104,14 +124,14 @@ export type EstadoInactividad = 'activo' | 'aviso' | 'cerrar';
 export function estadoInactividad(ahora: number, ultima: number): EstadoInactividad {
   if (ultima <= 0) return 'activo';
   const sinUso = Math.max(0, ahora - ultima);
-  if (sinUso >= CIERRE_INACTIVIDAD_MS) return 'cerrar';
-  if (sinUso >= AVISO_INACTIVIDAD_MS) return 'aviso';
+  if (sinUso >= cierreMs) return 'cerrar';
+  if (sinUso >= avisoMs) return 'aviso';
   return 'activo';
 }
 
 /** La hora en que la web cerrará la sesión si nadie la usa antes. */
 export function horaDeCierre(ultima: number): number {
-  return ultima + CIERRE_INACTIVIDAD_MS;
+  return ultima + cierreMs;
 }
 
 /** Avisa cuando otra pestaña anota un uso: el aviso de esta se quita sin esperar la revisión. */

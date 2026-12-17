@@ -8,6 +8,9 @@
 
 import { anotarActividad, respuestaCuentaComoUso } from './inactividad';
 
+/** Rutas cuya respuesta no dice que la sesión se usó. */
+const SIN_USO = new Set(['salir', 'configuracion']);
+
 export interface DetalleError {
   campo: string;
   mensaje: string;
@@ -142,7 +145,8 @@ export async function pedirApi<T>(ruta: string, opciones: OpcionesPedido = {}): 
     throw sinRespuesta(error);
   }
   // La API respondió: si la sesión seguía viva, contó el uso (salir no cuenta, la cierra).
-  if (ruta !== 'salir' && respuestaCuentaComoUso(respuesta.status)) anotarActividad();
+  // «configuracion» es pública y no toca la sesión: no cuenta como uso (ADR-042).
+  if (!SIN_USO.has(ruta) && respuestaCuentaComoUso(respuesta.status)) anotarActividad();
 
   if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
   if (respuesta.status === 204) return undefined as T;

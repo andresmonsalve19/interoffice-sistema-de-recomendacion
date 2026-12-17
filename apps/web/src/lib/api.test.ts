@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorApi, errorDeRespuesta, pedirApi, rutaApi, SIN_CONEXION, unirSenales } from './api';
+import { reiniciarActividadEnMemoria, ultimaActividad } from './inactividad';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -107,6 +108,16 @@ describe('pedirApi', () => {
     const error = await pedirApi('sesion').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ErrorApi);
     expect(error).toMatchObject({ estado: 0, codigo: SIN_CONEXION });
+  });
+
+  it('leer la configuración pública no cuenta como uso de la sesión', async () => {
+    reiniciarActividadEnMemoria();
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({})));
+    await pedirApi('configuracion');
+    expect(ultimaActividad()).toBe(0);
+    await pedirApi('sesion');
+    expect(ultimaActividad()).toBeGreaterThan(0);
+    reiniciarActividadEnMemoria();
   });
 
   it('un 204 devuelve undefined', async () => {

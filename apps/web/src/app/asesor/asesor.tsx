@@ -2,11 +2,7 @@
 
 import {
   type CarritoCliente,
-  CORREO_COMERCIAL,
-  LARGO_MAXIMO_COMENTARIO,
-  LARGO_MAXIMO_MENSAJE_CHAT,
   MAX_IDS_TARJETAS,
-  MAX_UNIDADES_LINEA,
   type TarjetaProducto as Datos,
   type ValorRetroalimentacion,
 } from '@interoffice/shared';
@@ -48,6 +44,7 @@ import {
   suscribirActividad,
   ultimaActividad,
 } from '../../lib/inactividad';
+import { useAjustes } from '../../lib/ajustes';
 import type { ConversacionGuardada } from '../../lib/conversaciones';
 import { calificar } from '../../lib/retroalimentacion';
 import {
@@ -108,8 +105,10 @@ const BANDA_ARENA = 'lg:shadow-[0_0_0_100vmax_var(--color-arena)] lg:[clip-path:
 /** A esta distancia del final, la página sigue la respuesta mientras llega. */
 const MARGEN_SEGUIR_PX = 160;
 
-/** Avisa desde cuántos caracteres se muestra el contador. */
-const AVISO_LARGO = LARGO_MAXIMO_MENSAJE_CHAT - 200;
+/** Desde cuántos caracteres se muestra el contador: 200 antes del largo de Configuración. */
+function avisoLargo(largo: number): number {
+  return largo - Math.min(200, Math.floor(largo / 5));
+}
 
 /** Lo que se lee de una respuesta en el anuncio; el resto se lee en la conversación. */
 const LARGO_ANUNCIO = 600;
@@ -213,6 +212,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const origenConfirmar = useRef<HTMLElement | null>(null);
   const final = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLDivElement>(null);
+  // Largo del mensaje, máximo por línea y contacto de Configuración (ADR-042).
+  const { limites, cotizacion } = useAjustes();
+  const largoMensaje = limites.largoMensaje;
+  const maxUnidades = cotizacion.maxUnidadesLinea;
+  const AVISO_LARGO = avisoLargo(largoMensaje);
   const control = useRef<AbortController | null>(null);
   // Sube con cada conversación nueva, salida o vuelta al inicio: lo que llega tarde de antes no
   // toca la pantalla (ni el id de la conversación, ni anuncios, ni tarjetas).
@@ -678,7 +682,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
 
   async function enviar(texto: string) {
     const mensaje = texto.trim();
-    if (!mensaje || enCurso || mensaje.length > LARGO_MAXIMO_MENSAJE_CHAT) return;
+    if (!mensaje || enCurso || mensaje.length > largoMensaje) return;
     const idCliente = nuevoId();
     const idAsesor = nuevoId();
     const c = new AbortController();
@@ -985,7 +989,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           aplicarCambio(nuevo);
           const cantidad = cantidadesDe(nuevo)[t.id] ?? 1;
           setAnuncio(
-            cantidad >= MAX_UNIDADES_LINEA
+            cantidad >= maxUnidades
               ? `${t.nombre} ya tiene el máximo de ${cantidad} unidades en la cotización.`
               : `Se agregó ${t.nombre} a la cotización. Lleva ${cantidad} ${cantidad === 1 ? 'unidad' : 'unidades'}.`,
           );
@@ -996,7 +1000,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         }
       });
     },
-    [alInicio, aplicarCambio, setAnuncio],
+    [alInicio, aplicarCambio, maxUnidades, setAnuncio],
   );
   // Estable: agregar no espera a que el asesor termine ni a que se lea el carrito (antes las
   // tarjetas quedaban sin responder varios segundos). Un cambio guardado manda sobre una lectura
@@ -1316,13 +1320,13 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
                 value={borrador}
                 rows={1}
                 placeholder="Escriba su mensaje…"
-                maxLength={LARGO_MAXIMO_MENSAJE_CHAT}
+                maxLength={largoMensaje}
                 aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
                 enterKeyHint={tactil ? 'enter' : 'send'}
                 onChange={(e) => {
                   const texto = e.target.value;
                   if (texto.length >= AVISO_LARGO && borrador.length < AVISO_LARGO) {
-                    setAnuncio(`Puede escribir hasta ${LARGO_MAXIMO_MENSAJE_CHAT} caracteres.`);
+                    setAnuncio(`Puede escribir hasta ${largoMensaje} caracteres.`);
                   }
                   setBorrador(texto);
                 }}
@@ -1358,7 +1362,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
                 ? 'Envíe con el botón Enviar.'
                 : 'Enter envía; Mayús + Enter hace un salto de línea.'}
               {borrador.length >= AVISO_LARGO
-                ? ` ${borrador.length} de ${LARGO_MAXIMO_MENSAJE_CHAT} caracteres.`
+                ? ` ${borrador.length} de ${largoMensaje} caracteres.`
                 : null}
             </p>
           </form>
@@ -1674,6 +1678,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   alAgregar,
   alSinSesion,
 }: PropsRespuesta) {
+  const { contacto } = useAjustes();
   const { respuesta } = mensaje;
   const partes = textos(respuesta.partes);
   const ahora = actividad(respuesta);
@@ -1710,7 +1715,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
           <Aviso tono="error">
             {respuesta.error}
             {/* El mensaje de la API ya trae el contacto; los de la web no. */}
-            {respuesta.error?.includes(CORREO_COMERCIAL) ? null : <Contacto className="mt-1" />}
+            {respuesta.error?.includes(contacto.correo) ? null : <Contacto className="mt-1" />}
           </Aviso>
         ) : null}
         {alReintentar && (respuesta.fin === 'error' || respuesta.fin === 'detenida') ? (
@@ -1833,6 +1838,7 @@ function Calificacion({
   votoInicial: ValorRetroalimentacion | null;
   alSinSesion: () => void;
 }) {
+  const largoComentario = useAjustes().limites.largoComentario;
   const [voto, setVoto] = useState<ValorRetroalimentacion | null>(votoInicial);
   const [enviando, setEnviando] = useState<ValorRetroalimentacion | 'comentario' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1989,7 +1995,7 @@ function Calificacion({
             ref={campoComentario}
             id={idComentario}
             value={comentario}
-            maxLength={LARGO_MAXIMO_COMENTARIO}
+            maxLength={largoComentario}
             rows={3}
             onChange={(e) => {
               setComentario(e.target.value);
@@ -2000,7 +2006,7 @@ function Calificacion({
             className={`w-full rounded-boton border bg-white px-3 py-2 text-base ${vacioInvalido ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
           />
           <p id={`${idComentario}-largo`} className="text-suave tabular-nums">
-            {comentario.length} de {LARGO_MAXIMO_COMENTARIO} caracteres
+            {comentario.length} de {largoComentario} caracteres
           </p>
           <div>
             <Boton

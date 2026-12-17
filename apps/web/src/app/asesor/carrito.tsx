@@ -4,14 +4,13 @@ import {
   type CarritoCliente,
   type CotizacionCreada,
   type LineaCarritoCliente,
-  MAX_UNIDADES_LINEA,
-  NOTA_CONFIRMACION,
   numeroVisible,
   TASA_IVA,
 } from '@interoffice/shared';
 import { type FormEvent, memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Contacto } from '../../componentes/contacto';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
+import { useAjustes } from '../../lib/ajustes';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
 import { pesos } from '../../lib/formato';
@@ -20,7 +19,9 @@ import { Foto } from './tarjeta-producto';
 
 const MINIMO_UNA = 'Lleva una unidad. Para quitarlo use «Quitar».';
 
-const CANTIDAD_INVALIDA = `Escriba una cantidad de 1 a ${MAX_UNIDADES_LINEA.toLocaleString('es-CO')}. Para quitarlo use «Quitar».`;
+/** El máximo por línea es el de Configuración (ADR-042). */
+const cantidadInvalida = (maximo: number) =>
+  `Escriba una cantidad de 1 a ${maximo.toLocaleString('es-CO')}. Para quitarlo use «Quitar».`;
 
 /** Solo la línea que pasa del stock lleva el asterisco y la nota del PDF; las que bloquean, no. */
 const sujetaAConfirmar = (l: LineaCarritoCliente) => l.motivo === 'SOBRE_STOCK' && !bloquea(l);
@@ -79,6 +80,7 @@ function PanelCarrito({
   alRecargar,
   alSinSesion,
 }: Props) {
+  const textos = useAjustes().cotizacion;
   const dialogo = useRef<HTMLDialogElement>(null);
   const resultado = useRef<HTMLDivElement>(null);
   const vacio = useRef<HTMLParagraphElement>(null);
@@ -341,7 +343,7 @@ function PanelCarrito({
                   El subtotal no incluye las líneas sin precio.
                 </p>
               ) : null}
-              {marcadas ? <p className="text-sm text-tinta">{NOTA_CONFIRMACION}</p> : null}
+              {marcadas ? <p className="text-sm text-tinta">{textos.notaConfirmacion}</p> : null}
             </div>
           ) : null}
 
@@ -543,6 +545,9 @@ function Linea({
   anunciar: (texto: string) => void;
   refQuitar: (boton: HTMLButtonElement | null) => void;
 }) {
+  const textos = useAjustes().cotizacion;
+  const maximo = textos.maxUnidadesLinea;
+  const CANTIDAD_INVALIDA = cantidadInvalida(maximo);
   const id = useId();
   const [borrador, setBorrador] = useState(String(linea.cantidad));
   const [errorLinea, setErrorLinea] = useState<string | null>(null);
@@ -553,7 +558,7 @@ function Linea({
     setBorrador(String(linea.cantidad));
     setErrorLinea(null);
   }
-  const nota = textoLinea(linea);
+  const nota = textoLinea(linea, textos);
   const bloquear = bloquea(linea);
   const confirmarCantidad = sujetaAConfirmar(linea);
 
@@ -575,7 +580,7 @@ function Linea({
       anunciar(CANTIDAD_INVALIDA);
       return;
     }
-    const cantidad = Math.min(valor, MAX_UNIDADES_LINEA);
+    const cantidad = Math.min(valor, maximo);
     if (cantidad !== linea.cantidad) void pedir(cantidad);
     else {
       setBorrador(String(cantidad));
@@ -696,11 +701,10 @@ function Linea({
             <Boton
               variante="suave"
               icono
-              aria-disabled={sinAccion ?? (linea.cantidad >= MAX_UNIDADES_LINEA || undefined)}
+              aria-disabled={sinAccion ?? (linea.cantidad >= maximo || undefined)}
               aria-label={`Agregar una unidad de ${linea.nombre}`}
               onClick={() => {
-                if (!bloqueada && linea.cantidad < MAX_UNIDADES_LINEA)
-                  void pedir(linea.cantidad + 1);
+                if (!bloqueada && linea.cantidad < maximo) void pedir(linea.cantidad + 1);
               }}
             >
               <span aria-hidden="true">+</span>
