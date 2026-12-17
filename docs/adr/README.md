@@ -44,6 +44,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [038](038-recuperar-la-contrasena-por-correo.md) | Recuperar la contraseña con un enlace al correo y «Crear una cuenta» en el inicio | Propuesta | 2026-12-16 |
 | [039](039-rediseno-del-panel.md) | Rediseño del panel admin con el diseño «Luz del Caribe»: tokens, componentes, menú lateral y cajón en celular | Aceptada | 2026-12-16 |
 | [040](040-catalogo-del-panel.md) | Productos y listas del panel rediseñado: precios en el alta y juntos, usos, imagen principal y fotos en el panel | Aceptada | 2026-12-16 |
+| [041](041-venta-de-la-cotizacion.md) | Venta de la cotización (en seguimiento, ganada o perdida con motivo), sin la nota en la auditoría, y el cliente en la retroalimentación | Aceptada | 2026-12-16 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

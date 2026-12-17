@@ -348,3 +348,11 @@ export function aliasDe(texto: string): string[] {
   }
   return resultado;
 }
+
+/**
+ * El número de una cotización como lo ven el cliente, el PDF y el correo: «N.º 000042»
+ * (`numeroVisible` de `@interoffice/shared`, con 6 cifras).
+ */
+export function numeroCotizacion(numero: number): string {
+  return `N.º ${String(numero).padStart(6, '0')}`;
+}

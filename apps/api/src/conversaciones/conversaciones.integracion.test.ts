@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
+import { TEXTO_SUPRIMIDO } from '../clientes/clientes.service.js';
 import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
 
 /**
@@ -433,6 +434,7 @@ describe.skipIf(!conBd)(
           iva: 38_000,
           total: 238_000,
           items: 1,
+          unidades: 2,
           destinatarios: 1,
           envioEstado: 'PENDIENTE',
           enviadaAt: null,
@@ -468,7 +470,7 @@ describe.skipIf(!conBd)(
         // El detalle trae los correos: abrirlo queda en la auditoría; el listado no.
         expect(
           await bd.auditLog.findMany({
-            where: { entidad: 'Quote' },
+            where: { entidad: 'Quote', entidadId: s.cotizacion.id },
             select: { accion: true, entidadId: true, antes: true, despues: true },
           }),
         ).toEqual([
@@ -492,6 +494,143 @@ describe.skipIf(!conBd)(
       });
     });
 
+    it('marca la venta de una cotización, la filtra y deja el cambio en la auditoría', async () => {
+      await conApp(prisma, async ({ enviar, bd, adminId }) => {
+        const s = await sembrar(bd);
+        const url = `/admin-api/cotizaciones/${s.cotizacion.id}/venta`;
+        const filtrar = async (venta: string) =>
+          cuerpo<Pagina<{ id: string; venta: unknown }>>(
+            await enviar('GET', `/admin-api/cotizaciones?${RANGO}&lista=${LISTA}&venta=${venta}`),
+          ).filas;
+        // Empieza sin marcar.
+        expect(await filtrar('SIN_MARCAR')).toMatchObject([
+          { id: s.cotizacion.id, venta: { estado: 'SIN_MARCAR', motivo: null } },
+        ]);
+        expect(await filtrar('GANADA')).toEqual([]);
+        // Dejarla como está no cambia nada ni deja fila.
+        expect((await enviar('PUT', url, { estado: 'SIN_MARCAR' })).statusCode).toBe(200);
+
+        // Reglas del cuerpo: motivo solo con «perdida»; nota solo y siempre con «otro».
+        for (const malo of [
+          { estado: 'PERDIDA' },
+          { estado: 'GANADA', motivo: 'PRECIO' },
+          { estado: 'PERDIDA', motivo: 'OTRO' },
+          { estado: 'PERDIDA', motivo: 'PRECIO', nota: 'sobra' },
+          { estado: 'PERDIDA', motivo: 'OTRO', nota: 'x'.repeat(201) },
+          { estado: 'PERDIDA', motivo: 'OTRO', nota: '   ' },
+          // Caracteres de control e invisibles, como en los demás textos del panel.
+          { estado: 'PERDIDA', motivo: 'OTRO', nota: 'a\u0000b' },
+          { estado: 'PERDIDA', motivo: 'OTRO', nota: 'a\u202eb' },
+          { estado: 'VENDIDA' },
+          { estado: 'GANADA', extra: 1 },
+        ]) {
+          expect((await enviar('PUT', url, malo)).statusCode).toBe(400);
+        }
+
+        expect((await enviar('PUT', url, { estado: 'EN_SEGUIMIENTO' })).statusCode).toBe(200);
+        expect((await filtrar('EN_SEGUIMIENTO')).map((f) => f.id)).toEqual([s.cotizacion.id]);
+        const ganada = await enviar('PUT', url, { estado: 'GANADA' });
+        expect(ganada.statusCode).toBe(200);
+        expect(cuerpo(ganada)).toMatchObject({ estado: 'GANADA', motivo: null, nota: null });
+        expect((await filtrar('GANADA')).map((f) => f.id)).toEqual([s.cotizacion.id]);
+        // Marcar lo mismo otra vez no deja otra fila en la auditoría.
+        expect((await enviar('PUT', url, { estado: 'GANADA' })).statusCode).toBe(200);
+
+        const perdida = await enviar('PUT', url, {
+          estado: 'PERDIDA',
+          motivo: 'OTRO',
+          nota: '  Cerró el local  ',
+        });
+        expect(cuerpo(perdida)).toMatchObject({
+          estado: 'PERDIDA',
+          motivo: 'OTRO',
+          nota: 'Cerró el local',
+        });
+        const detalle = cuerpo<{ venta: Record<string, unknown> }>(
+          await enviar('GET', `/admin-api/cotizaciones/${s.cotizacion.id}`),
+        );
+        expect(detalle.venta).toMatchObject({ estado: 'PERDIDA', motivo: 'OTRO' });
+        expect(detalle.venta.marcadaPor).toEqual(expect.any(String));
+        // Solo cambia el texto de la nota: la auditoría lo dice, sin ninguno de los dos textos.
+        expect(
+          (
+            await enviar('PUT', url, {
+              estado: 'PERDIDA',
+              motivo: 'OTRO',
+              nota: 'Compró usado',
+            })
+          ).statusCode,
+        ).toBe(200);
+
+        expect((await enviar('PUT', url, { estado: 'SIN_MARCAR' })).statusCode).toBe(200);
+        expect(
+          await bd.quote.findUniqueOrThrow({
+            where: { id: s.cotizacion.id },
+            select: { ventaEstado: true, ventaMotivo: true, ventaNota: true, ventaAt: true },
+          }),
+        ).toEqual({ ventaEstado: null, ventaMotivo: null, ventaNota: null, ventaAt: null });
+
+        // La nota no queda en la auditoría: solo que cambió.
+        const cambios = await bd.auditLog.findMany({
+          where: { accion: 'cotizacion.venta_cambiada', entidadId: s.cotizacion.id },
+          orderBy: { id: 'asc' },
+          select: { actorId: true, entidadId: true, antes: true, despues: true },
+        });
+        const fila = (antes: object, despues: object) => ({
+          actorId: adminId,
+          entidadId: s.cotizacion.id,
+          antes,
+          despues,
+        });
+        const conTexto = 'con texto (no se guarda aquí)';
+        expect(cambios).toEqual([
+          fila({ estado: 'SIN_MARCAR' }, { estado: 'EN_SEGUIMIENTO' }),
+          fila({ estado: 'EN_SEGUIMIENTO' }, { estado: 'GANADA' }),
+          fila(
+            { estado: 'GANADA', motivo: null, nota: null },
+            { estado: 'PERDIDA', motivo: 'OTRO', nota: conTexto },
+          ),
+          fila({ nota: conTexto }, { nota: 'texto cambiado (no se guarda aquí)' }),
+          fila(
+            { estado: 'PERDIDA', motivo: 'OTRO', nota: conTexto },
+            { estado: 'SIN_MARCAR', motivo: null, nota: null },
+          ),
+        ]);
+        expect(JSON.stringify(cambios)).not.toContain('Cerró el local');
+        expect(JSON.stringify(cambios)).not.toContain('Compró usado');
+
+        // Una cotización sin cliente (suprimido o de antes de la contraseña) no recibe notas:
+        // ninguna supresión futura las alcanzaría.
+        const sinCliente = await bd.quote.create({
+          data: {
+            priceListNumero: LISTA,
+            ivaPorcentaje: 19,
+            subtotal: 100n,
+            iva: 19n,
+            total: 119n,
+            enviadaA: [],
+          },
+          select: { id: true },
+        });
+        const urlSin = `/admin-api/cotizaciones/${sinCliente.id}/venta`;
+        const sinNota = await enviar('PUT', urlSin, {
+          estado: 'PERDIDA',
+          motivo: 'OTRO',
+          nota: 'Algo',
+        });
+        expect(sinNota.statusCode).toBe(409);
+        expect(
+          (await enviar('PUT', urlSin, { estado: 'PERDIDA', motivo: 'PRECIO' })).statusCode,
+        ).toBe(200);
+
+        const otra = '00000000-0000-7000-8000-000000000000';
+        expect(
+          (await enviar('PUT', `/admin-api/cotizaciones/${otra}/venta`, { estado: 'GANADA' }))
+            .statusCode,
+        ).toBe(404);
+      });
+    });
+
     it('lista la retroalimentación con un extracto del mensaje y el conteo por valor', async () => {
       await conApp(prisma, async ({ enviar, bd }) => {
         const s = await sembrar(bd);
@@ -510,14 +649,17 @@ describe.skipIf(!conBd)(
           comentario: 'No era lo que buscaba',
           conversacionId: s.conCliente,
           mensaje: { id: s.respuesta },
+          cliente: { id: s.cliente, nombre: 'Cliente E2E Conversaciones', esPrueba: true },
         });
         expect(r.filas[0]?.mensaje?.extracto).toHaveLength(300);
         expect(r.filas[0]?.mensaje?.extracto.endsWith('…')).toBe(true);
 
-        const sinComentario = cuerpo<Pagina<{ conversacionId: string }>>(
+        const sinComentario = cuerpo<Pagina<{ conversacionId: string; cliente: unknown }>>(
           await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&conComentario=false`),
         );
         expect(sinComentario.filas.map((f) => f.conversacionId)).toEqual([s.anonima]);
+        // La conversación sin sesión identificada no tiene cliente.
+        expect(sinComentario.filas[0]?.cliente).toBeNull();
         const conComentario = cuerpo<Pagina<{ conversacionId: string }>>(
           await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&conComentario=true`),
         );
@@ -563,8 +705,24 @@ describe.skipIf(!conBd)(
     it('suprimir al cliente borra el texto de sus conversaciones y conserva las métricas', async () => {
       await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
         const s = await sembrar(bd);
+        expect(
+          (
+            await enviar('PUT', `/admin-api/cotizaciones/${s.cotizacion.id}/venta`, {
+              estado: 'PERDIDA',
+              motivo: 'OTRO',
+              nota: 'Habló con la esposa del cliente',
+            })
+          ).statusCode,
+        ).toBe(200);
         await reautenticar();
         expect((await enviar('DELETE', `/admin-api/clientes/${s.cliente}`)).statusCode).toBe(204);
+        // La nota de la venta la escribió un admin y podría nombrar al cliente.
+        expect(
+          await bd.quote.findUniqueOrThrow({
+            where: { id: s.cotizacion.id },
+            select: { ventaEstado: true, ventaMotivo: true, ventaNota: true },
+          }),
+        ).toEqual({ ventaEstado: 'PERDIDA', ventaMotivo: 'OTRO', ventaNota: TEXTO_SUPRIMIDO });
         const conversacion = await bd.conversation.findUniqueOrThrow({
           where: { id: s.conCliente },
           select: {
@@ -612,7 +770,26 @@ describe.skipIf(!conBd)(
           const otroSitio = await enviar('GET', url, undefined, { 'sec-fetch-site': 'cross-site' });
           expect(otroSitio.statusCode).toBe(403);
         }
-        // Nada de lo rechazado queda como lectura.
+        // El único cambio: sin sesión (ni origen, que la guardia revisa primero en un cambio),
+        // desde otro sitio o sin el token CSRF, 403.
+        const venta = `/admin-api/cotizaciones/${s.cotizacion.id}/venta`;
+        const cuerpoVenta = { estado: 'GANADA' };
+        expect(
+          (await app.inject({ method: 'PUT', url: venta, payload: cuerpoVenta })).statusCode,
+        ).toBe(403);
+        expect(
+          (await enviar('PUT', venta, cuerpoVenta, { 'sec-fetch-site': 'cross-site' })).statusCode,
+        ).toBe(403);
+        expect(
+          (await enviar('PUT', venta, cuerpoVenta, { 'x-csrf-token': 'otro' })).statusCode,
+        ).toBe(403);
+        expect(
+          await bd.quote.findUniqueOrThrow({
+            where: { id: s.cotizacion.id },
+            select: { ventaEstado: true },
+          }),
+        ).toEqual({ ventaEstado: null });
+        // Nada de lo rechazado queda como lectura ni como cambio.
         expect(
           await bd.auditLog.count({
             where: { entidad: { in: ['Conversation', 'Quote', 'Feedback'] } },

@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+import { EncabezadoPagina } from '../../../componentes/pagina';
 import {
   BarraFiltros,
+  ENLACE_FILA,
   ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
@@ -18,24 +20,34 @@ import {
   Tabla,
   valorDe,
 } from '../../../componentes/tabla';
-import { Campo, Selector } from '../../../componentes/ui';
-import { fechaHora, type Lista, numero, type Pagina, pesos } from '../../../lib/catalogo';
+import { AYUDA, Campo, Selector } from '../../../componentes/ui';
+import {
+  fechaCorta,
+  type Lista,
+  numero,
+  numeroCotizacion,
+  type Pagina,
+  pesos,
+} from '../../../lib/catalogo';
 import {
   AVISO_FECHAS,
   type CotizacionFila,
   conFechasEnOrden,
-  envioVisible,
+  NOMBRE_MOTIVO_PERDIDA,
+  NOMBRE_VENTA,
   PATRON_LISTA,
+  TONO_VENTA,
 } from '../../../lib/conversaciones';
 import { useConsulta } from '../../../lib/datos';
-import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../lib/filtros';
+import { consulta, leerFiltros, leerPagina } from '../../../lib/filtros';
 
 const POR_PAGINA = 50;
 const DEFINICION = {
-  numero: 'entero',
+  lista: PATRON_LISTA,
   desde: 'fecha',
   hasta: 'fecha',
-  lista: PATRON_LISTA,
+  numero: 'entero',
+  venta: Object.keys(NOMBRE_VENTA),
   clienteId: 'uuid',
 } as const;
 
@@ -59,15 +71,11 @@ function Cotizaciones() {
   const datos = cotizaciones.datos;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">Cotizaciones</h1>
-        <p className="mt-1 text-suave">
-          Las cotizaciones que generó el asesor, de la más reciente a la más antigua: el subtotal
-          sin IVA, el IVA y el total con IVA, en pesos colombianos. Abrir una queda registrado en la
-          auditoría, porque muestra los correos a los que se envió.
-        </p>
-      </div>
+    <div className="flex flex-col gap-[18px]">
+      <EncabezadoPagina
+        titulo="Cotizaciones"
+        descripcion="Las cotizaciones que generó el asesor, de la más reciente a la más antigua: el subtotal sin IVA, el IVA y el total con IVA, en pesos colombianos. Abrir una queda registrado en la auditoría, porque muestra los correos a los que se envió."
+      />
 
       {filtros.clienteId ? (
         <p className="flex flex-wrap items-center gap-x-4 text-sm text-tinta">
@@ -87,41 +95,54 @@ function Cotizaciones() {
       <BarraFiltros
         nombre="cotizaciones"
         valores={filtros}
-        hrefLimpiar="/cotizaciones"
-        hayFiltros={hayFiltros(filtros)}
-        alFiltrar={(valores) => {
-          // Si van al revés, la página las ordena al leerlas y lo dice.
-          router.push(
-            `/cotizaciones${consulta({
-              numero: valorDe(valores, 'numero'),
-              desde: valorDe(valores, 'desde'),
-              hasta: valorDe(valores, 'hasta'),
-              lista: valorDe(valores, 'lista'),
-              clienteId: filtros.clienteId,
-            })}`,
-          );
+        enVivo
+        alFiltrar={(valores, { reemplazar }) => {
+          // Si las fechas van al revés, la página las ordena al leerlas y lo dice.
+          const destino = `/cotizaciones${consulta({
+            lista: valorDe(valores, 'lista'),
+            desde: valorDe(valores, 'desde'),
+            hasta: valorDe(valores, 'hasta'),
+            // «N.º 000059», «000059» o «59»: lo mismo (el panel muestra los ceros, la API no).
+            numero: valorDe(valores, 'numero').replace(/\D/g, '').replace(/^0+/, ''),
+            venta: valorDe(valores, 'venta'),
+            // El cliente no es un campo del formulario: se conserva el de la dirección.
+            clienteId: filtros.clienteId,
+          })}`;
+          if (reemplazar) router.replace(destino, { scroll: false });
+          else router.push(destino, { scroll: false });
         }}
       >
+        <div className="min-w-[220px]">
+          <Selector
+            key={listas.datos ? 'con-listas' : 'sin-listas'}
+            etiqueta="Lista de precios"
+            name="lista"
+            vacia="Todas"
+            defaultValue={filtros.lista}
+            ayuda={listas.error ? 'No se pudieron cargar las listas.' : undefined}
+            opciones={(listas.datos?.filas ?? []).map(
+              (lista) => [String(lista.numero), `Lista ${lista.numero}`] as const,
+            )}
+          />
+        </div>
+        <Campo etiqueta="Desde" name="desde" type="date" defaultValue={filtros.desde} />
+        <Campo etiqueta="Hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
+        {/* No está en el diseño; el usuario pidió conservarlo (docs/11 §5, etapa 6). */}
         <Campo
           etiqueta="Número"
           name="numero"
           inputMode="numeric"
-          pattern="[1-9][0-9]{0,8}"
           autoComplete="off"
+          ayuda="Con o sin ceros: 59 o 000059."
           defaultValue={filtros.numero}
         />
-        <Campo etiqueta="Desde" name="desde" type="date" defaultValue={filtros.desde} />
-        <Campo etiqueta="Hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
+        {/* La venta (docs/11 tarea 6.3). */}
         <Selector
-          key={listas.datos ? 'con-listas' : 'sin-listas'}
-          etiqueta="Lista"
-          name="lista"
+          etiqueta="Venta"
+          name="venta"
           vacia="Todas"
-          defaultValue={filtros.lista}
-          ayuda={listas.error ? 'No se pudieron cargar las listas.' : undefined}
-          opciones={(listas.datos?.filas ?? []).map(
-            (lista) => [String(lista.numero), `Lista ${lista.numero}: ${lista.nombre}`] as const,
-          )}
+          defaultValue={filtros.venta}
+          opciones={Object.entries(NOMBRE_VENTA)}
         />
       </BarraFiltros>
 
@@ -132,108 +153,111 @@ function Cotizaciones() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-suave">
+      {/* Diseño: «5 cotizaciones.» Se anuncia al filtrar en vivo. */}
+      <p role="status" className={AYUDA}>
         {cotizaciones.cargando
           ? 'Cargando cotizaciones…'
           : datos
             ? `${numero(datos.total)} ${datos.total === 1 ? 'cotización' : 'cotizaciones'}.${
-                cotizaciones.error
-                  ? ' No se pudo actualizar; se muestran los datos anteriores.'
-                  : ''
-              }${intercambiadas ? AVISO_FECHAS : ''}`
+                intercambiadas ? AVISO_FECHAS : ''
+              }`
             : ''}
       </p>
 
       {datos ? (
-        <>
-          <Tabla titulo="Cotizaciones" ocupada={cotizaciones.cargando}>
-            <Encabezado>
-              <th scope="col" className={TH}>
-                Número
-              </th>
-              <th scope="col" className={TH}>
-                Fecha
-              </th>
-              <th scope="col" className={TH}>
-                Cliente
-              </th>
-              <th scope="col" className={TH}>
-                Lista
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Ítems
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Subtotal
-              </th>
-              <th scope="col" className={TH_NUM}>
-                IVA
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Total
-              </th>
-              <th scope="col" className={TH}>
-                Envío
-              </th>
-            </Encabezado>
-            <tbody>
-              {datos.filas.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className={`${TD} py-6! text-center text-suave!`}>
-                    No hay cotizaciones con estos filtros.
-                  </td>
-                </tr>
-              ) : null}
-              {datos.filas.map((fila) => (
-                <tr key={fila.id} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                    <Link
-                      href={`/cotizaciones/${fila.id}`}
-                      className={`min-w-11 font-medium ${ENLACE_SUELTO}`}
-                    >
-                      <span className="sr-only">Cotización </span>N.º {fila.numero}
-                    </Link>
-                  </th>
-                  <td className={`${TD} whitespace-nowrap`}>{fechaHora(fila.createdAt)}</td>
-                  <td className={TD}>
-                    {fila.cliente ? (
-                      <>
-                        {fila.cliente.nombre}{' '}
-                        {fila.cliente.esPrueba ? <Etiqueta tono="apagado">Prueba</Etiqueta> : null}
-                      </>
-                    ) : (
-                      <SinDato texto="Sin identificar" />
-                    )}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>Lista {fila.lista}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{numero(fila.items)}</td>
-                  <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
-                    {pesos(fila.subtotal)}
-                  </td>
-                  <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
-                    {pesos(fila.iva)}
-                  </td>
-                  <td className={`${TD} text-right font-medium whitespace-nowrap tabular-nums`}>
-                    {pesos(fila.total)}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    <Etiqueta tono={envioVisible(fila.envioEstado).tono}>
-                      {envioVisible(fila.envioEstado).texto}
-                    </Etiqueta>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Tabla>
-          <Paginacion
-            nombre="cotizaciones"
-            pagina={pagina}
-            porPagina={POR_PAGINA}
-            total={datos.total}
-            enPagina={datos.filas.length}
-            hrefDe={(otra) => `/cotizaciones${consulta({ ...filtros, pagina: otra })}`}
-          />
-        </>
+        <Tabla
+          titulo="Cotizaciones"
+          ocupada={cotizaciones.cargando}
+          anchoMinimo={1040}
+          pie={
+            <Paginacion
+              nombre="cotizaciones"
+              pagina={pagina}
+              porPagina={POR_PAGINA}
+              total={datos.total}
+              enPagina={datos.filas.length}
+              hrefDe={(otra) => `/cotizaciones${consulta({ ...filtros, pagina: otra })}`}
+            />
+          }
+        >
+          <Encabezado>
+            <th scope="col" className={`${TH} w-[11%]`}>
+              Número
+            </th>
+            <th scope="col" className={`${TH} w-[10%]`}>
+              Fecha
+            </th>
+            <th scope="col" className={`${TH} w-[20%]`}>
+              Cliente
+            </th>
+            <th scope="col" className={`${TH} w-[7%]`}>
+              Lista
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[6%]`}>
+              Ítems
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[12%]`}>
+              Subtotal
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[10%]`}>
+              IVA
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[12%]`}>
+              Total
+            </th>
+            <th scope="col" className={`${TH} w-[12%]`}>
+              Venta
+            </th>
+          </Encabezado>
+          <tbody>
+            {datos.filas.length === 0 ? (
+              <tr>
+                <td colSpan={9} className={`${TD} py-6! text-center text-suave!`}>
+                  No hay cotizaciones con estos filtros.
+                </td>
+              </tr>
+            ) : null}
+            {datos.filas.map((fila) => (
+              <tr key={fila.id} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
+                  <Link
+                    href={`/cotizaciones/${fila.id}`}
+                    className={`${ENLACE_FILA} font-mono text-[13px]`}
+                  >
+                    {numeroCotizacion(fila.numero)}
+                    <span className="sr-only">, abrir la cotización</span>
+                  </Link>
+                </th>
+                <td className={`${TD} cifra whitespace-nowrap`}>{fechaCorta(fila.createdAt)}</td>
+                <td className={TD}>
+                  {fila.cliente ? fila.cliente.nombre : <SinDato texto="Sin identificar" />}
+                </td>
+                <td className={`${TD} whitespace-nowrap`}>Lista {fila.lista}</td>
+                {/* Diseño: «Ítems» son las unidades (6 + 4 + 2 = 12). */}
+                <td className={`${TD} text-right tabular-nums`}>{numero(fila.unidades)}</td>
+                <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
+                  {pesos(fila.subtotal)}
+                </td>
+                <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
+                  {pesos(fila.iva)}
+                </td>
+                <td className={`${TD} text-right font-bold whitespace-nowrap tabular-nums`}>
+                  {pesos(fila.total)}
+                </td>
+                <td className={TD}>
+                  <Etiqueta tono={TONO_VENTA[fila.venta.estado]}>
+                    {NOMBRE_VENTA[fila.venta.estado]}
+                  </Etiqueta>
+                  {fila.venta.motivo ? (
+                    <span className="mt-1 block text-xs text-suave">
+                      {NOMBRE_MOTIVO_PERDIDA[fila.venta.motivo]}
+                    </span>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabla>
       ) : null}
     </div>
   );

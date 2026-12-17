@@ -19,6 +19,8 @@ export const TD = 'px-3.5 py-[11px] align-middle text-sm text-tinta';
 export const ENLACE = `font-semibold text-marino underline underline-offset-3 hover:text-indigo-osc ${FOCO}`;
 /** Enlace suelto (fuera de un párrafo): con el alto mínimo táctil de 44 px. */
 export const ENLACE_SUELTO = `inline-flex min-h-11 items-center ${ENLACE}`;
+/** Diseño `.boton-fila`: lo que abre una fila (fecha, nombre), índigo, en negrita y subrayado. */
+export const ENLACE_FILA = `inline-flex min-h-11 items-center rounded-sm font-bold text-indigo underline underline-offset-3 hover:text-indigo-osc ${FOCO}`;
 
 /**
  * Tabla con título y desplazamiento horizontal (diseño `.caja-t` + `.t`). Si no cabe, el

@@ -105,3 +105,24 @@ export async function primerIngreso(pagina: Page): Promise<{ correo: string; sec
   await pagina.waitForURL('/');
   return { correo, secreto };
 }
+
+/**
+ * Crea una cotización ficticia de un cliente de prueba en la base local de las e2e y devuelve su
+ * id (`api/src/pruebas/cotizacion-e2e.prueba.ts`). Así la prueba no toca cotizaciones reales.
+ */
+export function crearCotizacionDePrueba(): string {
+  const url = process.env['E2E_DATABASE_URL'];
+  if (!url) throw new Error('Falta E2E_DATABASE_URL (la base local donde crear la cotización).');
+  const salida = execFileSync('pnpm', ['exec', 'tsx', 'src/pruebas/cotizacion-e2e.prueba.ts'], {
+    cwd: join(import.meta.dirname, '../../api'),
+    env: { ...process.env, DATABASE_URL: url },
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  const id = salida
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => /^[0-9a-f-]{36}$/.test(l));
+  if (!id) throw new Error('No se creó la cotización de prueba.');
+  return id;
+}

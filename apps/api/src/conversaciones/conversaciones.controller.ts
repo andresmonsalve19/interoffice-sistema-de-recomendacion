@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Param, Put, Query } from '@nestjs/common';
 import { type Actor, ActorAdmin } from '../auth-admin/guardia.js';
 import { pipeId } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
@@ -6,6 +6,8 @@ import {
   esquemaFiltroConversaciones,
   esquemaFiltroCotizaciones,
   esquemaFiltroRetroalimentacion,
+  esquemaVenta,
+  type CuerpoVenta,
   type FiltroConversaciones,
   type FiltroCotizaciones,
   type FiltroRetroalimentacion,
@@ -42,6 +44,20 @@ export class CotizacionesController {
   @Get(':id')
   detalle(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor) {
     return this.servicio.cotizacion(id, actor);
+  }
+
+  /**
+   * Cómo va la venta (docs/11 etapa 6): en seguimiento, ganada o perdida con su motivo. Cualquier
+   * admin, sin reautenticación (decisión del usuario); lleva CSRF como todo cambio y queda en la
+   * auditoría.
+   */
+  @Put(':id/venta')
+  cambiarVenta(
+    @Param('id', pipeId) id: string,
+    @Body(new ValidacionZod(esquemaVenta)) cuerpo: CuerpoVenta,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.servicio.cambiarVenta(id, cuerpo, actor);
   }
 }
 

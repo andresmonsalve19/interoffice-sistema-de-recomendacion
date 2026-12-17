@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prepara una versión desde dev: crea release/X.Y.Z y fecha el CHANGELOG.
+# Prepara una versión: crea release/X.Y.Z desde dev, fecha el CHANGELOG y la une PRIMERO a dev.
+# El orden es siempre: todo queda completo en dev (con su CI) y después la misma rama va a main.
 # NO toca main: el merge a main y el tag requieren autorización del dueño (docs/08 §5).
 # Uso: bash scripts/git/preparar-release.sh 0.2.0
 set -euo pipefail
@@ -24,8 +25,15 @@ docs(release): prepara la versión $VERSION
 - fecha la sección $VERSION en el CHANGELOG
 MSG
 
-echo "✔ Rama release/$VERSION lista."
-echo "  Siguiente paso (solo con autorización del dueño):"
-echo "    git switch main && INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff release/$VERSION"
-echo "    git tag -a v$VERSION -m \"v$VERSION\" && INTEROFFICE_ALLOW_MAIN=1 git push origin main --follow-tags"
-echo "    git switch dev && git merge --no-ff release/$VERSION && git push origin dev"
+# Primero a dev: dev queda completo antes de que algo llegue a main.
+git switch dev
+git merge --no-ff --no-edit "release/$VERSION"
+git remote get-url origin >/dev/null 2>&1 && git push origin dev
+
+echo "✔ release/$VERSION está unida a dev y dev está en GitHub."
+echo "  1. Esperar que la CI de dev termine bien."
+echo "  2. Solo con autorización del dueño, pasar la misma rama a main:"
+echo "     git switch main && INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff --no-edit release/$VERSION"
+echo "     git tag -a v$VERSION -m \"v$VERSION\""
+echo "     INTEROFFICE_ALLOW_MAIN=1 git push origin main --follow-tags"
+echo "     git switch dev && git branch -d release/$VERSION"
