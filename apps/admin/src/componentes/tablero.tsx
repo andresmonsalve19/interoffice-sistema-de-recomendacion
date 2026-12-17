@@ -1291,6 +1291,14 @@ export function SeccionCostos({ resumen }: { resumen: ResumenTablero }) {
 
 // 6 · Correo ------------------------------------------------------------------------------------
 
+/** «4:00 p. m.», en la hora de Colombia. */
+function horaCorta(instante: string): string {
+  return new Intl.DateTimeFormat('es-CO', {
+    timeZone: 'America/Bogota',
+    timeStyle: 'short',
+  }).format(new Date(instante));
+}
+
 export function SeccionCorreo({ resumen }: { resumen: ResumenTablero }) {
   const c = resumen.correo;
   const usados = c.hoy?.usados ?? c.hoyEnviados;
@@ -1323,9 +1331,11 @@ export function SeccionCorreo({ resumen }: { resumen: ResumenTablero }) {
             el {entero(c.avisoPct)} %.
           </p>
           <p className="text-[13px] text-suave">
-            {c.hoy
-              ? `El total es el que dio Brevo a las ${new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', timeStyle: 'short' }).format(new Date(c.hoy.leidoAt))}; el detalle por tipo, el que cuenta el sistema.`
-              : 'Brevo aún no se ha leído hoy: el total es el que cuenta el sistema.'}
+            {!c.hoy
+              ? 'Brevo aún no se ha leído hoy: el total es el que cuenta el sistema.'
+              : c.hoy.segun === 'BREVO'
+                ? `El total es el que dio Brevo a las ${horaCorta(c.hoy.leidoAt)}; el detalle por tipo, el que cuenta el sistema.`
+                : `El total es el que cuenta el sistema: Brevo (leído a las ${horaCorta(c.hoy.leidoAt)}) no ha descontado estos correos de su saldo.`}
           </p>
         </div>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">

@@ -89,12 +89,31 @@ export function redactarAvisoCupo(usados: number, cupo: number): Omit<AvisoAdmin
   };
 }
 
+/** Cuántos correos anotó el sistema hoy (`EmailSent`); otra función en las pruebas. */
+export type ContarPropios = (ahora: Date) => Promise<number>;
+
+/** Los correos que salieron bien hoy en Colombia, según `EmailSent` (ADR-044 punto 12). */
+export function contadorPropio(bd: Pick<ClientePrisma, 'emailSent'>): ContarPropios {
+  return async (ahora) => {
+    const inicio = new Date(diaDeColombia(ahora).getTime() + DESFASE_COLOMBIA_MS);
+    const fin = new Date(inicio.getTime() + 24 * 60 * 60_000);
+    const suma = await bd.emailSent.aggregate({
+      where: { ok: true, createdAt: { gte: inicio, lt: fin } },
+      _sum: { destinatarios: true },
+    });
+    return suma._sum.destinatarios ?? 0;
+  };
+}
+
 export type ResultadoCupo =
   | { estado: 'LEIDO'; restantes: number; avisado: boolean }
   | { estado: 'SIN_DESTINATARIOS'; restantes: number };
 
 /**
- * Lee el saldo, lo guarda en el día de hoy y, si pasó del 80 %, avisa una vez. El aviso se marca
+ * Lee el saldo, lo guarda en el día de hoy y, si pasó del 80 %, avisa una vez. Los usados son el
+ * mayor entre lo que descontó Brevo y lo que anotó el sistema: el saldo de Brevo del plan gratis
+ * no bajó con los correos que salen por SMTP (visto en producción, 2026-12-17; context/12 B94).
+ * El aviso se marca
  * antes de enviarlo (así dos workers no lo mandan dos veces) y se desmarca si el envío falla,
  * para intentarlo en la vuelta siguiente.
  */
@@ -104,15 +123,17 @@ export async function revisarCupo(
   enviador: EnviadorAvisos,
   ahora: Date = new Date(),
   cupo: number = CUPO_DIARIO_CORREOS,
+  contarPropios: ContarPropios = () => Promise.resolve(0),
 ): Promise<ResultadoCupo> {
   const restantes = Math.min(await leer(), cupo);
+  const propios = await contarPropios(ahora);
   const dia = diaDeColombia(ahora);
   await bd.emailQuota.upsert({
     where: { dia },
     create: { dia, restantes, cupo, leidoAt: ahora },
     update: { restantes, cupo, leidoAt: ahora },
   });
-  const usados = cupo - restantes;
+  const usados = Math.max(cupo - restantes, propios);
   if (usados * 100 < cupo * PCT_AVISO_CUPO_CORREOS) {
     return { estado: 'LEIDO', restantes, avisado: false };
   }
@@ -179,10 +200,11 @@ export async function iniciarCupoBrevo(
     return false;
   }
   const leer = lectorBrevo(clave);
+  const propios = contadorPropio(bd);
   await asegurarCola(boss);
   await boss.work(COLA_CUPO_CORREOS, { localConcurrency: 1 }, async () => {
     try {
-      const r = await revisarCupo(bd, leer, enviador);
+      const r = await revisarCupo(bd, leer, enviador, new Date(), CUPO_DIARIO_CORREOS, propios);
       if (r.estado === 'SIN_DESTINATARIOS') log('[cupo] pasó el 80 % y no hay admins activos.');
       else if (r.avisado) log(`[cupo] aviso del 80 % enviado; quedan ${r.restantes}.`);
     } catch (error) {
