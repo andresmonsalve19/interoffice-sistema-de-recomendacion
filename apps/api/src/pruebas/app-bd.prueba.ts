@@ -102,7 +102,7 @@ export interface ContextoE2e {
   /** Avisos de contraseña cambiada con un enlace. */
   cambios: { destino: string }[];
   /** Correos de la cuenta del admin (Mi cuenta): el código al correo nuevo y el aviso al anterior. */
-  correosAdmin: { tipo: 'codigo' | 'aviso'; destino: string; contenido: string }[];
+  correosAdmin: { tipo: 'codigo' | 'aviso' | 'aviso_app'; destino: string; contenido: string }[];
   /** Si es `true`, enviar el correo falla. */
   correoCaido: { valor: boolean };
   /** Lo que responde Turnstile (por defecto, válido). */
@@ -242,6 +242,10 @@ export async function conApp(
                 },
                 enviarAvisoCorreoCambiado: (destino, nuevo) => {
                   correosAdmin.push({ tipo: 'aviso', destino, contenido: nuevo });
+                  return Promise.resolve();
+                },
+                enviarAvisoAppCambiada: (destino) => {
+                  correosAdmin.push({ tipo: 'aviso_app', destino, contenido: '' });
                   return Promise.resolve();
                 },
               },

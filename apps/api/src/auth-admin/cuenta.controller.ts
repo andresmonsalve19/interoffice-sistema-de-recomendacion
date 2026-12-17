@@ -70,8 +70,8 @@ export class CuentaController {
 
   @Post('correo/cancelar')
   @HttpCode(200)
-  cancelarCorreo(@SesionActual() sesion: SesionAdmin) {
-    return this.cuenta.cancelarCorreo(sesion);
+  cancelarCorreo(@SesionActual() sesion: SesionAdmin, @Req() peticion: FastifyRequest) {
+    return this.cuenta.cancelarCorreo(sesion, contextoDe(peticion));
   }
 
   /** Paso 1 del cambio de app, con la identidad confirmada por la reautenticación. */
@@ -79,7 +79,7 @@ export class CuentaController {
   @HttpCode(200)
   @Reautenticacion()
   nuevaApp(@SesionActual() sesion: SesionAdmin, @Req() peticion: FastifyRequest) {
-    return this.cuenta.nuevaApp(sesion, contextoDe(peticion));
+    return this.cuenta.nuevaApp(sesion, contextoDe(peticion), { metodo: 'reautenticacion' });
   }
 
   /** Paso 1 sin la app (la perdió): contraseña y código de recuperación (decisión del usuario). */
@@ -97,7 +97,13 @@ export class CuentaController {
       cuerpo.codigo,
       contexto,
     );
-    return { ...(await this.cuenta.nuevaApp(sesion, contexto)), codigosRestantes: restantes };
+    return {
+      ...(await this.cuenta.nuevaApp(sesion, contexto, {
+        metodo: 'codigo_recuperacion',
+        codigosRestantes: restantes,
+      })),
+      codigosRestantes: restantes,
+    };
   }
 
   /** Paso 2: el código de la app nueva la activa. */

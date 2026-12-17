@@ -9,6 +9,7 @@ export interface CorreoAdmin {
   enviarCodigoCorreoNuevo(destino: string, codigo: string, minutos: number): Promise<void>;
   /** Aviso al correo anterior: la cuenta ya entra con otro (enmascarado). */
   enviarAvisoCorreoCambiado(destino: string, nuevoEnmascarado: string): Promise<void>;
+  enviarAvisoAppCambiada(destino: string): Promise<void>;
 }
 
 /** `CorreoAdmin`: SMTP en la app; uno en memoria en las pruebas. */
@@ -47,6 +48,18 @@ export function textoAvisoCorreoCambiado(nuevoEnmascarado: string): {
   };
 }
 
+export function textoAvisoAppCambiada(): { asunto: string; texto: string } {
+  return {
+    asunto: 'Su cuenta del panel de Interoffice cambió de app autenticadora',
+    texto: [
+      'Su cuenta del panel administrativo de Comercializadora Interoffice ahora pide los códigos de otra app autenticadora. Las demás sesiones abiertas se cerraron.',
+      '',
+      'Si fue usted, no tiene que hacer nada.',
+      'Si no fue usted, avise de inmediato a quien administra el servidor: pueden haber entrado a su cuenta.',
+    ].join('\n'),
+  };
+}
+
 @Injectable()
 export class CorreoAdminSmtp implements CorreoAdmin, OnApplicationShutdown {
   private readonly transporte;
@@ -61,6 +74,10 @@ export class CorreoAdminSmtp implements CorreoAdmin, OnApplicationShutdown {
 
   enviarAvisoCorreoCambiado(destino: string, nuevoEnmascarado: string) {
     return this.enviar(destino, textoAvisoCorreoCambiado(nuevoEnmascarado));
+  }
+
+  enviarAvisoAppCambiada(destino: string) {
+    return this.enviar(destino, textoAvisoAppCambiada());
   }
 
   private async enviar(destino: string, { asunto, texto }: { asunto: string; texto: string }) {

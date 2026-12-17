@@ -1,6 +1,6 @@
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, randomInt, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { ClientePrisma } from '@interoffice/db';
+import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { enmascararCorreo } from '@interoffice/shared';
 import { cifrar, descifrar } from '../comun/cifrado.js';
 import { ErrorApi } from '../comun/error-api.js';
@@ -24,7 +24,15 @@ export const MAX_FALLOS_CODIGO_CORREO = 5;
 /** Minutos para escanear el QR de la app nueva y confirmar su código. */
 export const MINUTOS_APP_NUEVA = 10;
 
-const hashCodigo = (codigo: string) => createHash('sha256').update(codigo, 'utf8').digest('hex');
+/**
+ * La huella del código del correo nuevo: HMAC con una clave derivada de `MASTER_KEY` y atada al
+ * admin (docs/03 §15). Con un millón de códigos posibles, un SHA-256 sin clave se invierte al
+ * instante con una copia de la BD.
+ */
+function hashCodigo(maestra: Buffer, adminId: string, codigo: string): string {
+  const clave = Buffer.from(hkdfSync('sha256', maestra, Buffer.alloc(0), 'correo-admin', 32));
+  return createHmac('sha256', clave).update(`${adminId}:${codigo}`, 'utf8').digest('hex');
+}
 
 function igualesHex(a: string, b: string): boolean {
   const x = Buffer.from(a, 'hex');
@@ -144,7 +152,7 @@ export class CuentaService {
       where: { id: sesion.adminId },
       data: {
         correoNuevo: correo,
-        correoNuevoCodigo: hashCodigo(codigo),
+        correoNuevoCodigo: hashCodigo(this.entorno.MASTER_KEY, sesion.adminId, codigo),
         correoNuevoVence: vence,
         correoNuevoFallos: 0,
       },
@@ -184,8 +192,16 @@ export class CuentaService {
   }
 
   /** Deja de esperar el código: el correo sigue igual. */
-  async cancelarCorreo(sesion: SesionAdmin): Promise<MiCuenta> {
+  async cancelarCorreo(sesion: SesionAdmin, contexto: Contexto): Promise<MiCuenta> {
     await this.descartarCorreo(sesion.adminId);
+    await this.auth.auditarCuenta(
+      {
+        actorId: sesion.adminId,
+        accion: 'admin.correo_cambio_cancelado',
+        entidadId: sesion.adminId,
+      },
+      contexto,
+    );
     return this.leer(sesion);
   }
 
@@ -199,65 +215,89 @@ export class CuentaService {
     contexto: Contexto,
   ): Promise<MiCuenta> {
     const ahora = this.ahora();
-    const resultado = await this.bd.$transaction(async (tx) => {
-      const [fila] = await tx.$queryRaw<
-        {
-          email: string;
-          correoNuevo: string | null;
-          correoNuevoCodigo: string | null;
-          correoNuevoVence: Date | null;
-          correoNuevoFallos: number;
-        }[]
-      >`SELECT "email", "correoNuevo", "correoNuevoCodigo", "correoNuevoVence", "correoNuevoFallos"
+    const resultado = await this.bd
+      .$transaction(async (tx) => {
+        const [fila] = await tx.$queryRaw<
+          {
+            email: string;
+            correoNuevo: string | null;
+            correoNuevoCodigo: string | null;
+            correoNuevoVence: Date | null;
+            correoNuevoFallos: number;
+          }[]
+        >`SELECT "email", "correoNuevo", "correoNuevoCodigo", "correoNuevoVence", "correoNuevoFallos"
         FROM "AdminUser" WHERE id = ${sesion.adminId}::uuid FOR UPDATE`;
-      if (!fila?.correoNuevo || !fila.correoNuevoCodigo || !fila.correoNuevoVence) {
-        return { tipo: 'sin_pendiente' } as const;
-      }
-      if (fila.correoNuevoVence <= ahora) {
+        if (!fila?.correoNuevo || !fila.correoNuevoCodigo || !fila.correoNuevoVence) {
+          return { tipo: 'sin_pendiente' } as const;
+        }
+        if (fila.correoNuevoVence <= ahora) {
+          await tx.adminUser.update({
+            where: { id: sesion.adminId },
+            data: {
+              correoNuevo: null,
+              correoNuevoCodigo: null,
+              correoNuevoVence: null,
+              correoNuevoFallos: 0,
+            },
+          });
+          return { tipo: 'vencido' } as const;
+        }
+        if (
+          !igualesHex(
+            hashCodigo(this.entorno.MASTER_KEY, sesion.adminId, codigo),
+            fila.correoNuevoCodigo,
+          )
+        ) {
+          const fallos = fila.correoNuevoFallos + 1;
+          await tx.adminUser.update({
+            where: { id: sesion.adminId },
+            data:
+              fallos >= MAX_FALLOS_CODIGO_CORREO
+                ? {
+                    correoNuevo: null,
+                    correoNuevoCodigo: null,
+                    correoNuevoVence: null,
+                    correoNuevoFallos: 0,
+                  }
+                : { correoNuevoFallos: fallos },
+          });
+          return { tipo: 'equivocado', agotado: fallos >= MAX_FALLOS_CODIGO_CORREO } as const;
+        }
+        const otro = await tx.adminUser.findUnique({
+          where: { email: fila.correoNuevo },
+          select: { id: true },
+        });
+        if (otro) return { tipo: 'en_uso' } as const;
         await tx.adminUser.update({
           where: { id: sesion.adminId },
           data: {
+            email: fila.correoNuevo,
             correoNuevo: null,
             correoNuevoCodigo: null,
             correoNuevoVence: null,
             correoNuevoFallos: 0,
           },
         });
-        return { tipo: 'vencido' } as const;
-      }
-      if (!igualesHex(hashCodigo(codigo), fila.correoNuevoCodigo)) {
-        const fallos = fila.correoNuevoFallos + 1;
-        await tx.adminUser.update({
-          where: { id: sesion.adminId },
-          data:
-            fallos >= MAX_FALLOS_CODIGO_CORREO
-              ? {
-                  correoNuevo: null,
-                  correoNuevoCodigo: null,
-                  correoNuevoVence: null,
-                  correoNuevoFallos: 0,
-                }
-              : { correoNuevoFallos: fallos },
+        // Cambió un dato de acceso: las demás sesiones se cierran (ASVS 7.4.3), como al cambiar la
+        // contraseña.
+        const { count } = await tx.adminSession.updateMany({
+          where: { adminId: sesion.adminId, id: { not: sesion.sesionId }, revokedAt: null },
+          data: { revokedAt: ahora },
         });
-        return { tipo: 'equivocado', agotado: fallos >= MAX_FALLOS_CODIGO_CORREO } as const;
-      }
-      const otro = await tx.adminUser.findUnique({
-        where: { email: fila.correoNuevo },
-        select: { id: true },
+        return {
+          tipo: 'cambiado',
+          anterior: fila.email,
+          nuevo: fila.correoNuevo,
+          cerradas: count,
+        } as const;
+      })
+      .catch((error: unknown) => {
+        // Otra cuenta tomó el correo entre la revisión y el cambio (índice único).
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          return { tipo: 'en_uso' } as const;
+        }
+        throw error;
       });
-      if (otro) return { tipo: 'en_uso' } as const;
-      await tx.adminUser.update({
-        where: { id: sesion.adminId },
-        data: {
-          email: fila.correoNuevo,
-          correoNuevo: null,
-          correoNuevoCodigo: null,
-          correoNuevoVence: null,
-          correoNuevoFallos: 0,
-        },
-      });
-      return { tipo: 'cambiado', anterior: fila.email, nuevo: fila.correoNuevo } as const;
-    });
     switch (resultado.tipo) {
       case 'sin_pendiente':
         throw sinCambioPendiente();
@@ -293,6 +333,7 @@ export class CuentaService {
         despues: {
           antes: enmascararCorreo(resultado.anterior),
           despues: enmascararCorreo(resultado.nuevo),
+          sesionesCerradas: resultado.cerradas,
         },
       },
       contexto,
@@ -310,7 +351,12 @@ export class CuentaService {
    * Paso 1 del cambio de app: un secreto nuevo, pendiente durante 10 minutos. La app de hoy sigue
    * sirviendo. La identidad ya se confirmó en la ruta (reautenticación o código de recuperación).
    */
-  async nuevaApp(sesion: SesionAdmin, contexto: Contexto) {
+  async nuevaApp(
+    sesion: SesionAdmin,
+    contexto: Contexto,
+    confirmada:
+      { metodo: 'reautenticacion' } | { metodo: 'codigo_recuperacion'; codigosRestantes: number },
+  ) {
     const secreto = nuevoSecretoTotp();
     const vence = new Date(this.ahora().getTime() + MINUTOS_APP_NUEVA * 60_000);
     const { count } = await this.bd.adminUser.updateMany({
@@ -326,8 +372,20 @@ export class CuentaService {
     if (count !== 1) {
       throw new ErrorApi(409, 'totp_sin_enrolar', 'Primero configure la app autenticadora.');
     }
+    // La confirmación de identidad sirve para este cambio y nada más.
+    if (confirmada.metodo === 'reautenticacion') {
+      await this.bd.adminSession.updateMany({
+        where: { id: sesion.sesionId },
+        data: { reauthAt: null },
+      });
+    }
     await this.auth.auditarCuenta(
-      { actorId: sesion.adminId, accion: 'admin.app_cambio_iniciado', entidadId: sesion.adminId },
+      {
+        actorId: sesion.adminId,
+        accion: 'admin.app_cambio_iniciado',
+        entidadId: sesion.adminId,
+        despues: confirmada,
+      },
       contexto,
     );
     return {
@@ -360,23 +418,46 @@ export class CuentaService {
     );
     // Se cifra de nuevo con el contexto del secreto activo: el pendiente no sirve como activo.
     const activo = cifrar(this.entorno.MASTER_KEY, secreto, contextoTotp(sesion.adminId));
-    const { count } = await this.bd.adminUser.updateMany({
-      where: { id: sesion.adminId, totpNuevoEnc: { equals: enc }, totpNuevoVence: { gt: ahora } },
-      data: {
-        totpSecretEnc: new Uint8Array(activo),
-        totpKeyVersion: this.entorno.MASTER_KEY_VERSION,
-        totpUltimoPaso: paso,
-        totpActivadoAt: ahora,
-        totpNuevoEnc: null,
-        totpNuevoKeyVersion: null,
-        totpNuevoVence: null,
-      },
+    const cerradas = await this.bd.$transaction(async (tx) => {
+      const { count } = await tx.adminUser.updateMany({
+        where: {
+          id: sesion.adminId,
+          totpNuevoEnc: { equals: enc },
+          totpNuevoVence: { gt: ahora },
+        },
+        data: {
+          totpSecretEnc: new Uint8Array(activo),
+          totpKeyVersion: this.entorno.MASTER_KEY_VERSION,
+          totpUltimoPaso: paso,
+          totpActivadoAt: ahora,
+          totpNuevoEnc: null,
+          totpNuevoKeyVersion: null,
+          totpNuevoVence: null,
+        },
+      });
+      if (count !== 1) return null;
+      // Las demás sesiones se cierran (ASVS 7.4.3): quien tenga una abierta con la app vieja,
+      // como un celular perdido, sale.
+      const sesiones = await tx.adminSession.updateMany({
+        where: { adminId: sesion.adminId, id: { not: sesion.sesionId }, revokedAt: null },
+        data: { revokedAt: ahora },
+      });
+      return sesiones.count;
     });
-    if (count !== 1) throw sinCambioPendiente();
+    if (cerradas === null) throw sinCambioPendiente();
     await this.auth.auditarCuenta(
-      { actorId: sesion.adminId, accion: 'admin.app_cambiada', entidadId: sesion.adminId },
+      {
+        actorId: sesion.adminId,
+        accion: 'admin.app_cambiada',
+        entidadId: sesion.adminId,
+        despues: { sesionesCerradas: cerradas },
+      },
       contexto,
     );
+    // Aviso al correo de la cuenta (ASVS 6.3.7); el cambio ya quedó: si no sale, va al log.
+    await this.correo.enviarAvisoAppCambiada(sesion.correo).catch((error: unknown) => {
+      this.registro.error(`No se pudo avisar el cambio de app (${tipoDe(error)}).`);
+    });
     return this.leer(sesion);
   }
 }

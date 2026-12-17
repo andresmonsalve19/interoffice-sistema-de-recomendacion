@@ -431,6 +431,21 @@ export class AuthAdminService {
     if (guardada.revokedAt || guardada.expiresAt <= ahora || !guardada.admin.activo) return null;
 
     const mfa = guardada.mfaVerificadaAt !== null;
+    // La duración máxima que rige hoy (Configuración, ADR-042) también vale para las sesiones ya
+    // abiertas: acortarla cierra las que pasaron de ese tiempo.
+    const expira =
+      guardada.mfaVerificadaAt === null
+        ? guardada.expiresAt
+        : new Date(
+            Math.min(
+              guardada.expiresAt.getTime(),
+              guardada.mfaVerificadaAt.getTime() + this.politica.vigenciaMaximaMs,
+            ),
+          );
+    if (expira <= ahora) {
+      await this.repositorio.revocarSesion(guardada.id, ahora);
+      return null;
+    }
     if (mfa) {
       const inactiva = ahora.getTime() - guardada.lastSeenAt.getTime();
       if (inactiva >= this.politica.inactividadMs) {
@@ -448,7 +463,7 @@ export class AuthAdminService {
       correo: guardada.admin.email,
       mfa,
       reautenticadaAt: guardada.reauthAt,
-      expiraAt: guardada.expiresAt,
+      expiraAt: expira,
     };
   }
 

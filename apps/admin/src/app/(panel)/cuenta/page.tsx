@@ -48,6 +48,13 @@ function resultadoDe(error: unknown): Resultado {
   return { texto: mensajeDe(error), tono: 'error' };
 }
 
+/** Tras pintar los errores, el foco va al primer campo marcado del diálogo abierto (WCAG 3.3.1). */
+function enfocarPrimerError() {
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus(),
+  );
+}
+
 /** Solo los 6 números: el campo del código acepta lo que pegue el teléfono con espacios. */
 const soloDigitos = (valor: string) => valor.replace(/\D/g, '').slice(0, 6);
 
@@ -88,6 +95,9 @@ function MisDatos({
   const [nombre, setNombre] = useState(cuenta.nombre);
   const [correo, setCorreo] = useState(cuenta.correo);
   const [codigo, setCodigo] = useState('');
+  // Al cerrar las ventanas, el foco vuelve aquí: el botón que abrió la confirmación puede no estar.
+  const botonEditar = useRef<HTMLButtonElement>(null);
+  const enfocarEditar = () => requestAnimationFrame(() => botonEditar.current?.focus());
   const [errores, setErrores] = useState<{ nombre?: string; correo?: string; codigo?: string }>({});
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -116,7 +126,10 @@ function MisDatos({
       nuevos.correo = 'Escriba un correo válido, como nombre@empresa.com.';
     }
     setErrores(nuevos);
-    if (nuevos.nombre || nuevos.correo) return;
+    if (nuevos.nombre || nuevos.correo) {
+      enfocarPrimerError();
+      return;
+    }
     enCurso.current = true;
     setOcupado(true);
     setResultado(null);
@@ -135,8 +148,10 @@ function MisDatos({
         avisar('Datos guardados.');
       }
     } catch (error) {
-      if (esError(error, 'correo_en_uso')) setErrores({ correo: error.message });
-      else setResultado(resultadoDe(error));
+      if (esError(error, 'correo_en_uso')) {
+        setErrores({ correo: error.message });
+        enfocarPrimerError();
+      } else setResultado(resultadoDe(error));
     } finally {
       enCurso.current = false;
       setOcupado(false);
@@ -148,6 +163,7 @@ function MisDatos({
     if (enCurso.current) return;
     if (codigo.length !== 6) {
       setErrores({ codigo: 'Escriba los 6 dígitos del código.' });
+      enfocarPrimerError();
       return;
     }
     enCurso.current = true;
@@ -161,12 +177,17 @@ function MisDatos({
       });
       aplicar(nueva);
       setConfirmando(false);
-      avisar(`Datos guardados. Desde ahora entra con ${nueva.correo}.`);
+      enfocarEditar();
+      avisar(
+        `Datos guardados. Desde ahora entra con ${nueva.correo}. Se cerraron sus otras sesiones abiertas.`,
+      );
     } catch (error) {
       if (esError(error, 'codigo_incorrecto')) {
         setErrores({ codigo: error.message });
+        enfocarPrimerError();
       } else if (esError(error, 'codigo_agotado') || esError(error, 'codigo_vencido')) {
         setConfirmando(false);
+        enfocarEditar();
         alCambiar({ ...cuenta, correoPendiente: null });
         setResultado({ texto: error.message, tono: 'error' });
       } else {
@@ -186,6 +207,7 @@ function MisDatos({
       const nueva = await pedir<MiCuenta>('cuenta/correo/cancelar', { metodo: 'POST' });
       alCambiar(nueva);
       setConfirmando(false);
+      enfocarEditar();
       avisar('Se canceló el cambio de correo. Sigue entrando con el de antes.');
     } catch (error) {
       setResultado(resultadoDe(error));
@@ -206,12 +228,16 @@ function MisDatos({
             Con este correo entra al panel, y a él le llegan las alertas del gasto de la IA.
           </p>
         </div>
-        <Boton onClick={abrir}>Editar mis datos</Boton>
+        <Boton ref={botonEditar} onClick={abrir}>
+          Editar mis datos
+        </Boton>
       </div>
-      {editando || confirmando ? null : (
-        <RegionMensaje mensaje={resultado?.texto ?? null} tono={resultado?.tono ?? 'error'} />
-      )}
-      {cuenta.correoPendiente && !confirmando ? (
+      {/* Siempre montada (WCAG 4.1.3); mientras hay una ventana abierta, el mensaje va en ella. */}
+      <RegionMensaje
+        mensaje={editando || confirmando ? null : (resultado?.texto ?? null)}
+        tono={resultado?.tono ?? 'error'}
+      />
+      {cuenta.correoPendiente ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-aviso-borde bg-aviso-fondo px-4 py-3 text-sm text-aviso-texto">
           <p className="min-w-0 flex-[1_1_280px] [overflow-wrap:anywhere]">
             Falta confirmar el correo nuevo, {cuenta.correoPendiente}: escriba el código que le
@@ -230,7 +256,7 @@ function MisDatos({
           </Boton>
         </div>
       ) : null}
-      <dl className="m-0 grid grid-cols-[minmax(150px,220px)_1fr] [&>dd]:m-0 [&>dd]:border-t [&>dd]:border-arena [&>dd]:py-[13px] [&>dd]:text-[15px] [&>dd]:[overflow-wrap:anywhere] [&>dt]:border-t [&>dt]:border-arena [&>dt]:py-[13px] [&>dt]:text-sm [&>dt]:font-semibold [&>dt]:text-suave [&>:nth-child(-n+2)]:border-t-0 [&>:nth-child(-n+2)]:pt-0">
+      <dl className="m-0 grid grid-cols-[minmax(150px,220px)_1fr] max-[520px]:grid-cols-1 max-[520px]:[&>dd]:border-t-0 max-[520px]:[&>dd]:pt-1 max-[520px]:[&>dt]:pb-0 [&>dd]:m-0 [&>dd]:border-t [&>dd]:border-arena [&>dd]:py-[13px] [&>dd]:text-[15px] [&>dd]:[overflow-wrap:anywhere] [&>dt]:border-t [&>dt]:border-arena [&>dt]:py-[13px] [&>dt]:text-sm [&>dt]:font-semibold [&>dt]:text-suave [&>:nth-child(-n+2)]:border-t-0 [&>:nth-child(-n+2)]:pt-0">
         <dt>Nombre</dt>
         <dd>{cuenta.nombre}</dd>
         <dt>Correo</dt>
@@ -293,7 +319,10 @@ function MisDatos({
 
       <Dialogo
         abierto={confirmando}
-        alCerrar={() => setConfirmando(false)}
+        alCerrar={() => {
+          setConfirmando(false);
+          enfocarEditar();
+        }}
         titulo="Confirme el correo nuevo"
         descripcion={
           <>
@@ -602,6 +631,10 @@ function AppAutenticadora({
           setRecuperacion('');
           setNueva(datos);
           alCambiar({ ...cuenta, codigosRestantes: datos.codigosRestantes ?? 0 });
+          // El campo enfocado desaparece con el paso nuevo: el foco va al código de la app nueva.
+          requestAnimationFrame(() =>
+            document.querySelector<HTMLElement>('dialog[open] input[name="codigo"]')?.focus(),
+          );
           return;
         }
         if (codigo.length !== 6) {
@@ -614,7 +647,9 @@ function AppAutenticadora({
         });
         alCambiar(actualizada);
         cerrar();
-        avisar('La app nueva quedó activa. La anterior ya no sirve.');
+        avisar(
+          'La app nueva quedó activa. La anterior ya no sirve y se cerraron sus otras sesiones abiertas.',
+        );
       } catch (e) {
         if (esError(e, 'credenciales_invalidas')) {
           setError(
@@ -972,14 +1007,14 @@ function SesionesAbiertas({ avisar }: { avisar: Avisar }) {
         ref={titulo}
         id="t-sesiones"
         tabIndex={-1}
-        className={`${TITULO} rounded-sm focus:outline-none`}
+        className={`${TITULO} rounded-sm focus:outline-none focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-indigo`}
       >
         Sesiones abiertas
       </h2>
       <p className={AYUDA}>
-        Equipos donde entró a su cuenta y que siguen activos. Una sesión se cierra sola tras 30
-        minutos sin uso o a las 8 horas. Si no reconoce una, ciérrela y cambie la contraseña. Se le
-        pedirá confirmar su identidad.
+        Equipos donde entró a su cuenta y que siguen activos. Una sesión se cierra sola tras un rato
+        sin uso o al llegar a su duración máxima (se fijan en Configuración, Seguridad del panel).
+        Si no reconoce una, ciérrela y cambie la contraseña. Se le pedirá confirmar su identidad.
       </p>
       <RegionMensaje
         mensaje={resultado?.texto ?? consulta.error}
@@ -987,7 +1022,9 @@ function SesionesAbiertas({ avisar }: { avisar: Avisar }) {
       />
       {sesiones === null ? (
         consulta.error ? null : (
-          <p className={AYUDA}>Cargando las sesiones…</p>
+          <p role="status" className={AYUDA}>
+            Cargando las sesiones…
+          </p>
         )
       ) : (
         <ul className="m-0 list-none p-0">
@@ -1104,18 +1141,21 @@ export default function PaginaCuenta() {
           setMensaje(null);
         }}
       >
-        {pestana === 'datos' ? (
-          cuenta ? (
+        {/* Las cuatro quedan montadas: cambiar de pestaña no borra lo escrito ni los códigos nuevos. */}
+        <div hidden={pestana !== 'datos'}>
+          {cuenta ? (
             <MisDatos cuenta={cuenta} alCambiar={(c) => actualizar(() => c)} avisar={setMensaje} />
           ) : (
             <>
               <RegionMensaje mensaje={consulta.error} />
               {consulta.error ? null : <p className={AYUDA}>Cargando sus datos…</p>}
             </>
-          )
-        ) : null}
-        {pestana === 'clave' ? <Contrasena avisar={setMensaje} /> : null}
-        {pestana === 'dos' ? (
+          )}
+        </div>
+        <div hidden={pestana !== 'clave'}>
+          <Contrasena avisar={setMensaje} />
+        </div>
+        <div hidden={pestana !== 'dos'}>
           <div className="flex flex-wrap items-start gap-[18px]">
             {cuenta ? (
               <AppAutenticadora
@@ -1126,8 +1166,10 @@ export default function PaginaCuenta() {
             ) : null}
             <CodigosNuevos avisar={setMensaje} />
           </div>
-        ) : null}
-        {pestana === 'sesiones' ? <SesionesAbiertas avisar={setMensaje} /> : null}
+        </div>
+        <div hidden={pestana !== 'sesiones'}>
+          <SesionesAbiertas avisar={setMensaje} />
+        </div>
       </Pestanas>
     </div>
   );

@@ -149,14 +149,28 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Mi cuenta (integración)', () => {
   it(
     'cambia de app: la nueva sirve al confirmar su código, también sin la app con un código de recuperación',
     () =>
-      conApp(prisma, async ({ enviar, reautenticar, bd, adminId }) => {
+      conApp(prisma, async ({ enviar, reautenticar, bd, adminId, correosAdmin }) => {
         expect((await enviar('POST', '/admin-api/cuenta/app/nueva')).statusCode).toBe(403);
+        // Otra sesión abierta de la misma cuenta (otro equipo, quizá el celular perdido).
+        const otra = await bd.adminSession.create({
+          data: {
+            adminId,
+            tokenHash: 'f'.repeat(64),
+            expiresAt: new Date(Date.now() + 60 * 60_000),
+            mfaVerificadaAt: new Date(),
+            ip: '127.0.0.1',
+            userAgent: 'otro equipo',
+          },
+          select: { id: true },
+        });
 
         await reautenticar();
         const nueva = cuerpo<{ secreto: string; uri: string }>(
           await enviar('POST', '/admin-api/cuenta/app/nueva'),
         );
         expect(nueva.uri).toMatch(/^otpauth:\/\/totp\//);
+        // La confirmación de identidad se gastó en este cambio.
+        expect((await enviar('POST', '/admin-api/cuenta/app/nueva')).statusCode).toBe(403);
         const antes = await bd.adminUser.findUniqueOrThrow({
           where: { id: adminId },
           select: { totpSecretEnc: true },
@@ -172,6 +186,13 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Mi cuenta (integración)', () => {
           await enviar('POST', '/admin-api/cuenta/app/activar', { codigo: bueno }),
         );
         expect(activada.appConfigurada).not.toBeNull();
+        // Se cerraron las demás sesiones y llegó el aviso al correo de la cuenta.
+        const cerrada = await bd.adminSession.findUniqueOrThrow({
+          where: { id: otra.id },
+          select: { revokedAt: true },
+        });
+        expect(cerrada.revokedAt).not.toBeNull();
+        expect(correosAdmin.map((c) => c.tipo)).toContain('aviso_app');
         const despues = await bd.adminUser.findUniqueOrThrow({
           where: { id: adminId },
           select: { totpSecretEnc: true, totpNuevoEnc: true },
@@ -212,11 +233,21 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Mi cuenta (integración)', () => {
 
         const acciones = await bd.auditLog.findMany({
           where: { entidadId: adminId },
-          select: { accion: true },
+          select: { accion: true, despues: true },
+          orderBy: { createdAt: 'asc' },
         });
         expect(acciones.map((a) => a.accion)).toEqual(
           expect.arrayContaining(['admin.app_cambio_iniciado', 'admin.app_cambiada']),
         );
+        expect(acciones.find((a) => a.accion === 'admin.app_cambiada')?.despues).toEqual({
+          sesionesCerradas: 1,
+        });
+        expect(
+          acciones.filter((a) => a.accion === 'admin.app_cambio_iniciado').map((a) => a.despues),
+        ).toEqual([
+          { metodo: 'reautenticacion' },
+          { metodo: 'codigo_recuperacion', codigosRestantes: 1 },
+        ]);
       }),
     TOPE_E2E,
   );
