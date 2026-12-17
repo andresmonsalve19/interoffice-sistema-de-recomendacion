@@ -35,6 +35,7 @@ ContactClick_lineas_rango
 ContactClick_valor_no_negativo
 DailyVisit_visitas_no_negativas
 EmailQuota_valores
+EmailSent_destinatarios_rango
 CartItem_cantidad_rango
 CartItem_producto_o_paquete
 ClientPasswordReset_hash

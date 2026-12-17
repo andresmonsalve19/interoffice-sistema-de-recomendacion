@@ -1,5 +1,7 @@
-import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
-import { ENTORNO } from '../configuracion.js';
+import { Inject, Injectable, type OnApplicationShutdown, Optional } from '@nestjs/common';
+import type { ClientePrisma } from '@interoffice/db';
+import { enviarYAnotar } from '../comun/registro-correos.js';
+import { ENTORNO, PRISMA } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { crearTransporteSmtp } from '../identificacion/correo.js';
 
@@ -64,7 +66,10 @@ export function textoAvisoAppCambiada(): { asunto: string; texto: string } {
 export class CorreoAdminSmtp implements CorreoAdmin, OnApplicationShutdown {
   private readonly transporte;
 
-  constructor(@Inject(ENTORNO) private readonly entorno: Entorno) {
+  constructor(
+    @Inject(ENTORNO) private readonly entorno: Entorno,
+    @Optional() @Inject(PRISMA) private readonly bd?: Pick<ClientePrisma, 'emailSent'>,
+  ) {
     this.transporte = crearTransporteSmtp(entorno);
   }
 
@@ -81,12 +86,14 @@ export class CorreoAdminSmtp implements CorreoAdmin, OnApplicationShutdown {
   }
 
   private async enviar(destino: string, { asunto, texto }: { asunto: string; texto: string }) {
-    await this.transporte.sendMail({
-      from: this.entorno.CORREO_REMITENTE,
-      to: destino,
-      subject: asunto,
-      text: texto,
-    });
+    await enviarYAnotar(this.bd, 'CUENTA_ADMIN', 1, () =>
+      this.transporte.sendMail({
+        from: this.entorno.CORREO_REMITENTE,
+        to: destino,
+        subject: asunto,
+        text: texto,
+      }),
+    );
   }
 
   onApplicationShutdown() {

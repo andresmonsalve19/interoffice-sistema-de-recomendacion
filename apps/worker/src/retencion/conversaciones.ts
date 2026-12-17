@@ -139,7 +139,8 @@ export async function aplicarRetencion(
 /**
  * Lo del tablero con el mismo corte de 90 días (ADR-043). Después de las conversaciones: si esto
  * falla, lo prometido por ADR-037 ya quedó hecho. Las visitas y el cupo del correo son contadores
- * sin datos de nadie y se quedan.
+ * sin datos de nadie y se quedan. La marca de cuándo una sesión empezó su carrito (ADR-044) se
+ * quita con el mismo corte: la sesión se queda, pero ya no dice qué hizo el cliente.
  */
 async function borrarDatosTablero(bd: ClientePrisma, limite: Date): Promise<number> {
   const viejos = { createdAt: { lt: limite } };
@@ -147,6 +148,10 @@ async function borrarDatosTablero(bd: ClientePrisma, limite: Date): Promise<numb
     bd.cartEvent.deleteMany({ where: viejos }),
     bd.contactClick.deleteMany({ where: viejos }),
     bd.searchMiss.deleteMany({ where: viejos }),
+    bd.clientSession.updateMany({
+      where: { carritoAt: { lt: limite } },
+      data: { carritoAt: null },
+    }),
   ]);
   return tablero.reduce((suma, r) => suma + r.count, 0);
 }

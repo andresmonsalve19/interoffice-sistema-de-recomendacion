@@ -1101,3 +1101,44 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - Borrar una conversación borra sus eventos y búsquedas; sus clics quedan sin conversación.
 - `DailyVisit` y `EmailQuota` son contadores sin datos de nadie y se quedan.
 - Los `CHECK` de la BD limitan cantidades (0 a 9.999), líneas (0 a 100), valores no negativos, un solo artículo por evento y textos no vacíos (`verificar-permisos.sh`).
+
+### Etapa 9: tablero del Inicio (0.22, [ADR-044](adr/044-tablero-del-inicio.md))
+
+**Ley 1581, riesgo asumido por el usuario (context/12 B94 (21a)):**
+- «Clientes potenciales» y «Mejores clientes» muestran nombres.
+- Los cambios del carrito y los clics en «Hablar con un asesor» vuelven a guardarse con el cliente y la conversación (`SEGUIMIENTO_RIESGO_ASUMIDO = true`), aunque la autorización de hoy no cubre el seguimiento comercial.
+- Cuando llegue el texto nuevo (B94 (20a)), la opción pasa a `false` y solo se vincula a quien aceptó la versión nueva.
+- La misma regla filtra cada consulta con nombres (`conSeguimiento`): con `false`, quien no aceptó no sale en las listas, y su clic en «Hablar con un asesor» se cuenta sin nombre ni conversación. Una prueba de integración lo cubre.
+- Al pasar a `false` hay que limpiar lo guardado antes: `clientId` y `conversationId` en nulo en los `CartEvent` y `ContactClick` de quienes no aceptaron (context/12 B94).
+
+**Rutas** (todas `GET`, detrás de la guardia del admin y de Cloudflare Access, §38):
+- `admin-api/tablero`: cifras sin nombres. El único número que toca a los clientes es cuántos hay «para llamar hoy».
+- `admin-api/tablero/clientes`: las listas con nombres. Cada lectura queda en la auditoría (`tablero.clientes_consultados`). El panel la pide solo al quedarse 400 ms en su sección. Límite: 120 lecturas por hora por admin.
+- `admin-api/tablero/excel`: el libro con todas las tablas y los nombres, con `Cache-Control: no-store`. Pide reautenticación (§12) y tiene límite de 10 por hora por admin. Queda en la auditoría (`tablero.descargado`).
+- Las tres responden 401 sin la sesión del admin (cubierto en las pruebas).
+- La auditoría de las dos guarda solo el periodo y los filtros (entidad `Tablero`, con `dias` de «No vuelven»), nunca nombres ni cifras.
+- **Carga:** cada tablero lanza unas 25 consultas. Un semáforo deja calcular 2 a la vez con 4 en espera; el resto recibe 503 `ocupado`. Así un admin con varias pestañas no deja al chat sin conexiones de la BD. Los índices por fecha de la migración `tablero_indices` acortan las consultas.
+
+**Validación y consultas:**
+- La consulta pasa por un esquema estricto:
+  - las fechas siguen las reglas de Gasto (§21): como máximo 400 días y nada futuro;
+  - `lista` solo admite 1 o 2;
+  - `tipo` solo admite `EMPRESA` o `PERSONA_NATURAL`;
+  - `dias` solo admite 30, 60 o 90;
+  - cualquier otro parámetro se rechaza con 400.
+- El SQL va con parámetros (`Prisma.sql`): nada de la consulta se pega al texto.
+- Las listas tienen tope de filas (100; 200 por grupo en «Mejores clientes»).
+- Las sesiones de las evaluaciones (`ipHash = 'evaluacion'`) no cuentan. Los clientes de prueba sí cuentan, porque el piloto es ficticio.
+
+**Excel** (`crearLibroReporte`, `@interoffice/importacion`):
+- Cada texto que empieza por `= + - @`, tabulador o retorno lleva un apóstrofo delante (`textoSeguro`). Así Excel no ejecuta como fórmula lo que escribió un cliente, como una búsqueda sin resultado (ADR-043 punto 16).
+- Los nombres de las hojas se limpian y se cortan a 31 caracteres.
+
+**Correos por tipo** (`EmailSent`):
+- Se guardan el tipo, cuántos destinatarios cuenta en el cupo (de 1 a 500, `CHECK`) y si salió. No se guardan direcciones, asuntos ni contenido.
+- Si anotar falla, el correo sigue. El error de anotar no se muestra; el del envío, sí.
+- Es una tabla sin datos personales: no entra en la retención de 90 días ni en la supresión.
+
+**Retención:** el borrado nocturno de los 90 días (ADR-043) también quita la marca `ClientSession.carritoAt` de las sesiones más viejas, que solo sirve al embudo.
+
+**Panel:** las listas se muestran como texto de React, sin HTML crudo. Los enlaces llevan a las fichas del panel (cliente, cotización o conversación), que tienen sus propias reglas y auditoría.

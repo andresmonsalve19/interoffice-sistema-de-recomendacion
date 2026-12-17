@@ -109,6 +109,14 @@ async function registrarEvento(
     select: { ipHash: true },
   });
   if (deSesion?.ipHash === IP_EVALUACION) return;
+  // La primera vez que agrega algo: el paso «Agregan al carrito» del embudo (ADR-044). Antes de
+  // los topes: el embudo cuenta sesiones, no cambios.
+  if (antes === 0) {
+    await tx.clientSession.updateMany({
+      where: { id: sesion.id, carritoAt: null },
+      data: { carritoAt: quien.ahora },
+    });
+  }
   const desde = new Date(quien.ahora.getTime() - 24 * 60 * 60_000);
   const recientes = await tx.cartEvent.count({ where: { createdAt: { gt: desde } } });
   if (recientes >= TOPE_EVENTOS_CARRITO_DIA) return;

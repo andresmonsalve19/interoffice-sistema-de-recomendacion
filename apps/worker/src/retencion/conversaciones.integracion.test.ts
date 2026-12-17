@@ -200,9 +200,31 @@ describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeo
         },
         select: { id: true },
       });
+      const lista = await bd.priceList.findFirstOrThrow({ select: { id: true } });
+      const sesion = (dias: number) =>
+        bd.clientSession.create({
+          data: {
+            clientId: cliente.id,
+            priceListId: lista.id,
+            tokenHash: `retencion-carrito-${dias}`.padEnd(64, '0'),
+            ipHash: 'x',
+            expiresAt: new Date(Date.now() + 60_000),
+            carritoAt: hace(dias),
+          },
+          select: { id: true },
+        });
+      const sesionVieja = await sesion(95);
+      const sesionReciente = await sesion(10);
 
       const r = await aplicarRetencion(bd);
       expect(r.datosTableroBorrados).toBeGreaterThanOrEqual(2);
+      // La marca del carrito (ADR-044) se quita a los 90 días; la sesión se queda.
+      const marcas = await bd.clientSession.findMany({
+        where: { id: { in: [sesionVieja.id, sesionReciente.id] } },
+        select: { id: true, carritoAt: true },
+      });
+      expect(marcas.find((m) => m.id === sesionVieja.id)?.carritoAt).toBeNull();
+      expect(marcas.find((m) => m.id === sesionReciente.id)?.carritoAt).not.toBeNull();
       expect(
         await bd.contactClick.findMany({
           where: { id: { in: [viejo.id, reciente.id] } },

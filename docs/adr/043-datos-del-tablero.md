@@ -25,6 +25,7 @@ Las decisiones del usuario (2026-12-17) están en B94 puntos (19) y (20). El pun
 
 1. La autorización que acepta el cliente cubre identificarlo, mostrarle sus precios y enviarle sus cotizaciones. **No cubre el análisis de su uso ni el seguimiento comercial.**
 2. Por eso, los cambios del carrito y los clics en «Hablar con un asesor» **se guardan sin el cliente ni la conversación**. Se guardan como cifras, sin saber de quién son.
+   - *Cambiado en parte por [ADR-044](044-tablero-del-inicio.md) punto 1:* con el riesgo legal que asumió el usuario, desde la 0.22 vuelven a guardarse con el cliente y la conversación.
    - Las búsquedas sin resultado y las recomendaciones siguen atadas a la conversación. Ese vínculo sirve solo para borrarlas con ella, con la retención y al suprimir al cliente, y el tablero las muestra agregadas.
    - Si eso también debe esperar la autorización nueva es una pregunta abierta para el usuario (B94 (20)).
 3. **Cuando llegue el texto nuevo** de la autorización (lo escribe el usuario o su asesor legal; B94 (20)):

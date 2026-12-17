@@ -100,7 +100,7 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
       // Un valor que mande la web no se usa: el cuerpo se ignora.
       const clic = await web('POST', '/api/cliente/contacto', { valorCarrito: 1 }, { galleta });
       expect(clic.statusCode).toBe(204);
-      // Sin una autorización que cubra el seguimiento (B94 punto 20), sin saber de quién es.
+      // Con el riesgo asumido por el usuario (B94 punto 21), con el cliente; sin conversación aún.
       const guardados = await bd.contactClick.findMany({
         select: {
           valorCarrito: true,
@@ -113,16 +113,20 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
       expect(Number(guardados[0]?.valorCarrito)).toBe(450_000);
       expect(guardados[0]).toMatchObject({
         lineasCarrito: 1,
-        clientId: null,
+        clientId: cliente.id,
         conversationId: null,
       });
-      // El cambio del carrito quedó en su historial, como del cliente y sin el cliente.
+      // El cambio del carrito quedó en su historial, como del cliente y con él.
       expect(
         await bd.cartEvent.findMany({
           where: { productId: id },
           select: { tipo: true, origen: true, cantidadDespues: true, clientId: true },
         }),
-      ).toEqual([{ tipo: 'AGREGAR', origen: 'CLIENTE', cantidadDespues: 3, clientId: null }]);
+      ).toEqual([{ tipo: 'AGREGAR', origen: 'CLIENTE', cantidadDespues: 3, clientId: cliente.id }]);
+      // Y la sesión quedó marcada para el embudo (ADR-044).
+      expect(
+        (await bd.clientSession.findFirstOrThrow({ where: { clientId: cliente.id } })).carritoAt,
+      ).not.toBeNull();
       // Hasta 10 por hora y sesión; después, 429 sin guardar más.
       for (let i = 1; i < REGLAS_DATOS_TABLERO.contactoSesion.max; i++) {
         await web('POST', '/api/cliente/contacto', undefined, { galleta });
@@ -230,20 +234,35 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
       });
       const sesion = { id: randomUUID(), clienteVerificadoId: cliente.id };
       // Sin la versión en la lista (la de hoy está vacía), nada.
-      expect(await vinculoDeSeguimiento(bd, sesion)).toEqual({
+      expect(await vinculoDeSeguimiento(bd, sesion, undefined, { riesgoAsumido: false })).toEqual({
         clientId: null,
         conversationId: null,
       });
-      expect(await vinculoDeSeguimiento(bd, sesion, undefined, ['otra'])).toEqual({
+      expect(
+        await vinculoDeSeguimiento(bd, sesion, undefined, {
+          riesgoAsumido: false,
+          versiones: ['otra'],
+        }),
+      ).toEqual({
         clientId: null,
         conversationId: null,
       });
-      expect(await vinculoDeSeguimiento(bd, sesion, undefined, ['con-seguimiento'])).toEqual({
+      expect(
+        await vinculoDeSeguimiento(bd, sesion, undefined, {
+          riesgoAsumido: false,
+          versiones: ['con-seguimiento'],
+        }),
+      ).toEqual({
         clientId: cliente.id,
         conversationId: null,
       });
       const conversacion = randomUUID();
-      expect(await vinculoDeSeguimiento(bd, sesion, conversacion, ['con-seguimiento'])).toEqual({
+      expect(
+        await vinculoDeSeguimiento(bd, sesion, conversacion, {
+          riesgoAsumido: false,
+          versiones: ['con-seguimiento'],
+        }),
+      ).toEqual({
         clientId: cliente.id,
         conversationId: conversacion,
       });

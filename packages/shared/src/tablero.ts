@@ -25,5 +25,13 @@ export const COLA_CUPO_CORREOS = 'correo.cupo-brevo';
  */
 export const VERSIONES_AUTORIZACION_CON_SEGUIMIENTO: readonly string[] = [];
 
+/**
+ * El usuario asume el riesgo legal de usar con nombre los datos del tablero antes de la
+ * autorización nueva (context/12 B94 punto 21): con `true`, los cambios del carrito y los clics
+ * se guardan con el cliente y la conversación aunque no haya aceptado una versión de
+ * `VERSIONES_AUTORIZACION_CON_SEGUIMIENTO`. Al llegar el texto aprobado, vuelve a `false`.
+ */
+export const SEGUIMIENTO_RIESGO_ASUMIDO = true;
+
 /** Tope de cambios del carrito guardados en 24 horas: un abuso no llena el disco (ADR-043). */
 export const TOPE_EVENTOS_CARRITO_DIA = 20_000;

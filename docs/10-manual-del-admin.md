@@ -269,6 +269,48 @@ Si una versión aprobada no funciona bien, en **Revisión** de la misma propuest
 
 ## 6. Seguimiento
 
+### Tablero del negocio (Inicio)
+
+Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cotizan los clientes del asesor.
+
+- **Periodo:** el mismo de Gasto de la IA. Elija un periodo rápido o unos días en el calendario y pulse **Aplicar**. Con «Comparar con el periodo anterior», cada cifra dice si subió (▲) o bajó (▼). Las fechas van en hora de Bogotá.
+- **Lista** y **Tipo de cliente** filtran todo el tablero, menos las visitas a la entrada (aún no se sabe quién entra) y el gasto de la IA (es de todo el asesor).
+- **Las siete secciones** se cambian con las pestañas, con las flechas del teclado o con los botones de abajo:
+  1. **Embudo:** cuántos entran, se identifican, conversan, agregan al carrito, cotizan y reciben el correo, y en qué paso se quedan más. También los mensajes y el tiempo promedio hasta cotizar y los productos que quitaron del carrito.
+  2. **Clientes potenciales:** cinco listas para llamar:
+     - «Para llamar hoy»: cotizaron en los últimos 7 días;
+     - «Registrados nuevos»;
+     - «Empezaron y no cotizaron»: dejaron productos en el carrito;
+     - «No vuelven»: elija 30, 60 o 90 días;
+     - «Pidieron un asesor».
+
+     La pestaña dice cuántos hay para llamar hoy.
+  3. **Mejores clientes:** por valor cotizado, en grupos (Activos de alto valor, En riesgo, Nuevos y Ocasionales), y la **tasa de cierre**. La tasa sale de la venta que se marca en cada cotización.
+  4. **Demanda:**
+     - lo más cotizado, por unidades o por valor;
+     - el valor por categoría;
+     - lo que no se pudo atender (agotado, llega después o sobre el stock);
+     - lo que buscaron y no está en el catálogo;
+     - lo que Offi recomendó frente a lo que se cotizó.
+  5. **Costos de la IA:** el gasto del periodo, por conversación y por cotización, y la proyección del mes frente al tope.
+  6. **Correo:**
+     - cuántos correos van hoy del cupo diario de Brevo, por tipo;
+     - cuántos salieron en el periodo;
+     - el día con más correos;
+     - los envíos fallidos.
+  7. **Calidad y horarios:**
+     - las respuestas que los clientes marcaron útiles;
+     - la calificación del evaluador, de 0 a 5;
+     - las conversaciones con una cotización por confirmar;
+     - a qué día y hora llegan los clientes (el mapa va de 7:00 a 18:59 y se alarga si llegaron antes o después). Pase el ratón o el foco por una celda para ver su cifra.
+- **Las listas con nombres** («Clientes potenciales» y «Mejores clientes») quedan en la **Auditoría** cada vez que se abren, igual que **Descargar en Excel**. Úselas solo para el trabajo comercial y no las comparta fuera de la empresa.
+- **Descargar en Excel** baja un libro con una hoja por tabla del periodo y los filtros elegidos. Como trae los nombres de todos, el panel le pide su contraseña y el código de la app. Se puede descargar hasta 10 veces por hora.
+- Si el tablero dice que está **ocupado**, es porque se está calculando varias veces a la vez (por ejemplo, en varias pestañas): espere unos segundos y vuelva a intentar.
+- Mientras el piloto use datos de prueba, el tablero los cuenta: sin ellos saldría vacío. En las listas, esos clientes llevan la etiqueta **Prueba**; en el Excel, «(dato de prueba)» junto al nombre. Las conversaciones de las evaluaciones automáticas de Offi no cuentan.
+- Los grupos de clientes y los umbrales (más de 15 mensajes hasta cotizar; 7, 30 y 45 días) son provisionales.
+
+### Conversaciones, cotizaciones y auditoría
+
 - **Conversaciones**: lo que hablaron los clientes con el asesor.
   - Se filtran por estado, lista, fechas y calificación; la tabla cambia al elegir.
   - Cada una muestra los mensajes como un chat (el cliente a la derecha), el costo de la IA por agente, la calificación del evaluador de 0 a 5 con una barra por criterio, los productos recomendados y sus cotizaciones.
@@ -365,4 +407,3 @@ Tamaño máximo del archivo, subidas por hora, importaciones abiertas a la vez y
 | Frecuencia del optimizador | Pendiente de decidir ([B70](../context/12-pendientes-y-preguntas.md)) |
 | Guardar una conversación como caso | Pendiente del aviso de privacidad ([B72](../context/12-pendientes-y-preguntas.md)) |
 | Crear, restablecer o desbloquear cuentas de admin, y cerrar las sesiones de todos (admins y clientes) | Desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)) |
-| Tablero del Inicio (visitas, embudo, clientes potenciales, demanda, cupo del correo) | Los datos ya se guardan desde la 0.21; el tablero llega en la etapa 9 del rediseño. Mientras tanto, si el correo pasa del 80 % del cupo del día, le llega un aviso por correo ([ADR-043](adr/043-datos-del-tablero.md)) |
