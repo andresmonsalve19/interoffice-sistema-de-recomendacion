@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-17
+
 ### Agregado
 - Tablero del negocio en el Inicio del panel, etapa 9 del rediseño (docs/11, [ADR-044](docs/adr/044-tablero-del-inicio.md)):
   - periodo con comparación (el mismo de Gasto de la IA), filtros de lista y tipo de cliente y seis cifras con su cambio;
