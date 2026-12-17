@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**8 de 10 etapas hechas** (7 publicadas; la 8 sale en la 0.21.0) · 48 de 63 tareas hechas (76 %) · **Siguiente: etapa 9, tablero del Inicio.**
+**8 de 10 etapas hechas** (8 publicadas, hasta la 0.21.0) · 59 de 63 tareas hechas (94 %) · **En curso: etapa 9, tablero del Inicio (falta 9.12: revisiones y publicar la 0.22.0).**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -239,27 +239,27 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - [x] ✅ **8.6** Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
 - [x] ✅ **8.7** [ADR-043](adr/043-datos-del-tablero.md) y docs/03; pruebas de integración; revisión de seguridad. Publicar.
 
-### Etapa 9 · Inicio: tablero del negocio (0.22.0) · ⬜ Pendiente · 0 de 12 tareas hechas
-- [ ] ⬜ **9.1** Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
-- [ ] ⬜ **9.2** Selector de periodo (el mismo de Gasto), filtros, tarjetas de cifras con su variación y «Descargar en Excel».
-- [ ] ⬜ **9.3** Navegación por las 7 secciones (pestañas con flechas del teclado, «Sección N de 7»).
-- [ ] ⬜ **9.4** Sección 1, Embudo: entran, se identifican, conversan, agregan al carrito y cotizan. Incluye:
+### Etapa 9 · Inicio: tablero del negocio (0.22.0) · 🔄 En curso · 11 de 12 tareas hechas
+- [x] ✅ **9.1** Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
+- [x] ✅ **9.2** Selector de periodo (el mismo de Gasto), filtros, tarjetas de cifras con su variación y «Descargar en Excel».
+- [x] ✅ **9.3** Navegación por las 7 secciones (pestañas con flechas del teclado, «Sección N de 7»).
+- [x] ✅ **9.4** Sección 1, Embudo: entran, se identifican, conversan, agregan al carrito y cotizan. Incluye:
   - dónde se pierden más;
   - mensajes y tiempo promedio hasta cotizar;
   - productos quitados del carrito.
-- Notas de la etapa 8 (ADR-043): las cifras filtran los clientes de prueba (`esPrueba`) y las sesiones de las evaluaciones; mientras no llegue la autorización nueva (B94 (20)), los cambios del carrito y los clics no dicen de quién son.
-- [ ] ⬜ **9.5** Sección 2, Clientes potenciales, en 5 listas: para llamar hoy, registrados nuevos, empezaron y no cotizaron, no vuelven (30, 60 y 90 días) y pidieron un asesor.
-- [ ] ⬜ **9.6** Sección 3, Mejores clientes: grupos de alto valor, en riesgo, nuevos y ocasionales, más la tasa de cierre.
-- [ ] ⬜ **9.7** Sección 4, Demanda:
+- Notas ([ADR-044](adr/044-tablero-del-inicio.md)): las cifras quitan solo las sesiones de las evaluaciones; **no** quitan los clientes de prueba (`esPrueba`), porque el piloto entero es ficticio y el tablero saldría vacío. Con el riesgo asumido por el usuario (B94 (21a)), desde la 0.22 los cambios del carrito y los clics vuelven a decir de quién son (`SEGUIMIENTO_RIESGO_ASUMIDO`).
+- [x] ✅ **9.5** Sección 2, Clientes potenciales, en 5 listas: para llamar hoy, registrados nuevos, empezaron y no cotizaron, no vuelven (30, 60 y 90 días) y pidieron un asesor.
+- [x] ✅ **9.6** Sección 3, Mejores clientes: grupos de alto valor, en riesgo, nuevos y ocasionales, más la tasa de cierre.
+- [x] ✅ **9.7** Sección 4, Demanda:
   - más cotizados, por unidades y por valor;
   - valor por categoría;
   - demanda no atendida;
   - búsquedas sin resultado (agregadas, sin enlace al cliente, escapando `= + - @` al exportar; ADR-043 punto 16);
   - recomendados frente a cotizados.
-- [ ] ⬜ **9.8** Sección 5, Costos de la IA: gasto, por conversación, por cotización, proyección, barra del tope y por agente.
-- [ ] ⬜ **9.9** Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
-- [ ] ⬜ **9.10** Sección 7, Calidad y horarios: respuestas útiles, calificación del evaluador, cotizaciones por confirmar y mapa de calor por día y hora.
-- [ ] ⬜ **9.11** Gráficos con la skill `dataviz`: paleta validada, tabla accesible y tooltip.
+- [x] ✅ **9.8** Sección 5, Costos de la IA: gasto, por conversación, por cotización, proyección, barra del tope y por agente.
+- [x] ✅ **9.9** Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
+- [x] ✅ **9.10** Sección 7, Calidad y horarios: respuestas útiles, calificación del evaluador, cotizaciones por confirmar y mapa de calor por día y hora.
+- [x] ✅ **9.11** Gráficos con la skill `dataviz`: paleta validada, tabla accesible y tooltip.
 - [ ] ⬜ **9.12** Auditoría de diseño, revisiones, e2e. Publicar.
 
 ### Etapa 10 · Cierre · ⬜ Pendiente · 0 de 3 tareas hechas

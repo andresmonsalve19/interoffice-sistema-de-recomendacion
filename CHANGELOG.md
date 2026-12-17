@@ -5,6 +5,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Tablero del negocio en el Inicio del panel, etapa 9 del rediseño (docs/11, [ADR-044](docs/adr/044-tablero-del-inicio.md)):
+  - periodo con comparación (el mismo de Gasto de la IA), filtros de lista y tipo de cliente y seis cifras con su cambio;
+  - siete secciones en pestañas: embudo, clientes potenciales, mejores clientes con la tasa de cierre, demanda, costos de la IA, correo, y calidad y horarios;
+  - «Descargar en Excel», con una hoja por tabla y los textos protegidos para que Excel no los tome como fórmulas.
+- API: `GET admin-api/tablero`, `admin-api/tablero/clientes` y `admin-api/tablero/excel`. Las dos últimas muestran nombres y quedan en la auditoría.
+- Cada correo que sale queda anotado por tipo (cotización, contraseña del cliente, enlace para recuperarla, cuenta del admin y avisos a los admins), sin el destinatario.
+- La sesión del cliente guarda cuándo agregó algo al carrito por primera vez, para el embudo.
+
+### Cambiado
+- Con el riesgo legal asumido por el usuario, los cambios del carrito y los clics en «Hablar con un asesor» vuelven a guardarse con el cliente y la conversación, hasta que llegue el texto nuevo de la autorización (`SEGUIMIENTO_RIESGO_ASUMIDO`).
+- El Inicio del panel deja de ser una lista de atajos y pasa a ser el tablero.
+
 ## [0.21.0] - 2026-12-17
 
 ### Agregado
