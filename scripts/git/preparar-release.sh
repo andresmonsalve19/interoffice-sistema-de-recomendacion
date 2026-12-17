@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prepara una versión desde dev: crea release/X.Y.Z y fecha el CHANGELOG.
+# Prepara una versión EN dev: fecha el CHANGELOG, hace commit en dev y lo sube.
+# El orden es siempre: todo llega primero a dev (con su CI) y después main se une con dev.
 # NO toca main: el merge a main y el tag requieren autorización del dueño (docs/08 §5).
 # Uso: bash scripts/git/preparar-release.sh 0.2.0
 set -euo pipefail
@@ -13,7 +14,6 @@ grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "✖ CHANGELOG.md no tiene s
 
 git switch dev
 git remote get-url origin >/dev/null 2>&1 && git pull --ff-only origin dev
-git switch -c "release/$VERSION"
 
 FECHA="$(date +%Y-%m-%d)"
 sed -i "s/^## \[Unreleased\]/## [Unreleased]\n\n## [$VERSION] - $FECHA/" CHANGELOG.md
@@ -23,9 +23,12 @@ docs(release): prepara la versión $VERSION
 
 - fecha la sección $VERSION en el CHANGELOG
 MSG
+git remote get-url origin >/dev/null 2>&1 && git push origin dev
 
-echo "✔ Rama release/$VERSION lista."
-echo "  Siguiente paso (solo con autorización del dueño):"
-echo "    git switch main && INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff release/$VERSION"
-echo "    git tag -a v$VERSION -m \"v$VERSION\" && INTEROFFICE_ALLOW_MAIN=1 git push origin main --follow-tags"
-echo "    git switch dev && git merge --no-ff release/$VERSION && git push origin dev"
+echo "✔ La versión $VERSION está lista en dev."
+echo "  1. Esperar que la CI de dev termine bien."
+echo "  2. Solo con autorización del dueño, unir main con dev:"
+echo "     git switch main && INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff --no-edit dev"
+echo "     git tag -a v$VERSION -m \"v$VERSION\""
+echo "     INTEROFFICE_ALLOW_MAIN=1 git push origin main --follow-tags"
+echo "     git switch dev"
