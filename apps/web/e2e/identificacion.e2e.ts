@@ -130,7 +130,7 @@ test('no registrado: se registra con contraseña y autorización de datos, y vue
   await expect(page.getByText(/NIT 901\.735\.027-1/)).toBeVisible();
   await expect(page.getByRole('link', { name: /Política de tratamiento de datos/ })).toBeVisible();
   const seguimiento = page.getByRole('checkbox', {
-    name: 'Acepto que comercial me contacte (opcional)',
+    name: 'Acepto que el área comercial me contacte (opcional)',
   });
   await expect(seguimiento).not.toBeChecked();
   await esperarVerificacion(page);

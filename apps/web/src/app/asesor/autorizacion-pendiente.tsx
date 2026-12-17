@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { SesionCliente } from '@interoffice/shared';
 import { TextoAutorizacion } from '../../componentes/autorizacion';
 import { Boton, Casilla, RegionMensaje } from '../../componentes/ui';
-import { mensajeDe, pedirApi } from '../../lib/api';
+import { ErrorApi, esError, mensajeDe, pedirApi } from '../../lib/api';
 import { AUTORIZACION_DATOS, SEGUIMIENTO_COMERCIAL } from '../../lib/textos';
 
 /**
@@ -15,11 +15,12 @@ import { AUTORIZACION_DATOS, SEGUIMIENTO_COMERCIAL } from '../../lib/textos';
 export function AutorizacionPendiente({
   nombre,
   alAceptar,
-  alSalir,
+  alSinSesion,
 }: {
   nombre: string | null;
   alAceptar: () => void;
-  alSalir: () => void;
+  /** La sesión venció (30 min sin uso) o se cerró: vuelve al inicio. */
+  alSinSesion: () => void;
 }) {
   const [autoriza, setAutoriza] = useState(false);
   const [seguimiento, setSeguimiento] = useState(false);
@@ -27,6 +28,7 @@ export function AutorizacionPendiente({
   const [errorCasilla, setErrorCasilla] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const casilla = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     titulo.current?.focus();
@@ -37,6 +39,8 @@ export function AutorizacionPendiente({
     if (enviando) return;
     if (!autoriza) {
       setErrorCasilla('Debe autorizar el tratamiento de sus datos para usar el asesor.');
+      // El foco en la casilla hace que el lector de pantalla lea el error (WCAG 3.3.1).
+      casilla.current?.focus();
       return;
     }
     setEnviando(true);
@@ -51,8 +55,11 @@ export function AutorizacionPendiente({
         },
       });
       if (sesion.estado === 'ACCESO' && !sesion.autorizacionPendiente) alAceptar();
-      else alSalir();
+      else alSinSesion();
     } catch (e) {
+      if (esError(e, 'sin_sesion') || (e instanceof ErrorApi && e.estado === 401)) {
+        return alSinSesion();
+      }
       setError(mensajeDe(e));
       setEnviando(false);
     }
@@ -65,10 +72,11 @@ export function AutorizacionPendiente({
       </h1>
       <p className="text-tinta">
         Para seguir usando el asesor, lea y acepte la autorización de tratamiento de datos de
-        Interoffice. El seguimiento de comercial es aparte y puede dejarlo sin marcar.
+        Interoffice. El contacto del área comercial es aparte y opcional: puede dejarlo sin marcar.
       </p>
       <TextoAutorizacion abierto />
       <Casilla
+        ref={casilla}
         name="autorizaDatos"
         aria-required
         checked={autoriza}
@@ -91,14 +99,10 @@ export function AutorizacionPendiente({
         ayuda={SEGUIMIENTO_COMERCIAL.texto}
       />
       <RegionMensaje mensaje={error} />
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Boton type="submit" grande ocupado={enviando} textoOcupado="Guardando…">
-          Aceptar y continuar
-        </Boton>
-        <Boton type="button" variante="secundario" onClick={alSalir} disabled={enviando}>
-          Salir
-        </Boton>
-      </div>
+      {/* Para salir sin aceptar, «Salir» del menú. */}
+      <Boton type="submit" grande ocupado={enviando} textoOcupado="Guardando…">
+        Aceptar y continuar
+      </Boton>
     </form>
   );
 }

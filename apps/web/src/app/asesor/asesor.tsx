@@ -25,7 +25,7 @@ import { AvatarOffi } from '../../componentes/avatar-offi';
 import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
-import { ErrorApi, esError, mensajeDe } from '../../lib/api';
+import { ErrorApi, esError, EVENTO_AUTORIZACION_PENDIENTE, mensajeDe } from '../../lib/api';
 import { cantidadesDe, leerCarrito, sumarUnidad, unidades } from '../../lib/carrito';
 import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
 import { marcarFinSesion, olvidarFinSesion, tomarBorrador } from '../../lib/fin-sesion';
@@ -232,6 +232,8 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
 
   const [sesion, setSesion] = useState<EstadoSesion>({ tipo: 'cargando' });
   const [intento, setIntento] = useState(0);
+  /** El tipo de la sesión en pantalla, para los efectos que no deben depender de él. */
+  const tipoSesion = useRef<EstadoSesion['tipo']>('cargando');
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [borrador, setBorrador] = useState('');
   // El borrador volvió de la sesión anterior: se dice, con un botón para borrarlo (docs/03 §32).
@@ -483,7 +485,12 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       if (estado === 'aviso') return;
       leerSesion()
         .then((s) => {
-          if (s.estado !== 'ACCESO' || s.huella !== huella.current) alInicio();
+          if (s.estado !== 'ACCESO' || s.huella !== huella.current) return alInicio();
+          // Otra pestaña ya la aceptó (o la versión cambió): se muestra lo que corresponde.
+          if (s.autorizacionPendiente !== (tipoSesion.current === 'autorizacion')) {
+            setSesion({ tipo: 'cargando' });
+            setIntento((n) => n + 1);
+          }
         })
         .catch(() => alInicio());
     };
@@ -502,9 +509,25 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     };
   }, [alInicio, alInactivo]);
 
+  useEffect(() => {
+    tipoSesion.current = sesion.tipo;
+  }, [sesion.tipo]);
+
+  // La API dijo que falta aceptar la autorización vigente (cambió con la página abierta): se
+  // vuelve a leer la sesión y se muestra la autorización. Lo escrito y el chat se conservan.
+  useEffect(() => {
+    const alPedir = () => {
+      if (tipoSesion.current !== 'listo') return;
+      setSesion({ tipo: 'cargando' });
+      setIntento((n) => n + 1);
+    };
+    window.addEventListener(EVENTO_AUTORIZACION_PENDIENTE, alPedir);
+    return () => window.removeEventListener(EVENTO_AUTORIZACION_PENDIENTE, alPedir);
+  }, []);
+
   // El tiempo sin uso se revisa cada 15 s y cuando otra pestaña usa la sesión.
   useEffect(() => {
-    if (sesion.tipo !== 'listo') return;
+    if (sesion.tipo !== 'listo' && sesion.tipo !== 'autorizacion') return;
     const revisarUso = () => {
       const ultima = ultimaActividad();
       const estado = estadoInactividad(Date.now(), ultima);
@@ -1086,9 +1109,15 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
             setSesion({ tipo: 'cargando' });
             setIntento((n) => n + 1);
           }}
-          alSalir={() => void cerrar()}
+          alSinSesion={() => alInicio()}
         />
         <RegionMensaje mensaje={errorSalir} />
+        <AvisoInactividad
+          cierre={cierreInactividad}
+          ocupado={confirmandoSesion}
+          error={errorInactividad}
+          alSeguir={seguirConectado}
+        />
       </Marco>
     );
   }

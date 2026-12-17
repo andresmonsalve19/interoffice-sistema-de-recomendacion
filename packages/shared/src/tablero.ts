@@ -30,7 +30,7 @@ export const VERSIONES_AUTORIZACION_CON_SEGUIMIENTO: readonly string[] = [VERSIO
 /**
  * El usuario asumió el riesgo legal de usar con nombre los datos del tablero antes de la
  * autorización nueva (context/12 B94 punto 21). Volvió a `false` con la autorización del
- * 2026-12-18: desde ahí, solo quien aceptó la casilla del seguimiento. La migración
+ * 2026-12-17: desde ahí, solo quien aceptó la casilla del seguimiento. La migración
  * `autorizacion_seguimiento` dejó sin cliente ni conversación lo guardado antes.
  */
 export const SEGUIMIENTO_RIESGO_ASUMIDO = false;

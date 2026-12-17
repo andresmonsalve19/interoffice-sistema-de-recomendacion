@@ -8,12 +8,12 @@ export const metadata: Metadata = {
 };
 
 /** Fecha desde la que rige esta versión; cambiar la política exige cambiarla (B94 punto 20). */
-const VIGENTE_DESDE = '18 de diciembre de 2026';
+const VIGENTE_DESDE = '17 de diciembre de 2026';
 
 /**
  * Política de tratamiento de datos personales de Interoffice (Ley 1581 de 2012; Decreto 1377 de
  * 2013, hoy Decreto 1074 de 2015, art. 2.2.2.25.3.1). La enlaza la autorización de datos
- * (`TEXTO_HABEAS_DATA`). Redactada con los datos que dio el usuario el 2026-12-18 y con lo que
+ * (`TEXTO_HABEAS_DATA`). Redactada con los datos que dio el usuario el 2026-12-17 y con lo que
  * hace el sistema; conviene que la revise un abogado (context/12 B5).
  */
 export default function PoliticaDeDatos() {
@@ -57,9 +57,14 @@ export default function PoliticaDeDatos() {
             <li>tipo y número de documento, nombre o razón social y correo electrónico;</li>
             <li>la contraseña, guardada de forma que nadie la puede leer;</li>
             <li>
-              lo que escriben al asesor, los productos que agregan o quitan de su cotización, las
-              cotizaciones que piden y si piden hablar con un asesor.
+              lo que escriben al asesor, las calificaciones y comentarios sobre sus respuestas y lo
+              que buscan sin encontrar;
             </li>
+            <li>
+              los productos que agregan o quitan de su cotización, las cotizaciones que piden y si
+              piden hablar con un asesor;
+            </li>
+            <li>una huella cifrada de la conexión, que sirve para limitar los intentos.</li>
           </Lista>
           <p>No se piden datos sensibles.</p>
         </Seccion>
@@ -80,8 +85,9 @@ export default function PoliticaDeDatos() {
             <li>
               Solo si el cliente lo acepta aparte: que el área comercial lo contacte por correo
               electrónico, o por WhatsApp al número que le haya dado, sobre sus cotizaciones, los
-              productos que dejó en su cotización o su solicitud de hablar con un asesor. Este
-              permiso es opcional y se puede retirar en cualquier momento.
+              productos que dejó en su cotización o su solicitud de hablar con un asesor, viendo con
+              su nombre lo que hizo en el asesor. Este permiso es opcional y se puede retirar en
+              cualquier momento escribiendo a comercial@interoffice.com.co.
             </li>
           </Lista>
         </Seccion>
@@ -101,18 +107,20 @@ export default function PoliticaDeDatos() {
           </Lista>
         </Seccion>
 
-        <Seccion titulo="5. Proveedores y transferencia de datos">
+        <Seccion titulo="5. Proveedores y transferencia internacional">
           <p>
-            Interoffice se apoya en proveedores que tratan los datos solo bajo sus instrucciones:
+            Interoffice se apoya en proveedores que tratan los datos solo bajo sus instrucciones.
+            Todos están fuera de Colombia:
           </p>
           <Lista>
-            <li>Hostinger, con el servidor donde funciona el sistema, ubicado en Colombia.</li>
+            <li>Hostinger (Estados Unidos), donde funciona el servidor del sistema.</li>
+            <li>Backblaze (Estados Unidos), que guarda las copias de seguridad cifradas.</li>
             <li>Cloudflare (Estados Unidos), que protege el sitio.</li>
             <li>Brevo (Francia), que envía los correos.</li>
             <li>
               OpenAI, Anthropic y Google (Estados Unidos), cuyos servicios de inteligencia
-              artificial procesan lo que el cliente escribe al asesor, sin su correo ni sus números
-              de documento.
+              artificial procesan lo que el cliente escribe al asesor. Antes de enviárselo, el
+              sistema oculta los correos y los números de documento que reconoce.
             </li>
           </Lista>
           <p>
@@ -125,13 +133,17 @@ export default function PoliticaDeDatos() {
           <Lista>
             <li>Las conversaciones con el asesor se borran a los 90 días de creadas.</li>
             <li>
-              El registro de los cambios de la cotización y de las solicitudes de asesor, a los 90
-              días.
+              El registro de los cambios de la cotización, de las solicitudes de asesor y de lo que
+              se buscó sin encontrar, y la huella de la conexión, a los 90 días.
             </li>
             <li>
               Los datos de la cuenta y las cotizaciones se guardan mientras el cliente tenga su
               cuenta. Si pide suprimirlos, se borran sus datos y las cotizaciones quedan sin ellos,
               solo con sus cifras.
+            </li>
+            <li>
+              Las copias de seguridad cifradas guardan lo anterior hasta unos 6 meses más. Lo
+              borrado sale de ellas cuando vencen.
             </li>
           </Lista>
         </Seccion>

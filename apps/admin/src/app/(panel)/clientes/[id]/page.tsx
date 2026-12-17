@@ -120,6 +120,9 @@ export default function PaginaCliente() {
             />
             <div className="flex min-w-0 flex-[2_1_300px] flex-col gap-[18px]">
               <Registro cliente={datos} />
+              {datos.seguimientoVersion ? (
+                <RetirarSeguimiento cliente={datos} alRetirar={() => cliente.recargar()} />
+              ) : null}
               <Contrasena idCliente={datos.id} />
               <Eliminar cliente={datos} />
             </div>
@@ -615,6 +618,83 @@ function Contrasena({ idCliente }: { idCliente: string }) {
 }
 
 /** «Eliminar al cliente» (supresión, Ley 1581, context/12 B22): borra sus datos; pide reautenticación. */
+/**
+ * Retira el seguimiento comercial cuando el cliente lo pide (Ley 1581, revocación; ADR-045):
+ * deja de salir con nombre en el tablero y lo guardado con su nombre queda solo como cifras.
+ */
+function RetirarSeguimiento({
+  cliente,
+  alRetirar,
+}: {
+  cliente: ClienteDetalle;
+  alRetirar: () => void;
+}) {
+  const { pedir } = useSesion();
+  const [confirmando, setConfirmando] = useState(false);
+  const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const { ocupado, ejecutar } = useEnvio();
+
+  function retirar() {
+    void ejecutar(async () => {
+      setMensaje(null);
+      try {
+        await pedir(`clientes/${segmento(cliente.id)}/retirar-seguimiento`, {
+          metodo: 'POST',
+          accion: 'retirar el seguimiento comercial',
+        });
+        setConfirmando(false);
+        alRetirar();
+      } catch (error) {
+        setConfirmando(false);
+        setMensaje(resultadoDeError(error));
+      }
+    });
+  }
+
+  return (
+    <Seccion titulo="Seguimiento comercial">
+      <p className={AYUDA}>
+        Si el cliente pide que no lo contacten más, retire aquí su permiso. Deja de salir con su
+        nombre en el Inicio, y lo que hizo en el asesor queda solo en las cifras. Para volver a
+        darlo, el cliente tendría que aceptarlo otra vez.
+      </p>
+      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+      <div>
+        <Boton variante="secundario" onClick={() => setConfirmando(true)}>
+          Retirar el seguimiento…
+        </Boton>
+      </div>
+      <Dialogo
+        abierto={confirmando}
+        alCerrar={() => {
+          if (!ocupado) setConfirmando(false);
+        }}
+        tamano="chico"
+        icono="alerta"
+        titulo={`¿Retirar el seguimiento comercial de ${cliente.nombre}?`}
+        descripcion="Lo que hizo en el asesor deja de verse con su nombre. No se puede deshacer desde el panel."
+        ocupado={ocupado}
+        pie={
+          <>
+            <Boton
+              variante="secundario"
+              onClick={() => {
+                if (!ocupado) setConfirmando(false);
+              }}
+              aria-disabled={ocupado || undefined}
+            >
+              Cancelar
+            </Boton>
+            <Boton ocupado={ocupado} textoOcupado="Retirando…" onClick={retirar}>
+              Retirar
+            </Boton>
+          </>
+        }
+      />
+    </Seccion>
+  );
+}
+
 function Eliminar({ cliente }: { cliente: ClienteDetalle }) {
   const { pedir } = useSesion();
   const router = useRouter();

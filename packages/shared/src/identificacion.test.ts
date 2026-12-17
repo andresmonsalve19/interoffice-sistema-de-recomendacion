@@ -13,12 +13,12 @@ import {
  */
 const HUELLAS: Record<string, string> = {
   'borrador-2026-12': 'fc8078eee3e8a2ba098237524ac5a60bb8ae2bec77509bd6bf32127ba08ce383',
-  '2026-12-18': '5bc72f9ed5413bcb94971e8dbe7202cec98ae5e18be34162a4b29068d4031d22',
+  '2026-12-17': '4be39f342996b7733cf2a33044622e88213eedad9b12c1d15197d7fba9c0d2bc',
 };
 
 /** Lo mismo para la casilla opcional del seguimiento comercial. */
 const HUELLAS_SEGUIMIENTO: Record<string, string> = {
-  '2026-12-18': 'bc5c4a180a023721017262bb67ed1381df292143171d18eb9a1278bcfa0eaa2d',
+  '2026-12-17': '3c9053e6f19823ff9712068586d163cca0db49d7035eba145464dc446757cc2c',
 };
 
 describe('autorización de datos', () => {

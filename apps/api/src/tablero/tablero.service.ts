@@ -18,6 +18,7 @@ import {
 } from '../gasto/periodos.js';
 import {
   conSeguimiento,
+  desdeSeguimiento,
   conversacionesDel,
   cotizacionesDel,
   enColombia,
@@ -767,6 +768,7 @@ export class TableroService {
         LEFT JOIN "Conversation" c ON c.id = k."conversationId"
         -- Quien no puede salir con nombre queda como «Sin identificar».
         LEFT JOIN "Client" cl ON cl.id = k."clientId" AND ${seguimiento}
+          AND ${desdeSeguimiento(this.seguimiento, Prisma.sql`k."createdAt"`)}
         LEFT JOIN "PriceList" pl ON pl.id = cl."priceListId"
         LEFT JOIN LATERAL (
           SELECT q.id, q."numero" FROM "Quote" q

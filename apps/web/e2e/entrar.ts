@@ -75,6 +75,8 @@ export async function escribirContrasena(pagina: Page, contrasena = CONTRASENA_E
 export async function aceptarAutorizacionSiPide(pagina: Page) {
   const pide = pagina.getByRole('heading', { name: /actualizamos la autorización de datos$/i });
   const asesor = pagina.getByRole('heading', { name: /^Offi.*Tu asesor virtual$/ });
+  // Mientras se lee la sesión, la cabecera del asesor ya está: se espera a que termine.
+  await expect(pagina.getByText('Cargando…')).toHaveCount(0);
   await expect(pide.or(asesor)).toBeVisible();
   if (await pide.isVisible()) {
     await pagina

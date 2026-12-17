@@ -70,3 +70,20 @@ export async function vinculoDeSeguimiento(
     null;
   return { clientId: sesion.clienteVerificadoId, conversationId };
 }
+
+/**
+ * Quita el cliente y la conversación de los cambios del carrito y los clics en «Hablar con un
+ * asesor» de un cliente que no tiene (o retiró) el seguimiento comercial: quedan solo como
+ * cifras (Ley 1581, revocación; ADR-045).
+ */
+export async function desvincularSeguimiento(
+  tx: {
+    cartEvent: { updateMany(args: object): PromiseLike<unknown> };
+    contactClick: { updateMany(args: object): PromiseLike<unknown> };
+  },
+  clienteId: string,
+): Promise<void> {
+  const datos = { clientId: null, conversationId: null };
+  await tx.cartEvent.updateMany({ where: { clientId: clienteId }, data: datos });
+  await tx.contactClick.updateMany({ where: { clientId: clienteId }, data: datos });
+}

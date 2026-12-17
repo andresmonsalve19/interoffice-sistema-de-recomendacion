@@ -935,11 +935,57 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
           },
         });
 
-        // Volver a aceptar sin la casilla retira el seguimiento.
-        await web('POST', ruta, { ...base, aceptaSeguimiento: false }, { galleta });
+        // Otra pestaña que acepta después sin la casilla no retira el seguimiento ni audita
+        // otra vez: retirarlo es una acción del panel.
+        const otra = await web('POST', ruta, { ...base, aceptaSeguimiento: false }, { galleta });
+        expect(otra.statusCode).toBe(200);
         const despues = await bd.client.findFirstOrThrow({ where: { documento } });
-        expect(despues.seguimientoVersion).toBeNull();
-        expect(despues.seguimientoAt).toBeNull();
+        expect(despues.seguimientoVersion).toBe(VERSION_SEGUIMIENTO);
+        expect(despues.habeasDataAt).toEqual(cliente.habeasDataAt);
+        expect(
+          await bd.auditLog.count({
+            where: { entidadId: cliente.id, accion: 'cliente.autorizacion_aceptada' },
+          }),
+        ).toBe(1);
+
+        // Desde otro sitio, 403.
+        const ajena = await web(
+          'POST',
+          ruta,
+          { ...base, aceptaSeguimiento: false },
+          {
+            galleta,
+            cabeceras: { origin: 'https://otro.example' },
+          },
+        );
+        expect(ajena.statusCode).toBe(403);
+      }));
+
+    it('aceptar sin el seguimiento deja sin nombre lo que el cliente hizo antes', () =>
+      conApp(prisma, async ({ web, bd, entrarCliente }) => {
+        const documento = documentoNuevo();
+        await web('POST', '/api/cliente/registro', registro(documento));
+        await bd.client.updateMany({
+          where: { documento },
+          data: { habeasDataVersion: 'borrador-2026-12' },
+        });
+        const cliente = await bd.client.findFirstOrThrow({ where: { documento } });
+        const galleta = await entrarCliente(documento, 'CC', { sinAutorizacion: true });
+        await bd.contactClick.create({
+          data: { clientId: cliente.id, valorCarrito: 0n, lineasCarrito: 0 },
+        });
+        const r = await web(
+          'POST',
+          '/api/cliente/autorizacion',
+          {
+            autorizaDatos: true,
+            versionAutorizacion: VERSION_HABEAS_DATA,
+            aceptaSeguimiento: false,
+          },
+          { galleta },
+        );
+        expect(r.statusCode).toBe(200);
+        expect(await bd.contactClick.count({ where: { clientId: cliente.id } })).toBe(0);
       }));
 
     it('sin autorizar los datos, sin contraseña, con lista elegida o empresa sin NIT: 400', () =>

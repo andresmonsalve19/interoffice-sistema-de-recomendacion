@@ -44,6 +44,14 @@ export function conSeguimiento(regla: ReglaSeguimiento): Prisma.Sql {
     OR cl."seguimientoVersion" = ANY(${[...regla.versiones]}::text[]))`;
 }
 
+/**
+ * El hecho guardado en `columna` es de cuando el cliente `cl` ya tenía el seguimiento: lo de
+ * antes de aceptarlo no sale con su nombre (ADR-045). Con el riesgo asumido, todo.
+ */
+export function desdeSeguimiento(regla: ReglaSeguimiento, columna: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(${regla.riesgoAsumido}::boolean OR ${columna} >= cl."seguimientoAt")`;
+}
+
 /** La hora local de Colombia de una columna guardada en UTC. */
 export function enColombia(columna: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`((${columna} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota')`;

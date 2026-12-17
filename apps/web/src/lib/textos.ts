@@ -16,7 +16,7 @@ export const AUTORIZACION_DATOS = {
   /** Lo que nombra la casilla; el resumen va debajo y el texto completo se despliega. */
   etiqueta: 'Acepto la autorización de tratamiento de datos personales',
   resumen:
-    'Interoffice usará sus datos para identificarlo, mostrarle sus precios, atender sus consultas y enviarle sus cotizaciones.',
+    'Interoffice usará sus datos para identificarlo, mostrarle sus precios, atender sus consultas, enviarle sus cotizaciones y analizar el uso del asesor. Lo que escriba lo procesan proveedores de inteligencia artificial en Estados Unidos.',
   /** Párrafos del texto completo. */
   parrafos: TEXTO_HABEAS_DATA.split('\n\n'),
   rutaPolitica: RUTA_POLITICA_DATOS,
@@ -25,6 +25,6 @@ export const AUTORIZACION_DATOS = {
 /** La casilla aparte y opcional del seguimiento comercial (context/12 B94 punto 20). */
 export const SEGUIMIENTO_COMERCIAL = {
   version: VERSION_SEGUIMIENTO,
-  etiqueta: 'Acepto que comercial me contacte (opcional)',
+  etiqueta: 'Acepto que el área comercial me contacte (opcional)',
   texto: TEXTO_SEGUIMIENTO,
 } as const;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { crearClientePrisma, type ClientePrisma } from '@interoffice/db';
+import { VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { conPuntosDeGuardado } from '../pruebas/puntos-de-guardado.prueba.js';
 import { aplicarRetencion } from './conversaciones.js';
@@ -172,6 +173,67 @@ describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeo
         select: { id: true },
       });
       expect(quedan).toEqual([{ id: vigente.id }]);
+    }));
+
+  it('deja sin nombre lo que no tiene el seguimiento y quita la huella vieja (ADR-045)', () =>
+    enTransaccion(async (bd) => {
+      const [con, sin] = await bd.client.findMany({
+        where: { activo: true },
+        select: { id: true, priceListId: true },
+        orderBy: { id: 'asc' },
+        take: 2,
+      });
+      if (!con || !sin) throw new Error('La semilla necesita dos clientes activos.');
+      const hace = (dias: number) => new Date(Date.now() - dias * DIA);
+      await bd.client.update({
+        where: { id: con.id },
+        data: { seguimientoAt: hace(5), seguimientoVersion: VERSION_SEGUIMIENTO },
+      });
+      await bd.client.update({
+        where: { id: sin.id },
+        data: { seguimientoAt: null, seguimientoVersion: null },
+      });
+      const clic = (clientId: string, dias: number) =>
+        bd.contactClick.create({
+          data: { clientId, valorCarrito: 0, lineasCarrito: 0, createdAt: hace(dias) },
+          select: { id: true },
+        });
+      const conDespues = await clic(con.id, 2);
+      const conAntes = await clic(con.id, 10);
+      const deSin = await clic(sin.id, 2);
+      const huella = (dias: number, ipHash: string) =>
+        bd.clientSession.create({
+          data: {
+            clientId: con.id,
+            priceListId: con.priceListId,
+            tokenHash: `retencion-huella-${dias}-${ipHash}`.padEnd(64, '0'),
+            ipHash,
+            expiresAt: hace(dias - 1),
+            ultimoUsoAt: hace(dias),
+          },
+          select: { id: true },
+        });
+      const vieja = await huella(95, 'h1');
+      const reciente = await huella(10, 'h2');
+      const evaluacion = await huella(95, 'evaluacion');
+
+      await aplicarRetencion(bd);
+      const clics = await bd.contactClick.findMany({
+        where: { id: { in: [conDespues.id, conAntes.id, deSin.id] } },
+        select: { id: true, clientId: true },
+      });
+      const de = (id: string) => clics.find((c) => c.id === id)?.clientId;
+      expect(de(conDespues.id)).toBe(con.id);
+      expect(de(conAntes.id)).toBeNull();
+      expect(de(deSin.id)).toBeNull();
+      const sesiones = await bd.clientSession.findMany({
+        where: { id: { in: [vieja.id, reciente.id, evaluacion.id] } },
+        select: { id: true, ipHash: true },
+      });
+      const ip = (id: string) => sesiones.find((x) => x.id === id)?.ipHash;
+      expect(ip(vieja.id)).toBe('');
+      expect(ip(reciente.id)).toBe('h2');
+      expect(ip(evaluacion.id)).toBe('evaluacion');
     }));
 
   it('borra los datos del tablero de más de 90 días y deja los recientes (ADR-043)', () =>

@@ -12,6 +12,7 @@ import {
   VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { desvincularSeguimiento } from '../datos-tablero/seguimiento.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
 import {
   normalizarParaComparar,
@@ -617,8 +618,10 @@ export class IdentificacionService {
   }
 
   /**
-   * Acepta la autorización vigente y decide la casilla del seguimiento: aceptarla la guarda con
-   * su versión; no aceptarla retira la que hubiera (B94 punto 20). Sin sesión, 401.
+   * Acepta la autorización vigente y decide la casilla del seguimiento (B94 punto 20). Solo
+   * cambia algo si el cliente tenía otra versión: si ya tiene la vigente (otra pestaña la aceptó)
+   * devuelve el estado sin tocar nada, así una pestaña vieja no retira el seguimiento sin querer;
+   * retirarlo después es una acción del panel. Con límite por sesión; sin sesión, 401.
    */
   async aceptarAutorizacion(
     token: string | null,
@@ -626,12 +629,18 @@ export class IdentificacionService {
   ): Promise<SesionCliente> {
     const sesion = await this.sesiones.sesionValidada(token);
     if (!sesion) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+    await this.limitador.consumir([{ regla: REGLAS.autorizacionSesion, valor: sesion.id }]);
     const ahora = new Date(this.reloj());
     await this.bd.$transaction(async (tx) => {
-      const antes = await tx.client.findUniqueOrThrow({
-        where: { id: sesion.clienteVerificadoId },
-        select: { habeasDataVersion: true, seguimientoVersion: true },
-      });
+      // En fila: dos aceptaciones a la vez (o una supresión) no se pisan.
+      const filas = await tx.$queryRaw<
+        { habeasDataVersion: string | null; seguimientoVersion: string | null }[]
+      >`
+        SELECT "habeasDataVersion", "seguimientoVersion" FROM "Client"
+        WHERE id = ${sesion.clienteVerificadoId}::uuid FOR UPDATE`;
+      const antes = filas[0];
+      if (!antes) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+      if (antes.habeasDataVersion === VERSION_HABEAS_DATA) return;
       const despues = await tx.client.update({
         where: { id: sesion.clienteVerificadoId },
         data: {
@@ -642,6 +651,8 @@ export class IdentificacionService {
         },
         select: { habeasDataVersion: true, seguimientoVersion: true },
       });
+      // Sin el seguimiento, lo guardado antes con su nombre deja de ser suyo.
+      if (!aceptaSeguimiento) await desvincularSeguimiento(tx, sesion.clienteVerificadoId);
       await this.auditoria.registrarCambio(
         {
           actorId: null,
