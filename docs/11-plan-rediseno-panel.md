@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-16)
 
-**5 de 10 etapas hechas y publicadas** · 31 de 63 tareas hechas (49 %) · **Sigue: etapa 6, Seguimiento.**
+**5 de 10 etapas hechas y publicadas** · 32 de 63 tareas hechas (51 %) · **Sigue: etapa 6, Seguimiento.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -197,8 +197,8 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **5.4** Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
 - [x] ✅ **5.5** Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 0 de 6 tareas hechas
-- [ ] ⬜ **6.1** Conversaciones (`PanelConversaciones`):
+### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 1 de 6 tareas hechas
+- [x] ✅ **6.1** Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
 - [ ] ⬜ **6.2** Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).

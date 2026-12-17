@@ -1,3 +1,4 @@
+import { numero } from './catalogo';
 import type { EstadoConversacion } from './gasto';
 import { AGENTE, esAgente, type Proveedor } from './ia';
 
@@ -284,3 +285,12 @@ export function conFechasEnOrden<F extends { desde: string; hasta: string }>(
 
 /** Texto para el estado de la página cuando se intercambiaron las fechas. */
 export const AVISO_FECHAS = ' Se intercambiaron las fechas «Desde» y «Hasta».';
+
+/** «1 útil», «2 útiles, 1 no útil» o «Sin calificar», en texto como el diseño. */
+export function textoCalificaciones(positivas: number, negativas: number): string {
+  const partes = [
+    positivas > 0 ? `${numero(positivas)} ${positivas === 1 ? 'útil' : 'útiles'}` : null,
+    negativas > 0 ? `${numero(negativas)} ${negativas === 1 ? 'no útil' : 'no útiles'}` : null,
+  ].filter(Boolean);
+  return partes.length > 0 ? partes.join(', ') : 'Sin calificar';
+}

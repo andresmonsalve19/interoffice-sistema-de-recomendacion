@@ -3,9 +3,10 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+import { EncabezadoPagina } from '../../../componentes/pagina';
 import {
   BarraFiltros,
-  ENLACE,
+  ENLACE_FILA,
   ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
@@ -20,16 +21,17 @@ import {
   valorDe,
 } from '../../../componentes/tabla';
 import { Campo, Selector } from '../../../componentes/ui';
-import { fechaHora, type Lista, numero, type Pagina } from '../../../lib/catalogo';
+import { fechaHora24, type Lista, numero, type Pagina } from '../../../lib/catalogo';
 import {
   AVISO_FECHAS,
   type ConversacionFila,
   conFechasEnOrden,
   NOMBRE_RETRO,
   PATRON_LISTA,
+  textoCalificaciones,
 } from '../../../lib/conversaciones';
 import { useConsulta } from '../../../lib/datos';
-import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../lib/filtros';
+import { consulta, leerFiltros, leerPagina } from '../../../lib/filtros';
 import { NOMBRE_ESTADO_CONVERSACION, usd } from '../../../lib/gasto';
 
 const POR_PAGINA = 50;
@@ -62,15 +64,12 @@ function Conversaciones() {
   const datos = conversaciones.datos;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">Conversaciones</h1>
-        <p className="mt-1 text-suave">
-          Las conversaciones de los clientes con el asesor, de la más reciente a la más antigua, con
-          las fechas en la hora de Colombia. Abrir una queda registrado en la auditoría: lo que
-          escribe el cliente puede traer datos personales.
-        </p>
-      </div>
+    <div className="flex flex-col gap-[18px]">
+      <EncabezadoPagina
+        titulo="Conversaciones"
+        total={datos?.total ?? null}
+        descripcion="Abrir una conversación queda en la auditoría."
+      />
 
       {filtros.clienteId ? (
         <p className="flex flex-wrap items-center gap-x-4 text-sm text-tinta">
@@ -90,25 +89,24 @@ function Conversaciones() {
       <BarraFiltros
         nombre="conversaciones"
         valores={filtros}
-        hrefLimpiar="/conversaciones"
-        hayFiltros={hayFiltros(filtros)}
-        alFiltrar={(valores) => {
-          // Si van al revés, la página las ordena al leerlas y lo dice.
-          router.push(
-            `/conversaciones${consulta({
-              desde: valorDe(valores, 'desde'),
-              hasta: valorDe(valores, 'hasta'),
-              estado: valorDe(valores, 'estado'),
-              lista: valorDe(valores, 'lista'),
-              retro: valorDe(valores, 'retro'),
-              // El cliente no es un campo del formulario: se conserva el de la dirección.
-              clienteId: filtros.clienteId,
-            })}`,
-          );
+        enVivo
+        // Diseño: columnas iguales de 180 px como mínimo.
+        clase="[&>*]:flex-[1_1_180px]"
+        alFiltrar={(valores, { reemplazar }) => {
+          // Si las fechas van al revés, la página las ordena al leerlas y lo dice.
+          const destino = `/conversaciones${consulta({
+            estado: valorDe(valores, 'estado'),
+            lista: valorDe(valores, 'lista'),
+            desde: valorDe(valores, 'desde'),
+            hasta: valorDe(valores, 'hasta'),
+            retro: valorDe(valores, 'retro'),
+            // El cliente no es un campo del formulario: se conserva el de la dirección.
+            clienteId: filtros.clienteId,
+          })}`;
+          if (reemplazar) router.replace(destino, { scroll: false });
+          else router.push(destino, { scroll: false });
         }}
       >
-        <Campo etiqueta="Desde" name="desde" type="date" defaultValue={filtros.desde} />
-        <Campo etiqueta="Hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
         <Selector
           etiqueta="Estado"
           name="estado"
@@ -124,9 +122,12 @@ function Conversaciones() {
           defaultValue={filtros.lista}
           ayuda={listas.error ? 'No se pudieron cargar las listas.' : undefined}
           opciones={(listas.datos?.filas ?? []).map(
-            (lista) => [String(lista.numero), `Lista ${lista.numero}: ${lista.nombre}`] as const,
+            (lista) => [String(lista.numero), `Lista ${lista.numero}`] as const,
           )}
         />
+        <Campo etiqueta="Desde" name="desde" type="date" defaultValue={filtros.desde} />
+        <Campo etiqueta="Hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
+        {/* No está en el diseño; el usuario pidió conservarlo (docs/11 §5, etapa 6). */}
         <Selector
           etiqueta="Calificación"
           name="retro"
@@ -146,119 +147,97 @@ function Conversaciones() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-suave">
+      {intercambiadas ? <p className="text-sm text-suave">{AVISO_FECHAS.trim()}</p> : null}
+      {/* Cuántas quedan con los filtros: se anuncia al filtrar en vivo. */}
+      <p role="status" className="sr-only">
         {conversaciones.cargando
           ? 'Cargando conversaciones…'
           : datos
-            ? `${numero(datos.total)} ${datos.total === 1 ? 'conversación' : 'conversaciones'}.${
-                conversaciones.error
-                  ? ' No se pudo actualizar; se muestran los datos anteriores.'
-                  : ''
-              }${intercambiadas ? AVISO_FECHAS : ''}`
+            ? `${numero(datos.total)} ${datos.total === 1 ? 'conversación' : 'conversaciones'}.`
             : ''}
       </p>
 
       {datos ? (
-        <>
-          <Tabla titulo="Conversaciones" ocupada={conversaciones.cargando}>
-            <Encabezado>
-              <th scope="col" className={TH}>
-                Inicio
-              </th>
-              <th scope="col" className={TH}>
-                Cliente
-              </th>
-              <th scope="col" className={TH}>
-                Lista
-              </th>
-              <th scope="col" className={TH}>
-                Estado
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Mensajes
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Cotizaciones
-              </th>
-              <th scope="col" className={TH}>
-                Calificaciones
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Costo IA
-              </th>
-            </Encabezado>
-            <tbody>
-              {datos.filas.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className={`${TD} py-6! text-center text-suave!`}>
-                    No hay conversaciones con estos filtros.
-                  </td>
-                </tr>
-              ) : null}
-              {datos.filas.map((fila) => (
-                <tr key={fila.id} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                    <Link href={`/conversaciones/${fila.id}`} className={`font-medium ${ENLACE}`}>
-                      {fechaHora(fila.createdAt)}
-                    </Link>
-                  </th>
-                  <td className={TD}>
-                    {fila.cliente ? (
-                      <>
-                        {fila.cliente.nombre}{' '}
-                        {fila.cliente.esPrueba ? <Etiqueta tono="apagado">Prueba</Etiqueta> : null}
-                      </>
-                    ) : (
-                      <SinDato texto="Sin identificar" />
-                    )}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>Lista {fila.lista}</td>
-                  <td className={TD}>
-                    <Etiqueta tono={fila.estado === 'ESCALADA' ? 'alerta' : 'neutro'}>
-                      {NOMBRE_ESTADO_CONVERSACION[fila.estado]}
-                    </Etiqueta>
-                  </td>
-                  <td className={`${TD} text-right tabular-nums`}>{numero(fila.mensajes)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{numero(fila.cotizaciones)}</td>
-                  <td className={TD}>
-                    <Calificaciones positivas={fila.positivas} negativas={fila.negativas} />
-                  </td>
-                  <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
-                    {usd(fila.costoUsd)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Tabla>
-          <Paginacion
-            nombre="conversaciones"
-            pagina={pagina}
-            porPagina={POR_PAGINA}
-            total={datos.total}
-            enPagina={datos.filas.length}
-            hrefDe={(otra) => `/conversaciones${consulta({ ...filtros, pagina: otra })}`}
-          />
-        </>
+        <Tabla
+          titulo="Conversaciones"
+          ocupada={conversaciones.cargando}
+          anchoMinimo={1000}
+          pie={
+            <Paginacion
+              nombre="conversaciones"
+              pagina={pagina}
+              porPagina={POR_PAGINA}
+              total={datos.total}
+              enPagina={datos.filas.length}
+              hrefDe={(otra) => `/conversaciones${consulta({ ...filtros, pagina: otra })}`}
+            />
+          }
+        >
+          <Encabezado>
+            <th scope="col" className={`${TH} w-[13%]`}>
+              Inicio
+            </th>
+            <th scope="col" className={`${TH} w-[20%]`}>
+              Cliente
+            </th>
+            <th scope="col" className={`${TH} w-[7%]`}>
+              Lista
+            </th>
+            <th scope="col" className={`${TH} w-[10%]`}>
+              Estado
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[10%]`}>
+              Mensajes
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[11%]`}>
+              Cotizaciones
+            </th>
+            <th scope="col" className={`${TH} w-[16%]`}>
+              Calificaciones
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[13%]`}>
+              Costo IA
+            </th>
+          </Encabezado>
+          <tbody>
+            {datos.filas.length === 0 ? (
+              <tr>
+                <td colSpan={8} className={`${TD} py-6! text-center text-suave!`}>
+                  No hay conversaciones con estos filtros.
+                </td>
+              </tr>
+            ) : null}
+            {datos.filas.map((fila) => (
+              <tr key={fila.id} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
+                  {/* Diseño `.boton-fila`: la fecha abre la conversación. */}
+                  <Link href={`/conversaciones/${fila.id}`} className={`cifra ${ENLACE_FILA}`}>
+                    {fechaHora24(fila.createdAt)}
+                  </Link>
+                </th>
+                <td className={TD}>
+                  {fila.cliente ? fila.cliente.nombre : <SinDato texto="Sin identificar" />}
+                </td>
+                <td className={`${TD} cifra`}>{fila.lista}</td>
+                <td className={TD}>
+                  <Etiqueta tono={TONO_ESTADO[fila.estado]}>
+                    {NOMBRE_ESTADO_CONVERSACION[fila.estado]}
+                  </Etiqueta>
+                </td>
+                <td className={`${TD} text-right tabular-nums`}>{numero(fila.mensajes)}</td>
+                <td className={`${TD} text-right tabular-nums`}>{numero(fila.cotizaciones)}</td>
+                <td className={TD}>{textoCalificaciones(fila.positivas, fila.negativas)}</td>
+                <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
+                  {usd(fila.costoUsd)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabla>
       ) : null}
     </div>
   );
 }
 
-/** «2 útiles, 1 no útil» en texto: no se apoya solo en íconos ni en color. */
-function Calificaciones({ positivas, negativas }: { positivas: number; negativas: number }) {
-  if (positivas === 0 && negativas === 0) return <SinDato texto="Sin calificaciones" />;
-  return (
-    <span className="flex flex-wrap gap-1">
-      {positivas > 0 ? (
-        <Etiqueta tono="bien">
-          {numero(positivas)} {positivas === 1 ? 'útil' : 'útiles'}
-        </Etiqueta>
-      ) : null}
-      {negativas > 0 ? (
-        <Etiqueta tono="alerta">
-          {numero(negativas)} {negativas === 1 ? 'no útil' : 'no útiles'}
-        </Etiqueta>
-      ) : null}
-    </span>
-  );
-}
+/** Diseño: activa en verde, cerrada en lila y escalada en ámbar. */
+const TONO_ESTADO = { ACTIVA: 'bien', CERRADA: 'neutro', ESCALADA: 'alerta' } as const;
