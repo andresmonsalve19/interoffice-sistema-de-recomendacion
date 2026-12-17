@@ -89,6 +89,19 @@ describe('flujo del tablero', () => {
     expect(await fallida.obtener('f', calcular)).toBe(3);
   });
 
+  it('guarda varias llaves a la vez y saca la menos usada', async () => {
+    const compartida = new Compartida<number>(60_000, 2);
+    let veces = 0;
+    const calcular = () => Promise.resolve(++veces);
+    expect(await compartida.obtener('a', calcular)).toBe(1);
+    expect(await compartida.obtener('b', calcular)).toBe(2);
+    // «a» se usó de nuevo: la menos usada es «b».
+    expect(await compartida.obtener('a', calcular)).toBe(1);
+    expect(await compartida.obtener('c', calcular)).toBe(3);
+    expect(await compartida.obtener('a', calcular)).toBe(1);
+    expect(await compartida.obtener('b', calcular)).toBe(4);
+  });
+
   it('arma un evento SSE en una sola línea de datos', () => {
     expect(eventoSse('resumen', { texto: 'a\nb' })).toBe(
       'event: resumen\ndata: {"texto":"a\\nb"}\n\n',

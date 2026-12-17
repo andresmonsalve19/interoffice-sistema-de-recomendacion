@@ -413,7 +413,8 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect(resumenes[0]?.hoy.costoUsd).toBe(0);
         expect(resumenes.at(-1)?.hoy.costoUsd).toBe(0.125);
       },
-      { gasto: { ...RAPIDO, duracionMaxMs: 600 } },
+      // Margen para dos ciclos aunque el resumen del periodo tarde más.
+      { gasto: { ...RAPIDO, duracionMaxMs: 2_000 } },
     );
   });
 

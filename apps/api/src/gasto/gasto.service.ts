@@ -56,6 +56,8 @@ export const OPCIONES_GASTO_DEFECTO: OpcionesGasto = {
 
 /** Conversaciones más costosas del mes que muestra el tablero. */
 export const MAX_CONVERSACIONES = 10;
+/** Cuánto se reusan las cuentas de un periodo que ya terminó. */
+export const VIGENCIA_CERRADO_MS = 10 * 60_000;
 
 /** Llave del bloqueo de Postgres que ordena dos cambios del presupuesto a la vez. */
 const BLOQUEO_PRESUPUESTO = 4_005_001;
@@ -149,13 +151,33 @@ export class GastoService {
     @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
   ) {
     this.firmas = new Compartida<string>(opciones.intervaloMs / 2);
-    this.resumenes = new Compartida<Resumen>(opciones.intervaloMs);
+    // Una llave por firma y periodo; tantas como flujos caben abiertos.
+    this.resumenes = new Compartida<Resumen>(opciones.intervaloMs, opciones.maxTotal);
+    // Dos por flujo: el periodo y el de comparar.
+    this.cerrados = new Compartida<unknown>(VIGENCIA_CERRADO_MS, opciones.maxTotal * 2);
   }
 
   /** Una sola firma por medio intervalo, sin importar cuántos flujos haya abiertos. */
   private readonly firmas: Compartida<string>;
-  /** Un solo resumen por firma y por intervalo. */
+  /** Un resumen por firma, periodo e intervalo, con hasta `maxTotal` periodos a la vez. */
   private readonly resumenes: Compartida<Resumen>;
+  /**
+   * Las cuentas de un periodo que terminó antes de hoy: un gasto nuevo no las cambia (la firma
+   * solo mira el mes), así que no se repiten con cada gasto. Duran `VIGENCIA_CERRADO_MS` por si
+   * el borrado nocturno quita la conversación de alguna llamada.
+   */
+  private readonly cerrados: Compartida<unknown>;
+
+  /** Calcula, o reusa si el periodo ya está cerrado. */
+  private delRango<T>(
+    tipo: string,
+    rango: RangoDias,
+    hoy: string,
+    calcular: () => Promise<T>,
+  ): Promise<T> {
+    if (rango.hasta >= hoy) return calcular();
+    return this.cerrados.obtener(`${tipo}#${rango.desde}#${rango.hasta}`, calcular) as Promise<T>;
+  }
 
   /**
    * La firma para los flujos (auditoría de la 4.5): cada flujo puede ver un cambio hasta medio
@@ -180,6 +202,7 @@ export class GastoService {
     const ahora = this.opciones.ahora();
     const p = periodos(ahora);
     const periodo = elegido ?? periodoPorDefecto(p);
+    const comparar = periodo.comparar;
     const enMes = { createdAt: { gte: p.inicioMes, lt: p.finMes } };
     const enHoy = { createdAt: { gte: p.inicioHoy, lt: p.finHoy } };
 
@@ -188,8 +211,8 @@ export class GastoService {
       this.bd.usageEvent.aggregate({ where: enMes, ...SUMA }),
       this.bd.usageEvent.groupBy({ by: ['agente'], where: enHoy, _sum: { costoUsd: true } }),
       this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
-      this.gastoDelRango(periodo.rango),
-      periodo.comparar ? this.totalDelRango(periodo.comparar) : null,
+      this.delRango('gasto', periodo.rango, p.hoy, () => this.gastoDelRango(periodo.rango)),
+      comparar ? this.delRango('total', comparar, p.hoy, () => this.totalDelRango(comparar)) : null,
     ]);
 
     const economico = presupuesto ? economicoDe(presupuesto) : null;
