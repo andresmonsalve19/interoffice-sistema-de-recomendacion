@@ -12,7 +12,7 @@ import {
   useState,
 } from 'react';
 import { type PeriodoElegido, SelectorPeriodo } from '../../../componentes/periodo';
-import { ErrorCarga } from '../../../componentes/tabla';
+import { ErrorCarga, ESPERA_LISTA_MS, SinDato } from '../../../componentes/tabla';
 import {
   Cifra,
   type ListaPotencial,
@@ -63,6 +63,8 @@ const RECIENTES_INICIALES: Rapido[] = ['d7', 'mes', 'mesPas'];
 const LISTAS = ['', '1', '2'] as const;
 const TIPOS = ['', 'EMPRESA', 'PERSONA_NATURAL'] as const;
 const DIAS_VUELVEN = ['30', '60', '90'] as const;
+/** Espera con la sección quieta antes de pedir las listas con nombres (quedan en la auditoría). */
+const ESPERA_LISTAS_MS = 400;
 
 /** Los trazos de los iconos de las secciones (diseño `SECS`). */
 const ICONO_SECCION: Record<Seccion, string> = {
@@ -148,19 +150,28 @@ function Tablero() {
   const [mensaje, setMensaje] = useState<ReturnType<typeof resultadoDeError> | null>(null);
   const [descargado, setDescargado] = useState<string | null>(null);
   const descarga = useEnvio();
+  const barra = useRef<HTMLDivElement>(null);
+  useMargenDeLaBarra(barra);
 
   const comparar = periodo.comparar ? anteriorDe(periodo.id, periodo.rango) : null;
   const filtros = { lista, tipo };
-  const consulta = consultaTablero(periodo.rango, comparar, filtros);
+  // Hasta saber el «hoy» de la API, se pide sin periodo (este mes): un equipo con la fecha corrida
+  // pediría un día futuro y la API lo rechazaría sin decir qué día es hoy.
+  const conPeriodo = hoyApi !== null || periodo.id === 'pers';
+  const consulta = conPeriodo
+    ? consultaTablero(periodo.rango, comparar, filtros)
+    : soloFiltros(filtros);
   const {
     datos: resumen,
     error,
     cargando,
     recargar,
   } = useConsulta<ResumenTablero>(`tablero${consulta}`);
-  // Las listas con nombres solo se piden (y quedan en la auditoría) al abrir su sección.
+  // Las listas con nombres solo se piden (y quedan en la auditoría) al abrir su sección y
+  // quedarse en ella: pasar con las flechas por la pestaña no las pide.
+  const quieta = useQuieta(seccion, ESPERA_LISTAS_MS);
   const clientes = useConsulta<ClientesTablero>(
-    pideClientes(seccion)
+    pideClientes(seccion) && quieta === seccion && conPeriodo
       ? `tablero/clientes${consultaTablero(periodo.rango, null, filtros, { dias })}`
       : null,
   );
@@ -202,7 +213,7 @@ function Tablero() {
       try {
         const recibido = await pedir<ArchivoDescargado>(
           `tablero/excel${consultaTablero(periodo.rango, null, filtros, { dias })}`,
-          { formato: 'archivo' },
+          { formato: 'archivo', accion: 'descargar el tablero con los nombres de los clientes' },
         );
         const nombre = recibido.nombre ?? 'tablero.xlsx';
         guardarArchivo(recibido, nombre);
@@ -242,9 +253,11 @@ function Tablero() {
       <RegionMensaje mensaje={descargado} tono="exito" />
 
       <div
+        ref={barra}
         role="group"
         aria-label="Periodo y filtros"
-        className="sticky top-0 z-[5] flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5 border-b border-filete bg-sol pt-3 pb-3.5 max-[900px]:static"
+        // Fija solo en el computador: debajo de `lg` la cabecera del celular ya ocupa el tope.
+        className="sticky top-0 z-[5] flex flex-wrap items-end justify-between gap-x-4 gap-y-2.5 border-b border-filete bg-sol pt-3 pb-3.5 max-lg:static"
       >
         <div className="flex flex-wrap items-end gap-3">
           <SelectorPeriodo
@@ -284,7 +297,13 @@ function Tablero() {
       ) : resumen ? (
         <div aria-busy={!alDia} className={`flex flex-col gap-[18px] ${alDia ? '' : 'opacity-60'}`}>
           {error ? <ErrorCarga mensaje={error} alReintentar={recargar} desactualizado /> : null}
-          <Cifras resumen={resumen} alVerCostos={() => cambiarDireccion({ seccion: 'costos' })} />
+          <Cifras
+            resumen={resumen}
+            alVerCostos={() => {
+              cambiarDireccion({ seccion: 'costos' });
+              document.getElementById('seccion-costos')?.focus();
+            }}
+          />
           <Secciones
             actual={seccion}
             cuentaLlamar={resumen.paraLlamarHoy}
@@ -333,10 +352,79 @@ function Tablero() {
           </Secciones>
         </div>
       ) : (
-        <p className="text-suave">Cargando el tablero…</p>
+        <Esqueleto />
       )}
     </div>
   );
+}
+
+/**
+ * Mientras llega el primer tablero: las seis cifras, la franja de pestañas y una sección vacías,
+ * a su altura final, para que nada salte al llegar (el parpadeo respeta «reducir movimiento»).
+ */
+function Esqueleto() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-[18px]">
+      <p role="status" className="sr-only">
+        Cargando el tablero…
+      </p>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div
+            key={i}
+            className="h-[104px] rounded-xl border border-filete bg-white motion-safe:animate-pulse"
+          />
+        ))}
+      </div>
+      <div className="h-[58px] rounded-tarjeta bg-[#f1ebdd]" />
+      <div className="h-[420px] rounded-tarjeta border border-filete bg-arena-media motion-safe:animate-pulse" />
+    </div>
+  );
+}
+
+/** El último valor que se quedó quieto `ms` (al principio, ninguno). */
+function useQuieta<T>(valor: T, ms: number): T | null {
+  const [quieta, setQuieta] = useState<T | null>(null);
+  useEffect(() => {
+    const espera = setTimeout(() => setQuieta(valor), ms);
+    return () => clearTimeout(espera);
+  }, [valor, ms]);
+  return quieta;
+}
+
+/**
+ * La barra fija de filtros no debe tapar lo que recibe el foco (WCAG 2.4.11): mientras está fija,
+ * la página deja ese alto arriba al desplazarse hasta un elemento.
+ */
+function useMargenDeLaBarra(barra: { current: HTMLDivElement | null }) {
+  useEffect(() => {
+    const elemento = barra.current;
+    if (!elemento) return;
+    const raiz = document.documentElement;
+    const antes = raiz.style.scrollPaddingTop;
+    const medir = () => {
+      const fija = getComputedStyle(elemento).position === 'sticky';
+      raiz.style.scrollPaddingTop = fija ? `${elemento.offsetHeight + 16}px` : antes;
+    };
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(elemento);
+    window.addEventListener('resize', medir);
+    return () => {
+      observador.disconnect();
+      window.removeEventListener('resize', medir);
+      raiz.style.scrollPaddingTop = antes;
+    };
+  }, [barra]);
+}
+
+/** La consulta solo con los filtros (sin periodo: la API da este mes). */
+function soloFiltros(filtros: { lista: string; tipo: string }): string {
+  const parametros = new URLSearchParams();
+  if (filtros.lista) parametros.set('lista', filtros.lista);
+  if (filtros.tipo) parametros.set('tipo', filtros.tipo);
+  const texto = parametros.toString();
+  return texto ? `?${texto}` : '';
 }
 
 /** Un filtro de la barra (diseño `.tb-sel`): cambia el tablero al elegir. */
@@ -352,6 +440,21 @@ function Filtro({
   alCambiar: (valor: string) => void;
 }) {
   const id = useId();
+  // Con las flechas sobre la lista cerrada, cada opción cambiaría el tablero: se espera a que
+  // se quede quieta (como `BarraFiltros`).
+  const [local, setLocal] = useState(valor);
+  const [anterior, setAnterior] = useState(valor);
+  if (valor !== anterior) {
+    setAnterior(valor);
+    setLocal(valor);
+  }
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (espera.current) clearTimeout(espera.current);
+    },
+    [],
+  );
   return (
     <div className="flex flex-col gap-1">
       {/* La etiqueta no envuelve la lista: su nombre sería también el texto de las opciones. */}
@@ -360,8 +463,13 @@ function Filtro({
       </label>
       <select
         id={id}
-        value={valor}
-        onChange={(evento) => alCambiar(evento.target.value)}
+        value={local}
+        onChange={(evento) => {
+          const elegido = evento.target.value;
+          setLocal(elegido);
+          if (espera.current) clearTimeout(espera.current);
+          espera.current = setTimeout(() => alCambiar(elegido), ESPERA_LISTA_MS);
+        }}
         className={`min-h-12 rounded-campo border border-[#d9d0bc] bg-white px-3 text-sm font-medium text-tinta ${FOCO}`}
       >
         {opciones.map(([clave, nombre]) => (
@@ -378,12 +486,20 @@ function Filtro({
 function Cifras({ resumen, alVerCostos }: { resumen: ResumenTablero; alVerCostos: () => void }) {
   const { actual: k, anterior: a } = resumen.cifras;
   const porCot = resumen.costos.porCotizacionUsd;
+  const valores = [
+    pesos(k.valorSinIva),
+    k.ticketPromedio === null ? '' : pesos(k.ticketPromedio),
+    dolares(k.iaUsd),
+  ];
+  // Toda la fila a 22 px si alguna cifra es larga: así no se parte y las seis quedan parejas.
+  const compacta = valores.some((v) => v.length > 9);
   return (
     <section
       aria-label="Resumen del periodo"
-      className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3"
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3"
     >
       <Cifra
+        compacta={compacta}
         titulo="Conversaciones"
         valor={entero(k.conversaciones)}
         detalle={
@@ -391,6 +507,7 @@ function Cifras({ resumen, alVerCostos }: { resumen: ResumenTablero; alVerCostos
         }
       />
       <Cifra
+        compacta={compacta}
         titulo="Cotizaciones"
         valor={entero(k.cotizaciones)}
         detalle={
@@ -398,18 +515,29 @@ function Cifras({ resumen, alVerCostos }: { resumen: ResumenTablero; alVerCostos
         }
       />
       <Cifra
+        compacta={compacta}
         titulo="Valor cotizado sin IVA"
         valor={pesos(k.valorSinIva)}
         detalle={<TextoCambio cambio={a ? cambioPorcentual(k.valorSinIva, a.valorSinIva) : null} />}
       />
       <Cifra
+        compacta={compacta}
         titulo="Ticket promedio"
-        valor={k.ticketPromedio === null ? '—' : pesos(k.ticketPromedio)}
+        valor={
+          k.ticketPromedio === null ? <SinDato texto="Sin cotizaciones" /> : pesos(k.ticketPromedio)
+        }
         detalle="por cotización, sin IVA"
       />
       <Cifra
+        compacta={compacta}
         titulo="Conversan y cotizan"
-        valor={k.conversanYCotizanPct === null ? '—' : porcentaje(k.conversanYCotizanPct)}
+        valor={
+          k.conversanYCotizanPct === null ? (
+            <SinDato texto="Sin conversaciones" />
+          ) : (
+            porcentaje(k.conversanYCotizanPct)
+          )
+        }
         detalle={
           <TextoCambio
             cambio={a ? cambioEnPuntos(k.conversanYCotizanPct, a.conversanYCotizanPct) : null}
@@ -417,6 +545,7 @@ function Cifras({ resumen, alVerCostos }: { resumen: ResumenTablero; alVerCostos
         }
       />
       <Cifra
+        compacta={compacta}
         titulo="Costo de la IA"
         valor={dolares(k.iaUsd)}
         detalle={
@@ -450,7 +579,8 @@ function Secciones({
   const lista = useRef<HTMLDivElement>(null);
   const anterior = useRef<HTMLButtonElement>(null);
   const siguiente = useRef<HTMLButtonElement>(null);
-  const indice = SECCIONES.indexOf(actual);
+  const indiceActual = SECCIONES.indexOf(actual);
+  const indice = indiceActual;
   const ultimo = SECCIONES.length - 1;
 
   // La elegida a la vista en la fila que se desliza (en el celular), sin mover la página.
@@ -467,6 +597,10 @@ function Secciones({
 
   function alTecla(evento: KeyboardEvent<HTMLDivElement>) {
     if (evento.altKey || evento.ctrlKey || evento.metaKey) return;
+    // Desde la pestaña enfocada: la dirección se pone al día después, y varias flechas seguidas
+    // calcularían con la sección vieja.
+    const enfocada = botones.current.findIndex((b) => b === document.activeElement);
+    const indice = enfocada >= 0 ? enfocada : indiceActual;
     const destino =
       evento.key === 'ArrowRight'
         ? indice === ultimo
@@ -488,10 +622,15 @@ function Secciones({
   }
 
   /** «Anterior» y «Siguiente»: si el botón pulsado desaparece (en la punta), el foco pasa al otro. */
+  /** «Anterior» y «Siguiente»: el foco y la vista van al principio de la sección nueva. */
   function pasar(destino: number) {
     alCambiar(SECCIONES[destino]!);
-    if (destino === 0) siguiente.current?.focus();
-    else if (destino === ultimo) anterior.current?.focus();
+    const panel = document.getElementById('panel-seccion');
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView({
+      block: 'start',
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   }
 
   return (
@@ -520,7 +659,7 @@ function Secciones({
               onClick={() => alCambiar(s)}
               className={`flex min-h-12 flex-[1_0_auto] cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-accion-osc ${
                 elegida
-                  ? 'bg-white text-indigo shadow-[0_1px_3px_rgba(27,31,59,.12),0_0_0_1px_var(--color-filete)]'
+                  ? 'bg-white text-indigo shadow-[inset_0_-3px_0_var(--color-indigo),0_1px_3px_rgba(27,31,59,.12),0_0_0_1px_var(--color-filete)]'
                   : 'text-[#4a4d63] hover:bg-white/60 hover:text-tinta'
               }`}
             >
@@ -553,24 +692,33 @@ function Secciones({
       >
         {children}
       </div>
-      <nav aria-label="Pasar de sección" className="flex items-center justify-between gap-3">
-        {indice > 0 ? (
-          <BotonPaso ref={anterior} alPulsar={() => pasar(indice - 1)} direccion="anterior">
-            {NOMBRE_SECCION[SECCIONES[indice - 1]!]}
-          </BotonPaso>
-        ) : (
-          <span />
-        )}
-        <span className="text-[13px] text-suave">
+      <nav
+        aria-label="Pasar de sección"
+        className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 max-[640px]:grid-cols-2"
+      >
+        <span className="text-center text-[13px] text-suave max-[640px]:col-span-2 max-[640px]:row-start-1 min-[641px]:col-start-2 min-[641px]:row-start-1">
           Sección {indice + 1} de {SECCIONES.length}
         </span>
+        {indice > 0 ? (
+          <BotonPaso
+            ref={anterior}
+            alPulsar={() => pasar(indice - 1)}
+            direccion="anterior"
+            clase="justify-self-start min-[641px]:col-start-1 min-[641px]:row-start-1"
+          >
+            {NOMBRE_SECCION[SECCIONES[indice - 1]!]}
+          </BotonPaso>
+        ) : null}
         {indice < ultimo ? (
-          <BotonPaso ref={siguiente} alPulsar={() => pasar(indice + 1)} direccion="siguiente">
+          <BotonPaso
+            ref={siguiente}
+            alPulsar={() => pasar(indice + 1)}
+            direccion="siguiente"
+            clase="col-start-2 justify-self-end min-[641px]:col-start-3 min-[641px]:row-start-1"
+          >
             {NOMBRE_SECCION[SECCIONES[indice + 1]!]}
           </BotonPaso>
-        ) : (
-          <span />
-        )}
+        ) : null}
       </nav>
     </>
   );
@@ -580,11 +728,13 @@ function BotonPaso({
   ref,
   alPulsar,
   direccion,
+  clase,
   children,
 }: {
   ref: Ref<HTMLButtonElement>;
   alPulsar: () => void;
   direccion: 'anterior' | 'siguiente';
+  clase: string;
   children: ReactNode;
 }) {
   const flecha = (
@@ -601,7 +751,7 @@ function BotonPaso({
       ref={ref}
       type="button"
       onClick={alPulsar}
-      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] border border-[#d9d0bc] bg-white px-4 text-sm font-semibold text-indigo hover:border-indigo ${FOCO}`}
+      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] border border-[#d9d0bc] bg-white px-4 text-sm font-semibold whitespace-nowrap text-indigo hover:border-indigo ${clase} ${FOCO}`}
     >
       {direccion === 'anterior' ? flecha : null}
       <span className="sr-only">

@@ -33,6 +33,7 @@ export interface Embudo {
   reciben: number;
   mensajesHastaCotizar: number | null;
   minutosHastaCotizar: number | null;
+  quitadosVeces: number;
   quitados: { nombre: string; veces: number; unidades: number }[];
 }
 
@@ -102,10 +103,14 @@ export interface ClienteTablero {
   nombre: string;
   tipo: TipoCliente;
   lista: number;
+  /** Dato ficticio del piloto. */
+  esPrueba: boolean;
 }
 
 export interface ClientesTablero {
   diasSinVolver: number;
+  /** Cuántos hay en cada grupo, de todos (la lista `mejores` va cortada por grupo). */
+  grupos: Record<Grupo, number>;
   potenciales: {
     llamar: {
       cliente: ClienteTablero;
@@ -311,8 +316,8 @@ export function textoMinutos(minutos: number): string {
   return resto === 0 ? `${horas} h` : `${horas} h ${resto} min`;
 }
 
-/** Las horas del mapa del diseño: de 7 a 18 (la jornada de comercial). */
-export const HORAS_MAPA = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
+/** La franja mínima del mapa, la del diseño: de 7 a 18 (la jornada de comercial). */
+export const FRANJA_MAPA = { desde: 7, hasta: 18 } as const;
 export const DIAS_MAPA = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'] as const;
 export const DIAS_MAPA_LARGOS = [
   'lunes',
@@ -328,6 +333,23 @@ export const DIAS_MAPA_LARGOS = [
 export const ESCALA_MAPA = ['#F1F0FA', '#D5D6F0', '#A9ACE0', '#6D71C4', '#2D318C'] as const;
 
 /**
+ * Las horas que muestra el mapa: de 7 a 18 y, si hubo conversaciones antes o después, desde la
+ * primera hasta la última (esconder la noche engañaría sobre cuándo llegan los clientes).
+ */
+export function horasDelMapa(mapa: readonly (readonly number[])[]): number[] {
+  let desde: number = FRANJA_MAPA.desde;
+  let hasta: number = FRANJA_MAPA.hasta;
+  for (const fila of mapa) {
+    fila.forEach((valor, hora) => {
+      if (valor <= 0) return;
+      desde = Math.min(desde, hora);
+      hasta = Math.max(hasta, hora);
+    });
+  }
+  return Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i);
+}
+
+/**
  * El tono de una celda frente a la celda más alta del periodo: 0 sin conversaciones y de 1 a 4
  * por cuartos del máximo (con números absolutos, un mes con mucho tráfico se vería todo oscuro).
  */
@@ -336,31 +358,33 @@ export function nivelMapa(valor: number, maximo: number): number {
   return Math.min(4, Math.max(1, Math.ceil((valor / maximo) * 4)));
 }
 
-/** Las conversaciones fuera de la franja del mapa, para no esconderlas. */
-export function fueraDeHorario(mapa: readonly (readonly number[])[]): number {
-  const dentro = new Set<number>(HORAS_MAPA);
-  return mapa.reduce(
-    (suma, fila) => suma + fila.reduce((s, v, hora) => (dentro.has(hora) ? s : s + v), 0),
-    0,
-  );
+/** «lunes 9:00 · 3 conversaciones». */
+export function textoCelda(dia: number, hora: number, valor: number): string {
+  return `${DIAS_MAPA_LARGOS[dia] ?? ''} ${hora}:00 · ${ENTERO.format(valor)} ${
+    valor === 1 ? 'conversación' : 'conversaciones'
+  }`;
 }
 
-/** Las dos horas de más conversaciones, para describir el mapa en una frase. */
+/**
+ * El mapa en una frase: cuántas hubo y las horas de más conversaciones (si hay más de una con el
+ * mismo máximo, cuántas son, en vez de nombrar dos al azar).
+ */
 export function resumenMapa(mapa: readonly (readonly number[])[]): string {
   const celdas = mapa.flatMap((fila, dia) => fila.map((valor, hora) => ({ dia, hora, valor })));
   const total = celdas.reduce((s, c) => s + c.valor, 0);
   if (total === 0) return 'Sin conversaciones en el periodo.';
-  const altas = celdas
-    .filter((c) => c.valor > 0)
-    .sort((a, b) => b.valor - a.valor || a.dia - b.dia || a.hora - b.hora)
-    .slice(0, 2)
-    .map(
-      (c) =>
-        `${DIAS_MAPA_LARGOS[c.dia]} a las ${c.hora}:00 (${ENTERO.format(c.valor)} ${
-          c.valor === 1 ? 'conversación' : 'conversaciones'
-        })`,
-    );
-  return `${ENTERO.format(total)} ${total === 1 ? 'conversación' : 'conversaciones'} en el periodo. Más concurridas: ${altas.join(' y ')}.`;
+  const maximo = Math.max(...celdas.map((c) => c.valor));
+  const altas = celdas.filter((c) => c.valor === maximo);
+  const inicio = `${ENTERO.format(total)} ${total === 1 ? 'conversación' : 'conversaciones'} en el periodo.`;
+  if (altas.length > 2) {
+    return `${inicio} ${altas.length} horas empatan con el máximo, ${ENTERO.format(maximo)} ${
+      maximo === 1 ? 'conversación' : 'conversaciones'
+    }.`;
+  }
+  const nombres = altas.map((c) => `${DIAS_MAPA_LARGOS[c.dia]} a las ${c.hora}:00`);
+  return `${inicio} Más concurrida${altas.length > 1 ? 's' : ''}: ${nombres.join(' y ')}, con ${ENTERO.format(maximo)} ${
+    maximo === 1 ? 'conversación' : 'conversaciones'
+  }.`;
 }
 
 /** «2026-12-15T14:05:00Z» → «15/12/2026», en la hora de Colombia. */

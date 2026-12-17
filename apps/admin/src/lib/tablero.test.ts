@@ -5,10 +5,11 @@ import {
   consultaTablero,
   dondeSePierden,
   type Embudo,
-  fueraDeHorario,
+  horasDelMapa,
   nivelMapa,
   pasosDelEmbudo,
   resumenMapa,
+  textoCelda,
   textoCorreosPorTipo,
   textoMinutos,
 } from './tablero';
@@ -22,6 +23,7 @@ const embudo = (valores: Partial<Embudo> = {}): Embudo => ({
   reciben: 38,
   mensajesHastaCotizar: null,
   minutosHastaCotizar: null,
+  quitadosVeces: 0,
   quitados: [],
   ...valores,
 });
@@ -59,19 +61,23 @@ describe('tablero del Inicio', () => {
     ).toBeNull();
   });
 
-  it('el mapa de horarios: tono por cuartos del máximo y lo que queda fuera', () => {
+  it('el mapa de horarios: tono por cuartos del máximo, horas según los datos y resumen', () => {
     expect(nivelMapa(0, 10)).toBe(0);
     expect(nivelMapa(1, 10)).toBe(1);
     expect(nivelMapa(5, 10)).toBe(2);
     expect(nivelMapa(10, 10)).toBe(4);
     const mapa = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
+    expect(horasDelMapa(mapa)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    expect(resumenMapa(mapa)).toBe('Sin conversaciones en el periodo.');
     mapa[1]![9] = 3;
     mapa[1]![22] = 2;
     mapa[3]![10] = 1;
-    expect(fueraDeHorario(mapa)).toBe(2);
+    expect(horasDelMapa(mapa).at(-1)).toBe(22);
+    expect(horasDelMapa(mapa)[0]).toBe(7);
     expect(resumenMapa(mapa)).toBe(
-      '6 conversaciones en el periodo. Más concurridas: martes a las 9:00 (3 conversaciones) y martes a las 22:00 (2 conversaciones).',
+      '6 conversaciones en el periodo. Más concurrida: martes a las 9:00, con 3 conversaciones.',
     );
+    expect(textoCelda(0, 7, 1)).toBe('lunes 7:00 · 1 conversación');
   });
 
   it('textos del correo y del tiempo', () => {

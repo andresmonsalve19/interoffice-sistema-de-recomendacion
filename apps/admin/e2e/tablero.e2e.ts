@@ -1,5 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
-import { crearCotizacionDePrueba, primerIngreso } from './admin';
+import {
+  codigoTotp,
+  CONTRASENA_E2E,
+  crearCotizacionDePrueba,
+  esperarCodigoNuevo,
+  primerIngreso,
+} from './admin';
 
 /**
  * Tablero del negocio del Inicio (docs/11, etapa 9; ADR-044): el periodo y los filtros, las
@@ -9,9 +15,20 @@ import { crearCotizacionDePrueba, primerIngreso } from './admin';
 test.describe.configure({ mode: 'serial' });
 
 let pagina: Page;
+let secreto: string;
 const CAPTURAS = process.env['E2E_CAPTURAS'];
 /** Los errores de la consola del navegador mientras se usa el tablero (deben quedar en cero). */
 const errores: string[] = [];
+
+/** El Excel trae los nombres de todos: pide contraseña y código (reautenticación). */
+async function confirmarIdentidad() {
+  const dialogo = pagina.getByRole('dialog', { name: 'Confirme que es usted' });
+  await dialogo.waitFor();
+  await dialogo.getByLabel('Contraseña', { exact: true }).fill(CONTRASENA_E2E);
+  await esperarCodigoNuevo();
+  await dialogo.getByLabel('Número 1 de 6').fill(codigoTotp(secreto));
+  await dialogo.getByRole('button', { name: 'Confirmar' }).click();
+}
 
 async function capturar(nombre: string) {
   if (CAPTURAS) await pagina.screenshot({ path: `${CAPTURAS}/${nombre}.png`, fullPage: true });
@@ -19,10 +36,13 @@ async function capturar(nombre: string) {
 
 test.beforeAll(async ({ browser }) => {
   pagina = await browser.newPage({ viewport: { width: 1440, height: 980 } });
-  await primerIngreso(pagina);
+  ({ secreto } = await primerIngreso(pagina));
   crearCotizacionDePrueba();
   pagina.on('console', (mensaje) => {
-    if (mensaje.type() === 'error') errores.push(mensaje.text());
+    // El 403 del Excel es el que pide confirmar la identidad (reautenticación): es lo esperado.
+    if (mensaje.type() === 'error' && !/status of 403/.test(mensaje.text())) {
+      errores.push(mensaje.text());
+    }
   });
   pagina.on('pageerror', (error) => errores.push(error.message));
 });
@@ -81,6 +101,9 @@ test('«Anterior» y «Siguiente» pasan de sección', async () => {
   await expect(
     pagina.getByRole('heading', { name: 'Mejores clientes por cotización' }),
   ).toBeVisible();
+  // Las listas con nombres se piden después de 400 ms con la sección quieta.
+  await expect(pagina.getByRole('group', { name: 'Grupo de clientes' })).toBeVisible();
+  await expect(pagina.getByRole('button', { name: /^Todos \(\d+\)$/ })).toBeVisible();
   await capturar('3-mejores');
   for (const [boton, titulo, archivo] of [
     ['Demanda', 'Demanda de productos', '4-demanda'],
@@ -105,6 +128,7 @@ test('los filtros quedan en la dirección y «Descargar en Excel» baja el archi
 
   const descarga = pagina.waitForEvent('download');
   await pagina.getByRole('button', { name: 'Descargar en Excel' }).click();
+  await confirmarIdentidad();
   expect((await descarga).suggestedFilename()).toMatch(
     /^tablero-\d{4}-\d{2}-\d{2}-a-\d{4}-\d{2}-\d{2}\.xlsx$/,
   );

@@ -15,32 +15,26 @@ import {
   dondeSePierden,
   ESCALA_MAPA,
   fechaCorta,
-  fueraDeHorario,
   type Grupo,
-  HORAS_MAPA,
+  horasDelMapa,
   nivelMapa,
   NOMBRE_GRUPO,
   pasosDelEmbudo,
   type ResumenTablero,
   resumenMapa,
+  textoCelda,
   textoCorreosPorTipo,
   textoMinutos,
 } from '../lib/tablero';
-import {
-  ENLACE,
-  ENLACE_FILA,
-  Encabezado,
-  Etiqueta,
-  FILA,
-  SinDato,
-  Tabla,
-  TD,
-  TH,
-  TH_NUM,
-} from './tabla';
+import { ENLACE, Encabezado, Etiqueta, FILA, SinDato, Tabla, TD, TH, TH_NUM } from './tabla';
 import { FOCO } from './ui';
 
 const NUM = `${TD} text-right tabular-nums`;
+/**
+ * El nombre que abre la ficha, dentro de la fila: en línea, para que el subtítulo quede pegado
+ * (la fila ya pasa de 44 px y el objetivo de los 24 px de WCAG 2.5.8).
+ */
+const ENLACE_EN_FILA = `rounded-sm font-bold text-indigo underline underline-offset-3 hover:text-indigo-osc ${FOCO}`;
 const mayuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 const SUB = 'block text-xs font-normal text-suave';
 /** El encabezado de una fila (el nombre): a la izquierda, como las celdas. */
@@ -91,6 +85,7 @@ export function Cifra({
   href,
   alPulsar,
   borde,
+  compacta = false,
 }: {
   titulo: string;
   valor: ReactNode;
@@ -100,6 +95,8 @@ export function Cifra({
   alPulsar?: () => void;
   /** Un borde ámbar para la cifra que avisa (la proyección que pasa el tope). */
   borde?: 'aviso' | undefined;
+  /** Valor a 22 px en vez de 26: toda la fila lo usa si alguna cifra es larga (que no se parta). */
+  compacta?: boolean;
 }) {
   const clase = `flex min-w-0 flex-col gap-[3px] rounded-xl border bg-white px-4 py-3.5 text-left text-tinta ${
     borde === 'aviso' ? 'border-aviso-borde' : 'border-filete'
@@ -109,7 +106,7 @@ export function Cifra({
       <span className="text-[13px] font-semibold text-suave">{titulo}</span>
       <span
         className={`font-titulo leading-tight font-bold whitespace-nowrap tabular-nums ${
-          typeof valor === 'string' && valor.length > 9 ? 'text-[22px]' : 'text-[26px]'
+          compacta ? 'text-[22px]' : 'text-[26px]'
         } ${tono ?? 'text-tinta'}`}
       >
         {valor}
@@ -204,7 +201,7 @@ function Barras({
       {barras.map((barra) => (
         <li
           key={barra.clave}
-          className="grid grid-cols-[minmax(120px,220px)_1fr_auto] items-center gap-3 rounded-md text-sm hover:bg-arena-hover max-[520px]:grid-cols-[1fr_auto] max-[520px]:gap-y-1"
+          className="grid grid-cols-[minmax(120px,220px)_1fr_auto] items-center gap-3 text-sm max-[520px]:grid-cols-[1fr_auto] max-[520px]:gap-y-1"
         >
           <span className="min-w-0 break-words">
             {barra.nombre}
@@ -229,7 +226,7 @@ function Barras({
 }
 
 function Subtitulo({ children }: { children: ReactNode }) {
-  return <h3 className="font-titulo text-base font-semibold text-tinta">{children}</h3>;
+  return <h3 className="font-titulo text-base font-semibold text-pretty text-tinta">{children}</h3>;
 }
 
 /** Botones que se excluyen entre sí (diseño `.tb-op`), con `aria-pressed`. */
@@ -306,11 +303,13 @@ export function SeccionEmbudo({
             <span className="text-sm text-suave tabular-nums">
               <b className="mr-1.5 font-titulo text-lg text-tinta">{entero(paso.valor)}</b>
               {i === 0
-                ? paso.valor === 1
-                  ? 'persona'
-                  : 'personas'
+                ? paso.valor === 0
+                  ? 'sin visitas registradas'
+                  : paso.valor === 1
+                    ? 'persona'
+                    : 'personas'
                 : paso.pct === null
-                  ? 'el paso anterior no tiene datos'
+                  ? 'sin base para comparar'
                   : `${entero(paso.pct)} % del paso anterior`}
             </span>
           </li>
@@ -338,7 +337,11 @@ export function SeccionEmbudo({
           tono={
             mensajes !== null && mensajes > umbrales.mensajesHastaCotizar ? 'text-aviso' : undefined
           }
-          detalle={`Si pasa de ${umbrales.mensajesHastaCotizar}, el asesor le está costando trabajo al cliente.`}
+          detalle={
+            mensajes !== null && mensajes > umbrales.mensajesHastaCotizar
+              ? `Pasa de ${umbrales.mensajesHastaCotizar}: al cliente le está costando trabajo llegar a cotizar.`
+              : `Si pasa de ${umbrales.mensajesHastaCotizar}, el asesor le está costando trabajo al cliente.`
+          }
         />
         <Cifra
           titulo="Tiempo promedio hasta cotizar"
@@ -351,25 +354,26 @@ export function SeccionEmbudo({
           }
           detalle="Desde el primer mensaje hasta pedir la cotización."
         />
-        <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-filete bg-white px-4 py-3.5">
-          <span className="text-[13px] font-semibold text-suave">
-            Productos que quitaron del carrito
-          </span>
-          {embudo.quitados.length === 0 ? (
-            <p className="text-sm text-suave">Nadie quitó productos en el periodo.</p>
-          ) : (
-            <ul className="flex flex-col gap-1 text-sm">
-              {embudo.quitados.slice(0, 5).map((q) => (
-                <li key={q.nombre} className="flex justify-between gap-3">
-                  <span className="min-w-0 break-words">{q.nombre}</span>
-                  <span className="text-suave tabular-nums whitespace-nowrap">
-                    {entero(q.veces)} {q.veces === 1 ? 'vez' : 'veces'}
+        <Cifra
+          titulo="Productos que quitaron del carrito"
+          valor={entero(embudo.quitadosVeces)}
+          detalle={
+            embudo.quitados.length === 0 ? (
+              'Nadie quitó productos en el periodo.'
+            ) : (
+              <span className="mt-1 flex flex-col gap-0.5">
+                {embudo.quitados.slice(0, 3).map((q) => (
+                  <span key={q.nombre} className="flex justify-between gap-3">
+                    <span className="min-w-0 break-words">{q.nombre}</span>
+                    <span className="whitespace-nowrap tabular-nums">
+                      {entero(q.veces)} {q.veces === 1 ? 'vez' : 'veces'}
+                    </span>
                   </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                ))}
+              </span>
+            )
+          }
+        />
       </div>
     </Seccion>
   );
@@ -395,22 +399,16 @@ const AYUDA_POTENCIAL: Record<ListaPotencial, string> = {
   asesor: 'Pulsaron «Hablar con un asesor» en el chat durante el periodo.',
 };
 
-function NombreCliente({
-  cliente,
-  conEnlace = false,
-}: {
-  cliente: ClientesTablero['mejores'][number]['cliente'];
-  conEnlace?: boolean;
-}) {
+function NombreCliente({ cliente }: { cliente: ClientesTablero['mejores'][number]['cliente'] }) {
   return (
     <>
-      {conEnlace ? (
-        <Link href={`/clientes/${cliente.id}`} className={ENLACE_FILA}>
-          {cliente.nombre}
-        </Link>
-      ) : (
-        cliente.nombre
-      )}
+      {cliente.nombre}
+      {cliente.esPrueba ? (
+        <>
+          {' '}
+          <Etiqueta tono="apagado">Prueba</Etiqueta>
+        </>
+      ) : null}
       <span className={SUB}>
         Lista {cliente.lista} · {TIPOS_CLIENTE[cliente.tipo]}
       </span>
@@ -475,7 +473,9 @@ export function SeccionPotenciales({
             <TablaPotencial lista={lista} p={p} />
           </div>
         ) : (
-          <p className="text-suave">Cargando las listas…</p>
+          <p role="status" className="text-sm text-suave">
+            Cargando las listas…
+          </p>
         )}
       </SubPestanas>
     </Seccion>
@@ -523,7 +523,11 @@ function TablaPotencial({
               <td className={TD}>{fechaCorta(f.fecha)}</td>
               <td className={TD}>
                 <Link href={`/cotizaciones/${f.cotizacionId}`} className={ENLACE}>
-                  Ver cotización<span className="sr-only"> de {f.cliente.nombre}</span>
+                  Ver cotización
+                  <span className="sr-only">
+                    {' '}
+                    {numeroCotizacion(f.numero)} de {f.cliente.nombre}
+                  </span>
                 </Link>
               </td>
             </tr>
@@ -781,13 +785,18 @@ function SubPestanas<C extends string>({
               tabIndex={elegida ? 0 : -1}
               onClick={() => alCambiar(clave)}
               className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] px-3.5 text-sm font-semibold ${FOCO} ${
-                elegida ? 'bg-lila text-indigo' : 'text-tinta-media hover:bg-arena-media'
+                elegida
+                  ? 'bg-lila text-indigo shadow-[inset_0_-3px_0_var(--color-indigo)]'
+                  : 'text-tinta-media hover:bg-arena-media'
               }`}
             >
               {nombre}
               {cuenta === null ? null : (
-                <em className="rounded-full border border-[#d9d0bc] bg-white px-2 py-px text-xs not-italic text-tinta-media tabular-nums">
-                  {entero(cuenta)}
+                <em className="rounded-full border border-[#d9d0bc] bg-white px-2 py-px text-xs text-tinta-media not-italic tabular-nums">
+                  <span aria-hidden="true">{entero(cuenta)}</span>
+                  <span className="sr-only">
+                    , {entero(cuenta)} {cuenta === 1 ? 'cliente' : 'clientes'}
+                  </span>
                 </em>
               )}
             </button>
@@ -836,9 +845,15 @@ export function SeccionMejores({
   const [grupo, setGrupo] = useState<Grupo | ''>('');
   const todos = clientes?.mejores ?? [];
   const filas = grupo ? todos.filter((m) => m.grupo === grupo) : todos;
-  const cuenta = (g: Grupo | '') => (g ? todos.filter((m) => m.grupo === g).length : todos.length);
+  // Las cuentas vienen de la API, de todos los clientes: la lista va cortada por grupo.
+  const cuenta = (g: Grupo | '') =>
+    !clientes
+      ? 0
+      : g
+        ? clientes.grupos[g]
+        : Object.values(clientes.grupos).reduce((suma, n) => suma + n, 0);
   const opciones = (['', 'ALTO', 'RIESGO', 'NUEVO', 'OCASIONAL'] as const).map(
-    (g) => [g, `${g ? NOMBRE_GRUPO[g] : 'Todos'} · ${entero(cuenta(g))}`] as const,
+    (g) => [g, `${g ? NOMBRE_GRUPO[g] : 'Todos'} (${entero(cuenta(g))})`] as const,
   );
   const cierre = clientes?.cierre;
   return (
@@ -889,9 +904,15 @@ export function SeccionMejores({
                 {filas.map((m) => (
                   <tr key={m.cliente.id} className={FILA}>
                     <th scope="row" className={TH_FILA}>
-                      <Link href={`/clientes/${m.cliente.id}`} className={ENLACE_FILA}>
+                      <Link href={`/clientes/${m.cliente.id}`} className={ENLACE_EN_FILA}>
                         {m.cliente.nombre}
                       </Link>
+                      {m.cliente.esPrueba ? (
+                        <>
+                          {' '}
+                          <Etiqueta tono="apagado">Prueba</Etiqueta>
+                        </>
+                      ) : null}
                       <span className={SUB}>{TIPOS_CLIENTE[m.cliente.tipo]}</span>
                     </th>
                     <td className={TD}>Lista {m.cliente.lista}</td>
@@ -950,7 +971,9 @@ export function SeccionMejores({
           </div>
         </div>
       ) : (
-        <p className="text-suave">Cargando los clientes…</p>
+        <p role="status" className="text-sm text-suave">
+          Cargando los clientes…
+        </p>
       )}
     </Seccion>
   );
@@ -1033,7 +1056,7 @@ export function SeccionDemanda({ resumen }: { resumen: ResumenTablero }) {
       {d.noAtendida.length === 0 ? (
         <p className="text-sm text-suave">Ninguna línea quedó por confirmar en el periodo.</p>
       ) : (
-        <Tabla titulo="Demanda que no se pudo atender" anchoMinimo={640}>
+        <Tabla titulo="Demanda que no se pudo atender" anchoMinimo={560}>
           <Encabezado>
             <th scope="col" className={TH}>
               Producto
@@ -1221,9 +1244,13 @@ export function SeccionCostos({ resumen }: { resumen: ResumenTablero }) {
           detalle={
             c.proyeccionMesUsd === null
               ? 'Se calcula desde el segundo día del mes.'
-              : pasa && c.diaTope
-                ? `Pasaría el tope hacia el ${c.diaTope} de ${nombreMes}.`
-                : 'Al ritmo de lo que va del mes.'
+              : c.topeMensualUsd !== null && c.mesUsd >= c.topeMensualUsd
+                ? `Ya pasó el tope de ${dolares(c.topeMensualUsd)}.`
+                : pasa && c.diaTope
+                  ? `Pasaría el tope hacia el ${c.diaTope} de ${nombreMes}.`
+                  : pasa && c.topeMensualUsd !== null
+                    ? `Pasaría el tope de ${dolares(c.topeMensualUsd)} este mes.`
+                    : 'Al ritmo de lo que va del mes.'
           }
         />
       </div>
@@ -1247,7 +1274,6 @@ export function SeccionCostos({ resumen }: { resumen: ResumenTablero }) {
       <Subtitulo>Gasto del periodo por agente</Subtitulo>
       <Barras
         titulo="Gasto del periodo por agente"
-        color="bg-indigo"
         vacio="Sin gasto de la IA en el periodo."
         barras={agentes.map((a) => {
           const info = AGENTE[a.agente as Agente];
@@ -1366,7 +1392,7 @@ export function SeccionAtencion({ resumen }: { resumen: ResumenTablero }) {
         <Cifra
           titulo="Conversaciones con cotización por confirmar"
           valor={entero(a.conversacionesPorConfirmar)}
-          detalle="tienen una línea agotada, que llega después o sobre el stock"
+          detalle="tienen una línea agotada, que llega después o que pide más de lo que hay"
         />
       </div>
       <Subtitulo>Cuándo llegan los clientes</Subtitulo>
@@ -1376,33 +1402,31 @@ export function SeccionAtencion({ resumen }: { resumen: ResumenTablero }) {
 }
 
 /**
- * Diseño `.tb-mapa`: conversaciones por día y hora (de 7 a 18), en una escala de un solo tono.
- * Es una tabla: el lector de pantalla la recorre con sus teclas y cada celda dice su cifra. Con
- * el teclado, una sola parada del tabulador y las flechas pasan de celda en celda, mostrando la
- * misma cifra que al pasar el ratón; Escape la esconde (WCAG 1.4.13).
+ * Diseño `.tb-mapa`: conversaciones por día y hora, en una escala de un solo tono. Va de 7 a 18 y
+ * se alarga si hubo conversaciones antes o después. Es una tabla: el lector de pantalla la recorre
+ * y cada celda dice su día, su hora y su cifra. Con el teclado hay una sola parada del tabulador
+ * y las flechas pasan de celda en celda. La celda señalada (ratón o foco) se escribe en una línea
+ * fija sobre el mapa, no en un aviso flotante: no tapa nada ni se recorta (WCAG 1.4.13).
  */
 function MapaHorario({ mapa }: { mapa: readonly (readonly number[])[] }) {
+  const horas = horasDelMapa(mapa);
   const [activa, setActiva] = useState<[number, number]>([0, 0]);
-  const [visible, setVisible] = useState<[number, number] | null>(null);
+  const [senalada, setSenalada] = useState<[number, number] | null>(null);
   const tabla = useRef<HTMLTableElement>(null);
-  const maximo = Math.max(0, ...mapa.flatMap((fila) => HORAS_MAPA.map((h) => fila[h] ?? 0)));
-  const fuera = fueraDeHorario(mapa);
-
-  function mover(dia: number, columna: number) {
-    setActiva([dia, columna]);
-    setVisible([dia, columna]);
-    tabla.current?.querySelector<HTMLElement>(`[data-celda="${dia}-${columna}"]`)?.focus();
-  }
+  const maximo = Math.max(0, ...mapa.flatMap((fila) => horas.map((h) => fila[h] ?? 0)));
+  const [diaS, colS] = senalada ?? [-1, -1];
+  const horaS = horas[colS];
+  const lectura =
+    senalada && horaS !== undefined
+      ? mayuscula(textoCelda(diaS, horaS, mapa[diaS]?.[horaS] ?? 0))
+      : 'Pase el ratón o el foco por una celda para ver su cifra.';
 
   function tecla(evento: KeyboardEvent<HTMLTableElement>) {
     const [dia, col] = activa;
-    if (evento.key === 'Escape') {
-      setVisible(null);
-      return;
-    }
+    const ultima = horas.length - 1;
     const destino: [number, number] | null =
       evento.key === 'ArrowRight'
-        ? [dia, Math.min(HORAS_MAPA.length - 1, col + 1)]
+        ? [dia, Math.min(ultima, col + 1)]
         : evento.key === 'ArrowLeft'
           ? [dia, Math.max(0, col - 1)]
           : evento.key === 'ArrowDown'
@@ -1412,32 +1436,42 @@ function MapaHorario({ mapa }: { mapa: readonly (readonly number[])[] }) {
               : evento.key === 'Home'
                 ? [dia, 0]
                 : evento.key === 'End'
-                  ? [dia, HORAS_MAPA.length - 1]
+                  ? [dia, ultima]
                   : null;
     if (!destino) return;
     evento.preventDefault();
-    mover(destino[0], destino[1]);
+    setActiva(destino);
+    setSenalada(destino);
+    tabla.current
+      ?.querySelector<HTMLElement>(`[data-celda="${destino[0]}-${destino[1]}"]`)
+      ?.focus();
   }
 
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm text-tinta-media">{resumenMapa(mapa)}</p>
+      <p aria-hidden="true" className="min-h-5 text-[13px] font-semibold text-tinta tabular-nums">
+        {lectura}
+      </p>
       <div className="overflow-x-auto">
         <table
           ref={tabla}
           onKeyDown={tecla}
-          className="w-full min-w-[560px] table-fixed border-separate border-spacing-[3px] text-xs text-suave"
+          onMouseLeave={() => setSenalada(null)}
+          className="w-full table-fixed border-separate border-spacing-[3px] text-xs text-suave"
+          style={{ minWidth: 60 + horas.length * 40 }}
         >
           <caption className="sr-only">
-            Conversaciones por día y hora, de 7:00 a 18:59, en la hora de Colombia. Use las flechas
-            para recorrer las celdas.
+            Conversaciones por día y hora, en la hora de Colombia. Use las flechas para recorrer las
+            celdas.
           </caption>
           <thead>
             <tr>
               <td className="w-11" aria-hidden="true" />
-              {HORAS_MAPA.map((h) => (
+              {horas.map((h) => (
                 <th key={h} scope="col" className="text-center font-normal">
                   {h}
+                  <span className="sr-only">:00</span>
                 </th>
               ))}
             </tr>
@@ -1449,12 +1483,8 @@ function MapaHorario({ mapa }: { mapa: readonly (readonly number[])[] }) {
                   <span aria-hidden="true">{dia}</span>
                   <span className="sr-only">{DIAS_MAPA_LARGOS[d]}</span>
                 </th>
-                {HORAS_MAPA.map((h, c) => {
+                {horas.map((h, c) => {
                   const valor = mapa[d]?.[h] ?? 0;
-                  const texto = `${DIAS_MAPA_LARGOS[d]} ${h}:00 · ${entero(valor)} ${
-                    valor === 1 ? 'conversación' : 'conversaciones'
-                  }`;
-                  const mostrar = visible?.[0] === d && visible[1] === c;
                   return (
                     <td key={h} className="p-0">
                       <div
@@ -1462,23 +1492,16 @@ function MapaHorario({ mapa }: { mapa: readonly (readonly number[])[] }) {
                         tabIndex={activa[0] === d && activa[1] === c ? 0 : -1}
                         onFocus={() => {
                           setActiva([d, c]);
-                          setVisible([d, c]);
+                          setSenalada([d, c]);
                         }}
-                        onBlur={() => setVisible(null)}
-                        onMouseEnter={() => setVisible([d, c])}
-                        onMouseLeave={() => setVisible(null)}
-                        className="relative h-[30px] rounded outline-none hover:ring-2 hover:ring-tinta focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-tinta"
+                        onBlur={() => setSenalada(null)}
+                        onMouseEnter={() => setSenalada([d, c])}
+                        className={`h-[30px] rounded outline-none hover:ring-2 hover:ring-tinta focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-tinta ${
+                          valor === 0 ? 'ring-1 ring-filete ring-inset' : ''
+                        }`}
                         style={{ background: ESCALA_MAPA[nivelMapa(valor, maximo)] }}
                       >
-                        <span className="sr-only">{entero(valor)}</span>
-                        {mostrar ? (
-                          <span
-                            aria-hidden="true"
-                            className="pointer-events-none absolute bottom-[calc(100%+6px)] left-1/2 z-10 -translate-x-1/2 rounded-md bg-tinta px-2 py-1.5 text-xs whitespace-nowrap text-white"
-                          >
-                            {texto}
-                          </span>
-                        ) : null}
+                        <span className="sr-only">{textoCelda(d, h, valor)}</span>
                       </div>
                     </td>
                   );
@@ -1499,12 +1522,6 @@ function MapaHorario({ mapa }: { mapa: readonly (readonly number[])[] }) {
         ))}
         <span>Más conversaciones</span>
       </div>
-      {fuera > 0 ? (
-        <p className="text-[13px] text-suave">
-          Además, {entero(fuera)} {fuera === 1 ? 'conversación llegó' : 'conversaciones llegaron'}{' '}
-          antes de las 7:00 o después de las 18:59.
-        </p>
-      ) : null}
     </div>
   );
 }
