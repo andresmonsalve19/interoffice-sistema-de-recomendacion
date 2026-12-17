@@ -291,6 +291,11 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - **Interruptores** (evaluador, comentarios en el optimizador, memoria desde una conversación): el panel los enciende y apaga, pero el `.env` es el freno: si dice «no», el panel no puede encenderlos.
   - **Topes** de «Seguridad del panel» e «Importaciones»: los valores de hoy son el máximo; solo se pueden endurecer.
   - **Textos originales de los correos:** los que el sistema envía hoy; «Restaurar el original» vuelve a ellos.
+  - **Cambiar de app sin la app:** con la contraseña y un código de recuperación, que se gasta; las demás acciones siguen pidiendo el código de la app.
+  - **Correos editables:** contraseña creada, enlace para cambiar la contraseña, contraseña cambiada, cotización al cliente y alerta del gasto. Los de seguridad del admin y el aviso de la copia a comercial quedan fijos.
+  - **Correo de comercial:** se conserva la copia oculta de cada cotización y se agrega el correo que recibe las respuestas (Reply-To), como pide el diseño.
+  - **Contacto en el prompt de Offi:** el prompt lleva una marca que se llena al momento con los datos de Configuración; cambiarlos no exige una versión nueva del prompt.
+  - **Autorización de datos:** el panel la muestra con su versión, sin editarla; se cambia en el sistema cuando la apruebe quien lleva la parte legal.
 - **Etapa 8:** que el usuario cree en Brevo la clave de solo lectura y la guarde en el VPS con `crear-secretos.sh`.
 - **Etapa 9:** los umbrales que trae el diseño. Se usan esos y se anotan como provisionales en context/12:
   - más de 15 mensajes hasta cotizar;
