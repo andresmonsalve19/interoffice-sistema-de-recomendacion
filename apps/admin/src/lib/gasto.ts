@@ -133,6 +133,15 @@ export function usd(valor: number): string {
   return (Math.abs(valor) < 1 ? USD_FINO : USD).format(valor);
 }
 
+/**
+ * Dólares con 2 decimales fijos, como el diseño del gasto (PanelGasto). Un gasto mayor que cero
+ * pero menor que un centavo dice «< US$ 0,01»: redondearlo a «US$ 0,00» lo escondería.
+ */
+export function dolares(valor: number): string {
+  if (valor > 0 && valor < 0.01) return `< ${USD.format(0.01)}`;
+  return USD.format(valor);
+}
+
 export function entero(valor: number): string {
   return ENTERO.format(valor);
 }

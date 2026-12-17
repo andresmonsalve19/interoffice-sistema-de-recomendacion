@@ -14,7 +14,7 @@ import {
   Tabla,
 } from '../../../../componentes/tabla';
 import { Aviso, Boton, Campo, RegionMensaje, Selector } from '../../../../componentes/ui';
-import { fechaHora } from '../../../../lib/catalogo';
+import { fechaHora, fechaHora24 } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
@@ -27,6 +27,7 @@ import {
   limitesVigencia,
   NOMBRE_ESTADO_PRECIO,
   nombreUso,
+  cifraPrecio,
   textoPrecio,
   validarPrecio,
   type ValoresPrecio,
@@ -79,7 +80,7 @@ export default function PaginaPrecios() {
             </Boton>
           ) : null
         }
-        ayuda="Precios en dólares por millón de tokens, del más reciente al más antiguo. Un precio no se puede editar ni borrar."
+        ayuda="Precios en dólares por millón de tokens, del más reciente al más antiguo. «—» en la caché: se cobra como la entrada. Un precio no se puede editar ni borrar."
       >
         {error ? (
           <ErrorCarga mensaje={error} alReintentar={recargar} desactualizado={datos !== null} />
@@ -201,6 +202,12 @@ function RegistrarPrecio({
     }
     setErrores({});
     setPorConfirmar(resultado.datos);
+    // El paso cambia sin mover el foco al título: se anuncia, con los avisos del resumen.
+    const avisos = avisosDePrecio(resultado.datos, listado.precios);
+    setMensaje({
+      texto: `¿Registrar este precio? Revise el resumen.${avisos.length ? ` ${avisos.join(' ')}` : ''}`,
+      tono: 'info',
+    });
     // El resumen reemplaza los campos: el foco va a su primer botón («Corregir»).
     requestAnimationFrame(() =>
       cuerpo.current?.closest('dialog')?.querySelector<HTMLElement>('[data-pie] button')?.focus(),
@@ -209,6 +216,7 @@ function RegistrarPrecio({
 
   function corregir() {
     setPorConfirmar(null);
+    setMensaje(null);
     requestAnimationFrame(() =>
       cuerpo.current?.querySelector<HTMLElement>('[name="proveedor"]')?.focus(),
     );
@@ -438,7 +446,10 @@ function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando
       <tbody>
         {listado.precios.map((fila) => (
           <tr key={fila.id} className={FILA}>
-            <th scope="row" className={`${TD} text-left font-mono text-sm font-semibold break-all`}>
+            <th
+              scope="row"
+              className={`${TD} text-left font-mono text-sm font-semibold whitespace-nowrap`}
+            >
               {fila.modelo}
               <span className="sr-only">, {NOMBRE_PROVEEDOR[fila.proveedor]}</span>
             </th>
@@ -448,26 +459,38 @@ function TablaPrecios({ listado, cargando }: { listado: ListadoPrecios; cargando
                 {NOMBRE_ESTADO_PRECIO[fila.estado]}
               </Etiqueta>
             </td>
-            <td className={`${TD} ${NUM}`}>{textoPrecio(fila.usdPorMTokIn)}</td>
-            <td className={`${TD} ${NUM}`}>{textoPrecio(fila.usdPorMTokOut)}</td>
+            <td className={`${TD} ${NUM}`}>{cifraPrecio(fila.usdPorMTokIn)}</td>
+            <td className={`${TD} ${NUM}`}>{cifraPrecio(fila.usdPorMTokOut)}</td>
             <td className={`${TD} ${NUM}`}>
               {fila.usdPorMTokCacheLectura === null ? (
-                <span className="text-[13px] text-suave">Igual que la entrada</span>
+                <SinCache />
               ) : (
-                textoPrecio(fila.usdPorMTokCacheLectura)
+                cifraPrecio(fila.usdPorMTokCacheLectura)
               )}
             </td>
             <td className={`${TD} ${NUM}`}>
               {fila.usdPorMTokCacheEscritura === null ? (
-                <span className="text-[13px] text-suave">Igual que la entrada</span>
+                <SinCache />
               ) : (
-                textoPrecio(fila.usdPorMTokCacheEscritura)
+                cifraPrecio(fila.usdPorMTokCacheEscritura)
               )}
             </td>
-            <td className={`${TD} whitespace-nowrap`}>{fechaHora(fila.vigenteDesde)}</td>
+            <td className={`${TD} whitespace-nowrap tabular-nums`}>
+              {fechaHora24(fila.vigenteDesde)}
+            </td>
           </tr>
         ))}
       </tbody>
     </Tabla>
+  );
+}
+
+/** Sin precio propio de caché: se cobra como la entrada. Se ve «—», como el diseño. */
+function SinCache() {
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">igual que la entrada</span>
+    </>
   );
 }

@@ -19,7 +19,7 @@ import {
 } from '../../../../../componentes/tabla';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../../../../componentes/ui';
 import { ErrorPanel, segmento } from '../../../../../lib/api';
-import { fechaHora, numero } from '../../../../../lib/catalogo';
+import { diaHora, fechaHora, numero } from '../../../../../lib/catalogo';
 import { NOMBRE_CRITERIO } from '../../../../../lib/conversaciones';
 import { useConsulta, useEnvio } from '../../../../../lib/datos';
 import { resultadoDeError } from '../../../../../lib/errores';
@@ -151,9 +151,15 @@ function Ficha({ datos, alCambiar }: { datos: DetallePropuesta; alCambiar: () =>
           <Evidencia datos={datos} />
           <SeccionIA
             titulo={
-              datos.base && datos.candidato
-                ? `Cambios del prompt · versión ${datos.base.version} → ${datos.candidato.version}`
-                : 'Cambios del prompt'
+              datos.base && datos.candidato ? (
+                <>
+                  Cambios del prompt{'\u00a0'}· versión {datos.base.version}{' '}
+                  <span aria-hidden="true">→</span>
+                  <span className="sr-only">a la</span> {datos.candidato.version}
+                </>
+              ) : (
+                'Cambios del prompt'
+              )
             }
             idTitulo="titulo-cambios"
           >
@@ -230,6 +236,7 @@ function textoEncabezado(texto: string): string {
  */
 function Diff({ lineas }: { lineas: LineaDiff[] }) {
   if (lineas.length === 0) return null;
+  const bloques = lineas.filter((l) => l.tipo === 'encabezado').length;
   const estilo = {
     encabezado: 'text-suave',
     agregada: 'bg-[#e9f6ee] text-ok-texto',
@@ -249,10 +256,18 @@ function Diff({ lineas }: { lineas: LineaDiff[] }) {
           ? 'bg-[#fff4e5] text-aviso-texto shadow-[inset_4px_0_0_var(--color-aviso)]'
           : estilo[linea.tipo];
         if (linea.tipo === 'encabezado') {
+          // «@@ -1,4 +1,6 @@» es jerga: el diseño no la muestra. Con varios bloques, se dice
+          // desde qué línea cambia cada uno; con uno solo, solo lo oye el lector.
           return (
-            <div key={linea.numero} className={`py-0.5 pr-3 pl-9 ${clases}`}>
-              <span aria-hidden="true">{linea.texto}</span>
-              <span className="sr-only">{textoEncabezado(linea.texto)}</span>
+            <div
+              key={linea.numero}
+              className={
+                bloques > 1
+                  ? 'border-t border-filete px-3 pt-1.5 pb-0.5 font-sans text-[13px] text-suave first:border-t-0'
+                  : 'sr-only'
+              }
+            >
+              {textoEncabezado(linea.texto)}
             </div>
           );
         }
@@ -323,7 +338,7 @@ function Metricas({ metricas }: { metricas: MetricasPropuesta }) {
       numero(candidato.tokens),
       cambio(base.tokens, candidato.tokens, null),
     ],
-    ['Medido el', fechaHora(base.fecha), fechaHora(candidato.fecha), '—'],
+    ['Medido el', diaHora(base.fecha), diaHora(candidato.fecha), '—'],
   ];
   const casos = metricas.mejoraron.length + metricas.empeoraron.length;
   return (
@@ -391,53 +406,82 @@ function Metricas({ metricas }: { metricas: MetricasPropuesta }) {
   );
 }
 
+/**
+ * «Por qué lo propuso» (diseño): un párrafo con el motivo. La evidencia del optimizador (qué
+ * leyó y lo que más falla) queda en «Ver la evidencia», cerrada al empezar.
+ */
 function Evidencia({ datos }: { datos: DetallePropuesta }) {
   const { fuentes } = datos;
+  const motivo = datos.diagnostico ?? datos.justificacion;
+  const cambio = datos.diagnostico && datos.justificacion ? datos.justificacion : null;
+  const hayEvidencia = cambio !== null || fuentes !== null || datos.grupos.length > 0;
   return (
     <SeccionIA titulo="Por qué lo propuso" idTitulo="titulo-porque">
-      {datos.diagnostico ? (
-        <p className="max-w-3xl whitespace-pre-line text-tinta">{datos.diagnostico}</p>
-      ) : null}
-      {datos.justificacion ? (
-        <p className="max-w-3xl whitespace-pre-line text-tinta">{datos.justificacion}</p>
-      ) : null}
+      {motivo ? <p className="max-w-3xl whitespace-pre-line text-tinta">{motivo}</p> : null}
       <TextoDeLaIa />
-      {fuentes ? (
-        <p className="text-[13px] text-suave">
-          Leyó {numero(fuentes.calificadas)}{' '}
-          {fuentes.calificadas === 1 ? 'conversación calificada' : 'conversaciones calificadas'} por
-          el evaluador y {numero(fuentes.positivos + fuentes.negativos)} votos de los clientes (
-          {numero(fuentes.positivos)} útiles y {numero(fuentes.negativos)} no útiles) de los últimos{' '}
-          {numero(fuentes.ventanaDias)} días.
-        </p>
-      ) : null}
-      {datos.grupos.length > 0 ? (
-        <Tabla titulo="Lo que más falla">
-          <Encabezado>
-            <th scope="col" className={TH}>
-              Patrón
-            </th>
-            <th scope="col" className={TH}>
-              Criterios
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Veces
-            </th>
-          </Encabezado>
-          <tbody>
-            {datos.grupos.map((grupo, indice) => (
-              <tr key={indice} className={FILA}>
-                <th scope="row" className={`${TD} max-w-md text-left font-normal wrap-anywhere`}>
-                  {grupo.patron}
-                </th>
-                <td className={TD}>
-                  {grupo.criterios.map((c) => NOMBRE_CRITERIO[c] ?? c).join(', ') || '—'}
-                </td>
-                <td className={`${TD} text-right tabular-nums`}>{numero(grupo.casos)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
+      {hayEvidencia ? (
+        <details className="group">
+          <summary
+            className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-sm font-semibold text-marino underline underline-offset-2 ${FOCO}`}
+          >
+            <span
+              aria-hidden="true"
+              className="inline-block transition-transform group-open:rotate-90 motion-reduce:transition-none"
+            >
+              ▸
+            </span>
+            Ver la evidencia
+          </summary>
+          <div className="mt-2 flex flex-col gap-3">
+            {cambio ? (
+              <p className="max-w-3xl whitespace-pre-line text-tinta">
+                <b>El cambio que propone:</b> {cambio}
+              </p>
+            ) : null}
+            {fuentes ? (
+              <p className="text-[13px] text-suave">
+                Leyó {numero(fuentes.calificadas)}{' '}
+                {fuentes.calificadas === 1
+                  ? 'conversación calificada'
+                  : 'conversaciones calificadas'}{' '}
+                por el evaluador y {numero(fuentes.positivos + fuentes.negativos)} votos de los
+                clientes ({numero(fuentes.positivos)} útiles y {numero(fuentes.negativos)} no
+                útiles) de los últimos {numero(fuentes.ventanaDias)} días.
+              </p>
+            ) : null}
+            {datos.grupos.length > 0 ? (
+              <Tabla titulo="Lo que más falla">
+                <Encabezado>
+                  <th scope="col" className={TH}>
+                    Patrón
+                  </th>
+                  <th scope="col" className={TH}>
+                    Criterios
+                  </th>
+                  <th scope="col" className={TH_NUM}>
+                    Veces
+                  </th>
+                </Encabezado>
+                <tbody>
+                  {datos.grupos.map((grupo, indice) => (
+                    <tr key={indice} className={FILA}>
+                      <th
+                        scope="row"
+                        className={`${TD} max-w-md text-left font-normal wrap-anywhere`}
+                      >
+                        {grupo.patron}
+                      </th>
+                      <td className={TD}>
+                        {grupo.criterios.map((c) => NOMBRE_CRITERIO[c] ?? c).join(', ') || '—'}
+                      </td>
+                      <td className={`${TD} text-right tabular-nums`}>{numero(grupo.casos)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabla>
+            ) : null}
+          </div>
+        </details>
       ) : null}
     </SeccionIA>
   );

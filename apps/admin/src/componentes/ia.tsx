@@ -65,7 +65,7 @@ export function SeccionIA({
   tituloEnfocable = false,
   children,
 }: {
-  titulo: string;
+  titulo: ReactNode;
   idTitulo: string;
   /** El foco puede ir al título (cuando lo que tenía el foco desaparece). */
   tituloEnfocable?: boolean;

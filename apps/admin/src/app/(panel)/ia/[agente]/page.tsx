@@ -172,7 +172,11 @@ function Prueba({ agente, avisar }: { agente: Agente; avisar: (texto: string | n
     ? vistaPrueba(resultado.respuesta, { economico: resultado.economico })
     : null;
 
+  /** Solo el botón que se pulsó dice «Probando…». */
+  const [probando, setProbando] = useState<'principal' | 'economico' | null>(null);
+
   function probar(economico: boolean) {
+    setProbando(economico ? 'economico' : 'principal');
     void ejecutar(async () => {
       avisar(null);
       setMensaje(null);
@@ -205,7 +209,8 @@ function Prueba({ agente, avisar }: { agente: Agente; avisar: (texto: string | n
       <div className="flex flex-wrap gap-2">
         <Boton
           variante="secundario"
-          ocupado={ocupado}
+          ocupado={ocupado && probando === 'principal'}
+          disabled={ocupado && probando !== 'principal'}
           textoOcupado="Probando…"
           onClick={() => probar(false)}
         >
@@ -213,7 +218,8 @@ function Prueba({ agente, avisar }: { agente: Agente; avisar: (texto: string | n
         </Boton>
         <Boton
           variante="secundario"
-          ocupado={ocupado}
+          ocupado={ocupado && probando === 'economico'}
+          disabled={ocupado && probando !== 'economico'}
           textoOcupado="Probando…"
           onClick={() => probar(true)}
         >

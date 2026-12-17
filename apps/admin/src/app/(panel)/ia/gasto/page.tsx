@@ -23,7 +23,7 @@ import {
   TH_NUM,
   Tabla,
 } from '../../../../componentes/tabla';
-import { Aviso, Boton, Campo, RegionMensaje, Selector } from '../../../../componentes/ui';
+import { Aviso, Boton, Campo, FOCO, RegionMensaje, Selector } from '../../../../componentes/ui';
 import { fechaHora } from '../../../../lib/catalogo';
 import { useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
@@ -42,7 +42,7 @@ import {
   porcentaje,
   type ResumenGasto,
   type Totales,
-  usd,
+  dolares,
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
@@ -50,8 +50,10 @@ import { AGENTE, esProveedor, NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../
 import {
   anteriorDe,
   cubosDeGasto,
+  diasDe,
   esDia,
   esIdPeriodo,
+  MAX_DIAS_PERIODO,
   type IdPeriodo,
   MESES,
   pasoDelEje,
@@ -72,6 +74,7 @@ const TEXTO_ESTADO: Record<EstadoFlujo, string> = {
   reconectando: 'Sin conexión: reintentando…',
   pausado: 'Pausado mientras la pestaña no se ve',
   ocupado: TEXTO_OCUPADO,
+  detenido: 'Sin datos de este periodo',
 };
 
 const NUM = 'text-right tabular-nums';
@@ -92,7 +95,14 @@ function periodoDeLaDireccion(parametros: URLSearchParams, hoy: string): Periodo
   const comparar = parametros.get('comparar') !== '0';
   const desde = parametros.get('desde');
   const hasta = parametros.get('hasta');
-  if (id === 'pers' && esDia(desde) && esDia(hasta) && desde <= hasta && hasta <= hoy) {
+  if (
+    id === 'pers' &&
+    esDia(desde) &&
+    esDia(hasta) &&
+    desde <= hasta &&
+    hasta <= hoy &&
+    diasDe({ desde, hasta }) <= MAX_DIAS_PERIODO
+  ) {
     return { id: 'pers', rango: { desde, hasta }, comparar };
   }
   const rapido: Rapido = esIdPeriodo(id) && id !== 'pers' ? id : 'mes';
@@ -176,10 +186,13 @@ function Gasto() {
   }
 
   // Lo que se ve es del periodo pedido; mientras llega el nuevo, el anterior queda marcado.
+  const esperado = periodo.comparar ? anteriorDe(periodo.id, periodo.rango) : null;
   const alDia =
     resumen !== null &&
     resumen.periodo.desde === periodo.rango.desde &&
-    resumen.periodo.hasta === periodo.rango.hasta;
+    resumen.periodo.hasta === periodo.rango.hasta &&
+    (resumen.periodo.anterior?.desde ?? null) === (esperado?.desde ?? null) &&
+    (resumen.periodo.anterior?.hasta ?? null) === (esperado?.hasta ?? null);
 
   return (
     <div className="flex flex-col gap-[18px]">
@@ -313,12 +326,12 @@ function Cifras({ resumen }: { resumen: ResumenGasto }) {
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
         <Cifra
           titulo={textoHoy(resumen.dia)}
-          valor={usd(hoy.costoUsd)}
+          valor={dolares(hoy.costoUsd)}
           detalle={`${entero(hoy.llamadas)} ${hoy.llamadas === 1 ? 'llamada' : 'llamadas'}`}
         />
         <Cifra
           titulo="En el periodo"
-          valor={usd(periodo.total.costoUsd)}
+          valor={dolares(periodo.total.costoUsd)}
           detalle={textoRango(periodo)}
           extra={
             periodo.anterior ? (
@@ -334,17 +347,17 @@ function Cifras({ resumen }: { resumen: ResumenGasto }) {
         />
         <Cifra
           titulo={`Tope de ${nombreDelMes}`}
-          valor={usd(totalMes.costoUsd)}
+          valor={dolares(totalMes.costoUsd)}
           detalle={
             presupuesto
-              ? `${porcentaje(presupuesto.usadoPct)} del tope de ${usd(presupuesto.topeMensualUsd)}. El tope es mensual.`
+              ? `${porcentaje(presupuesto.usadoPct)} del tope de ${dolares(presupuesto.topeMensualUsd)}. El tope es mensual.`
               : 'Sin tope mensual: fíjelo en el presupuesto, abajo.'
           }
           extra={presupuesto ? <Medidor resumen={resumen} /> : null}
         />
         <Cifra
           titulo="Proyección del mes"
-          valor={proyeccion === null ? <SinDato texto="Sin proyección" /> : usd(proyeccion)}
+          valor={proyeccion === null ? <SinDato texto="Sin proyección" /> : dolares(proyeccion)}
           tonoValor={pasaTope ? 'text-aviso' : undefined}
           detalle={textoProyeccion({
             gastoMes: totalMes.costoUsd,
@@ -361,7 +374,7 @@ function Cifras({ resumen }: { resumen: ResumenGasto }) {
             conversaciones.promedioUsd === null ? (
               <SinDato texto="Sin conversaciones en el periodo" />
             ) : (
-              usd(conversaciones.promedioUsd)
+              dolares(conversaciones.promedioUsd)
             )
           }
           detalle={`${entero(conversaciones.cantidad)} ${
@@ -418,7 +431,7 @@ function Medidor({ resumen }: { resumen: ResumenGasto }) {
       aria-valuemin={0}
       aria-valuemax={presupuesto.topeMensualUsd}
       aria-valuenow={Math.min(gasto, presupuesto.topeMensualUsd)}
-      aria-valuetext={`${usd(gasto)} de ${usd(presupuesto.topeMensualUsd)} (${porcentaje(presupuesto.usadoPct)})`}
+      aria-valuetext={`${dolares(gasto)} de ${dolares(presupuesto.topeMensualUsd)} (${porcentaje(presupuesto.usadoPct)})`}
       className="relative mt-1.5 h-2.5 overflow-hidden rounded-[5px] bg-arena"
     >
       <i
@@ -440,11 +453,13 @@ function Grafico({ resumen }: { resumen: ResumenGasto }) {
   const paso = pasoDelEje(maximo);
   const tope = paso * 4;
   const [activo, setActivo] = useState(cubos.length - 1);
+  /** Escape esconde la cifra hasta pasar a otra barra (WCAG 1.4.13). */
+  const [escondido, setEscondido] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const indice = Math.min(activo, cubos.length - 1);
   const minimo = Math.min(...cubos.map((c) => c.valor));
   const titulo = `Gasto por ${modo} · ${textoRango(periodo)}`;
-  const descripcion = `Gasto por ${modo} del ${textoRango(periodo)}: de ${usd(minimo)} a ${usd(maximo)}; total ${usd(periodo.total.costoUsd)}.`;
+  const descripcion = `Gasto por ${modo} del ${textoRango(periodo)}: de ${dolares(minimo)} a ${dolares(maximo)}; total ${dolares(periodo.total.costoUsd)}.`;
   const ejeX = [cubos[0], cubos[Math.floor((cubos.length - 1) / 2)], cubos.at(-1)];
 
   function tecla(evento: KeyboardEvent<HTMLDivElement>) {
@@ -458,10 +473,15 @@ function Grafico({ resumen }: { resumen: ResumenGasto }) {
             : evento.key === 'End'
               ? cubos.length - 1
               : null;
+    if (evento.key === 'Escape') {
+      setEscondido(true);
+      return;
+    }
     if (destino === null) return;
     evento.preventDefault();
     const nuevo = Math.max(0, Math.min(cubos.length - 1, destino));
     setActivo(nuevo);
+    setEscondido(false);
     area.current?.querySelectorAll<HTMLElement>('[data-barra]')[nuevo]?.focus();
   }
 
@@ -474,7 +494,7 @@ function Grafico({ resumen }: { resumen: ResumenGasto }) {
           className="flex h-[200px] flex-col justify-between text-right text-xs text-suave tabular-nums"
         >
           {[4, 3, 2, 1, 0].map((k) => (
-            <span key={k}>{k === 0 ? '0' : usd(k * paso).replace(/,00$/, '')}</span>
+            <span key={k}>{k === 0 ? '0' : dolares(k * paso).replace(/,00$/, '')}</span>
           ))}
         </div>
         <div
@@ -489,10 +509,14 @@ function Grafico({ resumen }: { resumen: ResumenGasto }) {
               key={cubo.desde}
               data-barra
               role="img"
-              aria-label={`${cubo.etiqueta}: ${usd(cubo.valor)}${cubo.hoy ? ', hoy' : ''}`}
+              aria-label={`${cubo.etiqueta}: ${dolares(cubo.valor)}${cubo.hoy ? ', hoy' : ''}`}
               tabIndex={i === indice ? 0 : -1}
-              onFocus={() => setActivo(i)}
-              className="group relative flex h-full flex-1 items-end outline-none"
+              onFocus={() => {
+                setActivo(i);
+                setEscondido(false);
+              }}
+              onMouseEnter={() => setEscondido(false)}
+              className="group relative flex h-full flex-1 items-end rounded-t outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accion-osc"
             >
               <i
                 className={`block min-h-0.5 w-full rounded-t ${
@@ -500,11 +524,25 @@ function Grafico({ resumen }: { resumen: ResumenGasto }) {
                 } group-hover:bg-accion group-focus-visible:bg-accion`}
                 style={{ height: `${tope > 0 ? Math.max(1, (cubo.valor / tope) * 100) : 1}%` }}
               />
+              {/*
+                Sin hueco con la barra (se puede pasar el puntero encima) y anclada adentro en
+                los bordes, para no salirse de la pantalla.
+              */}
               <span
                 aria-hidden="true"
-                className="absolute bottom-[calc(100%+6px)] left-1/2 z-[2] hidden -translate-x-1/2 rounded-md bg-tinta px-2 py-1.5 text-xs whitespace-nowrap text-white group-hover:block group-focus-visible:block"
+                className={`absolute bottom-full z-[2] hidden pb-1.5 ${
+                  escondido ? '' : 'group-hover:block group-focus-visible:block'
+                } ${
+                  i < cubos.length * 0.2
+                    ? 'left-0'
+                    : i >= cubos.length * 0.8
+                      ? 'right-0'
+                      : 'left-1/2 -translate-x-1/2'
+                }`}
               >
-                {cubo.etiqueta} · {usd(cubo.valor)}
+                <span className="block rounded-md bg-tinta px-2 py-1.5 text-xs whitespace-nowrap text-white">
+                  {cubo.etiqueta} · {dolares(cubo.valor)}
+                </span>
               </span>
             </div>
           ))}
@@ -515,6 +553,37 @@ function Grafico({ resumen }: { resumen: ResumenGasto }) {
           ))}
         </div>
       </div>
+      {/* La misma información en texto: sirve en el celular (sin puntero) y con lector. */}
+      <details>
+        <summary
+          className={`inline-flex min-h-11 cursor-pointer items-center rounded-sm text-sm font-semibold text-marino underline underline-offset-2 ${FOCO}`}
+        >
+          Ver los datos del gráfico
+        </summary>
+        <div className="mt-2">
+          <Tabla titulo={titulo}>
+            <Encabezado>
+              <th scope="col" className={TH}>
+                {modo === 'día' ? 'Día' : modo === 'semana' ? 'Semana' : 'Mes'}
+              </th>
+              <th scope="col" className={TH_NUM}>
+                Gasto
+              </th>
+            </Encabezado>
+            <tbody>
+              {cubos.map((cubo) => (
+                <tr key={cubo.desde} className={FILA}>
+                  <th scope="row" className={`${TD} text-left font-normal`}>
+                    {cubo.etiqueta}
+                    {cubo.hoy ? ' (hoy)' : ''}
+                  </th>
+                  <td className={`${TD} ${NUM}`}>{dolares(cubo.valor)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Tabla>
+        </div>
+      </details>
     </SeccionIA>
   );
 }
@@ -556,9 +625,11 @@ function TablaAgentes({ resumen }: { resumen: ResumenGasto }) {
                   {apodo ? `${nombre} (${apodo})` : nombre}
                 </th>
                 <td className={`${TD} ${NUM}`}>
-                  {usd(resumen.hoyPorAgente.find((h) => h.agente === fila.agente)?.costoUsd ?? 0)}
+                  {dolares(
+                    resumen.hoyPorAgente.find((h) => h.agente === fila.agente)?.costoUsd ?? 0,
+                  )}
                 </td>
-                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
+                <td className={`${TD} ${NUM}`}>{dolares(fila.costoUsd)}</td>
                 <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
                 <td className={`${TD} ${NUM}`}>{textoTokens(fila)}</td>
               </tr>
@@ -598,13 +669,13 @@ function TablaModelos({ resumen }: { resumen: ResumenGasto }) {
           <tbody>
             {filas.map((fila) => (
               <tr key={`${fila.proveedor}|${fila.modelo}`} className={FILA}>
-                <th scope="row" className={`${TD} text-left font-mono text-sm break-all`}>
+                <th scope="row" className={`${TD} text-left font-mono text-sm whitespace-nowrap`}>
                   {fila.modelo}
                 </th>
                 <td className={TD}>
                   {esProveedor(fila.proveedor) ? NOMBRE_PROVEEDOR[fila.proveedor] : fila.proveedor}
                 </td>
-                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
+                <td className={`${TD} ${NUM}`}>{dolares(fila.costoUsd)}</td>
                 <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
                 <td className={`${TD} ${NUM}`}>{textoTokens(fila)}</td>
               </tr>
@@ -624,7 +695,7 @@ function TablaConversaciones({ resumen }: { resumen: ResumenGasto }) {
       idTitulo="titulo-conversaciones"
       ayuda={
         conversaciones.sinConversacionUsd > 0
-          ? `Además, ${usd(conversaciones.sinConversacionUsd)} del periodo son de llamadas que no pertenecen a una conversación (búsquedas, pruebas y evaluaciones).`
+          ? `Además, ${dolares(conversaciones.sinConversacionUsd)} del periodo son de llamadas que no pertenecen a una conversación (búsquedas, pruebas y evaluaciones).`
           : undefined
       }
     >
@@ -679,7 +750,7 @@ function TablaConversaciones({ resumen }: { resumen: ResumenGasto }) {
                     <SinDato texto="Sin dato" />
                   )}
                 </td>
-                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
+                <td className={`${TD} ${NUM}`}>{dolares(fila.costoUsd)}</td>
                 <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
                 <td className={`${TD} ${NUM}`}>{textoTokens(fila)}</td>
               </tr>
@@ -719,8 +790,8 @@ function AvisoPresupuesto({ resumen }: { resumen: ResumenGasto }) {
   if (!presupuesto || nivel === 'normal') return null;
   const cifras = (
     <>
-      El gasto de {nombreMes(resumen.mes)} es {usd(resumen.totalMes.costoUsd)}, el{' '}
-      {porcentaje(presupuesto.usadoPct)} del tope de {usd(presupuesto.topeMensualUsd)}.
+      El gasto de {nombreMes(resumen.mes)} es {dolares(resumen.totalMes.costoUsd)}, el{' '}
+      {porcentaje(presupuesto.usadoPct)} del tope de {dolares(presupuesto.topeMensualUsd)}.
     </>
   );
   return nivel === 'tope' ? (

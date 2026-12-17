@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { mensajeDe, rutaApi, sesionPerdida } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorPanel, mensajeDe, rutaApi, sesionPerdida } from './api';
 import { esperaReconexion, LectorSse, type ResumenGasto } from './gasto';
 import { useSesion } from './sesion';
 
@@ -14,7 +14,14 @@ import { useSesion } from './sesion';
  */
 export const TEXTO_OCUPADO = 'Pausado: el tablero está abierto en otras pestañas';
 
-export type EstadoFlujo = 'conectando' | 'en_vivo' | 'reconectando' | 'pausado' | 'ocupado';
+export type EstadoFlujo =
+  | 'conectando'
+  | 'en_vivo'
+  | 'reconectando'
+  | 'pausado'
+  | 'ocupado'
+  /** La API rechazó el periodo (400): reintentar no lo arregla. */
+  | 'detenido';
 
 /** Si en este tiempo no llega nada (el latido es cada 20 s), la conexión se da por muerta. */
 const SILENCIO_MAXIMO_MS = 60_000;
@@ -149,6 +156,11 @@ export function useGastoEnVivo(
           } catch (falla) {
             if (senal.aborted || sesionPerdida(falla)) return;
             setError(mensajeDe(falla));
+            // Un periodo rechazado no es un corte: repetir la misma consulta daría lo mismo.
+            if (falla instanceof ErrorPanel && falla.estado === 400) {
+              setEstado('detenido');
+              return;
+            }
             cortar();
             await esperar(esperaReconexion(intento++), senal);
             continue;
@@ -189,9 +201,17 @@ export function useGastoEnVivo(
     return () => control.abort();
   }, [visible, ciclo, pedir, consulta]);
 
+  /** La consulta vigente: una respuesta de otro periodo ya no se pinta. */
+  const consultaActual = useRef(consulta);
+  useEffect(() => {
+    consultaActual.current = consulta;
+  }, [consulta]);
+
   /** Tras guardar algo, el resumen al instante (el flujo lo traería en unos segundos). */
   const refrescar = useCallback(async () => {
-    setResumen(await pedir<ResumenGasto>(`ia/gasto${consulta}`));
+    const pedida = consulta;
+    const nuevo = await pedir<ResumenGasto>(`ia/gasto${pedida}`);
+    if (consultaActual.current === pedida) setResumen(nuevo);
   }, [pedir, consulta]);
 
   /** Vuelve a intentar ya: después de `ocupado` o sin esperar el próximo reintento. */

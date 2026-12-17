@@ -4,6 +4,9 @@
  * (`AAAA-MM-DD`): el «hoy» lo da la API, no el reloj del equipo.
  */
 
+/** El periodo más largo que acepta la API (`MAX_DIAS_PERIODO` de `apps/api/src/gasto/periodos.ts`). */
+export const MAX_DIAS_PERIODO = 400;
+
 export const IDS_PERIODO = [
   'hoy',
   'ayer',

@@ -4,6 +4,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import {
   anteriorDe,
   diasDe,
+  MAX_DIAS_PERIODO,
   diaCorto,
   type IdPeriodo,
   IDS_PERIODO,
@@ -18,6 +19,8 @@ import {
   tituloMes,
 } from '../lib/periodo-gasto';
 import { Boton } from './ui';
+
+const MESES_ATRAS = 24;
 
 export interface PeriodoElegido {
   id: IdPeriodo;
@@ -68,10 +71,11 @@ export function SelectorPeriodo({
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const idEtiqueta = useId();
+  const idBoton = useId();
 
-  function cerrar() {
+  function cerrar({ devolverFoco = true }: { devolverFoco?: boolean } = {}) {
     setAbierto(false);
-    boton.current?.focus();
+    if (devolverFoco) boton.current?.focus();
   }
 
   return (
@@ -84,9 +88,10 @@ export function SelectorPeriodo({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={abierto}
-        aria-describedby={idEtiqueta}
+        id={idBoton}
+        aria-labelledby={`${idEtiqueta} ${idBoton}`}
         onClick={() => (abierto ? cerrar() : setAbierto(true))}
-        className={`flex min-h-12 w-full items-center gap-3 rounded-xl border bg-white px-3.5 py-1.5 text-left text-sm font-medium text-tinta hover:border-indigo focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-verde sm:w-auto sm:min-w-[330px] ${
+        className={`flex min-h-12 w-full items-center gap-3 rounded-xl border bg-white px-3.5 py-1.5 text-left text-sm font-medium text-tinta hover:border-indigo focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accion-osc sm:w-auto sm:min-w-[330px] ${
           abierto ? 'border-indigo shadow-[0_0_0_3px_var(--color-lila)]' : 'border-[#d9d0bc]'
         }`}
       >
@@ -110,6 +115,7 @@ export function SelectorPeriodo({
           elegido={elegido}
           recientes={recientes}
           alCancelar={cerrar}
+          alSalir={() => cerrar({ devolverFoco: false })}
           alAplicar={(periodo) => {
             alAplicar(periodo);
             cerrar();
@@ -125,12 +131,15 @@ function VentanaPeriodo({
   elegido,
   recientes,
   alCancelar,
+  alSalir,
   alAplicar,
 }: {
   hoy: string;
   elegido: PeriodoElegido;
   recientes: readonly Exclude<IdPeriodo, 'pers'>[];
   alCancelar: () => void;
+  /** El foco salió de la ventana (Tab): se cierra sin cambiar nada y sin mover el foco. */
+  alSalir: () => void;
   alAplicar: (periodo: PeriodoElegido) => void;
 }) {
   // El borrador: lo que se ve en la ventana hasta «Aplicar».
@@ -138,18 +147,34 @@ function VentanaPeriodo({
   /** Ya se tocó el primer día de un periodo personalizado: falta el último. */
   const [eligiendo, setEligiendo] = useState(false);
   const maximo = indiceMes(hoy);
+  /** El calendario retrocede hasta `MESES_ATRAS` meses, para no recorrer meses sin fin. */
+  const minimo = maximo - MESES_ATRAS;
   const [derecho, setDerecho] = useState(() =>
     Math.min(maximo, Math.max(indiceMes(elegido.rango.hasta), indiceMes(elegido.rango.desde) + 1)),
   );
   const ventana = useRef<HTMLDivElement>(null);
   const idRecientes = useId();
 
-  // Al abrir, el foco va al periodo elegido (como un grupo de opciones).
+  // Al abrir, el foco va al periodo elegido (como un grupo de opciones). Una lista de
+  // selectores daría el primero del documento: por eso van en dos pasos.
   useEffect(() => {
-    ventana.current
-      ?.querySelector<HTMLInputElement>('input[type=radio]:checked, input[type=radio]')
-      ?.focus();
+    const raiz = ventana.current;
+    (
+      raiz?.querySelector<HTMLInputElement>('input[type=radio]:checked') ??
+      raiz?.querySelector<HTMLInputElement>('input[type=radio]')
+    )?.focus();
   }, []);
+
+  // Escape cierra aunque el foco no esté en la ventana (por ejemplo, tras un clic en el fondo).
+  useEffect(() => {
+    const alTeclear = (evento: globalThis.KeyboardEvent) => {
+      if (evento.key === 'Escape' && !ventana.current?.contains(document.activeElement)) {
+        alCancelar();
+      }
+    };
+    document.addEventListener('keydown', alTeclear);
+    return () => document.removeEventListener('keydown', alTeclear);
+  }, [alCancelar]);
 
   function elegirRapido(id: Exclude<IdPeriodo, 'pers'>) {
     const rango = rangoDe(id, hoy);
@@ -184,6 +209,7 @@ function VentanaPeriodo({
 
   const anterior = anteriorDe(borrador.id, borrador.rango);
   const dias = diasDe(borrador.rango);
+  const largo = dias > MAX_DIAS_PERIODO;
   const opcion = (id: IdPeriodo, grupo: string) => {
     const activo = borrador.id === id;
     return (
@@ -213,8 +239,16 @@ function VentanaPeriodo({
         ref={ventana}
         role="dialog"
         aria-label="Elegir el periodo"
+        // Un clic en un texto de la ventana le deja el foco a ella y no a la página de atrás
+        // (que la cerraría por `onBlur`).
+        tabIndex={-1}
         onKeyDown={tecla}
-        className="absolute top-[calc(100%+8px)] left-0 z-[21] grid w-[min(820px,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-filete bg-white shadow-[0_18px_48px_rgba(27,31,59,.18),0_2px_6px_rgba(27,31,59,.08)] md:grid-cols-[210px_1fr]"
+        onBlur={(evento) => {
+          // El foco se fue a otra parte de la página: la ventana no queda abierta tapándola.
+          const destino = evento.relatedTarget;
+          if (destino instanceof Node && !ventana.current?.contains(destino)) alSalir();
+        }}
+        className="absolute top-[calc(100%+8px)] left-0 z-[21] grid outline-none w-[min(820px,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-filete bg-white shadow-[0_18px_48px_rgba(27,31,59,.18),0_2px_6px_rgba(27,31,59,.08)] md:grid-cols-[210px_1fr]"
       >
         {/* Dos grupos con su nombre: el lector no oye cada periodo dos veces sin saber de cuál. */}
         <div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto border-b border-filete bg-sol px-2 py-3 md:max-h-[480px] md:border-r md:border-b-0">
@@ -241,8 +275,9 @@ function VentanaPeriodo({
             <button
               type="button"
               aria-label="Ver los meses anteriores"
-              onClick={() => setDerecho((d) => d - 1)}
-              className="absolute -top-1 left-0 grid size-9 place-items-center rounded-[10px] text-indigo hover:bg-arena-media focus-visible:outline-3 focus-visible:outline-verde"
+              disabled={derecho - 1 <= minimo}
+              onClick={() => setDerecho((d) => Math.max(minimo + 1, d - 1))}
+              className="absolute -top-1 left-0 grid size-9 place-items-center rounded-[10px] text-indigo hover:bg-arena-media focus-visible:outline-3 focus-visible:outline-accion-osc disabled:cursor-not-allowed disabled:text-[#c9c3b4] disabled:hover:bg-transparent"
             >
               <svg {...ICONO}>
                 <path d="M15 18l-6-6 6-6" />
@@ -253,7 +288,7 @@ function VentanaPeriodo({
                 type="button"
                 aria-label="Ver los meses siguientes"
                 onClick={() => setDerecho((d) => Math.min(maximo, d + 1))}
-                className="absolute -top-1 right-0 grid size-9 place-items-center rounded-[10px] text-indigo hover:bg-arena-media focus-visible:outline-3 focus-visible:outline-verde"
+                className="absolute -top-1 right-0 grid size-9 place-items-center rounded-[10px] text-indigo hover:bg-arena-media focus-visible:outline-3 focus-visible:outline-accion-osc"
               >
                 <svg {...ICONO}>
                   <path d="M9 18l6-6-6-6" />
@@ -295,9 +330,11 @@ function VentanaPeriodo({
             <p aria-live="polite" className="text-[13px] text-suave">
               {eligiendo
                 ? 'Toque el último día del periodo en el calendario.'
-                : dias === 1
-                  ? '1 día'
-                  : `${dias} días`}
+                : largo
+                  ? `${dias} días: el periodo puede tener máximo ${MAX_DIAS_PERIODO}.`
+                  : dias === 1
+                    ? '1 día'
+                    : `${dias} días`}
             </p>
           </div>
           <div>
@@ -324,7 +361,7 @@ function VentanaPeriodo({
               <Boton variante="secundario" onClick={alCancelar}>
                 Cancelar
               </Boton>
-              <Boton disabled={eligiendo} onClick={() => alAplicar(borrador)}>
+              <Boton disabled={eligiendo || largo} onClick={() => alAplicar(borrador)}>
                 Aplicar
               </Boton>
             </div>
@@ -421,10 +458,16 @@ function Mes({
                     ) : (
                       <button
                         type="button"
-                        aria-label={`${nombreLargoDia(dia)}${dia === hoy ? ', hoy' : ''}`}
+                        aria-label={`${nombreLargoDia(dia)}${dia === hoy ? ', hoy' : ''}${
+                          dia === rango.desde
+                            ? ', primer día del periodo'
+                            : dia === rango.hasta
+                              ? ', último día del periodo'
+                              : ''
+                        }`}
                         aria-pressed={enRango}
                         onClick={() => alElegir(dia)}
-                        className={`inline-grid size-9 place-items-center rounded-full tabular-nums focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-verde ${
+                        className={`inline-grid size-9 place-items-center rounded-full tabular-nums focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-accion-osc ${
                           extremo
                             ? 'bg-indigo font-bold text-white'
                             : dia === hoy

@@ -74,6 +74,8 @@ test('el periodo del gasto se elige en el calendario y queda en la dirección', 
   await selector.click();
   const panel = pagina.getByRole('dialog', { name: 'Elegir el periodo' });
   await expect(panel).toBeVisible();
+  // El foco va al periodo marcado, no al primero de la lista.
+  await expect(panel.locator('input[type=radio]:focus')).toBeChecked();
 
   // Escape cancela sin cambiar el periodo.
   await pagina.keyboard.press('Escape');
@@ -81,6 +83,12 @@ test('el periodo del gasto se elige en el calendario y queda en la dirección', 
   await expect(selector).toBeFocused();
 
   await selector.click();
+  // Un clic en el texto de un periodo no cierra la ventana.
+  await panel
+    .getByRole('radiogroup', { name: 'Periodos rápidos' })
+    .getByText('Mes pasado', { exact: true })
+    .click();
+  await expect(panel).toBeVisible();
   await panel
     .getByRole('radiogroup', { name: 'Periodos rápidos' })
     .getByRole('radio', { name: 'Últimos 7 días' })
@@ -97,6 +105,12 @@ test('el periodo del gasto se elige en el calendario y queda en la dirección', 
   await panel.getByRole('button', { name: 'Aplicar' }).click();
   await pagina.waitForURL(/comparar=0/);
   await expect(pagina.getByText('Sin comparar')).toBeVisible();
+});
+
+test('un periodo de más de 400 días en la dirección vuelve a «Este mes»', async () => {
+  await pagina.goto('/ia/gasto?periodo=pers&desde=2024-01-01&hasta=2026-01-01');
+  await expect(pagina.getByRole('button', { name: /Este mes/ })).toBeVisible();
+  await expect(pagina.getByText('Sin conexión')).toHaveCount(0);
 });
 
 test('las propuestas se filtran por estado y conservan el filtro en la dirección', async () => {

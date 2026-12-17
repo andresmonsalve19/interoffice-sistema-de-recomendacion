@@ -238,6 +238,35 @@ export function fechaCorta(iso: string): string {
   return Number.isNaN(fecha.getTime()) ? '' : FECHA_CORTA.format(fecha);
 }
 
+/** Las partes de fecha y hora de Colombia, en 24 horas. */
+const PARTES_24 = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'America/Bogota',
+});
+
+function partes24(iso: string): Record<string, string> | null {
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return null;
+  return Object.fromEntries(PARTES_24.formatToParts(fecha).map((p) => [p.type, p.value]));
+}
+
+/** Fecha y hora en 24 horas de Colombia, como el diseño («01/12/2026 00:00»). */
+export function fechaHora24(iso: string): string {
+  const p = partes24(iso);
+  return p ? `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}` : '';
+}
+
+/** Día, mes y hora, sin el año («14/12 22:10»): para mediciones cercanas. */
+export function diaHora(iso: string): string {
+  const p = partes24(iso);
+  return p ? `${p.day}/${p.month} ${p.hour}:${p.minute}` : '';
+}
+
 const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'long',
   timeZone: 'America/Bogota',

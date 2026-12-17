@@ -222,12 +222,20 @@ function GuardarClave({
   function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const campo = evento.currentTarget.querySelector<HTMLInputElement>('[name="clave"]');
+    /**
+     * El error se anuncia en la región del diálogo y el foco va al campo después de pintarlo,
+     * para que el lector lo lea con su descripción (WCAG 3.3.1).
+     */
+    const avisarCampo = (problema: string) => {
+      setErrorCampo(problema);
+      setMensaje({ texto: `Revise la clave: ${problema}`, tono: 'error' });
+      requestAnimationFrame(() => campo?.focus());
+    };
     void ejecutar(async () => {
       setMensaje(null);
       const problema = errorDeClave(clave);
       if (problema) {
-        setErrorCampo(problema);
-        campo?.focus();
+        avisarCampo(problema);
         return;
       }
       setErrorCampo(null);
@@ -247,8 +255,7 @@ function GuardarClave({
       } catch (falla) {
         const porCampo = erroresPorCampo(falla);
         if (porCampo['clave']) {
-          setErrorCampo(porCampo['clave']);
-          campo?.focus();
+          avisarCampo(porCampo['clave']);
         } else {
           setMensaje(resultadoDeError(falla));
         }
