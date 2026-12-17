@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { createHash, randomInt } from 'node:crypto';
 import { hostname, userInfo } from 'node:os';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -10,6 +9,7 @@ import {
   CASOS_FALLIDOS_MAXIMOS,
   COMENTARIOS_MAXIMOS,
   CONTACTO_COMERCIAL,
+  MARCA_CONTACTO,
   copiaLaEvidencia,
   CRITERIOS_EVALUADOR,
   type EvidenciaOptimizador,
@@ -22,6 +22,7 @@ import {
   UMBRAL_FALLA,
 } from '@interoffice/ai';
 import type { ClientePrisma, Prisma } from '@interoffice/db';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { TEXTO_SUPRIMIDO } from '../clientes/clientes.service.js';
 import { PRISMA } from '../configuracion.js';
@@ -411,6 +412,9 @@ export class OptimizadorService {
       MAX_PROMPT,
     );
     if (!candidato.ok) return rechazar(candidato.rechazo, candidato.cambio);
+    // Tampoco se quita la marca donde va el contacto que rige (ADR-042).
+    const marcas = (t: string) => t.split(MARCA_CONTACTO).length - 1;
+    if (marcas(candidato.contenido) < marcas(activo.contenido)) return rechazar('CONTACTO');
     if (Buffer.byteLength(candidato.contenido, 'utf8') > MAX_PROMPT_BYTES) {
       return rechazar('MUY_LARGO');
     }
@@ -689,7 +693,8 @@ export class OptimizadorService {
     ]);
     const activos = new Map<AgenteOptimizable, { id: string; contenido: string }>();
     for (const agente of AGENTES_OPTIMIZABLES) {
-      const prompt = (await this.ia.configuracion(agente))?.prompt;
+      // Crudo: el candidato se arma sobre lo guardado, con el renglón original del contacto.
+      const prompt = (await this.ia.configuracion(agente, { crudo: true }))?.prompt;
       if (prompt) activos.set(agente, { id: prompt.id, contenido: prompt.contenido });
     }
     return {

@@ -181,6 +181,7 @@ export {
   crearRevisor,
   detectarPromesas,
   huellasDelPrompt,
+  huellasSinContacto,
   MARCA_PRECIO,
   MENSAJE_FUGA,
   notaDelGuardian,

@@ -307,11 +307,6 @@ export class GatewayIaService {
     return this.sustitutos.run(prompts, trabajo);
   }
 
-  /**
-   * La configuración del agente y su prompt activo, leídos en cada llamada, sin el tope: el
-   * chat la lee también para proteger los prompts de los subagentes. Dentro de
-   * `conPromptsSustitutos`, el prompt es el sustituto.
-   */
   /** El renglón del contacto de comercial con los datos de Configuración (ADR-042). */
   async contactoVigente(): Promise<string> {
     if (!this.ajustes) return CONTACTO_COMERCIAL;
@@ -319,7 +314,17 @@ export class GatewayIaService {
     return contactoComercial(telefonosDe(empresa), empresa.correoComercial);
   }
 
-  async configuracion(agente: AgenteIA): Promise<ConfiguracionAgente | null> {
+  /**
+   * La configuración del agente y su prompt activo, leídos en cada llamada, sin el tope: el
+   * chat la lee también para proteger los prompts de los subagentes. Dentro de
+   * `conPromptsSustitutos`, el prompt es el sustituto. El prompt lleva el contacto que rige
+   * (ADR-042); con `crudo`, el texto tal como está guardado: el optimizador propone cambios sobre
+   * ese, para que la versión nueva conserve el renglón original o la marca del contacto.
+   */
+  async configuracion(
+    agente: AgenteIA,
+    opciones: { crudo?: boolean } = {},
+  ): Promise<ConfiguracionAgente | null> {
     const fila = await this.bd.agentConfig.findUnique({
       where: { agente },
       select: {
@@ -348,7 +353,9 @@ export class GatewayIaService {
       prompt: prompt
         ? {
             id: prompt.id,
-            contenido: ponerContacto(prompt.contenido, await this.contactoVigente()),
+            contenido: opciones.crudo
+              ? prompt.contenido
+              : ponerContacto(prompt.contenido, await this.contactoVigente()),
           }
         : null,
     };

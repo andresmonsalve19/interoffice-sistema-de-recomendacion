@@ -12,7 +12,7 @@ import type { AgentePreparado } from '../gateway/gateway.js';
 import {
   crearRevisor,
   detectarPromesas,
-  huellasDelPrompt,
+  huellasSinContacto,
   notaDelGuardian,
   revisarPartes,
   revisarSalida,
@@ -20,6 +20,7 @@ import {
   type HallazgoSalida,
 } from '../guardarrailes/salida.js';
 import { cerrarConTexto, LIMITES_TURNO, limitarLlamadas } from './limites.js';
+import { CONTACTO_COMERCIAL } from './prompts-iniciales.js';
 
 /**
  * Un turno del asesor con el cliente (tarea 5.3, ADR-018): el modelo responde en flujo, con
@@ -104,7 +105,10 @@ export interface TurnoIA {
 export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): TurnoIA {
   const { agente } = opciones;
   const pasos = opciones.pasos ?? PASOS_ASESOR;
-  const huellas = huellasDelPrompt(agente.system, ...(opciones.promptsProtegidos ?? []));
+  const huellas = huellasSinContacto(
+    [agente.system, ...(opciones.promptsProtegidos ?? [])],
+    [CONTACTO_COMERCIAL, opciones.contacto ?? ''],
+  );
   const { herramientas, contador } = limitarLlamadas(
     opciones.herramientas,
     LIMITES_TURNO.llamadasAsesor,

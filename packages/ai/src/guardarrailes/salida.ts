@@ -279,9 +279,6 @@ export function notaDelGuardian(
 
 const ENCABEZADO_NOTA = '**Precisión de Interoffice:** vale lo que dicen nuestras políticas.';
 
-/** Cualquier renglón del contacto de comercial (`contactoComercial`), con los datos que tenga. */
-const RENGLON_CONTACTO = /Teléfonos y WhatsApp de comercial: [^\n]*?Correo: [^\s]+\./u;
-
 /**
  * El texto sin la nota del guardián: la nota es para el cliente, no vuelve al modelo en el
  * historial (ADR-019).
@@ -302,12 +299,24 @@ function palabras(texto: string): string[] {
  * antes: el asesor lo repite a propósito.
  */
 export function huellasDelPrompt(...prompts: readonly string[]): ReadonlySet<string> {
+  return huellasSinContacto(prompts, [CONTACTO_COMERCIAL]);
+}
+
+/**
+ * Como {@link huellasDelPrompt}, quitando antes cada contacto exacto de `contactos` (el original y
+ * el que rige por Configuración, ADR-042). Solo cadenas exactas: un renglón con la forma del
+ * contacto pero otro contenido sí cuenta.
+ */
+export function huellasSinContacto(
+  prompts: readonly string[],
+  contactos: readonly string[],
+): ReadonlySet<string> {
   const huellas = new Set<string>();
+  const quitar = contactos.filter((c) => c.length > 0);
   for (const prompt of prompts) {
-    // El renglón del contacto, con los datos que tenga (Configuración puede cambiarlos).
-    for (const tramo of prompt
-      .split(CONTACTO_COMERCIAL)
-      .flatMap((t) => t.split(RENGLON_CONTACTO))) {
+    let tramos = [prompt];
+    for (const contacto of quitar) tramos = tramos.flatMap((t) => t.split(contacto));
+    for (const tramo of tramos) {
       const lista = palabras(tramo);
       for (let i = 0; i + PALABRAS_FUGA <= lista.length; i++) {
         huellas.add(lista.slice(i, i + PALABRAS_FUGA).join(' '));
