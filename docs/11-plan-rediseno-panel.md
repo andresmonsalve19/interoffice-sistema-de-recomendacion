@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**9 de 10 etapas hechas** (8 publicadas, hasta la 0.21.0; la 9 sale en la 0.22.0) · 60 de 63 tareas hechas (95 %) · **Sigue: etapa 10, cierre.**
+**9 de 10 etapas hechas** (9 publicadas, hasta la 0.22.0) · 60 de 63 tareas hechas (95 %) · **Sigue: etapa 10, cierre.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha y publicada | v0.19.0 |
 | 7 | Mi cuenta y Configuración | ✅ Hecha y publicada | v0.20.0 |
 | 8 | Datos nuevos para el tablero | ✅ Hecha y publicada | v0.21.0 |
-| 9 | Inicio: tablero del negocio | ✅ Hecha | 0.22.0 |
+| 9 | Inicio: tablero del negocio | ✅ Hecha y publicada | v0.22.0 |
 | 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
 
 «Hecha y publicada» quiere decir: construida, revisada (diseño, código, interfaz y, si cambió la API, seguridad), con sus pruebas, en `dev` y en producción.
