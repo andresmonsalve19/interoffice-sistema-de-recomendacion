@@ -39,9 +39,22 @@ describe('leerEntorno', () => {
 
   it('el evaluador asíncrono queda apagado salvo con EVALUADOR_ACTIVO=si', () => {
     expect(leerEntorno(BASE).EVALUADOR_ACTIVO).toBeNull();
+    // El compose la pasa vacía (`${EVALUADOR_ACTIVO:-}`): sin fijar, el panel la puede encender.
+    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: '' }).EVALUADOR_ACTIVO).toBeNull();
     expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'no' }).EVALUADOR_ACTIVO).toBe('no');
     expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'si' }).EVALUADOR_ACTIVO).toBe('si');
     expect(() => leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'true' })).toThrow(/EVALUADOR_ACTIVO/);
+  });
+
+  it('lee los dominios de los correos de la empresa', () => {
+    expect(leerEntorno(BASE).DOMINIOS_CORREO_EMPRESA).toBeNull();
+    expect(
+      leerEntorno({ ...BASE, DOMINIOS_CORREO_EMPRESA: ' Interoffice.com.co, @otro.co ' })
+        .DOMINIOS_CORREO_EMPRESA,
+    ).toEqual(['interoffice.com.co', 'otro.co']);
+    expect(() => leerEntorno({ ...BASE, DOMINIOS_CORREO_EMPRESA: 'no es dominio' })).toThrow(
+      /DOMINIOS_CORREO_EMPRESA/,
+    );
   });
 
   it('falla si falta DATABASE_URL, sin imprimir valores', () => {

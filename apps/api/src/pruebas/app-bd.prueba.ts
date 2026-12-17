@@ -147,7 +147,7 @@ export async function conApp(
   prisma: ClientePrisma,
   prueba: (contexto: ContextoE2e) => Promise<void>,
   extra: Pick<OpcionesApp, 'gasto' | 'ia' | 'evaluador'> & {
-    entorno?: Partial<Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>>;
+    entorno?: Partial<Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION' | 'DOMINIOS_CORREO_EMPRESA'>>;
   } = {},
 ): Promise<void> {
   const { entorno: entornoExtra, ...opcionesExtra } = extra;

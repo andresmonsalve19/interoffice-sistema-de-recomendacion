@@ -305,6 +305,36 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
   );
 
   it(
+    'con DOMINIOS_CORREO_EMPRESA, el correo de comercial y el de respuestas son de la empresa',
+    () =>
+      conApp(
+        prisma,
+        async ({ enviar, reautenticar, bd }) => {
+          await bd.ajuste.deleteMany();
+          await reautenticar();
+          const empresa = valoresOriginales('empresa');
+          const fuera = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', {
+            ...empresa,
+            correoRespuestas: 'otro@gmail.com',
+          });
+          expect(fuera.statusCode).toBe(400);
+          expect(cuerpo<{ detalles: { campo: string }[] }>(fuera).detalles).toEqual([
+            expect.objectContaining({ campo: 'correoRespuestas' }),
+          ]);
+          // Un dominio de la lista sirve, sin importar mayúsculas.
+          await reautenticar();
+          const dentro = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', {
+            ...empresa,
+            correoRespuestas: 'Respuestas@Interoffice.com.co',
+          });
+          expect(dentro.statusCode).toBe(200);
+        },
+        { entorno: { DOMINIOS_CORREO_EMPRESA: ['interoffice.com.co'] } },
+      ),
+    TOPE_E2E,
+  );
+
+  it(
     'la web del cliente lee el contacto y los límites, sin datos internos',
     () =>
       conApp(prisma, async ({ enviar, reautenticar, web, bd }) => {

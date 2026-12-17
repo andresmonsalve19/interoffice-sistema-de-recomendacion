@@ -37,6 +37,17 @@ const audsAccess = z
       .max(4),
   );
 
+/** Dominios de correo separados por comas (`interoffice.com.co,otro.co`), en minúsculas. */
+const dominiosCorreo = z
+  .string()
+  .transform((texto) => texto.split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')))
+  .pipe(
+    z
+      .array(z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/))
+      .min(1)
+      .max(10),
+  );
+
 /** Una variable que el compose pasa vacía (`${X:-}`) cuenta como ausente. */
 const opcional = <T extends z.ZodType>(esquema: T) =>
   z.preprocess((valor) => (valor === '' ? undefined : valor), esquema.optional());
@@ -217,20 +228,26 @@ const esquemaEntorno = z
      * `si` enciende el evaluador asíncrono (tarea 7.1, ADR-025): cada pocos minutos califica las
      * conversaciones terminadas con el modelo del agente EVALUADOR, y eso gasta. Apagado si falta.
      */
-    EVALUADOR_ACTIVO: z.enum(['si', 'no']).optional(),
+    EVALUADOR_ACTIVO: opcional(z.enum(['si', 'no'])),
     /**
      * `si` deja que el optimizador (7.3, ADR-027) mande al proveedor de IA los comentarios de los
      * 👎, ya sin datos personales. Apagado si falta: el aviso de privacidad debe cubrirlo antes
      * (Ley 1581, context/12 B70).
      */
-    OPTIMIZADOR_COMENTARIOS: z.enum(['si', 'no']).optional(),
+    OPTIMIZADOR_COMENTARIOS: opcional(z.enum(['si', 'no'])),
     /**
      * `si` deja que el panel guarde un caso de la memoria (7.5, ADR-029) a partir de una
      * conversación: lo que escribió un cliente pasa a ser un ejemplo que va al proveedor en
      * otras conversaciones. Apagado si falta: es otra finalidad y el aviso de privacidad debe
      * cubrirla antes (Ley 1581, context/12 B72). Escribir un caso a mano no depende de esto.
      */
-    MEMORIA_DESDE_CONVERSACION: z.enum(['si', 'no']).optional(),
+    MEMORIA_DESDE_CONVERSACION: opcional(z.enum(['si', 'no'])),
+    /**
+     * Los dominios que puede tener el correo de comercial y el de las respuestas a las
+     * cotizaciones en Configuración (ADR-042, B94 punto 18). Vacío: cualquier correo, con aviso a
+     * todos los admins al cambiarlo.
+     */
+    DOMINIOS_CORREO_EMPRESA: opcional(dominiosCorreo),
     /**
      * Cloudflare Access delante del panel (tarea 8.2, ADR-032): dominio del equipo de Zero Trust
      * (`nombre.cloudflareaccess.com`) y etiquetas AUD de la aplicación, separadas por comas. Con
@@ -371,6 +388,7 @@ const esquemaEntorno = z
     EVALUADOR_ACTIVO: entorno.EVALUADOR_ACTIVO ?? null,
     OPTIMIZADOR_COMENTARIOS: entorno.OPTIMIZADOR_COMENTARIOS ?? null,
     MEMORIA_DESDE_CONVERSACION: entorno.MEMORIA_DESDE_CONVERSACION ?? null,
+    DOMINIOS_CORREO_EMPRESA: entorno.DOMINIOS_CORREO_EMPRESA ?? null,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
   }))

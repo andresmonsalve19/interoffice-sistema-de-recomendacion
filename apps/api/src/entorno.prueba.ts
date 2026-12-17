@@ -20,6 +20,7 @@ export const ENTORNO_PRUEBA: Entorno = {
   EVALUADOR_ACTIVO: null,
   OPTIMIZADOR_COMENTARIOS: null,
   MEMORIA_DESDE_CONVERSACION: null,
+  DOMINIOS_CORREO_EMPRESA: null,
   // Sin Cloudflare Access: las pruebas del admin no traen su JWT (access.test.ts lo prueba).
   ACCESS: undefined,
   ACCESS_MONITOREO: undefined,

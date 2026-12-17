@@ -13,6 +13,8 @@ import {
 } from '@interoffice/shared';
 import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
+import { ENTORNO } from '../configuracion.js';
+import type { Entorno } from '../entorno.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { esquemaCorreo, esquemaGrupo } from './ajustes.esquemas.js';
 import { AjustesService, ErrorFrenado } from './ajustes.service.js';
@@ -35,7 +37,35 @@ function correoDe(valor: string): IdCorreo {
  */
 @Controller('admin-api/configuracion')
 export class AjustesController {
-  constructor(@Inject(AjustesService) private readonly ajustes: AjustesService) {}
+  constructor(
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
+    @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'DOMINIOS_CORREO_EMPRESA'>,
+  ) {}
+
+  /**
+   * Con `DOMINIOS_CORREO_EMPRESA`, el correo de comercial y el de las respuestas solo pueden ser
+   * de esos dominios (B94 punto 18): una cuenta tomada no desvía a los clientes a un buzón suyo.
+   * Solo se revisa lo que cambia: un valor de antes sigue sirviendo hasta que alguien lo toque.
+   */
+  private async revisarDominios(valores: ValoresAjustes<'empresa'>) {
+    const dominios = this.entorno.DOMINIOS_CORREO_EMPRESA;
+    if (!dominios) return;
+    const antes = await this.ajustes.leer('empresa');
+    const detalles = (['correoComercial', 'correoRespuestas'] as const)
+      .filter((campo) => {
+        const correo = valores[campo];
+        if (!correo || correo === antes[campo]) return false;
+        const dominio = correo.slice(correo.lastIndexOf('@') + 1).toLowerCase();
+        return !dominios.includes(dominio);
+      })
+      .map((campo) => ({
+        campo,
+        mensaje: `Use un correo de la empresa: ${dominios.map((d) => `@${d}`).join(', ')}.`,
+      }));
+    if (detalles.length > 0) {
+      throw new ErrorApi(400, 'dominio_no_permitido', 'Revise los campos marcados.', detalles);
+    }
+  }
 
   @Get()
   async ver() {
@@ -60,6 +90,7 @@ export class AjustesController {
     const valores = (await new ValidacionZod(esquemaGrupo(grupo)).transform(
       cuerpo,
     )) as ValoresAjustes<typeof grupo>;
+    if (grupo === 'empresa') await this.revisarDominios(valores as ValoresAjustes<'empresa'>);
     try {
       return await this.ajustes.guardar(grupo, valores, actor);
     } catch (error) {
