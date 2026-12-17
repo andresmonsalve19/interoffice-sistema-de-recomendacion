@@ -14,6 +14,7 @@ import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ColaModule } from './cola/cola.module.js';
 import { CotizacionesModule } from './cotizaciones/cotizaciones.module.js';
+import { DatosTableroModule } from './datos-tablero/datos-tablero.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
 import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
@@ -119,6 +120,7 @@ export class AppModule {
         IaModule.con(opciones.ia),
         AsesorModule,
         CotizacionesModule,
+        DatosTableroModule,
         EvaluacionModule,
         EvaluadorModule.con(opciones.evaluador),
         GastoModule.con(opciones.gasto),
