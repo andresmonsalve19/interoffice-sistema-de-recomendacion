@@ -1054,3 +1054,50 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - Devuelve solo los teléfonos, el correo y la bodega de comercial, los límites del chat y los textos de la cotización. No devuelve el correo de respuestas, la copia ni nada interno.
 - La web no la cuenta como uso de la sesión. Si llega algo raro, la web sigue con los originales.
 - La API vuelve a revisar los límites del mensaje (400 `mensaje_largo`), del comentario (400 `comentario_largo`) y de las unidades por línea.
+
+### Etapa 8: datos nuevos para el tablero (0.21, [ADR-043](adr/043-datos-del-tablero.md))
+
+**Ley 1581, finalidad:** la autorización de hoy no cubre el seguimiento comercial. Por eso los cambios del carrito y los clics en «Hablar con un asesor» se guardan **sin el cliente ni la conversación**, hasta que el cliente acepte una versión de la autorización que lo cubra (`VERSIONES_AUTORIZACION_CON_SEGUIMIENTO`, vacía hasta que el usuario dé el texto; context/12 B94 (20)).
+
+**Visitas** (`POST /api/cliente/visita`):
+- Es pública. Responde 403 si el `Origin` no es exactamente el de la web o si llega `Sec-Fetch-Site: cross-site`.
+- Tiene un límite de 20 por IP cada 10 minutos (`visita-ip`, silencioso, con la huella con clave del `Limitador`).
+- Solo suma 1 al contador del día de Colombia (`DailyVisit`). No se guardan la IP, cookies ni nada de quien entra.
+- La web la manda una vez por pestaña (marca en `sessionStorage`) y no la cuenta como uso de la sesión.
+- **Riesgo aceptado:** desde fuera de un navegador se puede falsificar el `Origin` e inflar el contador hasta el límite por IP. Es solo una cifra del tablero y no toca a nadie. Si pasa, se agrega una regla de Cloudflare propia para esa ruta.
+
+**Clic en «Hablar con un asesor»** (`POST /api/cliente/contacto`):
+- Pide la sesión del cliente (`GuardiaCliente`) y tiene un límite de 10 por sesión cada hora, silencioso.
+- El cuerpo se ignora. El valor del carrito (subtotal sin IVA, en pesos enteros) y las líneas los calcula la API con la lista de la sesión, como la cotización (§30).
+
+**Lo que se guarda del asesor:**
+- **Cambios del carrito** (`CartEvent`): tipo, cantidades, producto o paquete y quién lo hizo (cliente u Offi).
+  - Se guardan en la misma transacción del cambio, con la fila de la sesión tomada.
+  - Hay topes de 300 por sesión y 20.000 en total cada 24 horas, para que un abuso no llene el disco ni deje sin datos a los demás. Las sesiones de las evaluaciones no guardan cambios.
+- **Búsquedas sin resultado** (`SearchMiss`):
+  - el texto pasa por el ocultador de ADR-019 (correos, teléfonos, documentos y números largos) y se corta a 200 caracteres;
+  - si guardarlo falla, la respuesta sigue;
+  - suprimir al cliente (Ley 1581) las borra junto con el resto de lo que escribió;
+  - es texto libre: el ocultador no quita nombres ni direcciones cortas, y alguien pudo escribirlo para engañar a quien lo lea. La etapa 9 lo muestra agregado, escapa `= + - @` al exportarlo a Excel y no lo pasa a ningún modelo de IA sin tratarlo como texto no confiable.
+- **Recomendaciones** (`Recommendation`, motivo `tarjeta`): los productos de las tarjetas, sin texto.
+
+**Cupo de Brevo** (worker):
+- La clave de la API de Brevo va en el secreto de Docker `brevo_api_key`. Solo la monta el worker y no sale en `docker inspect`.
+- **Sin confirmar** que Brevo ofrezca claves de solo lectura. Al crearla:
+  - se le dan los permisos más acotados que permita Brevo;
+  - se limita a la IP del VPS en las IP autorizadas de Brevo;
+  - se cambia si cambia quien administra el VPS.
+
+  **Riesgo:** si es una clave completa y se filtra, permite enviar correo como Interoffice y leer los contactos de Brevo.
+- `GET https://api.brevo.com/v3/account` sin redirecciones (`redirect: 'error'`, §41) y con un tope de 10 s. De una respuesta de error solo se usa el código; el log y Sentry reciben solo el tipo del error.
+- La respuesta pasa por un esquema estricto. Sin un plan de envíos de correo, no se inventa un número. Una clave mal formada se trata como «sin clave», con aviso, y no detiene las cotizaciones.
+- El panel lee la fila guardada (`EmailQuota`) y nunca llama a Brevo.
+- Al pasar el 80 % del día sale un correo a los admins en copia oculta, una vez al día. El aviso se marca antes de enviar, así dos workers no lo duplican.
+- Sin clave, `crear-secretos.sh` y `desplegar.sh` escriben la marca `ninguna` (444) y el worker no lee el cupo.
+
+**Retención:**
+- La retención de cada noche (§43) borra `CartEvent`, `ContactClick` y `SearchMiss` de más de 90 días, después de las conversaciones.
+- Borrar un cliente borra sus eventos y clics.
+- Borrar una conversación borra sus eventos y búsquedas; sus clics quedan sin conversación.
+- `DailyVisit` y `EmailQuota` son contadores sin datos de nadie y se quedan.
+- Los `CHECK` de la BD limitan cantidades (0 a 9.999), líneas (0 a 100), valores no negativos, un solo artículo por evento y textos no vacíos (`verificar-permisos.sh`).

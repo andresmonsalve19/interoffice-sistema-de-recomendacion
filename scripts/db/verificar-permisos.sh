@@ -28,6 +28,13 @@ BudgetAlert_pct_rango
 BudgetConfig_economico_completo
 BudgetConfig_fila_unica
 BudgetConfig_tope_no_negativo
+CartEvent_cantidades
+CartEvent_tipo_coherente
+CartEvent_un_articulo
+ContactClick_lineas_rango
+ContactClick_valor_no_negativo
+DailyVisit_visitas_no_negativas
+EmailQuota_valores
 CartItem_cantidad_rango
 CartItem_producto_o_paquete
 ClientPasswordReset_hash
@@ -69,6 +76,7 @@ Quote_venta_motivo
 Quote_venta_nota
 Quote_venta_nota_largo
 SalesConfig_fila_unica
+SearchMiss_texto_no_vacio
 SuccessCase_activo_con_vector
 SuccessCase_largos
 SuccessCase_retiro_con_fecha

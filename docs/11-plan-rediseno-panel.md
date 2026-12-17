@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**7 de 10 etapas hechas** (6 publicadas; la 7 sale en la 0.20.0) · 41 de 63 tareas hechas (65 %) · **Siguiente: etapa 8, datos nuevos para el tablero.**
+**7 de 10 etapas hechas y publicadas** (la 7 en la 0.20.0) · 47 de 63 tareas hechas (75 %) · **En curso: etapa 8, datos nuevos para el tablero (falta 8.7: revisiones y publicar).**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -229,15 +229,15 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
   - Arreglos de las revisiones: las consolas arrancan con los ajustes; el optimizador propone sobre el prompt guardado; cambiar la app o el correo cierra las demás sesiones; aviso a todos los admins al cambiar el contacto o un correo; correos sin enlaces escritos a mano; dominios de la empresa con `DOMINIOS_CORREO_EMPRESA`; las banderas de la IA vacías se encienden desde el panel.
   - Diferencias con el diseño, a propósito: la ayuda de «Seguridad del panel» dice que los tiempos solo se acortan y el bloqueo solo se alarga (los topes de la decisión de la etapa 7), y en «Clientes y acceso» la fila es «Cerrar la sesión del cliente tras un rato sin uso … minutos» en vez de «La sesión del cliente dura» y del código al correo, que ya no existen (decisión 1).
 
-### Etapa 8 · Datos nuevos para el tablero (0.21.0) · ⬜ Pendiente · 0 de 7 tareas hechas
+### Etapa 8 · Datos nuevos para el tablero (0.21.0) · 🟡 En curso · 6 de 7 tareas hechas
 Todo sin datos personales de más y dentro de la retención de 90 días, salvo los contadores, que no tienen datos personales.
-- [ ] ⬜ **8.1** Visitas anónimas a la entrada: contador por día, sin IP ni cookies (decisión 5).
-- [ ] ⬜ **8.2** Eventos del carrito: agregar, quitar y cambiar la cantidad, con la conversación y el producto.
-- [ ] ⬜ **8.3** Clic en «Hablar con un asesor», con la conversación y el valor del carrito.
-- [ ] ⬜ **8.4** Búsquedas sin resultado: el texto buscado, limpio de datos personales con el ocultador de ADR-019, y la fecha.
-- [ ] ⬜ **8.5** Recomendaciones de Offi en `Recommendation`, desde las tarjetas que se muestran (`idsParaTarjetas`).
-- [ ] ⬜ **8.6** Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
-- [ ] ⬜ **8.7** ADR-041 y docs/03; pruebas de integración; revisión de seguridad. Publicar.
+- [x] ✅ **8.1** Visitas anónimas a la entrada: contador por día, sin IP ni cookies (decisión 5).
+- [x] ✅ **8.2** Eventos del carrito: agregar, quitar y cambiar la cantidad, con la conversación y el producto.
+- [x] ✅ **8.3** Clic en «Hablar con un asesor», con la conversación y el valor del carrito.
+- [x] ✅ **8.4** Búsquedas sin resultado: el texto buscado, limpio de datos personales con el ocultador de ADR-019, y la fecha.
+- [x] ✅ **8.5** Recomendaciones de Offi en `Recommendation`, desde las tarjetas que se muestran (`idsParaTarjetas`).
+- [x] ✅ **8.6** Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
+- [ ] ⬜ **8.7** [ADR-043](adr/043-datos-del-tablero.md) y docs/03; pruebas de integración; revisión de seguridad. Publicar.
 
 ### Etapa 9 · Inicio: tablero del negocio (0.22.0) · ⬜ Pendiente · 0 de 12 tareas hechas
 - [ ] ⬜ **9.1** Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
@@ -247,13 +247,14 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - dónde se pierden más;
   - mensajes y tiempo promedio hasta cotizar;
   - productos quitados del carrito.
+- Notas de la etapa 8 (ADR-043): las cifras filtran los clientes de prueba (`esPrueba`) y las sesiones de las evaluaciones; mientras no llegue la autorización nueva (B94 (20)), los cambios del carrito y los clics no dicen de quién son.
 - [ ] ⬜ **9.5** Sección 2, Clientes potenciales, en 5 listas: para llamar hoy, registrados nuevos, empezaron y no cotizaron, no vuelven (30, 60 y 90 días) y pidieron un asesor.
 - [ ] ⬜ **9.6** Sección 3, Mejores clientes: grupos de alto valor, en riesgo, nuevos y ocasionales, más la tasa de cierre.
 - [ ] ⬜ **9.7** Sección 4, Demanda:
   - más cotizados, por unidades y por valor;
   - valor por categoría;
   - demanda no atendida;
-  - búsquedas sin resultado;
+  - búsquedas sin resultado (agregadas, sin enlace al cliente, escapando `= + - @` al exportar; ADR-043 punto 16);
   - recomendados frente a cotizados.
 - [ ] ⬜ **9.8** Sección 5, Costos de la IA: gasto, por conversación, por cotización, proyección, barra del tope y por agente.
 - [ ] ⬜ **9.9** Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
@@ -298,7 +299,11 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - **Correo de comercial:** se conserva la copia oculta de cada cotización y se agrega el correo que recibe las respuestas (Reply-To), como pide el diseño.
   - **Contacto en el prompt de Offi:** el prompt lleva una marca que se llena al momento con los datos de Configuración; cambiarlos no exige una versión nueva del prompt.
   - **Autorización de datos:** el panel la muestra con su versión, sin editarla; se cambia en el sistema cuando la apruebe quien lleva la parte legal.
-- **Etapa 8:** que el usuario cree en Brevo la clave de solo lectura y la guarde en el VPS con `crear-secretos.sh`.
+- **Etapa 8:** que el usuario cree en Brevo la clave de solo lectura y la guarde en el VPS con `crear-secretos.sh`. **Respondida (2026-12-17):**
+  - **Visitas:** una por pestaña abierta; el navegador lo recuerda en `sessionStorage` (no es una cookie y no sale del equipo), así que recargar no suma.
+  - **Búsquedas sin resultado:** cuentan las que ningún producto tiene con todas sus palabras ni por código, aunque Offi muestre otros parecidos por significado.
+  - **Carrito:** se guardan los cambios del cliente en la web y los de Offi, marcando quién los hizo.
+  - **Cupo de Brevo:** al pasar el 80 % del día, aviso en el Inicio del panel y un solo correo a los admins ese día.
 - **Etapa 9:** los umbrales que trae el diseño. Se usan esos y se anotan como provisionales en context/12:
   - más de 15 mensajes hasta cotizar;
   - «En riesgo»: más de 45 días;

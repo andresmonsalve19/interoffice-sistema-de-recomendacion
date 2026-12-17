@@ -714,8 +714,24 @@ describe.skipIf(!conBd)(
             })
           ).statusCode,
         ).toBe(200);
+        // Lo que buscó sin resultado y su carrito (ADR-043) se van con él.
+        await bd.searchMiss.create({
+          data: { conversationId: s.conCliente, texto: 'silla rosada' },
+        });
+        await bd.cartEvent.create({
+          data: {
+            conversationId: s.conCliente,
+            clientId: s.cliente,
+            tipo: 'AGREGAR',
+            origen: 'CLIENTE',
+            cantidadAntes: 0,
+            cantidadDespues: 1,
+          },
+        });
         await reautenticar();
         expect((await enviar('DELETE', `/admin-api/clientes/${s.cliente}`)).statusCode).toBe(204);
+        expect(await bd.searchMiss.count({ where: { conversationId: s.conCliente } })).toBe(0);
+        expect(await bd.cartEvent.count({ where: { conversationId: s.conCliente } })).toBe(0);
         // La nota de la venta la escribió un admin y podría nombrar al cliente.
         expect(
           await bd.quote.findUniqueOrThrow({

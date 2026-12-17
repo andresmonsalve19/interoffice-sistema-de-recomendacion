@@ -207,7 +207,9 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Opcional (docs/05 §9): la URL de push del monitor del borrado de cada noche (ADR-037).
       KUMA_PUSH_RETENCION: ${KUMA_PUSH_RETENCION:-}
-    secrets: [database_url_app, smtp_url]
+      # Clave de Brevo de solo lectura para el cupo del correo (ADR-043); «ninguna» la apaga.
+      BREVO_API_KEY_FILE: /run/secrets/brevo_api_key
+    secrets: [database_url_app, smtp_url, brevo_api_key]
     tmpfs: ['/tmp:size=32m']
     # aviso-kuma: solo para avisarle a Kuma por Caddy, sin pasar por Cloudflare.
     networks: [datos, salida, aviso-kuma]
@@ -369,3 +371,5 @@ secrets:
     file: ${CARPETA:-/opt/interoffice}/secretos/smtp_url
   openai_api_key:
     file: ${CARPETA:-/opt/interoffice}/secretos/openai_api_key
+  brevo_api_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/brevo_api_key

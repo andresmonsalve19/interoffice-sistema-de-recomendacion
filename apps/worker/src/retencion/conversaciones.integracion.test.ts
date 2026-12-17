@@ -173,4 +173,42 @@ describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeo
       });
       expect(quedan).toEqual([{ id: vigente.id }]);
     }));
+
+  it('borra los datos del tablero de más de 90 días y deja los recientes (ADR-043)', () =>
+    enTransaccion(async (bd) => {
+      const cliente = await bd.client.findFirstOrThrow({
+        where: { activo: true },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      const hace = (dias: number) => new Date(Date.now() - dias * 24 * 60 * 60_000);
+      const clic = (dias: number) =>
+        bd.contactClick.create({
+          data: { clientId: cliente.id, valorCarrito: 0, lineasCarrito: 0, createdAt: hace(dias) },
+          select: { id: true },
+        });
+      const viejo = await clic(95);
+      const reciente = await clic(10);
+      const evento = await bd.cartEvent.create({
+        data: {
+          clientId: cliente.id,
+          tipo: 'AGREGAR',
+          origen: 'CLIENTE',
+          cantidadAntes: 0,
+          cantidadDespues: 1,
+          createdAt: hace(95),
+        },
+        select: { id: true },
+      });
+
+      const r = await aplicarRetencion(bd);
+      expect(r.datosTableroBorrados).toBeGreaterThanOrEqual(2);
+      expect(
+        await bd.contactClick.findMany({
+          where: { id: { in: [viejo.id, reciente.id] } },
+          select: { id: true },
+        }),
+      ).toEqual([{ id: reciente.id }]);
+      expect(await bd.cartEvent.count({ where: { id: evento.id } })).toBe(0);
+    }));
 });

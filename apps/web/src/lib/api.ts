@@ -9,7 +9,7 @@
 import { anotarActividad, respuestaCuentaComoUso } from './inactividad';
 
 /** Rutas cuya respuesta no dice que la sesión se usó. */
-const SIN_USO = new Set(['salir', 'configuracion']);
+const SIN_USO = new Set(['salir', 'configuracion', 'visita']);
 
 export interface DetalleError {
   campo: string;

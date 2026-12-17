@@ -365,3 +365,4 @@ Tamaño máximo del archivo, subidas por hora, importaciones abiertas a la vez y
 | Frecuencia del optimizador | Pendiente de decidir ([B70](../context/12-pendientes-y-preguntas.md)) |
 | Guardar una conversación como caso | Pendiente del aviso de privacidad ([B72](../context/12-pendientes-y-preguntas.md)) |
 | Crear, restablecer o desbloquear cuentas de admin, y cerrar las sesiones de todos (admins y clientes) | Desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)) |
+| Tablero del Inicio (visitas, embudo, clientes potenciales, demanda, cupo del correo) | Los datos ya se guardan desde la 0.21; el tablero llega en la etapa 9 del rediseño. Mientras tanto, si el correo pasa del 80 % del cupo del día, le llega un aviso por correo ([ADR-043](adr/043-datos-del-tablero.md)) |

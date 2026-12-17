@@ -9,7 +9,12 @@ import { fichaDePush } from './aviso-kuma.js';
  * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
  * Docker): así no se ven en `docker inspect` (docs/03 §8 P4).
  */
-export const SECRETOS_EN_ARCHIVO = ['DATABASE_URL', 'SMTP_URL', 'OPENAI_API_KEY'] as const;
+export const SECRETOS_EN_ARCHIVO = [
+  'DATABASE_URL',
+  'SMTP_URL',
+  'OPENAI_API_KEY',
+  'BREVO_API_KEY',
+] as const;
 
 const esquemaEntorno = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -83,6 +88,15 @@ const esquemaEntornoCorreo = esquemaEntorno
      * latidos, igual avisa).
      */
     KUMA_PUSH_RETENCION: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
+    /**
+     * Clave de la API de Brevo (etapa 8, ADR-043): el worker lee con ella el cupo de correos del
+     * día. Vacía o `ninguna` (la marca del despliegue): no se lee. Mal formada (espacios, menos de
+     * 4 o más de 500 caracteres): tampoco, con `BREVO_API_KEY_MALA` para avisarlo en el log, sin
+     * detener el worker (las cotizaciones siguen saliendo).
+     */
+    BREVO_API_KEY: opcional(
+      z.string().transform((valor) => (/^\S{4,500}$/.test(valor.trim()) ? valor.trim() : false)),
+    ),
     /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
     KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })
@@ -103,6 +117,8 @@ const esquemaEntornoCorreo = esquemaEntorno
       CORREO_RESPUESTAS: e.CORREO_RESPUESTAS ?? CORREO_COMERCIAL,
       KUMA_PUSH_RETENCION: e.KUMA_PUSH_RETENCION === false ? undefined : e.KUMA_PUSH_RETENCION,
       KUMA_PUSH_RETENCION_MALA: e.KUMA_PUSH_RETENCION === false,
+      BREVO_API_KEY: e.BREVO_API_KEY === false ? undefined : e.BREVO_API_KEY,
+      BREVO_API_KEY_MALA: e.BREVO_API_KEY === false,
       SMTP_EXIGE_TLS: !(
         esSmtpLocal(SMTP_URL) &&
         (e.NODE_ENV !== 'production' || e.SMTP_SIN_TLS_LOCAL === 'si')

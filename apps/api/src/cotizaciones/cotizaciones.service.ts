@@ -157,7 +157,7 @@ export class CotizacionesService {
   ): Promise<CarritoCliente> {
     let resultado;
     try {
-      resultado = await this.carritos.fijar(sesion, entrada, modo);
+      resultado = await this.carritos.fijar(sesion, entrada, 'CLIENTE', modo);
     } catch (error) {
       if (error instanceof ErrorDeHerramienta && error.codigo === 'SESION_VENCIDA') {
         throw sesionVencida();

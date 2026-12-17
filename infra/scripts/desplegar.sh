@@ -97,6 +97,12 @@ preparar() {
   [[ -f "$LLAVE_PUBLICA" ]] || fallar "Falta $LLAVE_PUBLICA, la llave pública de cosign (docs/05 §6)."
   cargar
   mkdir -p "$VERSIONES" "$ARCHIVOS"
+  # La clave de Brevo es opcional (ADR-043): sin ella, la marca «ninguna» deja arrancar al worker
+  # sin leer el cupo. crear-secretos.sh no la pisa; para ponerla, borre el archivo y córralo.
+  if [[ -d "$CARPETA/secretos" && ! -e "$CARPETA/secretos/brevo_api_key" ]]; then
+    (umask 077 && printf 'ninguna' >"$CARPETA/secretos/brevo_api_key" && chmod 444 "$CARPETA/secretos/brevo_api_key")
+    aviso "Sin clave de Brevo: el cupo del correo no se lee (secretos/brevo_api_key = ninguna)."
+  fi
   # Un despliegue a la vez (la CI puede reintentar mientras otro sigue).
   exec 9>"$CARPETA/.desplegar.lock"
   flock -n 9 || fallar "Ya hay un despliegue en curso."
