@@ -7,11 +7,14 @@ import {
   type MotivoLineaSujeta,
   type ResultadoCarrito,
 } from '@interoffice/ai';
-import type { Prisma } from '@interoffice/db';
-import { MAX_UNIDADES_LINEA } from '@interoffice/shared';
+import type { OrigenEventoCarrito, Prisma } from '@interoffice/db';
+import { MAX_UNIDADES_LINEA, TOPE_EVENTOS_CARRITO_DIA } from '@interoffice/shared';
 import type { ClientePrisma } from '@interoffice/db';
 import { AjustesService } from '../../ajustes/ajustes.service.js';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
+import { vinculoDeSeguimiento } from '../../datos-tablero/seguimiento.js';
+import { Limitador, type Regla } from '../../identificacion/limitador.js';
+import { IP_EVALUACION } from '../sesion-evaluacion.js';
 import { PreciosClienteService } from '../../precios/precios-cliente.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { COTIZABLES, estadoDePaquete, PAQUETE_VIGENTE } from './catalogo-asesor.service.js';
@@ -64,6 +67,66 @@ const LINEA_OCULTA = {
 } satisfies Prisma.CartItemWhereInput;
 
 /**
+ * Cambios del carrito que se guardan por sesión en 24 horas (ADR-043): una sola cuenta no agota
+ * el tope de todos ni deja sin datos al tablero. Pasado, el carrito sigue; solo no se guarda.
+ */
+export const REGLA_EVENTOS_CARRITO_SESION = {
+  nombre: 'evento-carrito-sesion',
+  max: 300,
+  ventanaMs: 24 * 60 * 60_000,
+  mensaje: '',
+  silenciosa: true,
+} as const satisfies Regla;
+
+/** Quién cambió el carrito y, si fue Offi, en qué conversación. */
+interface QuienCambia {
+  origen: OrigenEventoCarrito;
+  conversacionId?: string;
+  ahora: Date;
+  /** Anota el cambio en el cupo de la sesión; `false` si ya estaba lleno. */
+  cupoSesion: (tx: Prisma.TransactionClient) => Promise<boolean>;
+}
+
+/**
+ * Deja el cambio en el historial del carrito (etapa 8, ADR-043), en la misma transacción que lo
+ * hace y con la fila de la sesión tomada: así el antes y el después son los reales. El cliente y
+ * la conversación van solo si su autorización de datos lo cubre (`vinculoDeSeguimiento`). Sin
+ * cambio de unidades no hay evento, y pasado el tope de 24 horas tampoco (un abuso no llena el
+ * disco; el carrito sigue funcionando).
+ */
+async function registrarEvento(
+  tx: Prisma.TransactionClient,
+  sesion: SesionValidada,
+  articulo: { productId: string } | { bundleId: string },
+  antes: number,
+  despues: number,
+  quien: QuienCambia,
+) {
+  if (antes === despues) return;
+  // Las corridas del set dorado y del optimizador no son clientes: no van al tablero.
+  const deSesion = await tx.clientSession.findUnique({
+    where: { id: sesion.id },
+    select: { ipHash: true },
+  });
+  if (deSesion?.ipHash === IP_EVALUACION) return;
+  const desde = new Date(quien.ahora.getTime() - 24 * 60 * 60_000);
+  const recientes = await tx.cartEvent.count({ where: { createdAt: { gt: desde } } });
+  if (recientes >= TOPE_EVENTOS_CARRITO_DIA) return;
+  if (!(await quien.cupoSesion(tx))) return;
+  const vinculo = await vinculoDeSeguimiento(tx, sesion, quien.conversacionId);
+  await tx.cartEvent.create({
+    data: {
+      ...articulo,
+      ...vinculo,
+      tipo: antes === 0 ? 'AGREGAR' : despues === 0 ? 'QUITAR' : 'CANTIDAD',
+      origen: quien.origen,
+      cantidadAntes: antes,
+      cantidadDespues: despues,
+    },
+  });
+}
+
+/**
  * El carrito de cotización de la sesión (tarea 5.2, ADR-017). Guarda qué y cuántas unidades,
  * nunca precios: la lista se lee de la sesión al mostrarlo y al cotizar (CLAUDE.md regla 4).
  */
@@ -74,6 +137,7 @@ export class CarritoService {
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
     @Inject(AjustesService) private readonly ajustes: Pick<AjustesService, 'leer'>,
+    @Inject(Limitador) private readonly limitador: Pick<Limitador, 'estado' | 'anotar'>,
   ) {}
 
   /**
@@ -81,20 +145,50 @@ export class CarritoService {
    * cotizar (DISPONIBLE o NO_APLICA, context/09) y tiene precio en la lista de la sesión.
    *
    * Con `modo: 'sumar'`, `cantidad` se suma a lo que ya hay (sin pasar del tope de la línea):
-   * así el botón «Agregar» de la web no pisa lo que el asesor cambió entre tanto.
+   * así el botón «Agregar» de la web no pisa lo que el asesor cambió entre tanto. `origen` dice
+   * quién lo cambió, para el historial del carrito: el cliente en la web u Offi (con la
+   * conversación del turno).
    */
   async fijar(
     sesion: SesionValidada,
     entrada: EntradaAgregarACotizacion,
+    origen: OrigenEventoCarrito,
     modo: 'fijar' | 'sumar' = 'fijar',
+    conversacionId?: string,
   ): Promise<ResultadoCarrito> {
+    const quien = (): QuienCambia => ({
+      origen,
+      ahora: new Date(this.reloj()),
+      cupoSesion: async (tx) => {
+        const regla = REGLA_EVENTOS_CARRITO_SESION;
+        if ((await this.limitador.estado(regla, sesion.id, tx)).llena) return false;
+        await this.limitador.anotar(regla, sesion.id, tx);
+        return true;
+      },
+      ...(conversacionId === undefined ? {} : { conversacionId }),
+    });
     const articulo = entrada.productoId
       ? { productId: entrada.productoId }
       : { bundleId: entrada.paqueteId ?? '' };
     const id = entrada.productoId ?? entrada.paqueteId ?? '';
 
     if (entrada.cantidad === 0 && modo === 'fijar') {
-      await this.bd.cartItem.deleteMany({ where: { sessionId: sesion.id, ...articulo } });
+      await this.bd.$transaction(async (tx) => {
+        // En fila con los demás cambios del carrito de la sesión: el «antes» es el real.
+        await tx.$queryRaw`SELECT 1 FROM "ClientSession" WHERE "id" = ${sesion.id}::uuid FOR UPDATE`;
+        const quitadas = await tx.cartItem.findMany({
+          where: { sessionId: sesion.id, ...articulo },
+          select: { id: true, cantidad: true },
+        });
+        if (quitadas.length === 0) return;
+        const { count } = await tx.cartItem.deleteMany({
+          where: { id: { in: quitadas.map((q) => q.id) } },
+        });
+        // Otra solicitud pudo quitarla entre tanto: solo cuenta quien la quitó.
+        if (count === 0) return;
+        const antes = quitadas.reduce((suma, q) => suma + q.cantidad, 0);
+        await registrarEvento(tx, sesion, articulo, antes, 0, quien());
+      });
       return { ok: true, lineas: await this.lineas(sesion.id) };
     }
 
@@ -143,6 +237,7 @@ export class CarritoService {
       if (existente) {
         const cantidad = modo === 'sumar' ? Math.min(existente.cantidad + pedida, tope) : pedida;
         await tx.cartItem.update({ where: { id: existente.id }, data: { cantidad } });
+        await registrarEvento(tx, sesion, articulo, existente.cantidad, cantidad, quien());
         return false;
       }
       await tx.cartItem.deleteMany({ where: { sessionId: sesion.id, ...LINEA_OCULTA } });
@@ -151,6 +246,7 @@ export class CarritoService {
       await tx.cartItem.create({
         data: { sessionId: sesion.id, ...articulo, cantidad: pedida },
       });
+      await registrarEvento(tx, sesion, articulo, 0, pedida, quien());
       return false;
     });
     if (lleno) return { ok: false, motivo: 'CARRITO_LLENO' };

@@ -30,5 +30,6 @@ import { CotizacionesService } from './cotizaciones.service.js';
       inject: [ENTORNO],
     },
   ],
+  exports: [CotizacionesService],
 })
 export class CotizacionesModule {}

@@ -12,6 +12,9 @@ function bdVacia(): ClientePrisma {
   return {
     $transaction: (trabajo: (t: typeof tx) => Promise<unknown>) => trabajo(tx),
     clientPasswordReset: { deleteMany: () => Promise.resolve({ count: 0 }) },
+    cartEvent: { deleteMany: () => Promise.resolve({ count: 0 }) },
+    contactClick: { deleteMany: () => Promise.resolve({ count: 0 }) },
+    searchMiss: { deleteMany: () => Promise.resolve({ count: 0 }) },
   } as unknown as ClientePrisma;
 }
 
@@ -34,7 +37,7 @@ describe('vueltaDeRetencion y el aviso a Kuma', () => {
     await vueltaDeRetencion(bdVacia(), log, avisar);
     expect(avisar).toHaveBeenCalledExactlyOnceWith(
       'up',
-      '0 conversaciones, 0 casos y 0 enlaces vencidos borrados.',
+      '0 conversaciones, 0 casos, 0 enlaces vencidos y 0 datos del tablero borrados.',
     );
     expect(log).not.toHaveBeenCalled();
   });
@@ -59,7 +62,7 @@ describe('vueltaDeRetencion y el aviso a Kuma', () => {
     await expect(vueltaDeRetencion(bdVacia(), log, avisar)).resolves.toBeUndefined();
     expect(avisar).toHaveBeenCalledExactlyOnceWith(
       'up',
-      '0 conversaciones, 0 casos y 0 enlaces vencidos borrados.',
+      '0 conversaciones, 0 casos, 0 enlaces vencidos y 0 datos del tablero borrados.',
     );
     expect(log).toHaveBeenCalledExactlyOnceWith('[retencion] no se pudo avisar a Kuma: TypeError');
   });

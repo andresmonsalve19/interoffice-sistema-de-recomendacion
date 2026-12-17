@@ -225,7 +225,9 @@ export default function PaginaConversacion() {
                           'Producto eliminado'
                         )}
                       </th>
-                      <td className={`${TD} whitespace-pre-line`}>{recomendacion.motivo}</td>
+                      <td className={`${TD} whitespace-pre-line`}>
+                        {textoMotivo(recomendacion.motivo)}
+                      </td>
                       <td className={TD}>
                         {recomendacion.aceptada === null ? (
                           <SinDato texto="Sin respuesta" />
@@ -606,4 +608,12 @@ function BarraPuntaje({ puntaje }: { puntaje: number }) {
       {falla ? <span className="text-xs font-semibold text-error">Falla</span> : null}
     </span>
   );
+}
+
+/**
+ * El motivo de una recomendación. Desde la 0.21 se guardan los productos que Offi mostró en
+ * tarjetas (ADR-043) con el motivo `tarjeta`, una fila por respuesta.
+ */
+function textoMotivo(motivo: string): string {
+  return motivo === 'tarjeta' ? 'Se mostró en una tarjeta' : motivo;
 }

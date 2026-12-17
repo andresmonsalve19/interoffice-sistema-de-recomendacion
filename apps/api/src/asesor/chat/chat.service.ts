@@ -1,3 +1,4 @@
+import { IP_EVALUACION } from '../sesion-evaluacion.js';
 import {
   type BeforeApplicationShutdown,
   Inject,
@@ -32,10 +33,14 @@ import { GatewayIaService } from '../../ia/gateway.service.js';
 import { MemoriaService } from '../../memoria/memoria.service.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { HerramientasAsesorService } from '../herramientas/herramientas-asesor.service.js';
+import { idsDeRespuesta } from '../historial/ids-de-respuesta.js';
 import { crearOcultador } from './ocultador.js';
 
+/** El motivo de una recomendación que salió en una tarjeta de la respuesta (ADR-043). */
+export const MOTIVO_TARJETA = 'tarjeta';
+
 /** El `ipHash` de las sesiones del set dorado (`evaluacion.service`): no es una conexión real. */
-export const IP_EVALUACION = 'evaluacion';
+export { IP_EVALUACION };
 
 /**
  * El turno del chat del cliente (tarea 5.3, ADR-018): guarda el mensaje, rearma el historial,
@@ -539,6 +544,8 @@ export class ChatService implements BeforeApplicationShutdown {
         select: { id: true },
       });
       resumen.mensajeId = fila.id;
+      if (!resumen.interrumpido)
+        await this.guardarRecomendaciones(conversacionId, toolCalls, resumen.texto);
     } catch (error) {
       this.registro.error({
         evento: 'chat.respuesta_sin_guardar',
@@ -549,5 +556,42 @@ export class ChatService implements BeforeApplicationShutdown {
       this.ocupadas.delete(sesion.id);
     }
     return resumen;
+  }
+
+  /**
+   * Los productos que Offi mostró en tarjetas en esta respuesta, con la misma regla de la web
+   * (`idsParaTarjetas`), quedan en `Recommendation` (etapa 8, ADR-043): así se compara lo que
+   * recomienda con lo que se termina cotizando. Solo productos (un paquete no tiene fila ahí).
+   * Si falla, la respuesta ya quedó guardada: es un dato para el tablero.
+   */
+  private async guardarRecomendaciones(
+    conversacionId: string,
+    toolCalls: Prisma.InputJsonValue,
+    texto: string,
+  ) {
+    try {
+      const ids = idsDeRespuesta(toolCalls, texto);
+      if (ids.length === 0) return;
+      const productos = await this.bd.product.findMany({
+        where: { id: { in: ids } },
+        select: { id: true },
+      });
+      const existentes = new Set(productos.map((p) => p.id));
+      await this.bd.recommendation.createMany({
+        data: ids
+          .filter((id) => existentes.has(id))
+          .map((productId) => ({
+            conversationId: conversacionId,
+            productId,
+            motivo: MOTIVO_TARJETA,
+          })),
+      });
+    } catch (error) {
+      this.registro.warn({
+        evento: 'chat.recomendaciones_sin_guardar',
+        conversacion: conversacionId,
+        error: error instanceof Error ? error.name : 'desconocido',
+      });
+    }
   }
 }

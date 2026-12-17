@@ -1,15 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sinNotaDelGuardian } from '@interoffice/ai';
-import {
-  idsParaTarjetas,
-  limiteRetencionConversaciones,
-  type LlamadaVista,
-} from '@interoffice/shared';
+import { limiteRetencionConversaciones } from '@interoffice/shared';
 import type { ClientePrisma } from '@interoffice/db';
 import { ErrorApi } from '../../comun/error-api.js';
 import { PRISMA, RELOJ, type Reloj } from '../../configuracion.js';
 import type { SesionValidada } from '../../sesion-cliente/sesion-cliente.service.js';
 import { ChatService, IP_EVALUACION, LIMITES_CHAT } from '../chat/chat.service.js';
+import { esObjeto, idsDeRespuesta } from './ids-de-respuesta.js';
 
 /**
  * Cuántas conversaciones ve el cliente en «Conversaciones» (las más recientes; context/12 B91,
@@ -48,47 +45,6 @@ export interface ConversacionAbierta {
   mensajes: MensajeHistorial[];
   /** Llegó al tope de mensajes: se puede leer, pero no seguir. */
   llena: boolean;
-}
-
-type Objeto = Record<string, unknown>;
-const esObjeto = (valor: unknown): valor is Objeto => typeof valor === 'object' && valor !== null;
-
-/**
- * Los productos que el asesor mostró en una respuesta guardada, con la misma regla que la web
- * usa en vivo (`idsParaTarjetas`): los ids de `precio_para_cliente` o, si no lo llamó, lo que
- * trajeron sus búsquedas y el texto nombra. Lo guardado se lee con cuidado: cualquier forma rara
- * no aporta ids.
- */
-export function idsDeRespuesta(toolCalls: unknown, texto: string): string[] {
-  if (!esObjeto(toolCalls) || !Array.isArray(toolCalls['mensajes'])) return [];
-  const partes = toolCalls['mensajes'].flatMap((m: unknown) =>
-    esObjeto(m) && Array.isArray(m['content']) ? (m['content'] as unknown[]) : [],
-  );
-  const resultados = new Map<string, { salida: unknown; fallida: boolean }>();
-  for (const parte of partes) {
-    if (!esObjeto(parte) || parte['type'] !== 'tool-result') continue;
-    if (typeof parte['toolCallId'] !== 'string') continue;
-    const salida = parte['output'];
-    const tipo = esObjeto(salida) ? salida['type'] : null;
-    resultados.set(parte['toolCallId'], {
-      salida: esObjeto(salida) && tipo === 'json' ? salida['value'] : undefined,
-      fallida: typeof tipo === 'string' && tipo.startsWith('error'),
-    });
-  }
-  const llamadas: LlamadaVista[] = [];
-  for (const parte of partes) {
-    if (!esObjeto(parte) || parte['type'] !== 'tool-call') continue;
-    if (typeof parte['toolName'] !== 'string') continue;
-    const id = parte['toolCallId'];
-    const resultado = typeof id === 'string' ? resultados.get(id) : undefined;
-    llamadas.push({
-      herramienta: parte['toolName'],
-      entrada: parte['input'],
-      salida: resultado?.salida,
-      fallida: resultado?.fallida ?? false,
-    });
-  }
-  return idsParaTarjetas(llamadas, texto);
 }
 
 /** El título de la lista: el primer mensaje del cliente, en una línea y recortado. */

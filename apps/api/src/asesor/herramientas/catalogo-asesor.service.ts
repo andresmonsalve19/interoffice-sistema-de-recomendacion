@@ -280,6 +280,25 @@ export function puntajesPorPalabras(
     .map(({ id, puntaje }) => ({ id, puntaje }));
 }
 
+/**
+ * ¿Algún candidato tiene todas las palabras de la consulta, o su código? Si no, «lo buscaron y
+ * no está» (etapa 8, ADR-043). A diferencia del puntaje, cuenta también las palabras que no
+ * tiene ningún producto («gamer» en «silla gamer»).
+ */
+export function hayConTodasLasPalabras(texto: string, candidatos: readonly Candidato[]): boolean {
+  const consulta = compactar(texto);
+  const tramos = tramosDeConsulta(texto);
+  const terminos = terminosDeConsulta(texto);
+  return candidatos.some(
+    (c) =>
+      c.indice.codigos.includes(consulta) ||
+      c.indice.codigos.some(
+        (k) => k.length >= LIMITES_CATALOGO_ASESOR.largoCodigo && tramos.has(k),
+      ) ||
+      (terminos.length > 0 && terminos.every((t) => contieneTermino(c.indice.palabras, t))),
+  );
+}
+
 /** Paquetes con al menos un producto y todos activos (los mismos que tienen precio, 3.7). */
 export const PAQUETE_VIGENTE = {
   items: { some: {}, every: { producto: { activo: true } } },
@@ -355,6 +374,12 @@ export class CatalogoAsesorService {
 
     const lexicos = puntajesPorPalabras(texto, candidatos);
     const hayCodigoExacto = lexicos.some((l) => l.puntaje >= PESOS_BUSQUEDA.codigoExacto);
+    // Ningún producto activo tiene todas las palabras ni el código: lo buscaron y no está (etapa
+    // 8, ADR-043), aunque por significado salgan otros parecidos. Con todo el catálogo, no con los
+    // filtrados: un agotado o una categoría mal elegida no es «no lo tenemos».
+    if (!hayConTodasLasPalabras(texto, catalogo)) {
+      await this.registrarSinResultado(texto, contexto);
+    }
     const semanticos = hayCodigoExacto
       ? null
       : await this.cercanos(
@@ -453,6 +478,25 @@ export class CatalogoAsesorService {
       'NO_ENCONTRADO',
       `No existe esa categoría. Use una de: ${categorias.map((c) => c.slug).join(', ')}.`,
     );
+  }
+
+  /**
+   * Guarda lo que buscaron y no está, sin correos ni números largos (ADR-019), atado a la
+   * conversación (se borra con ella). Fuera de una conversación no se guarda. Si falla, la
+   * búsqueda sigue: es un dato para el tablero.
+   */
+  private async registrarSinResultado(texto: string, contexto: ContextoEmbedding) {
+    if (!contexto.conversacionId) return;
+    const limpio = quitarDatosPersonales(texto).replace(/\s+/g, ' ').trim().slice(0, 200).trim();
+    if (!limpio) return;
+    await this.bd.searchMiss
+      .create({ data: { conversationId: contexto.conversacionId, texto: limpio } })
+      .catch((error: unknown) => {
+        this.registro.warn({
+          evento: 'asesor.busqueda_sin_resultado_no_guardada',
+          motivo: error instanceof Error ? error.name : 'desconocido',
+        });
+      });
   }
 
   /**

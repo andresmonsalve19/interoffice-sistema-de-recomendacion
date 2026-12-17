@@ -42,6 +42,7 @@ import {
   pasoSiguiente,
   pasoTrasRecuperar,
 } from '../lib/pasos';
+import { contarVisita } from '../lib/datos-tablero';
 import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion } from '../lib/sesion';
 import { AUTORIZACION_DATOS } from '../lib/textos';
@@ -161,6 +162,8 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   // Al cargar: quien ya tiene sesión sigue al asesor; los demás escriben su documento, o piden
   // el enlace si llegan con «#recuperar» (desde un enlace vencido, ADR-038).
   useEffect(() => {
+    // Una visita a la entrada por pestaña, para el tablero (ADR-043): sin cookies ni datos.
+    contarVisita();
     const control = new AbortController();
     leerSesion(control.signal)
       .then((sesion) => {

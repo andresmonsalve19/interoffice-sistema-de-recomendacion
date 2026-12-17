@@ -220,6 +220,13 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
           });
           // Ni lo guardado trae el valor: el modelo nunca lo vio.
           expect(JSON.stringify(respuestaAsesor.toolCalls)).not.toMatch(/"precio[^"]*":\s*\d/);
+          // La tarjeta que mostró queda como recomendación de la conversación (ADR-043).
+          expect(
+            await contexto.bd.recommendation.findMany({
+              where: { conversationId: conversacionId! },
+              select: { productId: true, motivo: true },
+            }),
+          ).toEqual([{ productId: silla.id, motivo: 'tarjeta' }]);
         }
       },
       opciones,
@@ -624,6 +631,8 @@ describe.skipIf(!conBd)('Chat del cliente', { timeout: TOPE_E2E }, () => {
         });
         expect(guardado.contenido).toBe('');
         expect(guardado.toolCalls).toMatchObject({ interrumpido: true });
+        // Un turno cortado no deja recomendaciones: el cliente no vio la tarjeta.
+        expect(await contexto.bd.recommendation.count({ where: { conversationId: id! } })).toBe(0);
       },
       opciones,
     );

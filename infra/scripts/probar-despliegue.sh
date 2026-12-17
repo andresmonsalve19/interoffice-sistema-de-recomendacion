@@ -180,7 +180,10 @@ mv "$C/.env.bien" "$C/.env"
 [[ ! -s "$LOG" ]] && ok "sin requisitos no llama a docker" || no "llamó a docker"
 
 echo "▶ desplegar.sh: primer despliegue"
+mkdir -p "$C/secretos"
 pasa "despliega A" por_ssh "desplegar $A"
+iguales "$(cat "$C/secretos/brevo_api_key")" "ninguna" "sin clave de Brevo deja la marca «ninguna»"
+iguales "$(stat -c %a "$C/secretos/brevo_api_key")" 444 "la marca con permisos 444"
 iguales "$(actual)" "$A" "actual → A"
 iguales "$(anterior)" "ninguna" "sin anterior"
 iguales "$(grep -c "^docker run .*verify --key /cosign.pub --insecure-ignore-tlog=true -a app=\([a-z]*\) -a sha=$A ghcr.io/dueno/interoffice-\1:$A$" "$LOG")" 6 \
@@ -225,7 +228,9 @@ contiene "$C/despliegues.log" "ok $A" "deja constancia en despliegues.log"
 
 echo "▶ desplegar.sh: segundo despliegue"
 : >"$LOG"
+rm -f "$C/secretos/brevo_api_key" && printf 'clave-de-prueba-brevo-0001' >"$C/secretos/brevo_api_key"
 pasa "despliega B" por_ssh "desplegar $B"
+iguales "$(cat "$C/secretos/brevo_api_key")" "clave-de-prueba-brevo-0001" "no pisa una clave de Brevo que existe"
 iguales "$(actual)" "$B" "actual → B"
 iguales "$(anterior)" "$A" "anterior → A"
 iguales "$(de_version "$B" ARCHIVOS_CADDY)" "$CADDY_A" "mismo Caddyfile, misma carpeta (Caddy no se recrea)"
@@ -428,6 +433,8 @@ iguales "$(cat "$S/secretos/database_url_app")" \
 iguales "$(cat "$S/secretos/database_url_migraciones")" \
   "postgresql://duenio:$(cat "$S/secretos/postgres_clave")@postgres:5432/interoffice" "URL de las migraciones"
 [[ ! -e "$S/secretos/smtp_url" ]] && ok "deja pendientes los que se piden" || no "creó smtp_url"
+[[ ! -e "$S/secretos/brevo_api_key" ]] && ok "sin preguntar deja pendiente la clave de Brevo" ||
+  no "escribió brevo_api_key sin preguntar"
 antes="$(cat "$S/secretos/master_key")"
 pasa "segunda corrida" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=si bash "$DIR/crear-secretos.sh"
 iguales "$(cat "$S/secretos/master_key")" "$antes" "no sobrescribe"

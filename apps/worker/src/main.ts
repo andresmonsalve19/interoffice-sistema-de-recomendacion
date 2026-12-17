@@ -9,6 +9,7 @@ import { PgBoss } from 'pg-boss';
 import { crearAvisoKuma } from './aviso-kuma.js';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
+import { iniciarCupoBrevo } from './correos/cupo-brevo.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
@@ -114,6 +115,20 @@ try {
   ).catch((error: unknown) => {
     console.error('[worker] no se pudo iniciar la retención de conversaciones:', mensaje(error));
     reportarError(error, { origen: 'retencion-conversaciones' });
+  });
+  // El cupo de Brevo es un dato del tablero: si no arranca, el correo sigue saliendo.
+  if (entorno.BREVO_API_KEY_MALA) {
+    console.warn('[worker] la clave de Brevo no tiene el formato esperado: no se lee el cupo.');
+  }
+  await iniciarCupoBrevo(
+    boss,
+    bd,
+    entorno.BREVO_API_KEY,
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    (texto) => console.info(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar la lectura del cupo de Brevo:', mensaje(error));
+    reportarError(error, { origen: 'cupo-brevo' });
   });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
