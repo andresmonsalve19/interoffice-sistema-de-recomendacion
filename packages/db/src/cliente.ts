@@ -14,7 +14,13 @@ export interface OpcionesCliente {
  * Ojo: `omit` NO aplica a `$queryRaw`; en SQL crudo, listar las columnas explícitamente.
  */
 export const COLUMNAS_SECRETAS = {
-  adminUser: { passwordHash: true, totpSecretEnc: true, recoveryCodesHash: true },
+  adminUser: {
+    passwordHash: true,
+    totpSecretEnc: true,
+    recoveryCodesHash: true,
+    totpNuevoEnc: true,
+    correoNuevoCodigo: true,
+  },
   adminSession: { tokenHash: true },
   client: { contrasenaHash: true },
   clientSession: { tokenHash: true },

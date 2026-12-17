@@ -56,7 +56,7 @@ describe.skipIf(!conBd)('Optimizador', { timeout: TOPE_E2E }, () => {
   /** El servicio como lo arma la consola; los comentarios van al modelo solo si se pide. */
   const optimizador = ({ app }: ContextoE2e, comentarios = true) =>
     new OptimizadorService(app.get(PRISMA), app.get(GatewayIaService), app.get(EvaluacionService), {
-      OPTIMIZADOR_COMENTARIOS: comentarios,
+      encendida: () => Promise.resolve(comentarios),
     });
 
   /** Los agentes con sus prompts y una BD sin evidencia previa (se deshace al final). */

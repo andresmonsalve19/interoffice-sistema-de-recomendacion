@@ -9,6 +9,7 @@
  * los pasos intermedios del análisis (`VALIDANDO`, `VISTA_PREVIA`) solo cambian el estado. Los mensajes guardados son textos fijos o los de los lectores (sin datos
  * del archivo); de un error inesperado solo va al log su tipo.
  */
+import { leerAjustes } from '../ajustes.js';
 import {
   AnalisisOcupadoError,
   ArchivoInvalidoError,
@@ -21,7 +22,6 @@ import {
 import { Prisma, type ClientePrisma, type EstadoImportacion } from '@interoffice/db';
 import {
   MAX_CAMBIOS_VISTA_PREVIA,
-  VIGENCIA_VISTA_PREVIA_MS,
   type ProblemaImportacion,
   type VistaPreviaImportacion,
 } from '@interoffice/shared';
@@ -408,10 +408,12 @@ export async function recuperarInterrumpidas(bd: ClientePrisma, op: OpcionesProc
 
 /** Vence las vistas previas viejas, da por interrumpidos los jobs atascados y borra huérfanos. */
 export async function limpiar(bd: ClientePrisma, op: OpcionesProceso, ahora = new Date()) {
+  // La vigencia de Configuración (ADR-042), nunca más de la del sistema.
+  const { horasVistaPrevia } = await leerAjustes(bd, 'importaciones');
   const vencidas = await bd.importJob.findMany({
     where: {
       estado: 'VISTA_PREVIA',
-      updatedAt: { lt: new Date(ahora.getTime() - VIGENCIA_VISTA_PREVIA_MS) },
+      updatedAt: { lt: new Date(ahora.getTime() - horasVistaPrevia * 3_600_000) },
     },
     select: { id: true, archivoPath: true },
   });

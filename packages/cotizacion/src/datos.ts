@@ -1,5 +1,14 @@
 import type { ClientePrisma } from '@interoffice/db';
-import { type MotivoConfirmacion, type TotalesCotizacion } from '@interoffice/shared';
+import {
+  type MotivoConfirmacion,
+  type TextoCorreo,
+  textoOriginal,
+  textoVigente,
+  type TotalesCotizacion,
+  valoresOriginales,
+  valoresVigentes,
+  type ValoresAjustes,
+} from '@interoffice/shared';
 
 /** Una línea del PDF: la copia que guardó la cotización, no el producto de hoy. */
 export interface LineaPdf {
@@ -22,6 +31,40 @@ export interface DatosCotizacion {
   cliente: { nombre: string; documento: string; correo: string } | null;
   lineas: LineaPdf[];
   totales: TotalesCotizacion;
+  /**
+   * Empresa, textos de las líneas por confirmar y correo de Configuración (ADR-042). Sin ella
+   * (pruebas), los originales.
+   */
+  presentacion?: Presentacion;
+}
+
+/** Lo de Configuración que sale en el PDF y en el correo de la cotización. */
+export interface Presentacion {
+  empresa: ValoresAjustes<'empresa'>;
+  textos: ValoresAjustes<'cotizacion'>;
+  correo: TextoCorreo;
+}
+
+export function presentacionOriginal(): Presentacion {
+  return {
+    empresa: valoresOriginales('empresa'),
+    textos: valoresOriginales('cotizacion'),
+    correo: textoOriginal('cotizacion'),
+  };
+}
+
+/** Lee de la tabla `Ajuste` lo que rige ahora (sin fila, los originales). */
+export async function cargarPresentacion(bd: Pick<ClientePrisma, 'ajuste'>): Promise<Presentacion> {
+  const filas = await bd.ajuste.findMany({
+    where: { clave: { in: ['empresa', 'cotizacion', 'correo.cotizacion'] } },
+    select: { clave: true, valor: true },
+  });
+  const de = (clave: string) => filas.find((f) => f.clave === clave)?.valor ?? null;
+  return {
+    empresa: valoresVigentes('empresa', de('empresa')),
+    textos: valoresVigentes('cotizacion', de('cotizacion')),
+    correo: textoVigente('cotizacion', de('correo.cotizacion')),
+  };
 }
 
 const TIPO_DOCUMENTO = { CC: 'C.C.', NIT: 'NIT', CE: 'C.E.' } as const;
@@ -72,7 +115,9 @@ export async function cargarCotizacion(
     },
   });
   if (!fila) return null;
+  const presentacion = await cargarPresentacion(bd);
   return {
+    presentacion,
     id: fila.id,
     numero: fila.numero,
     fecha: fila.createdAt,

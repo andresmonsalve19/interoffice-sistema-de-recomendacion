@@ -32,12 +32,38 @@ export interface RespuestaSesion {
   reautenticacionHasta: string | null;
   /** ISO 8601: cuándo vence la sesión por el tope de 8 h, aunque se use. */
   venceAt: string;
+  /** Minutos sin uso que cierran la sesión, en ms (Configuración; 30 min como máximo). */
+  inactividadMs?: number;
 }
 
 export interface RespuestaReautenticar {
   csrf: string;
   reautenticacionHasta: string;
 }
+
+/** «Mi cuenta» (GET cuenta). Fechas en ISO 8601. */
+export interface MiCuenta {
+  nombre: string;
+  correo: string;
+  ultimoIngreso: string | null;
+  creada: string;
+  /** Cuándo se configuró la app autenticadora de hoy. */
+  appConfigurada: string | null;
+  codigosRestantes: number;
+  /** Correo nuevo que espera el código que se le envió, o `null`. */
+  correoPendiente: string | null;
+}
+
+/** Paso 1 del cambio de app (POST cuenta/app/nueva y nueva-sin-app). */
+export interface AppNueva {
+  secreto: string;
+  uri: string;
+  vence: string;
+  codigosRestantes?: number;
+}
+
+/** Largo máximo del nombre de una cuenta del panel (`api/auth-admin/cuenta.controller.ts`). */
+export const MAX_NOMBRE_ADMIN = 120;
 
 export interface RespuestaCodigos {
   codigosRecuperacion: string[];

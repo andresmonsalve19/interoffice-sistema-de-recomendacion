@@ -20,8 +20,12 @@ import {
   TECHO_DEGRADAR,
   techoDegradar,
   topeAlcanzado,
+  rellenarCorreo,
+  type TextoCorreo,
+  textoOriginal,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
+import { leerCorreo } from '../ajustes.js';
 
 export interface AvisoAdmin {
   para: string[];
@@ -114,33 +118,34 @@ function consecuencia(e: EstadoDelMes): string {
     : `Con el tope alcanzado y sin un modelo económico configurado, ${DETENIDA}`;
 }
 
-/** El correo: los umbrales pendientes y, si hay alguno del mes en curso, qué hace la IA ahora. */
-export function redactar(pendientes: Pendiente[], actual: EstadoDelMes): Omit<AvisoAdmin, 'para'> {
+/**
+ * El correo: los umbrales pendientes y, si hay alguno del mes en curso, qué hace la IA ahora. El
+ * asunto y el texto son los de Configuración (ADR-042): el primer asunto al llegar a un umbral,
+ * el segundo al tope y el tercero a 2 veces el tope. Con los originales queda igual que antes.
+ */
+export function redactar(
+  pendientes: Pendiente[],
+  actual: EstadoDelMes,
+  plantilla: TextoCorreo = textoOriginal('alerta_gasto'),
+): Omit<AvisoAdmin, 'para'> {
   const mayor = pendientes.reduce((a, b) => (b.pct > a.pct ? b : a));
-  const asunto =
-    mayor.pct >= PCT_TECHO
-      ? `Gasto de la IA: llegó a ${TECHO_DEGRADAR} veces el tope de ${nombreMes(mayor.mes)}`
-      : mayor.pct >= 100
-        ? `Gasto de la IA: se alcanzó el tope de ${nombreMes(mayor.mes)}`
-        : `Gasto de la IA: ${mayor.pct} % del tope de ${nombreMes(mayor.mes)}`;
+  const indice = mayor.pct >= PCT_TECHO ? 2 : mayor.pct >= 100 ? 1 : 0;
   const lineas = pendientes.map(
     (p) =>
       `- ${nombreMes(p.mes)}: ${p.pct} % del tope (${usd(p.gastoUsd.toNumber())} de ${usd(p.topeUsd.toNumber())}).`,
   );
   // Un aviso atrasado de otro mes no dice nada de lo que hace la IA hoy.
   const delMes = pendientes.some((p) => p.mes === actual.mes);
+  const valores = {
+    umbrales: lineas.join('\n'),
+    consecuencia: delMes ? consecuencia(actual) : '',
+    porcentaje: String(mayor.pct),
+    mes: nombreMes(mayor.mes),
+    veces: String(TECHO_DEGRADAR),
+  };
   return {
-    asunto,
-    texto: [
-      'El gasto de la IA del asesor de Interoffice alcanzó estos umbrales:',
-      '',
-      ...lineas,
-      '',
-      ...(delMes ? [consecuencia(actual)] : []),
-      'El detalle está en el panel, en Gasto de IA.',
-      '',
-      'Este aviso es automático; no responda este correo.',
-    ].join('\n'),
+    asunto: rellenarCorreo(plantilla.asuntos[indice] ?? plantilla.asuntos[0] ?? '', valores),
+    texto: rellenarCorreo(plantilla.cuerpo, valores),
   };
 }
 
@@ -223,16 +228,21 @@ export async function revisarAlertasDeGasto(
         return { estado: 'SIN_DESTINATARIOS', pendientes: pendientes.length } as const;
       }
 
-      const aviso = redactar(pendientes, {
-        mes: actual.mes,
-        gastoUsd: gastoActual,
-        topeUsd: tope,
-        accionAlTope: config.accionAlTope,
-        economico:
-          config.proveedorEconomico && config.modeloEconomico
-            ? `${config.proveedorEconomico}/${config.modeloEconomico}`
-            : null,
-      });
+      const plantilla = await leerCorreo(tx, 'alerta_gasto');
+      const aviso = redactar(
+        pendientes,
+        {
+          mes: actual.mes,
+          gastoUsd: gastoActual,
+          topeUsd: tope,
+          accionAlTope: config.accionAlTope,
+          economico:
+            config.proveedorEconomico && config.modeloEconomico
+              ? `${config.proveedorEconomico}/${config.modeloEconomico}`
+              : null,
+        },
+        plantilla,
+      );
       try {
         await enviador.enviar({ para: admins.map((a) => a.email), ...aviso });
       } catch (error) {

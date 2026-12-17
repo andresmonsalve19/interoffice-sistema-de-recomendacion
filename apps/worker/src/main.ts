@@ -71,7 +71,12 @@ try {
   await iniciarColaCotizaciones(
     boss,
     bd,
-    enviadorSmtp(transporte, entorno.CORREO_REMITENTE, entorno.CORREO_RESPUESTAS),
+    enviadorSmtp(
+      transporte,
+      entorno.CORREO_REMITENTE,
+      entorno.CORREO_RESPUESTAS,
+      entorno.CORREO_RESPUESTAS === CORREO_COMERCIAL ? null : entorno.CORREO_RESPUESTAS,
+    ),
     (texto) => console.info(texto),
   );
   // Las alertas son un aviso: si no arrancan, las cotizaciones siguen saliendo (revisión 8.5).

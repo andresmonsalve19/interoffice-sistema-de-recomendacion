@@ -578,6 +578,7 @@ describe('autenticación del admin (HTTP)', () => {
         csrf: tokenCsrf(completa),
         reautenticacionHasta: null,
         venceAt: new Date(ahora + 8 * 3_600_000).toISOString(),
+        inactividadMs: 30 * 60_000,
       });
       expect(activada.headers['set-cookie']).toContain('Max-Age=28800;');
       expect(repositorio.auditoria.map((e) => e.accion)).toEqual([

@@ -45,6 +45,7 @@ import {
   TIPO_XLSX,
   TIPOS_IMPORTACION,
   type TipoImportacion,
+  type LimitesImportacion,
 } from '../../../lib/importaciones';
 import { useSesion } from '../../../lib/sesion';
 import { useTitulo } from '../../../lib/titulo';
@@ -136,6 +137,8 @@ function Importaciones() {
   );
 
   const listas = useConsulta<{ filas: Lista[] }>('listas');
+  // Tamaño máximo de Configuración (ADR-042); mientras llega, el del sistema.
+  const limites = useConsulta<LimitesImportacion>('importaciones/limites');
   const filasListas = listas.datos?.filas ?? [];
   // Diseño: la lista 1 viene elegida.
   // Una lista de la dirección que ya no existe no cuenta (enlace viejo o editado).
@@ -186,7 +189,7 @@ function Importaciones() {
   async function alSubir(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const formulario = evento.currentTarget;
-    const problema = problemaArchivo(archivo);
+    const problema = problemaArchivo(archivo, limites.datos?.megasArchivo);
     setErrorArchivo(problema);
     if (problema || archivo === null) {
       formulario.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
@@ -387,6 +390,7 @@ function Importaciones() {
           </p>
           <ZonaArchivo
             tipo={tipo}
+            megas={limites.datos?.megasArchivo}
             error={errorArchivo}
             alElegir={(elegido) => {
               setArchivo(elegido);
@@ -407,6 +411,7 @@ function Importaciones() {
 
       <GuiaImportacion
         tipo={tipo}
+        megas={limites.datos?.megasArchivo}
         nombreRecomendado={nombreRecomendado(tipo, hoy, tipo === 'LISTA' ? numeroLista : null)}
       />
 

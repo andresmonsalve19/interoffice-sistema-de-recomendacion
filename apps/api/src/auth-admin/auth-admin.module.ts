@@ -8,13 +8,21 @@ import { Huellas } from '../identificacion/huellas.js';
 import { Limitador } from '../identificacion/limitador.js';
 import { TurnstileCloudflare, type VerificadorTurnstile } from '../identificacion/turnstile.js';
 import { AuthAdminController } from './auth-admin.controller.js';
-import { AuthAdminService } from './auth-admin.service.js';
+import { AjustesService } from '../ajustes/ajustes.service.js';
+import {
+  AuthAdminService,
+  FUENTE_POLITICA,
+  type FuentePolitica,
+  POLITICA_ORIGINAL,
+} from './auth-admin.service.js';
 import {
   PwnedPasswords,
   VERIFICADOR_FILTRADAS,
   type VerificadorFiltradas,
 } from './contrasena-segura.js';
+import { CORREO_ADMIN, type CorreoAdmin, CorreoAdminSmtp } from './correo-admin.js';
 import { CuentaController } from './cuenta.controller.js';
+import { CuentaService } from './cuenta.service.js';
 import { GuardiaAdmin } from './guardia.js';
 import {
   LIMITES_LOGIN,
@@ -30,6 +38,8 @@ export interface OpcionesAuthAdmin {
   /** Sin Pwned Passwords: las pruebas no salen a internet. */
   filtradas?: VerificadorFiltradas;
   tiempoMinimoMs?: number;
+  /** Sin SMTP: las pruebas guardan los correos de la cuenta en memoria. */
+  correo?: CorreoAdmin;
 }
 
 /**
@@ -46,6 +56,29 @@ export class AuthAdminModule {
       providers: [
         repositorio,
         AuthAdminService,
+        CuentaService,
+        {
+          // La seguridad del panel de Configuración (ADR-042); sin ajustes (pruebas de HTTP),
+          // los originales.
+          provide: FUENTE_POLITICA,
+          useFactory: (ajustes: AjustesService | undefined): FuentePolitica => ({
+            async leer() {
+              if (!ajustes) return POLITICA_ORIGINAL;
+              const s = await ajustes.leer('seguridad');
+              return {
+                inactividadMs: s.minutosSinUso * 60_000,
+                vigenciaMaximaMs: s.horasMaximas * 3_600_000,
+                reautenticacionMs: s.minutosReautenticacion * 60_000,
+                pendienteMs: s.minutosCodigoApp * 60_000,
+                bloqueo: { umbral: s.intentosBloqueo, minutos: s.minutosPrimerBloqueo },
+              };
+            },
+          }),
+          inject: [{ token: AjustesService, optional: true }],
+        },
+        opciones.correo
+          ? { provide: CORREO_ADMIN, useValue: opciones.correo }
+          : { provide: CORREO_ADMIN, useClass: CorreoAdminSmtp },
         opciones.limites
           ? { provide: LIMITES_LOGIN, useValue: opciones.limites }
           : {

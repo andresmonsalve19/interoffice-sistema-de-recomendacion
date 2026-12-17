@@ -52,4 +52,16 @@ describe('revisarVigencia', () => {
       tipo: 'vencida',
     });
   });
+
+  it('con 15 minutos en Configuración, cierra a los 14 desde la última respuesta', () => {
+    const base = { ultimaRespuesta: 0, venceAt: 8 * 3_600_000, topeAvisado: false };
+    const quince = 15 * 60_000;
+    expect(revisarVigencia({ ...base, ahora: 12 * 60_000 + 1, inactividadMs: quince })).toEqual({
+      tipo: 'aviso_inactividad',
+      hasta: 14 * 60_000,
+    });
+    expect(revisarVigencia({ ...base, ahora: 14 * 60_000, inactividadMs: quince })).toEqual({
+      tipo: 'inactiva',
+    });
+  });
 });

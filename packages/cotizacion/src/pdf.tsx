@@ -1,16 +1,13 @@
 import { Document, Page, renderToBuffer, StyleSheet, Text, View } from '@react-pdf/renderer';
 import {
-  CORREO_COMERCIAL,
-  DIRECCION_BODEGA,
   numeroVisible,
   pesos,
   POLITICAS,
-  RAZON_SOCIAL,
-  SITIO_WEB,
-  TELEFONOS_COMERCIAL,
+  telefonosDe,
+  type ValoresAjustes,
 } from '@interoffice/shared';
-import type { DatosCotizacion, LineaPdf } from './datos.js';
-import { fechaCotizacion, NOTA_CONFIRMACION, textoMotivo } from './textos.js';
+import { type DatosCotizacion, type LineaPdf, presentacionOriginal } from './datos.js';
+import { fechaCotizacion, textoMotivo } from './textos.js';
 
 const TINTA = '#1f2328';
 const SUAVE = '#57606a';
@@ -60,7 +57,7 @@ const estilos = StyleSheet.create({
   pieDerecha: { right: 40, width: 120, textAlign: 'right' },
 });
 
-function Fila({ linea }: { linea: LineaPdf }) {
+function Fila({ linea, textos }: { linea: LineaPdf; textos: ValoresAjustes<'cotizacion'> }) {
   const marca = linea.motivo === null ? '' : ' *';
   return (
     <View style={estilos.fila} wrap={false}>
@@ -69,7 +66,7 @@ function Fila({ linea }: { linea: LineaPdf }) {
       <View style={estilos.descripcion}>
         <Text>{linea.descripcion}</Text>
         {linea.motivo === null ? null : (
-          <Text style={estilos.suave}>{`* ${textoMotivo(linea.motivo)}`}</Text>
+          <Text style={estilos.suave}>{`* ${textoMotivo(linea.motivo, textos)}`}</Text>
         )}
       </View>
       <Text style={estilos.cantidad}>{`${linea.cantidad}${marca}`}</Text>
@@ -87,10 +84,12 @@ export function DocumentoCotizacion({ datos }: { datos: DatosCotizacion }) {
   const numero = numeroVisible(datos.numero);
   const condiciones = POLITICAS.CONDICIONES;
   const conMotivo = datos.lineas.some((l) => l.motivo !== null);
+  // Empresa y textos de Configuración (ADR-042); las condiciones siguen literales.
+  const { empresa, textos } = datos.presentacion ?? presentacionOriginal();
   return (
     <Document
       title={`Cotización ${numero}`}
-      author={RAZON_SOCIAL}
+      author={empresa.razonSocial}
       subject="Cotización"
       language="es-CO"
     >
@@ -98,10 +97,12 @@ export function DocumentoCotizacion({ datos }: { datos: DatosCotizacion }) {
         <View style={estilos.contenido}>
           <View style={estilos.encabezado}>
             <View>
-              <Text style={estilos.empresa}>{RAZON_SOCIAL}</Text>
-              <Text style={estilos.suave}>{DIRECCION_BODEGA}</Text>
-              <Text style={estilos.suave}>{`Tel. ${TELEFONOS_COMERCIAL.join(' · ')}`}</Text>
-              <Text style={estilos.suave}>{`${CORREO_COMERCIAL} · ${SITIO_WEB}`}</Text>
+              <Text style={estilos.empresa}>{empresa.razonSocial}</Text>
+              <Text style={estilos.suave}>{empresa.direccionBodega}</Text>
+              <Text style={estilos.suave}>{`Tel. ${telefonosDe(empresa).join(' · ')}`}</Text>
+              <Text
+                style={estilos.suave}
+              >{`${empresa.correoComercial} · ${empresa.sitioWeb}`}</Text>
             </View>
             <View>
               <Text style={estilos.titulo}>{`Cotización N.º ${numero}`}</Text>
@@ -135,7 +136,7 @@ export function DocumentoCotizacion({ datos }: { datos: DatosCotizacion }) {
             <Text style={estilos.importe}>Valor total</Text>
           </View>
           {datos.lineas.map((linea, i) => (
-            <Fila key={i} linea={linea} />
+            <Fila key={i} linea={linea} textos={textos} />
           ))}
 
           <View style={estilos.totales} wrap={false}>
@@ -155,7 +156,7 @@ export function DocumentoCotizacion({ datos }: { datos: DatosCotizacion }) {
           <Text style={estilos.nota}>
             Valores en pesos colombianos. Los valores unitarios no incluyen IVA.
           </Text>
-          {conMotivo ? <Text style={estilos.nota}>{NOTA_CONFIRMACION}</Text> : null}
+          {conMotivo ? <Text style={estilos.nota}>{textos.notaConfirmacion}</Text> : null}
 
           <Text style={estilos.seccion}>{condiciones.titulo}</Text>
           {condiciones.fragmentos.map((f, i) => (
@@ -166,7 +167,7 @@ export function DocumentoCotizacion({ datos }: { datos: DatosCotizacion }) {
         </View>
 
         <Text style={[estilos.pie, estilos.pieIzquierda]} fixed>
-          {`${RAZON_SOCIAL} · Cotización N.º ${numero}`}
+          {`${empresa.razonSocial} · Cotización N.º ${numero}`}
         </Text>
         <Text
           style={[estilos.pie, estilos.pieDerecha]}

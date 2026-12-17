@@ -6,6 +6,19 @@ import { ESTADOS_PRODUCTO, numero, pesos, TIPOS_CLIENTE } from './catalogo';
 
 /** Tope del archivo en la API (`TOPE_ARCHIVO_IMPORTACION`): se revisa antes de subirlo. */
 export const TOPE_ARCHIVO = 10 * 1024 * 1024;
+/** Megas del tope del sistema; Configuración puede bajarlo (GET importaciones/limites). */
+export const MEGAS_ARCHIVO = 10;
+
+/** Los límites de Configuración que el asistente muestra (ADR-042). */
+export interface LimitesImportacion {
+  megasArchivo: number;
+  horasVistaPrevia: number;
+}
+
+/** «hasta 10 MB» de los textos de la guía, con el tope que rige. */
+export function conMegas(texto: string, megas: number): string {
+  return texto.replace(`${MEGAS_ARCHIVO} MB`, `${megas} MB`);
+}
 /** Vigencia de una vista previa (`VIGENCIA_VISTA_PREVIA_MS`): después ya no se puede aplicar. */
 export const VIGENCIA_VISTA_PREVIA_MS = 24 * 60 * 60 * 1000;
 /** Tipo del cuerpo de la subida, el único que la API acepta. */
@@ -118,6 +131,8 @@ export interface ImportacionFila {
 export interface ImportacionDetalle extends Omit<ImportacionFila, 'resumen' | 'cantidadErrores'> {
   preview: VistaPreviaImportacion | null;
   errores: ProblemaImportacion[] | null;
+  /** Hasta cuándo se puede aplicar, con la vigencia de Configuración. */
+  venceAt?: string;
 }
 
 /**
@@ -153,11 +168,16 @@ export function venceEn(updatedAt: string): Date {
 }
 
 /** Problema de un archivo antes de subirlo, o `null` si se puede subir. */
-export function problemaArchivo(archivo: Pick<File, 'name' | 'size'> | null): string | null {
+export function problemaArchivo(
+  archivo: Pick<File, 'name' | 'size'> | null,
+  megas = MEGAS_ARCHIVO,
+): string | null {
   if (!archivo) return 'Elija el archivo.';
   if (!/\.xlsx$/i.test(archivo.name)) return 'El archivo debe ser de Excel (.xlsx).';
   if (archivo.size === 0) return 'El archivo está vacío.';
-  if (archivo.size > TOPE_ARCHIVO) return 'El archivo pasa de 10 MB.';
+  if (archivo.size > Math.min(TOPE_ARCHIVO, megas * 1024 * 1024)) {
+    return `El archivo pasa de ${megas} MB.`;
+  }
   return null;
 }
 

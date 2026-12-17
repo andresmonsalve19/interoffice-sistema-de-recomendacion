@@ -5,6 +5,8 @@ import {
   anotarActividad,
   AVISO_INACTIVIDAD_MS,
   CIERRE_INACTIVIDAD_MS,
+  fijarMinutosSinUso,
+  tiemposInactividad,
   estadoInactividad,
   horaDeCierre,
   reiniciarActividadEnMemoria,
@@ -46,6 +48,23 @@ describe('tiempos del cierre por inactividad', () => {
     expect(CIERRE_INACTIVIDAD_MS).toBeLessThan(INACTIVIDAD_SESION_CLIENTE_MS);
     expect(CIERRE_INACTIVIDAD_MS).toBe(28 * MINUTO);
     expect(CIERRE_INACTIVIDAD_MS - AVISO_INACTIVIDAD_MS).toBe(2 * MINUTO);
+  });
+
+  it('con los minutos de Configuración, el mismo margen; fuera de rango no cambia nada', () => {
+    expect(tiemposInactividad(30)).toEqual({
+      cierre: CIERRE_INACTIVIDAD_MS,
+      aviso: AVISO_INACTIVIDAD_MS,
+    });
+    expect(tiemposInactividad(15)).toEqual({ cierre: 13 * MINUTO, aviso: 11 * MINUTO });
+    try {
+      fijarMinutosSinUso(15);
+      expect(estadoInactividad(1000 + 13 * MINUTO, 1000)).toBe('cerrar');
+      expect(horaDeCierre(1000)).toBe(1000 + 13 * MINUTO);
+      fijarMinutosSinUso(5);
+      expect(horaDeCierre(1000)).toBe(1000 + 13 * MINUTO);
+    } finally {
+      fijarMinutosSinUso(30);
+    }
   });
 
   it('pasa de activo a aviso y de aviso a cerrar', () => {

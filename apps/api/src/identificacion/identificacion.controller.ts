@@ -3,9 +3,11 @@ import {
   MAX_CONTRASENA_CLIENTE,
   MIN_CONTRASENA_CLIENTE,
   VERSION_HABEAS_DATA,
+  telefonosDe,
 } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { origenValido, sitioPermitido } from '../auth-admin/csrf.js';
 import {
   GALLETA_CLIENTE,
@@ -20,6 +22,8 @@ import { ValidacionZod } from '../comun/validacion.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { type Contexto, type Galleta, IdentificacionService } from './identificacion.service.js';
+import { agruparIp } from './ip.js';
+import { Limitador, REGLAS } from './limitador.js';
 import { TIEMPO_MINIMO } from './tokens.js';
 
 /** El token del widget de Turnstile (hasta 2048 caracteres, según Cloudflare). */
@@ -106,7 +110,37 @@ export class IdentificacionController {
     @Inject(IdentificacionService) private readonly servicio: IdentificacionService,
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(TIEMPO_MINIMO) private readonly tiempoMinimo: number,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
+    @Inject(Limitador) private readonly limitador: Limitador,
   ) {}
+
+  /**
+   * Lo que la web muestra de Configuración (ADR-042), también antes de identificarse: el contacto
+   * de comercial y los límites del chat. Datos públicos de la empresa, sin nada del cliente.
+   */
+  @Get('configuracion')
+  async configuracion(@Req() peticion: FastifyRequest) {
+    if (!sitioPermitido(peticion)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
+    await this.limitador.consumir([
+      { regla: REGLAS.configuracionIp, valor: agruparIp(peticion.ip) },
+    ]);
+    const [empresa, clientes, cotizacion] = await Promise.all([
+      this.ajustes.leer('empresa'),
+      this.ajustes.leer('clientes'),
+      this.ajustes.leer('cotizacion'),
+    ]);
+    return {
+      contacto: {
+        telefonos: telefonosDe(empresa),
+        correo: empresa.correoComercial,
+        direccionBodega: empresa.direccionBodega,
+      },
+      limites: clientes,
+      cotizacion,
+    };
+  }
 
   @Post('identificar')
   @HttpCode(200)

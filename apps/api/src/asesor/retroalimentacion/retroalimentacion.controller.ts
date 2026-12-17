@@ -1,3 +1,5 @@
+import { ErrorApi } from '../../comun/error-api.js';
+import { AjustesService } from '../../ajustes/ajustes.service.js';
 import { Body, Controller, HttpCode, Inject, Post, Req, UseGuards } from '@nestjs/common';
 import { LARGO_MAXIMO_COMENTARIO } from '@interoffice/shared';
 import type { FastifyRequest } from 'fastify';
@@ -49,6 +51,7 @@ export class RetroalimentacionController {
   constructor(
     @Inject(RetroalimentacionService) private readonly retro: RetroalimentacionService,
     @Inject(Limitador) private readonly limitador: Limitador,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
 
   @Post()
@@ -58,6 +61,14 @@ export class RetroalimentacionController {
     @SesionDelCliente() sesion: SesionValidada,
     @Req() peticion: FastifyRequest,
   ): Promise<void> {
+    const { largoComentario } = await this.ajustes.leer('clientes');
+    if (cuerpo.comentario !== undefined && cuerpo.comentario.length > largoComentario) {
+      throw new ErrorApi(
+        400,
+        'comentario_largo',
+        `El comentario puede tener hasta ${largoComentario} caracteres.`,
+      );
+    }
     await this.limitador.consumir([
       { regla: REGLAS_RETROALIMENTACION.sesion, valor: sesion.id },
       { regla: REGLAS_RETROALIMENTACION.ip, valor: agruparIp(peticion.ip) },

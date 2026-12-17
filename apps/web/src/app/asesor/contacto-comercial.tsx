@@ -1,18 +1,12 @@
 'use client';
 
-import {
-  CORREO_COMERCIAL,
-  DIRECCION_BODEGA,
-  enlaceTelefono,
-  enlaceWhatsApp,
-  HORARIO_COMERCIAL,
-  TELEFONOS_COMERCIAL,
-} from '@interoffice/shared';
+import { enlaceTelefono, enlaceWhatsApp, HORARIO_COMERCIAL } from '@interoffice/shared';
 import { type ReactNode, type Ref, useId } from 'react';
 import { FOCO } from '../../componentes/ui';
+import { useAjustes } from '../../lib/ajustes';
 
 /**
- * El contacto de comercial (context/01, literal): los celulares, que también son de WhatsApp, el
+ * El contacto de comercial (Configuración, ADR-042; los originales de context/01): los celulares, que también son de WhatsApp, el
  * correo, el horario y la bodega. Va en dos lugares: la tarjeta de «Hablar con un asesor» en «Mi
  * cotización» y la vista «Contacto» del menú.
  */
@@ -65,9 +59,10 @@ function Fila({ icono, rotulo, children }: { icono: string; rotulo: string; chil
 }
 
 function Telefonos() {
+  const { telefonos } = useAjustes().contacto;
   return (
     <ul className="flex flex-col">
-      {TELEFONOS_COMERCIAL.map((telefono) => (
+      {telefonos.map((telefono) => (
         <li key={telefono} className="flex flex-wrap items-center gap-x-4">
           <a
             className={`${ENLACE} tabular-nums`}
@@ -93,9 +88,10 @@ function Telefonos() {
 }
 
 function Correo() {
+  const { correo } = useAjustes().contacto;
   return (
-    <a className={`${ENLACE} break-all`} href={`mailto:${CORREO_COMERCIAL}`}>
-      {CORREO_COMERCIAL}
+    <a className={`${ENLACE} break-all`} href={`mailto:${correo}`}>
+      {correo}
     </a>
   );
 }
@@ -132,6 +128,7 @@ function franjasSinCortes(linea: string): ReactNode[] {
 
 /** Las filas del contacto; la bodega solo en la vista, donde hay espacio. */
 function Datos({ bodega = false }: { bodega?: boolean }) {
+  const { direccionBodega } = useAjustes().contacto;
   return (
     <dl className="flex flex-col divide-y divide-filete">
       <Fila icono={TRAZOS.telefono} rotulo="Llamada y WhatsApp">
@@ -145,7 +142,7 @@ function Datos({ bodega = false }: { bodega?: boolean }) {
       </Fila>
       {bodega ? (
         <Fila icono={TRAZOS.bodega} rotulo="Bodega">
-          <p className="pt-0.5">{DIRECCION_BODEGA}</p>
+          <p className="pt-0.5">{direccionBodega}</p>
         </Fila>
       ) : null}
     </dl>

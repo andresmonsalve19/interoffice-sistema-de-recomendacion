@@ -8,14 +8,14 @@ import {
   limiteRetencionConversaciones,
   RETENCION_CONVERSACIONES_DIAS,
 } from '@interoffice/shared';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
 import { ErrorApi, ErrorNoDisponible } from '../comun/error-api.js';
 import { uuid7 } from '../comun/uuid7.js';
-import { ENTORNO, PRISMA } from '../configuracion.js';
-import type { Entorno } from '../entorno.js';
+import { PRISMA } from '../configuracion.js';
 import { PREFIJO_SESION } from '../evaluacion/evaluacion.service.js';
 import { bloquearAgente } from '../ia/candado.js';
 import { GatewayIaService } from '../ia/gateway.service.js';
@@ -75,7 +75,7 @@ export class CasosService {
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(GatewayIaService) private readonly ia: GatewayIaService,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
-    @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
 
   /**
@@ -161,7 +161,7 @@ export class CasosService {
    * conversación (docs/03 §22).
    */
   async borrador(conversacionId: string, actor: Actor) {
-    this.exigirDesdeConversacion();
+    await this.exigirDesdeConversacion();
     const creada = await this.exigirConversacion(this.bd, conversacionId);
     await this.auditoria.registrarCambio({
       actorId: actor.actorId,
@@ -186,7 +186,7 @@ export class CasosService {
     const consulta = textoDeCaso(entrada.consulta);
     const respuesta = textoDeCaso(entrada.respuesta);
     if (entrada.conversacionId !== undefined) {
-      this.exigirDesdeConversacion();
+      await this.exigirDesdeConversacion();
       await this.exigirConversacion(this.bd, entrada.conversacionId);
     }
     await this.revisarTexto(consulta, respuesta, entrada.conversacionId);
@@ -297,8 +297,8 @@ export class CasosService {
   }
 
   /** Guardar un caso desde una conversación es otra finalidad: apagado salvo que se encienda. */
-  private exigirDesdeConversacion(): void {
-    if (!this.entorno.MEMORIA_DESDE_CONVERSACION) {
+  private async exigirDesdeConversacion(): Promise<void> {
+    if (!(await this.ajustes.encendida('memoriaDesdeConversacion'))) {
       throw new ErrorApi(
         403,
         'desde_conversacion_apagado',

@@ -93,6 +93,29 @@ describe('esUltimoIntento', () => {
 });
 
 describe('enviadorSmtp', () => {
+  it('responde al correo de Configuración, luego al del .env y luego a comercial', async () => {
+    const replyTo: unknown[] = [];
+    const transporte = {
+      sendMail: (mensaje: { replyTo?: unknown }) => {
+        replyTo.push(mensaje.replyTo);
+        return Promise.resolve();
+      },
+    };
+    const base = {
+      para: ['c@prueba.test'],
+      asunto: 'A',
+      texto: 'T',
+      adjunto: { nombre: 'a.pdf', datos: Buffer.from('%PDF-') },
+    };
+    const conEntorno = enviadorSmtp(transporte, 'r@x.test', 'viejo@x.test', 'piloto@x.test');
+    await conEntorno.enviar({ ...base, respuestas: 'panel@x.test', comercial: 'com@x.test' });
+    await conEntorno.enviar({ ...base, respuestas: null, comercial: 'com@x.test' });
+    const sinEntorno = enviadorSmtp(transporte, 'r@x.test', 'viejo@x.test');
+    await sinEntorno.enviar({ ...base, respuestas: null, comercial: 'com@x.test' });
+    await sinEntorno.enviar(base);
+    expect(replyTo).toEqual(['panel@x.test', 'piloto@x.test', 'com@x.test', 'viejo@x.test']);
+  });
+
   it('envía el PDF adjunto desde el remitente fijo, con respuesta a comercial', async () => {
     const enviados: object[] = [];
     const enviador = enviadorSmtp(

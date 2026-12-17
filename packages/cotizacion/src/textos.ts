@@ -1,13 +1,14 @@
 import {
-  CORREO_COMERCIAL,
   type MotivoConfirmacion,
   NOTA_CONFIRMACION,
   numeroVisible,
   pesos,
-  TELEFONOS_COMERCIAL,
-  TEXTO_SOBRE_STOCK,
+  rellenarCorreo,
+  telefonosDe,
+  valoresOriginales,
+  type ValoresAjustes,
 } from '@interoffice/shared';
-import type { DatosCotizacion } from './datos.js';
+import { type DatosCotizacion, presentacionOriginal } from './datos.js';
 
 const FECHA = new Intl.DateTimeFormat('es-CO', {
   day: 'numeric',
@@ -21,15 +22,22 @@ export function fechaCotizacion(fecha: Date): string {
   return FECHA.format(fecha);
 }
 
-/** Sin decir cuánto stock hay (context/12 B45). */
-const MOTIVOS: Record<MotivoConfirmacion, string> = {
-  SOBRE_STOCK: TEXTO_SOBRE_STOCK,
-  AGOTADO: 'Agotado: comercial confirma la disponibilidad.',
-  PROXIMAMENTE: 'Próximamente: comercial confirma la disponibilidad.',
-};
-
-export function textoMotivo(motivo: MotivoConfirmacion): string {
-  return MOTIVOS[motivo];
+/** Sin decir cuánto stock hay (context/12 B45). Los textos son los de Configuración (ADR-042). */
+export function textoMotivo(
+  motivo: MotivoConfirmacion,
+  textos: Pick<
+    ValoresAjustes<'cotizacion'>,
+    'textoSobreStock' | 'textoAgotado' | 'textoProximamente'
+  > = valoresOriginales('cotizacion'),
+): string {
+  switch (motivo) {
+    case 'SOBRE_STOCK':
+      return textos.textoSobreStock;
+    case 'AGOTADO':
+      return textos.textoAgotado;
+    case 'PROXIMAMENTE':
+      return textos.textoProximamente;
+  }
 }
 
 export { NOTA_CONFIRMACION };
@@ -41,25 +49,24 @@ export function nombreArchivo(numero: number): string {
 
 /**
  * El correo que acompaña el PDF: texto plano, sin el nombre del cliente ni enlaces (docs/03
- * §9). Los montos son los de la BD, los mismos del adjunto.
+ * §9). Los montos son los de la BD, los mismos del adjunto. El asunto y el texto son los de
+ * Configuración (ADR-042); con los originales queda igual que antes.
  */
 export function correoCotizacion(datos: DatosCotizacion): { asunto: string; texto: string } {
-  const numero = numeroVisible(datos.numero);
+  const { empresa, correo } = datos.presentacion ?? presentacionOriginal();
   const confirmar = datos.lineas.some((l) => l.motivo !== null);
+  const valores = {
+    numero: numeroVisible(datos.numero),
+    subtotal: pesos(datos.totales.subtotal),
+    iva_porcentaje: String(datos.ivaPorcentaje),
+    iva: pesos(datos.totales.iva),
+    total: pesos(datos.totales.total),
+    nota_confirmacion: confirmar ? 'Algunas líneas están sujetas a confirmación de comercial.' : '',
+    telefonos: telefonosDe(empresa).join(' o '),
+    correo_comercial: empresa.correoComercial,
+  };
   return {
-    asunto: `Su cotización N.º ${numero} de Interoffice`,
-    texto: [
-      `Adjuntamos la cotización N.º ${numero} que pidió en el asesor de Interoffice.`,
-      '',
-      `Subtotal: ${pesos(datos.totales.subtotal)}`,
-      `IVA ${datos.ivaPorcentaje} %: ${pesos(datos.totales.iva)}`,
-      `Total: ${pesos(datos.totales.total)}`,
-      ...(confirmar ? ['', 'Algunas líneas están sujetas a confirmación de comercial.'] : []),
-      '',
-      'Para hacer el pedido, envíe la orden de compra como indican las condiciones comerciales',
-      `del PDF, o comuníquese con comercial: ${TELEFONOS_COMERCIAL.join(' o ')}, ${CORREO_COMERCIAL}.`,
-      '',
-      'Si usted no pidió esta cotización, ignore este correo.',
-    ].join('\n'),
+    asunto: rellenarCorreo(correo.asuntos[0] ?? '', valores),
+    texto: rellenarCorreo(correo.cuerpo, valores),
   };
 }

@@ -168,9 +168,10 @@ services:
       # Sentry (8.5, ADR-034): vacío lo deja apagado.
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Apagados hasta que context/12 B68, B70 y B72 se cierren (docs/05 §7).
-      EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-no}
-      OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-no}
-      MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-no}
+      EVALUADOR_ACTIVO: ${EVALUADOR_ACTIVO:-}
+      OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-}
+      MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-}
+      DOMINIOS_CORREO_EMPRESA: ${DOMINIOS_CORREO_EMPRESA:-}
     secrets: [database_url_app, master_key, turnstile_secret, smtp_url]
     volumes:
       # Carpetas que crea endurecer.sh para el usuario `node` (UID 1000).

@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma } from '@interoffice/db';
-import { ANOTAR_USO_SESION_MS, INACTIVIDAD_SESION_CLIENTE_MS } from '@interoffice/shared';
+import { ANOTAR_USO_SESION_MS } from '@interoffice/shared';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { sha256 } from '../auth-admin/codigos.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 
@@ -30,6 +31,7 @@ export class SesionClienteService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(RELOJ) private readonly reloj: Reloj,
+    @Inject(AjustesService) private readonly ajustes: Pick<AjustesService, 'leer'>,
   ) {}
 
   /**
@@ -56,7 +58,7 @@ export class SesionClienteService {
   }
 
   /**
-   * Una sesión sin uso por `INACTIVIDAD_SESION_CLIENTE_MS` ya no sirve (context/12 B91), aunque
+   * Una sesión sin uso por los minutos de Configuración (30 como máximo) ya no sirve (context/12 B91), aunque
    * no haya vencido: no se cierra, simplemente no se encuentra. Cada uso válido la anota, a lo
    * sumo una vez por `ANOTAR_USO_SESION_MS`.
    */
@@ -64,12 +66,14 @@ export class SesionClienteService {
     donde: { tokenHash: string } | { id: string },
   ): Promise<SesionValidada | null> {
     const ahora = this.reloj();
+    // Configuración puede bajar los 30 min (ADR-042).
+    const { minutosSinUso } = await this.ajustes.leer('clientes');
     const sesion = await this.bd.clientSession.findFirst({
       where: {
         ...donde,
         revokedAt: null,
         expiresAt: { gt: new Date(ahora) },
-        ultimoUsoAt: { gt: new Date(ahora - INACTIVIDAD_SESION_CLIENTE_MS) },
+        ultimoUsoAt: { gt: new Date(ahora - minutosSinUso * 60_000) },
       },
       select: {
         id: true,

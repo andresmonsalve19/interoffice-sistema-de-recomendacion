@@ -3,12 +3,21 @@
  * (docs/03 §30). Con una sesión de admin robada, alguien podría ponerse de copia y recibir las
  * cotizaciones aunque después se cierren las sesiones: el correo llega a todos los admins
  * activos, aunque nadie mire la auditoría. Solo lleva los correos enmascarados.
+ *
+ * La misma cola avisa cuando cambian en Configuración el contacto que ven los clientes o el
+ * texto de un correo (ADR-042): solo los nombres de lo cambiado, nunca los valores.
  */
 import type { ClientePrisma } from '@interoffice/db';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
+  CAMPOS_AVISO_CONTACTO,
+  type CampoAvisoContacto,
   COLA_AVISO_COPIA_COMERCIAL,
+  CORREOS_EDITABLES,
+  type IdCorreo,
+  IDS_CORREOS,
   OPCIONES_COLA_AVISO_COPIA,
+  type TrabajoAvisoAjustes,
   type TrabajoAvisoCopiaComercial,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
@@ -22,7 +31,55 @@ const enmascarado = z
   .regex(/^[^\s@*]{0,2}\*{3}@[A-Za-z0-9.-]+$/)
   .nullable();
 
-const esquemaTrabajo = z.strictObject({ antes: enmascarado, despues: enmascarado });
+const esquemaCopia = z.strictObject({ antes: enmascarado, despues: enmascarado });
+const esquemaAjustes = z.discriminatedUnion('cambio', [
+  z.strictObject({
+    cambio: z.literal('contacto'),
+    campos: z
+      .array(z.enum(Object.keys(CAMPOS_AVISO_CONTACTO) as [CampoAvisoContacto]))
+      .min(1)
+      .max(4),
+  }),
+  z.strictObject({
+    cambio: z.literal('correo'),
+    correo: z.enum(IDS_CORREOS as unknown as [IdCorreo]),
+    restaurado: z.boolean(),
+  }),
+]);
+const esquemaTrabajo = z.union([esquemaCopia, esquemaAjustes]);
+
+const REVISE =
+  'Si no fue usted ni alguien de su equipo, entre al panel, revise Configuración y la\nauditoría (quién lo cambió y desde dónde), y cambie su contraseña.';
+
+export function redactarAvisoAjustes(trabajo: TrabajoAvisoAjustes): Omit<AvisoAdmin, 'para'> {
+  if (trabajo.cambio === 'contacto') {
+    const nombres = [...new Set(trabajo.campos)].map((c) => CAMPOS_AVISO_CONTACTO[c]);
+    const lista =
+      nombres.length === 1
+        ? nombres[0]!
+        : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]!}`;
+    return {
+      asunto: 'Cambió el contacto que ven los clientes',
+      texto: [
+        `Un admin cambió en el panel ${lista}.`,
+        'Es lo que ven los clientes en el asesor, en los correos y en la cotización.',
+        '',
+        REVISE,
+      ].join('\n'),
+    };
+  }
+  const nombre = CORREOS_EDITABLES[trabajo.correo as IdCorreo].nombre;
+  return {
+    asunto: `Cambió el texto del correo «${nombre}»`,
+    texto: [
+      trabajo.restaurado
+        ? `Un admin volvió al texto original del correo «${nombre}».`
+        : `Un admin cambió en el panel el texto del correo «${nombre}».`,
+      '',
+      REVISE,
+    ].join('\n'),
+  };
+}
 
 export function redactarAvisoCopia(trabajo: TrabajoAvisoCopiaComercial): Omit<AvisoAdmin, 'para'> {
   const nombre = (valor: string | null) => valor ?? 'nadie';
@@ -56,9 +113,10 @@ export async function avisarCambioCopia(
     orderBy: { email: 'asc' },
   });
   if (admins.length === 0) return { estado: 'SIN_DESTINATARIOS' };
+  const datosAviso = trabajo.data;
   await enviador.enviar({
     para: admins.map((a) => a.email),
-    ...redactarAvisoCopia(trabajo.data),
+    ...('cambio' in datosAviso ? redactarAvisoAjustes(datosAviso) : redactarAvisoCopia(datosAviso)),
   });
   return { estado: 'ENVIADO', admins: admins.length };
 }

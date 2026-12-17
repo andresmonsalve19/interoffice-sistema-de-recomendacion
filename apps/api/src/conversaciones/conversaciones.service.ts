@@ -9,14 +9,14 @@ import type {
   Prisma,
   ProveedorIA,
 } from '@interoffice/db';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { OPCIONES_EVALUADOR_DEFECTO } from '../evaluador/evaluador.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { rango } from '../comun/paginacion.js';
-import { ENTORNO, PRISMA } from '../configuracion.js';
-import type { Entorno } from '../entorno.js';
+import { PRISMA } from '../configuracion.js';
 import { redondearUsd } from '../gasto/periodos.js';
 import {
   type CuerpoVenta,
@@ -100,7 +100,7 @@ export class ConversacionesService {
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
-    @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'MEMORIA_DESDE_CONVERSACION'>,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
 
   async listarConversaciones(filtro: FiltroConversaciones) {
@@ -275,8 +275,8 @@ export class ConversacionesService {
       cliente: sesion?.client ?? null,
       // Suprimida, no da casos para la memoria (7.5): el panel no ofrece guardarla.
       suprimida: suprimidaAt !== null,
-      // Con la compuerta apagada tampoco (MEMORIA_DESDE_CONVERSACION, context/12 B72).
-      memoriaDesdeConversacion: this.entorno.MEMORIA_DESDE_CONVERSACION,
+      // Con la compuerta apagada tampoco (Configuración, context/12 B72).
+      memoriaDesdeConversacion: await this.ajustes.encendida('memoriaDesdeConversacion'),
       evaluacion: evaluacionDe(evaluacion, suprimidaAt !== null),
       mensajes,
       mensajesOmitidos: Math.max(0, _count.mensajes - mensajes.length),
