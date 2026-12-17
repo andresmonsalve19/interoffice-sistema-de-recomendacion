@@ -278,6 +278,8 @@ export interface RetroFila {
   comentario: string | null;
   createdAt: string;
   conversacionId: string;
+  /** El cliente de la conversación, si se identificó. */
+  cliente: ClienteBreve | null;
   /** El extracto llega solo si el mensaje es del asesor; el del cliente se lee en el detalle. */
   mensaje: { id: string; rol: RolMensaje; extracto: string | null } | null;
 }

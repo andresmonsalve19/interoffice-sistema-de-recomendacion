@@ -604,14 +604,17 @@ describe.skipIf(!conBd)(
           comentario: 'No era lo que buscaba',
           conversacionId: s.conCliente,
           mensaje: { id: s.respuesta },
+          cliente: { id: s.cliente, nombre: 'Cliente E2E Conversaciones', esPrueba: true },
         });
         expect(r.filas[0]?.mensaje?.extracto).toHaveLength(300);
         expect(r.filas[0]?.mensaje?.extracto.endsWith('…')).toBe(true);
 
-        const sinComentario = cuerpo<Pagina<{ conversacionId: string }>>(
+        const sinComentario = cuerpo<Pagina<{ conversacionId: string; cliente: unknown }>>(
           await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&conComentario=false`),
         );
         expect(sinComentario.filas.map((f) => f.conversacionId)).toEqual([s.anonima]);
+        // La conversación sin sesión identificada no tiene cliente.
+        expect(sinComentario.filas[0]?.cliente).toBeNull();
         const conComentario = cuerpo<Pagina<{ conversacionId: string }>>(
           await enviar('GET', `/admin-api/retroalimentacion?${RANGO}&conComentario=true`),
         );

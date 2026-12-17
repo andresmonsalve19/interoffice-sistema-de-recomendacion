@@ -527,6 +527,8 @@ export class ConversacionesService {
         createdAt: true,
         conversationId: true,
         mensaje: { select: { id: true, rol: true, contenido: true } },
+        // Quién calificó (diseño de la etapa 6): el cliente de la sesión, si se identificó.
+        conversacion: { select: { sesion: SESION_CLIENTE } },
       },
     });
     const [total, conteo] = await Promise.all([
@@ -545,9 +547,10 @@ export class ConversacionesService {
     });
     const de = (valor: 'UP' | 'DOWN') => conteo.find((c) => c.valor === valor)?._count._all ?? 0;
     return {
-      filas: filas.map(({ conversationId, mensaje, ...fila }) => ({
+      filas: filas.map(({ conversationId, mensaje, conversacion, ...fila }) => ({
         ...fila,
         conversacionId: conversationId,
+        cliente: conversacion.sesion?.client ?? null,
         mensaje: mensaje
           ? {
               id: mensaje.id,
