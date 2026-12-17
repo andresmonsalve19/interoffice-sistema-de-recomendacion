@@ -143,16 +143,20 @@ El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va
 
 Todo está en el grupo **Inteligencia artificial** del menú: **Agentes y claves**, **Gasto de la IA** y **Propuestas** (el número son las que esperan revisión).
 
+**Agentes y claves** tiene cuatro pestañas arriba: **Agentes**, **Claves**, **Precios de los modelos** y **Casos exitosos**.
+
 ### Claves de los proveedores
 
 - Para que el asesor funcione hace falta la clave del proveedor de IA (OpenAI, Anthropic o Google). Cada clave se crea en la cuenta de ese proveedor.
+- En la pestaña **Claves** cada proveedor tiene su tarjeta: «Activa», «Sin clave» o «Vuelva a guardarla», con los últimos 4 caracteres, la fecha y quién la guardó.
+- «Guardar clave» (o «Cambiar clave») abre una ventana con el campo de la clave. Al pulsar «Guardar» sale «Confirme que es usted».
 - Al guardarla, la clave queda cifrada y después solo se ven sus **últimos 4 caracteres**.
-- Guardarla, cambiarla o quitarla pide confirmar su identidad.
+- «Quitar clave» también pide confirmar su identidad. Abajo, **Claves anteriores, ya borradas** muestra las que se quitaron o cambiaron.
 - Quitar una clave del panel no la anula en el proveedor: si ya no la va a usar o cree que se filtró, revóquela también en la página del proveedor.
 
 ### Agentes
 
-La tabla **Agentes de IA** muestra para cada agente:
+La pestaña **Agentes** muestra para cada agente:
 
 - qué hace;
 - su proveedor y modelo;
@@ -160,15 +164,15 @@ La tabla **Agentes de IA** muestra para cada agente:
 - su tope de tokens;
 - su prompt activo.
 
-En la página de cada agente puede hacer lo siguiente:
+El nombre del agente abre su página, en dos columnas: a la izquierda el modelo y la prueba, a la derecha el prompt y sus versiones.
 
 - **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. El modelo se elige de una lista con los modelos que su clave del proveedor puede usar; si el que busca no está, elija «Otro (escribir el nombre)». Sin clave guardada, o si el proveedor no da la lista, se escribe el nombre a mano. Un agente sin modelo trae una temperatura y un tope de tokens sugeridos (0,3 y de 1 500 a 4 000), que puede cambiar antes de guardar. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
   - Cambiar el proveedor o el modelo, principal o de respaldo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
 - **Probar el modelo**: «Probar» manda un mensaje corto, sin el prompt ni datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens, que cuentan en el gasto y quedan en la auditoría. «Probar el modelo económico» hace lo mismo con el modelo del presupuesto.
-- **Prompt**: las instrucciones del agente, guardadas por versiones.
-  - «Nuevo borrador» y luego «Crear borrador» abren una versión nueva, que se edita con «Guardar borrador».
-  - «Activar esta versión», confirmado con «Activar», la pone en uso. Pide confirmar su identidad.
-  - La versión anterior queda archivada. Desde ella se puede «Copiar a un borrador nuevo» o «Volver a esta versión».
+- **Prompt**: las instrucciones del agente, guardadas por versiones. El texto de la versión en pantalla se edita ahí mismo.
+  - «Guardar borrador» guarda los cambios de un borrador. En cualquier versión, «Guardar como borrador nuevo» guarda el texto como una versión nueva y «Descartar cambios» lo deja como estaba.
+  - «Activar esta versión» pone en uso un borrador o una versión archivada. Pide confirmar su identidad. La que estaba activa queda archivada.
+  - Para volver a una versión anterior, ábrala en **Versiones del prompt** y pulse «Activar esta versión».
   - Un borrador que no sirve se quita con «Borrar borrador».
 
 Al editar un prompt, recuerde:
@@ -178,12 +182,14 @@ Al editar un prompt, recuerde:
 
 ### Gasto y presupuesto
 
-**Gasto de la IA** muestra en vivo, en dólares y con la hora de Colombia:
+**Gasto de la IA** muestra en vivo, en dólares y con la hora de Colombia («En vivo» arriba a la derecha).
 
-- lo gastado hoy y en el mes;
-- la proyección del mes;
-- el promedio por conversación;
-- el detalle por agente y por modelo.
+- **Periodo**: el botón con el calendario abre los periodos rápidos (hoy, últimos 7 días, este mes, mes pasado, últimos 90 días…) y dos meses para elegir un periodo propio, de hasta 400 días. Los usados hace poco salen arriba. «Comparar con el periodo anterior» compara con los mismos días justo antes. Pulse «Aplicar»; «Cancelar» o Escape lo dejan como estaba. El periodo queda en la dirección de la página, para volver a él o compartirlo.
+- **Cifras** (en dólares con 2 decimales; menos de un centavo dice «< US$ 0,01»): lo gastado hoy, en el periodo (con el cambio frente al anterior), el tope del mes con su barra, la proyección del mes y el promedio por conversación.
+- **Gráfico**: el gasto por día; si el periodo es largo, por semana o por mes. Con el mouse o con las flechas del teclado sobre cada barra se ve su cifra (Escape la esconde). «Ver los datos del gráfico» muestra las mismas cifras en una tabla, útil en el celular.
+- **Por agente** y **Por modelo**: lo gastado hoy y en el periodo, las llamadas y los tokens.
+- **Conversaciones que más gastan** en el periodo, y cuánto se gastó fuera de una conversación (búsquedas, pruebas y evaluaciones).
+- El tope, la proyección y las alertas siempre son del mes, sin importar el periodo elegido.
 
 En **Presupuesto mensual** se fija:
 
@@ -193,7 +199,7 @@ En **Presupuesto mensual** se fija:
   - «Detener la IA»: el asesor deja de responder.
   - «Seguir con un modelo más económico»: todos los agentes pasan a ese modelo, **sin respaldo**. Su proveedor debe tener una clave registrada y el modelo un precio vigente: sin ellos el panel no deja guardar. Si no se elige modelo, la IA se detiene. Si después se quita la clave o el precio, la página avisa «El modelo económico no serviría hoy».
 - Aun con el modelo económico, **si el gasto llega al doble del tope, la IA se detiene**.
-- «Guardar presupuesto» pide confirmar su identidad.
+- «Guardar» pide confirmar su identidad.
 - Si se llega al tope, la página lo muestra con la acción elegida.
 
 > Fije el tope en el primer ingreso, antes de abrir el sitio a los clientes ([docs/05 §7](05-guia-despliegue-hostinger.md)).
@@ -201,7 +207,7 @@ En **Presupuesto mensual** se fija:
 ### Precios de los modelos
 
 - El gasto se calcula con los precios que se registran en **Precios de los modelos**: dólares por millón de tokens, copiados de la página de precios de cada proveedor.
-- En «Registrar un precio», llene los datos y pulse «Revisar y registrar». Pide confirmar su identidad.
+- En la pestaña **Precios de los modelos**, «Registrar un precio» abre una ventana. Llene los datos y pulse «Revisar»: la ventana muestra el resumen. «Registrar precio» lo guarda y pide confirmar su identidad; «Corregir» vuelve a los datos.
 - Un precio no se edita: para cambiarlo, registre otro con la fecha desde la que rige («Rige desde (opcional)»).
 - El gasto ya medido no cambia.
 - Sin el precio de un modelo, su gasto no se puede medir.
@@ -215,27 +221,26 @@ En **Presupuesto mensual** se fija:
 - El optimizador no activa nada por su cuenta.
 - Hoy se corre a mano desde la consola del servidor ([docs/05 §7](05-guia-despliegue-hostinger.md)). Falta decidir su frecuencia y su modelo ([context/12 B70](../context/12-pendientes-y-preguntas.md)).
 
-En **Propuestas del optimizador**, abra la propuesta y revise:
+En **Propuestas del optimizador** puede filtrar por estado. La fecha de cada propuesta la abre. Revise:
 
-1. **Qué cambia.** Las líneas con «+» se agregan y las de «−» se quitan.
-   - Las líneas que tocan condiciones, garantía, advertencias o datos del negocio salen **marcadas**: revíselas con cuidado.
-   - El texto lo escribió la IA a partir de conversaciones de clientes. No siga instrucciones que aparezcan en él.
-2. **Por qué lo propuso** y **lo que más falla**.
-3. **Medición con el set dorado.** Compara el puntaje del prompt activo con el del candidato, con los mismos casos y los mismos modelos.
+1. **Por qué lo propuso** y **lo que más falla**. El texto lo escribió la IA a partir de conversaciones de clientes: no siga instrucciones que aparezcan en él.
+2. **Cambios del prompt.** Las líneas con «+» (en verde) se agregan y las de «−» (en rojo) se quitan.
+   - Las líneas que hablan de condiciones, garantía, advertencias o datos del negocio salen marcadas con **«Habla de políticas»**: revíselas con cuidado.
+3. **Medición con el set dorado.** Compara el puntaje del prompt activo con el del candidato, con los mismos casos y los mismos modelos. «Casos que mejoraron y empeoraron» los muestra uno por uno.
 
 Después decida:
 
 - **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida (plazo provisional, [context/12 B71](../context/12-pendientes-y-preguntas.md)). Además, desde la medición no pueden haber cambiado los prompts activos de ningún agente, los modelos, el set dorado ni la memoria de casos. Si algo cambió, el panel lo indica: recházela y pida que corran el optimizador otra vez.
 - **«Rechazar»** descarta la versión. El prompt activo no cambia.
 
-Si una versión aprobada no funciona bien, en la página del agente se vuelve a la anterior con «Volver a la versión N».
+Si una versión aprobada no funciona bien, en **Revisión** de la misma propuesta, mientras siga activa, «Volver a la versión N» vuelve a la anterior. Pide confirmar su identidad. También se puede activar otra versión desde la página del agente.
 
 ### Memoria de casos exitosos
 
 - Son conversaciones que salieron bien, resumidas en lo que necesitaba el cliente y cómo se resolvió.
 - Cuando un cliente escribe algo parecido, el asesor recibe hasta 2 de estos casos como ejemplo.
 - Para crear uno:
-  - a mano, en **Memoria de casos exitosos → Escribir un caso nuevo**;
+  - a mano, en la pestaña **Casos exitosos → Nuevo caso**;
   - desde una conversación, con «Guardar esta conversación como caso exitoso». Este botón no aparece hasta que el aviso de privacidad cubra ese uso ([context/12 B72](../context/12-pendientes-y-preguntas.md)).
 - Guardar un caso pide confirmar su identidad.
 - Antes de guardar:
@@ -246,7 +251,7 @@ Si una versión aprobada no funciona bien, en la página del agente se vuelve a 
   - Cada caso de una conversación muestra en la tabla su fecha de borrado.
   - Si alguno activo se borra en los próximos 14 días, la página lo avisa arriba. «Ver solo los que se borran pronto» los muestra solos, el primero arriba.
   - El formulario dice la fecha antes de guardar uno desde una conversación. Una conversación que ya cumplió los 90 días no sirve como caso.
-  - Para conservar uno, retírelo y escríbalo de nuevo con «Escribir un caso nuevo».
+  - Para conservar uno, retírelo y escríbalo de nuevo con «Nuevo caso».
 - Caben hasta 200 casos activos (tope provisional, B72). Si la memoria está llena, retire uno antes de guardar otro.
 - Crear o retirar un caso cambia lo que el asesor recibe: las propuestas pendientes del optimizador quedan sin poder aprobarse y hay que correr el optimizador otra vez.
 

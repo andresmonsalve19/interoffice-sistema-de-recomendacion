@@ -5,6 +5,22 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 5: inteligencia artificial (docs/11):
+  - pestañas Agentes, Claves, Precios de los modelos y Casos exitosos;
+  - clave del proveedor en una ventana con el campo, y después la confirmación de identidad;
+  - «Registrar un precio» en una ventana con el resumen antes de registrar;
+  - página del agente en dos columnas: modelo, prueba, prompt editable y sus versiones;
+  - gasto de la IA por periodo: calendario con periodos rápidos y los usados hace poco, comparación con el periodo anterior y gráfico por día, semana o mes;
+  - propuestas del optimizador con el porqué, el diff con «Habla de políticas», la medición y los casos que mejoraron o empeoraron; «Volver a la versión N» en la misma propuesta.
+- API: `GET ia/gasto` y su flujo aceptan el periodo (`desde`, `hasta`, `compDesde`, `compHasta`) y devuelven el gasto por día, agente, modelo y conversación de ese periodo.
+
+### Cambiado
+- El puntaje del set dorado de una propuesta se muestra con un decimal (antes se redondeaba).
+- El gasto de la IA muestra los dólares con 2 decimales, como el diseño; un gasto menor de un centavo dice «< US$ 0,01».
+- «Volver a la versión N» pasó de la página del agente a la propuesta aprobada; desde la página del agente se vuelve activando la versión anterior.
+- La API reusa el resumen del gasto de cada periodo abierto y guarda 10 minutos el de un periodo ya terminado.
+
 ## [0.17.0] - 2026-12-16
 
 ### Agregado

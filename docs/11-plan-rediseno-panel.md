@@ -164,17 +164,17 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 - [x] 4.6 Auditoría de diseño, revisiones (código y UI; la API no cambió) y 5 e2e con el worker de importaciones. Hecho el 2026-12-16. Quedan como decisión: «Cancelar» antes de «Aplicar» (como en las etapas 2 y 3), el modo del stock como texto fijo y, en el celular, cada cambio en una sola celda.
 
 ### Etapa 5 · Inteligencia artificial (0.18.0)
-- [ ] 5.1 Agentes y claves (`PanelIA`):
+- [x] 5.1 Agentes y claves (`PanelIA`):
   - tabla de agentes y claves de los proveedores (estado, últimos 4 y quitar);
   - claves anteriores ya borradas;
   - precios de los modelos (registrar un precio) y casos exitosos (nuevo caso).
-- [ ] 5.2 Un agente (`PanelAgente`): modelo y respaldo, temperatura, tope, probar el modelo y el económico, editor del prompt, activar o guardar borrador y tabla de versiones.
-- [ ] 5.3 Gasto de la IA (`PanelGasto`):
+- [x] 5.2 Un agente (`PanelAgente`): modelo y respaldo, temperatura, tope, probar el modelo y el económico, editor del prompt, activar o guardar borrador y tabla de versiones.
+- [x] 5.3 Gasto de la IA (`PanelGasto`):
   - «En vivo» y selector de periodo con calendario, presets y comparación con el periodo anterior (hora de Bogotá);
   - tarjetas de hoy, periodo, tope, proyección y promedio por conversación;
   - gráfico diario, tablas por agente y por modelo, y presupuesto mensual.
-- [ ] 5.4 Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
-- [ ] 5.5 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
+- [x] 5.4 Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
+- [x] 5.5 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
 
 ### Etapa 6 · Seguimiento (0.19.0)
 - [ ] 6.1 Conversaciones (`PanelConversaciones`):
