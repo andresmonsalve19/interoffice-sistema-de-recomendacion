@@ -24,13 +24,21 @@ interface Resumen {
   hoy: { costoUsd: number; llamadas: number; tokensIn: number; tokensOut: number };
   totalMes: { costoUsd: number; llamadas: number };
   proyeccionMesUsd: number | null;
-  porAgente: { agente: string; hoyUsd: number; mes: { costoUsd: number; llamadas: number } }[];
-  porModelo: { proveedor: string; modelo: string; costoUsd: number }[];
-  conversaciones: {
-    cantidad: number;
-    promedioUsd: number | null;
-    sinConversacionUsd: number;
-    mayores: { id: string; costoUsd: number; llamadas: number; inicio: string | null }[];
+  hoyPorAgente: { agente: string; costoUsd: number }[];
+  periodo: {
+    desde: string;
+    hasta: string;
+    total: { costoUsd: number; llamadas: number };
+    porDia: { dia: string; costoUsd: number }[];
+    porAgente: { agente: string; costoUsd: number; llamadas: number }[];
+    porModelo: { proveedor: string; modelo: string; costoUsd: number }[];
+    conversaciones: {
+      cantidad: number;
+      promedioUsd: number | null;
+      sinConversacionUsd: number;
+      mayores: { id: string; costoUsd: number; llamadas: number; inicio: string | null }[];
+    };
+    anterior: null | { desde: string; hasta: string; total: { costoUsd: number } };
   };
   presupuesto: null | {
     topeMensualUsd: number;
@@ -102,22 +110,79 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect(r.totalMes).toMatchObject({ costoUsd: 2.8, llamadas: 4 });
         // 14 días y 10 horas de 31: 2,8 / (14,4167 / 31).
         expect(r.proyeccionMesUsd).toBeCloseTo(6.0208, 3);
-        const asesor = r.porAgente.find((x) => x.agente === 'ASESOR');
-        expect(asesor).toMatchObject({ hoyUsd: 0.5, mes: { costoUsd: 2.5, llamadas: 2 } });
-        expect(r.porAgente).toHaveLength(6);
-        expect(r.porAgente.find((x) => x.agente === 'COTIZADOR')?.mes.costoUsd).toBe(0);
-        expect(r.porModelo[0]).toMatchObject({ modelo: 'gpt-prueba', costoUsd: 2.5 });
-        expect(r.conversaciones).toMatchObject({
+        expect(r.hoyPorAgente.find((x) => x.agente === 'ASESOR')?.costoUsd).toBe(0.5);
+        expect(r.hoyPorAgente).toHaveLength(6);
+        // Sin periodo: este mes hasta hoy, comparado con los mismos días de abril.
+        const p = r.periodo;
+        expect([p.desde, p.hasta]).toEqual(['2031-05-01', '2031-05-15']);
+        expect(p.anterior).toEqual({
+          desde: '2031-04-01',
+          hasta: '2031-04-15',
+          total: { costoUsd: 0, llamadas: 0, tokensIn: 0, tokensOut: 0 },
+        });
+        expect(p.total).toMatchObject({ costoUsd: 2.8, llamadas: 4 });
+        expect(p.porDia).toEqual([
+          { dia: '2031-05-14', costoUsd: 2 },
+          { dia: '2031-05-15', costoUsd: 0.8 },
+        ]);
+        const asesor = p.porAgente.find((x) => x.agente === 'ASESOR');
+        expect(asesor).toMatchObject({ costoUsd: 2.5, llamadas: 2 });
+        expect(p.porAgente).toHaveLength(6);
+        expect(p.porAgente.find((x) => x.agente === 'COTIZADOR')?.costoUsd).toBe(0);
+        expect(p.porModelo[0]).toMatchObject({ modelo: 'gpt-prueba', costoUsd: 2.5 });
+        expect(p.conversaciones).toMatchObject({
           cantidad: 2,
           promedioUsd: 1.375,
           sinConversacionUsd: 0.05,
         });
-        expect(r.conversaciones.mayores.map((m) => [m.id, m.costoUsd])).toEqual([
+        expect(p.conversaciones.mayores.map((m) => [m.id, m.costoUsd])).toEqual([
           [b, 2],
           [a, 0.75],
         ]);
-        expect(r.conversaciones.mayores[0]?.inicio).toBe('2031-05-03T12:00:00.000Z');
+        expect(p.conversaciones.mayores[0]?.inicio).toBe('2031-05-03T12:00:00.000Z');
         expect(r.presupuesto).toBeNull();
+      },
+      { gasto: RAPIDO },
+    );
+  });
+
+  it('suma el periodo elegido, lo compara y rechaza un periodo que no sirve', async () => {
+    await conApp(
+      prisma,
+      async ({ enviar, bd }) => {
+        await sembrarGasto(bd);
+        const ruta = '/admin-api/ia/gasto?desde=2031-04-30&hasta=2031-05-14';
+        const r = cuerpo<Resumen>(
+          await enviar('GET', `${ruta}&compDesde=2031-04-15&compHasta=2031-04-29`),
+        );
+        // El 30 de abril de Colombia (1 de mayo en UTC) y el 14 de mayo a las 11:59 p. m.
+        expect(r.periodo.porDia).toEqual([
+          { dia: '2031-04-30', costoUsd: 100 },
+          { dia: '2031-05-14', costoUsd: 2 },
+        ]);
+        expect(r.periodo.total.costoUsd).toBe(102);
+        expect(r.periodo.anterior?.total.costoUsd).toBe(0);
+        // Hoy y el mes no dependen del periodo.
+        expect(r.totalMes.costoUsd).toBe(2.8);
+        expect(cuerpo<Resumen>(await enviar('GET', ruta)).periodo.anterior).toBeNull();
+
+        for (const consulta of [
+          'desde=2031-05-01',
+          'desde=2031-05-10&hasta=2031-05-01',
+          'desde=2031-05-01&hasta=2031-05-16',
+          'desde=2031-02-30&hasta=2031-03-01',
+          'desde=2030-01-01&hasta=2031-05-15',
+          'desde=2031-05-01&hasta=2031-05-15&compDesde=2031-04-01',
+          'compDesde=2031-04-01&compHasta=2031-04-15',
+          'desde=2031-05-01&hasta=2031-05-15&otro=1',
+        ]) {
+          const malo = await enviar('GET', `/admin-api/ia/gasto?${consulta}`);
+          expect(malo.statusCode, consulta).toBe(400);
+        }
+        // El flujo valida el periodo antes de abrirse.
+        expect((await enviar('GET', '/admin-api/ia/gasto/flujo?desde=2031-05-01')).statusCode).toBe(
+          400,
+        );
       },
       { gasto: RAPIDO },
     );

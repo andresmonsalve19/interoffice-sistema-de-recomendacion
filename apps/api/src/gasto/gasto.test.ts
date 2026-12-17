@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CupoFlujos, eventoSse } from './flujo.js';
 import { Compartida } from '../comun/compartida.js';
+import { periodoPorDefecto } from './gasto.service.js';
 import {
   alertasAlcanzadas,
+  diasDelRango,
+  instantesDelRango,
   periodos,
+  problemaDelRango,
   porcentajeUsado,
   proyectarMes,
   topeAlcanzado,
@@ -89,5 +93,42 @@ describe('flujo del tablero', () => {
     expect(eventoSse('resumen', { texto: 'a\nb' })).toBe(
       'event: resumen\ndata: {"texto":"a\\nb"}\n\n',
     );
+  });
+});
+
+describe('periodos del tablero', () => {
+  it('el día de Colombia va de medianoche a medianoche, cinco horas después en UTC', () => {
+    expect(instantesDelRango({ desde: '2026-12-01', hasta: '2026-12-15' })).toEqual({
+      inicio: new Date('2026-12-01T05:00:00.000Z'),
+      fin: new Date('2026-12-16T05:00:00.000Z'),
+    });
+    expect(diasDelRango({ desde: '2026-12-01', hasta: '2026-12-15' })).toBe(15);
+    expect(diasDelRango({ desde: '2026-02-28', hasta: '2026-03-01' })).toBe(2);
+  });
+
+  it('rechaza fechas que no existen, al revés, futuras o de más de 400 días', () => {
+    const hoy = '2026-12-15';
+    expect(problemaDelRango({ desde: '2026-12-01', hasta: '2026-12-15' }, hoy)).toBeNull();
+    expect(problemaDelRango({ desde: '2026-02-30', hasta: '2026-03-01' }, hoy)).toMatch(/existan/);
+    expect(problemaDelRango({ desde: '2026-12-1', hasta: '2026-12-15' }, hoy)).toMatch(/existan/);
+    expect(problemaDelRango({ desde: '2026-12-10', hasta: '2026-12-01' }, hoy)).toMatch(/antes/);
+    expect(problemaDelRango({ desde: '2026-12-01', hasta: '2026-12-16' }, hoy)).toMatch(/no han/);
+    expect(problemaDelRango({ desde: '2025-11-10', hasta: '2026-12-15' }, hoy)).toMatch(/400/);
+  });
+
+  it('sin periodo: este mes hasta hoy, comparado con los mismos días del mes anterior', () => {
+    expect(periodoPorDefecto({ hoy: '2026-12-15', mes: '2026-12' })).toEqual({
+      rango: { desde: '2026-12-01', hasta: '2026-12-15' },
+      comparar: { desde: '2026-11-01', hasta: '2026-11-15' },
+    });
+    // El 31 de marzo se compara con todo febrero; en enero, con diciembre del año anterior.
+    expect(periodoPorDefecto({ hoy: '2027-03-31', mes: '2027-03' }).comparar).toEqual({
+      desde: '2027-02-01',
+      hasta: '2027-02-28',
+    });
+    expect(periodoPorDefecto({ hoy: '2027-01-05', mes: '2027-01' }).comparar).toEqual({
+      desde: '2026-12-01',
+      hasta: '2026-12-05',
+    });
   });
 });
