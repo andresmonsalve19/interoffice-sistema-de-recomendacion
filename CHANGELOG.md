@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-16
+
 ### Agregado
 - Panel admin con el diseño «Luz del Caribe», etapa 5: inteligencia artificial (docs/11):
   - pestañas Agentes, Claves, Precios de los modelos y Casos exitosos;
