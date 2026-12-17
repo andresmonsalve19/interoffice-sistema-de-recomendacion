@@ -284,6 +284,8 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - cualquier admin marca la venta, sin reautenticación; se puede cambiar y cada cambio queda en la auditoría con el antes y el después;
   - las cotizaciones de antes y las nuevas empiezan «Sin marcar»; la tasa de cierre cuenta solo las ganadas y perdidas;
   - se conservan, con el estilo nuevo: el filtro «Calificación», «Productos recomendados», «Resumen del evaluador» y las cotizaciones de la conversación; el filtro «Número» de Cotizaciones; y «Desde» y «Hasta» de Auditoría.
+  - **Tras la auditoría de diseño (2026-12-16)** también se conservan: el comentario de la calificación dentro del chat; en Auditoría, «Quién» como enlace que filtra y el código del elemento que abre su ficha; el nombre del cliente como enlace en la conversación; y la marca «Criterio crítico» con la nota «Cada criterio va de 0 a 5…» del evaluador.
+  - Quedan como convención del panel (etapas 2 a 5): el pie «Mostrando N de M» de las tablas y los filtros que llenan el ancho.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.
 - **Etapa 8:** que el usuario cree en Brevo la clave de solo lectura y la guarde en el VPS con `crear-secretos.sh`.

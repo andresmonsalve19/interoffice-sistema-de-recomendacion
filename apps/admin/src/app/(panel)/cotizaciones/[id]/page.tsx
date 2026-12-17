@@ -143,8 +143,18 @@ export default function PaginaCotizacion() {
                 ) : (
                   <ul>
                     {datos.enviadaA.map((correo, i) => (
-                      <li key={`${i}-${correo}`} className="wrap-anywhere">
-                        {correo}
+                      <li key={`${i}-${correo}`} className="break-words">
+                        {/* Si no cabe, se parte después de la «@», no a mitad de palabra. */}
+                        {correo.split('@').map((parte, j) => (
+                          <span key={j}>
+                            {j > 0 ? (
+                              <>
+                                @<wbr />
+                              </>
+                            ) : null}
+                            {parte}
+                          </span>
+                        ))}
                       </li>
                     ))}
                   </ul>
