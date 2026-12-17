@@ -1146,15 +1146,18 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 ## 46. Autorización de datos y seguimiento comercial (0.23, [ADR-045](adr/045-autorizacion-de-datos-y-seguimiento.md))
 
 **Consentimiento (Ley 1581):**
-- La autorización vigente (`VERSION_HABEAS_DATA = '2026-12-18'`) y la casilla aparte del seguimiento comercial (`VERSION_SEGUIMIENTO`) tienen su texto fijado por SHA-256 en las pruebas. La API rechaza con 409 una versión que no es la vigente, así una web desfasada no guarda un consentimiento sobre otro texto.
+- La autorización vigente (`VERSION_HABEAS_DATA = '2026-12-17'`) y la casilla aparte del seguimiento comercial (`VERSION_SEGUIMIENTO`) tienen su texto fijado por SHA-256 en las pruebas. La API rechaza con 409 una versión que no es la vigente, así una web desfasada no guarda un consentimiento sobre otro texto.
 - `Client.seguimientoAt` y `seguimientoVersion` van juntos (`CHECK`). Se guardan solo si la persona marcó la casilla.
 
 **Bloqueo hasta aceptar:**
 - `GuardiaCliente` responde 403 `autorizacion_pendiente` a toda ruta del asesor si el cliente no tiene la versión vigente. La web muestra la autorización, pero la barrera está en el servidor.
-- `POST api/cliente/autorizacion` exige la cookie de la sesión, el `Origin` de la web y `autorizaDatos: true`. Sin sesión responde 401. Queda en la auditoría como `cliente.autorizacion_aceptada`, con solo las versiones antes y después, sin IP.
+- `POST api/cliente/autorizacion` exige la cookie de la sesión, el `Origin` de la web y `autorizaDatos: true`. Sin sesión responde 401. Tiene un límite de 5 por hora por sesión (`autorizacion-sesion`) y bloquea la fila del cliente (`FOR UPDATE`). Si el cliente ya tiene la versión vigente, no escribe ni audita. Queda en la auditoría como `cliente.autorizacion_aceptada`, con solo las versiones antes y después, sin IP.
+- **Retiro (Ley 1581, art. 8):** `POST admin-api/clientes/:id/retirar-seguimiento` borra la fecha y la versión del seguimiento y deja sin cliente los `CartEvent` y `ContactClick`, en una transacción con la fila bloqueada. Se audita como `cliente.seguimiento_retirado`.
 
 **Seguimiento con nombre:**
 - `SEGUIMIENTO_RIESGO_ASUMIDO = false`. Los cambios del carrito y los clics se vinculan al cliente y a la conversación solo si aceptó la casilla del seguimiento. Las listas del tablero filtran por `seguimientoVersion` (`conSeguimiento`).
 - La migración `autorizacion_seguimiento` puso en nulo `clientId` y `conversationId` de los `CartEvent` y `ContactClick` guardados con el riesgo asumido.
+- Cada noche, el worker repite esa limpieza para los clientes sin el seguimiento vigente y para lo guardado antes de `seguimientoAt`. El tablero tampoco muestra con nombre un clic anterior a la aceptación.
+- La misma vuelta deja vacío el `ipHash` de las sesiones sin uso en 90 días, salvo la marca de las evaluaciones.
 
 **Política pública:** `/politica-de-datos` es una página estática, sin datos de nadie. La enlaza el texto de la autorización.
