@@ -682,7 +682,13 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
 
   async function enviar(texto: string) {
     const mensaje = texto.trim();
-    if (!mensaje || enCurso || mensaje.length > largoMensaje) return;
+    if (!mensaje || enCurso) return;
+    if (mensaje.length > largoMensaje) {
+      // Un borrador de antes (o escrito antes de llegar la configuración) puede pasar del largo.
+      setAnuncio(`Su mensaje pasa de ${largoMensaje} caracteres: acórtelo para enviarlo.`);
+      campo.current?.focus();
+      return;
+    }
     const idCliente = nuevoId();
     const idAsesor = nuevoId();
     const c = new AbortController();
@@ -1321,6 +1327,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
                 rows={1}
                 placeholder="Escriba su mensaje…"
                 maxLength={largoMensaje}
+                aria-invalid={borrador.length > largoMensaje || undefined}
                 aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
                 enterKeyHint={tactil ? 'enter' : 'send'}
                 onChange={(e) => {
@@ -1361,9 +1368,13 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
               {tactil
                 ? 'Envíe con el botón Enviar.'
                 : 'Enter envía; Mayús + Enter hace un salto de línea.'}
-              {borrador.length >= AVISO_LARGO
-                ? ` ${borrador.length} de ${largoMensaje} caracteres.`
-                : null}
+              {borrador.length > largoMensaje ? (
+                <strong className="font-semibold text-error">
+                  {` Su mensaje pasa de ${largoMensaje} caracteres (lleva ${borrador.length}): acórtelo para enviarlo.`}
+                </strong>
+              ) : borrador.length >= AVISO_LARGO ? (
+                ` ${borrador.length} de ${largoMensaje} caracteres.`
+              ) : null}
             </p>
           </form>
 

@@ -33,6 +33,9 @@ export const AJUSTES_ORIGINALES: AjustesWeb = {
 
 let actuales: AjustesWeb = AJUSTES_ORIGINALES;
 let pedido: Promise<void> | null = null;
+/** Tras un fallo, se espera esto antes de volver a pedir: muchos componentes los piden al montar. */
+const ESPERA_REINTENTO_MS = 30_000;
+let falloAt = 0;
 const oyentes = new Set<() => void>();
 
 /** ¿La respuesta tiene la forma esperada? Si no, se quedan los originales. */
@@ -60,6 +63,7 @@ export function ajustes(): AjustesWeb {
 
 /** Pide los ajustes a la API una vez; las llamadas siguientes esperan la misma respuesta. */
 export function cargarAjustes(): Promise<void> {
+  if (!pedido && Date.now() - falloAt < ESPERA_REINTENTO_MS) return Promise.resolve();
   pedido ??= pedirApi<unknown>('configuracion')
     .then((datos) => {
       if (!valida(datos)) return;
@@ -68,8 +72,9 @@ export function cargarAjustes(): Promise<void> {
       for (const oyente of oyentes) oyente();
     })
     .catch(() => {
-      // Sin red o con la API caída se quedan los originales; se intenta en la próxima página.
+      // Sin red o con la API caída se quedan los originales; se intenta otra vez más tarde.
       pedido = null;
+      falloAt = Date.now();
     });
   return pedido;
 }
@@ -91,5 +96,6 @@ export function useAjustes(): AjustesWeb {
 export function reiniciarAjustes(): void {
   actuales = AJUSTES_ORIGINALES;
   fijarMinutosSinUso(AJUSTES_ORIGINALES.limites.minutosSinUso);
+  falloAt = 0;
   pedido = null;
 }
