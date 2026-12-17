@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-16)
 
-**5 de 10 etapas hechas y publicadas** · 32 de 63 tareas hechas (51 %) · **Sigue: etapa 6, Seguimiento.**
+**5 de 10 etapas hechas y publicadas** · 34 de 63 tareas hechas (54 %) · **Sigue: etapa 6, Seguimiento.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -197,12 +197,12 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **5.4** Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
 - [x] ✅ **5.5** Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 1 de 6 tareas hechas
+### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 3 de 6 tareas hechas
 - [x] ✅ **6.1** Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
-- [ ] ⬜ **6.2** Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).
-- [ ] ⬜ **6.3** **Estado de venta de la cotización** (decisión 3): en seguimiento, ganada o perdida con motivo.
+- [x] ✅ **6.2** Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).
+- [x] ✅ **6.3** **Estado de venta de la cotización** (decisión 3): en seguimiento, ganada o perdida con motivo.
   - Migración, endpoint con auditoría, columna y filtro en la tabla, y control en el detalle.
   - Al empezar la etapa se preguntan la lista de motivos y quién puede marcarlo.
 - [ ] ⬜ **6.4** Retroalimentación (`PanelRetro`): filtros, resumen del periodo con barra útil y no útil, y tarjetas con el comentario, la respuesta y «Toda la conversación».

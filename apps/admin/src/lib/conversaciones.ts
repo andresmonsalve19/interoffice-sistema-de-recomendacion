@@ -186,6 +186,44 @@ export interface CotizacionFila {
   destinatarios: number;
   envioEstado: EstadoEnvio | null;
   enviadaAt: string | null;
+  venta: { estado: EstadoVenta; motivo: MotivoPerdida | null };
+}
+
+/** Cómo va la venta de una cotización (docs/11 etapa 6). Empieza sin marcar. */
+export type EstadoVenta = 'SIN_MARCAR' | 'EN_SEGUIMIENTO' | 'GANADA' | 'PERDIDA';
+export const NOMBRE_VENTA: Record<EstadoVenta, string> = {
+  SIN_MARCAR: 'Sin marcar',
+  EN_SEGUIMIENTO: 'En seguimiento',
+  GANADA: 'Ganada',
+  PERDIDA: 'Perdida',
+};
+export const TONO_VENTA = {
+  SIN_MARCAR: 'apagado',
+  EN_SEGUIMIENTO: 'neutro',
+  GANADA: 'bien',
+  PERDIDA: 'alerta',
+} as const satisfies Record<EstadoVenta, string>;
+
+/** Por qué se perdió (context/12 B94 punto 15). «Otro» lleva una nota corta. */
+export type MotivoPerdida =
+  'PRECIO' | 'OTRO_PROVEEDOR' | 'STOCK_O_ENTREGA' | 'YA_NO_LO_NECESITA' | 'OTRO';
+export const NOMBRE_MOTIVO_PERDIDA: Record<MotivoPerdida, string> = {
+  PRECIO: 'Precio',
+  OTRO_PROVEEDOR: 'Compró a otro proveedor',
+  STOCK_O_ENTREGA: 'Stock o entrega',
+  YA_NO_LO_NECESITA: 'Ya no lo necesita',
+  OTRO: 'Otro',
+};
+/** Igual que la API y el CHECK de la BD. */
+export const MAX_NOTA_VENTA = 200;
+
+/** La venta en el detalle de la cotización, con quién y cuándo la marcó. */
+export interface VentaCotizacion {
+  estado: EstadoVenta;
+  motivo: MotivoPerdida | null;
+  nota: string | null;
+  marcadaAt: string | null;
+  marcadaPor: string | null;
 }
 
 /** Cómo va el correo de la cotización; `null` si no tiene destinatarios. */
@@ -211,7 +249,11 @@ export function envioVisible(estado: EstadoEnvio | null): {
   }
 }
 
-export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'destinatarios'> {
+export interface CotizacionDetalle extends Omit<
+  CotizacionFila,
+  'items' | 'destinatarios' | 'venta'
+> {
+  venta: VentaCotizacion;
   ivaPorcentaje: number;
   enviadaA: string[];
   /** Copia oculta a comercial fijada al cotizar; `null` si no la hubo. */
