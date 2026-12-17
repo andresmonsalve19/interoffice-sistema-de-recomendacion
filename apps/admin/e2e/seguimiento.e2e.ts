@@ -75,3 +75,20 @@ test('la venta de una cotización se marca, se filtra y vuelve a «Sin marcar»'
   await venta.getByRole('button', { name: 'Guardar la venta' }).click();
   await expect(venta.getByRole('status')).toHaveText(/^Guardado: /);
 });
+
+test('la auditoría muestra el cambio de la venta y despliega sus cambios', async () => {
+  await pagina.goto('/auditoria?accion=cotizacion.venta_cambiada');
+  await expect(pagina.getByRole('status').filter({ hasText: /^\d+ registros?/ })).toBeVisible();
+  const tabla = pagina.getByRole('table', { name: 'Registros de auditoría' });
+  const boton = tabla.getByRole('button', { name: /^\d+ cambios?/ }).first();
+  test.skip((await boton.count()) === 0, 'No hay cambios de venta en esta base.');
+  await expect(boton).toHaveAttribute('aria-expanded', 'false');
+  await boton.click();
+  const abierto = tabla.getByRole('button', { name: 'Ocultar los cambios' });
+  await expect(abierto).toHaveAttribute('aria-expanded', 'true');
+  await expect(tabla.getByText('Estado', { exact: true }).first()).toBeVisible();
+  // La nota nunca se guarda en la auditoría, solo que tenía texto.
+  await expect(tabla.getByText('Cerró el local')).toHaveCount(0);
+  await abierto.click();
+  await expect(tabla.getByRole('button', { name: 'Ocultar los cambios' })).toHaveCount(0);
+});

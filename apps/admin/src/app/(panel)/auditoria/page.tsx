@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
+import { EncabezadoPagina } from '../../../componentes/pagina';
 import {
   BarraFiltros,
   ENLACE,
@@ -33,10 +34,10 @@ import {
   rutaEntidad,
   valorLegible,
 } from '../../../lib/auditoria';
-import { fechaHora, numero } from '../../../lib/catalogo';
+import { fechaHora24, numero } from '../../../lib/catalogo';
 import { AVISO_FECHAS, conFechasEnOrden } from '../../../lib/conversaciones';
 import { useConsulta, useEnvio } from '../../../lib/datos';
-import { consulta, hayFiltros, leerFiltros } from '../../../lib/filtros';
+import { consulta, leerFiltros } from '../../../lib/filtros';
 import { useSesion } from '../../../lib/sesion';
 
 const LIMITE = 50;
@@ -136,16 +137,11 @@ function Auditoria() {
     : null;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">Auditoría</h1>
-        <p className="mt-1 text-suave">
-          Cada cambio del panel, cada ingreso y cada consulta de una conversación, una cotización o
-          una página de retroalimentación, del más reciente al más antiguo. Los registros no se
-          pueden editar ni borrar. Se muestran solo los campos que se guardan en la auditoría: nunca
-          contraseñas, claves ni códigos.
-        </p>
-      </div>
+    <div className="flex flex-col gap-[18px]">
+      <EncabezadoPagina
+        titulo="Auditoría"
+        descripcion="Cada cambio del panel, cada ingreso y cada consulta de una conversación, una cotización o una página de retroalimentación, del más reciente al más antiguo. Los registros no se pueden editar ni borrar. Se muestran solo los campos que se guardan en la auditoría: nunca contraseñas, claves ni códigos."
+      />
 
       {conActor ? (
         <p className="flex flex-wrap items-center gap-x-4 text-sm text-tinta">
@@ -162,47 +158,54 @@ function Auditoria() {
       <BarraFiltros
         nombre="la auditoría"
         valores={filtros}
-        hrefLimpiar="/auditoria"
-        hayFiltros={hayFiltros(filtros)}
-        alFiltrar={(valores) => {
-          // Si van al revés, la página las ordena al leerlas y lo dice.
-          router.push(
-            `/auditoria${consulta({
-              desde: valorDe(valores, 'desde'),
-              hasta: valorDe(valores, 'hasta'),
-              entidad: valorDe(valores, 'entidad'),
-              accion: valorDe(valores, 'accion'),
-              entidadId: valorDe(valores, 'entidadId'),
-              actorId: filtros.actorId,
-            })}`,
-          );
+        enVivo
+        alFiltrar={(valores, { reemplazar }) => {
+          // Si las fechas van al revés, la página las ordena al leerlas y lo dice.
+          const destino = `/auditoria${consulta({
+            entidad: valorDe(valores, 'entidad'),
+            accion: valorDe(valores, 'accion'),
+            entidadId: valorDe(valores, 'entidadId'),
+            desde: valorDe(valores, 'desde'),
+            hasta: valorDe(valores, 'hasta'),
+            // Quién no es un campo del formulario: se conserva el de la dirección.
+            actorId: filtros.actorId,
+          })}`;
+          if (reemplazar) router.replace(destino, { scroll: false });
+          else router.push(destino, { scroll: false });
         }}
       >
+        <div className="min-w-[210px]">
+          <Selector
+            etiqueta="Tipo de registro"
+            name="entidad"
+            vacia="Todos"
+            defaultValue={filtros.entidad}
+            opciones={OPCIONES_ENTIDAD}
+          />
+        </div>
+        <div className="min-w-[210px]">
+          <Selector
+            etiqueta="Acción"
+            name="accion"
+            vacia="Todas"
+            defaultValue={filtros.accion}
+            opciones={opcionesAccion}
+          />
+        </div>
+        <div className="min-w-[260px]">
+          <Campo
+            etiqueta="Identificador"
+            name="entidadId"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={100}
+            ayuda="El código que aparece bajo el elemento, en la columna «Elemento»."
+            defaultValue={filtros.entidadId}
+          />
+        </div>
+        {/* No están en el diseño; el usuario pidió conservarlas (docs/11 §5, etapa 6). */}
         <Campo etiqueta="Desde" name="desde" type="date" defaultValue={filtros.desde} />
         <Campo etiqueta="Hasta" name="hasta" type="date" defaultValue={filtros.hasta} />
-        <Selector
-          etiqueta="Tipo de registro"
-          name="entidad"
-          vacia="Todos"
-          defaultValue={filtros.entidad}
-          opciones={OPCIONES_ENTIDAD}
-        />
-        <Selector
-          etiqueta="Acción"
-          name="accion"
-          vacia="Todas"
-          defaultValue={filtros.accion}
-          opciones={opcionesAccion}
-        />
-        <Campo
-          etiqueta="Identificador"
-          name="entidadId"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={100}
-          ayuda="El código que aparece bajo el elemento, en la columna «Elemento»."
-          defaultValue={filtros.entidadId}
-        />
       </BarraFiltros>
 
       {primera.error ? (
@@ -212,40 +215,44 @@ function Auditoria() {
           desactualizado={primera.datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-suave">
-        {primera.cargando
-          ? 'Cargando la auditoría…'
-          : primera.datos
-            ? `${
-                extra
-                  ? `Se cargaron ${numero(extra.ultimas)} registros más; van ${numero(filas.length)}`
-                  : `${numero(filas.length)} ${filas.length === 1 ? 'registro' : 'registros'}`
-              }${siguiente ? ' (hay más)' : ''}.${
-                primera.error ? ' No se pudo actualizar; se muestran los datos anteriores.' : ''
-              }${intercambiadas ? AVISO_FECHAS : ''}`
-            : ''}
+      {/* Diseño `.candado`: el conteo junto a un candado, porque nada se puede cambiar. */}
+      <p className="flex items-center gap-2.5 text-sm text-suave">
+        <Candado />
+        <span role="status">
+          {primera.cargando
+            ? 'Cargando la auditoría…'
+            : primera.datos
+              ? `${
+                  extra
+                    ? `Se cargaron ${numero(extra.ultimas)} registros más; van ${numero(filas.length)}`
+                    : `${numero(filas.length)} ${filas.length === 1 ? 'registro' : 'registros'}`
+                }${siguiente ? ' (hay más antiguos)' : ''}. Los registros no se pueden editar ni borrar.${
+                  intercambiadas ? AVISO_FECHAS : ''
+                }`
+              : ''}
+        </span>
       </p>
 
       {primera.datos ? (
         <>
-          <Tabla titulo="Registros de auditoría" ocupada={primera.cargando}>
+          <Tabla titulo="Registros de auditoría" ocupada={primera.cargando} anchoMinimo={1000}>
             <Encabezado>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[13%]`}>
                 Fecha
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[15%]`}>
                 Quién
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[19%]`}>
                 Acción
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[21%]`}>
                 Elemento
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[20%]`}>
                 Cambios
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[12%]`}>
                 IP
               </th>
             </Encabezado>
@@ -270,7 +277,7 @@ function Auditoria() {
           <RegionMensaje
             mensaje={
               errorMas?.firma === firma
-                ? `No se pudieron cargar más registros: ${errorMas.texto} Vuelva a intentarlo con «Ver ${numero(LIMITE)} más».`
+                ? `No se pudieron cargar más registros: ${errorMas.texto} Vuelva a intentarlo con «Cargar más antiguos».`
                 : null
             }
           />
@@ -282,7 +289,7 @@ function Auditoria() {
                 textoOcupado="Cargando…"
                 onClick={verMas}
               >
-                Ver {numero(LIMITE)} más
+                Cargar más antiguos
               </Boton>
             </div>
           ) : filas.length > 0 ? (
@@ -316,14 +323,9 @@ function Registro({
   }, [enfocar]);
   return (
     <tr className={FILA}>
-      <th
-        ref={celdaRef}
-        tabIndex={-1}
-        scope="row"
-        className={`${TD} text-left font-normal whitespace-nowrap ${FOCO}`}
-      >
-        {fechaHora(fila.fecha)}
-      </th>
+      <td ref={celdaRef} tabIndex={-1} className={`${TD} cifra whitespace-nowrap ${FOCO}`}>
+        {fechaHora24(fila.fecha)}
+      </td>
       <td className={TD}>
         {fila.actor ? (
           <Link
@@ -337,16 +339,16 @@ function Registro({
           'Sistema o cliente'
         )}
       </td>
-      <td className={TD}>
+      <th scope="row" className={`${TD} text-left font-semibold`}>
         {nombreAccion(fila.accion)}
         {fila.accion in NOMBRE_ACCION ? null : (
           <span className="sr-only"> (acción sin nombre en el panel)</span>
         )}
-      </td>
+      </th>
       <td className={TD}>
         {nombreEntidad(fila.entidad)}
         {fila.entidadId ? (
-          <span className="block text-xs text-suave">
+          <span className={`block ${MONO}`}>
             {ficha ? (
               <Link href={ficha} className={ENLACE}>
                 <code className="wrap-anywhere">{fila.entidadId}</code>
@@ -358,47 +360,101 @@ function Registro({
           </span>
         ) : null}
       </td>
-      <td className={`${TD} min-w-64`}>
+      <td className={TD}>
         {lista.length === 0 ? (
           <SinDato texto="Sin cambios de datos" />
         ) : (
-          <details>
-            <summary
-              className={`min-h-11 cursor-pointer py-2 text-marino underline underline-offset-2 ${FOCO}`}
-            >
-              {numero(lista.length)} {lista.length === 1 ? 'campo' : 'campos'}
-              {fila.antes === null ? ' (nuevo)' : fila.despues === null ? ' (borrado)' : ''}
-            </summary>
-            <dl className="mt-2 flex flex-col gap-1.5">
-              {lista.map((cambio) => (
-                <div key={cambio.campo}>
-                  <dt className="text-xs font-semibold text-tinta">{nombreCampo(cambio.campo)}</dt>
-                  <dd className="text-xs wrap-anywhere text-tinta">
-                    {fila.antes === null ? (
-                      valorLegible(cambio.despues)
-                    ) : fila.despues === null ? (
-                      valorLegible(cambio.antes)
-                    ) : (
-                      <>
-                        <span className="sr-only">Antes: </span>
-                        <del className="text-suave">{valorLegible(cambio.antes)}</del>
-                        <span aria-hidden="true"> → </span>
-                        <span className="sr-only">. Después: </span>
-                        <ins className="font-medium no-underline">
-                          {valorLegible(cambio.despues)}
-                        </ins>
-                      </>
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </details>
+          <Cambios fila={fila} lista={lista} />
         )}
       </td>
       <td className={`${TD} whitespace-nowrap`}>
-        {fila.ip ? <code className="text-xs">{fila.ip}</code> : <SinDato texto="Sin IP" />}
+        {fila.ip ? <code className={MONO}>{fila.ip}</code> : <SinDato texto="Sin IP" />}
       </td>
     </tr>
+  );
+}
+
+/** Diseño `.mono`: los códigos y la IP. */
+const MONO = 'font-mono text-[13px] text-suave';
+
+/**
+ * Diseño: «N cambios» abre la caja `.cambio` con cada campo, su valor de antes tachado en rojo y
+ * el de después en verde; «Ocultar los cambios» la cierra.
+ */
+function Cambios({ fila, lista }: { fila: FilaAuditoria; lista: ReturnType<typeof cambios> }) {
+  const [abierta, setAbierta] = useState(false);
+  const id = useId();
+  const resumen = `${numero(lista.length)} ${lista.length === 1 ? 'cambio' : 'cambios'}${
+    fila.antes === null ? ' (nuevo)' : fila.despues === null ? ' (borrado)' : ''
+  }`;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={abierta}
+        aria-controls={id}
+        onClick={() => setAbierta((valor) => !valor)}
+        className={`inline-flex min-h-11 cursor-pointer items-center rounded-sm font-bold text-indigo underline underline-offset-3 hover:text-indigo-osc ${FOCO}`}
+      >
+        {abierta ? 'Ocultar los cambios' : resumen}
+      </button>
+      <dl
+        id={id}
+        hidden={!abierta}
+        className="flex flex-col gap-1.5 rounded-lg border border-filete bg-sol px-3.5 py-3"
+      >
+        {lista.map((cambio) => (
+          <div key={cambio.campo} className="flex flex-col gap-0.5 text-sm">
+            <dt className="font-bold text-tinta">{nombreCampo(cambio.campo)}</dt>
+            <dd className="wrap-anywhere text-tinta">
+              {fila.antes === null ? (
+                <>
+                  Nuevo:{' '}
+                  <span className="font-semibold text-ok-texto">
+                    {valorLegible(cambio.despues)}
+                  </span>
+                </>
+              ) : fila.despues === null ? (
+                <>
+                  Borrado:{' '}
+                  <del className="text-error-texto decoration-error-texto/40">
+                    {valorLegible(cambio.antes)}
+                  </del>
+                </>
+              ) : (
+                <>
+                  Antes:{' '}
+                  <del className="text-error-texto decoration-error-texto/40">
+                    {valorLegible(cambio.antes)}
+                  </del>
+                  . Después:{' '}
+                  <ins className="font-semibold text-ok-texto no-underline">
+                    {valorLegible(cambio.despues)}
+                  </ins>
+                </>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+function Candado() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="size-[18px] flex-none"
+    >
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
   );
 }

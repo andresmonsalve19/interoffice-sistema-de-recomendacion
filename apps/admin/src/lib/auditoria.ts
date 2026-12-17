@@ -143,6 +143,7 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'evaluacion.cancelada': 'Evaluación cancelada',
   'precio_modelo.creado': 'Precio de modelo registrado',
   'cotizacion.consultada': 'Cotización consultada',
+  'cotizacion.venta_cambiada': 'Venta de la cotización cambiada',
   'retroalimentacion.consultada': 'Retroalimentación consultada',
   SEED_FICTICIO: 'Carga de datos de prueba',
 };
@@ -187,7 +188,9 @@ export const NOMBRE_CAMPO: Record<string, string> = {
   modeloRespaldo: 'Modelo de respaldo',
   modificados: 'Modificados',
   modo: 'Modo',
+  motivo: 'Motivo',
   nombre: 'Nombre',
+  nota: 'Nota',
   notaStock: 'Nota de inventario',
   nuevos: 'Nuevos',
   numero: 'Número',
