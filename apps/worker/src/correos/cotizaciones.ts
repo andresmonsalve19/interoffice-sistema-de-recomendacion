@@ -4,6 +4,7 @@
  * envía a los destinatarios que fijó la API, con copia oculta a comercial si la fijó (B4).
  * Reintentos con espera creciente: un servidor de correo caído suele volver pronto.
  */
+import { conRegistro, type RegistrarCorreo, sinRegistro } from './registro.js';
 import {
   cargarCotizacion,
   correoCotizacion,
@@ -127,20 +128,25 @@ export function enviadorSmtp(
   respuestas: string,
   /** `CORREO_RESPUESTAS` solo si el `.env` lo fijó; si no, `null`. */
   respuestasEntorno: string | null = null,
+  /** Anota cada envío para el tablero (ADR-044). */
+  registrar: RegistrarCorreo = sinRegistro,
 ): EnviadorCotizacion {
   return {
     async enviar({ para, copiaOculta, asunto, texto, adjunto, respuestas: fijado, comercial }) {
-      await transporte.sendMail({
-        from: remitente,
-        to: para,
-        ...(copiaOculta ? { bcc: copiaOculta } : {}),
-        replyTo: fijado ?? respuestasEntorno ?? comercial ?? respuestas,
-        subject: asunto,
-        text: texto,
-        attachments: [
-          { filename: adjunto.nombre, content: adjunto.datos, contentType: 'application/pdf' },
-        ],
-      });
+      const destinatarios = para.length + (copiaOculta ? 1 : 0);
+      await conRegistro(registrar, 'COTIZACION', destinatarios, () =>
+        transporte.sendMail({
+          from: remitente,
+          to: para,
+          ...(copiaOculta ? { bcc: copiaOculta } : {}),
+          replyTo: fijado ?? respuestasEntorno ?? comercial ?? respuestas,
+          subject: asunto,
+          text: texto,
+          attachments: [
+            { filename: adjunto.nombre, content: adjunto.datos, contentType: 'application/pdf' },
+          ],
+        }),
+      );
     },
   };
 }

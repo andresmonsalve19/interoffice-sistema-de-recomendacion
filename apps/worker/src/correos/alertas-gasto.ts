@@ -11,6 +11,7 @@
  * lo mismo que decide `PresupuestoService.estado()` en la API. El correo no lleva datos de
  * clientes: solo el mes, el gasto y el tope.
  */
+import { conRegistro, type RegistrarCorreo, sinRegistro } from './registro.js';
 import type { ClientePrisma } from '@interoffice/db';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
@@ -272,16 +273,20 @@ export async function revisarAlertasDeGasto(
 export function enviadorAvisosSmtp(
   transporte: { sendMail(mensaje: object): Promise<unknown> },
   remitente: string,
+  /** Anota cada envío para el tablero (ADR-044): el remitente más los admins en copia oculta. */
+  registrar: RegistrarCorreo = sinRegistro,
 ): EnviadorAvisos {
   return {
     async enviar({ para, asunto, texto }) {
-      await transporte.sendMail({
-        from: remitente,
-        to: remitente,
-        bcc: para,
-        subject: asunto,
-        text: texto,
-      });
+      await conRegistro(registrar, 'AVISO_ADMIN', para.length + 1, () =>
+        transporte.sendMail({
+          from: remitente,
+          to: remitente,
+          bcc: para,
+          subject: asunto,
+          text: texto,
+        }),
+      );
     },
   };
 }

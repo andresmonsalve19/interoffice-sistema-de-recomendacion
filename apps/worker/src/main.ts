@@ -1,3 +1,4 @@
+import { registroEnBd } from './correos/registro.js';
 import { crearClientePrisma } from '@interoffice/db';
 import {
   cerrarErroresRemotos,
@@ -67,6 +68,9 @@ function mensaje(error: unknown): string {
   return typeof codigo === 'string' ? `${error.name} ${codigo}` : error.name;
 }
 
+// Cada correo que sale queda anotado por tipo para el tablero (ADR-044).
+const registrar = registroEnBd(bd, (texto) => console.warn(texto));
+
 try {
   await boss.start();
   await iniciarColaCotizaciones(
@@ -77,6 +81,7 @@ try {
       entorno.CORREO_REMITENTE,
       entorno.CORREO_RESPUESTAS,
       entorno.CORREO_RESPUESTAS === CORREO_COMERCIAL ? null : entorno.CORREO_RESPUESTAS,
+      registrar,
     ),
     (texto) => console.info(texto),
   );
@@ -84,7 +89,7 @@ try {
   await iniciarAlertasDeGasto(
     boss,
     bd,
-    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE, registrar),
     (texto) => console.info(texto),
   ).catch((error: unknown) => {
     console.error('[worker] no se pudieron iniciar las alertas de gasto:', mensaje(error));
@@ -94,7 +99,7 @@ try {
   await iniciarAvisoCopia(
     boss,
     bd,
-    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE, registrar),
     (texto) => console.info(texto),
   ).catch((error: unknown) => {
     console.error('[worker] no se pudo iniciar el aviso de la copia:', mensaje(error));
@@ -124,7 +129,7 @@ try {
     boss,
     bd,
     entorno.BREVO_API_KEY,
-    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE),
+    enviadorAvisosSmtp(transporte, entorno.CORREO_REMITENTE, registrar),
     (texto) => console.info(texto),
   ).catch((error: unknown) => {
     console.error('[worker] no se pudo iniciar la lectura del cupo de Brevo:', mensaje(error));
