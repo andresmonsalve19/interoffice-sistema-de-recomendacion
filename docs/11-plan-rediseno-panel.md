@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**7 de 10 etapas hechas y publicadas** (la 7 en la 0.20.0) · 47 de 63 tareas hechas (75 %) · **En curso: etapa 8, datos nuevos para el tablero (falta 8.7: revisiones y publicar).**
+**8 de 10 etapas hechas** (7 publicadas; la 8 sale en la 0.21.0) · 48 de 63 tareas hechas (76 %) · **Siguiente: etapa 9, tablero del Inicio.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -229,7 +229,7 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
   - Arreglos de las revisiones: las consolas arrancan con los ajustes; el optimizador propone sobre el prompt guardado; cambiar la app o el correo cierra las demás sesiones; aviso a todos los admins al cambiar el contacto o un correo; correos sin enlaces escritos a mano; dominios de la empresa con `DOMINIOS_CORREO_EMPRESA`; las banderas de la IA vacías se encienden desde el panel.
   - Diferencias con el diseño, a propósito: la ayuda de «Seguridad del panel» dice que los tiempos solo se acortan y el bloqueo solo se alarga (los topes de la decisión de la etapa 7), y en «Clientes y acceso» la fila es «Cerrar la sesión del cliente tras un rato sin uso … minutos» en vez de «La sesión del cliente dura» y del código al correo, que ya no existen (decisión 1).
 
-### Etapa 8 · Datos nuevos para el tablero (0.21.0) · 🟡 En curso · 6 de 7 tareas hechas
+### Etapa 8 · Datos nuevos para el tablero (0.21.0) · ✅ Hecha · 7 de 7 tareas hechas
 Todo sin datos personales de más y dentro de la retención de 90 días, salvo los contadores, que no tienen datos personales.
 - [x] ✅ **8.1** Visitas anónimas a la entrada: contador por día, sin IP ni cookies (decisión 5).
 - [x] ✅ **8.2** Eventos del carrito: agregar, quitar y cambiar la cantidad, con la conversación y el producto.
@@ -237,7 +237,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - [x] ✅ **8.4** Búsquedas sin resultado: el texto buscado, limpio de datos personales con el ocultador de ADR-019, y la fecha.
 - [x] ✅ **8.5** Recomendaciones de Offi en `Recommendation`, desde las tarjetas que se muestran (`idsParaTarjetas`).
 - [x] ✅ **8.6** Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
-- [ ] ⬜ **8.7** [ADR-043](adr/043-datos-del-tablero.md) y docs/03; pruebas de integración; revisión de seguridad. Publicar.
+- [x] ✅ **8.7** [ADR-043](adr/043-datos-del-tablero.md) y docs/03; pruebas de integración; revisión de seguridad. Publicar.
 
 ### Etapa 9 · Inicio: tablero del negocio (0.22.0) · ⬜ Pendiente · 0 de 12 tareas hechas
 - [ ] ⬜ **9.1** Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
