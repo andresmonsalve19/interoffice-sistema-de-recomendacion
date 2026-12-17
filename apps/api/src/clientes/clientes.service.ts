@@ -351,7 +351,13 @@ async function borrarCasosDe(
 async function anonimizarConversacionesDe(
   tx: Pick<
     ClientePrisma,
-    'conversation' | 'message' | 'recommendation' | 'feedback' | 'conversationEval' | '$queryRaw'
+    | 'conversation'
+    | 'message'
+    | 'recommendation'
+    | 'feedback'
+    | 'conversationEval'
+    | 'searchMiss'
+    | '$queryRaw'
   >,
   clientId: string,
 ): Promise<string[]> {
@@ -373,6 +379,8 @@ async function anonimizarConversacionesDe(
     data: { contenido: TEXTO_SUPRIMIDO, toolCalls: Prisma.DbNull },
   });
   await tx.recommendation.updateMany({ where: deEllas, data: { motivo: TEXTO_SUPRIMIDO } });
+  // Lo que buscó sin resultado (ADR-043) es texto suyo, aunque vaya sin datos personales.
+  await tx.searchMiss.deleteMany({ where: deEllas });
   await tx.feedback.updateMany({
     where: { ...deEllas, comentario: { not: null } },
     data: { comentario: TEXTO_SUPRIMIDO },
