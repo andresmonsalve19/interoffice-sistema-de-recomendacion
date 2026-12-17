@@ -13,6 +13,7 @@ import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { useAjustes } from '../../lib/ajustes';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
+import { avisarContacto } from '../../lib/datos-tablero';
 import { pesos } from '../../lib/formato';
 import { TarjetaContacto } from './contacto-comercial';
 import { Foto } from './tarjeta-producto';
@@ -258,7 +259,11 @@ function PanelCarrito({
         ancho
         aria-expanded={verContacto}
         aria-controls={verContacto ? idTarjetaContacto : undefined}
-        onClick={() => setVerContacto((v) => !v)}
+        onClick={() => {
+          // Al abrirla: la señal de interés para el tablero (ADR-043). Cerrarla no cuenta.
+          if (!verContacto) avisarContacto();
+          setVerContacto((v) => !v);
+        }}
       >
         Hablar con un asesor
       </Boton>
