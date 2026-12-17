@@ -6,7 +6,7 @@ Pedido del usuario (2026-12-16):
 - No asumir ni inventar: toda duda se le pregunta.
 - El agente de diseño audita que cada pantalla quede igual al diseño, con sus medidas y con buena experiencia de uso.
 
-Este archivo es la fuente de verdad del trabajo: si la conversación se compacta, se sigue desde aquí. Cada tarea terminada se marca `[x]` en el mismo commit que la termina.
+Este archivo es la fuente de verdad del trabajo: si la conversación se compacta, se sigue desde aquí. Cada tarea terminada se marca `[x]` y ✅ en el mismo commit que la termina, y se actualizan el conteo de su etapa y el resumen de «Avance».
 
 ## Avance (al 2026-12-16)
 
@@ -118,103 +118,105 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 
 ## 4. Etapas y tareas
 
-### Etapa 1 · Sistema de diseño y marco (0.14.0) · ✅ Hecha y publicada (v0.14.0, 2026-12-16)
-- [x] 1.0 ADR-039: el rediseño del panel, el sistema de diseño y cómo se audita.
-- [x] 1.1 Fuentes Poppins y Figtree locales en el panel, con la CSP actual (sin Google Fonts).
-- [x] 1.2 Tokens en `globals.css` (`@theme`) con los colores, radios, sombras y tamaños del diseño.
-- [x] 1.3 Componentes base, rehechos con el estilo del diseño:
+Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y cuántas tareas lleva hechas.
+
+### Etapa 1 · Sistema de diseño y marco (0.14.0) · ✅ Hecha y publicada (v0.14.0, 2026-12-16) · 9 de 9 tareas hechas
+- [x] ✅ **1.0** ADR-039: el rediseño del panel, el sistema de diseño y cómo se audita.
+- [x] ✅ **1.1** Fuentes Poppins y Figtree locales en el panel, con la CSP actual (sin Google Fonts).
+- [x] ✅ **1.2** Tokens en `globals.css` (`@theme`) con los colores, radios, sombras y tamaños del diseño.
+- [x] ✅ **1.3** Componentes base, rehechos con el estilo del diseño:
   - botones, campos, selectores, casillas e interruptores;
   - fichas de estado (chips) y avisos;
   - tarjetas y tablas (encabezado, fila, paginación, «Mostrando N de M»);
   - diálogos y diálogo de reautenticación;
   - pestañas, filtros en una fila, vacíos y cargando.
-- [x] 1.4 Menú lateral como `PanelMenu`:
+- [x] ✅ **1.4** Menú lateral como `PanelMenu`:
   - 248 px abierto y 76 px plegado, guardado en el equipo;
   - íconos del diseño y grupo «Inteligencia artificial» desplegable con Agentes y claves, Gasto de la IA y Propuestas;
   - contadores por sección (productos, listas, clientes, importaciones, propuestas pendientes, conversaciones, cotizaciones y retroalimentación), con un endpoint liviano de conteos;
   - menú de la cuenta abajo, con iniciales, nombre, correo, Mi cuenta, Configuración y Cerrar sesión, manejable con teclado.
-- [x] 1.5 En celular y tablet, el menú va en un cajón con botón y la cabecera es compacta.
-- [x] 1.6 Ingreso (`PanelIngreso`): dos pasos marcados (contraseña y código), recuperación con código y Turnstile.
-- [x] 1.7 Plantilla de página: título (Poppins), descripción, acciones arriba a la derecha y región de mensajes.
-- [x] 1.8 Auditoría de diseño y revisiones; e2e del ingreso y del menú (`apps/admin/e2e`, 5 pruebas). Publicar.
+- [x] ✅ **1.5** En celular y tablet, el menú va en un cajón con botón y la cabecera es compacta.
+- [x] ✅ **1.6** Ingreso (`PanelIngreso`): dos pasos marcados (contraseña y código), recuperación con código y Turnstile.
+- [x] ✅ **1.7** Plantilla de página: título (Poppins), descripción, acciones arriba a la derecha y región de mensajes.
+- [x] ✅ **1.8** Auditoría de diseño y revisiones; e2e del ingreso y del menú (`apps/admin/e2e`, 5 pruebas). Publicar.
   - Hecho el 2026-12-16 en `feature/panel-marco`. Auditoría de diseño, revisión de código, de UI y accesibilidad y de seguridad, con sus correcciones.
   - El borde de las casillas del código va en `borde-campo` y el botón secundario sin sombra, como `.btn.sec` de la hoja base del diseño.
 
-### Etapa 2 · Catálogo: productos y listas (0.15.0) · ✅ Hecha y publicada (v0.15.0, 2026-12-16)
-- [x] 2.1 Productos (`PanelProductos`):
+### Etapa 2 · Catálogo: productos y listas (0.15.0) · ✅ Hecha y publicada (v0.15.0, 2026-12-16) · 7 de 7 tareas hechas
+- [x] ✅ **2.1** Productos (`PanelProductos`):
   - contador, «Importar desde Excel» y «Nuevo producto»;
   - filtros: buscar, categoría, tipo, estado y visibilidad;
   - tabla con foto, referencia y categoría, código, tipo, estado, stock, lista 1, lista 2, visible y acciones;
   - precio editable en la celda (Enter guarda, Esc cancela) y paginación numerada.
-- [x] 2.2 Diálogo «Nuevo producto»:
+- [x] ✅ **2.2** Diálogo «Nuevo producto»:
   - referencia, nombre, código, tipo, categoría, estado, stock, precios de las listas 1 y 2, descripción y visible;
   - todo queda en la auditoría.
-- [x] 2.3 «Eliminar» desde la tabla:
+- [x] ✅ **2.3** «Eliminar» desde la tabla:
   - si el producto ya se cotizó, ofrece «Ocultarlo» (con el número de cotizaciones);
   - si no, pide confirmar.
-- [x] 2.4 Ficha del producto (`PanelProducto`):
+- [x] ✅ **2.4** Ficha del producto (`PanelProducto`):
   - datos del catálogo, con alias, modelo y visible;
   - precios por lista (sin IVA, y con IVA como referencia) y diálogo «Cambiar precios» con el antes y el después;
   - inventario y movimientos de stock;
   - imágenes: cambiar, agregar y ordenar (la API ya lo permite);
   - «Paquetes que la incluyen» y «Eliminar el producto» con su regla.
-- [x] 2.5 Listas de precios (`PanelListas`): tabla de listas con vigencia, acceso, precios y clientes; detalle con sus datos y productos y paquetes con precio editable. Texto de acceso adaptado (decisión 1).
-- [x] 2.6 Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
-- [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). B95 respondida: la imagen principal no se quita, solo se cambia.
+- [x] ✅ **2.5** Listas de precios (`PanelListas`): tabla de listas con vigencia, acceso, precios y clientes; detalle con sus datos y productos y paquetes con precio editable. Texto de acceso adaptado (decisión 1).
+- [x] ✅ **2.6** Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
+- [x] ✅ **2.7** Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). B95 respondida: la imagen principal no se quita, solo se cambia.
 
-### Etapa 3 · Clientes (0.16.0) · ✅ Hecha y publicada (v0.16.0, 2026-12-16)
-- [x] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista, tipo y estado; §5), tabla y «Nuevo cliente».
-- [x] 3.2 Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
-- [x] 3.3 Ficha:
+### Etapa 3 · Clientes (0.16.0) · ✅ Hecha y publicada (v0.16.0, 2026-12-16) · 4 de 4 tareas hechas
+- [x] ✅ **3.1** Lista (`PanelClientes`): contador, filtros (buscar, lista, tipo y estado; §5), tabla y «Nuevo cliente».
+- [x] ✅ **3.2** Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
+- [x] ✅ **3.3** Ficha:
   - datos del cliente, y origen, autorización de datos, cotizaciones y fecha de creación;
   - tarjeta «Contraseña» con el estilo del diseño (decisión 1);
   - «Eliminar al cliente» (supresión de datos) con reautenticación.
-- [x] 3.4 Auditoría de diseño, revisiones (código y UI; la API no cambió, sin revisión de seguridad) y 6 e2e. Hecho el 2026-12-16.
+- [x] ✅ **3.4** Auditoría de diseño, revisiones (código y UI; la API no cambió, sin revisión de seguridad) y 6 e2e. Hecho el 2026-12-16.
 
-### Etapa 4 · Importaciones (0.17.0) · ✅ Hecha y publicada (v0.17.0, 2026-12-16)
-- [x] 4.1 Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.
-- [x] 4.2 Guía «Cómo preparar el archivo» que cambia según el tipo:
+### Etapa 4 · Importaciones (0.17.0) · ✅ Hecha y publicada (v0.17.0, 2026-12-16) · 6 de 6 tareas hechas
+- [x] ✅ **4.1** Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.
+- [x] ✅ **4.2** Guía «Cómo preparar el archivo» que cambia según el tipo:
   - tipo de archivo, nombre recomendado, hojas y filas;
   - la hoja de ejemplo dibujada y la tabla de columnas (obligatoria, qué escribir y ejemplo);
   - la descarga de la plantilla.
-- [x] 4.3 Subida con arrastrar y soltar.
-- [x] 4.4 Resumen: filas leídas, nuevos, cambios, avisos y errores, con «Errores por fila», avisos y «Lo que cambiaría» (antes y después).
-- [x] 4.5 Aplicar con confirmación, descartar, resultado (agregados, actualizados y «sin cambios», no «omitidos») e «Importaciones anteriores».
-- [x] 4.6 Auditoría de diseño, revisiones (código y UI; la API no cambió) y 5 e2e con el worker de importaciones. Hecho el 2026-12-16. Quedan como decisión: «Cancelar» antes de «Aplicar» (como en las etapas 2 y 3), el modo del stock como texto fijo y, en el celular, cada cambio en una sola celda.
+- [x] ✅ **4.3** Subida con arrastrar y soltar.
+- [x] ✅ **4.4** Resumen: filas leídas, nuevos, cambios, avisos y errores, con «Errores por fila», avisos y «Lo que cambiaría» (antes y después).
+- [x] ✅ **4.5** Aplicar con confirmación, descartar, resultado (agregados, actualizados y «sin cambios», no «omitidos») e «Importaciones anteriores».
+- [x] ✅ **4.6** Auditoría de diseño, revisiones (código y UI; la API no cambió) y 5 e2e con el worker de importaciones. Hecho el 2026-12-16. Quedan como decisión: «Cancelar» antes de «Aplicar» (como en las etapas 2 y 3), el modo del stock como texto fijo y, en el celular, cada cambio en una sola celda.
 
-### Etapa 5 · Inteligencia artificial (0.18.0) · ✅ Hecha y publicada (v0.18.0, 2026-12-16)
-- [x] 5.1 Agentes y claves (`PanelIA`):
+### Etapa 5 · Inteligencia artificial (0.18.0) · ✅ Hecha y publicada (v0.18.0, 2026-12-16) · 5 de 5 tareas hechas
+- [x] ✅ **5.1** Agentes y claves (`PanelIA`):
   - tabla de agentes y claves de los proveedores (estado, últimos 4 y quitar);
   - claves anteriores ya borradas;
   - precios de los modelos (registrar un precio) y casos exitosos (nuevo caso).
-- [x] 5.2 Un agente (`PanelAgente`): modelo y respaldo, temperatura, tope, probar el modelo y el económico, editor del prompt, activar o guardar borrador y tabla de versiones.
-- [x] 5.3 Gasto de la IA (`PanelGasto`):
+- [x] ✅ **5.2** Un agente (`PanelAgente`): modelo y respaldo, temperatura, tope, probar el modelo y el económico, editor del prompt, activar o guardar borrador y tabla de versiones.
+- [x] ✅ **5.3** Gasto de la IA (`PanelGasto`):
   - «En vivo» y selector de periodo con calendario, presets y comparación con el periodo anterior (hora de Bogotá);
   - tarjetas de hoy, periodo, tope, proyección y promedio por conversación;
   - gráfico diario, tablas por agente y por modelo, y presupuesto mensual.
-- [x] 5.4 Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
-- [x] 5.5 Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
+- [x] ✅ **5.4** Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
+- [x] ✅ **5.5** Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue
-- [ ] 6.1 Conversaciones (`PanelConversaciones`):
+### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 0 de 6 tareas hechas
+- [ ] ⬜ **6.1** Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
-- [ ] 6.2 Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).
-- [ ] 6.3 **Estado de venta de la cotización** (decisión 3): en seguimiento, ganada o perdida con motivo.
+- [ ] ⬜ **6.2** Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).
+- [ ] ⬜ **6.3** **Estado de venta de la cotización** (decisión 3): en seguimiento, ganada o perdida con motivo.
   - Migración, endpoint con auditoría, columna y filtro en la tabla, y control en el detalle.
   - Al empezar la etapa se preguntan la lista de motivos y quién puede marcarlo.
-- [ ] 6.4 Retroalimentación (`PanelRetro`): filtros, resumen del periodo con barra útil y no útil, y tarjetas con el comentario, la respuesta y «Toda la conversación».
-- [ ] 6.5 Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
-- [ ] 6.6 Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
+- [ ] ⬜ **6.4** Retroalimentación (`PanelRetro`): filtros, resumen del periodo con barra útil y no útil, y tarjetas con el comentario, la respuesta y «Toda la conversación».
+- [ ] ⬜ **6.5** Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
+- [ ] ⬜ **6.6** Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
 
-### Etapa 7 · Mi cuenta y Configuración (0.20.0)
-- [ ] 7.1 Mi cuenta (`PanelCuenta`):
+### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ⬜ Pendiente · 0 de 4 tareas hechas
+- [ ] ⬜ **7.1** Mi cuenta (`PanelCuenta`):
   - cabecera con iniciales y «Verificación en dos pasos activa»;
   - **editar nombre y correo** (nuevo, con reautenticación);
   - cambiar la contraseña con la guía de una buena contraseña;
   - **cambiar de app autenticadora** (nuevo: QR y código de la app nueva);
   - códigos de recuperación y sesiones abiertas (con la pendiente «Sin el código de la app»).
-- [ ] 7.2 Configuración (`PanelConfiguracion`), por pestañas. Hoy casi todo está fijo en el código o en el `.env`: hay que pasarlo a la BD con topes, auditoría y reautenticación. Las pestañas:
+- [ ] ⬜ **7.2** Configuración (`PanelConfiguracion`), por pestañas. Hoy casi todo está fijo en el código o en el `.env`: hay que pasarlo a la BD con topes, auditoría y reautenticación. Las pestañas:
   - **Correos:** asunto y texto editables con variables, vista previa y «Restaurar el original».
   - **Empresa y contacto:** razón social, sitio, bodega, correos y teléfonos de comercial y correo de respuestas.
   - **Textos de la cotización:** las líneas por confirmar, la nota al pie y el máximo de unidades por línea.
@@ -222,45 +224,45 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - **Seguridad del panel:** sesiones, reautenticación, tiempo del código y bloqueo, cada uno con su tope.
   - **Funciones de mejora de la IA:** evaluador, comentarios en el optimizador, memoria desde una conversación y vigencia de la medición.
   - **Importaciones de Excel:** tamaño, subidas por hora, abiertas a la vez y vencimiento de la vista previa.
-- [ ] 7.3 ADR-040 (ajustes en la BD) y docs/03: valores, topes, quién los cambia y qué pasa con los del `.env`.
-- [ ] 7.4 Auditoría de diseño, revisiones (seguridad obligatoria), e2e. Publicar.
+- [ ] ⬜ **7.3** ADR-040 (ajustes en la BD) y docs/03: valores, topes, quién los cambia y qué pasa con los del `.env`.
+- [ ] ⬜ **7.4** Auditoría de diseño, revisiones (seguridad obligatoria), e2e. Publicar.
 
-### Etapa 8 · Datos nuevos para el tablero (0.21.0)
+### Etapa 8 · Datos nuevos para el tablero (0.21.0) · ⬜ Pendiente · 0 de 7 tareas hechas
 Todo sin datos personales de más y dentro de la retención de 90 días, salvo los contadores, que no tienen datos personales.
-- [ ] 8.1 Visitas anónimas a la entrada: contador por día, sin IP ni cookies (decisión 5).
-- [ ] 8.2 Eventos del carrito: agregar, quitar y cambiar la cantidad, con la conversación y el producto.
-- [ ] 8.3 Clic en «Hablar con un asesor», con la conversación y el valor del carrito.
-- [ ] 8.4 Búsquedas sin resultado: el texto buscado, limpio de datos personales con el ocultador de ADR-019, y la fecha.
-- [ ] 8.5 Recomendaciones de Offi en `Recommendation`, desde las tarjetas que se muestran (`idsParaTarjetas`).
-- [ ] 8.6 Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
-- [ ] 8.7 ADR-041 y docs/03; pruebas de integración; revisión de seguridad. Publicar.
+- [ ] ⬜ **8.1** Visitas anónimas a la entrada: contador por día, sin IP ni cookies (decisión 5).
+- [ ] ⬜ **8.2** Eventos del carrito: agregar, quitar y cambiar la cantidad, con la conversación y el producto.
+- [ ] ⬜ **8.3** Clic en «Hablar con un asesor», con la conversación y el valor del carrito.
+- [ ] ⬜ **8.4** Búsquedas sin resultado: el texto buscado, limpio de datos personales con el ocultador de ADR-019, y la fecha.
+- [ ] ⬜ **8.5** Recomendaciones de Offi en `Recommendation`, desde las tarjetas que se muestran (`idsParaTarjetas`).
+- [ ] ⬜ **8.6** Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
+- [ ] ⬜ **8.7** ADR-041 y docs/03; pruebas de integración; revisión de seguridad. Publicar.
 
-### Etapa 9 · Inicio: tablero del negocio (0.22.0)
-- [ ] 9.1 Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
-- [ ] 9.2 Selector de periodo (el mismo de Gasto), filtros, tarjetas de cifras con su variación y «Descargar en Excel».
-- [ ] 9.3 Navegación por las 7 secciones (pestañas con flechas del teclado, «Sección N de 7»).
-- [ ] 9.4 Sección 1, Embudo: entran, se identifican, conversan, agregan al carrito y cotizan. Incluye:
+### Etapa 9 · Inicio: tablero del negocio (0.22.0) · ⬜ Pendiente · 0 de 12 tareas hechas
+- [ ] ⬜ **9.1** Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
+- [ ] ⬜ **9.2** Selector de periodo (el mismo de Gasto), filtros, tarjetas de cifras con su variación y «Descargar en Excel».
+- [ ] ⬜ **9.3** Navegación por las 7 secciones (pestañas con flechas del teclado, «Sección N de 7»).
+- [ ] ⬜ **9.4** Sección 1, Embudo: entran, se identifican, conversan, agregan al carrito y cotizan. Incluye:
   - dónde se pierden más;
   - mensajes y tiempo promedio hasta cotizar;
   - productos quitados del carrito.
-- [ ] 9.5 Sección 2, Clientes potenciales, en 5 listas: para llamar hoy, registrados nuevos, empezaron y no cotizaron, no vuelven (30, 60 y 90 días) y pidieron un asesor.
-- [ ] 9.6 Sección 3, Mejores clientes: grupos de alto valor, en riesgo, nuevos y ocasionales, más la tasa de cierre.
-- [ ] 9.7 Sección 4, Demanda:
+- [ ] ⬜ **9.5** Sección 2, Clientes potenciales, en 5 listas: para llamar hoy, registrados nuevos, empezaron y no cotizaron, no vuelven (30, 60 y 90 días) y pidieron un asesor.
+- [ ] ⬜ **9.6** Sección 3, Mejores clientes: grupos de alto valor, en riesgo, nuevos y ocasionales, más la tasa de cierre.
+- [ ] ⬜ **9.7** Sección 4, Demanda:
   - más cotizados, por unidades y por valor;
   - valor por categoría;
   - demanda no atendida;
   - búsquedas sin resultado;
   - recomendados frente a cotizados.
-- [ ] 9.8 Sección 5, Costos de la IA: gasto, por conversación, por cotización, proyección, barra del tope y por agente.
-- [ ] 9.9 Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
-- [ ] 9.10 Sección 7, Calidad y horarios: respuestas útiles, calificación del evaluador, cotizaciones por confirmar y mapa de calor por día y hora.
-- [ ] 9.11 Gráficos con la skill `dataviz`: paleta validada, tabla accesible y tooltip.
-- [ ] 9.12 Auditoría de diseño, revisiones, e2e. Publicar.
+- [ ] ⬜ **9.8** Sección 5, Costos de la IA: gasto, por conversación, por cotización, proyección, barra del tope y por agente.
+- [ ] ⬜ **9.9** Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
+- [ ] ⬜ **9.10** Sección 7, Calidad y horarios: respuestas útiles, calificación del evaluador, cotizaciones por confirmar y mapa de calor por día y hora.
+- [ ] ⬜ **9.11** Gráficos con la skill `dataviz`: paleta validada, tabla accesible y tooltip.
+- [ ] ⬜ **9.12** Auditoría de diseño, revisiones, e2e. Publicar.
 
-### Etapa 10 · Cierre
-- [ ] 10.1 Auditoría de diseño final de todas las pantallas, a 1440, 1024, 768 y 390 px.
-- [ ] 10.2 Accesibilidad completa (WCAG 2.2 AA y axe) y rendimiento.
-- [ ] 10.3 Manual del admin (docs/10) con capturas nuevas, y CLAUDE.md al día.
+### Etapa 10 · Cierre · ⬜ Pendiente · 0 de 3 tareas hechas
+- [ ] ⬜ **10.1** Auditoría de diseño final de todas las pantallas, a 1440, 1024, 768 y 390 px.
+- [ ] ⬜ **10.2** Accesibilidad completa (WCAG 2.2 AA y axe) y rendimiento.
+- [ ] ⬜ **10.3** Manual del admin (docs/10) con capturas nuevas, y CLAUDE.md al día.
 
 ## 5. Preguntas abiertas (se hacen al empezar su etapa)
 
