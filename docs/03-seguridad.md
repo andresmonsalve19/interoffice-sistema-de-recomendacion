@@ -1054,3 +1054,37 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - Devuelve solo los teléfonos, el correo y la bodega de comercial, los límites del chat y los textos de la cotización. No devuelve el correo de respuestas, la copia ni nada interno.
 - La web no la cuenta como uso de la sesión. Si llega algo raro, la web sigue con los originales.
 - La API vuelve a revisar los límites del mensaje (400 `mensaje_largo`), del comentario (400 `comentario_largo`) y de las unidades por línea.
+
+### Etapa 8: datos nuevos para el tablero (0.21, [ADR-043](adr/043-datos-del-tablero.md))
+
+**Visitas** (`POST /api/cliente/visita`):
+- Es pública. Responde 403 si el `Origin` no es exactamente el de la web, y tiene un límite de 60 por IP cada 10 minutos (`visita-ip`, con la huella con clave del `Limitador`).
+- Solo suma 1 al contador del día de Colombia (`DailyVisit`). No se guardan la IP, cookies ni nada de quien entra.
+- La web la manda una vez por pestaña (marca en `sessionStorage`) y no la cuenta como uso de la sesión.
+- **Riesgo aceptado:** alguien podría inflar el contador hasta el límite por IP. Es solo una cifra del tablero y no toca a nadie.
+
+**Clic en «Hablar con un asesor»** (`POST /api/cliente/contacto`):
+- Pide la sesión del cliente (`GuardiaCliente`) y tiene un límite de 10 por sesión cada hora.
+- El cuerpo se ignora. El valor del carrito (subtotal sin IVA) y las líneas los calcula la API con la lista de la sesión, como la cotización (§30).
+
+**Lo que se guarda del asesor:**
+- **Cambios del carrito** (`CartEvent`), en la misma transacción del cambio: tipo, cantidades, producto o paquete, cliente, conversación y si fue el cliente u Offi.
+- **Búsquedas sin resultado** (`SearchMiss`):
+  - el texto pasa por el ocultador de ADR-019 (correos, teléfonos, documentos y números largos) y se corta a 200 caracteres;
+  - si guardarlo falla, la respuesta sigue;
+  - suprimir al cliente (Ley 1581) las borra junto con el resto de lo que escribió.
+- **Recomendaciones** (`Recommendation`, motivo `tarjeta`): los productos de las tarjetas, sin texto.
+
+**Cupo de Brevo** (worker):
+- Usa una clave de la API **de solo lectura**, en el secreto de Docker `brevo_api_key`, que solo monta el worker y no sale en `docker inspect`.
+- `GET https://api.brevo.com/v3/account` sin redirecciones (`redirect: 'error'`, ASVS de §41) y con un tope de 10 s. De una respuesta de error solo se usa el código; el log y Sentry reciben solo el tipo del error.
+- La respuesta pasa por un esquema estricto. Sin un plan de envíos de correo, no se inventa un número.
+- El panel lee la fila guardada (`EmailQuota`) y nunca llama a Brevo.
+- Al pasar el 80 % del día sale un correo a los admins en copia oculta, una vez al día. El aviso se marca antes de enviar, así dos workers no lo duplican.
+- Sin clave, `desplegar.sh` escribe la marca `ninguna` (444) y el worker no lee el cupo.
+
+**Retención:**
+- La retención de cada noche (§43) borra `CartEvent`, `ContactClick` y `SearchMiss` de más de 90 días.
+- Borrar una conversación o un cliente los borra en cascada.
+- `DailyVisit` y `EmailQuota` son contadores sin datos de nadie y se quedan.
+- Los `CHECK` de la BD limitan cantidades (0 a 9.999), líneas (0 a 100), valores no negativos, un solo artículo por evento y textos no vacíos (`verificar-permisos.sh`).
