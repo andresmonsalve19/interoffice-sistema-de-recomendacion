@@ -168,6 +168,25 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(conLista.statusCode).toBe(400);
     }));
 
+  it('el máximo por línea de Configuración se aplica al fijar y al sumar (ADR-042)', () =>
+    conApp(prisma, async (contexto) => {
+      await contexto.bd.ajuste.upsert({
+        where: { clave: 'cotizacion' },
+        create: { clave: 'cotizacion', valor: { maxUnidadesLinea: 5 } },
+        update: { valor: { maxUnidadesLinea: 5 } },
+      });
+      const p = await producto(contexto.bd, 100_000, 80_000);
+      const g1 = await sesionLista1(contexto);
+      const fijado = cuerpo<CarritoCliente>(
+        await fijar(contexto.web, g1, { productoId: p.id, cantidad: 9 }),
+      );
+      expect(fijado.lineas[0]?.cantidad).toBe(5);
+      const sumado = cuerpo<CarritoCliente>(
+        await fijar(contexto.web, g1, { productoId: p.id, sumar: 3 }),
+      );
+      expect(sumado.lineas[0]?.cantidad).toBe(5);
+    }));
+
   it('rechaza con 409 lo que no se puede cotizar y no deja cotizar sin precio', () =>
     conApp(prisma, async (contexto) => {
       const agotado = await producto(contexto.bd, 1000, 1000, { estado: 'AGOTADO' });

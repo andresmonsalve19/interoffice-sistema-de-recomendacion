@@ -197,4 +197,45 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
       }),
     TOPE_E2E,
   );
+  it(
+    'la web del cliente lee el contacto y los límites, sin datos internos',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, web, bd }) => {
+        await bd.ajuste.deleteMany();
+        await reautenticar();
+        const empresa = {
+          ...valoresOriginales('empresa'),
+          telefonoComercial: '300 111 22 33',
+          otroTelefonoComercial: null,
+          correoRespuestas: 'respuestas@interoffice.com.co',
+        };
+        const clientes = { minutosSinUso: 15, largoMensaje: 500, largoComentario: 200 };
+        for (const [grupo, valores] of [
+          ['empresa', empresa],
+          ['clientes', clientes],
+        ] as const) {
+          const r = await enviar('PUT', `/admin-api/configuracion/grupos/${grupo}`, valores);
+          expect(r.statusCode, grupo).toBe(200);
+        }
+
+        const respuesta = await web('GET', '/api/cliente/configuracion');
+        expect(respuesta.statusCode).toBe(200);
+        expect(cuerpo(respuesta)).toEqual({
+          contacto: {
+            telefonos: ['300 111 22 33'],
+            correo: empresa.correoComercial,
+            direccionBodega: empresa.direccionBodega,
+          },
+          limites: clientes,
+          cotizacion: valoresOriginales('cotizacion'),
+        });
+        // El correo de respuestas es interno: no sale a la web.
+        expect(respuesta.body).not.toContain('respuestas@');
+        const ajena = await web('GET', '/api/cliente/configuracion', undefined, {
+          cabeceras: { 'sec-fetch-site': 'cross-site' },
+        });
+        expect(ajena.statusCode).toBe(403);
+      }),
+    TOPE_E2E,
+  );
 });
