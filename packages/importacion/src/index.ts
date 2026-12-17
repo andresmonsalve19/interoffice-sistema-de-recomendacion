@@ -65,3 +65,9 @@ export {
   type ColumnaPlantilla,
   type Plantilla,
 } from './plantillas/plantillas.js';
+export {
+  crearLibroReporte,
+  textoSeguro,
+  type CeldaReporte,
+  type HojaReporte,
+} from './reportes/libro.js';
