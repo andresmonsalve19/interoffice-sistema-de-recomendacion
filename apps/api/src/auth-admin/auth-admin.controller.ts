@@ -171,6 +171,8 @@ export class AuthAdminController {
       csrf: tokenCsrf(token),
       reautenticacionHasta: this.auth.reautenticacionHasta(sesion)?.toISOString() ?? null,
       venceAt: sesion.expiraAt.toISOString(),
+      // Configuración puede bajar los 30 min: el panel avisa con el valor que rige.
+      inactividadMs: this.auth.inactividadMs(),
     };
   }
 

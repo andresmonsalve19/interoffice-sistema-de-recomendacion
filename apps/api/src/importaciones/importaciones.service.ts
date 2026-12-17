@@ -1,3 +1,4 @@
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,13 +20,10 @@ import {
   COLA_ANALIZAR,
   COLA_APLICAR,
   MAX_IMPORTACIONES_EN_CURSO,
-  MAX_IMPORTACIONES_POR_ADMIN,
-  MAX_SUBIDAS_POR_HORA,
   NOMBRE_ARCHIVO_IMPORTACION,
   type ResumenImportacion,
   type TrabajoAnalisis,
   type TrabajoAplicacion,
-  VIGENCIA_VISTA_PREVIA_MS,
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -110,12 +108,28 @@ export class ImportacionesService {
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(ENCOLADOR) private readonly cola: Encolador,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
+
+  /** Los límites de Configuración (ADR-042): el panel los muestra al subir. */
+  async limites() {
+    const { megasArchivo, horasVistaPrevia } = await this.ajustes.leer('importaciones');
+    return { megasArchivo, horasVistaPrevia };
+  }
 
   /** Guarda el archivo, crea la importación (`PENDIENTE`) y encola el análisis. */
   async subir(subida: Subida, datos: Buffer, actor: Actor) {
     if (datos.length < FIRMA_ZIP.length || !datos.subarray(0, 4).equals(FIRMA_ZIP)) {
       throw new ErrorApi(400, 'archivo_invalido', 'El archivo no es un Excel (.xlsx).');
+    }
+    // El servidor recibe hasta el tope del sistema; Configuración puede bajarlo.
+    const { megasArchivo } = await this.ajustes.leer('importaciones');
+    if (datos.length > megasArchivo * 1024 * 1024) {
+      throw new ErrorApi(
+        413,
+        'archivo_grande',
+        `El archivo pasa de ${megasArchivo} MB. Quite hojas o filas que no se usan.`,
+      );
     }
     if (subida.listaId !== undefined) {
       const lista = await this.bd.priceList.findUnique({
@@ -243,7 +257,8 @@ export class ImportacionesService {
   async detalle(id: string) {
     const job = await this.bd.importJob.findUnique({ where: { id }, select: CAMPOS_DETALLE });
     if (!job) throw noEncontrado(SIN_IMPORTACION);
-    return job;
+    const { horasVistaPrevia } = await this.ajustes.leer('importaciones');
+    return { ...job, venceAt: new Date(job.updatedAt.getTime() + horasVistaPrevia * 3_600_000) };
   }
 
   /**
@@ -276,7 +291,8 @@ export class ImportacionesService {
         'El archivo tiene errores: corríjalos y súbalo otra vez.',
       );
     }
-    if (job.updatedAt.getTime() < this.reloj() - VIGENCIA_VISTA_PREVIA_MS) {
+    const { horasVistaPrevia } = await this.ajustes.leer('importaciones');
+    if (job.updatedAt.getTime() < this.reloj() - horasVistaPrevia * 3_600_000) {
       throw new ErrorApi(
         409,
         'vista_previa_vencida',
@@ -402,23 +418,24 @@ export class ImportacionesService {
   /** Lanza un 429 si el admin o el sistema llegaron al tope de importaciones sin terminar. */
   private async revisarTopes(bd: Pick<ClientePrisma, 'importJob'>, actorId: string) {
     const haceUnaHora = new Date(this.reloj() - 60 * 60_000);
+    const { subidasPorHora, abiertasPorAdmin } = await this.ajustes.leer('importaciones');
     const [propias, total, recientes] = await Promise.all([
       bd.importJob.count({ where: { AND: [EN_CURSO, { actorId }] } }),
       bd.importJob.count({ where: EN_CURSO }),
       bd.importJob.count({ where: { actorId, createdAt: { gte: haceUnaHora } } }),
     ]);
-    if (recientes >= MAX_SUBIDAS_POR_HORA) {
+    if (recientes >= subidasPorHora) {
       throw new ErrorApi(
         429,
         'demasiadas_importaciones',
         `Subió ${recientes} archivos en la última hora. Espere un rato antes de subir otro.`,
       );
     }
-    if (propias >= MAX_IMPORTACIONES_POR_ADMIN || total >= MAX_IMPORTACIONES_EN_CURSO) {
+    if (propias >= abiertasPorAdmin || total >= MAX_IMPORTACIONES_EN_CURSO) {
       throw new ErrorApi(
         429,
         'demasiadas_importaciones',
-        propias >= MAX_IMPORTACIONES_POR_ADMIN
+        propias >= abiertasPorAdmin
           ? `Tiene ${propias} importaciones sin terminar: aplique o cancele alguna primero.`
           : 'Hay muchas importaciones en curso. Intente de nuevo en unos minutos.',
       );

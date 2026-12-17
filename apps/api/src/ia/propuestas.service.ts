@@ -1,3 +1,4 @@
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { AGENTES_CONVERSACIONALES, AGENTES_OPTIMIZABLES, tocaPoliticas } from '@interoffice/ai';
 import type {
@@ -123,7 +124,13 @@ export class PropuestasService {
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(PromptsService) private readonly prompts: PromptsService,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
+
+  /** Días que vale una medición (Configuración, ADR-042; 30 como máximo). */
+  private async diasVigencia(): Promise<number> {
+    return (await this.ajustes.leer('ia')).diasVigenciaMedicion;
+  }
 
   async listar(filtro: { estado?: EstadoPropuesta | undefined; pagina: number }) {
     const where = filtro.estado ? { estado: filtro.estado } : {};
@@ -231,7 +238,8 @@ export class PropuestasService {
         : null,
       vigencia,
       venceAt: new Date(
-        inicioMedicion(fila.createdAt, fila.evidencia).getTime() + VIGENCIA_MEDICION_DIAS * DIA_MS,
+        inicioMedicion(fila.createdAt, fila.evidencia).getTime() +
+          (await this.diasVigencia()) * DIA_MS,
       ),
     };
   }
@@ -437,9 +445,10 @@ export class PropuestasService {
       };
     }
     const inicio = inicioMedicion(propuesta.createdAt, propuesta.evidencia);
-    if (Date.now() - inicio.getTime() > VIGENCIA_MEDICION_DIAS * DIA_MS) {
+    const dias = await this.diasVigencia();
+    if (Date.now() - inicio.getTime() > dias * DIA_MS) {
       return vencida(
-        `La medición tiene más de ${VIGENCIA_MEDICION_DIAS} días: el catálogo y los precios pudieron cambiar. Recházela y corra el optimizador de nuevo.`,
+        `La medición tiene más de ${dias} días: el catálogo y los precios pudieron cambiar. Recházela y corra el optimizador de nuevo.`,
       );
     }
     const corrida = candidato.evalRunId

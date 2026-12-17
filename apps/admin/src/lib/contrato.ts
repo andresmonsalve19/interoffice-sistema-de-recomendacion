@@ -32,6 +32,8 @@ export interface RespuestaSesion {
   reautenticacionHasta: string | null;
   /** ISO 8601: cuándo vence la sesión por el tope de 8 h, aunque se use. */
   venceAt: string;
+  /** Minutos sin uso que cierran la sesión, en ms (Configuración; 30 min como máximo). */
+  inactividadMs?: number;
 }
 
 export interface RespuestaReautenticar {

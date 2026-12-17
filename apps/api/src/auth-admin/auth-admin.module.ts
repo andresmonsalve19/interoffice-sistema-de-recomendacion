@@ -8,7 +8,13 @@ import { Huellas } from '../identificacion/huellas.js';
 import { Limitador } from '../identificacion/limitador.js';
 import { TurnstileCloudflare, type VerificadorTurnstile } from '../identificacion/turnstile.js';
 import { AuthAdminController } from './auth-admin.controller.js';
-import { AuthAdminService } from './auth-admin.service.js';
+import { AjustesService } from '../ajustes/ajustes.service.js';
+import {
+  AuthAdminService,
+  FUENTE_POLITICA,
+  type FuentePolitica,
+  POLITICA_ORIGINAL,
+} from './auth-admin.service.js';
 import {
   PwnedPasswords,
   VERIFICADOR_FILTRADAS,
@@ -51,6 +57,25 @@ export class AuthAdminModule {
         repositorio,
         AuthAdminService,
         CuentaService,
+        {
+          // La seguridad del panel de Configuración (ADR-042); sin ajustes (pruebas de HTTP),
+          // los originales.
+          provide: FUENTE_POLITICA,
+          useFactory: (ajustes: AjustesService | undefined): FuentePolitica => ({
+            async leer() {
+              if (!ajustes) return POLITICA_ORIGINAL;
+              const s = await ajustes.leer('seguridad');
+              return {
+                inactividadMs: s.minutosSinUso * 60_000,
+                vigenciaMaximaMs: s.horasMaximas * 3_600_000,
+                reautenticacionMs: s.minutosReautenticacion * 60_000,
+                pendienteMs: s.minutosCodigoApp * 60_000,
+                bloqueo: { umbral: s.intentosBloqueo, minutos: s.minutosPrimerBloqueo },
+              };
+            },
+          }),
+          inject: [{ token: AjustesService, optional: true }],
+        },
         opciones.correo
           ? { provide: CORREO_ADMIN, useValue: opciones.correo }
           : { provide: CORREO_ADMIN, useClass: CorreoAdminSmtp },

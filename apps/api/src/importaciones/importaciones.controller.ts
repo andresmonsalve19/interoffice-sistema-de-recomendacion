@@ -48,6 +48,12 @@ export class ImportacionesController {
   }
 
   /** Plantilla vacía para llenar (clientes, stock o lista de precios). */
+  /** Tamaño máximo del archivo y vigencia de la vista previa (Configuración). */
+  @Get('limites')
+  limites() {
+    return this.importaciones.limites();
+  }
+
   @Get('plantillas/:tipo')
   async plantilla(
     @Param('tipo', new ValidacionZod(esquemaTipoPlantilla)) tipo: 'clientes' | 'stock' | 'lista',

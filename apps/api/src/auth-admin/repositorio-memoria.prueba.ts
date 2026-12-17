@@ -5,6 +5,7 @@ import {
   type AdminGuardado,
   type EventoAuditoria,
   type NuevaSesion,
+  type ReglaBloqueo,
   type RepositorioAuthAdmin,
   type SesionGuardada,
   type TotpGuardado,
@@ -81,7 +82,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     return Promise.resolve(admin ? { ...admin } : null);
   }
 
-  reservarIntento(adminId: string, ahora: Date) {
+  reservarIntento(adminId: string, ahora: Date, regla?: ReglaBloqueo) {
     const admin = this.admin(adminId);
     if (admin.lockedUntil && admin.lockedUntil > ahora) return Promise.resolve(null);
     const olvido = ahora.getTime() - HORAS_OLVIDO_INTENTOS * 3_600_000;
@@ -90,7 +91,7 @@ export class RepositorioAuthMemoria implements RepositorioAuthAdmin {
     }
     admin.failedAttempts += 1;
     admin.ultimoIntentoAt = ahora;
-    const minutos = minutosDeBloqueo(admin.failedAttempts);
+    const minutos = minutosDeBloqueo(admin.failedAttempts, regla);
     admin.lockedUntil = minutos ? new Date(ahora.getTime() + minutos * 60_000) : null;
     return Promise.resolve(admin.failedAttempts);
   }

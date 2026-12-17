@@ -59,6 +59,39 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
   );
 
   it(
+    'la seguridad guardada rige: aviso de inactividad y bloqueo con menos intentos',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, bd, adminId }) => {
+        await bd.ajuste.deleteMany();
+        await reautenticar();
+        const seguridad = {
+          ...valoresOriginales('seguridad'),
+          minutosSinUso: 15,
+          intentosBloqueo: 3,
+        };
+        expect(
+          (await enviar('PUT', '/admin-api/configuracion/grupos/seguridad', seguridad)).statusCode,
+        ).toBe(200);
+        const sesion = cuerpo<{ inactividadMs: number }>(
+          await enviar('GET', '/admin-api/auth/sesion'),
+        );
+        expect(sesion.inactividadMs).toBe(15 * 60_000);
+        // Tres códigos equivocados de la app nueva cuentan para el bloqueo (Mi cuenta).
+        expect((await enviar('POST', '/admin-api/cuenta/app/nueva')).statusCode).toBe(200);
+        for (let i = 0; i < 3; i++) {
+          await enviar('POST', '/admin-api/cuenta/app/activar', { codigo: '000000' });
+        }
+        const admin = await bd.adminUser.findUniqueOrThrow({
+          where: { id: adminId },
+          select: { failedAttempts: true, lockedUntil: true },
+        });
+        expect(admin.failedAttempts).toBe(3);
+        expect(admin.lockedUntil).not.toBeNull();
+      }),
+    TOPE_E2E,
+  );
+
+  it(
     'enmascara el contacto de la empresa en la auditoría y acepta los opcionales vacíos',
     () =>
       conApp(prisma, async ({ enviar, reautenticar, bd }) => {
