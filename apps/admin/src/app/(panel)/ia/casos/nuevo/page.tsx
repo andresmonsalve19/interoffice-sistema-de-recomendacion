@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, Suspense, useEffect, useRef, useState } from 'react';
-import { ENLACE, ENLACE_SUELTO, ErrorCarga } from '../../../../../componentes/tabla';
+import { EnlaceRegreso } from '../../../../../componentes/regreso';
+import { ENLACE, ErrorCarga } from '../../../../../componentes/tabla';
 import { AreaTexto, Aviso, Boton, Casilla, RegionMensaje } from '../../../../../componentes/ui';
 import { ErrorPanel, segmento } from '../../../../../lib/api';
 import { fechaLarga, numero } from '../../../../../lib/catalogo';
@@ -40,16 +41,9 @@ function CasoNuevo() {
   const lleno = activos.datos !== null && activos.datos.activos >= activos.datos.maximoActivos;
 
   const volver = desdeConversacion ? (
-    <Link
-      href={`/conversaciones/${conversacion}`}
-      className={`self-start text-sm ${ENLACE_SUELTO}`}
-    >
-      Volver a la conversación
-    </Link>
+    <EnlaceRegreso href={`/conversaciones/${conversacion}`} destino="Conversación" />
   ) : (
-    <Link href="/ia/casos" className={`self-start text-sm ${ENLACE_SUELTO}`}>
-      Volver a la memoria de casos
-    </Link>
+    <EnlaceRegreso href="/ia/casos" destino="Casos exitosos" />
   );
   const aMano = (
     <Link href="/ia/casos/nuevo" className={ENLACE}>
@@ -64,7 +58,7 @@ function CasoNuevo() {
         Ya hay {activos.datos?.activos.toLocaleString('es-CO')} casos activos, el máximo. Retire uno
         en la{' '}
         <Link href="/ia/casos?estado=ACTIVO" className={ENLACE}>
-          memoria de casos
+          lista de casos exitosos
         </Link>{' '}
         antes de guardar otro.
       </Aviso>
@@ -107,7 +101,7 @@ function CasoNuevo() {
   const borradoEl = datosBorrado ? fechaLarga(datosBorrado.borraEl) : '';
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-[18px]">
       {volver}
       <div>
         <h1 className="text-[28px] leading-tight font-bold text-indigo">Nuevo caso exitoso</h1>

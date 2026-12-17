@@ -225,6 +225,19 @@ export function fechaHora(iso: string): string {
   return FECHA_HORA.format(fecha).replace(/\s([ap])\.\s?m\./g, '\u00a0$1.\u00a0m.');
 }
 
+const FECHA_CORTA = new Intl.DateTimeFormat('es-CO', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  timeZone: 'America/Bogota',
+});
+
+/** Solo la fecha, en números y en la hora de Colombia («02/12/2026»). `''` si la fecha no sirve. */
+export function fechaCorta(iso: string): string {
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime()) ? '' : FECHA_CORTA.format(fecha);
+}
+
 const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
   dateStyle: 'long',
   timeZone: 'America/Bogota',

@@ -24,9 +24,11 @@ export const AGENTES = [
 export type Agente = (typeof AGENTES)[number];
 
 /** Nombre y responsabilidad de cada agente, de docs/04 §2. */
-export const AGENTE: Record<Agente, { nombre: string; tarea: string }> = {
+export const AGENTE: Record<Agente, { nombre: string; tarea: string; apodo?: string }> = {
   ASESOR: {
     nombre: 'Asesor',
+    /** Como lo llama el cliente (B86): «Asesor (Offi)» en la tabla y «Offi para el cliente». */
+    apodo: 'Offi',
     tarea: 'Orquestador: entrevista al cliente, recomienda y delega en los demás.',
   },
   REPUESTOS: {
@@ -498,6 +500,42 @@ export function describirPrueba(
         lineas,
       };
   }
+}
+
+/**
+ * El resultado de la prueba como lo muestra el diseño (PanelAgente `.resp`): «Respondió
+ * gpt-5.4-mini» en negrita y, debajo, «1,2 s · 18 tokens de entrada · 6 de salida». Las notas
+ * explican un respaldo, un modelo sin precio o por qué falló cada intento.
+ */
+export function vistaPrueba(
+  resultado: ResultadoPrueba,
+  { economico = false }: { economico?: boolean } = {},
+): {
+  tono: 'exito' | 'advertencia' | 'error';
+  titulo: string;
+  detalle: string | null;
+  notas: string[];
+} {
+  if (!resultado.ok) {
+    const { titulo, lineas } = describirPrueba(resultado, { economico });
+    return { tono: 'error', titulo, detalle: null, notas: lineas };
+  }
+  const { modelo, respaldo } = resultado.respondio;
+  const notas: string[] = [];
+  if (respaldo) notas.push('El modelo principal falló: respondió el respaldo.');
+  if (resultado.sinPrecio) {
+    notas.push(
+      'Este modelo no tiene precio registrado: su gasto queda en 0 y el presupuesto no lo cuenta.',
+    );
+  }
+  return {
+    tono: notas.length > 0 ? 'advertencia' : 'exito',
+    titulo: `Respondió ${modelo}${economico ? ' (modelo económico)' : ''}`,
+    detalle: `${segundos(resultado.duracionMs)} · ${resultado.tokensEntrada.toLocaleString(
+      'es-CO',
+    )} tokens de entrada · ${resultado.tokensSalida.toLocaleString('es-CO')} de salida`,
+    notas,
+  };
 }
 
 // --- Propuestas del optimizador (tarea 7.4, ADR-028) ---
