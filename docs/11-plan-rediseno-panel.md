@@ -141,16 +141,16 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - «Paquetes que la incluyen» y «Eliminar el producto» con su regla.
 - [x] 2.5 Listas de precios (`PanelListas`): tabla de listas con vigencia, acceso, precios y clientes; detalle con sus datos y productos y paquetes con precio editable. Texto de acceso adaptado (decisión 1).
 - [x] 2.6 Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
-- [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). Queda en B95 si la imagen principal se puede quitar.
+- [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). B95 respondida: la imagen principal no se quita, solo se cambia.
 
 ### Etapa 3 · Clientes (0.16.0)
-- [ ] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista y estado), tabla y «Nuevo cliente».
-- [ ] 3.2 Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
-- [ ] 3.3 Ficha:
+- [x] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista, tipo y estado; §5), tabla y «Nuevo cliente».
+- [x] 3.2 Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
+- [x] 3.3 Ficha:
   - datos del cliente, y origen, autorización de datos, cotizaciones y fecha de creación;
   - tarjeta «Contraseña» con el estilo del diseño (decisión 1);
   - «Eliminar al cliente» (supresión de datos) con reautenticación.
-- [ ] 3.4 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
+- [x] 3.4 Auditoría de diseño, revisiones (código y UI; la API no cambió, sin revisión de seguridad) y 6 e2e. Hecho el 2026-12-16.
 
 ### Etapa 4 · Importaciones (0.17.0)
 - [ ] 4.1 Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.
@@ -250,6 +250,12 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - ~~**Etapa 2:** lo de hoy que el diseño no muestra.~~ **Respondida (2026-12-16):** se conservan con el estilo nuevo el botón «Inventario» de cada fila de Productos, «Quitar» un precio y el filtro «Mostrar: productos o paquetes» en el detalle de la lista. La etiqueta «Prueba» sale solo en la ficha, como el diseño.
 - ~~**Etapa 2:** dónde se ven las demás imágenes del producto.~~ **Respondida (2026-12-16):** en miniaturas debajo de la principal, cada una con «Hacer principal» y «Quitar». «Cambiar la imagen» reemplaza la principal.
 - ~~**Etapa 2:** lo de hoy que la ficha del diseño no muestra.~~ **Respondida (2026-12-16):** se conservan «Disponible desde» y «Nota de stock» (solo con Agotado o Próximamente, debajo de Motivo) y las características, solo para leer.
+- ~~**Etapa 3:** filtros, etiqueta «Prueba», textos del código al correo y «Última modificación».~~ **Respondida (2026-12-16):**
+  - filtros: Buscar, Lista, Tipo y Estado; se quita «Datos de prueba»;
+  - «Prueba» solo en la ficha, como el diseño y Productos;
+  - textos adaptados: sin la nota del código de la lista 2; Correo dice «Aquí le llegan las cotizaciones y los avisos de su contraseña.»; la tarjeta «Contraseña» de hoy reemplaza a «Códigos equivocados», con el estilo del diseño;
+  - se conserva «Última modificación» en la tarjeta del cliente;
+  - se conservan los enlaces «Sus conversaciones», «Sus cotizaciones» e «Historial de cambios», el aviso de que cambiar documento, correo, lista o activo cierra sus sesiones, y en Activo el texto de hoy («no puede entrar ni ver precios»).
 - **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.

@@ -123,13 +123,15 @@ Nada cambia hasta que usted revise la vista previa y la aplique.
 ### Clientes
 
 - El **documento** del cliente define su lista de precios.
+- La tabla se filtra mientras escribe o elige: buscar (nombre, correo o documento completo), lista, tipo y estado.
+- **Nuevo cliente** crea uno a la vez: tipo, documento (con DV si es NIT), nombre, lista, correo y si está activo. Una empresa siempre va con NIT. Para muchos, use **Importar desde Excel**.
 - La ficha permite cambiar el nombre, el tipo, el documento, el correo, la lista y si está activo. Cambiar el documento, el correo o la lista, o desactivarlo, cierra sus sesiones abiertas.
 - **Contraseña**: cada cliente entra con su documento y su contraseña. La crea él mismo la primera vez que entra (o al registrarse), y le llega un aviso a su correo registrado. Nadie en Interoffice la conoce.
   - La tarjeta «Contraseña» dice si la tiene y desde cuándo, cuántas contraseñas equivocadas se escribieron hoy y si la entrada está bloqueada.
   - **Si el cliente la olvida**, puede recuperarla solo: en el inicio, «¿Olvidó su contraseña?» le envía un enlace a su correo registrado, que sirve 30 minutos. Si ya no usa ese correo, primero actualícelo en la ficha.
-  - **Si no puede usar el correo**, o recibió el aviso sin haberla creado: confirme por teléfono que habla con el cliente, use «Borrar contraseña…» y luego «Borrar contraseña». Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Se cierran sus sesiones y la próxima vez que entre crea una nueva. Avísele que entre pronto: quien entre primero con su documento la crea.
-  - **Si la entrada está bloqueada** por muchas contraseñas equivocadas y el cliente confirma que fue él, «Liberar intentos» se la devuelve. Si no fue él, **no los libere**: le daría más intentos a otra persona. Mejor borre la contraseña para que el cliente cree otra.
-- **Suprimir los datos**: cuando el cliente lo pide (Ley 1581 de habeas data), «Suprimir datos…» y luego «Suprimir» borran sus datos para siempre. Sus conversaciones se anonimizan y sus cotizaciones quedan sin cliente. Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Si solo quiere que deje de entrar, desactívelo.
+  - **Si no puede usar el correo**, o recibió el aviso sin haberla creado: confirme por teléfono que habla con el cliente, use «Borrar contraseña…» y luego «Borrar». Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Se cierran sus sesiones y la próxima vez que entre crea una nueva. Avísele que entre pronto: quien entre primero con su documento la crea.
+  - **Si la entrada está bloqueada** por muchas contraseñas equivocadas y el cliente confirma que fue él, «Poner en cero» se la devuelve. Si no fue él, **no la ponga en cero**: le daría más intentos a otra persona. Mejor borre la contraseña para que el cliente cree otra.
+- **Eliminar al cliente**: también atiende una solicitud de supresión de datos (Ley 1581 de habeas data). «Eliminar cliente…» y luego «Eliminar» borran sus datos para siempre. Sus conversaciones se anonimizan y sus cotizaciones quedan sin cliente. Pide confirmar su identidad, salvo que la haya confirmado hace menos de 5 minutos. Si solo quiere que deje de entrar, desactívelo.
 - Desde la ficha se abren las conversaciones, las cotizaciones y el historial de cambios del cliente.
 
 ## 4. Inteligencia artificial

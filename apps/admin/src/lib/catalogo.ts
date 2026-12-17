@@ -219,7 +219,10 @@ export function numero(valor: number): string {
 /** Fecha y hora de Colombia, la de la empresa, sin importar el reloj del equipo. */
 export function fechaHora(iso: string): string {
   const fecha = new Date(iso);
-  return Number.isNaN(fecha.getTime()) ? '' : FECHA_HORA.format(fecha);
+  if (Number.isNaN(fecha.getTime())) return '';
+  // La hora no se parte («1:53 p.» y «m.» en otra línea): espacios duros dentro de la hora; el
+  // renglón solo se corta después de la coma de la fecha.
+  return FECHA_HORA.format(fecha).replace(/\s([ap])\.\s?m\./g, '\u00a0$1.\u00a0m.');
 }
 
 const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {

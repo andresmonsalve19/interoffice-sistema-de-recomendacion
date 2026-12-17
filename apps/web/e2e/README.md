@@ -40,7 +40,7 @@ los de las corridas anteriores:
 - 30 intentos de contraseña por IP cada 10 minutos.
 - 10 contraseñas equivocadas por cliente y conexión por hora, y 30 por cliente en 24 horas: la
   prueba de lista 2 escribe 1 a propósito. Si se llega al tope, el panel la libera en la ficha del
-  cliente («Liberar intentos»).
+  cliente («Poner en cero»).
 
 Si una prueba muestra "Demasiados intentos", hay que esperar a que pase la ventana.
 

@@ -23,7 +23,14 @@ import {
   Tabla,
   valorDe,
 } from '../../../componentes/tabla';
-import { Boton, Campo, FOCO, RegionMensaje, Selector } from '../../../componentes/ui';
+import {
+  Boton,
+  Campo,
+  ENLACE_SECUNDARIO,
+  FOCO,
+  RegionMensaje,
+  Selector,
+} from '../../../componentes/ui';
 import { segmento } from '../../../lib/api';
 import {
   type Categoria,
@@ -124,10 +131,7 @@ function Productos() {
         total={productos.datos?.total ?? null}
         acciones={
           <>
-            <Link
-              href="/importaciones"
-              className={`inline-flex min-h-11 items-center justify-center rounded-boton border-[1.5px] border-indigo bg-white px-[18px] text-[15px] font-semibold whitespace-nowrap text-indigo hover:bg-lila ${FOCO}`}
-            >
+            <Link href="/importaciones" className={ENLACE_SECUNDARIO}>
               Importar desde Excel
             </Link>
             <Boton
