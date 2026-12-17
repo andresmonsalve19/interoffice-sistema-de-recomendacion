@@ -249,6 +249,8 @@ model ClientSession {
   /// El último uso que anotó la API (a lo sumo uno por minuto). Sin uso por 30 minutos, la sesión
   /// ya no sirve (context/12 B91, `INACTIVIDAD_SESION_CLIENTE_MS`).
   ultimoUsoAt     DateTime  @default(now())
+  /// La primera vez que la sesión agregó algo al carrito (embudo del tablero, ADR-044).
+  carritoAt       DateTime?
   revokedAt       DateTime?
   /// HMAC-SHA256 de la IP con una clave derivada de MASTER_KEY (docs/03 §4).
   ipHash          String
@@ -713,14 +715,36 @@ model DailyVisit {
   visitas Int      @default(0)
 }
 
-/// Cupo del correo de Brevo por día de Colombia (8.6): lo lee el worker con una clave de solo
-/// lectura. `avisadoAt`: ya salió el correo del 80 % ese día.
+/// Cupo del correo de Brevo por día de Colombia (8.6): lo lee el worker con la clave de la API
+/// de Brevo. `avisadoAt`: ya salió el correo del 80 % ese día.
 model EmailQuota {
   dia       DateTime  @id @db.Date
   restantes Int
   cupo      Int
   leidoAt   DateTime
   avisadoAt DateTime?
+}
+
+/// De qué es un correo que sale (etapa 9, ADR-044).
+enum TipoCorreo {
+  COTIZACION
+  CONTRASENA_CLIENTE
+  RECUPERACION
+  CUENTA_ADMIN
+  AVISO_ADMIN
+}
+
+/// Un correo que salió o falló (etapa 9, ADR-044): para repartir el cupo del día por tipo. Sin el
+/// destinatario ni el texto: solo el tipo, cuántos destinatarios (Brevo cuenta cada uno) y si
+/// salió.
+model EmailSent {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  tipo           TipoCorreo
+  destinatarios  Int        @db.SmallInt
+  ok             Boolean
+  createdAt      DateTime   @default(now())
+
+  @@index([createdAt])
 }
 
 /// Carrito de cotización de una sesión (tarea 5.2, ADR-017): lo llena la herramienta
