@@ -2,13 +2,9 @@ import 'reflect-metadata';
 import { appendFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type DynamicModule, Logger, Module } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { AsesorModule } from '../asesor/asesor.module.js';
-import { ConfiguracionModule } from '../app.module.js';
-import { leerEntorno } from '../entorno.js';
-import { IaModule } from '../ia/ia.module.js';
-import { EvaluacionModule } from './evaluacion.module.js';
+import { EvaluacionCliModule } from './cli.module.js';
 import {
   EvaluacionCancelada,
   EvaluacionService,
@@ -57,18 +53,6 @@ async function leerBase(ruta: string): Promise<Reporte | string> {
     return leido.success ? leido.data : 'La base no es un reporte del set dorado.';
   } catch {
     return 'La base no es JSON.';
-  }
-}
-
-@Module({})
-class EvaluacionCliModule {
-  static con(): DynamicModule {
-    const entorno = leerEntorno();
-    return {
-      module: EvaluacionCliModule,
-      // Sin el resto de la app: ni pg-boss, ni rutas, ni correo.
-      imports: [ConfiguracionModule.con(entorno), IaModule.con(), AsesorModule, EvaluacionModule],
-    };
   }
 }
 

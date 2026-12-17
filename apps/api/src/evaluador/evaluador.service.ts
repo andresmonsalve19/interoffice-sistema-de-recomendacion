@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { createHash } from 'node:crypto';
 import {
   Inject,
@@ -21,6 +20,7 @@ import {
   transcripcionParaEvaluar,
 } from '@interoffice/ai';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { uuid7 } from '../comun/uuid7.js';
 import { ENTORNO, PRISMA } from '../configuracion.js';

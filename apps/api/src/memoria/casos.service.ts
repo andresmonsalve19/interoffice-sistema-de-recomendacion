@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { pareceInyeccion, revisarSalida, sinNotaDelGuardian } from '@interoffice/ai';
 import { type ClientePrisma, type EstadoCaso, insertarCaso } from '@interoffice/db';
@@ -9,6 +8,7 @@ import {
   limiteRetencionConversaciones,
   RETENCION_CONVERSACIONES_DIAS,
 } from '@interoffice/shared';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';

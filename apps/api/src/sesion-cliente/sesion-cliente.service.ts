@@ -1,7 +1,7 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma } from '@interoffice/db';
 import { ANOTAR_USO_SESION_MS } from '@interoffice/shared';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { sha256 } from '../auth-admin/codigos.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 

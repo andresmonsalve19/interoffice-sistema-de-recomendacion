@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { CRITERIOS_CRITICOS, CRITERIOS_EVALUADOR, type CriterioEvaluador } from '@interoffice/ai';
 import type {
@@ -10,6 +9,7 @@ import type {
   Prisma,
   ProveedorIA,
 } from '@interoffice/db';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { OPCIONES_EVALUADOR_DEFECTO } from '../evaluador/evaluador.service.js';
 import type { Actor } from '../auth-admin/guardia.js';

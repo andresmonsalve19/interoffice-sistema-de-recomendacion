@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -25,6 +24,7 @@ import {
   type TrabajoAnalisis,
   type TrabajoAplicacion,
 } from '@interoffice/shared';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, sqlstateCrudo, traducirErrorBd } from '../comun/bd.js';

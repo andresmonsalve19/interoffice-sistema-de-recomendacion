@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { AGENTES_CONVERSACIONALES, AGENTES_OPTIMIZABLES, tocaPoliticas } from '@interoffice/ai';
 import type {
@@ -9,6 +8,7 @@ import type {
   Prisma,
 } from '@interoffice/db';
 import { z } from 'zod';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
