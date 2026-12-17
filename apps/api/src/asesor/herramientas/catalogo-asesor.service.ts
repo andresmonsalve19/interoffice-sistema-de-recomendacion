@@ -374,9 +374,10 @@ export class CatalogoAsesorService {
 
     const lexicos = puntajesPorPalabras(texto, candidatos);
     const hayCodigoExacto = lexicos.some((l) => l.puntaje >= PESOS_BUSQUEDA.codigoExacto);
-    // Ninguno tiene todas las palabras ni el código: lo buscaron y no está (etapa 8, ADR-043),
-    // aunque por significado salgan otros parecidos.
-    if (!hayConTodasLasPalabras(texto, candidatos)) {
+    // Ningún producto activo tiene todas las palabras ni el código: lo buscaron y no está (etapa
+    // 8, ADR-043), aunque por significado salgan otros parecidos. Con todo el catálogo, no con los
+    // filtrados: un agotado o una categoría mal elegida no es «no lo tenemos».
+    if (!hayConTodasLasPalabras(texto, catalogo)) {
       await this.registrarSinResultado(texto, contexto);
     }
     const semanticos = hayCodigoExacto

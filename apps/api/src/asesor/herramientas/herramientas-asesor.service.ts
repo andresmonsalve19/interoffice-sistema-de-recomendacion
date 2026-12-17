@@ -75,6 +75,8 @@ export class HerramientasAsesorService {
             cantidad,
           },
           'ASESOR',
+          'fijar',
+          contexto.conversacionId ?? undefined,
         ),
     };
   }

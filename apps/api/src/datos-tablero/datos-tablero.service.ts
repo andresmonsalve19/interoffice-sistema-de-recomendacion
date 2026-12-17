@@ -4,6 +4,7 @@ import { diaEnColombia } from '../comun/fecha-colombia.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import { CotizacionesService } from '../cotizaciones/cotizaciones.service.js';
 import type { SesionValidada } from '../sesion-cliente/sesion-cliente.service.js';
+import { vinculoDeSeguimiento } from './seguimiento.js';
 
 /**
  * Datos que la web manda para el tablero del Inicio (docs/11 etapa 8, ADR-043): las visitas a la
@@ -28,19 +29,14 @@ export class DatosTableroService {
 
   /**
    * El clic en «Hablar con un asesor», con el valor del carrito sin IVA de la lista de la sesión
-   * (nunca uno que mande la web) y la conversación más reciente de la sesión.
+   * (nunca uno que mande la web). El cliente y la conversación más reciente van solo si su
+   * autorización de datos lo cubre (`vinculoDeSeguimiento`, Ley 1581).
    */
   async contacto(sesion: SesionValidada): Promise<void> {
     const carrito = await this.cotizaciones.carrito(sesion);
-    const conversacion = await this.bd.conversation.findFirst({
-      where: { clientSessionId: sesion.id },
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true },
-    });
     await this.bd.contactClick.create({
       data: {
-        clientId: sesion.clienteVerificadoId,
-        conversationId: conversacion?.id ?? null,
+        ...(await vinculoDeSeguimiento(this.bd, sesion)),
         valorCarrito: carrito.totales.subtotal,
         lineasCarrito: carrito.lineas.length,
       },

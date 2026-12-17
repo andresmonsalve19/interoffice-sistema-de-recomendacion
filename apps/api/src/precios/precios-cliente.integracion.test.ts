@@ -1,3 +1,4 @@
+import { VisitaController } from '../datos-tablero/datos-tablero.controller.js';
 import { createHash, randomInt } from 'node:crypto';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { ModulesContainer } from '@nestjs/core';
@@ -312,14 +313,19 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       expect((await precios(contexto.web, otra.galleta, [id])).statusCode).toBe(200);
     }));
 
-  it('toda ruta bajo /api/cliente, salvo la identificación y las fotos, pasa por GuardiaCliente', () =>
+  it('toda ruta bajo /api/cliente, salvo la identificación, las fotos y la visita, pasa por GuardiaCliente', () =>
     conApp(prisma, ({ app }) => {
       const sinGuardia: string[] = [];
       let revisadas = 0;
       for (const modulo of app.get(ModulesContainer).values()) {
         for (const { metatype } of modulo.controllers.values()) {
-          // La identificación crea la sesión; las fotos del catálogo son públicas (docs/03 §29).
-          const publicos: unknown[] = [IdentificacionController, ImagenesPublicasController];
+          // La identificación crea la sesión; las fotos del catálogo son públicas (docs/03 §29) y
+          // la visita a la entrada es un contador sin sesión (ADR-043).
+          const publicos: unknown[] = [
+            IdentificacionController,
+            ImagenesPublicasController,
+            VisitaController,
+          ];
           if (typeof metatype !== 'function' || publicos.includes(metatype)) continue;
           const base = String(Reflect.getMetadata(PATH_METADATA, metatype) ?? '');
           if (!/^\/?api\/cliente(\/|$)/.test(base)) continue;

@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   clientePruebas,
@@ -8,6 +8,8 @@ import {
   productoEnBd,
   TOPE_E2E,
 } from '../pruebas/app-bd.prueba.js';
+import { REGLAS_DATOS_TABLERO } from './datos-tablero.controller.js';
+import { vinculoDeSeguimiento } from './seguimiento.js';
 
 type Bd = ContextoE2e['bd'];
 
@@ -35,11 +37,31 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
         cabeceras: { origin: 'https://otro.sitio' },
       });
       expect(ajena.statusCode).toBe(403);
+      const otroSitio = await web('POST', '/api/cliente/visita', undefined, {
+        cabeceras: { 'sec-fetch-site': 'cross-site' },
+      });
+      expect(otroSitio.statusCode).toBe(403);
       const filas = await bd.dailyVisit.findMany();
       expect(filas).toHaveLength(1);
       expect(filas[0]?.visitas).toBe(2);
       // Solo el día y el número.
       expect(Object.keys(filas[0] ?? {}).sort()).toEqual(['dia', 'visitas']);
+    }));
+
+  it('limita las visitas por conexión: pasado el tope responde 429 y deja de contar', () =>
+    conApp(prisma, async ({ web, bd }) => {
+      await bd.dailyVisit.deleteMany();
+      const ip = '203.0.113.80';
+      for (let i = 0; i < REGLAS_DATOS_TABLERO.visitaIp.max; i++) {
+        expect((await web('POST', '/api/cliente/visita', undefined, { ip })).statusCode).toBe(204);
+      }
+      expect((await web('POST', '/api/cliente/visita', undefined, { ip })).statusCode).toBe(429);
+      const [fila] = await bd.dailyVisit.findMany();
+      expect(fila?.visitas).toBe(REGLAS_DATOS_TABLERO.visitaIp.max);
+      // Otra conexión sigue contando.
+      expect(
+        (await web('POST', '/api/cliente/visita', undefined, { ip: '203.0.113.81' })).statusCode,
+      ).toBe(204);
     }));
 
   it('el clic en «Hablar con un asesor» guarda el valor del carrito de la lista de la sesión', () =>
@@ -73,18 +95,75 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
       // Un valor que mande la web no se usa: el cuerpo se ignora.
       const clic = await web('POST', '/api/cliente/contacto', { valorCarrito: 1 }, { galleta });
       expect(clic.statusCode).toBe(204);
-      const guardado = await bd.contactClick.findFirstOrThrow({
-        where: { clientId: cliente.id },
-        select: { valorCarrito: true, lineasCarrito: true },
+      // Sin una autorización que cubra el seguimiento (B94 punto 20), sin saber de quién es.
+      const guardados = await bd.contactClick.findMany({
+        select: {
+          valorCarrito: true,
+          lineasCarrito: true,
+          clientId: true,
+          conversationId: true,
+        },
       });
-      expect(Number(guardado.valorCarrito)).toBe(450_000);
-      expect(guardado.lineasCarrito).toBe(1);
-      // El cambio del carrito quedó en su historial, como del cliente.
+      expect(guardados).toHaveLength(1);
+      expect(Number(guardados[0]?.valorCarrito)).toBe(450_000);
+      expect(guardados[0]).toMatchObject({
+        lineasCarrito: 1,
+        clientId: null,
+        conversationId: null,
+      });
+      // El cambio del carrito quedó en su historial, como del cliente y sin el cliente.
       expect(
         await bd.cartEvent.findMany({
-          where: { clientId: cliente.id },
-          select: { tipo: true, origen: true, cantidadDespues: true },
+          where: { productId: id },
+          select: { tipo: true, origen: true, cantidadDespues: true, clientId: true },
         }),
-      ).toEqual([{ tipo: 'AGREGAR', origen: 'CLIENTE', cantidadDespues: 3 }]);
+      ).toEqual([{ tipo: 'AGREGAR', origen: 'CLIENTE', cantidadDespues: 3, clientId: null }]);
+      // Hasta 10 por hora y sesión; después, 429 sin guardar más.
+      for (let i = 1; i < REGLAS_DATOS_TABLERO.contactoSesion.max; i++) {
+        await web('POST', '/api/cliente/contacto', undefined, { galleta });
+      }
+      expect((await web('POST', '/api/cliente/contacto', undefined, { galleta })).statusCode).toBe(
+        429,
+      );
+      expect(await bd.contactClick.count()).toBe(REGLAS_DATOS_TABLERO.contactoSesion.max);
+    }));
+
+  it('con una autorización que cubre el seguimiento, guarda el cliente y su conversación', () =>
+    conApp(prisma, async ({ bd }) => {
+      const l1 = await lista1(bd);
+      const cliente = await bd.client.create({
+        data: {
+          tipo: 'PERSONA_NATURAL',
+          tipoDoc: 'CC',
+          documento: `7${String(randomInt(0, 1e9)).padStart(9, '0')}`,
+          nombre: 'Cliente con seguimiento',
+          email: 'seguimiento@ejemplo.co',
+          priceListId: l1,
+          origen: 'REGISTRO',
+          habeasDataAt: new Date(),
+          habeasDataVersion: 'con-seguimiento',
+          esPrueba: true,
+        },
+        select: { id: true },
+      });
+      const sesion = { id: randomUUID(), clienteVerificadoId: cliente.id };
+      // Sin la versión en la lista (la de hoy está vacía), nada.
+      expect(await vinculoDeSeguimiento(bd, sesion)).toEqual({
+        clientId: null,
+        conversationId: null,
+      });
+      expect(await vinculoDeSeguimiento(bd, sesion, undefined, ['otra'])).toEqual({
+        clientId: null,
+        conversationId: null,
+      });
+      expect(await vinculoDeSeguimiento(bd, sesion, undefined, ['con-seguimiento'])).toEqual({
+        clientId: cliente.id,
+        conversationId: null,
+      });
+      const conversacion = randomUUID();
+      expect(await vinculoDeSeguimiento(bd, sesion, conversacion, ['con-seguimiento'])).toEqual({
+        clientId: cliente.id,
+        conversationId: conversacion,
+      });
     }));
 });

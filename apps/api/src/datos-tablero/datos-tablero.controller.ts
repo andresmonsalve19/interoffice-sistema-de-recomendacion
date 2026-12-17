@@ -12,19 +12,25 @@ import { DatosTableroService } from './datos-tablero.service.js';
 
 const MINUTO = 60_000;
 
-/** Topes de lo que manda la web para el tablero: generosos para una oficina tras una sola IP. */
+/**
+ * Topes de lo que manda la web para el tablero. Una visita es una por pestaña, así que 20 cada
+ * 10 minutos alcanzan para una oficina tras una sola IP y achican lo que alguien puede inflar el
+ * contador. Silenciosas: pasarse no es un ataque a una cuenta (docs/03 §15), solo deja de contar.
+ */
 export const REGLAS_DATOS_TABLERO = {
   visitaIp: {
     nombre: 'visita-ip',
-    max: 60,
+    max: 20,
     ventanaMs: 10 * MINUTO,
     mensaje: 'Demasiadas solicitudes desde esta conexión. Espere unos minutos.',
+    silenciosa: true,
   },
   contactoSesion: {
     nombre: 'contacto-sesion',
     max: 10,
     ventanaMs: 60 * MINUTO,
     mensaje: 'Demasiadas solicitudes. Espere unos minutos.',
+    silenciosa: true,
   },
 } as const satisfies Record<string, Regla>;
 
