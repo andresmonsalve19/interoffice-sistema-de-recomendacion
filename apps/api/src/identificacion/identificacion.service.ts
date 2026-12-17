@@ -634,19 +634,34 @@ export class IdentificacionService {
     await this.bd.$transaction(async (tx) => {
       // En fila: dos aceptaciones a la vez (o una supresión) no se pisan.
       const filas = await tx.$queryRaw<
-        { habeasDataVersion: string | null; seguimientoVersion: string | null }[]
+        {
+          habeasDataVersion: string | null;
+          seguimientoVersion: string | null;
+          seguimientoAt: Date | null;
+        }[]
       >`
-        SELECT "habeasDataVersion", "seguimientoVersion" FROM "Client"
+        SELECT "habeasDataVersion", "seguimientoVersion", "seguimientoAt" FROM "Client"
         WHERE id = ${sesion.clienteVerificadoId}::uuid FOR UPDATE`;
-      const antes = filas[0];
-      if (!antes) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
-      if (antes.habeasDataVersion === VERSION_HABEAS_DATA) return;
+      const fila = filas[0];
+      if (!fila) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+      if (fila.habeasDataVersion === VERSION_HABEAS_DATA) return;
+      const antes = {
+        habeasDataVersion: fila.habeasDataVersion,
+        seguimientoVersion: fila.seguimientoVersion,
+      };
+      // Si ya tenía el seguimiento vigente, se conserva desde cuándo: lo de ese tiempo sigue
+      // siendo suyo con nombre.
+      const seguimientoAt = !aceptaSeguimiento
+        ? null
+        : fila.seguimientoVersion === VERSION_SEGUIMIENTO && fila.seguimientoAt
+          ? fila.seguimientoAt
+          : ahora;
       const despues = await tx.client.update({
         where: { id: sesion.clienteVerificadoId },
         data: {
           habeasDataAt: ahora,
           habeasDataVersion: VERSION_HABEAS_DATA,
-          seguimientoAt: aceptaSeguimiento ? ahora : null,
+          seguimientoAt,
           seguimientoVersion: aceptaSeguimiento ? VERSION_SEGUIMIENTO : null,
         },
         select: { habeasDataVersion: true, seguimientoVersion: true },

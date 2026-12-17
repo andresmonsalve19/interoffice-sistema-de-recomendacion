@@ -37,3 +37,9 @@ export const SEGUIMIENTO_RIESGO_ASUMIDO = false;
 
 /** Tope de cambios del carrito guardados en 24 horas: un abuso no llena el disco (ADR-043). */
 export const TOPE_EVENTOS_CARRITO_DIA = 20_000;
+
+/**
+ * El `ipHash` de las sesiones del set dorado, del optimizador y de «volver a medir»: no es una
+ * conexión real. Lo usan la API (para no contarlas) y el worker (para no borrar la marca).
+ */
+export const IP_EVALUACION = 'evaluacion';

@@ -54,6 +54,8 @@ export default function PaginaCliente() {
   const cliente = useConsulta<ClienteDetalle>(valido ? `clientes/${segmento(id)}` : null);
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   useTitulo(cliente.datos?.nombre ?? null, 'Clientes');
+  /** La sección queda con el aviso tras retirarlo, para que el foco no se pierda. */
+  const [seguimientoRetirado, setSeguimientoRetirado] = useState(false);
 
   const volver = <EnlaceRegreso href="/clientes" destino="Clientes" />;
   if (!valido) {
@@ -120,8 +122,14 @@ export default function PaginaCliente() {
             />
             <div className="flex min-w-0 flex-[2_1_300px] flex-col gap-[18px]">
               <Registro cliente={datos} />
-              {datos.seguimientoVersion ? (
-                <RetirarSeguimiento cliente={datos} alRetirar={() => cliente.recargar()} />
+              {datos.seguimientoVersion || seguimientoRetirado ? (
+                <RetirarSeguimiento
+                  cliente={datos}
+                  alRetirar={() => {
+                    setSeguimientoRetirado(true);
+                    cliente.recargar();
+                  }}
+                />
               ) : null}
               <Contrasena idCliente={datos.id} />
               <Eliminar cliente={datos} />
@@ -617,7 +625,6 @@ function Contrasena({ idCliente }: { idCliente: string }) {
   );
 }
 
-/** «Eliminar al cliente» (supresión, Ley 1581, context/12 B22): borra sus datos; pide reautenticación. */
 /**
  * Retira el seguimiento comercial cuando el cliente lo pide (Ley 1581, revocación; ADR-045):
  * deja de salir con nombre en el tablero y lo guardado con su nombre queda solo como cifras.
@@ -633,6 +640,8 @@ function RetirarSeguimiento({
   const [confirmando, setConfirmando] = useState(false);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const { ocupado, ejecutar } = useEnvio();
+  const aviso = useRef<HTMLDivElement>(null);
+  const retirado = !cliente.seguimientoVersion;
 
   function retirar() {
     void ejecutar(async () => {
@@ -643,7 +652,10 @@ function RetirarSeguimiento({
           accion: 'retirar el seguimiento comercial',
         });
         setConfirmando(false);
+        setMensaje({ texto: 'Seguimiento comercial retirado.', tono: 'exito' });
         alRetirar();
+        // El botón desaparece: el foco pasa al aviso.
+        requestAnimationFrame(() => aviso.current?.focus());
       } catch (error) {
         setConfirmando(false);
         setMensaje(resultadoDeError(error));
@@ -654,16 +666,21 @@ function RetirarSeguimiento({
   return (
     <Seccion titulo="Seguimiento comercial">
       <p className={AYUDA}>
-        Si el cliente pide que no lo contacten más, retire aquí su permiso. Deja de salir con su
-        nombre en el Inicio, y lo que hizo en el asesor queda solo en las cifras. Para volver a
-        darlo, el cliente tendría que aceptarlo otra vez.
+        {retirado ? 'Ya no tiene el seguimiento. ' : null}Si el cliente pide que no lo contacten
+        más, retire aquí su permiso. Deja de salir con su nombre en el Inicio, y lo que hizo en el
+        asesor queda solo en las cifras. Para volver a darlo, el cliente tendría que aceptarlo otra
+        vez.
       </p>
-      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-      <div>
-        <Boton variante="secundario" onClick={() => setConfirmando(true)}>
-          Retirar el seguimiento…
-        </Boton>
+      <div ref={aviso} tabIndex={-1} className="outline-none">
+        <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
       </div>
+      {retirado ? null : (
+        <div>
+          <Boton variante="secundario" onClick={() => setConfirmando(true)}>
+            Retirar el seguimiento…
+          </Boton>
+        </div>
+      )}
       <Dialogo
         abierto={confirmando}
         alCerrar={() => {
@@ -695,6 +712,7 @@ function RetirarSeguimiento({
   );
 }
 
+/** «Eliminar al cliente» (supresión, Ley 1581, context/12 B22): borra sus datos; pide reautenticación. */
 function Eliminar({ cliente }: { cliente: ClienteDetalle }) {
   const { pedir } = useSesion();
   const router = useRouter();

@@ -20,15 +20,13 @@ import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   COLA_RETENCION_CONVERSACIONES,
   CRON_RETENCION_CONVERSACIONES,
+  IP_EVALUACION,
   limiteBorradoHasta,
   SEGUIMIENTO_RIESGO_ASUMIDO,
   VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
   ZONA_RETENCION_CONVERSACIONES,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
-
-/** La marca de las sesiones de las evaluaciones (`IP_EVALUACION` de la API): no es una huella. */
-const IP_EVALUACION = 'evaluacion';
 import { sinAvisoKuma, type AvisarKuma } from '../aviso-kuma.js';
 
 /** El panel calcula con este horario cuándo se borra cada caso (`fechaBorradoConversacion`). */

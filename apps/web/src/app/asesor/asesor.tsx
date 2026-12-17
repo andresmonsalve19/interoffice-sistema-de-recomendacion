@@ -236,6 +236,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const tipoSesion = useRef<EstadoSesion['tipo']>('cargando');
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [borrador, setBorrador] = useState('');
+  /** Lo escrito, también cuando el campo no está en pantalla (la autorización, cargando). */
+  const borradorRef = useRef('');
+  useEffect(() => {
+    borradorRef.current = borrador;
+  }, [borrador]);
   // El borrador volvió de la sesión anterior: se dice, con un botón para borrarlo (docs/03 §32).
   const [recuperado, setRecuperado] = useState(false);
   // De quién es lo escrito (la etiqueta del cliente) y lo último que hizo la persona: el borrador
@@ -317,7 +322,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       // llega al canal de esta.
       if (terminada && !saliendoRef.current) {
         // Lo que no llegó a enviarse vuelve también al campo, antes de lo escrito después.
-        const escrito = campo.current?.value ?? '';
+        const escrito = campo.current?.value ?? borradorRef.current;
         const texto = [enviado, escrito].filter((t) => t.trim()).join('\n\n');
         marcarFinSesion(texto, { etiqueta: etiqueta.current, actividad: actividad.current });
       }
@@ -518,6 +523,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   useEffect(() => {
     const alPedir = () => {
       if (tipoSesion.current !== 'listo') return;
+      setErrorEnvio(null);
       setSesion({ tipo: 'cargando' });
       setIntento((n) => n + 1);
     };
