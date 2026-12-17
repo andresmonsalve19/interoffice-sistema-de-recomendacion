@@ -389,7 +389,16 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         select: { antes: true, despues: true },
       });
       expect(fila).toEqual({
-        antes: { tipo: 'EMPRESA', tipoDoc: 'NIT', priceListId: a, activo: true, origen: 'ADMIN' },
+        // Las versiones de las autorizaciones quedan como prueba del consentimiento (nulas aquí).
+        antes: {
+          tipo: 'EMPRESA',
+          tipoDoc: 'NIT',
+          priceListId: a,
+          activo: true,
+          origen: 'ADMIN',
+          habeasDataVersion: null,
+          seguimientoVersion: null,
+        },
         despues: null,
       });
       expect((await enviar('DELETE', url)).statusCode).toBe(404);

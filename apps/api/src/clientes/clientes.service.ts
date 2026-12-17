@@ -30,6 +30,8 @@ const CAMPOS = {
   origen: true,
   habeasDataAt: true,
   habeasDataVersion: true,
+  seguimientoAt: true,
+  seguimientoVersion: true,
   activo: true,
   esPrueba: true,
   createdAt: true,

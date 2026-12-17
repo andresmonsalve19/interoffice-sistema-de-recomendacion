@@ -45,7 +45,8 @@ import {
 import { contarVisita } from '../lib/datos-tablero';
 import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion } from '../lib/sesion';
-import { AUTORIZACION_DATOS } from '../lib/textos';
+import { TextoAutorizacion } from '../componentes/autorizacion';
+import { AUTORIZACION_DATOS, SEGUIMIENTO_COMERCIAL } from '../lib/textos';
 
 /** Lo que se anuncia mientras se envía (el botón cambia de texto, pero eso no se lee solo). */
 const TEXTO_ENVIANDO: Record<Envio, string> = {
@@ -152,6 +153,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
   const [nombre, setNombre] = useState('');
   const [correo, setCorreo] = useState('');
   const [autoriza, setAutoriza] = useState(false);
+  const [seguimiento, setSeguimiento] = useState(false);
   const [contrasena, setContrasena] = useState('');
   const [confirmacion, setConfirmacion] = useState('');
 
@@ -375,6 +377,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
       contrasena: valorDe(evento, 'contrasena') ?? contrasena,
       confirmacion: valorDe(evento, 'confirmacion') ?? confirmacion,
       autorizaDatos: autoriza,
+      aceptaSeguimiento: seguimiento,
     });
     if (!revisado.ok) {
       marcarErrores(revisado.errores);
@@ -800,7 +803,18 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             }}
             error={errores.autorizaDatos ?? null}
             etiqueta={AUTORIZACION_DATOS.etiqueta}
-            ayuda={AUTORIZACION_DATOS.texto}
+            ayuda={AUTORIZACION_DATOS.resumen}
+          />
+          <TextoAutorizacion />
+          <Casilla
+            name="aceptaSeguimiento"
+            checked={seguimiento}
+            onChange={(e) => {
+              if (enviando) return;
+              setSeguimiento(e.target.checked);
+            }}
+            etiqueta={SEGUIMIENTO_COMERCIAL.etiqueta}
+            ayuda={SEGUIMIENTO_COMERCIAL.texto}
           />
           {/* Errores del documento (la API lo revisa otra vez al registrar). */}
           {paso.origen === 'no_encontrado' && (errores.documento || errores.dv) ? (

@@ -1,5 +1,10 @@
 import { expect, type Page, test } from '@playwright/test';
-import { CONTRASENA_E2E, esperarVerificacion, prepararContexto } from './entrar';
+import {
+  aceptarAutorizacionSiPide,
+  CONTRASENA_E2E,
+  esperarVerificacion,
+  prepararContexto,
+} from './entrar';
 import { esperarCorreo } from './mailpit';
 
 /**
@@ -48,6 +53,7 @@ test('crea la cuenta desde el inicio, olvida la contraseña y la cambia con el e
   await esperarVerificacion(page);
   await page.getByRole('button', { name: 'Crear mi cuenta' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   await salir(page);
 
   // Olvidó la contraseña: desde el paso de la contraseña pide el enlace.
@@ -93,6 +99,7 @@ test('crea la cuenta desde el inicio, olvida la contraseña y la cambia con el e
   await page.getByLabel('Repita la contraseña').fill(CONTRASENA_NUEVA);
   await page.getByRole('button', { name: 'Guardar y entrar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   const aviso = await esperarCorreo(correo, ASUNTO_CAMBIADA, desde);
   expect(aviso.texto).not.toContain(CONTRASENA_NUEVA);
   await salir(page);
@@ -114,6 +121,7 @@ test('crea la cuenta desde el inicio, olvida la contraseña y la cambia con el e
   await esperarVerificacion(page);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   await salir(page);
 });
 

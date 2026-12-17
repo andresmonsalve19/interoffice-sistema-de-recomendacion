@@ -1,3 +1,4 @@
+import { VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { randomInt, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -84,6 +85,9 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
           priceListId: l1,
           origen: 'ADMIN',
           esPrueba: true,
+          // Aceptó la casilla del seguimiento comercial: el clic se guarda con él (B94 punto 20).
+          seguimientoAt: new Date(),
+          seguimientoVersion: VERSION_SEGUIMIENTO,
         },
         select: { id: true, documento: true },
       });
@@ -227,13 +231,16 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
           priceListId: l1,
           origen: 'REGISTRO',
           habeasDataAt: new Date(),
-          habeasDataVersion: 'con-seguimiento',
+          habeasDataVersion: 'borrador-2026-12',
+          // La casilla aparte del seguimiento comercial, con una versión de prueba.
+          seguimientoAt: new Date(),
+          seguimientoVersion: 'con-seguimiento',
           esPrueba: true,
         },
         select: { id: true },
       });
       const sesion = { id: randomUUID(), clienteVerificadoId: cliente.id };
-      // Sin la versión en la lista (la de hoy está vacía), nada.
+      // Sin su versión en la lista (la de hoy es otra), nada.
       expect(await vinculoDeSeguimiento(bd, sesion, undefined, { riesgoAsumido: false })).toEqual({
         clientId: null,
         conversationId: null,

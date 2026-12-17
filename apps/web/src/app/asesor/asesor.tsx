@@ -54,6 +54,7 @@ import {
   MENSAJE_SALIDA,
   salir,
 } from '../../lib/sesion';
+import { AutorizacionPendiente } from './autorizacion-pendiente';
 import { AvisoInactividad } from './aviso-inactividad';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
@@ -66,7 +67,9 @@ import { HASH_VISTA, TITULO_VISTA, type Vista, vistaDeHash } from './vistas';
 type EstadoSesion =
   | { tipo: 'cargando' }
   | { tipo: 'error'; mensaje: string }
-  | { tipo: 'listo'; nombre: string | null };
+  | { tipo: 'listo'; nombre: string | null }
+  /** Entró, pero falta aceptar la autorización de datos vigente (B94 punto 20). */
+  | { tipo: 'autorizacion'; nombre: string | null };
 
 type EstadoTarjetas = 'sin' | 'cargando' | 'listas' | 'error';
 
@@ -376,7 +379,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     const c = new AbortController();
     leerSesion(c.signal)
       .then((s) => {
-        if (s.estado === 'ACCESO') {
+        if (s.estado === 'ACCESO' && s.autorizacionPendiente) {
+          huella.current = s.huella;
+          etiqueta.current = s.etiqueta;
+          setSesion({ tipo: 'autorizacion', nombre: s.nombre });
+        } else if (s.estado === 'ACCESO') {
           huella.current = s.huella;
           etiqueta.current = s.etiqueta;
           setSesion({ tipo: 'listo', nombre: s.nombre });
@@ -1069,6 +1076,22 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       inicialAbierto={rielAbierto}
     />
   );
+
+  if (sesion.tipo === 'autorizacion') {
+    return (
+      <Marco riel={riel} derecha={null}>
+        <AutorizacionPendiente
+          nombre={sesion.nombre}
+          alAceptar={() => {
+            setSesion({ tipo: 'cargando' });
+            setIntento((n) => n + 1);
+          }}
+          alSalir={() => void cerrar()}
+        />
+        <RegionMensaje mensaje={errorSalir} />
+      </Marco>
+    );
+  }
 
   if (sesion.tipo !== 'listo') {
     return (

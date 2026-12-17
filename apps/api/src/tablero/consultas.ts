@@ -41,7 +41,7 @@ export interface ReglaSeguimiento {
  */
 export function conSeguimiento(regla: ReglaSeguimiento): Prisma.Sql {
   return Prisma.sql`(${regla.riesgoAsumido}::boolean
-    OR cl."habeasDataVersion" = ANY(${[...regla.versiones]}::text[]))`;
+    OR cl."seguimientoVersion" = ANY(${[...regla.versiones]}::text[]))`;
 }
 
 /** La hora local de Colombia de una columna guardada en UTC. */

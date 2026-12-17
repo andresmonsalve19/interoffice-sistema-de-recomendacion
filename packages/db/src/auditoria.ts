@@ -54,6 +54,9 @@ export const CAMPOS_AUDITABLES = {
     'tieneContrasena',
     'intentosFallidos',
     'sesionesCerradas',
+    // Las versiones de las autorizaciones que aceptó (prueba del consentimiento), sin fechas.
+    'habeasDataVersion',
+    'seguimientoVersion',
   ],
   // Importaciones (3.5): sin el nombre del archivo, que lo escribe quien lo arma, ni las filas.
   // Los conteos los arma el worker con el resumen del plan.

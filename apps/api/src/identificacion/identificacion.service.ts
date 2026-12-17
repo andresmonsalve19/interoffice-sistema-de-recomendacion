@@ -8,6 +8,7 @@ import {
   RUTA_RESTABLECER,
   type SesionCliente,
   VERSION_HABEAS_DATA,
+  VERSION_SEGUIMIENTO,
   VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -63,6 +64,8 @@ export interface Registro extends Identificacion {
   nombre: string;
   correo: string;
   contrasena: string;
+  /** Aceptó la casilla aparte del seguimiento comercial. */
+  aceptaSeguimiento: boolean;
 }
 
 type Consultas = Pick<ClientePrisma, 'clientSession' | 'priceList'>;
@@ -351,6 +354,9 @@ export class IdentificacionService {
             origen: 'REGISTRO',
             habeasDataAt: ahora,
             habeasDataVersion: VERSION_HABEAS_DATA,
+            ...(datos.aceptaSeguimiento
+              ? { seguimientoAt: ahora, seguimientoVersion: VERSION_SEGUIMIENTO }
+              : {}),
             contrasenaHash: hash,
             contrasenaAt: ahora,
           },
@@ -361,6 +367,8 @@ export class IdentificacionService {
             priceListId: true,
             activo: true,
             origen: true,
+            habeasDataVersion: true,
+            seguimientoVersion: true,
           },
         });
         await this.auditoria.registrarCambio(
@@ -604,7 +612,50 @@ export class IdentificacionService {
       nombre: cliente.nombre,
       huella,
       etiqueta: this.huellas.etiquetaCliente(sesion.clienteVerificadoId),
+      autorizacionPendiente: sesion.autorizacionPendiente === true,
     };
+  }
+
+  /**
+   * Acepta la autorización vigente y decide la casilla del seguimiento: aceptarla la guarda con
+   * su versión; no aceptarla retira la que hubiera (B94 punto 20). Sin sesión, 401.
+   */
+  async aceptarAutorizacion(
+    token: string | null,
+    aceptaSeguimiento: boolean,
+  ): Promise<SesionCliente> {
+    const sesion = await this.sesiones.sesionValidada(token);
+    if (!sesion) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+    const ahora = new Date(this.reloj());
+    await this.bd.$transaction(async (tx) => {
+      const antes = await tx.client.findUniqueOrThrow({
+        where: { id: sesion.clienteVerificadoId },
+        select: { habeasDataVersion: true, seguimientoVersion: true },
+      });
+      const despues = await tx.client.update({
+        where: { id: sesion.clienteVerificadoId },
+        data: {
+          habeasDataAt: ahora,
+          habeasDataVersion: VERSION_HABEAS_DATA,
+          seguimientoAt: aceptaSeguimiento ? ahora : null,
+          seguimientoVersion: aceptaSeguimiento ? VERSION_SEGUIMIENTO : null,
+        },
+        select: { habeasDataVersion: true, seguimientoVersion: true },
+      });
+      await this.auditoria.registrarCambio(
+        {
+          actorId: null,
+          accion: 'cliente.autorizacion_aceptada',
+          entidad: 'Client',
+          entidadId: sesion.clienteVerificadoId,
+          antes,
+          despues,
+          ip: null,
+        },
+        tx,
+      );
+    });
+    return this.estado(token);
   }
 
   /**

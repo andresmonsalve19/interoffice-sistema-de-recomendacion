@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { calcularDvNit, VERSION_HABEAS_DATA } from '@interoffice/shared';
+import { calcularDvNit, VERSION_HABEAS_DATA, VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   clientePruebas,
@@ -207,6 +207,8 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
           nombre: 'Cliente de prueba',
           huella: HUELLA,
           etiqueta: ETIQUETA,
+          // Lo cargó el admin: nunca aceptó la autorización; el asesor se la pide.
+          autorizacionPendiente: true,
         });
       }));
 
@@ -839,6 +841,105 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         // Después entra con su documento y la contraseña del registro.
         expect((await identificar(web, documento)).json()).toEqual({ estado: 'CONTRASENA' });
         expect((await ingresar(web, documento)).statusCode).toBe(200);
+      }));
+
+    it('el seguimiento comercial es aparte: sin marcar no queda; marcado, con su versión', () =>
+      conApp(prisma, async ({ web, bd }) => {
+        const sin = documentoNuevo();
+        expect((await web('POST', '/api/cliente/registro', registro(sin))).statusCode).toBe(200);
+        const con = documentoNuevo();
+        const marcado = registro(con, {
+          aceptaSeguimiento: true,
+          versionSeguimiento: VERSION_SEGUIMIENTO,
+        });
+        expect((await web('POST', '/api/cliente/registro', marcado)).statusCode).toBe(200);
+        const otra = registro(documentoNuevo(), {
+          aceptaSeguimiento: true,
+          versionSeguimiento: 'vieja',
+        });
+        expect((await web('POST', '/api/cliente/registro', otra)).statusCode).toBe(409);
+        const filas = await bd.client.findMany({
+          where: { documento: { in: [sin, con] } },
+          select: { documento: true, seguimientoVersion: true, seguimientoAt: true },
+        });
+        expect(filas.find((f) => f.documento === sin)).toMatchObject({
+          seguimientoVersion: null,
+          seguimientoAt: null,
+        });
+        expect(filas.find((f) => f.documento === con)?.seguimientoVersion).toBe(
+          VERSION_SEGUIMIENTO,
+        );
+      }));
+
+    it('quien entra con otra versión no usa el asesor hasta aceptar la vigente', () =>
+      conApp(prisma, async ({ web, bd, entrarCliente }) => {
+        const documento = documentoNuevo();
+        expect((await web('POST', '/api/cliente/registro', registro(documento))).statusCode).toBe(
+          200,
+        );
+        await bd.client.updateMany({
+          where: { documento },
+          data: { habeasDataVersion: 'borrador-2026-12' },
+        });
+        const galleta = await entrarCliente(documento, 'CC', { sinAutorizacion: true });
+        expect(
+          cuerpo(await web('GET', '/api/cliente/sesion', undefined, { galleta })),
+        ).toMatchObject({
+          estado: 'ACCESO',
+          autorizacionPendiente: true,
+        });
+        const carrito = await web('GET', '/api/cliente/carrito', undefined, { galleta });
+        expect(carrito.statusCode).toBe(403);
+        expect(cuerpo(carrito)).toMatchObject({ error: 'autorizacion_pendiente' });
+
+        const ruta = '/api/cliente/autorizacion';
+        // Sin sesión, 401; con otra versión del texto, 409; sin aceptar, 400.
+        const base = { autorizaDatos: true, versionAutorizacion: VERSION_HABEAS_DATA };
+        const sinSesion = await web('POST', ruta, { ...base, aceptaSeguimiento: false });
+        expect(sinSesion.statusCode).toBe(401);
+        const vieja = {
+          ...base,
+          versionAutorizacion: 'borrador-2026-12',
+          aceptaSeguimiento: false,
+        };
+        expect((await web('POST', ruta, vieja, { galleta })).statusCode).toBe(409);
+        const sinAceptar = { ...base, autorizaDatos: false, aceptaSeguimiento: false };
+        expect((await web('POST', ruta, sinAceptar, { galleta })).statusCode).toBe(400);
+
+        const acepta = {
+          ...base,
+          aceptaSeguimiento: true,
+          versionSeguimiento: VERSION_SEGUIMIENTO,
+        };
+        const aceptada = await web('POST', ruta, acepta, { galleta });
+        expect(aceptada.statusCode).toBe(200);
+        expect(cuerpo(aceptada)).toMatchObject({ estado: 'ACCESO', autorizacionPendiente: false });
+        expect((await web('GET', '/api/cliente/carrito', undefined, { galleta })).statusCode).toBe(
+          200,
+        );
+        const cliente = await bd.client.findFirstOrThrow({ where: { documento } });
+        expect(cliente).toMatchObject({
+          habeasDataVersion: VERSION_HABEAS_DATA,
+          seguimientoVersion: VERSION_SEGUIMIENTO,
+        });
+        const auditoria = await bd.auditLog.findFirstOrThrow({
+          where: { entidadId: cliente.id, accion: 'cliente.autorizacion_aceptada' },
+          select: { antes: true, despues: true, actorId: true },
+        });
+        expect(auditoria).toEqual({
+          actorId: null,
+          antes: { habeasDataVersion: 'borrador-2026-12', seguimientoVersion: null },
+          despues: {
+            habeasDataVersion: VERSION_HABEAS_DATA,
+            seguimientoVersion: VERSION_SEGUIMIENTO,
+          },
+        });
+
+        // Volver a aceptar sin la casilla retira el seguimiento.
+        await web('POST', ruta, { ...base, aceptaSeguimiento: false }, { galleta });
+        const despues = await bd.client.findFirstOrThrow({ where: { documento } });
+        expect(despues.seguimientoVersion).toBeNull();
+        expect(despues.seguimientoAt).toBeNull();
       }));
 
     it('sin autorizar los datos, sin contraseña, con lista elegida o empresa sin NIT: 400', () =>

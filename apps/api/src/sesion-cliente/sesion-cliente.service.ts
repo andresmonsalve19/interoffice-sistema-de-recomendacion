@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma } from '@interoffice/db';
-import { ANOTAR_USO_SESION_MS } from '@interoffice/shared';
+import { ANOTAR_USO_SESION_MS, VERSION_HABEAS_DATA } from '@interoffice/shared';
 import { AjustesService } from '../ajustes/ajustes.service.js';
 import { sha256 } from '../auth-admin/codigos.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
@@ -18,6 +18,11 @@ export interface SesionValidada {
    * contraseña (ADR-036): no hay visitantes ni sesiones a medias.
    */
   clienteVerificadoId: string;
+  /**
+   * El cliente no ha aceptado la autorización de datos vigente (`VERSION_HABEAS_DATA`): la web
+   * se la muestra y `GuardiaCliente` no deja usar el asesor hasta que la acepte (B94 punto 20).
+   */
+  autorizacionPendiente?: boolean;
 }
 
 /**
@@ -81,7 +86,7 @@ export class SesionClienteService {
         priceListId: true,
         otpVerificadoAt: true,
         ultimoUsoAt: true,
-        client: { select: { activo: true, priceListId: true } },
+        client: { select: { activo: true, priceListId: true, habeasDataVersion: true } },
       },
     });
     if (!sesion) return null;
@@ -110,6 +115,11 @@ export class SesionClienteService {
         data: { ultimoUsoAt: new Date(ahora) },
       });
     }
-    return { id: sesion.id, priceListId: sesion.priceListId, clienteVerificadoId: clientId };
+    return {
+      id: sesion.id,
+      priceListId: sesion.priceListId,
+      clienteVerificadoId: clientId,
+      autorizacionPendiente: cliente.habeasDataVersion !== VERSION_HABEAS_DATA,
+    };
   }
 }

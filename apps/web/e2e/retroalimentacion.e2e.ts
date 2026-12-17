@@ -1,6 +1,6 @@
 import { type CarritoCliente, totalesDe } from '@interoffice/shared';
 import { expect, type Page, test } from '@playwright/test';
-import { prepararContexto } from './entrar';
+import { aceptarAutorizacionSiPide, prepararContexto } from './entrar';
 
 /**
  * Tarea 6.4: calificar una respuesta (👍/👎 con comentario) y «Hablar con un asesor». La sesión,
@@ -285,6 +285,7 @@ test('al llegar al inicio con la sesión de otra persona, no se le pasa el borra
   // Vuelve al inicio, que lo pasa al asesor con la otra sesión: el campo llega vacío.
   await expect(campo).toHaveValue('');
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 });
 

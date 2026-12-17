@@ -437,6 +437,12 @@ function Registro({ cliente }: { cliente: ClienteDetalle }) {
             ? `Aceptada el ${fechaHora(cliente.habeasDataAt)}${cliente.habeasDataVersion ? ` (versión ${cliente.habeasDataVersion})` : ''}`
             : 'Sin registro'}
         </dd>
+        <dt className="font-semibold">Seguimiento comercial</dt>
+        <dd className="m-0 text-suave">
+          {cliente.seguimientoAt
+            ? `Aceptado el ${fechaHora(cliente.seguimientoAt)}${cliente.seguimientoVersion ? ` (versión ${cliente.seguimientoVersion})` : ''}`
+            : 'No lo ha aceptado: no sale con nombre en el tablero'}
+        </dd>
         <dt className="font-semibold">Cotizaciones</dt>
         <dd className="cifra m-0 text-suave">{numero(cliente.cotizaciones)}</dd>
         <dt className="font-semibold">Creado</dt>

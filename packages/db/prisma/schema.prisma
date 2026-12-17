@@ -170,6 +170,11 @@ model Client {
   habeasDataAt      DateTime?
   /// Versión del texto de autorización que aceptó (prueba del consentimiento).
   habeasDataVersion String?
+  /// Cuándo aceptó la casilla aparte y opcional del seguimiento comercial (context/12 B94 punto
+  /// 20). Nulo: no la aceptó o la retiró. Va junto con la versión (CHECK).
+  seguimientoAt      DateTime?
+  /// Versión del texto de esa casilla (`VERSION_SEGUIMIENTO`).
+  seguimientoVersion String?
   activo            Boolean       @default(true)
   esPrueba          Boolean       @default(false)
   /// Hash argon2id (PHC) de la contraseña del cliente (ADR-036). Columna secreta: se omite en
