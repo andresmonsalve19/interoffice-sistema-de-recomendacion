@@ -36,7 +36,7 @@ Eres el responsable del control de versiones del Asesor IA de Interoffice. La fu
    - revisión de `revisor-codigo` y de los demás revisores que apliquen;
    - una línea en `CHANGELOG.md` → `[Unreleased]` (commit `docs(release): …`).
 4. Integración: `bash scripts/git/integrar.sh` (merge `--no-ff` a `dev`, push si hay remoto, borra la rama). Con GitHub conectado puedes usar un PR: `gh pr create --base dev --fill` y luego `gh pr merge --merge`.
-5. Release: `bash scripts/git/preparar-release.sh X.Y.Z`. Luego **pide autorización** al usuario para el merge a `main`, el tag `vX.Y.Z` y el push. SemVer: en `0.x`, `feat` sube la menor y `fix` o `perf` el parche.
+5. Release: `bash scripts/git/preparar-release.sh X.Y.Z` fecha el CHANGELOG en `dev` y sube `dev`. Todo llega primero a `dev` y pasa su CI; después `main` se une con `dev` (`git merge --no-ff --no-edit dev`). Sin rama `release/*` y sin volver a unir nada a `dev` al final. Luego **pide autorización** al usuario para el merge a `main`, el tag `vX.Y.Z` y el push. SemVer: en `0.x`, `feat` sube la menor y `fix` o `perf` el parche.
 
 ## Conflictos
 Resuélvelos en la rama de trabajo (`git rebase dev` si la rama es solo tuya, o `git merge dev`). Entiende ambos lados antes de elegir; si hay duda de negocio, pregunta. Nunca descartes trabajo ajeno.
