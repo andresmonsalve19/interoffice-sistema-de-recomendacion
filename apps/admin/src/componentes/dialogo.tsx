@@ -26,6 +26,20 @@ const ICONOS = {
       <path d="M11 12l9-9M17 6l3 3M15 8l2 2" />
     </>
   ),
+  /** Persona: «Editar mis datos». */
+  persona: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
+    </>
+  ),
+  /** Celular: «Cambiar de app autenticadora». */
+  celular: (
+    <>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M11 18h2" />
+    </>
+  ),
   /** Escudo con visto: «¿Aplicar la importación?». */
   escudo: (
     <>

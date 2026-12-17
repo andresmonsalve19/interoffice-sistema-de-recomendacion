@@ -32,6 +32,8 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
   enmascarado?: boolean;
   /** Texto centrado y en monoespaciada: para códigos (el de recuperación). */
   centrado?: boolean;
+  /** Código de 6 dígitos en un solo campo (diseño de Mi cuenta): 200 px, 18 px y espaciado. */
+  digitos?: boolean;
   /**
    * Marca el campo como inválido sin escribir el error debajo: cuando quien lo usa pone los
    * textos aparte (el DV, en una columna angosta) y los liga con `aria-describedby`.
@@ -46,6 +48,7 @@ export function Campo({
   error,
   enmascarado = false,
   centrado = false,
+  digitos = false,
   invalido = false,
   'aria-describedby': describeAparte,
   ...props
@@ -71,7 +74,7 @@ export function Campo({
           error || invalido ? 'border-error' : 'border-borde-campo'
         } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${
           centrado ? 'text-center font-mono tracking-[0.04em]' : ''
-        } ${
+        } ${digitos ? 'max-w-[200px] text-lg tracking-[.2em]' : ''} ${
           // Números (documento, DV, precios): cifras del mismo ancho, como `.cifra` del diseño.
           props.inputMode === 'numeric' ? 'tabular-nums' : ''
         } ${FOCO}`}

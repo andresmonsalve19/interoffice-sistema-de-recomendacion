@@ -39,6 +39,30 @@ export interface RespuestaReautenticar {
   reautenticacionHasta: string;
 }
 
+/** «Mi cuenta» (GET cuenta). Fechas en ISO 8601. */
+export interface MiCuenta {
+  nombre: string;
+  correo: string;
+  ultimoIngreso: string | null;
+  creada: string;
+  /** Cuándo se configuró la app autenticadora de hoy. */
+  appConfigurada: string | null;
+  codigosRestantes: number;
+  /** Correo nuevo que espera el código que se le envió, o `null`. */
+  correoPendiente: string | null;
+}
+
+/** Paso 1 del cambio de app (POST cuenta/app/nueva y nueva-sin-app). */
+export interface AppNueva {
+  secreto: string;
+  uri: string;
+  vence: string;
+  codigosRestantes?: number;
+}
+
+/** Largo máximo del nombre de una cuenta del panel (`api/auth-admin/cuenta.controller.ts`). */
+export const MAX_NOMBRE_ADMIN = 120;
+
 export interface RespuestaCodigos {
   codigosRecuperacion: string[];
 }

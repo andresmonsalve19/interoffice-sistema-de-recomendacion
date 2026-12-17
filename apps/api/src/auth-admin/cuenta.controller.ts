@@ -11,7 +11,7 @@ import { CuentaService } from './cuenta.service.js';
 import { Reautenticacion, SesionActual } from './guardia.js';
 
 /** Largo máximo del nombre de una cuenta del panel. */
-export const MAX_NOMBRE_ADMIN = 80;
+export const MAX_NOMBRE_ADMIN = 120;
 
 const esquemaDatos = z.strictObject({
   nombre: texto(MAX_NOMBRE_ADMIN).pipe(z.string().min(1, 'Escriba su nombre.')),
