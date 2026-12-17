@@ -8,9 +8,9 @@ Pedido del usuario (2026-12-16):
 
 Este archivo es la fuente de verdad del trabajo: si la conversación se compacta, se sigue desde aquí. Cada tarea terminada se marca `[x]` y ✅ en el mismo commit que la termina, y se actualizan el conteo de su etapa y el resumen de «Avance».
 
-## Avance (al 2026-12-16)
+## Avance (al 2026-12-17)
 
-**5 de 10 etapas hechas y publicadas** · 36 de 63 tareas hechas (57 %) · **Sigue: etapa 6, Seguimiento.**
+**6 de 10 etapas hechas** (5 publicadas; la 6 sale en la v0.19.0) · 37 de 63 tareas hechas (59 %) · **Sigue: etapa 7, Mi cuenta y Configuración.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -19,8 +19,8 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | 3 | Clientes | ✅ Hecha y publicada | v0.16.0 |
 | 4 | Importaciones | ✅ Hecha y publicada | v0.17.0 |
 | 5 | Inteligencia artificial (agentes, claves, gasto y propuestas) | ✅ Hecha y publicada | v0.18.0 |
-| 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ⏭️ Sigue | 0.19.0 |
-| 7 | Mi cuenta y Configuración | ⬜ Pendiente | 0.20.0 |
+| 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha, en `dev`; falta publicar | 0.19.0 |
+| 7 | Mi cuenta y Configuración | ⏭️ Sigue | 0.20.0 |
 | 8 | Datos nuevos para el tablero | ⬜ Pendiente | 0.21.0 |
 | 9 | Inicio: tablero del negocio | ⬜ Pendiente | 0.22.0 |
 | 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
@@ -197,7 +197,7 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **5.4** Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
 - [x] ✅ **5.5** Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 5 de 6 tareas hechas
+### Etapa 6 · Seguimiento (0.19.0) · ✅ Hecha (sale en la v0.19.0, 2026-12-17) · 6 de 6 tareas hechas
 - [x] ✅ **6.1** Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
@@ -207,9 +207,9 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
   - Al empezar la etapa se preguntan la lista de motivos y quién puede marcarlo.
 - [x] ✅ **6.4** Retroalimentación (`PanelRetro`): filtros, resumen del periodo con barra útil y no útil, y tarjetas con el comentario, la respuesta y «Toda la conversación».
 - [x] ✅ **6.5** Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
-- [ ] ⬜ **6.6** Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
+- [x] ✅ **6.6** Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
 
-### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ⬜ Pendiente · 0 de 4 tareas hechas
+### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ⏭️ Sigue · 0 de 4 tareas hechas
 - [ ] ⬜ **7.1** Mi cuenta (`PanelCuenta`):
   - cabecera con iniciales y «Verificación en dos pasos activa»;
   - **editar nombre y correo** (nuevo, con reautenticación);
