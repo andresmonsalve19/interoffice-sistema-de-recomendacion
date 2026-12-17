@@ -4,7 +4,10 @@ import {
   nombreParaSubir,
   pideReautenticacion,
   problemaArchivo,
+  destinoResultado,
+  partirEtiqueta,
   resumenCorto,
+  textoResultado,
   textoFila,
   textoValor,
   TOPE_ARCHIVO,
@@ -24,8 +27,8 @@ describe('pideReautenticacion', () => {
 
 describe('explicacionModo', () => {
   it('dice qué se quita en un reemplazo según el tipo', () => {
-    expect(explicacionModo('CLIENTES', 'REEMPLAZO')).toMatch(/desactiva los clientes/);
-    expect(explicacionModo('LISTA', 'REEMPLAZO')).toMatch(/quita de la lista los precios/);
+    expect(explicacionModo('CLIENTES', 'REEMPLAZO')).toMatch(/desactiva los activos que no estén/);
+    expect(explicacionModo('LISTA', 'REEMPLAZO')).toMatch(/quita de la lista los que no estén/);
     expect(explicacionModo('LISTA', 'UPSERT')).toMatch(/ya deben existir/);
   });
 
@@ -78,8 +81,9 @@ describe('resumenCorto', () => {
   });
 
   it('distingue lo que cambiaría de lo que se aplicó', () => {
-    expect(resumenCorto('VISTA_PREVIA', resumen, 0)).toBe('Cambiaría: 2 nuevos · 1 modificado');
-    expect(resumenCorto('COMPLETADA', resumen, 0)).toBe('2 nuevos · 1 modificado');
+    expect(resumenCorto('VISTA_PREVIA', resumen, 0)).toBe('Por aplicar: 3 cambios');
+    expect(resumenCorto('COMPLETADA', resumen, 0)).toBe('3 cambios');
+    expect(resumenCorto('COMPLETADA', { ...resumen, nuevos: 0 }, 0)).toBe('1 cambio');
     expect(resumenCorto('COMPLETADA', { ...resumen, nuevos: 0, modificados: 0 }, 0)).toBe(
       'Sin cambios',
     );
@@ -109,5 +113,56 @@ describe('textoFila', () => {
   it('nombra la fila o lo que no está en el archivo', () => {
     expect(textoFila(12)).toBe('Fila 12');
     expect(textoFila(null)).toBe('Fuera del archivo');
+  });
+});
+
+describe('textoResultado', () => {
+  it('dice cuántos precios cambiaron y que la IA ya cotiza con ellos', () => {
+    expect(textoResultado('LISTA', { nuevos: 3, modificados: 12, quitados: 0 }, 2)).toBe(
+      '15 precios de la lista 2 cambiaron. La IA ya cotiza con ellos.',
+    );
+    expect(textoResultado('LISTA', { nuevos: 0, modificados: 1, quitados: 0 }, 1)).toBe(
+      '1 precio de la lista 1 cambió. La IA ya cotiza con él.',
+    );
+    expect(textoResultado('LISTA', { nuevos: 0, modificados: 0, quitados: 3 }, 2)).toBe(
+      '3 precios se quitaron de la lista 2 y ya no se cotizan.',
+    );
+    expect(textoResultado('LISTA', { nuevos: 1, modificados: 1, quitados: 1 }, 2)).toBe(
+      '2 precios de la lista 2 cambiaron. La IA ya cotiza con ellos. 1 precio se quitó y ya no se cotiza.',
+    );
+    expect(textoResultado('LISTA', { nuevos: 0, modificados: 0, quitados: 0 }, 1)).toBe(
+      'No cambió ningún precio de la lista 1.',
+    );
+  });
+
+  it('el stock y los clientes no hablan de la IA', () => {
+    expect(textoResultado('STOCK', { modificados: 38 }, null)).toBe(
+      'Cambió el stock de 38 productos.',
+    );
+    expect(textoResultado('CLIENTES', { nuevos: 2, modificados: 1, quitados: 1 }, null)).toBe(
+      '4 clientes: se agregaron, cambiaron o desactivaron.',
+    );
+  });
+});
+
+describe('destinoResultado', () => {
+  it('lleva a la lista, a productos o a clientes', () => {
+    expect(destinoResultado('LISTA', { id: 'abc', numero: 2 })).toEqual({
+      href: '/listas/abc',
+      texto: 'Ver la lista 2',
+    });
+    expect(destinoResultado('STOCK', null).texto).toBe('Ver productos');
+    expect(destinoResultado('CLIENTES', null).href).toBe('/clientes');
+  });
+});
+
+describe('partirEtiqueta', () => {
+  it('parte «código · referencia» y deja entero lo que no empieza con un código', () => {
+    expect(partirEtiqueta('001-0102-000300 · MILO GR')).toEqual({
+      nombre: 'MILO GR',
+      codigo: '001-0102-000300',
+    });
+    expect(partirEtiqueta('PRANNA')).toEqual({ nombre: 'PRANNA', codigo: null });
+    expect(partirEtiqueta('Kit · Gerente')).toEqual({ nombre: 'Kit · Gerente', codigo: null });
   });
 });

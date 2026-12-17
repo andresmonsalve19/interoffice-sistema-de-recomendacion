@@ -140,11 +140,11 @@ export function explicacionModo(tipo: TipoImportacion, modo: ModoImportacion): s
   if (tipo === 'LISTA') {
     return modo === 'UPSERT'
       ? 'Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir; los demás precios quedan igual.'
-      : 'Además, quita de la lista los precios que no estén en el archivo.';
+      : 'Agrega o cambia los precios del archivo y quita de la lista los que no estén en él.';
   }
   return modo === 'UPSERT'
     ? 'Agrega los clientes nuevos y actualiza los que cambiaron (un cliente desactivado que venga en el archivo se reactiva); los demás quedan igual.'
-    : 'Además, desactiva los clientes activos que no estén en el archivo.';
+    : 'Agrega y actualiza los clientes del archivo, y desactiva los activos que no estén en él.';
 }
 
 /** Hasta cuándo se puede aplicar una vista previa (24 h desde que quedó lista). */
@@ -217,7 +217,7 @@ export function textoFila(fila: number | null): string {
   return fila === null ? 'Fuera del archivo' : `Fila ${numero(fila)}`;
 }
 
-function plural(cantidad: number, singular: string, varios: string): string {
+export function plural(cantidad: number, singular: string, varios: string): string {
   return `${numero(cantidad)} ${cantidad === 1 ? singular : varios}`;
 }
 
@@ -240,6 +240,7 @@ export function resumenCorto(
     case 'FALLIDA':
       return 'Falló: no se aplicó nada';
     case 'COMPLETADA':
+      // Diseño: «38 cambios».
       return resumen ? textoCambios(resumen) : 'Aplicada';
     case 'VISTA_PREVIA':
       // El worker guarda hasta `MAX_PROBLEMAS` errores y una línea final «Y N más.».
@@ -247,15 +248,102 @@ export function resumenCorto(
         return `Más de ${numero(MAX_ERRORES_GUARDADOS)} errores`;
       }
       if (cantidadErrores > 0) return plural(cantidadErrores, 'error', 'errores');
-      return resumen ? `Cambiaría: ${textoCambios(resumen).toLowerCase()}` : null;
+      return resumen ? `Por aplicar: ${textoCambios(resumen).toLowerCase()}` : null;
   }
 }
 
 function textoCambios(resumen: ResumenImportacion): string {
-  const partes = [
-    resumen.nuevos > 0 ? plural(resumen.nuevos, 'nuevo', 'nuevos') : null,
-    resumen.modificados > 0 ? plural(resumen.modificados, 'modificado', 'modificados') : null,
-    resumen.quitados > 0 ? plural(resumen.quitados, 'quitado', 'quitados') : null,
-  ].filter((parte): parte is string => parte !== null);
-  return partes.length > 0 ? partes.join(' · ') : 'Sin cambios';
+  const total = totalCambios(resumen);
+  return total > 0 ? plural(total, 'cambio', 'cambios') : 'Sin cambios';
+}
+
+/** Lo que cambia: nuevos, modificados y quitados (o desactivados). */
+export function totalCambios(resumen: Partial<ResumenImportacion>): number {
+  return (resumen.nuevos ?? 0) + (resumen.modificados ?? 0) + (resumen.quitados ?? 0);
+}
+
+/**
+ * Nombres de las cifras del resumen según lo que se importa (diseño: «precios nuevos», «precios
+ * que cambian»). El stock no crea ni quita: solo cambia productos que ya existen.
+ */
+export const NOMBRES_CIFRAS: Record<
+  TipoImportacion,
+  { nuevos: string | null; modificados: string; quitados: string | null }
+> = {
+  LISTA: {
+    nuevos: 'precios nuevos',
+    modificados: 'precios que cambian',
+    quitados: 'precios que se quitan',
+  },
+  STOCK: { nuevos: null, modificados: 'productos que cambian', quitados: null },
+  CLIENTES: {
+    nuevos: 'clientes nuevos',
+    modificados: 'clientes que cambian',
+    quitados: 'clientes que se desactivan',
+  },
+};
+
+/** Adónde lleva «Ver …» tras aplicar (diseño: «Ver la lista 2»; context/12 B94 punto 13). */
+export function destinoResultado(
+  tipo: TipoImportacion,
+  lista: { id: string; numero: number } | null,
+): { href: string; texto: string } {
+  if (tipo === 'LISTA' && lista) {
+    return {
+      href: `/listas/${encodeURIComponent(lista.id)}`,
+      texto: `Ver la lista ${lista.numero}`,
+    };
+  }
+  if (tipo === 'CLIENTES') return { href: '/clientes', texto: 'Ver clientes' };
+  return { href: '/productos', texto: 'Ver productos' };
+}
+
+/**
+ * La frase del resultado (diseño: «15 precios de la lista 2 cambiaron. La IA ya cotiza con
+ * ellos.»). La IA lee los precios de la BD al cotizar; la frase va solo con los precios.
+ */
+export function textoResultado(
+  tipo: TipoImportacion,
+  resultado: Partial<ResumenImportacion>,
+  numeroLista: number | null,
+): string {
+  const total = totalCambios(resultado);
+  if (tipo === 'LISTA') {
+    const deLista = numeroLista === null ? '' : ` de la lista ${numeroLista}`;
+    // Los nuevos y cambiados los cotiza la IA; los quitados ya no (revisión de código).
+    const puestos = (resultado.nuevos ?? 0) + (resultado.modificados ?? 0);
+    const quitados = resultado.quitados ?? 0;
+    if (puestos + quitados === 0) return `No cambió ningún precio${deLista}.`;
+    const partes: string[] = [];
+    if (puestos > 0) {
+      partes.push(
+        `${plural(puestos, 'precio', 'precios')}${deLista} ${puestos === 1 ? 'cambió' : 'cambiaron'}.`,
+      );
+    }
+    if (puestos > 0) partes.push(`La IA ya cotiza con ${puestos === 1 ? 'él' : 'ellos'}.`);
+    if (quitados > 0) {
+      partes.push(
+        `${plural(quitados, 'precio se quitó', 'precios se quitaron')}${puestos > 0 ? '' : deLista} y ya no se ${quitados === 1 ? 'cotiza' : 'cotizan'}.`,
+      );
+    }
+    return partes.join(' ');
+  }
+  if (tipo === 'STOCK') {
+    if (total === 0) return 'No cambió el stock de ningún producto.';
+    return `Cambió el stock de ${plural(total, 'producto', 'productos')}.`;
+  }
+  if (total === 0) return 'No cambió ningún cliente.';
+  return `${plural(total, 'cliente', 'clientes')}: ${total === 1 ? 'se agregó, cambió o desactivó' : 'se agregaron, cambiaron o desactivaron'}.`;
+}
+
+/**
+ * La etiqueta de un producto es «código · referencia» (o solo la referencia, sin código); la de
+ * un paquete, su nombre. Se parte para las columnas Producto y Código del diseño.
+ */
+export function partirEtiqueta(etiqueta: string): { nombre: string; codigo: string | null } {
+  const corte = etiqueta.indexOf(' · ');
+  const izquierda = corte < 0 ? '' : etiqueta.slice(0, corte);
+  // Un código no lleva espacios ni minúsculas («001-0102-000300»); «Kit · Gerente» no se parte.
+  if (!/^[0-9A-Z][0-9A-Z.\-/]*$/.test(izquierda)) return { nombre: etiqueta, codigo: null };
+  return { nombre: etiqueta.slice(corte + 3), codigo: izquierda };
 }
