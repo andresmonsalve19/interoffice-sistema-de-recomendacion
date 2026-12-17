@@ -113,6 +113,23 @@ describe('el cupo de correos de Brevo (ADR-043)', () => {
     expect(filas.get(diaDeColombia(AHORA).toISOString())?.restantes).toBe(30);
   });
 
+  it('cuenta los correos que anotó el sistema si Brevo no los descontó', async () => {
+    const { bd } = bdFalsa(['a@ejemplo.co']);
+    const enviados: AvisoAdmin[] = [];
+    const enviador = { enviar: (a: AvisoAdmin) => Promise.resolve(void enviados.push(a)) };
+    // Brevo dice que quedan los 300, pero el sistema anotó 250 envíos hoy.
+    const r = await revisarCupo(
+      bd,
+      () => Promise.resolve(300),
+      enviador,
+      AHORA,
+      300,
+      () => Promise.resolve(250),
+    );
+    expect(r).toMatchObject({ avisado: true, restantes: 300 });
+    expect(enviados[0]?.asunto).toBe('El correo del asesor va en el 83 % del cupo de hoy');
+  });
+
   it('si el correo del aviso falla, lo vuelve a intentar en la vuelta siguiente', async () => {
     const { bd } = bdFalsa(['a@ejemplo.co']);
     const enviar = vi

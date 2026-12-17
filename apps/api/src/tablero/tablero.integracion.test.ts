@@ -322,6 +322,32 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
       expect(t.cifras.actual.cotizaciones).toBe(1);
     }));
 
+  it('el correo de hoy usa la cuenta del sistema si Brevo no descontó los envíos', () =>
+    conApp(prisma, async ({ enviar, bd }) => {
+      const hoy = cuerpo<{ hoy: string }>(await enviar('GET', '/admin-api/tablero')).hoy;
+      const dia = new Date(`${hoy}T00:00:00Z`);
+      await bd.emailQuota.upsert({
+        where: { dia },
+        create: { dia, restantes: 300, cupo: 300, leidoAt: new Date() },
+        update: { restantes: 300, cupo: 300, leidoAt: new Date() },
+      });
+      await bd.emailSent.createMany({
+        data: [
+          { tipo: 'COTIZACION', destinatarios: 1, ok: true },
+          { tipo: 'COTIZACION', destinatarios: 1, ok: true },
+        ],
+      });
+      const c = cuerpo<{
+        correo: { hoyEnviados: number; hoy: { usados: number; restantes: number; segun: string } };
+      }>(await enviar('GET', '/admin-api/tablero')).correo;
+      expect(c.hoyEnviados).toBeGreaterThanOrEqual(2);
+      expect(c.hoy).toMatchObject({
+        usados: c.hoyEnviados,
+        restantes: 300 - c.hoyEnviados,
+        segun: 'SISTEMA',
+      });
+    }));
+
   it('pide la sesión del admin y un periodo válido', () =>
     conApp(prisma, async ({ app, enviar }) => {
       for (const ruta of ['', '/clientes', '/excel']) {

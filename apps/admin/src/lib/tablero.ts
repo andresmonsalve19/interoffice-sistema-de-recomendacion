@@ -76,7 +76,14 @@ export interface ResumenTablero {
   correo: {
     cupoDiario: number;
     avisoPct: number;
-    hoy: { usados: number; restantes: number; leidoAt: string; avisado: boolean } | null;
+    hoy: {
+      usados: number;
+      restantes: number;
+      leidoAt: string;
+      avisado: boolean;
+      /** De dónde sale `usados`: el saldo de Brevo o la cuenta del sistema (la mayor). */
+      segun: 'BREVO' | 'SISTEMA';
+    } | null;
     hoyPorTipo: Partial<Record<TipoCorreo, number>>;
     hoyEnviados: number;
     periodoPorTipo: Partial<Record<TipoCorreo, number>>;
