@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { diaEnColombia } from '../comun/fecha-colombia.js';
+import { TableroService } from './tablero.service.js';
 import {
   clientePruebas,
   conApp,
@@ -26,7 +27,10 @@ function ultimos30() {
 }
 
 /** Un cliente con su sesión, una conversación con un mensaje y una cotización enviada. */
-async function sembrar(bd: Bd, opciones: { ipHash?: string; nombre?: string } = {}) {
+async function sembrar(
+  bd: Bd,
+  opciones: { ipHash?: string; nombre?: string; autorizacion?: string } = {},
+) {
   const lista2 = await bd.priceList.findFirstOrThrow({
     where: { numero: 2 },
     select: { id: true },
@@ -44,6 +48,9 @@ async function sembrar(bd: Bd, opciones: { ipHash?: string; nombre?: string } = 
       priceListId: lista2.id,
       origen: 'ADMIN',
       esPrueba: true,
+      ...(opciones.autorizacion
+        ? { habeasDataVersion: opciones.autorizacion, habeasDataAt: new Date() }
+        : {}),
     },
     select: { id: true },
   });
@@ -193,7 +200,7 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
     }));
 
   it('las listas con nombres quedan en la auditoría, igual que el Excel', () =>
-    conApp(prisma, async ({ enviar, bd }) => {
+    conApp(prisma, async ({ enviar, reautenticar, bd }) => {
       const a = await sembrar(bd);
       await bd.contactClick.create({
         data: {
@@ -210,8 +217,9 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
       );
       expect(respuesta.statusCode).toBe(200);
       const c = cuerpo<{
+        grupos: Record<string, number>;
         potenciales: {
-          llamar: { cliente: { id: string }; numero: number }[];
+          llamar: { cliente: { id: string; esPrueba: boolean }; numero: number }[];
           pidieronAsesor: { cliente: { id: string } | null; carritoSinIva: number }[];
         };
         mejores: { cliente: { id: string }; grupo: string }[];
@@ -223,9 +231,16 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
         { cliente: { id: a.cliente.id }, carritoSinIva: 800_000 },
       ]);
       expect(c.mejores.find((m) => m.cliente.id === a.cliente.id)?.grupo).toBe('NUEVO');
+      expect(c.potenciales.llamar[0]?.cliente.esPrueba).toBe(true);
+      expect(c.grupos['NUEVO']).toBeGreaterThanOrEqual(1);
 
-      const excel = await enviar('GET', `/admin-api/tablero/excel?desde=${desde}&hasta=${hasta}`);
+      // El Excel lo trae todo de una vez: pide confirmar la identidad.
+      const rutaExcel = `/admin-api/tablero/excel?desde=${desde}&hasta=${hasta}`;
+      expect((await enviar('GET', rutaExcel)).statusCode).toBe(403);
+      await reautenticar();
+      const excel = await enviar('GET', rutaExcel);
       expect(excel.statusCode).toBe(200);
+      expect(excel.headers['cache-control']).toContain('no-store');
       expect(excel.headers['content-type']).toContain('spreadsheetml');
       // Un .xlsx es un ZIP: empieza con «PK». Las hojas las prueba `@interoffice/importacion`.
       expect(excel.rawPayload.subarray(0, 2).toString()).toBe('PK');
@@ -241,15 +256,78 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
       expect(auditoria).toEqual([
         {
           accion: 'tablero.clientes_consultados',
-          despues: { desde, hasta, lista: null, tipo: 'EMPRESA' },
+          despues: { desde, hasta, lista: null, tipo: 'EMPRESA', dias: 30 },
         },
-        { accion: 'tablero.descargado', despues: { desde, hasta, lista: null, tipo: null } },
+        {
+          accion: 'tablero.descargado',
+          despues: { desde, hasta, lista: null, tipo: null, dias: 30 },
+        },
       ]);
+    }));
+
+  it('sin el riesgo asumido, solo salen con nombre quienes aceptaron la autorización nueva', () =>
+    conApp(prisma, async ({ app, enviar, bd }) => {
+      const sin = await sembrar(bd, { nombre: 'SIN AUTORIZACION NUEVA' });
+      const con = await sembrar(bd, { nombre: 'CON AUTORIZACION NUEVA', autorizacion: 'v-prueba' });
+      await bd.contactClick.create({
+        data: {
+          clientId: sin.cliente.id,
+          conversationId: sin.conversacion.id,
+          valorCarrito: 5,
+          lineasCarrito: 1,
+        },
+      });
+      const servicio = app.get(TableroService);
+      const antes = servicio.seguimiento;
+      servicio.seguimiento = { riesgoAsumido: false, versiones: ['v-prueba'] };
+      try {
+        const { desde, hasta } = ultimos30();
+        const c = cuerpo<{
+          potenciales: {
+            llamar: { cliente: { id: string } }[];
+            pidieronAsesor: { cliente: { id: string } | null; conversacionId: string | null }[];
+          };
+          mejores: { cliente: { id: string } }[];
+        }>(await enviar('GET', `/admin-api/tablero/clientes?desde=${desde}&hasta=${hasta}`));
+        const ids = (filas: { cliente: { id: string } | null }[]) =>
+          filas.map((f) => f.cliente?.id);
+        expect(ids(c.potenciales.llamar)).toContain(con.cliente.id);
+        expect(ids(c.potenciales.llamar)).not.toContain(sin.cliente.id);
+        expect(ids(c.mejores)).not.toContain(sin.cliente.id);
+        // El clic se cuenta, pero sin nombre ni conversación.
+        expect(c.potenciales.pidieronAsesor).toEqual([
+          expect.objectContaining({ cliente: null, conversacionId: null }),
+        ]);
+      } finally {
+        servicio.seguimiento = antes;
+      }
+    }));
+
+  it('el periodo va en días de Bogotá: las 11:30 p. m. cuentan en ese día', () =>
+    conApp(prisma, async ({ enviar, bd }) => {
+      const a = await sembrar(bd);
+      // 10 de noviembre a las 11:30 p. m. de Bogotá (ya 11 en UTC) y 12:30 a. m. del 11.
+      await bd.quote.update({
+        where: { id: a.cotizacion.id },
+        data: { createdAt: new Date('2026-11-11T04:30:00Z') },
+      });
+      const otra = await sembrar(bd);
+      await bd.quote.update({
+        where: { id: otra.cotizacion.id },
+        data: { createdAt: new Date('2026-11-11T05:30:00Z') },
+      });
+      const t = cuerpo<{ cifras: { actual: { cotizaciones: number } } }>(
+        await enviar('GET', '/admin-api/tablero?desde=2026-11-10&hasta=2026-11-10'),
+      );
+      expect(t.cifras.actual.cotizaciones).toBe(1);
     }));
 
   it('pide la sesión del admin y un periodo válido', () =>
     conApp(prisma, async ({ app, enviar }) => {
-      expect((await app.inject({ method: 'GET', url: '/admin-api/tablero' })).statusCode).toBe(401);
+      for (const ruta of ['', '/clientes', '/excel']) {
+        const sinSesion = await app.inject({ method: 'GET', url: `/admin-api/tablero${ruta}` });
+        expect(sinSesion.statusCode).toBe(401);
+      }
       expect((await enviar('GET', '/admin-api/tablero')).statusCode).toBe(200);
       const futuro = await enviar('GET', '/admin-api/tablero?desde=2999-01-01&hasta=2999-01-02');
       expect(futuro.statusCode).toBe(400);

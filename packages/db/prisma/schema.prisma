@@ -262,8 +262,11 @@ model ClientSession {
   carrito        CartItem[]
   cotizaciones   Quote[]
 
-  @@index([clientId])
+  @@index([clientId, ultimoUsoAt])
   @@index([priceListId])
+  /// El embudo y las listas del tablero (ADR-044) buscan por fecha.
+  @@index([createdAt])
+  @@index([ultimoUsoAt])
   @@index([expiresAt])
 }
 
@@ -632,6 +635,7 @@ model Recommendation {
 
   @@index([conversationId])
   @@index([productId])
+  @@index([createdAt])
 }
 
 // ─── Datos para el tablero (docs/11 etapa 8, ADR-043) ─────────────────────────────────────

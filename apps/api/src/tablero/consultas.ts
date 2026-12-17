@@ -27,6 +27,23 @@ export function porListaYTipo(f: FiltroTablero, numero: Prisma.Sql): Prisma.Sql 
     AND (${f.tipo}::text IS NULL OR cl."tipo"::text = ${f.tipo}::text)`;
 }
 
+/** Si los datos del tablero se usan con nombre (ADR-044 punto 1, `@interoffice/shared`). */
+export interface ReglaSeguimiento {
+  /** El usuario asumió el riesgo legal: todos van con nombre. */
+  riesgoAsumido: boolean;
+  /** Versiones de la autorización que cubren el seguimiento comercial. */
+  versiones: readonly string[];
+}
+
+/**
+ * El cliente `cl` puede salir con nombre en el tablero: con el riesgo asumido, todos; si no, solo
+ * quien aceptó una versión de la autorización que cubre el seguimiento comercial.
+ */
+export function conSeguimiento(regla: ReglaSeguimiento): Prisma.Sql {
+  return Prisma.sql`(${regla.riesgoAsumido}::boolean
+    OR cl."habeasDataVersion" = ANY(${[...regla.versiones]}::text[]))`;
+}
+
 /** La hora local de Colombia de una columna guardada en UTC. */
 export function enColombia(columna: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`((${columna} AT TIME ZONE 'UTC') AT TIME ZONE 'America/Bogota')`;

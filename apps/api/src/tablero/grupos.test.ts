@@ -29,7 +29,7 @@ describe('grupos de «Mejores clientes» (B94 punto 21)', () => {
         diasDesdePrimera: 200,
         diasDesdeUltima: 3,
       }),
-      // Una sola reciente, aunque alta: no es alto valor; es de hace tiempo, ocasional.
+      // Una sola reciente, aunque alta: no es alto valor; su primera fue hace 10 días: nuevo.
       cliente({
         valorTotal: 4_000_000,
         cotizacionesTotal: 1,

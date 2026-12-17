@@ -2,13 +2,14 @@ import { Controller, Get, Inject, Query, Res } from '@nestjs/common';
 import { TipoCliente } from '@interoffice/db';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { type Actor, ActorAdmin } from '../auth-admin/guardia.js';
+import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { RELOJ, type Reloj } from '../configuracion.js';
 import { periodoPorDefecto } from '../gasto/gasto.service.js';
 import { periodos, problemaDelRango } from '../gasto/periodos.js';
+import { Limitador, type Regla } from '../identificacion/limitador.js';
 import { TIPO_XLSX } from '../importaciones/importaciones.controller.js';
 import type { FiltroTablero } from './consultas.js';
 import { hojasDelTablero } from './excel.js';
@@ -31,6 +32,27 @@ export const esquemaConsultaTablero = z.strictObject({
 });
 type ConsultaTablero = z.output<typeof esquemaConsultaTablero>;
 
+const HORA = 60 * 60_000;
+
+/**
+ * Lecturas con nombres por admin (docs/03 §13: límite a las lecturas masivas). Abrir las listas
+ * se repite al cambiar filtros; el Excel lo trae todo de una vez.
+ */
+export const REGLAS_TABLERO = {
+  clientes: {
+    nombre: 'tablero-clientes-admin',
+    max: 120,
+    ventanaMs: HORA,
+    mensaje: 'Abrió las listas de clientes muchas veces en la última hora. Intente más tarde.',
+  },
+  excel: {
+    nombre: 'tablero-excel-admin',
+    max: 10,
+    ventanaMs: HORA,
+    mensaje: 'Descargó el tablero muchas veces en la última hora. Intente más tarde.',
+  },
+} as const satisfies Record<string, Regla>;
+
 /** Tablero del Inicio (etapa 9 del rediseño, ADR-044). Solo lectura. */
 @Controller('admin-api/tablero')
 export class TableroController {
@@ -38,6 +60,7 @@ export class TableroController {
     @Inject(TableroService) private readonly tablero: TableroService,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
     @Inject(RELOJ) private readonly reloj: Reloj,
+    @Inject(Limitador) private readonly limitador: Limitador,
   ) {}
 
   /** Las cifras sin nombres de nadie. */
@@ -57,13 +80,19 @@ export class TableroController {
   ) {
     const periodo = this.periodoDe(consulta);
     const filtro = filtroDe(consulta);
-    const datos = await this.tablero.clientes(periodo, filtro, Number(consulta.dias ?? 30));
-    await this.auditar('tablero.clientes_consultados', actor, periodo, filtro);
+    const dias = Number(consulta.dias ?? 30);
+    await this.limitador.consumir([{ regla: REGLAS_TABLERO.clientes, valor: actor.actorId }]);
+    const datos = await this.tablero.clientes(periodo, filtro, dias);
+    await this.auditar('tablero.clientes_consultados', actor, periodo, filtro, dias);
     return datos;
   }
 
-  /** Todas las tablas del periodo en un Excel, con nombres: queda en la auditoría. */
+  /**
+   * Todas las tablas del periodo en un Excel, con nombres: pide confirmar la identidad, tiene
+   * límite y queda en la auditoría (es la lectura más grande de datos personales del panel).
+   */
   @Get('excel')
+  @Reautenticacion()
   async excel(
     @Query(new ValidacionZod(esquemaConsultaTablero)) consulta: ConsultaTablero,
     @ActorAdmin() actor: Actor,
@@ -71,12 +100,14 @@ export class TableroController {
   ) {
     const periodo = this.periodoDe(consulta);
     const filtro = filtroDe(consulta);
+    const dias = Number(consulta.dias ?? 30);
+    await this.limitador.consumir([{ regla: REGLAS_TABLERO.excel, valor: actor.actorId }]);
     const [resumen, clientes] = await Promise.all([
       this.tablero.resumen(periodo, filtro),
-      this.tablero.clientes(periodo, filtro, Number(consulta.dias ?? 30)),
+      this.tablero.clientes(periodo, filtro, dias),
     ]);
     const datos = await hojasDelTablero(resumen, clientes);
-    await this.auditar('tablero.descargado', actor, periodo, filtro);
+    await this.auditar('tablero.descargado', actor, periodo, filtro, dias);
     respuesta.header('content-type', TIPO_XLSX);
     respuesta.header(
       'content-disposition',
@@ -91,6 +122,7 @@ export class TableroController {
     actor: Actor,
     periodo: PeriodoTablero,
     filtro: FiltroTablero,
+    dias: number,
   ) {
     await this.auditoria.registrarCambio({
       actorId: actor.actorId,
@@ -99,7 +131,7 @@ export class TableroController {
       entidadId: null,
       antes: null,
       // Solo el periodo y los filtros: ni nombres ni cifras.
-      despues: { ...periodo.rango, lista: filtro.lista, tipo: filtro.tipo },
+      despues: { ...periodo.rango, lista: filtro.lista, tipo: filtro.tipo, dias },
       ip: actor.ip,
     });
   }

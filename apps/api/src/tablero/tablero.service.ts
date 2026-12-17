@@ -1,6 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AgenteIA, type ClientePrisma, Prisma, type TipoCorreo } from '@interoffice/db';
-import { CUPO_DIARIO_CORREOS, PCT_AVISO_CUPO_CORREOS } from '@interoffice/shared';
+import {
+  CUPO_DIARIO_CORREOS,
+  PCT_AVISO_CUPO_CORREOS,
+  SEGUIMIENTO_RIESGO_ASUMIDO,
+  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
+} from '@interoffice/shared';
+import { ErrorApi } from '../comun/error-api.js';
+import { Semaforo } from '../cotizaciones/cotizaciones.service.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import {
   instantesDelRango,
@@ -10,6 +17,7 @@ import {
   type RangoDias,
 } from '../gasto/periodos.js';
 import {
+  conSeguimiento,
   conversacionesDel,
   cotizacionesDel,
   enColombia,
@@ -18,6 +26,7 @@ import {
   NO_EVALUACION,
   numero,
   porListaYTipo,
+  type ReglaSeguimiento,
 } from './consultas.js';
 import { agrupar, type Grupo, REGLAS_GRUPOS } from './grupos.js';
 
@@ -41,6 +50,9 @@ export const UMBRALES_TABLERO = {
 export const DIAS_NO_VUELVEN = [30, 60, 90] as const;
 
 const DIA_MS = 24 * 60 * 60_000;
+const TABLEROS_A_LA_VEZ = 2;
+const MEJORES_POR_GRUPO = 200;
+const TABLEROS_EN_ESPERA = 4;
 
 /**
  * El tablero del Inicio (etapa 9, ADR-044): cifras del negocio por periodo, con los filtros de
@@ -49,6 +61,30 @@ const DIA_MS = 24 * 60 * 60_000;
  */
 @Injectable()
 export class TableroService {
+  /**
+   * Quién sale con nombre en las listas. Al poner `SEGUIMIENTO_RIESGO_ASUMIDO` en `false`, solo
+   * quien aceptó la autorización nueva (ADR-044 punto 1). Las pruebas lo cambian.
+   */
+  seguimiento: ReglaSeguimiento = {
+    riesgoAsumido: SEGUIMIENTO_RIESGO_ASUMIDO,
+    versiones: VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
+  };
+
+  /**
+   * Cada tablero lanza unas 25 consultas a la vez: solo 2 se calculan juntos y 4 esperan, para
+   * no quitarle conexiones de la BD al chat de los clientes.
+   */
+  private readonly semaforo = new Semaforo(
+    TABLEROS_A_LA_VEZ,
+    TABLEROS_EN_ESPERA,
+    () =>
+      new ErrorApi(
+        503,
+        'ocupado',
+        'El tablero se está calculando varias veces: intente en unos segundos.',
+      ),
+  );
+
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(RELOJ) private readonly reloj: Reloj,
@@ -59,7 +95,11 @@ export class TableroService {
   }
 
   /** Las cifras sin nombres: resumen, embudo, demanda, costos, correo y calidad. */
-  async resumen(periodo: PeriodoTablero, f: FiltroTablero) {
+  resumen(periodo: PeriodoTablero, f: FiltroTablero) {
+    return this.semaforo.con(() => this.calcularResumen(periodo, f));
+  }
+
+  private async calcularResumen(periodo: PeriodoTablero, f: FiltroTablero) {
     const r = instantesDelRango(periodo.rango);
     const c = periodo.comparar ? instantesDelRango(periodo.comparar) : null;
     const [actual, anterior, embudo, demanda, costos, correo, atencion, llamar] = await Promise.all(
@@ -182,9 +222,14 @@ export class TableroService {
         )
         SELECT
           count(*) AS identifican,
+          -- Monótono: una conversación reabierta pasa a la sesión nueva (ADR-037), pero el
+          -- carrito y la cotización se quedan en la vieja; quien llegó más lejos también conversó.
           count(*) FILTER (WHERE EXISTS (
-            SELECT 1 FROM "Conversation" c JOIN "Message" m ON m."conversationId" = c.id
-            WHERE c."clientSessionId" = ses.id AND m."rol" = 'USUARIO')) AS conversan,
+              SELECT 1 FROM "Conversation" c JOIN "Message" m ON m."conversationId" = c.id
+              WHERE c."clientSessionId" = ses.id AND m."rol" = 'USUARIO')
+            OR ses."carritoAt" IS NOT NULL
+            OR EXISTS (SELECT 1 FROM "CartItem" ci WHERE ci."sessionId" = ses.id)
+            OR EXISTS (SELECT 1 FROM "Quote" q WHERE q."sessionId" = ses.id)) AS conversan,
           -- La marca es de la 0.22; antes, el carrito que quedó o una cotización.
           count(*) FILTER (WHERE ses."carritoAt" IS NOT NULL
             OR EXISTS (SELECT 1 FROM "CartItem" ci WHERE ci."sessionId" = ses.id)
@@ -197,10 +242,17 @@ export class TableroService {
         FROM ses`,
       this.bd.$queryRaw<{ mensajes: unknown; minutos: unknown; cotizaciones: bigint }[]>`
         WITH ${cotizacionesDel(r, f)},
+        -- La primera cotización de cada conversación, de todas las que tuvo; cuenta si cae en
+        -- el periodo (una conversación que ya había cotizado antes no empieza de cero).
         primera AS (
-          SELECT DISTINCT ON (cot."conversationId") cot."conversationId" AS cid, cot."createdAt" AS qat
-          FROM cot WHERE cot."conversationId" IS NOT NULL
-          ORDER BY cot."conversationId", cot."createdAt"
+          SELECT * FROM (
+            SELECT DISTINCT ON (q."conversationId") q.id, q."conversationId" AS cid,
+                   q."createdAt" AS qat
+            FROM "Quote" q
+            WHERE q."conversationId" IN (SELECT cot."conversationId" FROM cot)
+            ORDER BY q."conversationId", q."createdAt"
+          ) x
+          WHERE x.id IN (SELECT cot.id FROM cot)
         )
         SELECT
           avg((SELECT count(*) FROM "Message" m
@@ -210,18 +262,20 @@ export class TableroService {
                WHERE m."conversationId" = p.cid)) / 60) AS minutos,
           count(*) AS cotizaciones
         FROM primera p`,
-      this.bd.$queryRaw<{ nombre: string; veces: bigint; unidades: bigint }[]>`
-        SELECT COALESCE(p."referencia", b."nombre", 'Producto eliminado') AS nombre,
+      this.bd.$queryRaw<{ nombre: string; veces: bigint; unidades: bigint; total: unknown }[]>`
+        SELECT max(COALESCE(p."referencia", b."nombre", 'Producto eliminado')) AS nombre,
                count(*) AS veces,
+               sum(count(*)) OVER () AS total,
                COALESCE(sum(e."cantidadAntes" - e."cantidadDespues"), 0) AS unidades
         FROM "CartEvent" e
         LEFT JOIN "Product" p ON p.id = e."productId"
         LEFT JOIN "ProductBundle" b ON b.id = e."bundleId"
+        LEFT JOIN "Conversation" c ON c.id = e."conversationId"
         LEFT JOIN "Client" cl ON cl.id = e."clientId"
         LEFT JOIN "PriceList" pl ON pl.id = cl."priceListId"
         WHERE e."tipo" = 'QUITAR' AND e."createdAt" >= ${r.inicio} AND e."createdAt" < ${r.fin}
-          AND ${porListaYTipo(f, Prisma.sql`pl."numero"`)}
-        GROUP BY 1
+          AND ${porListaYTipo(f, Prisma.sql`COALESCE(c."priceListNumero", pl."numero")`)}
+        GROUP BY COALESCE(e."productId", e."bundleId")
         ORDER BY veces DESC, nombre
         LIMIT ${UMBRALES_TABLERO.topDemanda}`,
     ]);
@@ -237,6 +291,8 @@ export class TableroService {
       reciben: numero(p?.reciben),
       mensajesHastaCotizar: numero(h?.cotizaciones) ? numero(h?.mensajes) : null,
       minutosHastaCotizar: numero(h?.cotizaciones) ? numero(h?.minutos) : null,
+      /** Todas las veces que quitaron algo en el periodo (la lista es solo la de más arriba). */
+      quitadosVeces: numero(quitados[0]?.total),
       quitados: quitados.map((q) => ({
         nombre: q.nombre,
         veces: numero(q.veces),
@@ -259,14 +315,20 @@ export class TableroService {
         }[]
       >`
         WITH ${cotizacionesDel(r, f)}
-        SELECT max(qi."referencia") AS referencia, max(qi."codigo") AS codigo,
-               sum(qi."cantidad") AS unidades,
-               sum(qi."cantidad"::bigint * qi."precioUnit") AS valor,
-               count(DISTINCT qi."quoteId") AS cotizaciones
-        FROM "QuoteItem" qi JOIN cot ON cot.id = qi."quoteId"
-        GROUP BY COALESCE(qi."productId", qi."bundleId"), qi."referencia"
-        ORDER BY valor DESC
-        LIMIT 50`,
+        SELECT * FROM (
+          SELECT max(qi."referencia") AS referencia, max(qi."codigo") AS codigo,
+                 sum(qi."cantidad") AS unidades,
+                 sum(qi."cantidad"::bigint * qi."precioUnit") AS valor,
+                 count(DISTINCT qi."quoteId") AS cotizaciones,
+                 row_number() OVER (ORDER BY sum(qi."cantidad"::bigint * qi."precioUnit") DESC)
+                   AS por_valor,
+                 row_number() OVER (ORDER BY sum(qi."cantidad") DESC) AS por_unidades
+          FROM "QuoteItem" qi JOIN cot ON cot.id = qi."quoteId"
+          GROUP BY COALESCE(qi."productId", qi."bundleId"), qi."referencia"
+        ) x
+        -- Los primeros de cada orden (por valor y por unidades), cada uno sobre todos.
+        WHERE x.por_valor <= ${top} OR x.por_unidades <= ${top}
+        ORDER BY x.valor DESC`,
       this.bd.$queryRaw<{ nombre: string; valor: unknown }[]>`
         WITH ${cotizacionesDel(r, f)}
         SELECT COALESCE(cat."nombre", CASE WHEN qi."bundleId" IS NOT NULL THEN 'Paquetes'
@@ -538,7 +600,12 @@ export class TableroService {
    * Secciones 2 y 3, con nombres (el usuario asume el riesgo legal, B94 punto 21): las listas de
    * clientes potenciales y los mejores clientes con su grupo, más la tasa de cierre.
    */
-  async clientes(periodo: PeriodoTablero, f: FiltroTablero, diasSinVolver: number) {
+  clientes(periodo: PeriodoTablero, f: FiltroTablero, diasSinVolver: number) {
+    return this.semaforo.con(() => this.calcularClientes(periodo, f, diasSinVolver));
+  }
+
+  private async calcularClientes(periodo: PeriodoTablero, f: FiltroTablero, diasSinVolver: number) {
+    const seguimiento = conSeguimiento(this.seguimiento);
     const ahora = this.ahora();
     const r = instantesDelRango(periodo.rango);
     const limite = UMBRALES_TABLERO.filasPorLista;
@@ -549,6 +616,7 @@ export class TableroService {
           cliente_id: string;
           nombre: string;
           tipo: string;
+          es_prueba: boolean;
           lista: number;
           cotizacion_id: string;
           numero: number;
@@ -556,7 +624,7 @@ export class TableroService {
           fecha: Date;
         }[]
       >`
-        SELECT DISTINCT ON (cl.id) cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo,
+        SELECT DISTINCT ON (cl.id) cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, cl."esPrueba" AS es_prueba,
                q."priceListNumero" AS lista, q.id AS cotizacion_id, q."numero", q."total",
                q."createdAt" AS fecha
         FROM "Quote" q
@@ -564,6 +632,7 @@ export class TableroService {
         LEFT JOIN "ClientSession" s ON s.id = q."sessionId"
         WHERE q."createdAt" >= ${hace(UMBRALES_TABLERO.diasParaLlamar)}
           AND ${NO_EVALUACION}
+          AND ${seguimiento}
           AND ${porListaYTipo(f, Prisma.sql`q."priceListNumero"`)}
         ORDER BY cl.id, q."total" DESC`,
       this.bd.$queryRaw<
@@ -571,17 +640,19 @@ export class TableroService {
           cliente_id: string;
           nombre: string;
           tipo: string;
+          es_prueba: boolean;
           lista: number;
           cotizaciones: bigint;
           fecha: Date;
         }[]
       >`
-        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, pl."numero" AS lista,
+        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, cl."esPrueba" AS es_prueba, pl."numero" AS lista,
                (SELECT count(*) FROM "Quote" q WHERE q."clientId" = cl.id) AS cotizaciones,
                cl."createdAt" AS fecha
         FROM "Client" cl JOIN "PriceList" pl ON pl.id = cl."priceListId"
         WHERE cl."origen" = 'REGISTRO'
           AND cl."createdAt" >= ${r.inicio} AND cl."createdAt" < ${r.fin}
+          AND ${seguimiento}
           AND ${porListaYTipo(f, Prisma.sql`pl."numero"`)}
         ORDER BY cl."createdAt" DESC
         LIMIT ${limite}`,
@@ -590,6 +661,7 @@ export class TableroService {
           cliente_id: string;
           nombre: string;
           tipo: string;
+          es_prueba: boolean;
           lista: number;
           lineas: string;
           valor: unknown;
@@ -597,7 +669,7 @@ export class TableroService {
           conversacion_id: string | null;
         }[]
       >`
-        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, pl."numero" AS lista,
+        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, cl."esPrueba" AS es_prueba, pl."numero" AS lista,
                string_agg(ci."cantidad" || ' ' || COALESCE(p."referencia", b."nombre", ''), ', '
                  ORDER BY ci."cantidad" DESC) AS lineas,
                sum(ci."cantidad"::bigint * COALESCE(pli."precio", 0)) AS valor,
@@ -614,9 +686,17 @@ export class TableroService {
           AND (pli."productId" = ci."productId" OR pli."bundleId" = ci."bundleId")
         WHERE s."ultimoUsoAt" >= ${r.inicio} AND s."ultimoUsoAt" < ${r.fin}
           AND ${NO_EVALUACION}
+          AND ${seguimiento}
           AND NOT EXISTS (SELECT 1 FROM "Quote" q WHERE q."sessionId" = s.id)
+          -- Las líneas que el cliente ya no ve (como LINEA_OCULTA del carrito) no cuentan.
+          AND (ci."productId" IS NULL OR p."activo")
+          AND (ci."bundleId" IS NULL OR (
+            EXISTS (SELECT 1 FROM "BundleItem" bi WHERE bi."bundleId" = ci."bundleId")
+            AND NOT EXISTS (
+              SELECT 1 FROM "BundleItem" bi JOIN "Product" bp ON bp.id = bi."productId"
+              WHERE bi."bundleId" = ci."bundleId" AND NOT bp."activo")))
           AND ${porListaYTipo(f, Prisma.sql`pl."numero"`)}
-        GROUP BY cl.id, cl."nombre", cl."tipo", pl."numero", s.id, s."ultimoUsoAt"
+        GROUP BY cl.id, cl."nombre", cl."tipo", cl."esPrueba", pl."numero", s.id, s."ultimoUsoAt"
         ORDER BY valor DESC
         LIMIT ${limite}`,
       this.bd.$queryRaw<
@@ -624,6 +704,7 @@ export class TableroService {
           cliente_id: string;
           nombre: string;
           tipo: string;
+          es_prueba: boolean;
           lista: number;
           ultima_vez: Date;
           ultima_cotizacion: Date | null;
@@ -637,7 +718,7 @@ export class TableroService {
           WHERE s."clientId" IS NOT NULL AND ${NO_EVALUACION}
           GROUP BY 1
         )
-        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, pl."numero" AS lista,
+        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, cl."esPrueba" AS es_prueba, pl."numero" AS lista,
                uso.ultima_vez,
                (SELECT max(q."createdAt") FROM "Quote" q WHERE q."clientId" = cl.id) AS ultima_cotizacion,
                EXISTS (SELECT 1 FROM "Quote" q WHERE q."clientId" = cl.id
@@ -648,6 +729,7 @@ export class TableroService {
         JOIN "PriceList" pl ON pl.id = cl."priceListId"
         WHERE uso.ultima_vez < ${hace(diasSinVolver)}
           AND cl."activo"
+          AND ${seguimiento}
           AND ${porListaYTipo(f, Prisma.sql`pl."numero"`)}
         ORDER BY valor DESC, uso.ultima_vez
         LIMIT ${limite}`,
@@ -656,6 +738,7 @@ export class TableroService {
           cliente_id: string | null;
           nombre: string | null;
           tipo: string | null;
+          es_prueba: boolean | null;
           lista: number | null;
           momento: Date;
           valor: unknown;
@@ -664,12 +747,16 @@ export class TableroService {
           cotizacion_numero: number | null;
         }[]
       >`
-        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, pl."numero" AS lista,
+        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, cl."esPrueba" AS es_prueba, pl."numero" AS lista,
                k."createdAt" AS momento, k."valorCarrito" AS valor,
-               k."conversationId" AS conversacion_id,
+               -- Sin nombre, tampoco la conversación: llevaría a quién es.
+               CASE WHEN k."clientId" IS NOT NULL AND cl.id IS NULL THEN NULL
+                    ELSE k."conversationId" END AS conversacion_id,
                q.id AS cotizacion_id, q."numero" AS cotizacion_numero
         FROM "ContactClick" k
-        LEFT JOIN "Client" cl ON cl.id = k."clientId"
+        LEFT JOIN "Conversation" c ON c.id = k."conversationId"
+        -- Quien no puede salir con nombre queda como «Sin identificar».
+        LEFT JOIN "Client" cl ON cl.id = k."clientId" AND ${seguimiento}
         LEFT JOIN "PriceList" pl ON pl.id = cl."priceListId"
         LEFT JOIN LATERAL (
           SELECT q.id, q."numero" FROM "Quote" q
@@ -677,7 +764,7 @@ export class TableroService {
           ORDER BY q."createdAt" LIMIT 1
         ) q ON true
         WHERE k."createdAt" >= ${r.inicio} AND k."createdAt" < ${r.fin}
-          AND ${porListaYTipo(f, Prisma.sql`pl."numero"`)}
+          AND ${porListaYTipo(f, Prisma.sql`COALESCE(c."priceListNumero", pl."numero")`)}
         ORDER BY k."createdAt" DESC
         LIMIT ${limite}`,
       this.bd.$queryRaw<
@@ -685,6 +772,7 @@ export class TableroService {
           cliente_id: string;
           nombre: string;
           tipo: string;
+          es_prueba: boolean;
           lista: number;
           valor_total: unknown;
           cotizaciones_total: bigint;
@@ -694,7 +782,7 @@ export class TableroService {
           ultima: Date;
         }[]
       >`
-        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, pl."numero" AS lista,
+        SELECT cl.id AS cliente_id, cl."nombre", cl."tipo"::text AS tipo, cl."esPrueba" AS es_prueba, pl."numero" AS lista,
                sum(q."subtotal") AS valor_total, count(*) AS cotizaciones_total,
                COALESCE(sum(q."subtotal") FILTER (WHERE q."createdAt" >= ${hace(REGLAS_GRUPOS.diasRecientes)}), 0)
                  AS valor_reciente,
@@ -706,8 +794,9 @@ export class TableroService {
         JOIN "PriceList" pl ON pl.id = cl."priceListId"
         LEFT JOIN "ClientSession" s ON s.id = q."sessionId"
         WHERE ${NO_EVALUACION}
+          AND ${seguimiento}
           AND ${porListaYTipo(f, Prisma.sql`pl."numero"`)}
-        GROUP BY cl.id, cl."nombre", cl."tipo", pl."numero"`,
+        GROUP BY cl.id, cl."nombre", cl."tipo", cl."esPrueba", pl."numero"`,
       this.bd.$queryRaw<{ estado: string | null; cotizaciones: bigint }[]>`
         WITH ${cotizacionesDel(r, f)}
         SELECT q."ventaEstado"::text AS estado, count(*) AS cotizaciones
@@ -725,16 +814,25 @@ export class TableroService {
       diasDesdeUltima: dias(m.ultima),
     }));
     const grupos = agrupar(base);
+    const vistos: Record<Grupo, number> = { ALTO: 0, RIESGO: 0, NUEVO: 0, OCASIONAL: 0 };
     const porEstado = Object.fromEntries(
       cierre.map((c) => [c.estado ?? 'SIN_MARCAR', numero(c.cotizaciones)]),
     );
     const ganadas = porEstado['GANADA'] ?? 0;
     const perdidas = porEstado['PERDIDA'] ?? 0;
-    const cliente = (c: { cliente_id: string; nombre: string; tipo: string; lista: number }) => ({
+    const cliente = (c: {
+      cliente_id: string;
+      nombre: string;
+      tipo: string;
+      lista: number;
+      es_prueba: boolean;
+    }) => ({
       id: c.cliente_id,
       nombre: c.nombre,
       tipo: c.tipo,
       lista: c.lista,
+      /** Dato ficticio del piloto: el panel lo marca para que comercial no lo llame. */
+      esPrueba: c.es_prueba,
     });
 
     return {
@@ -781,6 +879,7 @@ export class TableroService {
                   nombre: c.nombre,
                   tipo: c.tipo,
                   lista: c.lista,
+                  es_prueba: c.es_prueba === true,
                 })
               : null,
           momento: c.momento,
@@ -789,6 +888,13 @@ export class TableroService {
           cotizacion: c.cotizacion_id ? { id: c.cotizacion_id, numero: c.cotizacion_numero } : null,
         })),
       },
+      /** Cuántos hay en cada grupo, de todos (la lista va cortada por grupo). */
+      grupos: Object.fromEntries(
+        (['ALTO', 'RIESGO', 'NUEVO', 'OCASIONAL'] as const).map((g) => [
+          g,
+          grupos.filter((x) => x === g).length,
+        ]),
+      ) as Record<Grupo, number>,
       mejores: mejores
         .map((m, i) => ({
           cliente: cliente(m),
@@ -801,7 +907,8 @@ export class TableroService {
           grupo: grupos[i] as Grupo,
         }))
         .sort((a, b) => b.valorSinIva - a.valorSinIva)
-        .slice(0, 200),
+        // Hasta 200 de cada grupo: un corte general dejaría sin «Nuevos» ni «Ocasionales».
+        .filter((m) => (vistos[m.grupo] += 1) <= MEJORES_POR_GRUPO),
       cierre: {
         ganadas,
         perdidas,

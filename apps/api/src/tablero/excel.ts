@@ -17,6 +17,11 @@ const GRUPO: Record<string, string> = {
 };
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
+/** El nombre del cliente; los ficticios del piloto lo dicen. */
+function nombreDe(c: { nombre: string; esPrueba: boolean }): string {
+  return c.esPrueba ? `${c.nombre} (dato de prueba)` : c.nombre;
+}
+
 /** La fecha y hora de Colombia, `AAAA-MM-DD HH:MM`. */
 function enBogota(fecha: Date): string {
   return new Date(fecha.getTime() - 5 * 60 * 60_000).toISOString().slice(0, 16).replace('T', ' ');
@@ -74,7 +79,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         { titulo: 'Fecha', ancho: 18 },
       ],
       filas: c.potenciales.llamar.map((x) => [
-        x.cliente.nombre,
+        nombreDe(x.cliente),
         TIPO[x.cliente.tipo] ?? x.cliente.tipo,
         x.cliente.lista,
         `N.º ${numeroVisible(x.numero)}`,
@@ -92,7 +97,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         { titulo: 'Se registró', ancho: 18 },
       ],
       filas: c.potenciales.nuevos.map((x) => [
-        x.cliente.nombre,
+        nombreDe(x.cliente),
         TIPO[x.cliente.tipo] ?? x.cliente.tipo,
         x.cliente.lista,
         x.cotizaciones,
@@ -109,7 +114,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         { titulo: 'Última actividad', ancho: 18 },
       ],
       filas: c.potenciales.sinCotizar.map((x) => [
-        x.cliente.nombre,
+        nombreDe(x.cliente),
         x.cliente.lista,
         x.lineas,
         x.valorSinIva,
@@ -122,11 +127,11 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         { titulo: 'Cliente', ancho: 36 },
         { titulo: 'Lista', ancho: 8 },
         { titulo: 'Última vez', ancho: 18 },
-        { titulo: 'Cotizado antes sin IVA', formato: PESOS },
+        { titulo: 'Cotizado sin IVA (todo el historial)', formato: PESOS },
         { titulo: 'Días sin volver', formato: '0' },
       ],
       filas: c.potenciales.noVuelven.map((x) => [
-        x.cliente.nombre,
+        nombreDe(x.cliente),
         x.cliente.lista,
         enBogota(x.ultimaVez),
         x.valorSinIva,
@@ -142,7 +147,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         { titulo: 'Cotizó', ancho: 14 },
       ],
       filas: c.potenciales.pidieronAsesor.map((x) => [
-        x.cliente?.nombre ?? 'Sin identificar',
+        x.cliente ? nombreDe(x.cliente) : 'Sin identificar',
         enBogota(x.momento),
         x.carritoSinIva,
         x.cotizacion?.numero ? `Sí, N.º ${numeroVisible(x.cotizacion.numero)}` : 'No',
@@ -154,14 +159,14 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         { titulo: 'Cliente', ancho: 36 },
         { titulo: 'Tipo', ancho: 16 },
         { titulo: 'Lista', ancho: 8 },
-        { titulo: 'Valor cotizado sin IVA', formato: PESOS },
-        { titulo: 'Cotizaciones', formato: '0' },
+        { titulo: 'Valor cotizado sin IVA (todo el historial)', formato: PESOS },
+        { titulo: 'Cotizaciones (todo el historial)', formato: '0' },
         { titulo: 'Ticket promedio', formato: PESOS },
         { titulo: 'Última cotización', ancho: 18 },
         { titulo: 'Grupo', ancho: 22 },
       ],
       filas: c.mejores.map((x) => [
-        x.cliente.nombre,
+        nombreDe(x.cliente),
         TIPO[x.cliente.tipo] ?? x.cliente.tipo,
         x.cliente.lista,
         x.valorSinIva,
