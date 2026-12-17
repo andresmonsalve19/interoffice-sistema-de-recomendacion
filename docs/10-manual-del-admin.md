@@ -52,10 +52,10 @@ En **Mi cuenta** hay cuatro pestañas:
 
 - **Mis datos.** Con «Editar» cambia su nombre o su correo.
   - Para cambiar el correo, al correo nuevo le llega un código de 6 dígitos que dura 15 minutos. Escríbalo en «Confirme el correo nuevo».
-  - Hasta que lo confirme, sigue entrando con el correo de antes. Al correo anterior le llega un aviso del cambio.
+  - Hasta que lo confirme, sigue entrando con el correo de antes. Al confirmarlo se cierran sus sesiones en los demás equipos y al correo anterior le llega un aviso del cambio.
 - **Contraseña.** «Cambiar la contraseña» cierra sus sesiones en los demás equipos.
 - **Verificación en dos pasos.**
-  - «Cambiar de app» le muestra un código QR nuevo. Escanéelo con la app nueva y escriba el código que le da: desde ahí, la app vieja ya no sirve.
+  - «Cambiar de app» le muestra un código QR nuevo. Escanéelo con la app nueva y escriba el código que le da: desde ahí, la app vieja ya no sirve, se cierran sus sesiones en los demás equipos y le llega un aviso a su correo.
   - Si ya no tiene la app vieja, use «¿Perdió la app? Use un código de recuperación». Le pide su contraseña y uno de sus códigos de recuperación, que queda gastado.
   - «Generar códigos nuevos» de recuperación hace que los anteriores dejen de servir.
 - **Sesiones abiertas.**
@@ -304,14 +304,16 @@ Los valores con los que vino el asesor son los **originales**. Cada número mues
 Son los correos que envía el asesor: los tres de la contraseña del cliente, la cotización y la alerta del gasto de la IA.
 
 - «Editar el correo» abre el asunto, el texto y una vista previa con datos de ejemplo.
-- Las palabras entre llaves, como `{enlace}` o `{numero}`, se llenan solas al enviar. Para ponerlas, toque la palabra en «Palabras que se llenan solas» y queda donde está el cursor.
+- Las palabras entre llaves, como `{enlace}` o `{numero}`, se llenan solas al enviar. Para ponerlas, elija la palabra en «Palabras que se llenan solas» y queda donde está el cursor.
+- No escriba direcciones web (como `https://…` o `www.…`): el panel no deja guardar. Los enlaces los pone solo el sistema, y `{enlace}` va una sola vez, en el texto.
 - Cada correo tiene una palabra que no puede faltar, como el enlace en el correo para cambiar la contraseña. Sin ella, el panel no deja guardar.
 - «Restaurar el original» devuelve el correo al texto con que vino.
+- Si cambia o restaura un correo, todos los administradores reciben un aviso.
 - Los correos de seguridad de los administradores no se editan.
 
 ### Empresa y contacto
 
-Razón social, sitio web, bodega, correo y teléfonos de comercial. Salen en el PDF de la cotización, en los correos, en «Hablar con un asesor» del chat y en lo que dice Offi. Un cambio aquí llega a Offi sin tocar su prompt.
+Razón social, sitio web, bodega, correo y teléfonos de comercial. Salen en el PDF de la cotización, en los correos, en «Hablar con un asesor» del chat y en lo que dice Offi. Un cambio aquí llega a Offi sin tocar su prompt. Si cambia el correo o los teléfonos de comercial, o el correo que recibe las respuestas, todos los administradores reciben un aviso.
 
 - **Correo que recibe las respuestas:** cuando un cliente responde el correo de su cotización, la respuesta llega aquí. Vacío, llega a comercial.
 - **Correo con copia oculta:** recibe una copia de cada cotización, con el PDF. Si lo cambia, todos los administradores reciben un aviso.

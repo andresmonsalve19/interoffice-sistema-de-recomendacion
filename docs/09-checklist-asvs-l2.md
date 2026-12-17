@@ -139,7 +139,7 @@ Rutas cortas: `api/` es `apps/api/src/`, `web/` es `apps/web/src/`, `admin/` es 
 | 6.4.1 | L1 | Secretos iniciales al azar y de vida corta | Cumple | Contraseña de la consola de 144 bits, 24 h para enrolar y cambio obligatorio al activar el TOTP (docs/03 §41) |
 | 6.4.2 | L1 | Sin pistas ni preguntas secretas | Cumple | No existen |
 | 6.4.3 | L2 | El restablecimiento no salta el MFA | Cumple | Solo por consola en el servidor; obliga a enrolar el TOTP de nuevo |
-| 6.4.4 | L2 | Recuperar un factor con verificación como la del alta | Cumple | `restablecer` por consola, igual que `crear` |
+| 6.4.4 | L2 | Recuperar un factor con verificación como la del alta | Cumple | `restablecer` por consola, igual que `crear`. Desde la 0.20, en Mi cuenta se cambia la app sin la vieja con la contraseña y un código de recuperación (un factor de respaldo que se gasta); al activarla se cierran las demás sesiones y llega un aviso al correo (ADR-042) |
 | 6.5.1 | L2 | Códigos de respaldo, fuera de banda y TOTP de un solo uso | Cumple | `totpUltimoPaso`; los códigos de recuperación se consumen; el código al correo es de un uso |
 | 6.5.2 | L2 | Respaldo de menos de 112 bits con hash y sal | Cumple | Códigos de 120 bits con SHA-256 (`api/auth-admin/codigos.ts`, docs/03 §11) |
 | 6.5.3 | L2 | Generados con CSPRNG | Cumple | `randomBytes` |
@@ -168,7 +168,7 @@ Rutas cortas: `api/` es `apps/api/src/`, `web/` es `apps/web/src/`, `admin/` es 
 | 7.3.2 | L2 | Vida máxima absoluta | Cumple | Admin 8 h; cliente 12 h |
 | 7.4.1 | L1 | Al salir, el token deja de servir | Cumple | `revokedAt` en la BD |
 | 7.4.2 | L1 | Al desactivar una cuenta se cierran sus sesiones | Cumple | Cliente: `clientes.service.ts` llama a `cerrarSesionesDe`. Admin: no hay baja; se retira de Access y con `restablecer`, que cierra sus sesiones |
-| 7.4.3 | L2 | Tras cambiar un factor, cerrar las demás sesiones | Cumple | El cambio de contraseña las cierra sin preguntar; `restablecer` también |
+| 7.4.3 | L2 | Tras cambiar un factor, cerrar las demás sesiones | Cumple | El cambio de contraseña las cierra sin preguntar; `restablecer` también. Desde la 0.20, cambiar la app autenticadora o el correo en Mi cuenta también las cierra (ADR-042) |
 | 7.4.4 | L2 | Salir visible | Cumple | Salir desde el marco del panel (`admin/componentes/marco-panel.tsx`) y desde el chat (`web/app/asesor/asesor.tsx`) |
 | 7.4.5 | L2 | El admin cierra sesiones de una cuenta o de todas | Cumple | `cerrar-sesiones --correo` y `--todas --confirmar` (`api/auth-admin/cli.ts`) |
 | 7.5.1 | L2 | Reautenticación antes de cambiar datos sensibles | Cumple | `@Reautenticacion` en contraseña, códigos, claves de IA y lo demás de docs/03 §12 |

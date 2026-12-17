@@ -20,6 +20,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - La seguridad del panel (sesiones, confirmación, código de la app y bloqueo), el cierre del cliente por inactividad, los largos del chat, el máximo por línea y los límites de las importaciones se leen de Configuración.
 - `EVALUADOR_ACTIVO`, `OPTIMIZADOR_COMENTARIOS` y `MEMORIA_DESDE_CONVERSACION` pasan a ser el valor de partida y el freno: con `no`, el panel no enciende esa función.
 
+### Seguridad
+- Cambiar la app autenticadora o el correo en Mi cuenta cierra las demás sesiones; al cambiar la app llega un aviso al correo.
+- Todos los admins reciben un correo cuando alguien cambia el contacto que ven los clientes o el texto de un correo.
+- Los correos editables no aceptan direcciones web escritas a mano, y `{enlace}` va una sola vez y solo en el texto.
+- Acortar la duración de las sesiones del panel también cierra las ya abiertas que pasaron de ese tiempo.
+- El código del correo nuevo del admin se guarda con HMAC; la ruta pública de la configuración tiene un límite por IP.
+
+### Corregido
+- La consola del set dorado (`evaluar`) volvía a arrancar sin los ajustes; una prueba comprueba que las tres consolas arrancan.
+- El optimizador propone sobre el prompt guardado, así que la versión nueva no deja fijo el contacto de ese momento.
+- El chat avisa cuando el mensaje pasa del largo permitido, en vez de no enviarlo sin decir nada.
+
 ## [0.19.0] - 2026-12-17
 
 ### Agregado
