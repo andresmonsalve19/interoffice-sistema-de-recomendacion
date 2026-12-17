@@ -102,33 +102,43 @@ export default function PaginaConfiguracion() {
         <div className="flex flex-col gap-4">
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
           <RegionMensaje mensaje={consulta.error ?? comercial.error} />
-          {!datos ? (
-            consulta.error ? null : (
-              <p role="status" className="text-suave">
-                Cargando la configuración…
-              </p>
-            )
-          ) : pestana === 'correos' ? (
-            <Correos datos={datos} avisar={setMensaje} alGuardar={recargar} />
-          ) : pestana === 'empresa' ? (
-            comercial.datos ? (
-              <Empresa
-                datos={datos}
-                comercial={comercial.datos}
-                avisar={setMensaje}
-                alGuardar={recargar}
-              />
-            ) : null
-          ) : pestana === 'cotizaciones' ? (
-            <Cotizaciones datos={datos} avisar={setMensaje} alGuardar={recargar} />
-          ) : pestana === 'clientes' ? (
-            <Clientes datos={datos} avisar={setMensaje} alGuardar={recargar} />
-          ) : pestana === 'seguridad' ? (
-            <Seguridad datos={datos} avisar={setMensaje} alGuardar={recargar} />
-          ) : pestana === 'ia' ? (
-            <InteligenciaArtificial datos={datos} avisar={setMensaje} alGuardar={recargar} />
-          ) : (
-            <Importaciones datos={datos} avisar={setMensaje} alGuardar={recargar} />
+          <p role="status" className="text-suave empty:hidden">
+            {!datos && !consulta.error ? 'Cargando la configuración…' : ''}
+          </p>
+          {!datos ? null : (
+            // Todas quedan montadas: cambiar de pestaña no borra lo que se estaba escribiendo.
+            <>
+              <div hidden={pestana !== 'correos'}>
+                <Correos datos={datos} avisar={setMensaje} alGuardar={recargar} />
+              </div>
+              <div hidden={pestana !== 'empresa'}>
+                {comercial.datos ? (
+                  <Empresa
+                    datos={datos}
+                    comercial={comercial.datos}
+                    avisar={setMensaje}
+                    alGuardar={recargar}
+                  />
+                ) : comercial.error ? null : (
+                  <p className="text-suave">Cargando…</p>
+                )}
+              </div>
+              <div hidden={pestana !== 'cotizaciones'}>
+                <Cotizaciones datos={datos} avisar={setMensaje} alGuardar={recargar} />
+              </div>
+              <div hidden={pestana !== 'clientes'}>
+                <Clientes datos={datos} avisar={setMensaje} alGuardar={recargar} />
+              </div>
+              <div hidden={pestana !== 'seguridad'}>
+                <Seguridad datos={datos} avisar={setMensaje} alGuardar={recargar} />
+              </div>
+              <div hidden={pestana !== 'ia'}>
+                <InteligenciaArtificial datos={datos} avisar={setMensaje} alGuardar={recargar} />
+              </div>
+              <div hidden={pestana !== 'importaciones'}>
+                <Importaciones datos={datos} avisar={setMensaje} alGuardar={recargar} />
+              </div>
+            </>
           )}
         </div>
       </Pestanas>
@@ -168,7 +178,6 @@ function FormularioGrupo({
   grupo,
   nombre,
   datos,
-  avisar,
   alGuardar,
   titulo,
   ayuda,
@@ -189,6 +198,8 @@ function FormularioGrupo({
   children: ReactNode;
 }) {
   const { pedir } = useSesion();
+  // El mensaje va junto al botón: en el celular, arriba quedaría fuera de la pantalla.
+  const [mensaje, setMensaje] = useState<Resultado | null>(null);
   const defs = datos.definiciones.grupos[grupo];
   const guardado = aBorrador(datos.grupos[grupo]);
   const { valores, cambiar, marcarGuardado } = useValores<Borrador>(
@@ -209,17 +220,17 @@ function FormularioGrupo({
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     void ejecutar(async () => {
-      avisar(null);
+      setMensaje(null);
       const encontrados = erroresGrupo(defs, valores);
       setErrores(encontrados);
       if (Object.keys(encontrados).length > 0) {
-        avisar({ texto: 'Revise los campos marcados.', tono: 'error' });
+        setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
         enfocarError();
         return;
       }
       const cambiaGrupo = hayCambios(defs, guardado, valores);
       if (!cambiaGrupo && !extra?.cambia) {
-        avisar({ texto: 'No hay cambios que guardar.', tono: 'info' });
+        setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
         return;
       }
       try {
@@ -232,7 +243,7 @@ function FormularioGrupo({
         }
         if (extra?.cambia) await extra.guardar();
         marcarGuardado();
-        avisar({
+        setMensaje({
           texto: `Cambios guardados en «${nombre}». Quedan en la auditoría.`,
           tono: 'exito',
         });
@@ -242,10 +253,10 @@ function FormularioGrupo({
         const delExtra = extra?.alError(porCampo) ?? false;
         if (Object.keys(porCampo).length > 0) {
           setErrores(porCampo);
-          avisar({ texto: 'Revise los campos marcados.', tono: 'error' });
+          setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
           enfocarError();
         } else if (!delExtra) {
-          avisar(resultadoDeError(falla));
+          setMensaje(resultadoDeError(falla));
         }
         if (cambiaGrupo && extra?.cambia) alGuardar();
       }
@@ -267,7 +278,10 @@ function FormularioGrupo({
           {ayuda ? <p className={AYUDA}>{ayuda}</p> : null}
         </div>
         {children}
-        <div className="flex justify-end gap-2.5 pt-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1.5">
+          <div className="min-w-0 flex-[1_1_260px]">
+            <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+          </div>
           <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
             Guardar los cambios
           </Boton>
@@ -284,8 +298,10 @@ function CampoGrupo({
   ayuda,
   tipo = 'text',
   placeholder,
+  enRejilla = false,
 }: {
   campo: string;
+  enRejilla?: boolean;
   etiqueta: string;
   ayuda?: string;
   tipo?: 'text' | 'email' | 'tel';
@@ -307,6 +323,7 @@ function CampoGrupo({
       onChange={(e) => cambiar(campo, e.target.value)}
       ayuda={ayuda}
       error={errores[campo] ?? null}
+      enRejilla={enRejilla}
     />
   );
 }
@@ -432,11 +449,14 @@ function FilaInterruptor({
             type="checkbox"
             role="switch"
             checked={encendido}
-            disabled={frenado}
-            onChange={(e) => cambiar(campo, e.target.checked)}
+            // Frenado sigue en el orden de Tab para que se oiga por qué no cambia.
+            aria-disabled={frenado || undefined}
+            onChange={(e) => {
+              if (!frenado) cambiar(campo, e.target.checked);
+            }}
             aria-describedby={`${id}-ayuda`}
             // El apagado lleva el borde de los campos (3,8:1 sobre blanco, WCAG 1.4.11).
-            className={`relative h-[30px] w-[52px] flex-none cursor-pointer appearance-none rounded-full bg-borde-campo transition-colors after:absolute after:top-[3px] after:left-[3px] after:size-6 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(27,31,59,.3)] after:transition-transform checked:bg-accion checked:after:translate-x-[22px] disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none motion-reduce:after:transition-none ${FOCO}`}
+            className={`relative h-[30px] w-[52px] flex-none cursor-pointer appearance-none rounded-full bg-borde-campo transition-colors after:absolute after:top-[3px] after:left-[3px] after:size-6 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(27,31,59,.3)] after:transition-transform checked:bg-accion checked:after:translate-x-[22px] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 before:absolute before:-inset-y-[7px] before:inset-x-0 before:content-[''] motion-reduce:transition-none motion-reduce:after:transition-none ${FOCO}`}
           />
           <span className="text-sm text-suave">
             {frenado ? 'Apagado por el servidor' : encendido ? 'Encendido' : 'Apagado'}
@@ -474,6 +494,10 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
   const [restaurando, setRestaurando] = useState<IdCorreo | null>(null);
   const { ocupado, ejecutar } = useEnvio();
   const ids = Object.keys(datos.definiciones.correos) as IdCorreo[];
+  // «Restaurar el original» desaparece al restaurar: el foco va a «Editar el correo» de la tarjeta.
+  const botonesEditar = useRef<Partial<Record<IdCorreo, HTMLButtonElement | null>>>({});
+  const enfocarEditar = (id: IdCorreo) =>
+    requestAnimationFrame(() => botonesEditar.current[id]?.focus());
 
   function restaurar(id: IdCorreo) {
     void ejecutar(async () => {
@@ -483,6 +507,7 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
           accion: 'volver al texto original del correo',
         });
         setRestaurando(null);
+        enfocarEditar(id);
         avisar({ texto: 'El correo volvió a su texto original.', tono: 'exito' });
         alGuardar();
       } catch (falla) {
@@ -507,7 +532,11 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
           la dirección que fija el servidor; esa no se cambia aquí.
         </span>
       </p>
-      <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+      <h2 className="sr-only">Correos que envía el asesor</h2>
+      <ul
+        role="list"
+        className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4"
+      >
         {ids.map((id) => {
           const def = datos.definiciones.correos[id];
           const { texto, editado } = datos.correos[id];
@@ -538,6 +567,9 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
               </div>
               <div className="mt-auto flex flex-wrap gap-2">
                 <Boton
+                  ref={(boton) => {
+                    botonesEditar.current[id] = boton;
+                  }}
                   onClick={() => {
                     avisar(null);
                     setEditando(id);
@@ -633,11 +665,23 @@ function EditorCorreo({
 }) {
   const { pedir } = useSesion();
   const [borrador, setBorrador] = useState<TextoCorreo>(texto);
-  const [error, setError] = useState<string | null>(null);
+  // Un error que no es de un campo (la API, la red o la identidad sin confirmar).
+  const [resultado, setResultado] = useState<Resultado | null>(null);
+  const [intentado, setIntentado] = useState(false);
+  const [descartando, setDescartando] = useState(false);
   const { ocupado, ejecutar } = useEnvio();
   const cuerpo = useRef<HTMLTextAreaElement>(null);
   const idProblemas = useId();
   const problemas = problemasEditor(def, borrador);
+  // El asunto vacío se marca en su campo; lo demás (palabras) va en el aviso bajo el texto.
+  const vacios = borrador.asuntos.map((a) => a.trim() === '');
+  const delTexto = problemas.filter((p) => p !== 'Escriba el asunto.');
+
+  /** Cerrar con cambios sin guardar pregunta antes (Escape, la «X», el fondo o «Cancelar»). */
+  function pedirCerrar() {
+    if (mismoTexto(borrador, texto)) alCerrar();
+    else setDescartando(true);
+  }
   const previa = vistaPrevia(def, borrador);
   const original = textoOriginalDe(def);
 
@@ -658,10 +702,13 @@ function EditorCorreo({
   function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     void ejecutar(async () => {
-      setError(null);
+      setResultado(null);
       if (problemas.length > 0) {
-        setError(problemas.join(' '));
-        cuerpo.current?.focus();
+        setIntentado(true);
+        // Tras pintar los errores, al primer campo marcado: un asunto vacío o el texto.
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLElement>('dialog[open] [aria-invalid="true"]')?.focus(),
+        );
         return;
       }
       try {
@@ -683,113 +730,140 @@ function EditorCorreo({
           alGuardado('Correo guardado. Los próximos envíos usan el texto nuevo.');
         }
       } catch (falla) {
-        setError(resultadoDeError(falla).texto);
+        setResultado(resultadoDeError(falla));
       }
     });
   }
 
   return (
-    <Dialogo
-      abierto
-      alCerrar={alCerrar}
-      titulo={def.nombre}
-      descripcion={`A quién: ${def.para}`}
-      icono="correo"
-      tamano="editor"
-      alEnviar={guardar}
-      ocupado={ocupado}
-      pie={
-        <>
-          <span className="mr-auto">
-            <Boton variante="suave" onClick={() => setBorrador(original)}>
-              Restaurar el texto original
+    <>
+      <Dialogo
+        abierto
+        alCerrar={pedirCerrar}
+        titulo={def.nombre}
+        descripcion={`A quién: ${def.para}`}
+        icono="correo"
+        tamano="editor"
+        alEnviar={guardar}
+        ocupado={ocupado}
+        pie={
+          <>
+            <span className="mr-auto">
+              <Boton variante="suave" onClick={() => setBorrador(original)}>
+                Restaurar el texto original
+              </Boton>
+            </span>
+            <Boton variante="secundario" onClick={pedirCerrar}>
+              Cancelar
             </Boton>
-          </span>
-          <Boton variante="secundario" onClick={alCerrar}>
-            Cancelar
-          </Boton>
-          <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
-            Guardar el correo
-          </Boton>
-        </>
-      }
-    >
-      <div className="grid gap-[22px] min-[900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-3.5">
-          {def.asuntos.map(([etiqueta], i) => (
-            <Campo
-              key={etiqueta}
-              etiqueta={etiqueta}
-              maxLength={160}
-              value={borrador.asuntos[i] ?? ''}
+            <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
+              Guardar el correo
+            </Boton>
+          </>
+        }
+      >
+        <RegionMensaje mensaje={resultado?.texto ?? null} tono={resultado?.tono ?? 'error'} />
+        <div className="grid gap-[22px] min-[900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-3.5">
+            {def.asuntos.map(([etiqueta], i) => (
+              <Campo
+                key={etiqueta}
+                etiqueta={etiqueta}
+                maxLength={160}
+                error={intentado && vacios[i] ? 'Escriba el asunto.' : null}
+                value={borrador.asuntos[i] ?? ''}
+                onChange={(e) => {
+                  const valor = e.target.value;
+                  setBorrador((b) => ({
+                    ...b,
+                    asuntos: b.asuntos.map((a, j) => (j === i ? valor : a)),
+                  }));
+                }}
+              />
+            ))}
+            <AreaTexto
+              ref={cuerpo}
+              etiqueta="Texto del correo"
+              codigo
+              rows={11}
+              maxLength={4000}
+              value={borrador.cuerpo}
               onChange={(e) => {
                 const valor = e.target.value;
-                setBorrador((b) => ({
-                  ...b,
-                  asuntos: b.asuntos.map((a, j) => (j === i ? valor : a)),
-                }));
+                setBorrador((b) => ({ ...b, cuerpo: valor }));
               }}
+              aria-invalid={delTexto.length > 0 ? true : undefined}
+              aria-describedby={delTexto.length > 0 ? idProblemas : undefined}
             />
-          ))}
-          <AreaTexto
-            ref={cuerpo}
-            etiqueta="Texto del correo"
-            codigo
-            rows={11}
-            maxLength={4000}
-            value={borrador.cuerpo}
-            onChange={(e) => {
-              const valor = e.target.value;
-              setBorrador((b) => ({ ...b, cuerpo: valor }));
-            }}
-            error={error}
-            aria-describedby={problemas.length > 0 ? idProblemas : undefined}
-          />
-          {problemas.length > 0 ? (
-            <div id={idProblemas}>
-              <Aviso tono="error">{problemas.join(' ')}</Aviso>
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-bold text-tinta">Palabras que se llenan solas</h3>
-            <p className={AYUDA}>Toque una para ponerla donde está el cursor en el texto.</p>
-            <div className="flex flex-wrap gap-2">
-              {def.variables.map(([clave, descripcion]) => (
-                <button
-                  key={clave}
-                  type="button"
-                  onClick={() => ponerPalabra(clave)}
-                  aria-label={`Poner {${clave}}: ${descripcion}`}
-                  className={`inline-flex min-h-11 flex-col gap-px rounded-[10px] border-[1.5px] border-borde-campo bg-white px-3 py-1.5 text-left hover:border-indigo hover:bg-lila ${FOCO}`}
-                >
-                  <code className="font-mono text-[13.5px] font-semibold text-indigo">
-                    {`{${clave}}`}
-                  </code>
-                  <small className="text-xs text-suave">{descripcion}</small>
-                </button>
-              ))}
+            {delTexto.length > 0 ? (
+              <div id={idProblemas}>
+                <Aviso tono="error">{delTexto.join(' ')}</Aviso>
+              </div>
+            ) : null}
+            <div className="flex flex-col gap-2">
+              <h3 className="text-sm font-bold text-tinta">Palabras que se llenan solas</h3>
+              <p className={AYUDA}>Elija una para ponerla donde está el cursor en el texto.</p>
+              <div className="flex flex-wrap gap-2">
+                {def.variables.map(([clave, descripcion]) => (
+                  <button
+                    key={clave}
+                    type="button"
+                    onClick={() => ponerPalabra(clave)}
+                    aria-label={`Poner {${clave}}: ${descripcion}`}
+                    className={`inline-flex min-h-11 flex-col gap-px rounded-[10px] border-[1.5px] border-borde-campo bg-white px-3 py-1.5 text-left hover:border-indigo hover:bg-lila ${FOCO}`}
+                  >
+                    <code className="font-mono text-[13.5px] font-semibold text-indigo">
+                      {`{${clave}}`}
+                    </code>
+                    <small className="text-xs text-suave">{descripcion}</small>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+          <section
+            aria-labelledby={`${idProblemas}-previa`}
+            className="self-start overflow-hidden rounded-xl border border-filete bg-white min-[900px]:sticky min-[900px]:top-28"
+          >
+            <div className="flex flex-col gap-[3px] border-b border-filete bg-arena-media px-4 py-3 text-[13px] text-suave">
+              <span id={`${idProblemas}-previa`}>Vista previa con datos de ejemplo</span>
+              <b className="text-[15px] text-tinta">{previa.asunto}</b>
+            </div>
+            <pre className="m-0 p-4 font-sans text-[15px] leading-[1.55] whitespace-pre-wrap text-tinta">
+              {previa.cuerpo}
+            </pre>
+            {def.adjunto ? (
+              <p className="mx-4 mb-4 rounded-lg border border-dashed border-[#c9bfa6] px-3 py-2.5 text-[13px] text-suave">
+                Adjunto: {def.adjunto}
+              </p>
+            ) : null}
+          </section>
         </div>
-        <section
-          aria-label="Vista previa con datos de ejemplo"
-          className="self-start overflow-hidden rounded-xl border border-filete bg-white min-[900px]:sticky min-[900px]:top-28"
-        >
-          <div className="flex flex-col gap-[3px] border-b border-filete bg-arena-media px-4 py-3 text-[13px] text-suave">
-            <span>Vista previa con datos de ejemplo</span>
-            <b className="text-[15px] text-tinta">{previa.asunto}</b>
-          </div>
-          <pre className="m-0 p-4 font-sans text-[15px] leading-[1.55] whitespace-pre-wrap text-tinta">
-            {previa.cuerpo}
-          </pre>
-          {def.adjunto ? (
-            <p className="mx-4 mb-4 rounded-lg border border-dashed border-[#c9bfa6] px-3 py-2.5 text-[13px] text-suave">
-              Adjunto: {def.adjunto}
-            </p>
-          ) : null}
-        </section>
-      </div>
-    </Dialogo>
+      </Dialogo>
+      <Dialogo
+        abierto={descartando}
+        alCerrar={() => setDescartando(false)}
+        titulo="¿Descartar los cambios?"
+        descripcion="Lo que cambió en este correo no se ha guardado."
+        icono="alerta"
+        tamano="chico"
+        pie={
+          <>
+            <Boton variante="secundario" onClick={() => setDescartando(false)}>
+              Seguir editando
+            </Boton>
+            <Boton
+              onClick={() => {
+                setDescartando(false);
+                alCerrar();
+              }}
+            >
+              Descartar
+            </Boton>
+          </>
+        }
+      />
+    </>
   );
 }
 
@@ -839,17 +913,24 @@ function Empresa({
       }}
     >
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-5 gap-y-3.5">
-        <CampoGrupo campo="razonSocial" etiqueta="Razón social" />
-        <CampoGrupo campo="sitioWeb" etiqueta="Sitio web" />
-        <CampoGrupo campo="direccionBodega" etiqueta="Dirección de la bodega" />
-        <CampoGrupo campo="correoComercial" etiqueta="Correo de comercial" tipo="email" />
-        <CampoGrupo campo="telefonoComercial" etiqueta="Teléfono de comercial" tipo="tel" />
+        <CampoGrupo enRejilla campo="razonSocial" etiqueta="Razón social" />
+        <CampoGrupo enRejilla campo="sitioWeb" etiqueta="Sitio web" />
+        <CampoGrupo enRejilla campo="direccionBodega" etiqueta="Dirección de la bodega" />
+        <CampoGrupo enRejilla campo="correoComercial" etiqueta="Correo de comercial" tipo="email" />
         <CampoGrupo
+          enRejilla
+          campo="telefonoComercial"
+          etiqueta="Teléfono de comercial"
+          tipo="tel"
+        />
+        <CampoGrupo
+          enRejilla
           campo="otroTelefonoComercial"
           etiqueta="Otro teléfono de comercial (opcional)"
           tipo="tel"
         />
         <CampoGrupo
+          enRejilla
           campo="correoRespuestas"
           etiqueta="Correo que recibe las respuestas a las cotizaciones (opcional)"
           tipo="email"
@@ -857,6 +938,7 @@ function Empresa({
           ayuda="Cuando un cliente responde el correo de su cotización, la respuesta llega aquí."
         />
         <Campo
+          enRejilla
           etiqueta="Correo con copia oculta de cada cotización (opcional)"
           name="correoCopiaCotizaciones"
           type="email"
@@ -1045,7 +1127,7 @@ function Seguridad(props: PropsTema) {
         />
         <FilaNumero
           campo="minutosCodigoApp"
-          etiqueta="Tiempo para poner el código de la app"
+          etiqueta="Tiempo para escribir el código de la app"
           ayuda="Después de escribir la contraseña."
           unidad="minutos"
         />
@@ -1110,7 +1192,7 @@ function InteligenciaArtificial(props: PropsTema) {
           <FilaInterruptor
             campo="comentariosOptimizador"
             etiqueta="Usar los comentarios de los clientes en el optimizador"
-            ayuda="Solo de clientes que verificaron su correo y aceptaron la autorización de datos."
+            ayuda="Solo de clientes que cargó Interoffice y que aceptaron la autorización de datos; no cuentan los que se registraron solos."
             frenado={frenos.comentariosOptimizador}
           />
           <FilaInterruptor

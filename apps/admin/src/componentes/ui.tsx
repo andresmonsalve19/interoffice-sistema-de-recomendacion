@@ -35,6 +35,12 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
   /** Código de 6 dígitos en un solo campo (diseño de Mi cuenta): 200 px, 18 px y espaciado. */
   digitos?: boolean;
   /**
+   * Dentro de una rejilla de columnas (`grid`): toma 4 filas de la rejilla (etiqueta, campo, ayuda
+   * y error) con `subgrid`, así los campos de una misma fila quedan a la misma altura aunque una
+   * etiqueta ocupe dos líneas.
+   */
+  enRejilla?: boolean;
+  /**
    * Marca el campo como inválido sin escribir el error debajo: cuando quien lo usa pone los
    * textos aparte (el DV, en una columna angosta) y los liga con `aria-describedby`.
    */
@@ -50,6 +56,7 @@ export function Campo({
   centrado = false,
   digitos = false,
   invalido = false,
+  enRejilla = false,
   'aria-describedby': describeAparte,
   ...props
 }: PropsCampo) {
@@ -61,8 +68,12 @@ export function Campo({
     .filter(Boolean)
     .join(' ');
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className={ETIQUETA}>
+    <div
+      className={
+        enRejilla ? 'row-span-4 grid grid-rows-subgrid gap-y-1.5' : 'flex flex-col gap-1.5'
+      }
+    >
+      <label htmlFor={id} className={`${ETIQUETA} ${enRejilla ? 'self-end' : ''}`}>
         {etiqueta}
       </label>
       <input
@@ -185,9 +196,13 @@ export function AreaTexto({
   error,
   rows = 4,
   codigo = false,
+  'aria-describedby': describeAparte,
   ...props
 }: PropsAreaTexto) {
   const { id, props: aria, textos } = useDescripcion(ayuda, error);
+  // Un texto que va fuera del campo (los problemas del editor de correos) se suma a los suyos.
+  const descrito =
+    [aria['aria-describedby'], describeAparte].filter(Boolean).join(' ') || undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className={ETIQUETA}>
@@ -197,6 +212,7 @@ export function AreaTexto({
         id={id}
         rows={rows}
         {...aria}
+        aria-describedby={descrito}
         // `read-only:` solo aquí: un <select> siempre cumple :read-only y se vería apagado.
         className={`${codigo ? CAJA_CODIGO : CONTROL} resize-y read-only:bg-arena-media ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         {...props}

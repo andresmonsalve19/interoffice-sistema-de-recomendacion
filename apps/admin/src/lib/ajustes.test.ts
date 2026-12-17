@@ -90,6 +90,10 @@ describe('editor de correos', () => {
       for (const malo of [
         { ...original, cuerpo: original.cuerpo.replaceAll(`{${def.requerida}}`, '') },
         { ...original, asuntos: original.asuntos.map(() => '{otra} y {mas}') },
+        { ...original, cuerpo: `${original.cuerpo}\nEntre a https://otro.co o www.x.net` },
+        { ...original, cuerpo: `${original.cuerpo}\nEscriba a ventas@interoffice.com.co` },
+        { ...original, cuerpo: `${original.cuerpo}\n{enlace} {enlace}` },
+        { ...original, asuntos: original.asuntos.map(() => 'Abra {enlace}') },
       ]) {
         expect(problemasEditor(def, malo), id).toEqual(problemasCorreo(id, malo));
       }

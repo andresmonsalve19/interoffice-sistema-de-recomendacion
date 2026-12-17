@@ -198,7 +198,7 @@ export function Dialogo({
     </div>
   ) : (
     <>
-      <div className="sticky top-0 z-[1] flex items-start [@media(max-height:500px)]:static gap-3.5 rounded-t-dialogo border-b border-arena bg-white px-6 pt-[22px] pb-4">
+      <div className="sticky top-0 z-[1] flex items-start max-[640px]:static [@media(max-height:500px)]:static gap-3.5 rounded-t-dialogo border-b border-arena bg-white px-6 pt-[22px] pb-4">
         <Icono icono={icono} peligro={peligro} />
         <div className="min-w-0">
           <h2
@@ -238,7 +238,7 @@ export function Dialogo({
       </div>
       <div
         data-pie
-        className="sticky bottom-0 flex flex-wrap justify-end [@media(max-height:500px)]:static gap-2.5 rounded-b-dialogo border-t border-arena bg-sol px-6 pt-4 pb-5"
+        className="sticky bottom-0 flex flex-wrap justify-end max-[640px]:static [@media(max-height:500px)]:static gap-2.5 rounded-b-dialogo border-t border-arena bg-sol px-6 pt-4 pb-5"
       >
         {pie}
       </div>
@@ -275,8 +275,9 @@ export function Dialogo({
         if (evento.target === evento.currentTarget && empezoEnFondo.current) cerrar();
         empezoEnFondo.current = false;
       }}
-      // El campo enfocado no queda bajo la cabecera ni el pie fijos (WCAG 2.4.11).
-      className={`m-auto scroll-pt-28 scroll-pb-24 [@media(max-height:500px)]:scroll-p-0 max-h-[calc(100dvh-64px)] w-[calc(100%-2.5rem)] ${ANCHOS[tamano]} animate-[m-caja_.22s_cubic-bezier(.2,.8,.2,1)] overflow-y-auto rounded-dialogo border-0 bg-white p-0 text-left text-tinta shadow-dialogo backdrop:animate-[m-fondo_.18s_ease-out] backdrop:bg-tinta/48 backdrop:backdrop-blur-[3px] motion-reduce:animate-none motion-reduce:backdrop:animate-none`}
+      // El campo enfocado no queda bajo la cabecera ni el pie fijos (WCAG 2.4.11). En el celular
+      // (angosto o bajo) no son fijos: la cabecera de dos o tres líneas taparía el campo.
+      className={`m-auto scroll-pt-28 scroll-pb-24 max-[640px]:scroll-p-0 [@media(max-height:500px)]:scroll-p-0 max-h-[calc(100dvh-64px)] w-[calc(100%-2.5rem)] ${ANCHOS[tamano]} animate-[m-caja_.22s_cubic-bezier(.2,.8,.2,1)] overflow-y-auto rounded-dialogo border-0 bg-white p-0 text-left text-tinta shadow-dialogo backdrop:animate-[m-fondo_.18s_ease-out] backdrop:bg-tinta/48 backdrop:backdrop-blur-[3px] motion-reduce:animate-none motion-reduce:backdrop:animate-none`}
     >
       {alEnviar ? (
         <form method="post" noValidate onSubmit={alEnviar}>

@@ -181,8 +181,23 @@ export function problemasEditor(def: DefinicionCorreo, texto: TextoCorreo): stri
   if (!variablesEn(texto.cuerpo).includes(def.requerida)) {
     problemas.push(`Falta {${def.requerida}} en el texto: ${def.porque}`);
   }
+  // Las mismas reglas que `problemasSeguridadCorreo` de shared (la API las vuelve a revisar).
+  const escrito = [...texto.asuntos, texto.cuerpo].map((t) => t.replace(/\{[a-z_]+\}/g, ' '));
+  if (escrito.some((t) => ENLACE_A_MANO.test(t.replace(/[\w.+-]+@[\w.-]+/g, ' ')))) {
+    problemas.push('No escriba direcciones web: los enlaces los pone el sistema.');
+  }
+  if (texto.asuntos.some((a) => variablesEn(a).includes('enlace'))) {
+    problemas.push('{enlace} va en el texto, no en el asunto.');
+  }
+  if (variablesEn(texto.cuerpo).filter((v) => v === 'enlace').length > 1) {
+    problemas.push('Ponga {enlace} una sola vez.');
+  }
   return problemas;
 }
+
+/** Un enlace o dirección web escrita a mano (igual que en shared). */
+const ENLACE_A_MANO =
+  /\b(?:https?:\/\/|www\.)|\b[a-z0-9-]+\.(?:com|co|net|org|tech|io|info|biz|xyz|link|ly|me|app)\b(?![@.\w])/i;
 
 /** El texto con que vino el correo. */
 export function textoOriginalDe(def: DefinicionCorreo): TextoCorreo {

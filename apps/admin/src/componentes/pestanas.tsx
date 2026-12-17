@@ -1,6 +1,6 @@
 'use client';
 
-import { type KeyboardEvent, type ReactNode, useId, useRef } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 import { FOCO } from './ui';
 
 /**
@@ -25,6 +25,20 @@ export function Pestanas<Clave extends string>({
 }) {
   const id = useId();
   const botones = useRef<(HTMLButtonElement | null)[]>([]);
+  const lista = useRef<HTMLDivElement>(null);
+  const indiceActual = pestanas.findIndex(([clave]) => clave === actual);
+
+  // La elegida a la vista en la fila que se desliza (sin mover la página).
+  useEffect(() => {
+    const contenedor = lista.current;
+    const boton = botones.current[indiceActual];
+    if (!contenedor || !boton || contenedor.scrollWidth <= contenedor.clientWidth) return;
+    const izquierda = boton.offsetLeft - contenedor.offsetLeft;
+    if (izquierda < contenedor.scrollLeft) contenedor.scrollLeft = izquierda;
+    else if (izquierda + boton.offsetWidth > contenedor.scrollLeft + contenedor.clientWidth) {
+      contenedor.scrollLeft = izquierda + boton.offsetWidth - contenedor.clientWidth;
+    }
+  }, [indiceActual]);
 
   function alTecla(evento: KeyboardEvent<HTMLDivElement>) {
     // Alt+← es «Atrás» del navegador: con modificadores, la tecla no es de las pestañas.
@@ -57,7 +71,11 @@ export function Pestanas<Clave extends string>({
         role="tablist"
         aria-label={etiqueta}
         onKeyDown={alTecla}
-        className="flex flex-wrap gap-1 border-b-2 border-filete"
+        ref={lista}
+        // En el celular, una sola fila que se desliza (las pestañas en varias filas dejan la raya de
+        // la elegida flotando). El filete es una sombra interior: con `overflow` un borde de abajo
+        // quedaría tapado o recortado.
+        className="flex gap-1 shadow-[inset_0_-2px_0_var(--color-filete)] max-[640px]:snap-x max-[640px]:overflow-x-auto max-[640px]:[scrollbar-width:none] min-[641px]:flex-wrap"
       >
         {pestanas.map(([clave, nombre], indice) => {
           const elegida = clave === actual;
@@ -74,7 +92,7 @@ export function Pestanas<Clave extends string>({
               aria-controls={`${id}-panel`}
               tabIndex={elegida ? 0 : -1}
               onClick={() => alCambiar(clave)}
-              className={`-mb-0.5 inline-flex min-h-11 cursor-pointer items-center border-b-[3px] px-[18px] py-3 font-semibold focus-visible:rounded-md focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-indigo ${
+              className={`inline-flex min-h-11 flex-none cursor-pointer snap-start items-center whitespace-nowrap border-b-[3px] px-[18px] py-3 font-semibold focus-visible:rounded-md focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-indigo ${
                 elegida
                   ? 'border-indigo text-indigo'
                   : 'border-transparent text-suave hover:text-tinta'
@@ -89,6 +107,8 @@ export function Pestanas<Clave extends string>({
         id={`${id}-panel`}
         role="tabpanel"
         aria-labelledby={`${id}-pestana-${actual}`}
+        // El panel empieza con texto: recibe el foco con Tab (patrón de ARIA).
+        tabIndex={0}
         className={`flex min-w-0 flex-col gap-[18px] rounded-md ${FOCO}`}
       >
         {children}
