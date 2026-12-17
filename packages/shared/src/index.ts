@@ -143,3 +143,4 @@ export {
   type VariableCorreo,
   variablesEn,
 } from './ajustes.js';
+export { COLA_CUPO_CORREOS, CUPO_DIARIO_CORREOS, PCT_AVISO_CUPO_CORREOS } from './tablero.js';

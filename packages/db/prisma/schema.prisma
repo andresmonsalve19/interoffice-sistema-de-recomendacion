@@ -30,35 +30,35 @@ datasource db {
 /// usuario en la 3.3). Los clientes nunca entran al admin. Las cuentas se crean solo desde la
 /// consola del servidor.
 model AdminUser {
-  id                String    @id @default(uuid(7)) @db.Uuid
+  id                  String    @id @default(uuid(7)) @db.Uuid
   /// En minúsculas (CHECK).
-  email             String    @unique
-  nombre            String
+  email               String    @unique
+  nombre              String
   /// Argon2id (docs/03 §2).
-  passwordHash      String
+  passwordHash        String
   /// Secreto TOTP cifrado con AES-256-GCM (MASTER_KEY). Nulo hasta enrolar el TOTP.
-  totpSecretEnc     Bytes?
+  totpSecretEnc       Bytes?
   /// Versión de la MASTER_KEY con que se cifró el TOTP (rotación).
-  totpKeyVersion    Int?      @db.SmallInt
-  totpActivadoAt    DateTime?
+  totpKeyVersion      Int?      @db.SmallInt
+  totpActivadoAt      DateTime?
   /// Último paso de 30 s en que se aceptó un código TOTP: un código no sirve dos veces
   /// (RFC 6238 §5.2). Se actualiza con una condición atómica (`< paso`).
-  totpUltimoPaso    Int?
+  totpUltimoPaso      Int?
   /// SHA-256 de cada código de recuperación (120 bits). Se consume con `array_remove` en una
   /// sola actualización condicional, para que un código no sirva dos veces.
-  recoveryCodesHash String[]
+  recoveryCodesHash   String[]
   /// Intentos fallidos seguidos (contraseña o código). Se reserva el intento ANTES de
   /// verificar, en la misma actualización que fija el bloqueo (docs/03 §11).
-  failedAttempts    Int       @default(0)
-  lockedUntil       DateTime?
+  failedAttempts      Int       @default(0)
+  lockedUntil         DateTime?
   /// Último intento contado. Si pasaron más de 24 h, el contador arranca de cero: los fallos
   /// viejos no siguen sumando al bloqueo (auditoría de la 3.2).
-  ultimoIntentoAt   DateTime?
+  ultimoIntentoAt     DateTime?
   /// Mientras el TOTP no esté activo, solo se puede entrar (y enrolarlo) hasta esta fecha.
   /// La consola la fija en 24 h al crear o restablecer la cuenta (auditoría de la 3.2).
-  enrolarAntesDe    DateTime?
-  activo            Boolean   @default(true)
-  ultimoLoginAt     DateTime?
+  enrolarAntesDe      DateTime?
+  activo              Boolean   @default(true)
+  ultimoLoginAt       DateTime?
   /// Cambio de correo pendiente (etapa 7): el correo nuevo, el SHA-256 del código de 6 dígitos
   /// que se le envió, cuándo vence y cuántos códigos equivocados lleva. Todo nulo si no hay.
   correoNuevo         String?
@@ -70,8 +70,8 @@ model AdminUser {
   totpNuevoEnc        Bytes?
   totpNuevoKeyVersion Int?      @db.SmallInt
   totpNuevoVence      DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   sesiones            AdminSession[]
   auditorias          AuditLog[]
@@ -185,6 +185,8 @@ model Client {
   sesiones       ClientSession[]
   cotizaciones   Quote[]
   recuperaciones ClientPasswordReset[]
+  eventosCarrito CartEvent[]
+  clicsContacto  ContactClick[]
 
   @@unique([tipoDoc, documento])
   @@index([priceListId])
@@ -344,6 +346,7 @@ model Product {
   recomendaciones   Recommendation[]
   itemsCotizados    QuoteItem[]
   enCarritos        CartItem[]
+  eventosCarrito    CartEvent[]
   embedding         ProductEmbedding?
 
   @@unique([codigo, referencia])
@@ -412,6 +415,7 @@ model ProductBundle {
   precios        PriceListItem[]
   itemsCotizados QuoteItem[]
   enCarritos     CartItem[]
+  eventosCarrito CartEvent[]
 }
 
 model BundleItem {
@@ -527,14 +531,17 @@ model Conversation {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
-  sesion          ClientSession?    @relation(fields: [clientSessionId], references: [id], onDelete: SetNull)
-  mensajes        Message[]
-  recomendaciones Recommendation[]
-  cotizaciones    Quote[]
-  feedback        Feedback[]
-  usos            UsageEvent[]
-  evaluacion      ConversationEval?
-  casos           SuccessCase[]
+  sesion            ClientSession?    @relation(fields: [clientSessionId], references: [id], onDelete: SetNull)
+  mensajes          Message[]
+  recomendaciones   Recommendation[]
+  eventosCarrito    CartEvent[]
+  clicsContacto     ContactClick[]
+  busquedasFallidas SearchMiss[]
+  cotizaciones      Quote[]
+  feedback          Feedback[]
+  usos              UsageEvent[]
+  evaluacion        ConversationEval?
+  casos             SuccessCase[]
 
   @@index([clientSessionId])
   @@index([createdAt])
@@ -623,6 +630,93 @@ model Recommendation {
 
   @@index([conversationId])
   @@index([productId])
+}
+
+// ─── Datos para el tablero (docs/11 etapa 8, ADR-043) ─────────────────────────────────────
+// Sin datos personales de más: se borran a los 90 días (con su conversación o por su fecha),
+// salvo las visitas y el cupo del correo, que son contadores sin datos de nadie.
+
+enum TipoEventoCarrito {
+  AGREGAR
+  QUITAR
+  CANTIDAD
+}
+
+/// Quién cambió el carrito: el cliente con los botones de la web u Offi con su herramienta.
+enum OrigenEventoCarrito {
+  CLIENTE
+  ASESOR
+}
+
+/// Cada cambio del carrito de una sesión (8.2): el carrito vive en la sesión y no deja
+/// historial. La conversación es la más reciente de la sesión en ese momento.
+model CartEvent {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  conversationId  String?             @db.Uuid
+  clientId        String?             @db.Uuid
+  productId       String?             @db.Uuid
+  bundleId        String?             @db.Uuid
+  tipo            TipoEventoCarrito
+  origen          OrigenEventoCarrito
+  cantidadAntes   Int                 @db.SmallInt
+  cantidadDespues Int                 @db.SmallInt
+  createdAt       DateTime            @default(now())
+
+  conversacion Conversation?  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  cliente      Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  producto     Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  paquete      ProductBundle? @relation(fields: [bundleId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([conversationId])
+  @@index([clientId])
+}
+
+/// Clic en «Hablar con un asesor» (8.3): la señal más clara de interés. El valor del carrito
+/// sale de la lista de la sesión, sin IVA, en el momento del clic.
+model ContactClick {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  clientId       String?  @db.Uuid
+  conversationId String?  @db.Uuid
+  valorCarrito   Decimal  @db.Decimal(14, 2)
+  lineasCarrito  Int      @db.SmallInt
+  createdAt      DateTime @default(now())
+
+  cliente      Client?       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  conversacion Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([clientId])
+}
+
+/// Lo que buscaron y no está (8.4): ningún producto tiene todas las palabras ni el código. El
+/// texto va sin correos ni números largos (ADR-019).
+model SearchMiss {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  conversationId String   @db.Uuid
+  texto          String   @db.VarChar(200)
+  createdAt      DateTime @default(now())
+
+  conversacion Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([conversationId])
+}
+
+/// Visitas a la entrada del asesor por día de Colombia (8.1): un contador, sin IP ni cookies.
+model DailyVisit {
+  dia     DateTime @id @db.Date
+  visitas Int      @default(0)
+}
+
+/// Cupo del correo de Brevo por día de Colombia (8.6): lo lee el worker con una clave de solo
+/// lectura. `avisadoAt`: ya salió el correo del 80 % ese día.
+model EmailQuota {
+  dia       DateTime  @id @db.Date
+  restantes Int
+  cupo      Int
+  leidoAt   DateTime
+  avisadoAt DateTime?
 }
 
 /// Carrito de cotización de una sesión (tarea 5.2, ADR-017): lo llena la herramienta
