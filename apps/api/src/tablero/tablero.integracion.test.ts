@@ -183,6 +183,7 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
         periodoPorTipo: { COTIZACION: 2 },
       });
       expect(t.atencion).toMatchObject({ utilesPct: 100, conversacionesPorConfirmar: 1 });
+      expect(cuerpo<{ paraLlamarHoy: number }>(respuesta).paraLlamarHoy).toBe(1);
 
       // Con el filtro de la lista 1, nada de esto cuenta.
       const lista1 = cuerpo<{ cifras: { actual: { cotizaciones: number } } }>(

@@ -62,17 +62,22 @@ export class TableroService {
   async resumen(periodo: PeriodoTablero, f: FiltroTablero) {
     const r = instantesDelRango(periodo.rango);
     const c = periodo.comparar ? instantesDelRango(periodo.comparar) : null;
-    const [actual, anterior, embudo, demanda, costos, correo, atencion] = await Promise.all([
-      this.cifras(r, f),
-      c ? this.cifras(c, f) : null,
-      this.embudo(periodo.rango, r, f),
-      this.demanda(r, f),
-      this.costos(r),
-      this.correo(r),
-      this.atencion(r, f),
-    ]);
+    const [actual, anterior, embudo, demanda, costos, correo, atencion, llamar] = await Promise.all(
+      [
+        this.cifras(r, f),
+        c ? this.cifras(c, f) : null,
+        this.embudo(periodo.rango, r, f),
+        this.demanda(r, f),
+        this.costos(r),
+        this.correo(r),
+        this.atencion(r, f),
+        this.paraLlamarHoy(f),
+      ],
+    );
     return {
       generadoAt: this.ahora(),
+      /** El día de hoy en Colombia: el panel arma los periodos rápidos con él, no con su reloj. */
+      hoy: periodos(this.ahora()).hoy,
       zonaHoraria: 'America/Bogota',
       periodo: { ...periodo.rango, comparar: periodo.comparar },
       filtros: f,
@@ -88,8 +93,24 @@ export class TableroService {
       },
       correo,
       atencion,
+      /** Cuántos clientes hay en «Para llamar hoy», sin sus nombres (la lista va en `clientes`). */
+      paraLlamarHoy: llamar,
       umbrales: UMBRALES_TABLERO,
     };
+  }
+
+  /** Clientes con una cotización en los últimos días de «Para llamar hoy». */
+  private async paraLlamarHoy(f: FiltroTablero): Promise<number> {
+    const desde = new Date(this.ahora().getTime() - UMBRALES_TABLERO.diasParaLlamar * DIA_MS);
+    const [fila] = await this.bd.$queryRaw<{ clientes: bigint }[]>`
+      SELECT count(DISTINCT q."clientId") AS clientes
+      FROM "Quote" q
+      JOIN "Client" cl ON cl.id = q."clientId"
+      LEFT JOIN "ClientSession" s ON s.id = q."sessionId"
+      WHERE q."createdAt" >= ${desde}
+        AND ${NO_EVALUACION}
+        AND ${porListaYTipo(f, Prisma.sql`q."priceListNumero"`)}`;
+    return numero(fila?.clientes);
   }
 
   /** Las cifras de arriba del tablero en un periodo. */

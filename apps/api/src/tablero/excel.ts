@@ -1,4 +1,5 @@
 import { crearLibroReporte, type HojaReporte } from '@interoffice/importacion';
+import { numeroVisible } from '@interoffice/shared';
 import type { TableroService } from './tablero.service.js';
 
 type Resumen = Awaited<ReturnType<TableroService['resumen']>>;
@@ -76,7 +77,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         x.cliente.nombre,
         TIPO[x.cliente.tipo] ?? x.cliente.tipo,
         x.cliente.lista,
-        `COT-${String(x.numero).padStart(4, '0')}`,
+        `N.º ${numeroVisible(x.numero)}`,
         x.totalConIva,
         enBogota(x.fecha),
       ]),
@@ -144,7 +145,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
         x.cliente?.nombre ?? 'Sin identificar',
         enBogota(x.momento),
         x.carritoSinIva,
-        x.cotizacion ? `COT-${String(x.cotizacion.numero).padStart(4, '0')}` : 'No',
+        x.cotizacion?.numero ? `Sí, N.º ${numeroVisible(x.cotizacion.numero)}` : 'No',
       ]),
     },
     {
