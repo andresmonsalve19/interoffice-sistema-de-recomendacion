@@ -1010,3 +1010,47 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - **Supresión:** la nota de la venta se cambia por el texto de supresión junto con los correos de sus cotizaciones (§22).
 - **Retroalimentación:** cada fila trae el nombre del cliente; la página ya queda en la auditoría (`retroalimentacion.consultada`). El mensaje del cliente sigue sin salir en la lista.
 - **El panel** pinta el texto del cliente y del modelo como texto plano (React lo escapa), sin HTML.
+
+### Etapa 7: Mi cuenta y Configuración (0.20, [ADR-042](adr/042-configuracion-en-la-bd.md))
+
+**Correo nuevo del admin** (`PUT /admin-api/cuenta/datos`, `POST cuenta/correo/confirmar` y `cuenta/correo/cancelar`):
+- Pide confirmar la identidad. El código de 6 dígitos sale de `randomInt` y dura 15 minutos. En la BD solo queda su HMAC con una clave derivada de `MASTER_KEY` por HKDF (`correo-admin`) y el id del admin: con una copia de la BD no se invierte. Esa columna no sale nunca de la BD (`COLUMNAS_SECRETAS`).
+- Se permiten 5 envíos por hora (`REGLAS_LOGIN.codigoCorreo`). Al quinto código equivocado la solicitud se anula (`codigo_agotado`) y hay que pedir otra.
+- La confirmación bloquea la fila (`FOR UPDATE`) y revisa otra vez que el correo no sea de otra cuenta (409). Si otra cuenta lo toma en ese instante, el índice único responde y también es 409.
+- Al confirmar **se cierran las demás sesiones** de la cuenta y se avisa al correo anterior. La auditoría guarda los dos correos enmascarados y cuántas sesiones se cerraron. Cancelar queda como `admin.correo_cambio_cancelado`.
+- Los `CHECK` de la BD exigen el correo, el código y el vencimiento juntos, el correo en minúsculas, un código de 64 hexadecimales y de 0 a 5 fallos.
+
+**Cambiar de app** (`POST cuenta/app/nueva`, `cuenta/app/nueva-sin-app` y `cuenta/app/activar`):
+- El secreto nuevo va cifrado con el AAD `AdminUser:totpNuevoEnc:<id>` y vence a los 10 minutos. Al activarlo se vuelve a cifrar con el contexto del TOTP.
+- El código de la app nueva pasa por `verificarConIntento`, así que cuenta para el bloqueo.
+- Sin la app vieja hacen falta la contraseña y un código de recuperación. El código se gasta y el intento cuenta igual.
+- La reautenticación se gasta al empezar el cambio: no sirve después para otra acción sensible.
+- Al activar la app nueva **se cierran las demás sesiones** (ASVS 7.4.3) y llega un aviso al correo de la cuenta (ASVS 6.3.7). Quien tenga una sesión abierta en el celular perdido sale.
+- La auditoría registra `admin.app_cambio_iniciado`, con el método (`reautenticacion` o `codigo_recuperacion` y los códigos que quedan), y `admin.app_cambiada`, con las sesiones cerradas.
+
+**Configuración** (`/admin-api/configuracion`):
+- `PUT grupos/:grupo`, `PUT correos/:id` y `DELETE correos/:id` piden confirmar la identidad y pasan por la guardia, el CSRF y un esquema estricto.
+- La API rechaza las claves desconocidas (404), los valores fuera de su tope (400) y, en un correo, las palabras que no conoce o la falta de la que es obligatoria (400 `correo_invalido`).
+- Cada cambio toma un candado de transacción, lee el «antes» dentro de él y queda en la auditoría (`ajustes.cambiados`, `ajustes.correo_cambiado`, `ajustes.correo_restaurado`) con el antes y el después de los campos que cambiaron. La lista de campos auditables es `Ajuste` en `@interoffice/db/auditoria`, y los correos de la empresa van enmascarados.
+- La BD acepta solo las 11 claves conocidas y un valor JSON objeto de tamaño limitado (`CHECK`).
+- **Un valor guardado que no cumple** (una fila alterada a mano) no se usa: se toma el original.
+- **Topes:** en la seguridad del panel y en las importaciones, el valor de hoy es el máximo, así que solo se endurecen. El primer bloqueo solo se alarga. Así, una cuenta tomada no puede aflojar la seguridad del panel desde el panel. La duración máxima de las sesiones se aplica también a las ya abiertas, contada desde que entraron con el código.
+- **El `.env` frena la IA:** con `no`, el evaluador, los comentarios en el optimizador y la memoria desde una conversación no se encienden desde el panel (409 `frenado_por_el_servidor`). Vacías (el compose ya no pone `no` por defecto), el panel las enciende. Revisar el `.env` del VPS al subir a la 0.20 (§33, §35, §37).
+- **Correos editables:**
+  - son texto plano;
+  - los asuntos tienen hasta 160 caracteres y el texto hasta 4.000;
+  - los asuntos no admiten saltos de línea ni caracteres de control (`texto()`), así que no se pueden inyectar cabeceras;
+  - las palabras se llenan con datos del sistema, nunca con lo que escribe el cliente;
+  - no admiten direcciones web escritas a mano (`https://`, `www.` o un dominio): los enlaces los pone solo el sistema, y `{enlace}` va una vez y solo en el texto. Así, una cuenta tomada no puede mandar a los clientes, con el remitente de Interoffice, a una página falsa.
+
+  Los correos de seguridad del admin y el aviso de la copia no se editan.
+- **Aviso a todos los admins:** cambiar el correo de comercial, los teléfonos, el correo de respuestas o el texto de un correo (también volver al original) envía un correo a todos los admins activos por la cola del aviso de la copia (§30). Lleva solo los nombres de lo cambiado, nunca los valores, y el worker rechaza un trabajo con campos o correos que no conoce.
+- **Correo de respuestas:** el `Reply-To` de la cotización puede apuntar a otro buzón. Cambiarlo pide confirmar la identidad, queda en la auditoría enmascarado y les llega un aviso a todos los admins. El correo debe tener una forma sencilla (sin comillas, comas, `<>` ni espacios) para que no agregue otro destinatario. **Riesgo aceptado:** una cuenta de admin tomada podría desviar las respuestas de los clientes hasta que alguien vea el aviso. A diferencia de la copia oculta, el cliente le escribe a ese buzón creyendo que es Interoffice. Con `DOMINIOS_CORREO_EMPRESA` en el `.env`, el correo de comercial y el de respuestas solo pueden ser de esos dominios (400 `dominio_no_permitido`), y el riesgo queda dentro de los buzones de la empresa.
+- **Contacto en el prompt:** el gateway cambia solo el renglón del contacto y la marca `{contacto_comercial}`. Los datos salen de Configuración, que solo escribe el admin. El guardián no cuenta como fuga el contacto original ni el que rige, comparados exactos, y sigue revisando todo lo demás del prompt, también un renglón con la forma del contacto y otro contenido.
+- **El optimizador** propone sobre el prompt guardado, sin el contacto puesto: la versión nueva conserva el renglón original o la marca, y una propuesta que los quite se rechaza (`CONTACTO`).
+
+**Web del cliente** (`GET /api/cliente/configuracion`):
+- Es pública y revisa el origen, como el resto de `/api/cliente` (403 desde otro sitio). Tiene un límite por IP (`configuracion-ip`, 300 cada 10 minutos) y la web espera 30 s antes de volver a pedirla si falla.
+- Devuelve solo los teléfonos, el correo y la bodega de comercial, los límites del chat y los textos de la cotización. No devuelve el correo de respuestas, la copia ni nada interno.
+- La web no la cuenta como uso de la sesión. Si llega algo raro, la web sigue con los originales.
+- La API vuelve a revisar los límites del mensaje (400 `mensaje_largo`), del comentario (400 `comentario_largo`) y de las unidades por línea.

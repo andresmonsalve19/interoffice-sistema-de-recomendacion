@@ -28,6 +28,7 @@ export function revisarVigencia({
   ultimaRespuesta,
   venceAt,
   topeAvisado,
+  inactividadMs = INACTIVIDAD_MS,
 }: {
   ahora: number;
   /** Última respuesta correcta de la API, de esta pestaña o de otra. */
@@ -35,9 +36,11 @@ export function revisarVigencia({
   venceAt: number;
   /** La persona ya cerró el aviso del tope. */
   topeAvisado: boolean;
+  /** El cierre por inactividad que rige (Configuración, ADR-042). */
+  inactividadMs?: number;
 }): Vigencia {
   if (ahora >= venceAt) return { tipo: 'vencida' };
-  const cierre = ultimaRespuesta + CIERRE_INACTIVIDAD_MS;
+  const cierre = ultimaRespuesta + inactividadMs - INTERVALO_TOQUE_MS;
   if (ahora >= cierre) return { tipo: 'inactiva' };
   // Si el tope llega antes que el cierre por inactividad, seguir no serviría: no se avisa.
   if (cierre < venceAt && ahora >= cierre - AVISO_INACTIVIDAD_MS) {

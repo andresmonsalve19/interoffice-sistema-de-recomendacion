@@ -1,15 +1,12 @@
 import 'reflect-metadata';
 import { parseArgs } from 'node:util';
-import { type DynamicModule, Logger, Module } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ErrorDeIA } from '@interoffice/ai';
-import { AsesorModule } from '../asesor/asesor.module.js';
-import { ConfiguracionModule } from '../app.module.js';
-import { type Entorno, leerEntorno } from '../entorno.js';
+import { leerEntorno } from '../entorno.js';
 import { EvaluacionCancelada } from '../evaluacion/evaluacion.service.js';
-import { IaModule } from '../ia/ia.module.js';
+import { OptimizadorCliModule } from './cli.module.js';
 import { entero, hostDeLaBd, pideConfirmacion } from './consola.js';
-import { OptimizadorModule } from './optimizador.module.js';
 import {
   OptimizadorService,
   type ResultadoOptimizador,
@@ -38,17 +35,6 @@ import {
  */
 const USO = `Uso:
   optimizar [--ventana-dias 30] [--concurrencia 3] [--tope-tokens <n>] [--sin-base] [--confirmar]`;
-
-@Module({})
-class OptimizadorCliModule {
-  static con(entorno: Entorno): DynamicModule {
-    return {
-      module: OptimizadorCliModule,
-      // Sin el resto de la app: ni pg-boss, ni rutas, ni correo.
-      imports: [ConfiguracionModule.con(entorno), IaModule.con(), AsesorModule, OptimizadorModule],
-    };
-  }
-}
 
 const MENSAJES: Record<Exclude<ResultadoOptimizador['estado'], 'PROPUESTA'>, string> = {
   DETENIDA: 'La IA está detenida por el tope de gasto del mes.',

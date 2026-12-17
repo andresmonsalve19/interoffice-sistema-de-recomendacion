@@ -10,7 +10,8 @@ import {
   MAX_UNIDADES_LINEA,
   type MotivoConfirmacion,
   numeroVisible,
-  TEXTO_SOBRE_STOCK,
+  valoresOriginales,
+  type ValoresAjustes,
 } from '@interoffice/shared';
 import {
   ErrorApi,
@@ -125,16 +126,22 @@ export function bloquea(linea: LineaCarritoCliente): boolean {
   );
 }
 
-/** Lo que se dice de una línea marcada, sin decir cuánto stock hay (context/12 B45). */
-const MOTIVOS: Record<MotivoConfirmacion, string> = {
-  SOBRE_STOCK: TEXTO_SOBRE_STOCK,
+/**
+ * Lo que se dice de una línea marcada, sin decir cuánto stock hay (context/12 B45). La que pasa
+ * del stock usa el texto de Configuración (ADR-042); las que bloquean dicen qué hacer.
+ */
+const MOTIVOS: Record<Exclude<MotivoConfirmacion, 'SOBRE_STOCK'>, string> = {
   AGOTADO: 'Agotado. Quítelo para enviar la cotización.',
   PROXIMAMENTE: 'Próximamente. Quítelo para enviar la cotización.',
 };
 
-export function textoLinea(linea: LineaCarritoCliente): string | null {
+export function textoLinea(
+  linea: LineaCarritoCliente,
+  textos: Pick<ValoresAjustes<'cotizacion'>, 'textoSobreStock'> = valoresOriginales('cotizacion'),
+): string | null {
   if (linea.precioSinIva === null) {
     return 'Sin precio en su lista. Quítelo para enviar la cotización y consúltelo con comercial.';
   }
-  return linea.motivo ? MOTIVOS[linea.motivo] : null;
+  if (!linea.motivo) return null;
+  return linea.motivo === 'SOBRE_STOCK' ? textos.textoSobreStock : MOTIVOS[linea.motivo];
 }

@@ -1,6 +1,8 @@
+import { telefonosDe } from '@interoffice/shared';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import {
   type AgenteIA,
   type ConfiguracionAgente,
@@ -19,6 +21,9 @@ import {
   type Respondio,
   type ProveedorIA,
   type UsoDeLlamada,
+  CONTACTO_COMERCIAL,
+  contactoComercial,
+  ponerContacto,
 } from '@interoffice/ai';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { PRISMA } from '../configuracion.js';
@@ -186,6 +191,7 @@ export class GatewayIaService {
     @Inject(ClavesService) private readonly claves: ClavesService,
     @Inject(PresupuestoService) private readonly presupuesto: PresupuestoService,
     @Inject(OPCIONES_GATEWAY) opciones: OpcionesGateway,
+    @Optional() @Inject(AjustesService) private readonly ajustes?: AjustesService,
   ) {
     this.fetchModelos = opciones.fetchModelos;
     this.fabricaEmbeddings =
@@ -301,12 +307,24 @@ export class GatewayIaService {
     return this.sustitutos.run(prompts, trabajo);
   }
 
+  /** El renglón del contacto de comercial con los datos de Configuración (ADR-042). */
+  async contactoVigente(): Promise<string> {
+    if (!this.ajustes) return CONTACTO_COMERCIAL;
+    const empresa = await this.ajustes.leer('empresa');
+    return contactoComercial(telefonosDe(empresa), empresa.correoComercial);
+  }
+
   /**
    * La configuración del agente y su prompt activo, leídos en cada llamada, sin el tope: el
    * chat la lee también para proteger los prompts de los subagentes. Dentro de
-   * `conPromptsSustitutos`, el prompt es el sustituto.
+   * `conPromptsSustitutos`, el prompt es el sustituto. El prompt lleva el contacto que rige
+   * (ADR-042); con `crudo`, el texto tal como está guardado: el optimizador propone cambios sobre
+   * ese, para que la versión nueva conserve el renglón original o la marca del contacto.
    */
-  async configuracion(agente: AgenteIA): Promise<ConfiguracionAgente | null> {
+  async configuracion(
+    agente: AgenteIA,
+    opciones: { crudo?: boolean } = {},
+  ): Promise<ConfiguracionAgente | null> {
     const fila = await this.bd.agentConfig.findUnique({
       where: { agente },
       select: {
@@ -331,7 +349,15 @@ export class GatewayIaService {
           : null,
       temperatura: fila.temperatura.toNumber(),
       maxTokens: fila.maxTokens,
-      prompt: prompt ? { id: prompt.id, contenido: prompt.contenido } : null,
+      // El contacto que rige va en el prompt al momento: cambiarlo no pide otra versión.
+      prompt: prompt
+        ? {
+            id: prompt.id,
+            contenido: opciones.crudo
+              ? prompt.contenido
+              : ponerContacto(prompt.contenido, await this.contactoVigente()),
+          }
+        : null,
     };
   }
 

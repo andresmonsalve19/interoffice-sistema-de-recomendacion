@@ -59,6 +59,17 @@ model AdminUser {
   enrolarAntesDe    DateTime?
   activo            Boolean   @default(true)
   ultimoLoginAt     DateTime?
+  /// Cambio de correo pendiente (etapa 7): el correo nuevo, el SHA-256 del código de 6 dígitos
+  /// que se le envió, cuándo vence y cuántos códigos equivocados lleva. Todo nulo si no hay.
+  correoNuevo         String?
+  correoNuevoCodigo   String?
+  correoNuevoVence    DateTime?
+  correoNuevoFallos   Int       @default(0) @db.SmallInt
+  /// Cambio de app autenticadora pendiente (etapa 7): el secreto nuevo cifrado, su versión de la
+  /// clave y cuándo vence. La app de hoy sigue sirviendo hasta confirmar la nueva.
+  totpNuevoEnc        Bytes?
+  totpNuevoKeyVersion Int?      @db.SmallInt
+  totpNuevoVence      DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -71,6 +82,7 @@ model AdminUser {
   importaciones       ImportJob[]
   movimientosStock    StockMovement[]
   ventasMarcadas      Quote[]
+  ajustesCambiados    Ajuste[]
 }
 
 model AdminSession {
@@ -1031,6 +1043,17 @@ model SalesConfig {
   /// Recibe una copia oculta de cada cotización enviada.
   correoCopiaCotiza String?
   updatedAt         DateTime @updatedAt
+}
+
+/// Ajustes de «Configuración» (etapa 7, ADR-042): una fila por grupo (`empresa`, `seguridad`…) o
+/// por correo editable (`correo.cotizacion`…), con lo guardado en JSON. Sin fila, rige el valor
+/// original; `valoresVigentes` (shared) nunca deja pasar un valor fuera de sus topes.
+model Ajuste {
+  clave        String     @id @db.VarChar(40)
+  valor        Json
+  updatedAt    DateTime   @updatedAt
+  updatedPorId String?    @db.Uuid
+  updatedPor   AdminUser? @relation(fields: [updatedPorId], references: [id], onDelete: SetNull)
 }
 
 /// Umbrales de alerta del gasto ya alcanzados (tarea 8.5): uno por mes, porcentaje y tope (si el

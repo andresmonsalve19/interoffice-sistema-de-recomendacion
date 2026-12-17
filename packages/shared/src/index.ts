@@ -75,6 +75,9 @@ export {
 } from './contacto.js';
 export {
   COLA_AVISO_COPIA_COMERCIAL,
+  CAMPOS_AVISO_CONTACTO,
+  type CampoAvisoContacto,
+  type TrabajoAvisoAjustes,
   COLA_ENVIAR_COTIZACION,
   DIGITOS_NUMERO_COTIZACION,
   MAX_UNIDADES_LINEA,
@@ -114,3 +117,29 @@ export {
   type TarjetaProducto,
 } from './asesor.js';
 export { idsParaTarjetas, type LlamadaVista, posicionDeReferencia } from './tarjetas.js';
+export {
+  CORREOS_EDITABLES,
+  type DefinicionAjuste,
+  type DefinicionCorreo,
+  type DefinicionNumero,
+  type DefinicionTexto,
+  GRUPOS_AJUSTES,
+  type GrupoAjustes,
+  type IdCorreo,
+  IDS_CORREOS,
+  MAX_ASUNTO_CORREO,
+  MAX_CUERPO_CORREO,
+  NOMBRES_GRUPOS,
+  problemasCorreo,
+  rellenarCorreo,
+  telefonosDe,
+  type TextoCorreo,
+  textoOriginal,
+  textoVigente,
+  valoresOriginales,
+  valoresVigentes,
+  valorValido,
+  type ValoresAjustes,
+  type VariableCorreo,
+  variablesEn,
+} from './ajustes.js';

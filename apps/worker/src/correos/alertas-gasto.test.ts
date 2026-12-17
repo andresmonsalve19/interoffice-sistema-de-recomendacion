@@ -24,6 +24,22 @@ function estado(cambios: Partial<EstadoDelMes> = {}): EstadoDelMes {
 }
 
 describe('el correo de las alertas de gasto (8.5)', () => {
+  it('usa el asunto y el texto de Configuración según el umbral', () => {
+    const plantilla = {
+      asuntos: ['Umbral {porcentaje} de {mes}', 'Tope de {mes}', '{veces} veces'],
+      cuerpo: 'Hola.\n{umbrales}',
+    };
+    const umbral = redactar([pendiente(80, 40)], estado(), plantilla);
+    expect(umbral.asunto).toBe('Umbral 80 de marzo de 2031');
+    expect(umbral.texto).toBe('Hola.\n- marzo de 2031: 80 % del tope (US$ 40,00 de US$ 50,00).');
+    expect(redactar([pendiente(100, 50)], estado({ gastoUsd: 50 }), plantilla).asunto).toBe(
+      'Tope de marzo de 2031',
+    );
+    expect(redactar([pendiente(200, 100)], estado({ gastoUsd: 100 }), plantilla).asunto).toBe(
+      '2 veces',
+    );
+  });
+
   it('antes del tope dice qué hará la IA al llegar, según la configuración', () => {
     const antes = [pendiente(80, 40)];
     expect(redactar(antes, estado()).texto).toContain('Al llegar al tope, la IA se detiene.');

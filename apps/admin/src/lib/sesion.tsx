@@ -25,7 +25,7 @@ import {
   sesionPerdida,
 } from './api';
 import type { RespuestaReautenticar, RespuestaSesion } from './contrato';
-import { REVISION_MS, revisarVigencia } from './vigencia';
+import { INACTIVIDAD_MS, REVISION_MS, revisarVigencia } from './vigencia';
 
 /** Motivos con que el panel manda a `/ingresar` (el login los explica). */
 export type MotivoSalida = 'vencida' | 'cerrada' | 'todas';
@@ -46,6 +46,8 @@ interface ContextoSesion {
    * no pudo cerrar (ni con la API ni con la salida de respaldo).
    */
   salir: (todas?: boolean) => Promise<void>;
+  /** Tras guardar «Mis datos»: el menú de la cuenta muestra el nombre y el correo nuevos. */
+  actualizarDatos: (datos: { nombre: string; correo: string }) => void;
 }
 
 const Contexto = createContext<ContextoSesion | null>(null);
@@ -88,6 +90,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [intento, setIntento] = useState(0);
   const csrf = useRef<string | null>(null);
   const venceAt = useRef<number>(Number.POSITIVE_INFINITY);
+  const inactividad = useRef<number>(INACTIVIDAD_MS);
   const ultimaRespuesta = useRef<number>(0);
   const topeAvisado = useRef(false);
   const saliendo = useRef(false);
@@ -125,6 +128,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     (sesion: RespuestaSesion) => {
       csrf.current = sesion.csrf;
       venceAt.current = Date.parse(sesion.venceAt);
+      if (sesion.inactividadMs) inactividad.current = sesion.inactividadMs;
       alResponder();
     },
     [alResponder],
@@ -282,6 +286,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
         ultimaRespuesta: ultimaRespuesta.current,
         venceAt: venceAt.current,
         topeAvisado: topeAvisado.current,
+        inactividadMs: inactividad.current,
       });
       switch (vigencia.tipo) {
         case 'vencida':
@@ -343,9 +348,12 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const leerCsrf = useCallback(() => csrf.current, []);
   const nombre = lista ? estado.nombre : '';
   const correo = lista ? estado.correo : '';
+  const actualizarDatos = useCallback((datos: { nombre: string; correo: string }) => {
+    setEstado((previo) => (previo.tipo === 'lista' ? { ...previo, ...datos } : previo));
+  }, []);
   const valor = useMemo<ContextoSesion>(
-    () => ({ nombre, correo, pedir, salir }),
-    [nombre, correo, pedir, salir],
+    () => ({ nombre, correo, pedir, salir, actualizarDatos }),
+    [nombre, correo, pedir, salir, actualizarDatos],
   );
 
   if (estado.tipo !== 'lista') {

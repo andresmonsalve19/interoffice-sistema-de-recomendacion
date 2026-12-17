@@ -1,11 +1,8 @@
 import 'reflect-metadata';
 import { parseArgs } from 'node:util';
-import { type DynamicModule, Logger, Module } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { ConfiguracionModule } from '../app.module.js';
-import { leerEntorno } from '../entorno.js';
-import { IaModule } from '../ia/ia.module.js';
-import { EvaluadorModule } from './evaluador.module.js';
+import { EvaluadorCliModule } from './cli.module.js';
 import { EvaluadorService } from './evaluador.service.js';
 
 /**
@@ -21,18 +18,6 @@ import { EvaluadorService } from './evaluador.service.js';
  */
 const USO = `Uso:
   calificar [--confirmar]`;
-
-@Module({})
-class EvaluadorCliModule {
-  static con(): DynamicModule {
-    // Sin el intervalo: solo la pasada que se pidió.
-    const entorno = { ...leerEntorno(), EVALUADOR_ACTIVO: false };
-    return {
-      module: EvaluadorCliModule,
-      imports: [ConfiguracionModule.con(entorno), IaModule.con(), EvaluadorModule.con()],
-    };
-  }
-}
 
 async function main(argumentos: string[]): Promise<number> {
   let leidos;

@@ -23,7 +23,8 @@ import { hashContrasena, MIN_CONTRASENA, verificarContrasena } from './contrasen
 import { LIMITES_LOGIN, type LimitesLogin, REGLAS_LOGIN, TURNSTILE_LOGIN } from './limites.js';
 import {
   REPOSITORIO_AUTH,
-  UMBRAL_BLOQUEO,
+  REGLA_BLOQUEO_ORIGINAL,
+  type ReglaBloqueo,
   type AdminGuardado,
   type EventoAuditoria,
   type RepositorioAuthAdmin,
@@ -37,6 +38,32 @@ export const INACTIVIDAD_MS = 30 * 60_000;
 export const VIGENCIA_MAXIMA_MS = 8 * 60 * 60_000;
 /** docs/03 §2: la reautenticación (contraseña + TOTP) sirve 5 min para acciones sensibles. */
 export const VIGENCIA_REAUTENTICACION_MS = 5 * 60_000;
+/**
+ * Los tiempos y el bloqueo que rigen (Configuración, ADR-042). Las constantes de arriba son los
+ * originales y el máximo: el panel solo los endurece.
+ */
+export interface PoliticaSeguridadAdmin {
+  inactividadMs: number;
+  vigenciaMaximaMs: number;
+  reautenticacionMs: number;
+  pendienteMs: number;
+  bloqueo: ReglaBloqueo;
+}
+
+export const POLITICA_ORIGINAL: PoliticaSeguridadAdmin = {
+  inactividadMs: INACTIVIDAD_MS,
+  vigenciaMaximaMs: VIGENCIA_MAXIMA_MS,
+  reautenticacionMs: VIGENCIA_REAUTENTICACION_MS,
+  pendienteMs: VIGENCIA_PENDIENTE_MS,
+  bloqueo: REGLA_BLOQUEO_ORIGINAL,
+};
+
+/** De dónde sale la política: los ajustes en la app; los originales en las pruebas de HTTP. */
+export interface FuentePolitica {
+  leer(): Promise<PoliticaSeguridadAdmin>;
+}
+export const FUENTE_POLITICA = Symbol('FUENTE_POLITICA');
+
 /** La última actividad se guarda como mucho una vez por minuto (no una escritura por clic). */
 const INTERVALO_TOQUE_MS = 60_000;
 export const EMISOR_TOTP = 'Interoffice Admin';
@@ -90,7 +117,7 @@ function verificarFicticio(contrasena: string) {
   return hashFicticio.then((hash) => verificarContrasena(hash, contrasena));
 }
 
-const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
+export const contextoTotp = (adminId: string) => `AdminUser:totpSecretEnc:${adminId}`;
 
 /** La cola de argon2 estaba llena: la contraseña no llegó a verificarse (contrasenas.ts). */
 const esServicioOcupado = (error: unknown) =>
@@ -107,7 +134,25 @@ export class AuthAdminService {
     @Inject(LIMITES_LOGIN) private readonly limites: LimitesLogin,
     @Inject(TURNSTILE_LOGIN) private readonly turnstile: VerificadorTurnstile,
     @Inject(VERIFICADOR_FILTRADAS) private readonly filtradas: VerificadorFiltradas,
+    @Inject(FUENTE_POLITICA) private readonly fuente: FuentePolitica,
   ) {}
+
+  /** La política vigente; se vuelve a leer al entrar y en cada solicitud con sesión. */
+  private politica: PoliticaSeguridadAdmin = POLITICA_ORIGINAL;
+
+  /** Lee la política; si la BD no responde, sigue la última leída (nunca una más floja). */
+  private async refrescar(): Promise<void> {
+    try {
+      this.politica = await this.fuente.leer();
+    } catch {
+      // La solicitud seguirá y fallará en la BD si de verdad no hay conexión.
+    }
+  }
+
+  /** Lo que el panel necesita para avisar antes del cierre por inactividad. */
+  inactividadMs(): number {
+    return this.politica.inactividadMs;
+  }
 
   private ahora() {
     return new Date(this.reloj());
@@ -133,6 +178,7 @@ export class AuthAdminService {
     turnstile: string,
     contexto: Contexto,
   ): Promise<SesionEmitida & { siguientePaso: 'totp' | 'enrolar_totp' }> {
+    await this.refrescar();
     const ip = agruparIp(contexto.ip);
     await this.limites.consumir([{ regla: REGLAS_LOGIN.ip, valor: ip }]);
     if (!(await this.turnstile.verificar(turnstile, contexto.ip, 'admin-login'))) {
@@ -180,14 +226,14 @@ export class AuthAdminService {
       adminId: cuenta.id,
       tokenHash: sha256(token),
       lastSeenAt: ahora,
-      expiresAt: new Date(ahora.getTime() + VIGENCIA_PENDIENTE_MS),
+      expiresAt: new Date(ahora.getTime() + this.politica.pendienteMs),
       mfaVerificadaAt: null,
       ip: contexto.ip,
       userAgent: contexto.userAgent,
     });
     return {
       token,
-      segundos: VIGENCIA_PENDIENTE_MS / 1000,
+      segundos: this.politica.pendienteMs / 1000,
       siguientePaso: cuenta.totpActivadoAt ? 'totp' : 'enrolar_totp',
     };
   }
@@ -378,15 +424,31 @@ export class AuthAdminService {
    * sesión cada pocos segundos y no debe mantenerla abierta sin que nadie la use.
    */
   async validarSesion(token: string, { tocar = true } = {}): Promise<SesionAdmin | null> {
+    await this.refrescar();
     const guardada = await this.repositorio.buscarSesion(sha256(token));
     if (!guardada) return null;
     const ahora = this.ahora();
     if (guardada.revokedAt || guardada.expiresAt <= ahora || !guardada.admin.activo) return null;
 
     const mfa = guardada.mfaVerificadaAt !== null;
+    // La duración máxima que rige hoy (Configuración, ADR-042) también vale para las sesiones ya
+    // abiertas: acortarla cierra las que pasaron de ese tiempo.
+    const expira =
+      guardada.mfaVerificadaAt === null
+        ? guardada.expiresAt
+        : new Date(
+            Math.min(
+              guardada.expiresAt.getTime(),
+              guardada.mfaVerificadaAt.getTime() + this.politica.vigenciaMaximaMs,
+            ),
+          );
+    if (expira <= ahora) {
+      await this.repositorio.revocarSesion(guardada.id, ahora);
+      return null;
+    }
     if (mfa) {
       const inactiva = ahora.getTime() - guardada.lastSeenAt.getTime();
-      if (inactiva >= INACTIVIDAD_MS) {
+      if (inactiva >= this.politica.inactividadMs) {
         await this.repositorio.revocarSesion(guardada.id, ahora);
         return null;
       }
@@ -401,14 +463,14 @@ export class AuthAdminService {
       correo: guardada.admin.email,
       mfa,
       reautenticadaAt: guardada.reauthAt,
-      expiraAt: guardada.expiresAt,
+      expiraAt: expira,
     };
   }
 
   /** Hasta cuándo sirve la reautenticación de la sesión (null si no hay una vigente). */
   reautenticacionHasta(sesion: SesionAdmin): Date | null {
     if (!sesion.reautenticadaAt) return null;
-    const hasta = sesion.reautenticadaAt.getTime() + VIGENCIA_REAUTENTICACION_MS;
+    const hasta = sesion.reautenticadaAt.getTime() + this.politica.reautenticacionMs;
     return hasta > this.reloj() ? new Date(hasta) : null;
   }
 
@@ -416,9 +478,66 @@ export class AuthAdminService {
     return this.reautenticacionHasta(sesion) !== null;
   }
 
+  /**
+   * Verifica un código de la persona contando el intento para el bloqueo, como la
+   * reautenticación (Mi cuenta, etapa 7): reserva el intento, corre `verificar` y, si devuelve
+   * `null`, registra el fallo (al quinto se bloquea la cuenta y se cierra esta sesión).
+   */
+  async verificarConIntento<T>(
+    sesion: SesionAdmin,
+    contexto: Contexto,
+    motivo: string,
+    verificar: () => Promise<T | null>,
+  ): Promise<T> {
+    const admin = await this.adminDeSesion(sesion);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    const resultado = await verificar();
+    if (resultado === null) {
+      await this.registrarFallo(admin, intento, motivo, contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    await this.repositorio.limpiarIntentos(admin.id);
+    return resultado;
+  }
+
+  /**
+   * Confirma la identidad sin la app autenticadora, solo para cambiarla (Mi cuenta, etapa 7):
+   * la contraseña y un código de recuperación, que se gasta. Cuenta para el bloqueo como la
+   * reautenticación. Devuelve cuántos códigos quedan.
+   */
+  async confirmarSinApp(
+    sesion: SesionAdmin,
+    contrasena: string,
+    codigo: string,
+    contexto: Contexto,
+  ): Promise<number> {
+    const admin = await this.adminParaSegundoPaso(sesion, true);
+    const intento = await this.reservarSegundoPaso(admin, sesion, contexto);
+    if (!(await verificarContrasena(admin.passwordHash, contrasena))) {
+      await this.registrarFallo(admin, intento, 'cambio_app_contrasena', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    const restantes = await this.repositorio.consumirCodigo(
+      admin.id,
+      hashCodigoRecuperacion(codigo),
+      this.ahora(),
+    );
+    if (restantes === null) {
+      await this.registrarFallo(admin, intento, 'cambio_app_recuperacion', contexto, sesion);
+      throw credencialesInvalidas();
+    }
+    await this.repositorio.limpiarIntentos(admin.id);
+    return restantes;
+  }
+
+  /** Deja un evento de la cuenta en la auditoría (Mi cuenta, etapa 7). */
+  auditarCuenta(evento: Omit<EventoAuditoria, 'ip'>, contexto: Contexto) {
+    return this.auditar(evento, contexto);
+  }
+
   /** Una reautenticación posterior a esto sigue vigente. */
   private reautenticadaDesde(ahora: Date): Date {
-    return new Date(ahora.getTime() - VIGENCIA_REAUTENTICACION_MS);
+    return new Date(ahora.getTime() - this.politica.reautenticacionMs);
   }
 
   /**
@@ -467,7 +586,7 @@ export class AuthAdminService {
     return {
       token,
       segundos: Math.floor((sesion.expiraAt.getTime() - ahora.getTime()) / 1000),
-      vigenteHasta: new Date(ahora.getTime() + VIGENCIA_REAUTENTICACION_MS),
+      vigenteHasta: new Date(ahora.getTime() + this.politica.reautenticacionMs),
     };
   }
 
@@ -580,7 +699,7 @@ export class AuthAdminService {
     const abiertas = await this.repositorio.listarSesionesAbiertas(
       sesion.adminId,
       ahora,
-      new Date(ahora.getTime() - INACTIVIDAD_MS),
+      new Date(ahora.getTime() - this.politica.inactividadMs),
     );
     return abiertas.map((s) => ({
       id: s.id,
@@ -688,7 +807,7 @@ export class AuthAdminService {
    */
   private async reservarSegundoPaso(admin: AdminGuardado, sesion: SesionAdmin, contexto: Contexto) {
     const ahora = this.ahora();
-    const intento = await this.repositorio.reservarIntento(admin.id, ahora);
+    const intento = await this.repositorio.reservarIntento(admin.id, ahora, this.politica.bloqueo);
     if (intento === null) {
       if (!sesion.mfa) await this.repositorio.revocarSesion(sesion.sesionId, ahora);
       await this.auditar(
@@ -715,7 +834,7 @@ export class AuthAdminService {
     contexto: Contexto,
     sesionUsada?: SesionAdmin,
   ) {
-    const bloqueada = intento >= UMBRAL_BLOQUEO;
+    const bloqueada = intento >= this.politica.bloqueo.umbral;
     if (bloqueada && sesionUsada) {
       await this.repositorio.revocarSesion(sesionUsada.sesionId, this.ahora());
     }
@@ -763,7 +882,7 @@ export class AuthAdminService {
       adminId: admin.id,
       tokenHash: sha256(token),
       lastSeenAt: ahora,
-      expiresAt: new Date(ahora.getTime() + VIGENCIA_MAXIMA_MS),
+      expiresAt: new Date(ahora.getTime() + this.politica.vigenciaMaximaMs),
       mfaVerificadaAt: ahora,
       ip: contexto.ip,
       userAgent: contexto.userAgent,
@@ -783,7 +902,7 @@ export class AuthAdminService {
     );
     return {
       token,
-      segundos: VIGENCIA_MAXIMA_MS / 1000,
+      segundos: this.politica.vigenciaMaximaMs / 1000,
       nombre: admin.nombre,
     };
   }

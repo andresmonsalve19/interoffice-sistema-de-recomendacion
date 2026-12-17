@@ -38,6 +38,13 @@ export const REGLAS_LOGIN = {
     ventanaMs: 15 * MINUTO,
     mensaje: 'Demasiados intentos. Espere unos minutos.',
   },
+  /** Códigos enviados al correo nuevo de una cuenta (Mi cuenta, etapa 7): cada uno es un correo. */
+  codigoCorreo: {
+    nombre: 'admin-codigo-correo',
+    max: 5,
+    ventanaMs: 60 * MINUTO,
+    mensaje: 'Ya se enviaron varios códigos. Espere un rato antes de pedir otro.',
+  },
   /** Un solo `admin.acceso_bloqueado` en la auditoría por cuenta y motivo en esta ventana. */
   avisoBloqueo: {
     nombre: 'admin-aviso-bloqueo',

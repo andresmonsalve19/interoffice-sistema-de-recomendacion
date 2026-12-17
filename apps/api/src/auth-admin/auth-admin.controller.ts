@@ -19,14 +19,14 @@ const esquemaLogin = z.strictObject({
   turnstile: z.string().min(1).max(2048),
 });
 
-const esquemaTotp = z.strictObject({
+export const esquemaTotp = z.strictObject({
   codigo: z.string().regex(/^\d{6}$/, 'Debe tener 6 dígitos.'),
 });
 
 /** Al activar el TOTP se cambia la contraseña que entregó la consola (ASVS 6.4.1). */
 const esquemaActivar = esquemaTotp.extend({ nueva: esquemaContrasenaNueva });
 
-const esquemaRecuperacion = z.strictObject({
+export const esquemaRecuperacion = z.strictObject({
   codigo: z
     .string()
     .max(40)
@@ -171,6 +171,8 @@ export class AuthAdminController {
       csrf: tokenCsrf(token),
       reautenticacionHasta: this.auth.reautenticacionHasta(sesion)?.toISOString() ?? null,
       venceAt: sesion.expiraAt.toISOString(),
+      // Configuración puede bajar los 30 min: el panel avisa con el valor que rige.
+      inactividadMs: this.auth.inactividadMs(),
     };
   }
 

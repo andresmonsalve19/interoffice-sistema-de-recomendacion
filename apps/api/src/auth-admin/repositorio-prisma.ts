@@ -2,8 +2,8 @@ import { type ClientePrisma, Prisma } from '@interoffice/db';
 import {
   HORAS_OLVIDO_INTENTOS,
   MAX_MINUTOS_BLOQUEO,
-  MINUTOS_BLOQUEO,
-  UMBRAL_BLOQUEO,
+  REGLA_BLOQUEO_ORIGINAL,
+  type ReglaBloqueo,
   type AdminGuardado,
   type EventoAuditoria,
   type NuevaSesion,
@@ -46,7 +46,11 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
     return this.bd.adminUser.findUnique({ where: { id }, select: CAMPOS_ADMIN });
   }
 
-  async reservarIntento(adminId: string, ahora: Date): Promise<number | null> {
+  async reservarIntento(
+    adminId: string,
+    ahora: Date,
+    regla: ReglaBloqueo = REGLA_BLOQUEO_ORIGINAL,
+  ): Promise<number | null> {
     const t = Prisma.sql`(${utc(ahora)}::timestamptz AT TIME ZONE 'UTC')`;
     // El contador vigente: cero si el último intento fue hace más de 24 h. En el SET todas las
     // expresiones ven la fila de antes de la actualización.
@@ -58,9 +62,9 @@ export class RepositorioAuthPrisma implements RepositorioAuthAdmin {
       UPDATE "AdminUser"
       SET "failedAttempts" = ${previos} + 1,
           "lockedUntil" = CASE
-            WHEN ${previos} + 1 >= ${UMBRAL_BLOQUEO}::int THEN
+            WHEN ${previos} + 1 >= ${regla.umbral}::int THEN
               ${t} + make_interval(mins => LEAST(
-                ${MINUTOS_BLOQUEO}::int * power(2, LEAST(${previos} + 1 - ${UMBRAL_BLOQUEO}::int, 7)),
+                ${regla.minutos}::int * power(2, LEAST(${previos} + 1 - ${regla.umbral}::int, 7)),
                 ${MAX_MINUTOS_BLOQUEO}::int
               )::int)
             ELSE NULL

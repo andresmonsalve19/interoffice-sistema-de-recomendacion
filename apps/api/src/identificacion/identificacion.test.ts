@@ -1,7 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
-import { textoAvisoContrasena } from './correo.js';
+import {
+  textoAvisoContrasena,
+  textoAvisoContrasenaCambiada,
+  textoEnlaceRecuperacion,
+} from './correo.js';
 import { Huellas } from './huellas.js';
 import { TurnstileCloudflare } from './turnstile.js';
 
@@ -31,6 +35,24 @@ describe('Aviso de contraseña creada', () => {
     expect(texto).toContain('Si no fue usted, comuníquese con Interoffice');
     expect(texto).toContain('313 529 34 49');
     expect(texto).toContain('comercial@interoffice.com.co');
+  });
+
+  it('con los textos originales sale igual que antes de Configuración', () => {
+    expect(textoAvisoContrasena().texto).toBe(
+      [
+        'Se creó una contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
+        '',
+        'Si fue usted, no tiene que hacer nada.',
+        'Si no fue usted, comuníquese con Interoffice cuanto antes: llame al 313 529 34 49 o al 314 594 89 23, o escriba a comercial@interoffice.com.co.',
+      ].join('\n'),
+    );
+    const enlace = textoEnlaceRecuperacion('https://x.test/recuperar#t');
+    expect(enlace.asunto).toBe('Cambie su contraseña de Interoffice');
+    expect(enlace.texto).toContain('\nhttps://x.test/recuperar#t\n');
+    expect(enlace.texto).toContain('durante 30 minutos');
+    expect(textoAvisoContrasenaCambiada().asunto).toBe(
+      'Se cambió la contraseña de su cuenta en Interoffice',
+    );
   });
 });
 

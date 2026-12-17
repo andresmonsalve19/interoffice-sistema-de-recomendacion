@@ -24,6 +24,8 @@ import {
   TIPO_XLSX,
   TIPOS_IMPORTACION,
   type TipoImportacion,
+  conMegas,
+  MEGAS_ARCHIVO,
 } from '../lib/importaciones';
 import { Encabezado, Etiqueta, FILA, TD, TH, Tabla } from './tabla';
 import { AYUDA, ERROR, FOCO } from './ui';
@@ -127,9 +129,12 @@ export function ZonaArchivo({
   tipo,
   error,
   alElegir,
+  megas = MEGAS_ARCHIVO,
 }: {
   tipo: TipoImportacion;
   error: string | null;
+  /** El tope de Configuración. */
+  megas?: number | undefined;
   alElegir: (archivo: File | null) => void;
 }) {
   const id = useId();
@@ -218,7 +223,7 @@ export function ZonaArchivo({
             : ''}
         </p>
         <span id={`${id}-ayuda`} className={AYUDA}>
-          Formato .xlsx, hasta 10 MB.
+          Formato .xlsx, hasta {megas} MB.
           <span className="sr-only">{` Archivo de ${TIPOS_IMPORTACION[tipo].toLowerCase()}.`}</span>
         </span>
       </div>
@@ -256,9 +261,11 @@ const ICONO_GUIA = (
 export function GuiaImportacion({
   tipo,
   nombreRecomendado,
+  megas = MEGAS_ARCHIVO,
 }: {
   tipo: TipoImportacion;
   nombreRecomendado: string;
+  megas?: number | undefined;
 }) {
   const id = useId();
   const [parte, setParte] = useState<ParteGuia>('pasos');
@@ -373,7 +380,9 @@ export function GuiaImportacion({
                   {indice + 1}
                 </span>
                 <b className="text-[15px]">{titulo}</b>
-                <span className="text-sm leading-[1.45] text-suave">{detalle}</span>
+                <span className="text-sm leading-[1.45] text-suave">
+                  {conMegas(detalle, megas)}
+                </span>
               </li>
             ))}
           </ol>
@@ -385,7 +394,7 @@ export function GuiaImportacion({
               <ul className="m-0 flex list-disc flex-col gap-1 pl-[18px] text-sm leading-[1.45]">
                 <li>
                   <span className="font-bold text-ok">Sí:</span> libro de Excel <b>.xlsx</b>, de
-                  hasta <b>10 MB</b>.
+                  hasta <b>{megas} MB</b>.
                 </li>
                 <li>
                   <span className="font-bold text-error">No:</span> .xls (Excel antiguo), .csv,

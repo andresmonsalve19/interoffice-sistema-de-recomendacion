@@ -26,6 +26,34 @@ const ICONOS = {
       <path d="M11 12l9-9M17 6l3 3M15 8l2 2" />
     </>
   ),
+  /** Persona: «Editar mis datos». */
+  persona: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
+    </>
+  ),
+  /** Celular: «Cambiar de app autenticadora». */
+  celular: (
+    <>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M11 18h2" />
+    </>
+  ),
+  /** Sobre: «Editar el correo» (Configuración). */
+  correo: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3.5 6.5l8.5 6.5 8.5-6.5" />
+    </>
+  ),
+  /** Flecha que vuelve: «¿Volver al texto original?». */
+  restaurar: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 4v5h5" />
+    </>
+  ),
   /** Escudo con visto: «¿Aplicar la importación?». */
   escudo: (
     <>
@@ -62,7 +90,13 @@ function Icono({ icono, peligro }: { icono: IconoDialogo; peligro: boolean }) {
   );
 }
 
-const ANCHOS = { normal: 'max-w-[640px]', ancho: 'max-w-[820px]', chico: 'max-w-[480px]' };
+const ANCHOS = {
+  normal: 'max-w-[640px]',
+  ancho: 'max-w-[820px]',
+  // El editor de un correo: el texto y la vista previa lado a lado (diseño `.modal.ancho`).
+  editor: 'max-w-[1040px]',
+  chico: 'max-w-[480px]',
+};
 
 interface Props {
   abierto: boolean;
@@ -78,7 +112,7 @@ interface Props {
    * `normal` (640 px) y `ancho` (820 px) llevan cabecera, cuerpo y pie fijos (`.modal`); `chico`
    * (480 px) es la pregunta corta, sin cabecera ni pie separados (`.modal.chico`).
    */
-  tamano?: 'normal' | 'ancho' | 'chico';
+  tamano?: 'normal' | 'ancho' | 'editor' | 'chico';
   /** Si se da, el diálogo es un formulario y el botón `submit` del pie lo envía. */
   alEnviar?: (evento: FormEvent<HTMLFormElement>) => void;
   /** Mientras se envía: Escape y el fondo no lo cierran. */
@@ -164,7 +198,7 @@ export function Dialogo({
     </div>
   ) : (
     <>
-      <div className="sticky top-0 z-[1] flex items-start [@media(max-height:500px)]:static gap-3.5 rounded-t-dialogo border-b border-arena bg-white px-6 pt-[22px] pb-4">
+      <div className="sticky top-0 z-[1] flex items-start max-[640px]:static [@media(max-height:500px)]:static gap-3.5 rounded-t-dialogo border-b border-arena bg-white px-6 pt-[22px] pb-4">
         <Icono icono={icono} peligro={peligro} />
         <div className="min-w-0">
           <h2
@@ -204,7 +238,7 @@ export function Dialogo({
       </div>
       <div
         data-pie
-        className="sticky bottom-0 flex flex-wrap justify-end [@media(max-height:500px)]:static gap-2.5 rounded-b-dialogo border-t border-arena bg-sol px-6 pt-4 pb-5"
+        className="sticky bottom-0 flex flex-wrap justify-end max-[640px]:static [@media(max-height:500px)]:static gap-2.5 rounded-b-dialogo border-t border-arena bg-sol px-6 pt-4 pb-5"
       >
         {pie}
       </div>
@@ -241,8 +275,9 @@ export function Dialogo({
         if (evento.target === evento.currentTarget && empezoEnFondo.current) cerrar();
         empezoEnFondo.current = false;
       }}
-      // El campo enfocado no queda bajo la cabecera ni el pie fijos (WCAG 2.4.11).
-      className={`m-auto scroll-pt-28 scroll-pb-24 [@media(max-height:500px)]:scroll-p-0 max-h-[calc(100dvh-64px)] w-[calc(100%-2.5rem)] ${ANCHOS[tamano]} animate-[m-caja_.22s_cubic-bezier(.2,.8,.2,1)] overflow-y-auto rounded-dialogo border-0 bg-white p-0 text-left text-tinta shadow-dialogo backdrop:animate-[m-fondo_.18s_ease-out] backdrop:bg-tinta/48 backdrop:backdrop-blur-[3px] motion-reduce:animate-none motion-reduce:backdrop:animate-none`}
+      // El campo enfocado no queda bajo la cabecera ni el pie fijos (WCAG 2.4.11). En el celular
+      // (angosto o bajo) no son fijos: la cabecera de dos o tres líneas taparía el campo.
+      className={`m-auto scroll-pt-28 scroll-pb-24 max-[640px]:scroll-p-0 [@media(max-height:500px)]:scroll-p-0 max-h-[calc(100dvh-64px)] w-[calc(100%-2.5rem)] ${ANCHOS[tamano]} animate-[m-caja_.22s_cubic-bezier(.2,.8,.2,1)] overflow-y-auto rounded-dialogo border-0 bg-white p-0 text-left text-tinta shadow-dialogo backdrop:animate-[m-fondo_.18s_ease-out] backdrop:bg-tinta/48 backdrop:backdrop-blur-[3px] motion-reduce:animate-none motion-reduce:backdrop:animate-none`}
     >
       {alEnviar ? (
         <form method="post" noValidate onSubmit={alEnviar}>

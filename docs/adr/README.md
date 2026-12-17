@@ -45,6 +45,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [039](039-rediseno-del-panel.md) | Rediseño del panel admin con el diseño «Luz del Caribe»: tokens, componentes, menú lateral y cajón en celular | Aceptada | 2026-12-16 |
 | [040](040-catalogo-del-panel.md) | Productos y listas del panel rediseñado: precios en el alta y juntos, usos, imagen principal y fotos en el panel | Aceptada | 2026-12-16 |
 | [041](041-venta-de-la-cotizacion.md) | Venta de la cotización (en seguimiento, ganada o perdida con motivo), sin la nota en la auditoría, y el cliente en la retroalimentación | Aceptada | 2026-12-16 |
+| [042](042-configuracion-en-la-bd.md) | Mi cuenta (correo nuevo por código y cambio de app) y la configuración en la tabla `Ajuste`: topes, auditoría, el `.env` como freno de la IA y el contacto de Offi | Aceptada | 2026-12-17 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

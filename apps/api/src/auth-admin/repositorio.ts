@@ -14,11 +14,22 @@ export const HORAS_OLVIDO_INTENTOS = 24;
 /** Plazo para el primer ingreso (enrolar el TOTP) tras crear o restablecer la cuenta. */
 export const HORAS_PARA_ENROLAR = 24;
 
+/** Cuántos fallos bloquean y cuánto dura el primer bloqueo (Configuración, ADR-042). */
+export interface ReglaBloqueo {
+  umbral: number;
+  minutos: number;
+}
+
+export const REGLA_BLOQUEO_ORIGINAL: ReglaBloqueo = {
+  umbral: UMBRAL_BLOQUEO,
+  minutos: MINUTOS_BLOQUEO,
+};
+
 /** Minutos de bloqueo que deja el intento fallido número `n` (0 si aún no bloquea). */
-export function minutosDeBloqueo(n: number): number {
-  if (n < UMBRAL_BLOQUEO) return 0;
-  const exponente = Math.min(n - UMBRAL_BLOQUEO, 7);
-  return Math.min(MINUTOS_BLOQUEO * 2 ** exponente, MAX_MINUTOS_BLOQUEO);
+export function minutosDeBloqueo(n: number, regla: ReglaBloqueo = REGLA_BLOQUEO_ORIGINAL): number {
+  if (n < regla.umbral) return 0;
+  const exponente = Math.min(n - regla.umbral, 7);
+  return Math.min(regla.minutos * 2 ** exponente, MAX_MINUTOS_BLOQUEO);
 }
 
 export interface AdminGuardado {
@@ -92,7 +103,7 @@ export interface RepositorioAuthAdmin {
    * bloqueada. Así, una ráfaga simultánea no consigue más de 5 verificaciones. Si el último
    * intento fue hace más de 24 h, el contador arranca de cero.
    */
-  reservarIntento(adminId: string, ahora: Date): Promise<number | null>;
+  reservarIntento(adminId: string, ahora: Date, regla?: ReglaBloqueo): Promise<number | null>;
   /** El intento reservado resultó correcto, pero aún falta un paso: se descuenta. */
   devolverIntento(adminId: string): Promise<void>;
   /** Entrada completa: contador a cero, sin bloqueo y con la fecha del último ingreso. */

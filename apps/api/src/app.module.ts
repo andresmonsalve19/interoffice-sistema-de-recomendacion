@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { type ClientePrisma, comprobarBaseDeDatos, crearClientePrisma } from '@interoffice/db';
 import { AsesorModule } from './asesor/asesor.module.js';
+import { AjustesModule } from './ajustes/ajustes.module.js';
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
 import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
@@ -109,6 +110,7 @@ export class AppModule {
           opciones.authAdmin,
         ),
         AuditoriaModule,
+        AjustesModule,
         CatalogoModule,
         PreciosModule,
         ClientesModule,

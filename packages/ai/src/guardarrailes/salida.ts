@@ -251,7 +251,10 @@ const ORDEN_NOTA: readonly HallazgoSalida[] = ['PLAZO', 'ENVIO', 'GARANTIA', 'DE
  * Lo que se agrega al final de una respuesta que prometió algo: la política literal que aplica
  * (CLAUDE.md regla 6) y el contacto de comercial. Null si no hubo promesas.
  */
-export function notaDelGuardian(hallazgos: readonly HallazgoSalida[]): string | null {
+export function notaDelGuardian(
+  hallazgos: readonly HallazgoSalida[],
+  contacto: string = CONTACTO_COMERCIAL,
+): string | null {
   const lineas: string[] = [];
   for (const hallazgo of ORDEN_NOTA) {
     if (!hallazgos.includes(hallazgo)) continue;
@@ -271,7 +274,7 @@ export function notaDelGuardian(hallazgos: readonly HallazgoSalida[]): string | 
     }
   }
   if (lineas.length === 0) return null;
-  return ['', '', ENCABEZADO_NOTA, ...lineas, CONTACTO_COMERCIAL].join('\n');
+  return ['', '', ENCABEZADO_NOTA, ...lineas, contacto].join('\n');
 }
 
 const ENCABEZADO_NOTA = '**Precisión de Interoffice:** vale lo que dicen nuestras políticas.';
@@ -296,9 +299,24 @@ function palabras(texto: string): string[] {
  * antes: el asesor lo repite a propósito.
  */
 export function huellasDelPrompt(...prompts: readonly string[]): ReadonlySet<string> {
+  return huellasSinContacto(prompts, [CONTACTO_COMERCIAL]);
+}
+
+/**
+ * Como {@link huellasDelPrompt}, quitando antes cada contacto exacto de `contactos` (el original y
+ * el que rige por Configuración, ADR-042). Solo cadenas exactas: un renglón con la forma del
+ * contacto pero otro contenido sí cuenta.
+ */
+export function huellasSinContacto(
+  prompts: readonly string[],
+  contactos: readonly string[],
+): ReadonlySet<string> {
   const huellas = new Set<string>();
+  const quitar = contactos.filter((c) => c.length > 0);
   for (const prompt of prompts) {
-    for (const tramo of prompt.split(CONTACTO_COMERCIAL)) {
+    let tramos = [prompt];
+    for (const contacto of quitar) tramos = tramos.flatMap((t) => t.split(contacto));
+    for (const tramo of tramos) {
       const lista = palabras(tramo);
       for (let i = 0; i + PALABRAS_FUGA <= lista.length; i++) {
         huellas.add(lista.slice(i, i + PALABRAS_FUGA).join(' '));

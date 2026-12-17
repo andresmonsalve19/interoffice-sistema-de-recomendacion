@@ -136,6 +136,16 @@ export const REGLAS = {
     ventanaMs: 10 * MINUTO,
     mensaje: 'Demasiados intentos desde esta conexión. Espere unos minutos.',
   },
+  /**
+   * La configuración pública de la web (ADR-042): cada página la pide al abrir. Generoso, para
+   * una oficina detrás de una sola IP; frena a quien la pide sin parar.
+   */
+  configuracionIp: {
+    nombre: 'configuracion-ip',
+    max: 300,
+    ventanaMs: 10 * MINUTO,
+    mensaje: 'Demasiadas solicitudes desde esta conexión. Espere unos minutos.',
+  },
 } as const satisfies Record<string, Regla>;
 
 /** Las filas de más de un día se borran (ninguna ventana es más larga). */

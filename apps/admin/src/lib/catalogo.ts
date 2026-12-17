@@ -261,6 +261,12 @@ export function fechaHora24(iso: string): string {
   return p ? `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}` : '';
 }
 
+/** «15/12/2026, 08:15»: fecha y hora de Colombia en 24 horas, con coma (Mi cuenta). */
+export function fechaHoraComa(iso: string): string {
+  const p = partes24(iso);
+  return p ? `${p.day}/${p.month}/${p.year}, ${p.hour}:${p.minute}` : '';
+}
+
 /** Día, mes y hora, sin el año («14/12 22:10»): para mediciones cercanas. */
 export function diaHora(iso: string): string {
   const p = partes24(iso);

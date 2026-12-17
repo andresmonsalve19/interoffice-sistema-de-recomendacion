@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**6 de 10 etapas hechas** (5 publicadas; la 6 sale en la v0.19.0) · 37 de 63 tareas hechas (59 %) · **Sigue: etapa 7, Mi cuenta y Configuración.**
+**7 de 10 etapas hechas** (6 publicadas; la 7 sale en la 0.20.0) · 41 de 63 tareas hechas (65 %) · **Siguiente: etapa 8, datos nuevos para el tablero.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -19,8 +19,8 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | 3 | Clientes | ✅ Hecha y publicada | v0.16.0 |
 | 4 | Importaciones | ✅ Hecha y publicada | v0.17.0 |
 | 5 | Inteligencia artificial (agentes, claves, gasto y propuestas) | ✅ Hecha y publicada | v0.18.0 |
-| 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha, en `dev`; falta publicar | 0.19.0 |
-| 7 | Mi cuenta y Configuración | ⏭️ Sigue | 0.20.0 |
+| 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha y publicada | v0.19.0 |
+| 7 | Mi cuenta y Configuración | ✅ Hecha | 0.20.0 |
 | 8 | Datos nuevos para el tablero | ⬜ Pendiente | 0.21.0 |
 | 9 | Inicio: tablero del negocio | ⬜ Pendiente | 0.22.0 |
 | 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
@@ -197,7 +197,7 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **5.4** Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
 - [x] ✅ **5.5** Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0) · ✅ Hecha (sale en la v0.19.0, 2026-12-17) · 6 de 6 tareas hechas
+### Etapa 6 · Seguimiento (0.19.0) · ✅ Hecha y publicada (v0.19.0, 2026-12-17) · 6 de 6 tareas hechas
 - [x] ✅ **6.1** Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
@@ -209,14 +209,14 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **6.5** Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
 - [x] ✅ **6.6** Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
 
-### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ⏭️ Sigue · 0 de 4 tareas hechas
-- [ ] ⬜ **7.1** Mi cuenta (`PanelCuenta`):
+### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ✅ Hecha · 4 de 4 tareas hechas
+- [x] ✅ **7.1** Mi cuenta (`PanelCuenta`):
   - cabecera con iniciales y «Verificación en dos pasos activa»;
   - **editar nombre y correo** (nuevo, con reautenticación);
   - cambiar la contraseña con la guía de una buena contraseña;
   - **cambiar de app autenticadora** (nuevo: QR y código de la app nueva);
   - códigos de recuperación y sesiones abiertas (con la pendiente «Sin el código de la app»).
-- [ ] ⬜ **7.2** Configuración (`PanelConfiguracion`), por pestañas. Hoy casi todo está fijo en el código o en el `.env`: hay que pasarlo a la BD con topes, auditoría y reautenticación. Las pestañas:
+- [x] ✅ **7.2** Configuración (`PanelConfiguracion`), por pestañas. Hoy casi todo está fijo en el código o en el `.env`: hay que pasarlo a la BD con topes, auditoría y reautenticación. Las pestañas:
   - **Correos:** asunto y texto editables con variables, vista previa y «Restaurar el original».
   - **Empresa y contacto:** razón social, sitio, bodega, correos y teléfonos de comercial y correo de respuestas.
   - **Textos de la cotización:** las líneas por confirmar, la nota al pie y el máximo de unidades por línea.
@@ -224,8 +224,10 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
   - **Seguridad del panel:** sesiones, reautenticación, tiempo del código y bloqueo, cada uno con su tope.
   - **Funciones de mejora de la IA:** evaluador, comentarios en el optimizador, memoria desde una conversación y vigencia de la medición.
   - **Importaciones de Excel:** tamaño, subidas por hora, abiertas a la vez y vencimiento de la vista previa.
-- [ ] ⬜ **7.3** ADR-040 (ajustes en la BD) y docs/03: valores, topes, quién los cambia y qué pasa con los del `.env`.
-- [ ] ⬜ **7.4** Auditoría de diseño, revisiones (seguridad obligatoria), e2e. Publicar.
+- [x] ✅ **7.3** [ADR-042](adr/042-configuracion-en-la-bd.md) (ajustes en la BD) y docs/03 §45: valores, topes, quién los cambia y qué pasa con los del `.env`.
+- [x] ✅ **7.4** Auditoría de diseño, revisiones (seguridad obligatoria), e2e. Publicar.
+  - Arreglos de las revisiones: las consolas arrancan con los ajustes; el optimizador propone sobre el prompt guardado; cambiar la app o el correo cierra las demás sesiones; aviso a todos los admins al cambiar el contacto o un correo; correos sin enlaces escritos a mano; dominios de la empresa con `DOMINIOS_CORREO_EMPRESA`; las banderas de la IA vacías se encienden desde el panel.
+  - Diferencias con el diseño, a propósito: la ayuda de «Seguridad del panel» dice que los tiempos solo se acortan y el bloqueo solo se alarga (los topes de la decisión de la etapa 7), y en «Clientes y acceso» la fila es «Cerrar la sesión del cliente tras un rato sin uso … minutos» en vez de «La sesión del cliente dura» y del código al correo, que ya no existen (decisión 1).
 
 ### Etapa 8 · Datos nuevos para el tablero (0.21.0) · ⬜ Pendiente · 0 de 7 tareas hechas
 Todo sin datos personales de más y dentro de la retención de 90 días, salvo los contadores, que no tienen datos personales.
@@ -286,8 +288,16 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - se conservan, con el estilo nuevo: el filtro «Calificación», «Productos recomendados», «Resumen del evaluador» y las cotizaciones de la conversación; el filtro «Número» de Cotizaciones; y «Desde» y «Hasta» de Auditoría.
   - **Tras la auditoría de diseño (2026-12-16)** también se conservan: el comentario de la calificación dentro del chat; en Auditoría, «Quién» como enlace que filtra y el código del elemento que abre su ficha; el nombre del cliente como enlace en la conversación; y la marca «Criterio crítico» con la nota «Cada criterio va de 0 a 5…» del evaluador.
   - Quedan como convención del panel (etapas 2 a 5): el pie «Mostrando N de M» de las tablas y los filtros que llenan el ancho.
-- **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
-- **Etapa 7:** quién escribe los textos originales de los correos.
+- ~~**Etapa 7:** los interruptores del `.env`, los textos originales de los correos, cómo se confirma un correo nuevo y los topes.~~ **Respondida (2026-12-17):**
+  - **Correo nuevo del admin:** además de confirmar su identidad, escribe un código que llega al correo nuevo; al correo anterior le llega un aviso.
+  - **Interruptores** (evaluador, comentarios en el optimizador, memoria desde una conversación): el panel los enciende y apaga, pero el `.env` es el freno: si dice «no», el panel no puede encenderlos.
+  - **Topes** de «Seguridad del panel» e «Importaciones»: los valores de hoy son el máximo; solo se pueden endurecer.
+  - **Textos originales de los correos:** los que el sistema envía hoy; «Restaurar el original» vuelve a ellos.
+  - **Cambiar de app sin la app:** con la contraseña y un código de recuperación, que se gasta; las demás acciones siguen pidiendo el código de la app.
+  - **Correos editables:** contraseña creada, enlace para cambiar la contraseña, contraseña cambiada, cotización al cliente y alerta del gasto. Los de seguridad del admin y el aviso de la copia a comercial quedan fijos.
+  - **Correo de comercial:** se conserva la copia oculta de cada cotización y se agrega el correo que recibe las respuestas (Reply-To), como pide el diseño.
+  - **Contacto en el prompt de Offi:** el prompt lleva una marca que se llena al momento con los datos de Configuración; cambiarlos no exige una versión nueva del prompt.
+  - **Autorización de datos:** el panel la muestra con su versión, sin editarla; se cambia en el sistema cuando la apruebe quien lleva la parte legal.
 - **Etapa 8:** que el usuario cree en Brevo la clave de solo lectura y la guarde en el VPS con `crear-secretos.sh`.
 - **Etapa 9:** los umbrales que trae el diseño. Se usan esos y se anotan como provisionales en context/12:
   - más de 15 mensajes hasta cotizar;

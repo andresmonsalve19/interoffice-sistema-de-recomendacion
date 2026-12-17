@@ -29,6 +29,12 @@ export interface EnviadorCotizacion {
     asunto: string;
     texto: string;
     adjunto: { nombre: string; datos: Buffer };
+    /**
+     * Configuración (ADR-042): el correo que recibe las respuestas, si se fijó, y el de comercial
+     * (adonde van si nadie fijó otro).
+     */
+    respuestas?: string | null;
+    comercial?: string;
   }): Promise<void>;
 }
 
@@ -78,6 +84,8 @@ export async function enviarCotizacion(
       asunto,
       texto,
       adjunto: { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) },
+      respuestas: datos.presentacion?.empresa.correoRespuestas ?? null,
+      ...(datos.presentacion ? { comercial: datos.presentacion.empresa.correoComercial } : {}),
     });
   } catch (error) {
     if (opciones.ultimoIntento) {
@@ -109,21 +117,24 @@ export async function enviarCotizacion(
 }
 
 /**
- * El enviador SMTP: remitente fijo y las respuestas a `respuestas` (el remitente no se lee). En
- * producción `respuestas` es el correo comercial, salvo que `CORREO_RESPUESTAS` diga otro.
+ * El enviador SMTP: remitente fijo (no se lee) y las respuestas, en este orden, al correo de
+ * respuestas de Configuración, al de `CORREO_RESPUESTAS` (el piloto, context/12 C3) o al de
+ * comercial (de Configuración; `respuestas` si el mensaje no lo trae).
  */
 export function enviadorSmtp(
   transporte: { sendMail(mensaje: object): Promise<unknown> },
   remitente: string,
   respuestas: string,
+  /** `CORREO_RESPUESTAS` solo si el `.env` lo fijó; si no, `null`. */
+  respuestasEntorno: string | null = null,
 ): EnviadorCotizacion {
   return {
-    async enviar({ para, copiaOculta, asunto, texto, adjunto }) {
+    async enviar({ para, copiaOculta, asunto, texto, adjunto, respuestas: fijado, comercial }) {
       await transporte.sendMail({
         from: remitente,
         to: para,
         ...(copiaOculta ? { bcc: copiaOculta } : {}),
-        replyTo: respuestas,
+        replyTo: fijado ?? respuestasEntorno ?? comercial ?? respuestas,
         subject: asunto,
         text: texto,
         attachments: [

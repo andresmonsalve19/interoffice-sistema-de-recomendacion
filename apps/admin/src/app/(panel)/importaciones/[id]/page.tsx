@@ -493,7 +493,7 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
   const errores = datos.errores ?? [];
   // La hora de abrir la página basta: la API revisa la vigencia al aplicar.
   const [ahora] = useState(() => Date.now());
-  const vence = venceEn(datos.updatedAt);
+  const vence = datos.venceAt ? new Date(datos.venceAt) : venceEn(datos.updatedAt);
   const vencida = vence.getTime() <= ahora;
   const nombres = NOMBRES_CIFRAS[datos.tipo];
   const resumen = vista?.resumen ?? null;

@@ -5,6 +5,34 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 7: Mi cuenta y Configuración (docs/11):
+  - Mi cuenta en pestañas: mis datos, contraseña, verificación en dos pasos y sesiones abiertas;
+  - cambiar el nombre y el correo (el correo nuevo se confirma con un código que llega a ese correo y se avisa al anterior);
+  - cambiar de app autenticadora, también sin la app vieja con la contraseña y un código de recuperación;
+  - Configuración por temas: correos editables con vista previa, empresa y contacto, textos de la cotización, clientes y acceso, seguridad del panel, funciones de mejora de la IA e importaciones.
+- API: tabla `Ajuste` y rutas `admin-api/configuracion` con topes, auditoría y confirmación de identidad; `GET api/cliente/configuracion` para la web ([ADR-042](docs/adr/042-configuracion-en-la-bd.md)).
+- Correo de respuestas de las cotizaciones (Reply-To), aparte de la copia oculta a comercial.
+
+### Cambiado
+- El PDF y los correos de la cotización, los correos de la contraseña del cliente y la alerta del gasto salen de Configuración; con los valores de siempre quedan iguales.
+- Offi y la web toman el contacto de comercial de Configuración, sin una versión nueva del prompt.
+- La seguridad del panel (sesiones, confirmación, código de la app y bloqueo), el cierre del cliente por inactividad, los largos del chat, el máximo por línea y los límites de las importaciones se leen de Configuración.
+- `EVALUADOR_ACTIVO`, `OPTIMIZADOR_COMENTARIOS` y `MEMORIA_DESDE_CONVERSACION` pasan a ser el valor de partida y el freno: con `no`, el panel no enciende esa función. El compose ya no pone `no` si faltan, así que vacías se encienden desde el panel.
+
+### Seguridad
+- Cambiar la app autenticadora o el correo en Mi cuenta cierra las demás sesiones; al cambiar la app llega un aviso al correo.
+- Todos los admins reciben un correo cuando alguien cambia el contacto que ven los clientes o el texto de un correo.
+- Los correos editables no aceptan direcciones web escritas a mano, y `{enlace}` va una sola vez y solo en el texto.
+- Acortar la duración de las sesiones del panel también cierra las ya abiertas que pasaron de ese tiempo.
+- El código del correo nuevo del admin se guarda con HMAC; la ruta pública de la configuración tiene un límite por IP.
+- `DOMINIOS_CORREO_EMPRESA` limita el correo de comercial y el de respuestas a los dominios de la empresa.
+
+### Corregido
+- La consola del set dorado (`evaluar`) volvía a arrancar sin los ajustes; una prueba comprueba que las tres consolas arrancan.
+- El optimizador propone sobre el prompt guardado, así que la versión nueva no deja fijo el contacto de ese momento.
+- El chat avisa cuando el mensaje pasa del largo permitido, en vez de no enviarlo sin decir nada.
+
 ## [0.19.0] - 2026-12-17
 
 ### Agregado
