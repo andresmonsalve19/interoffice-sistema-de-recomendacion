@@ -1,6 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type ClientePrisma } from '@interoffice/db';
 import {
+  CAMPOS_AVISO_CONTACTO,
+  type CampoAvisoContacto,
+  COLA_AVISO_COPIA_COMERCIAL,
   enmascararCorreo,
   GRUPOS_AJUSTES,
   type GrupoAjustes,
@@ -12,10 +15,12 @@ import {
   textoVigente,
   valoresOriginales,
   valoresVigentes,
+  type TrabajoAvisoAjustes,
   type ValoresAjustes,
 } from '@interoffice/shared';
 import type { Actor } from '../auth-admin/guardia.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { ENCOLADOR, type Encolador } from '../cola/cola.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 
@@ -49,6 +54,7 @@ function enmascararTelefono(telefono: string): string {
 @Injectable()
 export class AjustesService {
   private readonly cache = new Map<string, { crudo: unknown; hasta: number }>();
+  private readonly registro = new Logger(AjustesService.name);
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
@@ -59,7 +65,26 @@ export class AjustesService {
     >,
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(AuditoriaService) private readonly auditoria: AuditoriaService,
+    // Sin cola (las consolas), no hay aviso: ahí no se guarda Configuración.
+    @Optional() @Inject(ENCOLADOR) private readonly cola?: Encolador,
   ) {}
+
+  /** Lo guardado, leído dentro de la transacción que ya tiene el candado (sin la caché). */
+  private async crudoEn(tx: Prisma.TransactionClient, clave: string): Promise<unknown> {
+    const fila = await tx.ajuste.findUnique({ where: { clave }, select: { valor: true } });
+    return fila?.valor ?? null;
+  }
+
+  /**
+   * Avisa a todos los admins por correo (la cola de la copia, docs/03 §30). El cambio ya quedó
+   * guardado y auditado: si la cola no responde, va al log y no se deshace.
+   */
+  private async avisar(aviso: TrabajoAvisoAjustes) {
+    await this.cola?.enviar(COLA_AVISO_COPIA_COMERCIAL, aviso).catch((error: unknown) => {
+      const tipo = error instanceof Error ? error.name : typeof error;
+      this.registro.error(`No se pudo encolar el aviso del cambio de Configuración (${tipo}).`);
+    });
+  }
 
   private async crudo(clave: string): Promise<unknown> {
     const ahora = this.reloj();
@@ -89,7 +114,10 @@ export class AjustesService {
 
   /** Los valores que rigen ahora. */
   async leer<G extends GrupoAjustes>(grupo: G): Promise<ValoresAjustes<G>> {
-    const crudo = await this.crudo(grupo);
+    return this.componer(grupo, await this.crudo(grupo));
+  }
+
+  private componer<G extends GrupoAjustes>(grupo: G, crudo: unknown): ValoresAjustes<G> {
     const originales = this.originales(grupo) as Record<string, unknown>;
     // Lo que no se guardó toma el original de esta instancia (el de la IA depende del `.env`).
     const base = {
@@ -148,9 +176,10 @@ export class AjustesService {
         }
       }
     }
-    const antes = await this.leer(grupo);
-    await this.bd.$transaction(async (tx) => {
+    const antes = await this.bd.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_AJUSTES})`;
+      // El «antes» de la auditoría, leído con el candado: el de verdad aunque guarden dos a la vez.
+      const antes = this.componer(grupo, await this.crudoEn(tx, grupo));
       await tx.ajuste.upsert({
         where: { clave: grupo },
         create: {
@@ -172,17 +201,26 @@ export class AjustesService {
         },
         tx,
       );
+      return antes;
     });
     this.cache.delete(grupo);
+    if (grupo === 'empresa') {
+      const previo = antes as ValoresAjustes<'empresa'>;
+      const nuevo = valores as ValoresAjustes<'empresa'>;
+      const campos = (Object.keys(CAMPOS_AVISO_CONTACTO) as CampoAvisoContacto[]).filter(
+        (campo) => (previo[campo] ?? null) !== (nuevo[campo] ?? null),
+      );
+      if (campos.length > 0) await this.avisar({ cambio: 'contacto', campos });
+    }
     return this.leer(grupo);
   }
 
   /** Guarda el texto de un correo (ya revisado con `problemasCorreo`). */
   async guardarCorreo(id: IdCorreo, texto: TextoCorreo, actor: Actor) {
-    const antes = (await this.leerCorreo(id)).texto;
     const clave = claveCorreo(id);
     await this.bd.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_AJUSTES})`;
+      const antes = textoVigente(id, await this.crudoEn(tx, clave));
       const valor = { asuntos: texto.asuntos, cuerpo: texto.cuerpo };
       await tx.ajuste.upsert({
         where: { clave },
@@ -203,17 +241,18 @@ export class AjustesService {
       );
     });
     this.cache.delete(clave);
+    await this.avisar({ cambio: 'correo', correo: id, restaurado: false });
     return this.leerCorreo(id);
   }
 
   /** Vuelve al texto original: borra lo guardado (así sigue al original si el sistema lo cambia). */
   async restaurarCorreo(id: IdCorreo, actor: Actor) {
-    const antes = (await this.leerCorreo(id)).texto;
     const clave = claveCorreo(id);
-    await this.bd.$transaction(async (tx) => {
+    const restaurado = await this.bd.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_AJUSTES})`;
+      const antes = textoVigente(id, await this.crudoEn(tx, clave));
       const { count } = await tx.ajuste.deleteMany({ where: { clave } });
-      if (count === 0) return;
+      if (count === 0) return false;
       await this.auditoria.registrarCambio(
         {
           actorId: actor.actorId,
@@ -226,8 +265,10 @@ export class AjustesService {
         },
         tx,
       );
+      return true;
     });
     this.cache.delete(clave);
+    if (restaurado) await this.avisar({ cambio: 'correo', correo: id, restaurado: true });
     return this.leerCorreo(id);
   }
 }

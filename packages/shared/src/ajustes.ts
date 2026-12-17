@@ -137,7 +137,11 @@ export type ValoresAjustes<G extends GrupoAjustes> = {
   -readonly [K in keyof (typeof GRUPOS_AJUSTES)[G]]: ValorDe<(typeof GRUPOS_AJUSTES)[G][K]>;
 };
 
-const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * Un correo sencillo: sin comillas, comas, `<>` ni espacios, que en un encabezado (Reply-To)
+ * podrían agregar otro destinatario.
+ */
+const CORREO = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
 const TELEFONO = /^\+?[0-9][0-9 -]{5,28}$/;
 
 /** ¿El valor cumple la definición? (lo mismo que revisa la API al guardar). */
@@ -406,6 +410,32 @@ export function problemasCorreo(id: IdCorreo, texto: TextoCorreo): string[] {
   }
   if (!variablesEn(texto.cuerpo).includes(d.requerida)) {
     problemas.push(`Falta {${d.requerida}} en el texto: ${d.porque}`);
+  }
+  problemas.push(...problemasSeguridadCorreo(texto));
+  return problemas;
+}
+
+/** Un enlace o dirección web escrita a mano. */
+const ENLACE_A_MANO =
+  /\b(?:https?:\/\/|www\.)|\b[a-z0-9-]+\.(?:com|co|net|org|tech|io|info|biz|xyz|link|ly|me|app)\b(?![@.\w])/i;
+
+/**
+ * Las reglas que protegen a quien recibe el correo (ADR-042): con una sesión robada, alguien
+ * podría poner un enlace engañoso en un correo que sale con el remitente de Interoffice. Los
+ * enlaces solo los pone el sistema, y `{enlace}` va una sola vez y en el texto, no en el asunto.
+ */
+export function problemasSeguridadCorreo(texto: TextoCorreo): string[] {
+  const problemas: string[] = [];
+  // Sin las palabras entre llaves: el enlace que pone el sistema sí vale.
+  const escrito = [...texto.asuntos, texto.cuerpo].map((t) => t.replace(/\{[a-z_]+\}/g, ' '));
+  if (escrito.some((t) => ENLACE_A_MANO.test(t.replace(/[\w.+-]+@[\w.-]+/g, ' ')))) {
+    problemas.push('No escriba direcciones web: los enlaces los pone el sistema.');
+  }
+  if (texto.asuntos.some((a) => variablesEn(a).includes('enlace'))) {
+    problemas.push('{enlace} va en el texto, no en el asunto.');
+  }
+  if (variablesEn(texto.cuerpo).filter((v) => v === 'enlace').length > 1) {
+    problemas.push('Ponga {enlace} una sola vez.');
   }
   return problemas;
 }

@@ -92,6 +92,23 @@ describe('ajustes', () => {
     );
   });
 
+  it('un correo no lleva direcciones web escritas a mano ni {enlace} repetido o en el asunto', () => {
+    const base = textoOriginal('enlace_recuperacion');
+    const con = (cuerpo: string, asuntos = base.asuntos) =>
+      problemasCorreo('enlace_recuperacion', { asuntos, cuerpo });
+    expect(con(`${base.cuerpo}\nO entre a https://otro.co`)).toContain(
+      'No escriba direcciones web: los enlaces los pone el sistema.',
+    );
+    expect(con(`${base.cuerpo}\nwww.ejemplo.net`)).toHaveLength(1);
+    expect(con(`${base.cuerpo}\nentre a recuperar-clave.com ya`)).toHaveLength(1);
+    expect(con(`${base.cuerpo}\n{enlace}`)).toEqual(['Ponga {enlace} una sola vez.']);
+    expect(con(base.cuerpo, ['Abra {enlace}'])).toEqual([
+      '{enlace} va en el texto, no en el asunto.',
+    ]);
+    // Un correo escrito, la razón social o una abreviatura no son direcciones web.
+    expect(con(`${base.cuerpo}\nEscriba a ventas@interoffice.com.co. Gracias, S.A.S.`)).toEqual([]);
+  });
+
   it('un correo editado sin la variable requerida o con una extraña no sirve', () => {
     for (const id of IDS_CORREOS) expect(problemasCorreo(id, textoOriginal(id))).toEqual([]);
     const sinNumero = { asuntos: ['Hola'], cuerpo: 'Total: {total}' };

@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ClientePrisma } from '@interoffice/db';
-import { textoOriginal, valoresOriginales } from '@interoffice/shared';
+import { CONTACTO_COMERCIAL } from '@interoffice/ai';
+import { COLA_AVISO_COPIA_COMERCIAL, textoOriginal, valoresOriginales } from '@interoffice/shared';
+import { GatewayIaService } from '../ia/gateway.service.js';
 import { clientePruebas, conApp, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
 
 /** «Configuración» de punta a punta (docs/11 etapa 7, ADR-042). */
@@ -98,6 +100,27 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         });
         expect(admin.failedAttempts).toBe(3);
         expect(admin.lockedUntil).not.toBeNull();
+      }),
+    TOPE_E2E,
+  );
+
+  it(
+    'acortar la duración máxima cierra también las sesiones ya abiertas que pasaron de ella',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, bd, adminId }) => {
+        await bd.ajuste.deleteMany();
+        await reautenticar();
+        const seguridad = { ...valoresOriginales('seguridad'), horasMaximas: 1 };
+        expect(
+          (await enviar('PUT', '/admin-api/configuracion/grupos/seguridad', seguridad)).statusCode,
+        ).toBe(200);
+        expect((await enviar('GET', '/admin-api/auth/sesion')).statusCode).toBe(200);
+        // La sesión de la prueba entró hace dos horas (con las 8 de antes, seguiría viva).
+        await bd.adminSession.updateMany({
+          where: { adminId },
+          data: { mfaVerificadaAt: new Date(Date.now() - 2 * 3_600_000) },
+        });
+        expect((await enviar('GET', '/admin-api/auth/sesion')).statusCode).toBe(401);
       }),
     TOPE_E2E,
   );
@@ -208,6 +231,79 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
       }),
     TOPE_E2E,
   );
+  it(
+    'avisa a los admins al cambiar el contacto o un correo, y el optimizador ve el prompt guardado',
+    () =>
+      conApp(prisma, async ({ app, enviar, reautenticar, bd, encolados }) => {
+        await bd.ajuste.deleteMany();
+        await reautenticar();
+        const empresa = { ...valoresOriginales('empresa'), telefonoComercial: '300 111 22 33' };
+        expect(
+          (await enviar('PUT', '/admin-api/configuracion/grupos/empresa', empresa)).statusCode,
+        ).toBe(200);
+        // Lo mismo otra vez: nada cambió, no hay otro aviso.
+        await reautenticar();
+        await enviar('PUT', '/admin-api/configuracion/grupos/empresa', empresa);
+        await reautenticar();
+        const texto = textoOriginal('cotizacion');
+        expect(
+          (
+            await enviar('PUT', '/admin-api/configuracion/correos/cotizacion', {
+              ...texto,
+              cuerpo: `${texto.cuerpo}\nGracias.`,
+            })
+          ).statusCode,
+        ).toBe(200);
+        expect(
+          encolados.filter((e) => e.cola === COLA_AVISO_COPIA_COMERCIAL).map((e) => e.datos),
+        ).toEqual([
+          { cambio: 'contacto', campos: ['telefonoComercial'] },
+          { cambio: 'correo', correo: 'cotizacion', restaurado: false },
+        ]);
+        // Un enlace escrito a mano no se guarda.
+        await reautenticar();
+        const conEnlace = await enviar('PUT', '/admin-api/configuracion/correos/cotizacion', {
+          ...texto,
+          cuerpo: `${texto.cuerpo}\nPague en https://otro.co`,
+        });
+        expect(conEnlace.statusCode).toBe(400);
+
+        // El asesor recibe el contacto nuevo; el optimizador, el texto guardado (ADR-042).
+        await bd.agentConfig.deleteMany({ where: { agente: 'ASESOR' } });
+        const ultima = await bd.promptVersion.findFirst({
+          where: { agente: 'ASESOR' },
+          orderBy: { version: 'desc' },
+          select: { version: true },
+        });
+        const prompt = await bd.promptVersion.create({
+          data: {
+            agente: 'ASESOR',
+            version: (ultima?.version ?? 0) + 1,
+            contenido: `Ayude al cliente.\n${CONTACTO_COMERCIAL}\nSea breve.`,
+            estado: 'ACTIVA',
+            autor: 'HUMANO',
+          },
+          select: { id: true },
+        });
+        await bd.agentConfig.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'modelo-asesor',
+            maxTokens: 400,
+            promptVersionId: prompt.id,
+          },
+        });
+        const ia = app.get(GatewayIaService);
+        const conContacto = (await ia.configuracion('ASESOR'))?.prompt?.contenido ?? '';
+        const crudo = (await ia.configuracion('ASESOR', { crudo: true }))?.prompt?.contenido ?? '';
+        expect(conContacto).toContain('300 111 22 33');
+        expect(crudo).not.toContain('300 111 22 33');
+        expect(crudo).toContain(CONTACTO_COMERCIAL);
+      }),
+    TOPE_E2E,
+  );
+
   it(
     'la web del cliente lee el contacto y los límites, sin datos internos',
     () =>

@@ -156,6 +156,24 @@ export interface TrabajoAvisoCopiaComercial {
   despues: string | null;
 }
 
+/**
+ * Lo que cambió en Configuración y avisa la misma cola (ADR-042): el contacto que ven los
+ * clientes o el texto de un correo. Con una sesión robada, alguien podría poner su teléfono o un
+ * texto engañoso; solo viajan los nombres de lo cambiado, nunca los valores.
+ */
+export type TrabajoAvisoAjustes =
+  | { cambio: 'contacto'; campos: CampoAvisoContacto[] }
+  | { cambio: 'correo'; correo: string; restaurado: boolean };
+
+/** Los datos del contacto cuyo cambio se avisa, con el nombre que lleva el aviso. */
+export const CAMPOS_AVISO_CONTACTO = {
+  correoComercial: 'el correo de comercial',
+  telefonoComercial: 'el teléfono de comercial',
+  otroTelefonoComercial: 'el otro teléfono de comercial',
+  correoRespuestas: 'el correo que recibe las respuestas a las cotizaciones',
+} as const;
+export type CampoAvisoContacto = keyof typeof CAMPOS_AVISO_CONTACTO;
+
 /** Unos reintentos: el aviso no es urgente, pero no debe perderse si el SMTP cae un rato. */
 export const OPCIONES_COLA_AVISO_COPIA = {
   retryLimit: 4,

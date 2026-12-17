@@ -1,4 +1,3 @@
-import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import {
   MAX_CONTRASENA_CLIENTE,
@@ -8,6 +7,7 @@ import {
 } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { origenValido, sitioPermitido } from '../auth-admin/csrf.js';
 import {
   GALLETA_CLIENTE,
@@ -22,6 +22,8 @@ import { ValidacionZod } from '../comun/validacion.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { type Contexto, type Galleta, IdentificacionService } from './identificacion.service.js';
+import { agruparIp } from './ip.js';
+import { Limitador, REGLAS } from './limitador.js';
 import { TIEMPO_MINIMO } from './tokens.js';
 
 /** El token del widget de Turnstile (hasta 2048 caracteres, según Cloudflare). */
@@ -109,6 +111,7 @@ export class IdentificacionController {
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(TIEMPO_MINIMO) private readonly tiempoMinimo: number,
     @Inject(AjustesService) private readonly ajustes: AjustesService,
+    @Inject(Limitador) private readonly limitador: Limitador,
   ) {}
 
   /**
@@ -120,6 +123,9 @@ export class IdentificacionController {
     if (!sitioPermitido(peticion)) {
       throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
     }
+    await this.limitador.consumir([
+      { regla: REGLAS.configuracionIp, valor: agruparIp(peticion.ip) },
+    ]);
     const [empresa, clientes, cotizacion] = await Promise.all([
       this.ajustes.leer('empresa'),
       this.ajustes.leer('clientes'),

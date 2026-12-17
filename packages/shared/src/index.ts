@@ -75,6 +75,9 @@ export {
 } from './contacto.js';
 export {
   COLA_AVISO_COPIA_COMERCIAL,
+  CAMPOS_AVISO_CONTACTO,
+  type CampoAvisoContacto,
+  type TrabajoAvisoAjustes,
   COLA_ENVIAR_COTIZACION,
   DIGITOS_NUMERO_COTIZACION,
   MAX_UNIDADES_LINEA,

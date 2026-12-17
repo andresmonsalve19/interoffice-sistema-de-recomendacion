@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AvisoAdmin } from './alertas-gasto.js';
-import { avisarCambioCopia, redactarAvisoCopia } from './aviso-copia.js';
+import { avisarCambioCopia, redactarAvisoAjustes, redactarAvisoCopia } from './aviso-copia.js';
 
 function bdCon(correos: string[]) {
   const findMany = vi.fn(() => Promise.resolve(correos.map((email) => ({ email }))));
@@ -53,5 +53,44 @@ describe('el aviso del cambio de la copia a comercial', () => {
     await expect(
       avisarCambioCopia(bd, { enviar }, { antes: null, despues: 'v***@e.co' }),
     ).rejects.toThrow('caído');
+  });
+});
+
+describe('el aviso de los cambios de Configuración (ADR-042)', () => {
+  it('nombra lo que cambió del contacto, sin los valores', () => {
+    const { asunto, texto } = redactarAvisoAjustes({
+      cambio: 'contacto',
+      campos: ['telefonoComercial', 'correoRespuestas'],
+    });
+    expect(asunto).toBe('Cambió el contacto que ven los clientes');
+    expect(texto).toContain(
+      'cambió en el panel el teléfono de comercial y el correo que recibe las respuestas',
+    );
+  });
+
+  it('dice qué correo se editó o volvió al original', () => {
+    expect(
+      redactarAvisoAjustes({ cambio: 'correo', correo: 'cotizacion', restaurado: false }).asunto,
+    ).toBe('Cambió el texto del correo «Cotización al cliente»');
+    expect(
+      redactarAvisoAjustes({ cambio: 'correo', correo: 'cotizacion', restaurado: true }).texto,
+    ).toContain('volvió al texto original');
+  });
+
+  it('va a los admins y rechaza campos o correos que no conoce', async () => {
+    const enviar = vi.fn(() => Promise.resolve());
+    const { bd } = bdCon(['a@ejemplo.co']);
+    expect(
+      await avisarCambioCopia(bd, { enviar }, { cambio: 'contacto', campos: ['correoComercial'] }),
+    ).toEqual({ estado: 'ENVIADO', admins: 1 });
+    for (const malo of [
+      { cambio: 'contacto', campos: ['razonSocial'] },
+      { cambio: 'contacto', campos: [] },
+      { cambio: 'correo', correo: 'otro', restaurado: false },
+      { cambio: 'contacto', campos: ['correoComercial'], valor: 'x@y.co' },
+    ]) {
+      expect(await avisarCambioCopia(bd, { enviar }, malo)).toEqual({ estado: 'INVALIDO' });
+    }
+    expect(enviar).toHaveBeenCalledTimes(1);
   });
 });
