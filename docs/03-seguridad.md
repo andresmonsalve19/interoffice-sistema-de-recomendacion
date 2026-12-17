@@ -1142,3 +1142,19 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 **Retención:** el borrado nocturno de los 90 días (ADR-043) también quita la marca `ClientSession.carritoAt` de las sesiones más viejas, que solo sirve al embudo.
 
 **Panel:** las listas se muestran como texto de React, sin HTML crudo. Los enlaces llevan a las fichas del panel (cliente, cotización o conversación), que tienen sus propias reglas y auditoría.
+
+## 46. Autorización de datos y seguimiento comercial (0.23, [ADR-045](adr/045-autorizacion-de-datos-y-seguimiento.md))
+
+**Consentimiento (Ley 1581):**
+- La autorización vigente (`VERSION_HABEAS_DATA = '2026-12-18'`) y la casilla aparte del seguimiento comercial (`VERSION_SEGUIMIENTO`) tienen su texto fijado por SHA-256 en las pruebas. La API rechaza con 409 una versión que no es la vigente, así una web desfasada no guarda un consentimiento sobre otro texto.
+- `Client.seguimientoAt` y `seguimientoVersion` van juntos (`CHECK`). Se guardan solo si la persona marcó la casilla.
+
+**Bloqueo hasta aceptar:**
+- `GuardiaCliente` responde 403 `autorizacion_pendiente` a toda ruta del asesor si el cliente no tiene la versión vigente. La web muestra la autorización, pero la barrera está en el servidor.
+- `POST api/cliente/autorizacion` exige la cookie de la sesión, el `Origin` de la web y `autorizaDatos: true`. Sin sesión responde 401. Queda en la auditoría como `cliente.autorizacion_aceptada`, con solo las versiones antes y después, sin IP.
+
+**Seguimiento con nombre:**
+- `SEGUIMIENTO_RIESGO_ASUMIDO = false`. Los cambios del carrito y los clics se vinculan al cliente y a la conversación solo si aceptó la casilla del seguimiento. Las listas del tablero filtran por `seguimientoVersion` (`conSeguimiento`).
+- La migración `autorizacion_seguimiento` puso en nulo `clientId` y `conversationId` de los `CartEvent` y `ContactClick` guardados con el riesgo asumido.
+
+**Política pública:** `/politica-de-datos` es una página estática, sin datos de nadie. La enlaza el texto de la autorización.
