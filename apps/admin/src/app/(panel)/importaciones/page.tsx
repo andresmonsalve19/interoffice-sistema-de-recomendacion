@@ -2,7 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense } from 'react';
+import { type FormEvent, Suspense, useEffect, useId, useRef, useState } from 'react';
+import {
+  EstadoImportacion,
+  GuiaImportacion,
+  PasosImportacion,
+  ZonaArchivo,
+} from '../../../componentes/importacion';
+import { BotonRegreso } from '../../../componentes/regreso';
 import {
   BarraFiltros,
   ENLACE,
@@ -16,24 +23,60 @@ import {
   Tabla,
   valorDe,
 } from '../../../componentes/tabla';
-import { ENLACE_BOTON, EstadoImportacion } from '../../../componentes/importacion';
-import { Selector } from '../../../componentes/ui';
-import { segmento } from '../../../lib/api';
-import { fechaHora, numero, type Pagina } from '../../../lib/catalogo';
-import { useConsulta } from '../../../lib/datos';
+import { AYUDA, Boton, RegionMensaje, Selector } from '../../../componentes/ui';
+import { type ArchivoDescargado, esError, mensajeDe, segmento } from '../../../lib/api';
+import { fechaHora, type Lista, numero, type Pagina } from '../../../lib/catalogo';
+import { useConsulta, useEnvio } from '../../../lib/datos';
+import { guardarArchivo } from '../../../lib/descarga';
+import { erroresPorCampo, resultadoDeError } from '../../../lib/errores';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../lib/filtros';
+import { GUIAS, nombreRecomendado } from '../../../lib/guia-importacion';
 import {
+  ESPERA_SUBIDA_MS,
   ESTADOS_IMPORTACION,
+  explicacionModo,
   type ImportacionFila,
+  type ModoImportacion,
+  MODOS_IMPORTACION,
+  nombreParaSubir,
+  PLANTILLAS,
+  problemaArchivo,
   resumenCorto,
+  TIPO_XLSX,
   TIPOS_IMPORTACION,
+  type TipoImportacion,
 } from '../../../lib/importaciones';
+import { useSesion } from '../../../lib/sesion';
+import { useTitulo } from '../../../lib/titulo';
 
 const POR_PAGINA = 50;
 const DEFINICION = {
   tipo: Object.keys(TIPOS_IMPORTACION),
   estado: Object.keys(ESTADOS_IMPORTACION),
 } as const;
+/** Diseño: precios, stock y clientes, en ese orden, con su ayuda. */
+const OPCIONES: readonly (readonly [TipoImportacion, string])[] = [
+  ['LISTA', 'El Excel de listas, con celdas combinadas.'],
+  ['STOCK', 'Unidades y estado por código.'],
+  ['CLIENTES', 'Documento, correo y lista.'],
+];
+/** Errores de la API sobre el archivo mismo, sin `detalles`: van bajo el archivo. */
+const ERRORES_DEL_ARCHIVO = [
+  'archivo_invalido',
+  'demasiado_grande',
+  'tipo_no_admitido',
+  'tiempo_agotado',
+] as const;
+/** Diseño `.sec-c`. */
+const SECCION =
+  'flex min-w-0 flex-col gap-3.5 rounded-tarjeta border border-filete bg-white p-4 sm:px-[22px] sm:py-5';
+
+function tipoDe(valor: string | null): TipoImportacion | null {
+  return valor !== null && valor in TIPOS_IMPORTACION ? (valor as TipoImportacion) : null;
+}
+function modoDe(valor: string | null): ModoImportacion | null {
+  return valor !== null && valor in MODOS_IMPORTACION ? (valor as ModoImportacion) : null;
+}
 
 export default function PaginaImportaciones() {
   return (
@@ -49,7 +92,289 @@ export default function PaginaImportaciones() {
   );
 }
 
+/**
+ * Asistente de importación (diseño `PanelImportacion`, docs/11 etapa 4): «Qué va a importar» y
+ * «Archivo» aquí; la vista previa y el resultado, en la página de cada importación. Debajo, la
+ * guía del archivo y las importaciones anteriores. «Ya lo corregí: subir otra vez» vuelve con
+ * `?subir=<tipo>&lista=<id>&modo=<modo>`, directo al archivo.
+ */
 function Importaciones() {
+  const router = useRouter();
+  const parametros = useSearchParams();
+  const { pedir } = useSesion();
+  useTitulo('Nueva importación', 'Importaciones');
+
+  const [paso, setPaso] = useState<1 | 2>(() => (tipoDe(parametros.get('subir')) ? 2 : 1));
+  const [tipo, setTipo] = useState<TipoImportacion>(
+    () => tipoDe(parametros.get('subir')) ?? 'LISTA',
+  );
+  const [listaId, setListaId] = useState(() => parametros.get('lista') ?? '');
+  const [modo, setModo] = useState<ModoImportacion>(
+    () => modoDe(parametros.get('modo')) ?? 'UPSERT',
+  );
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const [errorLista, setErrorLista] = useState<string | null>(null);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState<{ texto: string; tono: 'error' | 'info' } | null>(null);
+  const [descargada, setDescargada] = useState<string | null>(null);
+  const [hoy] = useState(() => new Date());
+  const subida = useEnvio();
+  const descarga = useEnvio();
+  const idTipo = useId();
+  const tituloPaso = useRef<HTMLHeadingElement>(null);
+  const moverFoco = useRef(false);
+
+  const listas = useConsulta<{ filas: Lista[] }>('listas');
+  const filasListas = listas.datos?.filas ?? [];
+  // Diseño: la lista 1 viene elegida.
+  const listaElegida =
+    listaId || (filasListas.find((lista) => lista.numero === 1) ?? filasListas[0])?.id || '';
+  const numeroLista = filasListas.find((lista) => lista.id === listaElegida)?.numero ?? null;
+  // El stock solo se importa en modo agregar (la API rechaza el reemplazo).
+  const modoEfectivo: ModoImportacion = tipo === 'STOCK' ? 'UPSERT' : modo;
+  const guia = GUIAS[tipo];
+
+  // Al cambiar de paso, el foco va al título del paso nuevo (no se pierde en el <body>).
+  useEffect(() => {
+    if (!moverFoco.current) return;
+    moverFoco.current = false;
+    tituloPaso.current?.focus();
+  }, [paso]);
+  function irAlPaso(nuevo: 1 | 2) {
+    moverFoco.current = true;
+    setMensaje(null);
+    setPaso(nuevo);
+  }
+
+  function alContinuar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (tipo === 'LISTA' && listaElegida === '') {
+      setErrorLista(listas.error ? 'No se pudieron cargar las listas.' : 'Elija la lista.');
+      evento.currentTarget.querySelector<HTMLSelectElement>('select[name="listaId"]')?.focus();
+      return;
+    }
+    setErrorLista(null);
+    irAlPaso(2);
+  }
+
+  async function alSubir(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const formulario = evento.currentTarget;
+    const problema = problemaArchivo(archivo);
+    setErrorArchivo(problema);
+    if (problema || archivo === null) {
+      formulario.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
+      return;
+    }
+    setMensaje(null);
+    await subida.ejecutar(async () => {
+      try {
+        const creada = await pedir<{ id: string }>(
+          `importaciones${consulta({
+            tipo,
+            modo: modoEfectivo,
+            listaId: tipo === 'LISTA' ? listaElegida : null,
+            nombre: nombreParaSubir(archivo.name),
+          })}`,
+          {
+            metodo: 'POST',
+            archivo: { datos: archivo, tipo: TIPO_XLSX },
+            esperaMs: ESPERA_SUBIDA_MS,
+          },
+        );
+        router.push(`/importaciones/${segmento(creada.id)}`);
+      } catch (error) {
+        const porCampo = erroresPorCampo(error);
+        const delArchivo =
+          porCampo.archivo ??
+          porCampo.nombre ??
+          (ERRORES_DEL_ARCHIVO.some((codigo) => esError(error, codigo)) ? mensajeDe(error) : null);
+        if (delArchivo) {
+          setErrorArchivo(delArchivo);
+          formulario.querySelector<HTMLInputElement>('input[type="file"]')?.focus();
+        } else {
+          setMensaje(resultadoDeError(error));
+        }
+      }
+    });
+  }
+
+  async function descargarPlantilla() {
+    setMensaje(null);
+    setDescargada(null);
+    await descarga.ejecutar(async () => {
+      try {
+        const recibido = await pedir<ArchivoDescargado>(
+          `importaciones/plantillas/${segmento(PLANTILLAS[tipo])}`,
+          { formato: 'archivo' },
+        );
+        const nombre = recibido.nombre ?? guia.plantilla;
+        guardarArchivo(recibido, nombre);
+        setDescargada(`Se descargó ${nombre}.`);
+      } catch (error) {
+        setMensaje(resultadoDeError(error));
+      }
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-[18px]">
+      <div>
+        <h1 className="text-[28px] leading-tight font-bold text-indigo">Nueva importación</h1>
+        <p className="mt-1.5 text-suave">
+          Clientes, stock o precios desde Excel. Nada cambia hasta que usted revise la vista previa
+          y la aplique.
+        </p>
+      </div>
+
+      <PasosImportacion actual={paso} />
+
+      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+
+      {paso === 1 ? (
+        <form noValidate onSubmit={alContinuar} className={SECCION}>
+          <h2
+            ref={tituloPaso}
+            id={`${idTipo}-titulo`}
+            tabIndex={-1}
+            className="text-[19px] leading-snug font-bold text-tinta outline-none"
+          >
+            Qué va a importar
+          </h2>
+          <div
+            role="radiogroup"
+            aria-label="Qué se importa"
+            className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3"
+          >
+            {OPCIONES.map(([valor, ayuda]) => (
+              <label
+                key={valor}
+                className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border-2 border-filete bg-white px-4 py-3.5 has-checked:border-indigo has-checked:bg-lila has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-indigo"
+              >
+                <input
+                  type="radio"
+                  name="tipo"
+                  value={valor}
+                  checked={tipo === valor}
+                  onChange={() => {
+                    setTipo(valor);
+                    setDescargada(null);
+                    setErrorLista(null);
+                  }}
+                  className="mt-0.5 size-5 flex-none accent-indigo outline-none"
+                />
+                <span>
+                  <b>{TIPOS_IMPORTACION[valor]}</b>
+                  <br />
+                  <span className={AYUDA}>{ayuda}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            {tipo === 'LISTA' ? (
+              <Selector
+                etiqueta="Lista"
+                name="listaId"
+                value={listaElegida}
+                error={errorLista}
+                {...(listas.datos ? {} : { vacia: 'Cargando listas…' })}
+                onChange={(evento) => {
+                  setListaId(evento.target.value);
+                  setErrorLista(null);
+                }}
+                opciones={filasListas.map(
+                  (lista) => [lista.id, `Lista ${lista.numero} · ${lista.nombre}`] as const,
+                )}
+              />
+            ) : null}
+            <Selector
+              etiqueta="Modo"
+              name="modo"
+              value={modoEfectivo}
+              disabled={tipo === 'STOCK'}
+              ayuda={
+                tipo === 'STOCK'
+                  ? `El stock se importa siempre así. ${explicacionModo(tipo, 'UPSERT')}`
+                  : modoEfectivo === 'REEMPLAZO'
+                    ? `${explicacionModo(tipo, modoEfectivo)} Lo que se quitaría aparece en la vista previa antes de aplicar.`
+                    : explicacionModo(tipo, modoEfectivo)
+              }
+              onChange={(evento) => setModo(evento.target.value as ModoImportacion)}
+              opciones={
+                tipo === 'STOCK'
+                  ? [['UPSERT', MODOS_IMPORTACION.UPSERT]]
+                  : Object.entries(MODOS_IMPORTACION)
+              }
+            />
+          </div>
+          {tipo === 'LISTA' && listas.error ? (
+            <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} />
+          ) : null}
+
+          <p className={AYUDA}>
+            {`¿No tiene el formato? Descargue la plantilla de ${TIPOS_IMPORTACION[tipo].toLowerCase()}, llénela y súbala. Abajo está la guía.`}{' '}
+            <span className="ml-1.5 inline-block">
+              <Boton
+                variante="suave"
+                tamano="chico"
+                ocupado={descarga.ocupado}
+                textoOcupado="Descargando…"
+                onClick={() => void descargarPlantilla()}
+              >
+                Descargar {guia.plantilla}
+              </Boton>
+            </span>
+          </p>
+          <p role="status" className={`${AYUDA} empty:hidden`}>
+            {descargada}
+          </p>
+          <div>
+            <Boton type="submit">Continuar</Boton>
+          </div>
+        </form>
+      ) : (
+        <form noValidate onSubmit={(evento) => void alSubir(evento)} className={SECCION}>
+          <h2
+            ref={tituloPaso}
+            tabIndex={-1}
+            className="text-[19px] leading-snug font-bold text-tinta outline-none"
+          >
+            Archivo de Excel · {TIPOS_IMPORTACION[tipo]}
+          </h2>
+          <ZonaArchivo
+            tipo={tipo}
+            error={errorArchivo}
+            alElegir={(elegido) => {
+              setArchivo(elegido);
+              setErrorArchivo(null);
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <BotonRegreso destino="qué va a importar" onClick={() => irAlPaso(1)} />
+            <Boton type="submit" alto={52} ocupado={subida.ocupado} textoOcupado="Subiendo…">
+              Subir y revisar
+            </Boton>
+          </div>
+          <p role="status" className={`${AYUDA} empty:hidden`}>
+            {subida.ocupado ? 'Subiendo el archivo; puede tardar hasta un minuto.' : ''}
+          </p>
+        </form>
+      )}
+
+      <GuiaImportacion
+        tipo={tipo}
+        nombreRecomendado={nombreRecomendado(tipo, hoy, tipo === 'LISTA' ? numeroLista : null)}
+      />
+
+      {paso === 1 ? <Anteriores /> : null}
+    </div>
+  );
+}
+
+/** «Importaciones anteriores», con los filtros y las páginas de antes (context/12 B94 punto 13). */
+function Anteriores() {
   const router = useRouter();
   const parametros = useSearchParams();
   const filtros = leerFiltros(parametros, DEFINICION);
@@ -58,37 +383,25 @@ function Importaciones() {
     `importaciones${consulta({ ...filtros, pagina, porPagina: POR_PAGINA })}`,
   );
   const datos = importaciones.datos;
-
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[28px] leading-tight font-bold text-indigo">Importaciones</h1>
-          <p className="mt-1 max-w-prose text-suave">
-            Cargue clientes, stock o los precios de una lista desde Excel. Antes de aplicar, se ve
-            qué cambia fila por fila; nada cambia hasta que usted lo confirme. Esta lista no se
-            actualiza sola: el avance de una importación se sigue en su página.
-          </p>
-        </div>
-        <Link href="/importaciones/nueva" className={ENLACE_BOTON}>
-          Nueva importación
-        </Link>
-      </div>
-
+    // Sin nombre de región: la tabla ya es la región «Importaciones anteriores».
+    <section className={SECCION}>
+      <h2 className="text-[19px] leading-snug font-bold text-tinta">Importaciones anteriores</h2>
       <BarraFiltros
-        nombre="importaciones"
+        nombre="importaciones anteriores"
         valores={filtros}
-        hrefLimpiar="/importaciones"
-        hayFiltros={hayFiltros(filtros)}
-        alFiltrar={(valores) =>
-          router.push(
-            `/importaciones${consulta(
-              Object.fromEntries(
-                Object.keys(DEFINICION).map((clave) => [clave, valorDe(valores, clave)]),
-              ),
-            )}`,
-          )
-        }
+        enVivo
+        clase="max-w-2xl [&>*:first-child]:flex-[1_1_150px]"
+        alFiltrar={(valores, { reemplazar }) => {
+          const destino = `/importaciones${consulta(
+            Object.fromEntries(
+              Object.keys(DEFINICION).map((clave) => [clave, valorDe(valores, clave)]),
+            ),
+          )}`;
+          // Los filtros están abajo: la página no sube al principio.
+          if (reemplazar) router.replace(destino, { scroll: false });
+          else router.push(destino, { scroll: false });
+        }}
       >
         <Selector
           etiqueta="Qué se importa"
@@ -113,7 +426,7 @@ function Importaciones() {
           desactualizado={datos !== null}
         />
       ) : null}
-      <p role="status" className="text-sm text-suave">
+      <p role="status" className="sr-only">
         {importaciones.cargando
           ? 'Cargando importaciones…'
           : datos
@@ -122,82 +435,86 @@ function Importaciones() {
       </p>
 
       {datos ? (
-        <>
-          <Tabla titulo="Importaciones" ocupada={importaciones.cargando}>
-            <Encabezado>
-              <th scope="col" className={TH}>
-                Subida
-              </th>
-              <th scope="col" className={TH}>
-                Qué se importa
-              </th>
-              <th scope="col" className={TH}>
-                Archivo
-              </th>
-              <th scope="col" className={TH}>
-                Estado
-              </th>
-              <th scope="col" className={TH}>
-                Resultado
-              </th>
-              <th scope="col" className={TH}>
-                Subida por
-              </th>
-            </Encabezado>
-            <tbody>
-              {datos.filas.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className={`${TD} py-6! text-center text-suave!`}>
-                    {hayFiltros(filtros)
-                      ? 'No hay importaciones con estos filtros.'
-                      : 'Aún no hay importaciones.'}
+        <Tabla
+          titulo="Importaciones anteriores"
+          ocupada={importaciones.cargando}
+          anchoMinimo={860}
+          pie={
+            <Paginacion
+              nombre="importaciones"
+              pagina={pagina}
+              porPagina={POR_PAGINA}
+              total={datos.total}
+              enPagina={datos.filas.length}
+              hrefDe={(otra) => `/importaciones${consulta({ ...filtros, pagina: otra })}`}
+              sinSubir
+            />
+          }
+        >
+          <Encabezado>
+            <th scope="col" className={`${TH} w-[15%]`}>
+              Subida
+            </th>
+            <th scope="col" className={`${TH} w-[18%]`}>
+              Qué se importa
+            </th>
+            <th scope="col" className={`${TH} w-[22%]`}>
+              Archivo
+            </th>
+            <th scope="col" className={`${TH} w-[12%]`}>
+              Estado
+            </th>
+            <th scope="col" className={`${TH} w-[17%]`}>
+              Resultado
+            </th>
+            <th scope="col" className={`${TH} w-[16%]`}>
+              Subida por
+            </th>
+          </Encabezado>
+          <tbody>
+            {datos.filas.length === 0 ? (
+              <tr>
+                <td colSpan={6} className={`${TD} py-6! text-center text-suave!`}>
+                  {hayFiltros(filtros)
+                    ? 'No hay importaciones con estos filtros.'
+                    : 'Aún no hay importaciones.'}
+                </td>
+              </tr>
+            ) : null}
+            {datos.filas.map((fila) => {
+              const resumen = resumenCorto(fila.estado, fila.resumen, fila.cantidadErrores);
+              return (
+                <tr key={fila.id} className={FILA}>
+                  <th
+                    scope="row"
+                    className={`${TD} text-left font-normal whitespace-nowrap tabular-nums`}
+                  >
+                    {/* Abre la importación (context/12 B94 punto 13). */}
+                    <Link href={`/importaciones/${segmento(fila.id)}`} className={ENLACE}>
+                      {fechaHora(fila.createdAt)}
+                      <span className="sr-only">
+                        {`: ${TIPOS_IMPORTACION[fila.tipo].toLowerCase()}, ${fila.nombreOriginal}`}
+                      </span>
+                    </Link>
+                  </th>
+                  <td className={TD}>
+                    {TIPOS_IMPORTACION[fila.tipo]}
+                    {fila.lista ? ` · ${fila.lista.numero}` : ''}
                   </td>
+                  <td className={`${TD} break-all`}>{fila.nombreOriginal}</td>
+                  <td className={TD}>
+                    <EstadoImportacion estado={fila.estado} />
+                  </td>
+                  <td className={`${TD} tabular-nums`}>
+                    {resumen ?? <SinDato texto="Sin resultado aún" />}
+                  </td>
+                  <td className={TD}>{fila.actor?.nombre ?? <SinDato texto="Sin dato" />}</td>
                 </tr>
-              ) : null}
-              {datos.filas.map((fila) => {
-                const resumen = resumenCorto(fila.estado, fila.resumen, fila.cantidadErrores);
-                return (
-                  <tr key={fila.id} className={FILA}>
-                    <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                      <Link
-                        href={`/importaciones/${segmento(fila.id)}`}
-                        className={`font-medium ${ENLACE}`}
-                      >
-                        {fechaHora(fila.createdAt)}
-                        <span className="sr-only">
-                          {`: ${TIPOS_IMPORTACION[fila.tipo].toLowerCase()}, ${fila.nombreOriginal}`}
-                        </span>
-                      </Link>
-                    </th>
-                    <td className={TD}>
-                      {TIPOS_IMPORTACION[fila.tipo]}
-                      {fila.lista ? (
-                        <span className="block text-suave">
-                          Lista {fila.lista.numero}: {fila.lista.nombre}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className={`${TD} break-all`}>{fila.nombreOriginal}</td>
-                    <td className={TD}>
-                      <EstadoImportacion estado={fila.estado} />
-                    </td>
-                    <td className={TD}>{resumen ?? <SinDato texto="Sin resultado aún" />}</td>
-                    <td className={TD}>{fila.actor?.nombre ?? <SinDato texto="Sin dato" />}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Tabla>
-          <Paginacion
-            nombre="importaciones"
-            pagina={pagina}
-            porPagina={POR_PAGINA}
-            total={datos.total}
-            enPagina={datos.filas.length}
-            hrefDe={(otra) => `/importaciones${consulta({ ...filtros, pagina: otra })}`}
-          />
-        </>
+              );
+            })}
+          </tbody>
+        </Tabla>
       ) : null}
-    </div>
+    </section>
   );
 }

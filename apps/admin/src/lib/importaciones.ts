@@ -240,6 +240,7 @@ export function resumenCorto(
     case 'FALLIDA':
       return 'Falló: no se aplicó nada';
     case 'COMPLETADA':
+      // Diseño: «38 cambios».
       return resumen ? textoCambios(resumen) : 'Aplicada';
     case 'VISTA_PREVIA':
       // El worker guarda hasta `MAX_PROBLEMAS` errores y una línea final «Y N más.».
@@ -247,15 +248,75 @@ export function resumenCorto(
         return `Más de ${numero(MAX_ERRORES_GUARDADOS)} errores`;
       }
       if (cantidadErrores > 0) return plural(cantidadErrores, 'error', 'errores');
-      return resumen ? `Cambiaría: ${textoCambios(resumen).toLowerCase()}` : null;
+      return resumen ? `Por aplicar: ${textoCambios(resumen).toLowerCase()}` : null;
   }
 }
 
 function textoCambios(resumen: ResumenImportacion): string {
-  const partes = [
-    resumen.nuevos > 0 ? plural(resumen.nuevos, 'nuevo', 'nuevos') : null,
-    resumen.modificados > 0 ? plural(resumen.modificados, 'modificado', 'modificados') : null,
-    resumen.quitados > 0 ? plural(resumen.quitados, 'quitado', 'quitados') : null,
-  ].filter((parte): parte is string => parte !== null);
-  return partes.length > 0 ? partes.join(' · ') : 'Sin cambios';
+  const total = totalCambios(resumen);
+  return total > 0 ? plural(total, 'cambio', 'cambios') : 'Sin cambios';
+}
+
+/** Lo que cambia: nuevos, modificados y quitados (o desactivados). */
+export function totalCambios(resumen: Partial<ResumenImportacion>): number {
+  return (resumen.nuevos ?? 0) + (resumen.modificados ?? 0) + (resumen.quitados ?? 0);
+}
+
+/**
+ * Nombres de las cifras del resumen según lo que se importa (diseño: «precios nuevos», «precios
+ * que cambian»). El stock no crea ni quita: solo cambia productos que ya existen.
+ */
+export const NOMBRES_CIFRAS: Record<
+  TipoImportacion,
+  { nuevos: string | null; modificados: string; quitados: string | null }
+> = {
+  LISTA: {
+    nuevos: 'precios nuevos',
+    modificados: 'precios que cambian',
+    quitados: 'precios que se quitan',
+  },
+  STOCK: { nuevos: null, modificados: 'productos que cambian', quitados: null },
+  CLIENTES: {
+    nuevos: 'clientes nuevos',
+    modificados: 'clientes que cambian',
+    quitados: 'clientes que se desactivan',
+  },
+};
+
+/** Adónde lleva «Ver …» tras aplicar (diseño: «Ver la lista 2»; context/12 B94 punto 13). */
+export function destinoResultado(
+  tipo: TipoImportacion,
+  lista: { id: string; numero: number } | null,
+): { href: string; texto: string } {
+  if (tipo === 'LISTA' && lista) {
+    return {
+      href: `/listas/${encodeURIComponent(lista.id)}`,
+      texto: `Ver la lista ${lista.numero}`,
+    };
+  }
+  if (tipo === 'CLIENTES') return { href: '/clientes', texto: 'Ver clientes' };
+  return { href: '/productos', texto: 'Ver productos' };
+}
+
+/**
+ * La frase del resultado (diseño: «15 precios de la lista 2 cambiaron. La IA ya cotiza con
+ * ellos.»). La IA lee los precios de la BD al cotizar; la frase va solo con los precios.
+ */
+export function textoResultado(
+  tipo: TipoImportacion,
+  resultado: Partial<ResumenImportacion>,
+  numeroLista: number | null,
+): string {
+  const total = totalCambios(resultado);
+  if (tipo === 'LISTA') {
+    const deLista = numeroLista === null ? '' : ` de la lista ${numeroLista}`;
+    if (total === 0) return `No cambió ningún precio${deLista}.`;
+    return `${plural(total, 'precio', 'precios')}${deLista} ${total === 1 ? 'cambió' : 'cambiaron'}. La IA ya cotiza con ${total === 1 ? 'él' : 'ellos'}.`;
+  }
+  if (tipo === 'STOCK') {
+    if (total === 0) return 'No cambió el stock de ningún producto.';
+    return `Cambió el stock de ${plural(total, 'producto', 'productos')}.`;
+  }
+  if (total === 0) return 'No cambió ningún cliente.';
+  return `${plural(total, 'cliente', 'clientes')}: ${total === 1 ? 'se agregó, cambió o desactivó' : 'se agregaron, cambiaron o desactivaron'}.`;
 }

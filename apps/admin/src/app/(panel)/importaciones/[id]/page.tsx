@@ -1,40 +1,61 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
-import { ENLACE_BOTON, EstadoImportacion } from '../../../../componentes/importacion';
-import { ENLACE, Encabezado, ErrorCarga, FILA, TD, TH, Tabla } from '../../../../componentes/tabla';
+import { useParams, useRouter } from 'next/navigation';
+import { type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
+import { Dialogo } from '../../../../componentes/dialogo';
 import {
+  Cifra,
+  Cifras,
+  ENLACE_BOTON,
+  EstadoImportacion,
+  PasosImportacion,
+} from '../../../../componentes/importacion';
+import { EnlaceRegreso } from '../../../../componentes/regreso';
+import {
+  Encabezado,
+  ErrorCarga,
+  FILA,
+  SinDato,
+  TD,
+  TH,
+  TH_NUM,
+  Tabla,
+} from '../../../../componentes/tabla';
+import {
+  AYUDA,
   Aviso,
   Boton,
-  Confirmacion,
+  ENLACE_SECUNDARIO,
   RegionMensaje,
   Selector,
-  Tarjeta,
 } from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
 import { fechaHora, numero } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { resultadoDeError } from '../../../../lib/errores';
-import { esUuid } from '../../../../lib/filtros';
+import { consulta, esUuid } from '../../../../lib/filtros';
 import {
   type AccionCambio,
   type CambioImportacion,
+  destinoResultado,
   ESTADOS_EN_CURSO,
   type EstadoImportacion as Estado,
   type ImportacionDetalle,
   MAX_ERRORES_GUARDADOS,
   MODOS_IMPORTACION,
+  NOMBRES_CIFRAS,
   nombreCampo,
   pideReautenticacion,
   type ProblemaImportacion,
   type ResultadoImportacion,
   type ResumenImportacion,
   textoFila,
+  textoResultado,
   textoValor,
   type TipoImportacion,
   TIPOS_IMPORTACION,
+  totalCambios,
   venceEn,
 } from '../../../../lib/importaciones';
 import { useSesion } from '../../../../lib/sesion';
@@ -59,6 +80,12 @@ function esperaSondeo(transcurridoMs: number): number {
 const TOPE_SONDEO_MS = 10 * 60_000;
 /** Cambios que se muestran de una vez; «Mostrar más» agrega otros tantos. */
 const CAMBIOS_POR_TANDA = 200;
+/** Estados del asistente (pasos 3 y 4); los demás se ven como una importación anterior. */
+const EN_ASISTENTE: readonly Estado[] = ['PENDIENTE', 'VALIDANDO', 'VISTA_PREVIA', 'APLICANDO'];
+/** Diseño `.sec-c`. */
+const SECCION =
+  'flex min-w-0 flex-col gap-3.5 rounded-tarjeta border border-filete bg-white p-4 sm:px-[22px] sm:py-5';
+const TITULO = 'text-[19px] leading-snug font-bold text-tinta outline-none';
 
 /** Lo que el texto de estado anuncia (es `role="status"`): dice qué pasó, no solo el estado. */
 function textoEstado(datos: ImportacionDetalle): string {
@@ -77,7 +104,7 @@ function textoEstado(datos: ImportacionDetalle): string {
     case 'APLICANDO':
       return 'Aplicando los cambios…';
     case 'COMPLETADA':
-      return 'Aplicada.';
+      return 'Se aplicó la importación.';
     case 'FALLIDA':
       return 'Falló: no se aplicó ningún cambio.';
     case 'CANCELADA':
@@ -85,23 +112,20 @@ function textoEstado(datos: ImportacionDetalle): string {
   }
 }
 
-/** Cómo se llama cada acción en la tabla; un cliente «quitado» en realidad se desactiva. */
-function nombreAccion(accion: AccionCambio, tipo: TipoImportacion): string {
-  if (accion === 'nuevo') return 'Nuevo';
-  if (accion === 'modificado') return 'Modificado';
-  return tipo === 'CLIENTES' ? 'Se desactiva' : 'Se quita';
+/** «Lista 2 · CLIENTE FINAL REPETITIVO · Agregar y actualizar». */
+function textoListaYModo(datos: ImportacionDetalle): string {
+  const lista = datos.lista ? `Lista ${datos.lista.numero} · ${datos.lista.nombre} · ` : '';
+  return `${lista}${MODOS_IMPORTACION[datos.modo]}`;
 }
 
-function nombreQuitados(tipo: TipoImportacion): string {
-  return tipo === 'CLIENTES' ? 'desactivados' : 'quitados';
+/** Vuelve al archivo con lo mismo elegido («Ya lo corregí: subir otra vez»). */
+function hrefSubirOtraVez(datos: ImportacionDetalle): string {
+  return `/importaciones${consulta({
+    subir: datos.tipo,
+    lista: datos.lista?.id ?? null,
+    modo: datos.modo,
+  })}`;
 }
-
-/** Qué identifica cada fila de cambios, según el tipo. */
-const QUE_SE_CAMBIA: Record<TipoImportacion, string> = {
-  CLIENTES: 'Cliente',
-  STOCK: 'Producto',
-  LISTA: 'Producto o paquete',
-};
 
 export default function PaginaImportacion() {
   return (
@@ -126,11 +150,17 @@ function Importacion() {
   const datos = importacion.datos;
   const { recargar, cargando, error } = importacion;
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
-  const estadoRef = useRef<HTMLParagraphElement>(null);
+  const contenido = useRef<HTMLDivElement>(null);
   useTitulo(
     datos ? `${TIPOS_IMPORTACION[datos.tipo]} del ${fechaHora(datos.createdAt)}` : null,
     'Importaciones',
   );
+
+  // Se ve como el asistente (pasos 3 y 4) si en esta visita pasó por la vista previa o el
+  // trabajo del worker; si no, como una importación anterior (con «Volver a Importaciones»).
+  const [enAsistente, setEnAsistente] = useState(false);
+  if (!enAsistente && datos && EN_ASISTENTE.includes(datos.estado)) setEnAsistente(true);
+  const asistente = enAsistente || (datos !== null && EN_ASISTENTE.includes(datos.estado));
 
   // Mientras el worker trabaja, pregunta otra vez cuando llega cada respuesta (no en intervalo
   // fijo: una respuesta lenta no se corta con la siguiente). Para si falla (hasta «Reintentar»),
@@ -166,24 +196,29 @@ function Importacion() {
     return () => clearTimeout(espera);
   }, [enCurso, cargando, error, pausado, oculta, recargar]);
 
+  /** El foco va al título de lo que se ve ahora (cada estado marca el suyo). */
+  function enfocarTitulo() {
+    contenido.current?.querySelector<HTMLElement>('[data-titulo-estado]')?.focus();
+  }
+
   function seguirRevisando() {
-    estadoRef.current?.focus(); // el aviso con el botón se va: el foco no cae al <body>
+    enfocarTitulo(); // el aviso con el botón se va: el foco no cae al <body>
     inicioSondeo.current = null;
     setPausado(false);
     recargar();
   }
 
-  // Tras aplicar o descartar, el foco va al texto de estado cuando llega el estado nuevo (no
-  // antes: leería el anterior). Si falló, el foco vuelve al botón (lo hacen Aplicar y Descartar).
-  const enfocarEstado = useRef(false);
+  // Tras aplicar, el foco va al título cuando llega el estado nuevo (no antes: leería el
+  // anterior). Si falló, el foco vuelve al botón (lo hace «Aplicar»).
+  const enfocarAlLlegar = useRef(false);
   useEffect(() => {
-    if (!enfocarEstado.current || cargando || datos === null) return;
-    enfocarEstado.current = false;
-    estadoRef.current?.focus();
+    if (!enfocarAlLlegar.current || cargando || datos === null) return;
+    enfocarAlLlegar.current = false;
+    enfocarTitulo();
   }, [datos, cargando]);
 
   // Si el estado cambia por el sondeo y lo que tenía el foco desapareció (p. ej. «Descartar»
-  // mientras se revisaba el archivo), el foco va al texto de estado y no se pierde en el <body>.
+  // mientras se revisaba el archivo), el foco va al título y no se pierde en el <body>.
   const estado = datos?.estado ?? null;
   const estadoAnterior = useRef<Estado | null>(null);
   useEffect(() => {
@@ -191,26 +226,19 @@ function Importacion() {
     estadoAnterior.current = estado;
     if (!cambio) return;
     const activo = document.activeElement;
-    if (activo === null || activo === document.body || !activo.isConnected) {
-      estadoRef.current?.focus();
-    }
+    if (activo === null || activo === document.body || !activo.isConnected) enfocarTitulo();
   }, [estado]);
 
   function trasCambio(texto: Mensaje | null) {
     setMensaje(texto);
-    if (texto?.tono !== 'error') enfocarEstado.current = true;
+    if (texto?.tono !== 'error') enfocarAlLlegar.current = true;
     recargar();
   }
 
-  const volver = (
-    <Link href="/importaciones" className={`text-sm ${ENLACE}`}>
-      Volver a importaciones
-    </Link>
-  );
   if (!valido) {
     return (
-      <div className="flex flex-col gap-4">
-        {volver}
+      <div className="flex flex-col gap-[18px]">
+        <EnlaceRegreso href="/importaciones" destino="Importaciones" />
         <h1 className="text-[28px] leading-tight font-bold text-indigo">
           Importación no encontrada
         </h1>
@@ -219,16 +247,47 @@ function Importacion() {
     );
   }
 
+  const paso = datos?.estado === 'COMPLETADA' ? 4 : 3;
   return (
-    <div className="flex flex-col gap-6">
-      {volver}
-      {error && !datos ? (
+    <div className="flex flex-col gap-[18px]">
+      {datos && asistente ? (
         <>
-          <h1 className="text-[28px] leading-tight font-bold text-indigo">Importación</h1>
-          <ErrorCarga mensaje={error} alReintentar={recargar} />
+          <div>
+            <h1 className="text-[28px] leading-tight font-bold text-indigo">Nueva importación</h1>
+            <p className="mt-1.5 text-suave">
+              Clientes, stock o precios desde Excel. Nada cambia hasta que usted revise la vista
+              previa y la aplique.
+            </p>
+          </div>
+          <PasosImportacion actual={paso} />
         </>
-      ) : null}
-      {/* Siempre montado, para que el lector anuncie cuando el sondeo falla. */}
+      ) : (
+        <>
+          <EnlaceRegreso href="/importaciones" destino="Importaciones" />
+          {datos ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-[28px] leading-tight font-bold text-indigo">
+                  Importación de {TIPOS_IMPORTACION[datos.tipo].toLowerCase()}
+                </h1>
+                <EstadoImportacion estado={datos.estado} />
+              </div>
+              <p className="text-sm text-suave">
+                <span className="break-all">{datos.nombreOriginal}</span>
+                {` · ${textoListaYModo(datos)} · Subida el ${fechaHora(datos.createdAt)}${datos.actor ? ` por ${datos.actor.nombre}` : ''}`}
+              </p>
+            </div>
+          ) : (
+            <h1 className="text-[28px] leading-tight font-bold text-indigo">Importación</h1>
+          )}
+        </>
+      )}
+
+      {error && !datos ? <ErrorCarga mensaje={error} alReintentar={recargar} /> : null}
+      {/* Siempre montados, para que el lector anuncie el estado nuevo y cuando el sondeo falla. */}
+      <p role="status" className="sr-only">
+        {datos ? textoEstado(datos) : ''}
+      </p>
       <p role="alert" className="sr-only">
         {error && datos ? 'No se pudo actualizar el estado de la importación.' : ''}
       </p>
@@ -241,129 +300,121 @@ function Importacion() {
         </p>
       ) : null}
 
+      {pausado && enCurso ? (
+        <Aviso tono="info" titulo="Se dejó de revisar el avance">
+          <p>
+            Después de 10 minutos la página deja de preguntar sola, para que una pestaña olvidada no
+            mantenga abierta la sesión.
+          </p>
+          <div className="mt-3">
+            <Boton variante="secundario" onClick={seguirRevisando}>
+              Seguir revisando
+            </Boton>
+          </div>
+        </Aviso>
+      ) : null}
+
+      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+
       {datos ? (
-        <>
-          <div>
-            <h1 className="text-[28px] leading-tight font-bold text-indigo">
-              Importación de {TIPOS_IMPORTACION[datos.tipo].toLowerCase()}
-            </h1>
-            <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-              <dt className="font-medium text-tinta">Archivo</dt>
-              <dd className="break-all text-tinta">{datos.nombreOriginal}</dd>
-              {datos.lista ? (
-                <>
-                  <dt className="font-medium text-tinta">Lista</dt>
-                  <dd className="text-tinta">
-                    Lista {datos.lista.numero}: {datos.lista.nombre}
-                  </dd>
-                </>
-              ) : null}
-              <dt className="font-medium text-tinta">Modo</dt>
-              <dd className="text-tinta">{MODOS_IMPORTACION[datos.modo]}</dd>
-              <dt className="font-medium text-tinta">Subida</dt>
-              <dd className="text-tinta">
-                {fechaHora(datos.createdAt)}
-                {datos.actor ? `, por ${datos.actor.nombre}` : ''}
-              </dd>
-            </dl>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {/* El párrafo de al lado dice lo mismo, con más detalle: no se lee dos veces. */}
-            <span aria-hidden="true">
-              <EstadoImportacion estado={datos.estado} />
-            </span>
-            <p
-              ref={estadoRef}
-              role="status"
-              tabIndex={-1}
-              className="text-sm text-tinta outline-none"
-            >
-              {textoEstado(datos)}
-            </p>
-          </div>
-
-          {pausado && enCurso ? (
-            <Aviso tono="info" titulo="Se dejó de revisar el avance">
-              <p>
-                Después de 10 minutos la página deja de preguntar sola, para que una pestaña
-                olvidada no mantenga abierta la sesión.
-              </p>
-              <div className="mt-3">
-                <Boton variante="secundario" onClick={seguirRevisando}>
-                  Seguir revisando
-                </Boton>
-              </div>
-            </Aviso>
-          ) : null}
-
-          <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-
-          <Contenido datos={datos} alCambiar={trasCambio} />
-        </>
+        <div ref={contenido} className="flex flex-col gap-[18px]">
+          <Contenido datos={datos} asistente={asistente} alCambiar={trasCambio} />
+        </div>
       ) : null}
     </div>
   );
 }
 
-function Contenido({ datos, alCambiar }: { datos: ImportacionDetalle; alCambiar: AlCambiar }) {
+function Contenido({
+  datos,
+  asistente,
+  alCambiar,
+}: {
+  datos: ImportacionDetalle;
+  asistente: boolean;
+  alCambiar: AlCambiar;
+}) {
+  const otra = asistente ? (
+    <Link href={hrefSubirOtraVez(datos)} className={ENLACE_BOTON}>
+      Subir otro archivo
+    </Link>
+  ) : (
+    <Link href="/importaciones" className={ENLACE_BOTON}>
+      Nueva importación
+    </Link>
+  );
   switch (datos.estado) {
     case 'PENDIENTE':
     case 'VALIDANDO':
-      return (
-        <Tarjeta>
-          <p className="text-tinta">
-            La vista previa aparece aquí cuando termine la revisión; puede salir de la página y
-            volver después.
-          </p>
-          <div className="mt-4">
-            <Descartar id={datos.id} alCambiar={alCambiar} />
-          </div>
-        </Tarjeta>
-      );
     case 'APLICANDO':
       return (
-        <Tarjeta>
-          <p className="text-tinta">
-            Los cambios se aplican todos juntos: si algo falla, no queda ninguno a medias.
+        <section className={SECCION}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 data-titulo-estado tabIndex={-1} className={TITULO}>
+              {datos.estado === 'APLICANDO'
+                ? 'Aplicando los cambios…'
+                : datos.estado === 'PENDIENTE'
+                  ? 'El archivo espera su turno…'
+                  : 'Revisando el archivo…'}
+            </h2>
+            <EstadoImportacion estado={datos.estado} />
+          </div>
+          <p className="text-sm text-suave">
+            <span className="break-all">{datos.nombreOriginal}</span>
+            {` · ${textoListaYModo(datos)}`}
           </p>
-        </Tarjeta>
+          <p className="text-tinta">
+            {datos.estado === 'APLICANDO'
+              ? 'Los cambios se aplican todos juntos: si algo falla, no queda ninguno a medias.'
+              : 'La vista previa aparece aquí cuando termine la revisión; puede salir de la página y volver después.'}
+          </p>
+          {datos.estado === 'APLICANDO' ? null : (
+            <div>
+              <Descartar id={datos.id} alCambiar={alCambiar} />
+            </div>
+          )}
+        </section>
       );
     case 'FALLIDA':
       return (
-        <>
-          <Aviso tono="error" titulo="No se aplicó ningún cambio">
+        <section className={SECCION}>
+          <Aviso tono="error">
+            <p data-titulo-estado tabIndex={-1} className="font-semibold outline-none">
+              No se aplicó ningún cambio
+            </p>
             {datos.errores && datos.errores.length > 0 ? (
-              <ul className="list-disc pl-5">
+              <ul className="mt-1 list-disc pl-5">
                 {datos.errores.map((problema, indice) => (
                   <li key={indice}>{problema.mensaje}</li>
                 ))}
               </ul>
             ) : (
-              <p>No se registró la causa. Suba el archivo otra vez; si vuelve a fallar, avise.</p>
+              <p className="mt-1">
+                No se registró la causa. Suba el archivo otra vez; si vuelve a fallar, avise.
+              </p>
             )}
           </Aviso>
-          <SubirOtra />
-        </>
+          <div>{otra}</div>
+        </section>
       );
     case 'CANCELADA':
       return (
-        <>
+        <section className={SECCION}>
           <Aviso tono="info">
-            {datos.resultado?.vencida
-              ? 'La vista previa venció sin aplicarse (dura 24 horas). No se aplicó ningún cambio.'
-              : 'Se descartó sin aplicar ningún cambio.'}
+            <p data-titulo-estado tabIndex={-1} className="outline-none">
+              {datos.resultado?.vencida
+                ? 'La vista previa venció sin aplicarse (dura 24 horas). No se aplicó ningún cambio.'
+                : 'Se descartó sin aplicar ningún cambio.'}
+            </p>
           </Aviso>
-          <SubirOtra />
-        </>
+          <div>{otra}</div>
+        </section>
       );
     case 'COMPLETADA':
       return (
         <>
-          <Aviso tono="exito" titulo="Se aplicó la importación">
-            <ResumenResultado resultado={datos.resultado} tipo={datos.tipo} />
-          </Aviso>
-          {datos.preview ? (
+          <Resultado datos={datos} />
+          {!asistente && datos.preview ? (
             <TablaCambios
               vista={datos.preview}
               tipo={datos.tipo}
@@ -378,16 +429,58 @@ function Contenido({ datos, alCambiar }: { datos: ImportacionDetalle; alCambiar:
   }
 }
 
-function SubirOtra() {
+/** Paso 4 (diseño): el aviso verde, las cifras y adónde seguir. */
+function Resultado({ datos }: { datos: ImportacionDetalle }) {
+  const resultado: ResultadoImportacion = datos.resultado ?? datos.preview?.resumen ?? {};
+  const nombres = NOMBRES_CIFRAS[datos.tipo];
+  const destino = destinoResultado(datos.tipo, datos.lista);
   return (
-    <div>
-      <Link href="/importaciones/nueva" className={ENLACE_BOTON}>
-        Subir otro archivo
-      </Link>
-    </div>
+    <section className={`${SECCION} items-start`}>
+      <div className="self-stretch">
+        <Aviso tono="exito">
+          <p data-titulo-estado tabIndex={-1} className="outline-none">
+            <b>Se aplicó la importación.</b>{' '}
+            {textoResultado(datos.tipo, resultado, datos.lista?.numero ?? null)}
+          </p>
+        </Aviso>
+      </div>
+      <div className="self-stretch">
+        <Cifras>
+          {nombres.nuevos ? <Cifra valor={resultado.nuevos ?? 0} nombre="agregados" /> : null}
+          <Cifra valor={resultado.modificados ?? 0} nombre="actualizados" />
+          <Cifra valor={resultado.sinCambios ?? 0} nombre="sin cambios" />
+          {nombres.quitados && (resultado.quitados ?? 0) > 0 ? (
+            <Cifra
+              valor={resultado.quitados ?? 0}
+              nombre={datos.tipo === 'CLIENTES' ? 'desactivados' : 'quitados'}
+            />
+          ) : null}
+        </Cifras>
+      </div>
+      {datos.tipo === 'STOCK' && resultado.movimientos !== undefined ? (
+        <p className={AYUDA}>
+          Movimientos de inventario registrados: {numero(resultado.movimientos)}.
+        </p>
+      ) : null}
+      {datos.tipo === 'CLIENTES' && resultado.sesionesCerradas !== undefined ? (
+        <p className={AYUDA}>
+          Sesiones de clientes cerradas por cambio de lista o de correo, o por desactivación:{' '}
+          {numero(resultado.sesionesCerradas)}.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Link href="/importaciones" className={ENLACE_BOTON}>
+          Nueva importación
+        </Link>
+        <Link href={destino.href} className={ENLACE_SECUNDARIO}>
+          {destino.texto}
+        </Link>
+      </div>
+    </section>
   );
 }
 
+/** Paso 3 (diseño): resumen, errores por fila, avisos, lo que cambiaría, aplicar o descartar. */
 function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambiar: AlCambiar }) {
   const vista = datos.preview;
   const errores = datos.errores ?? [];
@@ -395,144 +488,93 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
   const [ahora] = useState(() => Date.now());
   const vence = venceEn(datos.updatedAt);
   const vencida = vence.getTime() <= ahora;
-  // Una confirmación a la vez: con la de «Aplicar» abierta, «Descartar» no se ve, y al revés.
-  const [abierta, setAbierta] = useState<'aplicar' | 'descartar' | null>(null);
+  const nombres = NOMBRES_CIFRAS[datos.tipo];
+  const resumen = vista?.resumen ?? null;
 
-  if (errores.length > 0) {
-    return (
-      <>
-        <Aviso tono="error" titulo="El archivo tiene errores: no se puede aplicar">
-          Corríjalos en el Excel y súbalo otra vez. No se cambió nada.
-        </Aviso>
-        <TablaProblemas titulo="Errores por fila" problemas={errores} />
-        <div className="flex flex-wrap gap-3">
-          <SubirOtra />
-          <Descartar id={datos.id} alCambiar={alCambiar} />
-        </div>
-      </>
-    );
-  }
-  if (!vista) {
-    return <Aviso tono="error">No llegó la vista previa. Vuelva a cargar la página.</Aviso>;
-  }
   return (
     <>
-      <Tarjeta>
-        <h2 className="text-[19px] leading-snug font-bold text-tinta">Resumen</h2>
-        {vista.hoja || vista.titulo ? (
-          <p className="mt-1 text-sm text-suave">
-            {vista.hoja ? `Hoja «${vista.hoja}»` : ''}
-            {vista.hoja && vista.titulo ? ', ' : ''}
-            {vista.titulo ? `título «${vista.titulo}»` : ''}.
-          </p>
-        ) : null}
-        <Conteos resumen={vista.resumen} tipo={datos.tipo} />
-      </Tarjeta>
-
-      {vista.avisos.length > 0 ? (
-        <TablaProblemas titulo="Avisos (no impiden aplicar)" problemas={vista.avisos} />
-      ) : null}
-
-      <TablaCambios vista={vista} tipo={datos.tipo} titulo="Lo que cambiaría" />
-
-      <Tarjeta>
-        <h2 className="text-[19px] leading-snug font-bold text-tinta">Aplicar</h2>
-        {vencida ? (
-          <p className="mt-2 text-tinta">
-            La vista previa venció el {fechaHora(vence.toISOString())}: suba el archivo otra vez.
-          </p>
-        ) : (
-          <>
-            <p className="mt-2 text-tinta">
-              Puede aplicarla hasta el {fechaHora(vence.toISOString())}. Si los datos cambiaron
-              desde que se revisó el archivo, no se aplica y hay que subirlo otra vez.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-3">
-              {abierta !== 'descartar' ? (
-                <Aplicar
-                  datos={datos}
-                  resumen={vista.resumen}
-                  alCambiar={alCambiar}
-                  alAbrir={(si) => setAbierta(si ? 'aplicar' : null)}
-                />
-              ) : null}
-              {abierta !== 'aplicar' ? (
-                <Descartar
-                  id={datos.id}
-                  alCambiar={alCambiar}
-                  alAbrir={(si) => setAbierta(si ? 'descartar' : null)}
-                />
-              ) : null}
-            </div>
-          </>
-        )}
-        {vencida ? (
-          <div className="mt-4">
-            <SubirOtra />
-          </div>
-        ) : null}
-      </Tarjeta>
-    </>
-  );
-}
-
-function Conteos({ resumen, tipo }: { resumen: ResumenImportacion; tipo: TipoImportacion }) {
-  const quitados = nombreQuitados(tipo);
-  const filas: [string, number][] = [
-    ['Filas leídas', resumen.filas],
-    ['Nuevos', resumen.nuevos],
-    ['Modificados', resumen.modificados],
-    ['Sin cambios', resumen.sinCambios],
-    [quitados.charAt(0).toUpperCase() + quitados.slice(1), resumen.quitados],
-  ];
-  if (resumen.correosCambiados !== undefined) {
-    filas.push(['Correos que cambian', resumen.correosCambiados]);
-  }
-  return (
-    <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-      {filas.map(([nombre, valor]) => (
-        <div key={nombre} className="rounded-md border border-filete px-3 py-2">
-          <dt className="text-sm text-suave">{nombre}</dt>
-          <dd className="text-xl font-semibold text-tinta tabular-nums">{numero(valor)}</dd>
+      <section className={SECCION}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2
+            data-titulo-estado
+            tabIndex={-1}
+            className={`${TITULO} min-w-0 [overflow-wrap:anywhere]`}
+          >
+            Resumen · {datos.nombreOriginal}
+          </h2>
+          <EstadoImportacion estado={datos.estado} />
         </div>
-      ))}
-    </dl>
-  );
-}
-
-function ResumenResultado({
-  resultado,
-  tipo,
-}: {
-  resultado: ResultadoImportacion | null;
-  tipo: TipoImportacion;
-}) {
-  if (!resultado) return null;
-  const partes = [
-    ['nuevos', resultado.nuevos],
-    ['modificados', resultado.modificados],
-    ['sin cambios', resultado.sinCambios],
-    [nombreQuitados(tipo), resultado.quitados],
-  ] as const;
-  return (
-    <div className="flex flex-col gap-1">
-      <p>
-        {partes
-          .filter(([, valor]) => valor !== undefined)
-          .map(([nombre, valor]) => `${numero(valor ?? 0)} ${nombre}`)
-          .join(' · ')}
-        .
-      </p>
-      {tipo === 'STOCK' && resultado.movimientos !== undefined ? (
-        <p>Movimientos de inventario registrados: {numero(resultado.movimientos)}.</p>
-      ) : null}
-      {tipo === 'CLIENTES' && resultado.sesionesCerradas !== undefined ? (
-        <p>
-          Sesiones de clientes cerradas por cambio de lista o de correo, o por desactivación:{' '}
-          {numero(resultado.sesionesCerradas)}.
+        <p className={AYUDA}>
+          {`${textoListaYModo(datos)}. `}
+          {vencida
+            ? `La vista previa venció el ${fechaHora(vence.toISOString())}: suba el archivo otra vez.`
+            : `Puede aplicarla hasta el ${fechaHora(vence.toISOString())} (si los datos cambian antes, no se aplica y hay que subirlo otra vez).`}
         </p>
+        <Cifras>
+          {resumen ? <Cifra valor={resumen.filas} nombre="filas leídas" /> : null}
+          {resumen && nombres.nuevos ? (
+            <Cifra valor={resumen.nuevos} nombre={nombres.nuevos} />
+          ) : null}
+          {resumen ? <Cifra valor={resumen.modificados} nombre={nombres.modificados} /> : null}
+          {resumen && nombres.quitados && (datos.modo === 'REEMPLAZO' || resumen.quitados > 0) ? (
+            <Cifra valor={resumen.quitados} nombre={nombres.quitados} />
+          ) : null}
+          {resumen && (resumen.correosCambiados ?? 0) > 0 ? (
+            <Cifra valor={resumen.correosCambiados ?? 0} nombre="correos que cambian" />
+          ) : null}
+          {vista ? <Cifra valor={vista.avisos.length} nombre="avisos" /> : null}
+          <Cifra valor={errores.length} nombre={errores.length === 1 ? 'error' : 'errores'} rojo />
+        </Cifras>
+      </section>
+
+      {errores.length > 0 ? (
+        <section className={`${SECCION} border-error-borde!`}>
+          <h2 className={TITULO}>Errores por fila</h2>
+          <Aviso tono="error">
+            El archivo tiene errores: no se puede aplicar. Corríjalos en el Excel y súbalo otra vez.
+          </Aviso>
+          <TablaProblemas titulo="Errores por fila" problemas={errores} />
+          <div>
+            <Link href={hrefSubirOtraVez(datos)} className={ENLACE_SECUNDARIO}>
+              Ya lo corregí: subir otra vez
+            </Link>
+          </div>
+        </section>
       ) : null}
-    </div>
+
+      {vista && vista.avisos.length > 0 ? (
+        <section className={SECCION}>
+          <h2 className={TITULO}>Avisos (no impiden aplicar)</h2>
+          <ul className="m-0 flex list-disc flex-col gap-1.5 pl-5">
+            {vista.avisos.map((aviso, indice) => (
+              <li key={indice}>
+                {aviso.fila === null
+                  ? aviso.mensaje
+                  : `Fila ${numero(aviso.fila)}: ${aviso.mensaje}`}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {vista ? (
+        <TablaCambios vista={vista} tipo={datos.tipo} titulo="Lo que cambiaría" />
+      ) : errores.length === 0 ? (
+        <Aviso tono="error">No llegó la vista previa. Vuelva a cargar la página.</Aviso>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        {resumen ? (
+          <Aplicar
+            datos={datos}
+            resumen={resumen}
+            bloqueada={errores.length > 0 || vencida}
+            alCambiar={alCambiar}
+          />
+        ) : null}
+        <Descartar id={datos.id} alCambiar={alCambiar} />
+      </div>
+    </>
   );
 }
 
@@ -543,21 +585,26 @@ function TablaProblemas({
   titulo: string;
   problemas: ProblemaImportacion[];
 }) {
+  // Sin la columna «Columna» del diseño: el sistema no la guarda y el mensaje la nombra
+  // (context/12 B94 punto 13).
   return (
-    <Tabla titulo={titulo} tituloVisible>
+    <Tabla titulo={titulo}>
       <Encabezado>
-        <th scope="col" className={TH}>
+        <th scope="col" className={`${TH} w-[12%]`}>
           Fila
         </th>
         <th scope="col" className={TH}>
-          Detalle
+          Qué pasa
         </th>
       </Encabezado>
       <tbody>
         {problemas.map((problema, indice) => (
           <tr key={indice} className={FILA}>
-            <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-              {problema.fila === null ? 'Todo el archivo' : `Fila ${numero(problema.fila)}`}
+            <th
+              scope="row"
+              className={`${TD} text-left font-normal whitespace-nowrap tabular-nums`}
+            >
+              {problema.fila === null ? 'Todo el archivo' : numero(problema.fila)}
             </th>
             <td className={TD}>{problema.mensaje}</td>
           </tr>
@@ -567,27 +614,65 @@ function TablaProblemas({
   );
 }
 
-/** Los campos que cambian, como se leen: «Precio: de $1.000 a $1.200». */
-function DetalleCambio({ cambio }: { cambio: CambioImportacion }) {
+/** Qué identifica cada fila de cambios, según el tipo. */
+const QUE_SE_CAMBIA: Record<TipoImportacion, string> = {
+  CLIENTES: 'Cliente',
+  STOCK: 'Producto',
+  LISTA: 'Producto',
+};
+
+/**
+ * La etiqueta de un producto es «código · referencia» (o solo la referencia, sin código); la de
+ * un paquete, su nombre. Se parte para las columnas Producto y Código del diseño.
+ */
+function partirEtiqueta(etiqueta: string): { nombre: string; codigo: string | null } {
+  const corte = etiqueta.indexOf(' · ');
+  if (corte < 0) return { nombre: etiqueta, codigo: null };
+  return { nombre: etiqueta.slice(corte + 3), codigo: etiqueta.slice(0, corte) };
+}
+
+/** Diseño `.ant`: lo de antes, tachado. */
+const ANTES = 'text-suave line-through';
+
+function Valores({
+  cambio,
+  lado,
+  tipo,
+}: {
+  cambio: CambioImportacion;
+  lado: 'antes' | 'despues';
+  tipo: TipoImportacion;
+}) {
+  if (lado === 'antes' && cambio.accion === 'nuevo') return <SinDato texto="Sin dato" />;
+  if (lado === 'despues' && cambio.accion === 'quitado') {
+    return <b>{tipo === 'CLIENTES' ? 'Se desactiva' : 'Se quita'}</b>;
+  }
   const campos = Object.entries(cambio.campos);
   if (campos.length === 0) {
-    return <>{cambio.accion === 'nuevo' ? 'Se crea.' : 'Sin detalle.'}</>;
+    return lado === 'antes' ? <SinDato texto="Sin dato" /> : <b>Se crea</b>;
   }
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {campos.map(([campo, valores]) => (
-        <li key={campo}>
-          <span className="font-medium">{nombreCampo(campo)}:</span>{' '}
-          {valores === null
-            ? cambio.accion === 'nuevo'
-              ? 'dato personal: no se muestra'
-              : 'cambia (dato personal: no se muestra)'
-            : cambio.accion === 'nuevo'
-              ? textoValor(campo, valores.despues)
-              : `de ${textoValor(campo, valores.antes)} a ${textoValor(campo, valores.despues)}`}
-        </li>
-      ))}
-    </ul>
+  // Un solo campo (el precio de una lista): solo el valor, como el diseño.
+  const solo = campos.length === 1 && tipo === 'LISTA';
+  const contenido: ReactNode[] = campos.map(([campo, valores]) => {
+    const texto =
+      valores === null
+        ? lado === 'antes'
+          ? 'dato personal'
+          : 'cambia (dato personal: no se muestra)'
+        : textoValor(campo, valores[lado]);
+    return solo ? (
+      texto
+    ) : (
+      <li key={campo}>
+        <span className="font-medium">{nombreCampo(campo)}:</span> {texto}
+      </li>
+    );
+  });
+  const clase = lado === 'antes' && cambio.accion === 'modificado' ? ANTES : 'font-bold';
+  return solo ? (
+    <span className={clase}>{contenido}</span>
+  ) : (
+    <ul className={`flex flex-col gap-0.5 ${lado === 'antes' ? 'text-suave' : ''}`}>{contenido}</ul>
   );
 }
 
@@ -610,6 +695,9 @@ function TablaCambios({
   const filtrados =
     accion === '' ? vista.cambios : vista.cambios.filter((cambio) => cambio.accion === accion);
   const mostrados = filtrados.slice(0, visibles);
+  const conCodigo = tipo !== 'CLIENTES';
+  const derecha = tipo === 'LISTA';
+  const quitados = tipo === 'CLIENTES' ? 'desactivados' : 'quitados';
 
   // Tras «Mostrar más», el foco pasa a la primera fila agregada (si no, se queda en el botón,
   // que ya bajó, y el teclado tendría que recorrer lo anterior).
@@ -619,16 +707,18 @@ function TablaCambios({
 
   if (vista.cambios.length === 0 && vista.cambiosOmitidos === 0) {
     return (
-      <Tarjeta>
-        <h2 className="text-[19px] leading-snug font-bold text-tinta">{titulo}</h2>
-        <p className="mt-2 text-tinta">Nada cambia: el archivo coincide con lo que hay.</p>
-      </Tarjeta>
+      <section className={SECCION}>
+        <h2 className={TITULO}>{titulo}</h2>
+        <p className="text-tinta">Nada cambia: el archivo coincide con lo que hay.</p>
+      </section>
     );
   }
 
+  const total = filtrados.length;
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-[19px] leading-snug font-bold text-tinta">{titulo}</h2>
+    <section className={SECCION}>
+      <h2 className={TITULO}>{titulo}</h2>
+      {/* El filtro y la fila se conservan (context/12 B94 punto 13). */}
       <div className="max-w-xs">
         <Selector
           etiqueta="Mostrar"
@@ -637,7 +727,7 @@ function TablaCambios({
           opciones={[
             ['nuevo', 'Solo nuevos'],
             ['modificado', 'Solo modificados'],
-            ['quitado', `Solo ${nombreQuitados(tipo)}`],
+            ['quitado', `Solo ${quitados}`],
           ]}
           onChange={(evento) => {
             setAccion(evento.target.value as AccionCambio | '');
@@ -646,59 +736,77 @@ function TablaCambios({
           }}
         />
       </div>
-      <p className="text-sm text-suave">
-        {`Se muestran ${numero(mostrados.length)} de ${numero(filtrados.length)}.`}
-        {vista.cambiosOmitidos > 0
-          ? ` Otros ${numero(vista.cambiosOmitidos)} cambios no se listan aquí, pero cuentan en el resumen y ${aplicada ? 'se aplicaron' : 'se aplican'}.`
-          : ''}
-      </p>
-      <Tabla titulo={titulo}>
+      <Tabla titulo={titulo} anchoMinimo={conCodigo ? 700 : 620}>
         <Encabezado>
-          <th scope="col" className={TH}>
+          <th scope="col" className={`${TH} w-[10%]`}>
             Fila
           </th>
-          <th scope="col" className={TH}>
-            Cambio
-          </th>
-          <th scope="col" className={TH}>
+          <th scope="col" className={`${TH} ${conCodigo ? 'w-[30%]' : 'w-[30%]'}`}>
             {QUE_SE_CAMBIA[tipo]}
           </th>
-          <th scope="col" className={TH}>
-            Detalle
+          {conCodigo ? (
+            <th scope="col" className={`${TH} w-[20%]`}>
+              Código
+            </th>
+          ) : null}
+          <th scope="col" className={`${derecha ? TH_NUM : TH} w-[20%]`}>
+            Antes
+          </th>
+          <th scope="col" className={`${derecha ? TH_NUM : TH} w-[20%]`}>
+            Después
           </th>
         </Encabezado>
         <tbody>
           {mostrados.length === 0 ? (
             <tr>
-              <td colSpan={4} className={`${TD} py-6! text-center text-suave!`}>
+              <td colSpan={conCodigo ? 5 : 4} className={`${TD} py-6! text-center text-suave!`}>
                 No hay cambios de este tipo.
               </td>
             </tr>
           ) : null}
-          {mostrados.map((cambio, indice) => (
-            <tr
-              key={`${cambio.accion}-${cambio.fila ?? 'x'}-${cambio.id ?? ''}-${indice}`}
-              className={FILA}
-            >
-              {/* El foco tras «Mostrar más» va a la celda de cabecera de la fila: los lectores
-                  de pantalla la anuncian, y el contorno se ve. */}
-              <th
-                scope="row"
-                ref={indice === desde ? primeraNueva : undefined}
-                tabIndex={indice === desde ? -1 : undefined}
-                className={`${TD} text-left font-normal whitespace-nowrap focus:outline-2 focus:-outline-offset-2 focus:outline-accion-osc`}
+          {mostrados.map((cambio, indice) => {
+            const { nombre, codigo } = conCodigo
+              ? partirEtiqueta(cambio.etiqueta)
+              : { nombre: cambio.etiqueta, codigo: null };
+            return (
+              <tr
+                key={`${cambio.accion}-${cambio.fila ?? 'x'}-${cambio.id ?? ''}-${indice}`}
+                className={FILA}
               >
-                {textoFila(cambio.fila)}
-              </th>
-              <td className={TD}>{nombreAccion(cambio.accion, tipo)}</td>
-              <td className={`${TD} break-words`}>{cambio.etiqueta || 'Sin nombre'}</td>
-              <td className={TD}>
-                <DetalleCambio cambio={cambio} />
-              </td>
-            </tr>
-          ))}
+                {/* El foco tras «Mostrar más» va a la celda de la fila: los lectores de
+                    pantalla la anuncian, y el contorno se ve. */}
+                <td
+                  ref={indice === desde ? primeraNueva : undefined}
+                  tabIndex={indice === desde ? -1 : undefined}
+                  className={`${TD} whitespace-nowrap tabular-nums focus:outline-2 focus:-outline-offset-2 focus:outline-accion-osc`}
+                >
+                  {cambio.fila === null ? textoFila(null) : numero(cambio.fila)}
+                </td>
+                <th scope="row" className={`${TD} text-left font-semibold break-words`}>
+                  {nombre || 'Sin nombre'}
+                </th>
+                {conCodigo ? (
+                  <td className={`${TD} whitespace-nowrap tabular-nums`}>
+                    {codigo ?? <SinDato texto="Sin código" />}
+                  </td>
+                ) : null}
+                <td className={`${TD} tabular-nums ${derecha ? 'text-right' : ''}`}>
+                  <Valores cambio={cambio} lado="antes" tipo={tipo} />
+                </td>
+                <td className={`${TD} tabular-nums ${derecha ? 'text-right' : ''}`}>
+                  <Valores cambio={cambio} lado="despues" tipo={tipo} />
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </Tabla>
+      <p className={AYUDA}>
+        {`Mostrando ${numero(mostrados.length)} de ${numero(total)} ${total === 1 ? 'cambio' : 'cambios'}.`}
+        {vista.cambiosOmitidos > 0
+          ? ` Otros ${numero(vista.cambiosOmitidos)} cambios no se listan aquí, pero cuentan en el resumen y ${aplicada ? 'se aplicaron' : 'se aplican'}.`
+          : ''}
+      </p>
       {mostrados.length < filtrados.length ? (
         <div>
           <Boton
@@ -716,32 +824,42 @@ function TablaCambios({
   );
 }
 
+/** «Se cambian 15 precios de la lista 2. Queda en la auditoría.» (diseño). */
+function textoAplicar(datos: ImportacionDetalle, resumen: ResumenImportacion): string {
+  const total = totalCambios(resumen);
+  const cuantos = (singular: string, varios: string) =>
+    `${numero(total)} ${total === 1 ? singular : varios}`;
+  let texto: string;
+  if (datos.tipo === 'LISTA') {
+    const lista = datos.lista ? ` de la lista ${datos.lista.numero}` : '';
+    texto = `Se ${total === 1 ? 'cambia' : 'cambian'} ${cuantos('precio', 'precios')}${lista}`;
+    texto += resumen.quitados > 0 ? `; ${numero(resumen.quitados)} se quitan.` : '.';
+  } else if (datos.tipo === 'STOCK') {
+    texto = `Se cambia el stock de ${cuantos('producto', 'productos')}.`;
+  } else {
+    texto = `Se ${total === 1 ? 'cambia' : 'cambian'} ${cuantos('cliente', 'clientes')}: ${numero(resumen.nuevos)} nuevos, ${numero(resumen.modificados)} con cambios y ${numero(resumen.quitados)} desactivados.`;
+  }
+  return `${texto} Queda en la auditoría.`;
+}
+
 function Aplicar({
   datos,
   resumen,
+  bloqueada,
   alCambiar,
-  alAbrir,
 }: {
   datos: ImportacionDetalle;
   resumen: ResumenImportacion;
+  /** Con errores o vencida: el botón se ve pero no se usa (diseño). */
+  bloqueada: boolean;
   alCambiar: AlCambiar;
-  alAbrir: (abierta: boolean) => void;
 }) {
   const { pedir } = useSesion();
   const envio = useEnvio();
-  const [confirmando, setConfirmando] = useState(false);
+  const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const reautenticar = pideReautenticacion(datos.tipo, datos.modo);
   const correos = resumen.correosCambiados ?? 0;
-
-  function abrir(si: boolean) {
-    setConfirmando(si);
-    alAbrir(si);
-  }
-  function cerrarConFoco() {
-    abrir(false);
-    requestAnimationFrame(() => boton.current?.focus());
-  }
 
   async function aplicar() {
     await envio.ejecutar(async () => {
@@ -750,105 +868,93 @@ function Aplicar({
           metodo: 'POST',
           accion: 'aplicar la importación',
         });
-        abrir(false);
+        setAbierto(false);
         alCambiar(null);
       } catch (error) {
-        cerrarConFoco();
+        setAbierto(false);
+        requestAnimationFrame(() => boton.current?.focus());
         alCambiar(resultadoDeError(error));
       }
     });
   }
 
-  if (confirmando) {
-    return (
-      <Confirmacion
+  return (
+    <>
+      <Boton ref={boton} disabled={bloqueada} onClick={() => setAbierto(true)}>
+        Aplicar
+      </Boton>
+      <Dialogo
+        abierto={abierto}
+        alCerrar={() => setAbierto(false)}
         titulo="¿Aplicar la importación?"
-        textoConfirmar="Aplicar"
-        textoOcupado="Aplicando…"
-        ocupado={envio.ocupado}
+        descripcion={textoAplicar(datos, resumen)}
+        icono="escudo"
         peligro={resumen.quitados > 0}
-        alConfirmar={() => void aplicar()}
-        alCancelar={cerrarConFoco}
+        tamano="chico"
+        ocupado={envio.ocupado}
+        pie={
+          <>
+            <Boton
+              variante="secundario"
+              aria-disabled={envio.ocupado || undefined}
+              onClick={() => {
+                if (!envio.ocupado) setAbierto(false);
+              }}
+            >
+              Cancelar
+            </Boton>
+            <Boton
+              variante={resumen.quitados > 0 ? 'peligro' : 'principal'}
+              ocupado={envio.ocupado}
+              textoOcupado="Aplicando…"
+              onClick={() => void aplicar()}
+            >
+              Aplicar
+            </Boton>
+          </>
+        }
       >
-        <p>
-          {`${numero(resumen.nuevos)} nuevos, ${numero(resumen.modificados)} modificados y ${numero(resumen.quitados)} ${nombreQuitados(datos.tipo)}.`}{' '}
-          No se puede deshacer desde aquí.
-        </p>
         {correos > 0 ? (
-          <p className="mt-1">
+          <p className={AYUDA}>
             {correos === 1
               ? 'Cambia el correo de 1 cliente: sus cotizaciones y el aviso de contraseña irán al correo nuevo.'
               : `Cambia el correo de ${numero(correos)} clientes: sus cotizaciones y el aviso de contraseña irán al correo nuevo.`}
           </p>
         ) : null}
         {reautenticar ? (
-          <p className="mt-1">
+          <p className={AYUDA}>
             Antes le pediremos su contraseña y un código de la app autenticadora.
           </p>
         ) : null}
-      </Confirmacion>
-    );
-  }
-  return (
-    <Boton ref={boton} onClick={() => abrir(true)}>
-      Aplicar la importación
-    </Boton>
+      </Dialogo>
+    </>
   );
 }
 
-function Descartar({
-  id,
-  alCambiar,
-  alAbrir,
-}: {
-  id: string;
-  alCambiar: AlCambiar;
-  alAbrir?: (abierta: boolean) => void;
-}) {
+/** Diseño: «Descartar» vuelve al primer paso, sin preguntar (no se aplica nada). */
+function Descartar({ id, alCambiar }: { id: string; alCambiar: AlCambiar }) {
+  const router = useRouter();
   const { pedir } = useSesion();
   const envio = useEnvio();
-  const [confirmando, setConfirmando] = useState(false);
-  const boton = useRef<HTMLButtonElement>(null);
-
-  function abrir(si: boolean) {
-    setConfirmando(si);
-    alAbrir?.(si);
-  }
-  function cerrarConFoco() {
-    abrir(false);
-    requestAnimationFrame(() => boton.current?.focus());
-  }
 
   async function descartar() {
     await envio.ejecutar(async () => {
       try {
         await pedir(`importaciones/${segmento(id)}/cancelar`, { metodo: 'POST' });
-        abrir(false);
-        // El texto de estado («Cancelada: no se aplicó ningún cambio.») ya lo dice.
-        alCambiar(null);
+        router.push('/importaciones');
       } catch (error) {
-        cerrarConFoco();
         alCambiar(resultadoDeError(error));
       }
     });
   }
 
-  if (confirmando) {
-    return (
-      <Confirmacion
-        titulo="¿Descartar la importación?"
-        textoConfirmar="Descartar"
-        textoOcupado="Descartando…"
-        ocupado={envio.ocupado}
-        alConfirmar={() => void descartar()}
-        alCancelar={cerrarConFoco}
-      >
-        <p>No se aplica ningún cambio y el archivo se borra; para importarlo, súbalo otra vez.</p>
-      </Confirmacion>
-    );
-  }
   return (
-    <Boton ref={boton} variante="secundario" onClick={() => abrir(true)}>
+    <Boton
+      variante="secundario"
+      ocupado={envio.ocupado}
+      textoOcupado="Descartando…"
+      onClick={() => void descartar()}
+    >
       Descartar
     </Boton>
   );
