@@ -189,6 +189,7 @@ export const GUIAS: Record<TipoImportacion, GuiaImportacion> = {
         bien: false,
         texto: 'No use fórmulas: las celdas con fórmulas se rechazan. Pegue solo valores.',
       },
+      { bien: false, texto: 'No combine celdas: se rechazan.' },
     ],
   },
   CLIENTES: {
@@ -288,6 +289,7 @@ export const GUIAS: Record<TipoImportacion, GuiaImportacion> = {
         bien: false,
         texto: 'No use fórmulas: las celdas con fórmulas se rechazan. Pegue solo valores.',
       },
+      { bien: false, texto: 'No combine celdas: se rechazan.' },
     ],
   },
 };
@@ -295,11 +297,7 @@ export const GUIAS: Record<TipoImportacion, GuiaImportacion> = {
 /** Consejos de todo tipo de archivo: van después de los propios. */
 export const CONSEJOS_GENERALES: readonly Consejo[] = [
   { bien: true, texto: 'Deje los títulos de la fila 1 tal como vienen en la plantilla.' },
-  {
-    bien: false,
-    texto:
-      'No agregue columnas ni cambie los títulos; no use celdas combinadas (salvo el precio de un paquete en la lista).',
-  },
+  { bien: false, texto: 'No agregue columnas ni cambie los títulos.' },
   { bien: true, texto: 'Pruebe primero con pocas filas si es la primera vez.' },
 ];
 

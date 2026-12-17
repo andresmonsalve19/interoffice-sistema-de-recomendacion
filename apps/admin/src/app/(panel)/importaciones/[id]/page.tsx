@@ -13,6 +13,7 @@ import {
 } from '../../../../componentes/importacion';
 import { EnlaceRegreso } from '../../../../componentes/regreso';
 import {
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   FILA,
@@ -47,6 +48,8 @@ import {
   NOMBRES_CIFRAS,
   nombreCampo,
   pideReautenticacion,
+  partirEtiqueta,
+  plural,
   type ProblemaImportacion,
   type ResultadoImportacion,
   type ResumenImportacion,
@@ -55,7 +58,6 @@ import {
   textoValor,
   type TipoImportacion,
   TIPOS_IMPORTACION,
-  totalCambios,
   venceEn,
 } from '../../../../lib/importaciones';
 import { useSesion } from '../../../../lib/sesion';
@@ -222,7 +224,8 @@ function Importacion() {
   const estado = datos?.estado ?? null;
   const estadoAnterior = useRef<Estado | null>(null);
   useEffect(() => {
-    const cambio = estadoAnterior.current !== null && estado !== estadoAnterior.current;
+    // También al llegar el primer estado: tras subir el archivo, el foco quedó en el <body>.
+    const cambio = estado !== null && estado !== estadoAnterior.current;
     estadoAnterior.current = estado;
     if (!cambio) return;
     const activo = document.activeElement;
@@ -231,6 +234,9 @@ function Importacion() {
 
   function trasCambio(texto: Mensaje | null) {
     setMensaje(texto);
+    // Tras aplicar, el sondeo vuelve a empezar aunque se hubiera pausado antes.
+    inicioSondeo.current = null;
+    setPausado(false);
     if (texto?.tono !== 'error') enfocarAlLlegar.current = true;
     recargar();
   }
@@ -284,12 +290,13 @@ function Importacion() {
       )}
 
       {error && !datos ? <ErrorCarga mensaje={error} alReintentar={recargar} /> : null}
-      {/* Siempre montados, para que el lector anuncie el estado nuevo y cuando el sondeo falla. */}
+      {/* Siempre montado, para que el lector anuncie el estado nuevo (el error lo anuncia ErrorCarga). */}
       <p role="status" className="sr-only">
-        {datos ? textoEstado(datos) : ''}
-      </p>
-      <p role="alert" className="sr-only">
-        {error && datos ? 'No se pudo actualizar el estado de la importación.' : ''}
+        {datos
+          ? pausado && enCurso
+            ? 'Se dejó de revisar el avance; pulse «Seguir revisando».'
+            : textoEstado(datos)
+          : ''}
       </p>
       {error && datos ? (
         <ErrorCarga mensaje={error} alReintentar={recargar} desactualizado />
@@ -314,13 +321,13 @@ function Importacion() {
         </Aviso>
       ) : null}
 
-      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-
       {datos ? (
         <div ref={contenido} className="flex flex-col gap-[18px]">
           <Contenido datos={datos} asistente={asistente} alCambiar={trasCambio} />
         </div>
       ) : null}
+      {/* Abajo, junto a «Aplicar» y «Descartar»: un error al usarlos se ve donde se pulsó. */}
+      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
     </div>
   );
 }
@@ -495,20 +502,24 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
     <>
       <section className={SECCION}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2
-            data-titulo-estado
-            tabIndex={-1}
-            className={`${TITULO} min-w-0 [overflow-wrap:anywhere]`}
-          >
-            Resumen · {datos.nombreOriginal}
+          <h2 data-titulo-estado tabIndex={-1} className={`${TITULO} min-w-0`}>
+            Resumen ·{' '}
+            <span className="inline-block max-w-full [overflow-wrap:anywhere]">
+              {datos.nombreOriginal}
+            </span>
           </h2>
           <EstadoImportacion estado={datos.estado} />
         </div>
         <p className={AYUDA}>
-          {`${textoListaYModo(datos)}. `}
-          {vencida
-            ? `La vista previa venció el ${fechaHora(vence.toISOString())}: suba el archivo otra vez.`
-            : `Puede aplicarla hasta el ${fechaHora(vence.toISOString())} (si los datos cambian antes, no se aplica y hay que subirlo otra vez).`}
+          {[
+            datos.lista ? `Lista ${datos.lista.numero}` : null,
+            MODOS_IMPORTACION[datos.modo],
+            vencida
+              ? `Venció el ${fechaHora(vence.toISOString())}: suba el archivo otra vez`
+              : `Se puede aplicar hasta el ${fechaHora(vence.toISOString())}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </p>
         <Cifras>
           {resumen ? <Cifra valor={resumen.filas} nombre="filas leídas" /> : null}
@@ -523,7 +534,18 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
             <Cifra valor={resumen.correosCambiados ?? 0} nombre="correos que cambian" />
           ) : null}
           {vista ? <Cifra valor={vista.avisos.length} nombre="avisos" /> : null}
-          <Cifra valor={errores.length} nombre={errores.length === 1 ? 'error' : 'errores'} rojo />
+          {/* Con más de MAX, el worker guarda MAX y una línea «Y N más.». */}
+          <Cifra
+            valor={Math.min(errores.length, MAX_ERRORES_GUARDADOS)}
+            nombre={
+              errores.length > MAX_ERRORES_GUARDADOS
+                ? 'errores o más'
+                : errores.length === 1
+                  ? 'error'
+                  : 'errores'
+            }
+            rojo={errores.length > 0}
+          />
         </Cifras>
       </section>
 
@@ -558,7 +580,13 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
       ) : null}
 
       {vista ? (
-        <TablaCambios vista={vista} tipo={datos.tipo} titulo="Lo que cambiaría" />
+        <TablaCambios
+          vista={vista}
+          tipo={datos.tipo}
+          titulo={
+            errores.length > 0 ? 'Lo que cambiaría con las filas sin errores' : 'Lo que cambiaría'
+          }
+        />
       ) : errores.length === 0 ? (
         <Aviso tono="error">No llegó la vista previa. Vuelva a cargar la página.</Aviso>
       ) : null}
@@ -569,11 +597,25 @@ function VistaPrevia({ datos, alCambiar }: { datos: ImportacionDetalle; alCambia
             datos={datos}
             resumen={resumen}
             bloqueada={errores.length > 0 || vencida}
+            idMotivo={errores.length > 0 || vencida ? 'motivo-aplicar' : undefined}
             alCambiar={alCambiar}
           />
         ) : null}
         <Descartar id={datos.id} alCambiar={alCambiar} />
       </div>
+      {errores.length > 0 || vencida ? (
+        // El motivo junto al botón apagado, y cómo seguir (revisión de UI).
+        <div className="-mt-2 flex flex-wrap items-center gap-3">
+          <p id="motivo-aplicar" className={AYUDA}>
+            {errores.length > 0
+              ? 'No se puede aplicar: el archivo tiene errores. Corríjalos en el Excel y súbalo otra vez.'
+              : `No se puede aplicar: la vista previa venció el ${fechaHora(vence.toISOString())}.`}
+          </p>
+          <Link href={hrefSubirOtraVez(datos)} className={ENLACE_SUELTO}>
+            Subir el archivo otra vez
+          </Link>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -604,7 +646,12 @@ function TablaProblemas({
               scope="row"
               className={`${TD} text-left font-normal whitespace-nowrap tabular-nums`}
             >
-              {problema.fila === null ? 'Todo el archivo' : numero(problema.fila)}
+              {problema.fila !== null
+                ? numero(problema.fila)
+                : // La línea final del worker («Y 12 más.») no es de todo el archivo.
+                  /^Y \d/.test(problema.mensaje)
+                  ? 'Otras filas'
+                  : 'Todo el archivo'}
             </th>
             <td className={TD}>{problema.mensaje}</td>
           </tr>
@@ -620,16 +667,6 @@ const QUE_SE_CAMBIA: Record<TipoImportacion, string> = {
   STOCK: 'Producto',
   LISTA: 'Producto',
 };
-
-/**
- * La etiqueta de un producto es «código · referencia» (o solo la referencia, sin código); la de
- * un paquete, su nombre. Se parte para las columnas Producto y Código del diseño.
- */
-function partirEtiqueta(etiqueta: string): { nombre: string; codigo: string | null } {
-  const corte = etiqueta.indexOf(' · ');
-  if (corte < 0) return { nombre: etiqueta, codigo: null };
-  return { nombre: etiqueta.slice(corte + 3), codigo: etiqueta.slice(0, corte) };
-}
 
 /** Diseño `.ant`: lo de antes, tachado. */
 const ANTES = 'text-suave line-through';
@@ -736,23 +773,25 @@ function TablaCambios({
           }}
         />
       </div>
-      <Tabla titulo={titulo} anchoMinimo={conCodigo ? 700 : 620}>
+      {/* Sin ancho mínimo: en el celular «Código» va bajo el producto y el antes y el después
+          se ven sin deslizar (revisión de UI). */}
+      <Tabla titulo={titulo}>
         <Encabezado>
-          <th scope="col" className={`${TH} w-[10%]`}>
+          <th scope="col" className={`${TH} hidden w-[10%] sm:table-cell`}>
             Fila
           </th>
-          <th scope="col" className={`${TH} ${conCodigo ? 'w-[30%]' : 'w-[30%]'}`}>
+          <th scope="col" className={`${TH} w-[30%]`}>
             {QUE_SE_CAMBIA[tipo]}
           </th>
           {conCodigo ? (
-            <th scope="col" className={`${TH} w-[20%]`}>
+            <th scope="col" className={`${TH} hidden w-[20%] sm:table-cell`}>
               Código
             </th>
           ) : null}
-          <th scope="col" className={`${derecha ? TH_NUM : TH} w-[20%]`}>
+          <th scope="col" className={`${derecha ? TH_NUM : TH} hidden w-[20%] sm:table-cell`}>
             Antes
           </th>
-          <th scope="col" className={`${derecha ? TH_NUM : TH} w-[20%]`}>
+          <th scope="col" className={`${derecha ? TH_NUM : TH} hidden w-[20%] sm:table-cell`}>
             Después
           </th>
         </Encabezado>
@@ -773,27 +812,48 @@ function TablaCambios({
                 key={`${cambio.accion}-${cambio.fila ?? 'x'}-${cambio.id ?? ''}-${indice}`}
                 className={FILA}
               >
-                {/* El foco tras «Mostrar más» va a la celda de la fila: los lectores de
-                    pantalla la anuncian, y el contorno se ve. */}
-                <td
-                  ref={indice === desde ? primeraNueva : undefined}
-                  tabIndex={indice === desde ? -1 : undefined}
-                  className={`${TD} whitespace-nowrap tabular-nums focus:outline-2 focus:-outline-offset-2 focus:outline-accion-osc`}
-                >
+                <td className={`${TD} hidden whitespace-nowrap tabular-nums sm:table-cell`}>
                   {cambio.fila === null ? textoFila(null) : numero(cambio.fila)}
                 </td>
-                <th scope="row" className={`${TD} text-left font-semibold break-words`}>
+                {/* El foco tras «Mostrar más» va a esta celda, que se ve a todo ancho: los
+                    lectores de pantalla la anuncian, y el contorno se ve. En el celular lleva
+                    también la fila, el código y el antes y el después (revisión de UI). */}
+                <th
+                  scope="row"
+                  ref={indice === desde ? primeraNueva : undefined}
+                  tabIndex={indice === desde ? -1 : undefined}
+                  className={`${TD} text-left font-semibold break-words focus:outline-2 focus:-outline-offset-2 focus:outline-accion-osc`}
+                >
                   {nombre || 'Sin nombre'}
+                  <span className="block font-normal text-suave tabular-nums sm:hidden">
+                    {[
+                      cambio.fila === null ? textoFila(null) : textoFila(cambio.fila),
+                      conCodigo ? (codigo ?? 'Sin código') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-baseline gap-x-2 font-normal tabular-nums sm:hidden">
+                    <span className="sr-only">Antes:</span>
+                    <Valores cambio={cambio} lado="antes" tipo={tipo} />
+                    <span aria-hidden="true">→</span>
+                    <span className="sr-only">Después:</span>
+                    <Valores cambio={cambio} lado="despues" tipo={tipo} />
+                  </span>
                 </th>
                 {conCodigo ? (
-                  <td className={`${TD} whitespace-nowrap tabular-nums`}>
+                  <td className={`${TD} hidden whitespace-nowrap tabular-nums sm:table-cell`}>
                     {codigo ?? <SinDato texto="Sin código" />}
                   </td>
                 ) : null}
-                <td className={`${TD} tabular-nums ${derecha ? 'text-right' : ''}`}>
+                <td
+                  className={`${TD} hidden tabular-nums sm:table-cell ${derecha ? 'text-right' : ''}`}
+                >
                   <Valores cambio={cambio} lado="antes" tipo={tipo} />
                 </td>
-                <td className={`${TD} tabular-nums ${derecha ? 'text-right' : ''}`}>
+                <td
+                  className={`${TD} hidden tabular-nums sm:table-cell ${derecha ? 'text-right' : ''}`}
+                >
                   <Valores cambio={cambio} lado="despues" tipo={tipo} />
                 </td>
               </tr>
@@ -801,7 +861,7 @@ function TablaCambios({
           })}
         </tbody>
       </Tabla>
-      <p className={AYUDA}>
+      <p role="status" className={AYUDA}>
         {`Mostrando ${numero(mostrados.length)} de ${numero(total)} ${total === 1 ? 'cambio' : 'cambios'}.`}
         {vista.cambiosOmitidos > 0
           ? ` Otros ${numero(vista.cambiosOmitidos)} cambios no se listan aquí, pero cuentan en el resumen y ${aplicada ? 'se aplicaron' : 'se aplican'}.`
@@ -826,18 +886,43 @@ function TablaCambios({
 
 /** «Se cambian 15 precios de la lista 2. Queda en la auditoría.» (diseño). */
 function textoAplicar(datos: ImportacionDetalle, resumen: ResumenImportacion): string {
-  const total = totalCambios(resumen);
-  const cuantos = (singular: string, varios: string) =>
-    `${numero(total)} ${total === 1 ? singular : varios}`;
+  const puestos = resumen.nuevos + resumen.modificados;
   let texto: string;
   if (datos.tipo === 'LISTA') {
     const lista = datos.lista ? ` de la lista ${datos.lista.numero}` : '';
-    texto = `Se ${total === 1 ? 'cambia' : 'cambian'} ${cuantos('precio', 'precios')}${lista}`;
-    texto += resumen.quitados > 0 ? `; ${numero(resumen.quitados)} se quitan.` : '.';
+    // Sin contar dos veces: los quitados van aparte (revisión de código).
+    const partes: string[] = [];
+    if (puestos > 0) {
+      partes.push(
+        `Se ${puestos === 1 ? 'cambia' : 'cambian'} ${plural(puestos, 'precio', 'precios')}${lista}`,
+      );
+    }
+    if (resumen.quitados > 0) {
+      partes.push(
+        `se ${resumen.quitados === 1 ? 'quita' : 'quitan'} ${plural(resumen.quitados, 'precio', 'precios')}${puestos > 0 ? '' : lista}`,
+      );
+    }
+    texto = partes.length > 0 ? `${partes.join(' y ')}.` : `No cambia ningún precio${lista}.`;
+    texto = texto.charAt(0).toUpperCase() + texto.slice(1);
   } else if (datos.tipo === 'STOCK') {
-    texto = `Se cambia el stock de ${cuantos('producto', 'productos')}.`;
+    texto =
+      puestos > 0
+        ? `Se cambia el stock de ${plural(puestos, 'producto', 'productos')}.`
+        : 'No cambia el stock de ningún producto.';
   } else {
-    texto = `Se ${total === 1 ? 'cambia' : 'cambian'} ${cuantos('cliente', 'clientes')}: ${numero(resumen.nuevos)} nuevos, ${numero(resumen.modificados)} con cambios y ${numero(resumen.quitados)} desactivados.`;
+    const partes = [
+      resumen.nuevos > 0 ? plural(resumen.nuevos, 'cliente nuevo', 'clientes nuevos') : null,
+      resumen.modificados > 0
+        ? plural(resumen.modificados, 'cliente con cambios', 'clientes con cambios')
+        : null,
+      resumen.quitados > 0
+        ? plural(resumen.quitados, 'cliente desactivado', 'clientes desactivados')
+        : null,
+    ].filter((parte): parte is string => parte !== null);
+    texto =
+      partes.length > 0
+        ? `${partes.join(', ').replace(/, ([^,]*)$/, ' y $1')}.`
+        : 'No cambia ningún cliente.';
   }
   return `${texto} Queda en la auditoría.`;
 }
@@ -846,16 +931,21 @@ function Aplicar({
   datos,
   resumen,
   bloqueada,
+  idMotivo,
   alCambiar,
 }: {
   datos: ImportacionDetalle;
   resumen: ResumenImportacion;
   /** Con errores o vencida: el botón se ve pero no se usa (diseño). */
   bloqueada: boolean;
+  /** Id del texto que dice por qué no se puede aplicar. */
+  idMotivo?: string | undefined;
   alCambiar: AlCambiar;
 }) {
   const { pedir } = useSesion();
   const envio = useEnvio();
+  // Tras aplicar, el botón sigue ocupado hasta que llega el estado nuevo y lo quita.
+  const [hecho, setHecho] = useState(false);
   const [abierto, setAbierto] = useState(false);
   const boton = useRef<HTMLButtonElement>(null);
   const reautenticar = pideReautenticacion(datos.tipo, datos.modo);
@@ -868,6 +958,7 @@ function Aplicar({
           metodo: 'POST',
           accion: 'aplicar la importación',
         });
+        setHecho(true);
         setAbierto(false);
         alCambiar(null);
       } catch (error) {
@@ -880,14 +971,40 @@ function Aplicar({
 
   return (
     <>
-      <Boton ref={boton} disabled={bloqueada} onClick={() => setAbierto(true)}>
+      <Boton
+        ref={boton}
+        disabled={bloqueada}
+        ocupado={hecho}
+        textoOcupado="Aplicando…"
+        aria-describedby={idMotivo}
+        onClick={() => setAbierto(true)}
+      >
         Aplicar
       </Boton>
       <Dialogo
         abierto={abierto}
         alCerrar={() => setAbierto(false)}
         titulo="¿Aplicar la importación?"
-        descripcion={textoAplicar(datos, resumen)}
+        descripcion={
+          // Todo en la descripción: el lector la lee al abrir, con el foco en «Cancelar».
+          <div className="flex flex-col gap-2">
+            <p>{textoAplicar(datos, resumen)}</p>
+            {correos > 0 ? (
+              <p>
+                {correos === 1
+                  ? 'Cambia el correo de 1 cliente: sus cotizaciones y el aviso de contraseña irán al correo nuevo.'
+                  : `Cambia el correo de ${numero(correos)} clientes: sus cotizaciones y el aviso de contraseña irán al correo nuevo.`}
+              </p>
+            ) : null}
+            <p>
+              Si los datos cambiaron desde la revisión, no se aplica nada y hay que subir el archivo
+              otra vez.
+            </p>
+            {reautenticar ? (
+              <p>Antes le pediremos su contraseña y un código de la app autenticadora.</p>
+            ) : null}
+          </div>
+        }
         icono="escudo"
         peligro={resumen.quitados > 0}
         tamano="chico"
@@ -913,20 +1030,7 @@ function Aplicar({
             </Boton>
           </>
         }
-      >
-        {correos > 0 ? (
-          <p className={AYUDA}>
-            {correos === 1
-              ? 'Cambia el correo de 1 cliente: sus cotizaciones y el aviso de contraseña irán al correo nuevo.'
-              : `Cambia el correo de ${numero(correos)} clientes: sus cotizaciones y el aviso de contraseña irán al correo nuevo.`}
-          </p>
-        ) : null}
-        {reautenticar ? (
-          <p className={AYUDA}>
-            Antes le pediremos su contraseña y un código de la app autenticadora.
-          </p>
-        ) : null}
-      </Dialogo>
+      />
     </>
   );
 }
@@ -936,12 +1040,15 @@ function Descartar({ id, alCambiar }: { id: string; alCambiar: AlCambiar }) {
   const router = useRouter();
   const { pedir } = useSesion();
   const envio = useEnvio();
+  // Tras descartar, sigue ocupado hasta que cambie la página: un segundo clic no da un 409.
+  const [hecho, setHecho] = useState(false);
 
   async function descartar() {
     await envio.ejecutar(async () => {
       try {
         await pedir(`importaciones/${segmento(id)}/cancelar`, { metodo: 'POST' });
-        router.push('/importaciones');
+        setHecho(true);
+        router.push('/importaciones?descartada=1');
       } catch (error) {
         alCambiar(resultadoDeError(error));
       }
@@ -951,7 +1058,7 @@ function Descartar({ id, alCambiar }: { id: string; alCambiar: AlCambiar }) {
   return (
     <Boton
       variante="secundario"
-      ocupado={envio.ocupado}
+      ocupado={envio.ocupado || hecho}
       textoOcupado="Descartando…"
       onClick={() => void descartar()}
     >

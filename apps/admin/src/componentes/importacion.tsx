@@ -5,6 +5,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -51,7 +52,7 @@ export const PASOS_IMPORTACION = ['Qué va a importar', 'Archivo', 'Vista previa
 /** Diseño `.pasos`: hechos en verde, el de ahora en índigo y los que faltan en arena. */
 export function PasosImportacion({ actual }: { actual: 1 | 2 | 3 | 4 }) {
   return (
-    <ol aria-label="Pasos" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+    <ol aria-label="Pasos de la importación" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
       {PASOS_IMPORTACION.map((nombre, indice) => {
         const paso = indice + 1;
         const estado = paso < actual ? 'hecho' : paso === actual ? 'ahora' : 'falta';
@@ -79,7 +80,9 @@ export function PasosImportacion({ actual }: { actual: 1 | 2 | 3 | 4 }) {
               {paso}
             </b>
             {nombre}
-            {estado === 'hecho' ? <span className="sr-only"> (hecho)</span> : null}
+            {estado === 'ahora' ? null : (
+              <span className="sr-only">{estado === 'hecho' ? ' (hecho)' : ' (pendiente)'}</span>
+            )}
           </li>
         );
       })}
@@ -132,6 +135,23 @@ export function ZonaArchivo({
   const id = useId();
   const campo = useRef<HTMLInputElement>(null);
   const [encima, setEncima] = useState(false);
+  const [elegido, setElegido] = useState<File | null>(null);
+
+  // Un archivo soltado fuera del recuadro no debe abrirse en la pestaña y perder el asistente.
+  useEffect(() => {
+    const evitar = (evento: globalThis.DragEvent) => evento.preventDefault();
+    window.addEventListener('dragover', evitar);
+    window.addEventListener('drop', evitar);
+    return () => {
+      window.removeEventListener('dragover', evitar);
+      window.removeEventListener('drop', evitar);
+    };
+  }, []);
+
+  function elegir(archivo: File | null) {
+    setElegido(archivo);
+    alElegir(archivo);
+  }
 
   function alSoltar(evento: DragEvent<HTMLDivElement>) {
     evento.preventDefault();
@@ -139,7 +159,7 @@ export function ZonaArchivo({
     const archivos = evento.dataTransfer.files;
     if (archivos.length === 0) return;
     if (campo.current) campo.current.files = archivos;
-    alElegir(archivos[0] ?? null);
+    elegir(archivos[0] ?? null);
   }
 
   return (
@@ -149,7 +169,10 @@ export function ZonaArchivo({
           evento.preventDefault();
           setEncima(true);
         }}
-        onDragLeave={() => setEncima(false)}
+        onDragLeave={(evento) => {
+          // Pasar sobre el ícono o el texto de adentro no cuenta como salir.
+          if (!evento.currentTarget.contains(evento.relatedTarget as Node | null)) setEncima(false);
+        }}
         onDrop={alSoltar}
         className={`flex flex-col items-center gap-2.5 rounded-[14px] border-2 border-dashed p-7 text-center ${
           error
@@ -185,10 +208,15 @@ export function ZonaArchivo({
           aria-describedby={`${id}-ayuda${error ? ` ${id}-error` : ''}`}
           aria-invalid={error ? true : undefined}
           onChange={(evento: ChangeEvent<HTMLInputElement>) =>
-            alElegir(evento.target.files?.[0] ?? null)
+            elegir(evento.target.files?.[0] ?? null)
           }
-          className={`w-full max-w-[320px] text-sm text-tinta file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-boton file:border-[1.5px] file:border-indigo file:bg-white file:px-3.5 file:font-semibold file:text-indigo hover:file:bg-lila ${FOCO}`}
+          className={`w-full max-w-[380px] text-sm text-tinta file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-boton file:border-[1.5px] file:border-indigo file:bg-white file:px-3.5 file:font-semibold file:text-indigo hover:file:bg-lila ${FOCO}`}
         />
+        <p role="status" className="text-sm font-semibold break-all text-tinta empty:sr-only">
+          {elegido
+            ? `Elegido: ${elegido.name} (${numero(Math.max(1, Math.round(elegido.size / 1024)))} KB)`
+            : ''}
+        </p>
         <span id={`${id}-ayuda`} className={AYUDA}>
           Formato .xlsx, hasta 10 MB.
           <span className="sr-only">{` Archivo de ${TIPOS_IMPORTACION[tipo].toLowerCase()}.`}</span>
@@ -239,6 +267,8 @@ export function GuiaImportacion({
   const nombreTipo = TIPOS_IMPORTACION[tipo];
 
   function alTecla(evento: KeyboardEvent<HTMLDivElement>) {
+    // Alt+← es «Atrás» del navegador: con modificadores, la tecla no es de las pestañas.
+    if (evento.altKey || evento.ctrlKey || evento.metaKey) return;
     const actual = PARTES_GUIA.findIndex(([clave]) => clave === parte);
     const ultimo = PARTES_GUIA.length - 1;
     const destino =
@@ -285,7 +315,7 @@ export function GuiaImportacion({
         role="tablist"
         aria-label="Partes de la guía"
         onKeyDown={alTecla}
-        className="flex flex-wrap gap-1 border-b-2 border-filete"
+        className="flex gap-1 overflow-x-auto whitespace-nowrap shadow-[inset_0_-2px_0_var(--color-filete)]"
       >
         {PARTES_GUIA.map(([clave, nombre], indice) => {
           const elegida = clave === parte;
@@ -302,7 +332,7 @@ export function GuiaImportacion({
               aria-controls={`${id}-panel`}
               tabIndex={elegida ? 0 : -1}
               onClick={() => setParte(clave)}
-              className={`-mb-0.5 inline-flex min-h-[46px] cursor-pointer items-center gap-2 border-b-[3px] px-4 font-semibold focus-visible:rounded-md focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-indigo ${
+              className={`inline-flex min-h-[46px] flex-none cursor-pointer items-center gap-2 border-b-[3px] px-4 font-semibold focus-visible:rounded-md focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-indigo ${
                 elegida
                   ? 'border-indigo text-indigo'
                   : 'border-transparent text-suave hover:text-tinta'
@@ -326,7 +356,8 @@ export function GuiaImportacion({
         id={`${id}-panel`}
         role="tabpanel"
         aria-labelledby={`${id}-pestana-${parte}`}
-        className="flex min-w-0 flex-col gap-4"
+        tabIndex={0}
+        className={`flex min-w-0 flex-col gap-4 rounded-md ${FOCO}`}
       >
         {parte === 'pasos' ? (
           <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3 p-0">
@@ -337,7 +368,7 @@ export function GuiaImportacion({
               >
                 <span
                   aria-hidden="true"
-                  className="mb-1.5 grid size-7 place-items-center rounded-full bg-indigo font-titulo text-sm font-bold text-white"
+                  className="mb-1.5 grid size-7 place-items-center rounded-full bg-indigo font-sans text-sm font-bold text-white"
                 >
                   {indice + 1}
                 </span>
@@ -351,7 +382,7 @@ export function GuiaImportacion({
         {parte === 'archivo' ? (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3">
             <Ficha titulo="Tipo de archivo">
-              <ul className="m-0 flex flex-col gap-1 pl-[18px] text-sm leading-[1.45]">
+              <ul className="m-0 flex list-disc flex-col gap-1 pl-[18px] text-sm leading-[1.45]">
                 <li>
                   <span className="font-bold text-ok">Sí:</span> libro de Excel <b>.xlsx</b>, de
                   hasta <b>10 MB</b>.
@@ -383,15 +414,15 @@ export function GuiaImportacion({
               </span>
             </Ficha>
             <Ficha titulo="Hojas y filas">
-              <ul className="m-0 flex flex-col gap-1 pl-[18px] text-sm leading-[1.45]">
+              <ul className="m-0 flex list-disc flex-col gap-1 pl-[18px] text-sm leading-[1.45]">
                 <li>
                   Una hoja de datos (<b>{guia.hoja}</b>) con los títulos en la <b>fila 1</b> y los
                   datos desde la fila 2.
                 </li>
                 <li>La hoja INSTRUCCIONES de la plantilla se ignora: puede dejarla.</li>
                 <li>
-                  Hasta <b>3.000 filas</b> de datos y 5 hojas. Si tiene más, divídalas en varios
-                  archivos.
+                  Hasta <b>3.000 filas</b> de datos con la plantilla y 5 hojas. Si tiene más,
+                  divídalas en varios archivos.
                 </li>
                 <li>Las filas vacías se ignoran.</li>
               </ul>
@@ -546,7 +577,7 @@ function HojaEjemplo({ tipo }: { tipo: TipoImportacion }) {
               {guia.columnas.map((columna, columnaIndice) => (
                 <td
                   key={columna.titulo}
-                  className={`${celda} text-left ${fila.seccion ? 'bg-sol font-bold' : ''}`}
+                  className={`${celda} text-left text-tinta ${fila.seccion ? 'bg-sol font-bold' : ''}`}
                 >
                   {fila.celdas[columnaIndice] ?? ''}
                 </td>

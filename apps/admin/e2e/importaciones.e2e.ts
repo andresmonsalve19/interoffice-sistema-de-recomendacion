@@ -95,14 +95,19 @@ test('el primer paso trae la lista 1, la guía cambia con el tipo y el stock va 
     'aria-selected',
     'true',
   );
-  await expect(pagina.getByText('plantilla-lista-precios.xlsx').last()).toBeVisible();
+  await expect(
+    pagina.getByRole('tabpanel').getByText('plantilla-lista-precios.xlsx'),
+  ).toBeVisible();
 
   await pagina.getByRole('radio', { name: /Stock/ }).check();
   await expect(
     pagina.getByRole('heading', { name: 'Cómo preparar el archivo · Stock' }),
   ).toBeVisible();
   await expect(pagina.getByLabel('Lista', { exact: true })).toHaveCount(0);
-  await expect(pagina.getByLabel('Modo')).toBeDisabled();
+  await expect(pagina.getByLabel('Modo')).toHaveCount(0);
+  await expect(
+    pagina.getByText('El stock se importa siempre así.', { exact: false }),
+  ).toBeVisible();
 
   const descarga = pagina.waitForEvent('download');
   await pagina.getByRole('button', { name: 'Descargar plantilla-stock.xlsx' }).click();
@@ -175,7 +180,8 @@ test('«Descartar» no aplica nada y vuelve al primer paso', async () => {
     await lista('descartar.xlsx', [['001-0102-000300', 'MILO GR', 'SILLA E2E', azar()]]),
   );
   await pagina.getByRole('button', { name: 'Descartar' }).click();
-  await pagina.waitForURL(/\/importaciones$/);
+  await expect(pagina.getByText('Se descartó la importación: no cambió nada.')).toBeVisible();
+  await expect(pagina).toHaveURL(/\/importaciones$/);
   await expect(pagina.getByRole('heading', { name: 'Qué va a importar' })).toBeVisible();
 });
 

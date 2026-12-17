@@ -12,7 +12,7 @@ import {
 import { BotonRegreso } from '../../../componentes/regreso';
 import {
   BarraFiltros,
-  ENLACE,
+  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   FILA,
@@ -72,10 +72,14 @@ const SECCION =
   'flex min-w-0 flex-col gap-3.5 rounded-tarjeta border border-filete bg-white p-4 sm:px-[22px] sm:py-5';
 
 function tipoDe(valor: string | null): TipoImportacion | null {
-  return valor !== null && valor in TIPOS_IMPORTACION ? (valor as TipoImportacion) : null;
+  return valor !== null && Object.hasOwn(TIPOS_IMPORTACION, valor)
+    ? (valor as TipoImportacion)
+    : null;
 }
 function modoDe(valor: string | null): ModoImportacion | null {
-  return valor !== null && valor in MODOS_IMPORTACION ? (valor as ModoImportacion) : null;
+  return valor !== null && Object.hasOwn(MODOS_IMPORTACION, valor)
+    ? (valor as ModoImportacion)
+    : null;
 }
 
 export default function PaginaImportaciones() {
@@ -115,26 +119,39 @@ function Importaciones() {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [errorLista, setErrorLista] = useState<string | null>(null);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
-  const [mensaje, setMensaje] = useState<{ texto: string; tono: 'error' | 'info' } | null>(null);
+  const [mensaje, setMensaje] = useState<{ texto: string; tono: 'error' | 'info' } | null>(() =>
+    parametros.get('descartada') === '1'
+      ? { texto: 'Se descartó la importación: no cambió nada.', tono: 'info' }
+      : null,
+  );
   const [descargada, setDescargada] = useState<string | null>(null);
   const [hoy] = useState(() => new Date());
   const subida = useEnvio();
   const descarga = useEnvio();
   const idTipo = useId();
   const tituloPaso = useRef<HTMLHeadingElement>(null);
-  const moverFoco = useRef(false);
+  // Al llegar con «subir otra vez» o tras descartar, el foco va al título del paso.
+  const moverFoco = useRef(
+    tipoDe(parametros.get('subir')) !== null || parametros.get('descartada') === '1',
+  );
 
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   const filasListas = listas.datos?.filas ?? [];
   // Diseño: la lista 1 viene elegida.
+  // Una lista de la dirección que ya no existe no cuenta (enlace viejo o editado).
+  const listaValida = filasListas.some((lista) => lista.id === listaId) ? listaId : '';
   const listaElegida =
-    listaId || (filasListas.find((lista) => lista.numero === 1) ?? filasListas[0])?.id || '';
+    listaValida || (filasListas.find((lista) => lista.numero === 1) ?? filasListas[0])?.id || '';
   const numeroLista = filasListas.find((lista) => lista.id === listaElegida)?.numero ?? null;
   // El stock solo se importa en modo agregar (la API rechaza el reemplazo).
   const modoEfectivo: ModoImportacion = tipo === 'STOCK' ? 'UPSERT' : modo;
   const guia = GUIAS[tipo];
 
   // Al cambiar de paso, el foco va al título del paso nuevo (no se pierde en el <body>).
+  // El aviso de descartada se muestra una vez: sale de la dirección.
+  useEffect(() => {
+    if (parametros.get('descartada') === '1') router.replace('/importaciones', { scroll: false });
+  }, [parametros, router]);
   useEffect(() => {
     if (!moverFoco.current) return;
     moverFoco.current = false;
@@ -143,13 +160,22 @@ function Importaciones() {
   function irAlPaso(nuevo: 1 | 2) {
     moverFoco.current = true;
     setMensaje(null);
+    // El archivo se elige en el paso 2: al volver, no queda uno guardado sin verse.
+    setArchivo(null);
+    setErrorArchivo(null);
     setPaso(nuevo);
   }
 
   function alContinuar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     if (tipo === 'LISTA' && listaElegida === '') {
-      setErrorLista(listas.error ? 'No se pudieron cargar las listas.' : 'Elija la lista.');
+      setErrorLista(
+        listas.error
+          ? 'No se pudieron cargar las listas.'
+          : listas.datos
+            ? 'Elija la lista.'
+            : 'Espere a que carguen las listas.',
+      );
       evento.currentTarget.querySelector<HTMLSelectElement>('select[name="listaId"]')?.focus();
       return;
     }
@@ -243,7 +269,7 @@ function Importaciones() {
           </h2>
           <div
             role="radiogroup"
-            aria-label="Qué se importa"
+            aria-labelledby={`${idTipo}-titulo`}
             className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3"
           >
             {OPCIONES.map(([valor, ayuda]) => (
@@ -289,25 +315,32 @@ function Importaciones() {
                 )}
               />
             ) : null}
-            <Selector
-              etiqueta="Modo"
-              name="modo"
-              value={modoEfectivo}
-              disabled={tipo === 'STOCK'}
-              ayuda={
-                tipo === 'STOCK'
-                  ? `El stock se importa siempre así. ${explicacionModo(tipo, 'UPSERT')}`
-                  : modoEfectivo === 'REEMPLAZO'
-                    ? `${explicacionModo(tipo, modoEfectivo)} Lo que se quitaría aparece en la vista previa antes de aplicar.`
-                    : explicacionModo(tipo, modoEfectivo)
-              }
-              onChange={(evento) => setModo(evento.target.value as ModoImportacion)}
-              opciones={
-                tipo === 'STOCK'
-                  ? [['UPSERT', MODOS_IMPORTACION.UPSERT]]
-                  : Object.entries(MODOS_IMPORTACION)
-              }
-            />
+            {tipo === 'STOCK' ? (
+              // El stock solo se importa en un modo: texto fijo, no un campo que no se abre.
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-semibold text-tinta">Modo</p>
+                <p className="flex min-h-12 items-center text-base text-tinta">
+                  {MODOS_IMPORTACION.UPSERT}
+                </p>
+                <p className={AYUDA}>
+                  El stock se importa siempre así. {explicacionModo('STOCK', 'UPSERT')}
+                </p>
+              </div>
+            ) : (
+              <Selector
+                etiqueta="Modo"
+                name="modo"
+                value={modoEfectivo}
+                // Solo «Reemplazar» lleva ayuda: es el que quita (auditoría de diseño).
+                {...(modoEfectivo === 'REEMPLAZO'
+                  ? {
+                      ayuda: `${explicacionModo(tipo, modoEfectivo)} Lo que se quitaría aparece en la vista previa antes de aplicar.`,
+                    }
+                  : {})}
+                onChange={(evento) => setModo(evento.target.value as ModoImportacion)}
+                opciones={Object.entries(MODOS_IMPORTACION)}
+              />
+            )}
           </div>
           {tipo === 'LISTA' && listas.error ? (
             <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} />
@@ -327,7 +360,7 @@ function Importaciones() {
               </Boton>
             </span>
           </p>
-          <p role="status" className={`${AYUDA} empty:hidden`}>
+          <p role="status" className={`${AYUDA} empty:sr-only`}>
             {descargada}
           </p>
           <div>
@@ -343,6 +376,15 @@ function Importaciones() {
           >
             Archivo de Excel · {TIPOS_IMPORTACION[tipo]}
           </h2>
+          {/* Lo elegido en el paso 1, a la vista (también al volver con «subir otra vez»). */}
+          <p className={AYUDA}>
+            {[
+              tipo === 'LISTA' && numeroLista !== null ? `Lista ${numeroLista}` : null,
+              MODOS_IMPORTACION[modoEfectivo],
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
           <ZonaArchivo
             tipo={tipo}
             error={errorArchivo}
@@ -357,7 +399,7 @@ function Importaciones() {
               Subir y revisar
             </Boton>
           </div>
-          <p role="status" className={`${AYUDA} empty:hidden`}>
+          <p role="status" className={`${AYUDA} empty:sr-only`}>
             {subida.ocupado ? 'Subiendo el archivo; puede tardar hasta un minuto.' : ''}
           </p>
         </form>
@@ -490,7 +532,7 @@ function Anteriores() {
                     className={`${TD} text-left font-normal whitespace-nowrap tabular-nums`}
                   >
                     {/* Abre la importación (context/12 B94 punto 13). */}
-                    <Link href={`/importaciones/${segmento(fila.id)}`} className={ENLACE}>
+                    <Link href={`/importaciones/${segmento(fila.id)}`} className={ENLACE_SUELTO}>
                       {fechaHora(fila.createdAt)}
                       <span className="sr-only">
                         {`: ${TIPOS_IMPORTACION[fila.tipo].toLowerCase()}, ${fila.nombreOriginal}`}

@@ -5,6 +5,7 @@ import {
   pideReautenticacion,
   problemaArchivo,
   destinoResultado,
+  partirEtiqueta,
   resumenCorto,
   textoResultado,
   textoFila,
@@ -26,8 +27,8 @@ describe('pideReautenticacion', () => {
 
 describe('explicacionModo', () => {
   it('dice qué se quita en un reemplazo según el tipo', () => {
-    expect(explicacionModo('CLIENTES', 'REEMPLAZO')).toMatch(/desactiva los clientes/);
-    expect(explicacionModo('LISTA', 'REEMPLAZO')).toMatch(/quita de la lista los precios/);
+    expect(explicacionModo('CLIENTES', 'REEMPLAZO')).toMatch(/desactiva los activos que no estén/);
+    expect(explicacionModo('LISTA', 'REEMPLAZO')).toMatch(/quita de la lista los que no estén/);
     expect(explicacionModo('LISTA', 'UPSERT')).toMatch(/ya deben existir/);
   });
 
@@ -123,6 +124,12 @@ describe('textoResultado', () => {
     expect(textoResultado('LISTA', { nuevos: 0, modificados: 1, quitados: 0 }, 1)).toBe(
       '1 precio de la lista 1 cambió. La IA ya cotiza con él.',
     );
+    expect(textoResultado('LISTA', { nuevos: 0, modificados: 0, quitados: 3 }, 2)).toBe(
+      '3 precios se quitaron de la lista 2 y ya no se cotizan.',
+    );
+    expect(textoResultado('LISTA', { nuevos: 1, modificados: 1, quitados: 1 }, 2)).toBe(
+      '2 precios de la lista 2 cambiaron. La IA ya cotiza con ellos. 1 precio se quitó y ya no se cotiza.',
+    );
     expect(textoResultado('LISTA', { nuevos: 0, modificados: 0, quitados: 0 }, 1)).toBe(
       'No cambió ningún precio de la lista 1.',
     );
@@ -146,5 +153,16 @@ describe('destinoResultado', () => {
     });
     expect(destinoResultado('STOCK', null).texto).toBe('Ver productos');
     expect(destinoResultado('CLIENTES', null).href).toBe('/clientes');
+  });
+});
+
+describe('partirEtiqueta', () => {
+  it('parte «código · referencia» y deja entero lo que no empieza con un código', () => {
+    expect(partirEtiqueta('001-0102-000300 · MILO GR')).toEqual({
+      nombre: 'MILO GR',
+      codigo: '001-0102-000300',
+    });
+    expect(partirEtiqueta('PRANNA')).toEqual({ nombre: 'PRANNA', codigo: null });
+    expect(partirEtiqueta('Kit · Gerente')).toEqual({ nombre: 'Kit · Gerente', codigo: null });
   });
 });

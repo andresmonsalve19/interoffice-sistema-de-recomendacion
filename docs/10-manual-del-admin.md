@@ -79,9 +79,9 @@ El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va
 
    | Tipo | «Agregar y actualizar» | «Reemplazar» |
    |---|---|---|
-   | Clientes | Agrega los nuevos y actualiza los que cambiaron. Un cliente desactivado que venga en el archivo se reactiva. Los demás quedan igual. | Además, **desactiva** los clientes activos que no estén en el archivo. |
+   | Clientes | Agrega los nuevos y actualiza los que cambiaron. Un cliente desactivado que venga en el archivo se reactiva. Los demás quedan igual. | Agrega y actualiza los clientes del archivo, y **desactiva** los activos que no estén en él. |
    | Stock | Actualiza el stock de los productos del archivo, que ya deben existir. Los demás no cambian. | No aplica: el stock siempre se agrega y actualiza. |
-   | Precios de una lista | Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir. Los demás precios quedan igual. | Además, **quita** de la lista los precios que no estén en el archivo. |
+   | Precios de una lista | Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir. Los demás precios quedan igual. | Agrega o cambia los precios del archivo y **quita** de la lista los que no estén en él. |
 
 4. Arrastre el archivo al recuadro o pulse «Seleccionar archivo», y luego «Subir y revisar». El panel revisa el archivo; puede tardar hasta un minuto. «Volver a qué va a importar» regresa al primer paso.
 5. **Lea la vista previa**:

@@ -140,11 +140,11 @@ export function explicacionModo(tipo: TipoImportacion, modo: ModoImportacion): s
   if (tipo === 'LISTA') {
     return modo === 'UPSERT'
       ? 'Agrega o cambia el precio de los productos y paquetes del archivo, que ya deben existir; los demás precios quedan igual.'
-      : 'Además, quita de la lista los precios que no estén en el archivo.';
+      : 'Agrega o cambia los precios del archivo y quita de la lista los que no estén en él.';
   }
   return modo === 'UPSERT'
     ? 'Agrega los clientes nuevos y actualiza los que cambiaron (un cliente desactivado que venga en el archivo se reactiva); los demás quedan igual.'
-    : 'Además, desactiva los clientes activos que no estén en el archivo.';
+    : 'Agrega y actualiza los clientes del archivo, y desactiva los activos que no estén en él.';
 }
 
 /** Hasta cuándo se puede aplicar una vista previa (24 h desde que quedó lista). */
@@ -217,7 +217,7 @@ export function textoFila(fila: number | null): string {
   return fila === null ? 'Fuera del archivo' : `Fila ${numero(fila)}`;
 }
 
-function plural(cantidad: number, singular: string, varios: string): string {
+export function plural(cantidad: number, singular: string, varios: string): string {
   return `${numero(cantidad)} ${cantidad === 1 ? singular : varios}`;
 }
 
@@ -310,8 +310,23 @@ export function textoResultado(
   const total = totalCambios(resultado);
   if (tipo === 'LISTA') {
     const deLista = numeroLista === null ? '' : ` de la lista ${numeroLista}`;
-    if (total === 0) return `No cambió ningún precio${deLista}.`;
-    return `${plural(total, 'precio', 'precios')}${deLista} ${total === 1 ? 'cambió' : 'cambiaron'}. La IA ya cotiza con ${total === 1 ? 'él' : 'ellos'}.`;
+    // Los nuevos y cambiados los cotiza la IA; los quitados ya no (revisión de código).
+    const puestos = (resultado.nuevos ?? 0) + (resultado.modificados ?? 0);
+    const quitados = resultado.quitados ?? 0;
+    if (puestos + quitados === 0) return `No cambió ningún precio${deLista}.`;
+    const partes: string[] = [];
+    if (puestos > 0) {
+      partes.push(
+        `${plural(puestos, 'precio', 'precios')}${deLista} ${puestos === 1 ? 'cambió' : 'cambiaron'}.`,
+      );
+    }
+    if (puestos > 0) partes.push(`La IA ya cotiza con ${puestos === 1 ? 'él' : 'ellos'}.`);
+    if (quitados > 0) {
+      partes.push(
+        `${plural(quitados, 'precio se quitó', 'precios se quitaron')}${puestos > 0 ? '' : deLista} y ya no se ${quitados === 1 ? 'cotiza' : 'cotizan'}.`,
+      );
+    }
+    return partes.join(' ');
   }
   if (tipo === 'STOCK') {
     if (total === 0) return 'No cambió el stock de ningún producto.';
@@ -319,4 +334,16 @@ export function textoResultado(
   }
   if (total === 0) return 'No cambió ningún cliente.';
   return `${plural(total, 'cliente', 'clientes')}: ${total === 1 ? 'se agregó, cambió o desactivó' : 'se agregaron, cambiaron o desactivaron'}.`;
+}
+
+/**
+ * La etiqueta de un producto es «código · referencia» (o solo la referencia, sin código); la de
+ * un paquete, su nombre. Se parte para las columnas Producto y Código del diseño.
+ */
+export function partirEtiqueta(etiqueta: string): { nombre: string; codigo: string | null } {
+  const corte = etiqueta.indexOf(' · ');
+  const izquierda = corte < 0 ? '' : etiqueta.slice(0, corte);
+  // Un código no lleva espacios ni minúsculas («001-0102-000300»); «Kit · Gerente» no se parte.
+  if (!/^[0-9A-Z][0-9A-Z.\-/]*$/.test(izquierda)) return { nombre: etiqueta, codigo: null };
+  return { nombre: etiqueta.slice(corte + 3), codigo: izquierda };
 }
