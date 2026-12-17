@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-17
+
 ### Agregado
 - Panel admin con el diseño «Luz del Caribe», etapa 7: Mi cuenta y Configuración (docs/11):
   - Mi cuenta en pestañas: mis datos, contraseña, verificación en dos pasos y sesiones abiertas;
