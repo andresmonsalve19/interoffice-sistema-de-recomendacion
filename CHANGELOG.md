@@ -10,10 +10,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
   - visitas a la entrada, una por pestaña, con un contador por día sin IP ni cookies (`POST api/cliente/visita`);
   - cada cambio del carrito, marcando si fue el cliente u Offi;
   - el clic en «Hablar con un asesor», con el valor del carrito de la lista de la sesión (`POST api/cliente/contacto`);
-  - las búsquedas sin ningún producto con todas las palabras, sin datos personales;
-  - los productos que Offi muestra en tarjetas, en las recomendaciones.
-- Worker: lee cada 15 minutos el cupo de correos del día en Brevo con una clave de solo lectura y, al pasar el 80 %, avisa una vez al día a los admins por correo.
-- Despliegue: secreto opcional `brevo_api_key`; `crear-secretos.sh` lo pide y, si falta, `desplegar.sh` deja la marca `ninguna`.
+  - las búsquedas sin ningún producto del catálogo con todas las palabras, sin datos personales;
+  - los productos que Offi muestra en tarjetas, en las recomendaciones («Se mostró en una tarjeta» en el panel).
+- Los cambios del carrito y los clics se guardan sin el cliente hasta que exista una autorización de datos que cubra el seguimiento comercial (Ley 1581).
+- Worker: lee cada 15 minutos el cupo de correos del día en Brevo y, al pasar el 80 %, avisa una vez al día a los admins por correo.
+- Despliegue: secreto opcional `brevo_api_key`; si se omite, `crear-secretos.sh` y `desplegar.sh` dejan la marca `ninguna`. **Antes de publicar la 0.21 hay que correr el `crear-secretos.sh` nuevo y reinstalar `desplegar.sh` en el VPS** (docs/05 §5).
 
 ### Cambiado
 - La retención de cada noche borra también los datos del tablero de más de 90 días.

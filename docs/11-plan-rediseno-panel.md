@@ -247,13 +247,14 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - dónde se pierden más;
   - mensajes y tiempo promedio hasta cotizar;
   - productos quitados del carrito.
+- Notas de la etapa 8 (ADR-043): las cifras filtran los clientes de prueba (`esPrueba`) y las sesiones de las evaluaciones; mientras no llegue la autorización nueva (B94 (20)), los cambios del carrito y los clics no dicen de quién son.
 - [ ] ⬜ **9.5** Sección 2, Clientes potenciales, en 5 listas: para llamar hoy, registrados nuevos, empezaron y no cotizaron, no vuelven (30, 60 y 90 días) y pidieron un asesor.
 - [ ] ⬜ **9.6** Sección 3, Mejores clientes: grupos de alto valor, en riesgo, nuevos y ocasionales, más la tasa de cierre.
 - [ ] ⬜ **9.7** Sección 4, Demanda:
   - más cotizados, por unidades y por valor;
   - valor por categoría;
   - demanda no atendida;
-  - búsquedas sin resultado;
+  - búsquedas sin resultado (agregadas, sin enlace al cliente, escapando `= + - @` al exportar; ADR-043 punto 16);
   - recomendados frente a cotizados.
 - [ ] ⬜ **9.8** Sección 5, Costos de la IA: gasto, por conversación, por cotización, proyección, barra del tope y por agente.
 - [ ] ⬜ **9.9** Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
