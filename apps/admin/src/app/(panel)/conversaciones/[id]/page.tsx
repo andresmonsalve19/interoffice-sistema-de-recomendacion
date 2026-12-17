@@ -519,7 +519,7 @@ function Rubrica({
                   puntajes se conservan porque no contienen datos personales.
                 </p>
               ) : null}
-              <Tabla titulo="Puntaje por criterio" anchoMinimo={520}>
+              <Tabla titulo="Puntaje por criterio" anchoMinimo={420}>
                 <Encabezado>
                   <th scope="col" className={`${TH} w-[38%]`}>
                     Criterio
