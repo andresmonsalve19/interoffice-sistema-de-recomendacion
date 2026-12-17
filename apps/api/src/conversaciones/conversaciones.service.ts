@@ -4,6 +4,8 @@ import type {
   ClientePrisma,
   EstadoEnvioCotizacion,
   EstadoEvaluacion,
+  EstadoVenta,
+  MotivoPerdida,
   Prisma,
   ProveedorIA,
 } from '@interoffice/db';
@@ -16,10 +18,12 @@ import { ENTORNO, PRISMA } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { redondearUsd } from '../gasto/periodos.js';
 import {
+  type CuerpoVenta,
   type FiltroConversaciones,
   type FiltroCotizaciones,
   type FiltroRetroalimentacion,
   rangoDias,
+  SIN_MARCAR,
 } from './conversaciones.esquemas.js';
 
 const NO_EXISTE_CONVERSACION = 'La conversación no existe.';
@@ -46,6 +50,34 @@ export function extracto(texto: string, largo = LARGO_EXTRACTO): string {
 }
 
 const CLIENTE = { select: { id: true, nombre: true, esPrueba: true } } as const;
+
+/** Lo que queda en la auditoría de una nota de la venta: que había texto, nunca el texto. */
+export const NOTA_CON_TEXTO = 'con texto (no se guarda aquí)';
+
+/** La venta de una cotización, con quién la marcó (docs/11 etapa 6). */
+const VENTA = {
+  ventaEstado: true,
+  ventaMotivo: true,
+  ventaNota: true,
+  ventaAt: true,
+  ventaPor: { select: { nombre: true } },
+} as const;
+
+function ventaDe(fila: {
+  ventaEstado: EstadoVenta | null;
+  ventaMotivo: MotivoPerdida | null;
+  ventaNota: string | null;
+  ventaAt: Date | null;
+  ventaPor: { nombre: string } | null;
+}) {
+  return {
+    estado: fila.ventaEstado ?? SIN_MARCAR,
+    motivo: fila.ventaMotivo,
+    nota: fila.ventaNota,
+    marcadaAt: fila.ventaAt,
+    marcadaPor: fila.ventaPor?.nombre ?? null,
+  };
+}
 
 /** El cliente de una conversación: el de su sesión, si la sesión sigue y se identificó. */
 const SESION_CLIENTE = { select: { client: CLIENTE } } as const;
@@ -272,6 +304,7 @@ export class ConversacionesService {
       ...(filtro.lista ? { priceListNumero: filtro.lista } : {}),
       ...(filtro.clienteId ? { clientId: filtro.clienteId } : {}),
       ...(filtro.conversacionId ? { conversationId: filtro.conversacionId } : {}),
+      ...(filtro.venta ? { ventaEstado: filtro.venta === SIN_MARCAR ? null : filtro.venta } : {}),
     };
     const filas = await this.bd.quote.findMany({
       where,
@@ -289,6 +322,8 @@ export class ConversacionesService {
         enviadaA: true,
         envioEstado: true,
         enviadaAt: true,
+        ventaEstado: true,
+        ventaMotivo: true,
         cliente: CLIENTE,
         _count: { select: { items: true } },
       },
@@ -304,9 +339,12 @@ export class ConversacionesService {
           _count,
           subtotal,
           iva,
+          ventaEstado,
+          ventaMotivo,
           ...fila
         }) => ({
           ...fila,
+          venta: { estado: ventaEstado ?? SIN_MARCAR, motivo: ventaMotivo },
           conversacionId: conversationId,
           lista: priceListNumero,
           subtotal: pesos(subtotal),
@@ -345,6 +383,7 @@ export class ConversacionesService {
         copiaA: true,
         envioEstado: true,
         enviadaAt: true,
+        ...VENTA,
         cliente: CLIENTE,
         items: {
           orderBy: [{ orden: 'asc' }, { id: 'asc' }],
@@ -372,10 +411,24 @@ export class ConversacionesService {
       despues: null,
       ip: actor.ip,
     });
-    const { conversationId, priceListNumero, envioEstado, subtotal, iva, total, items, ...resto } =
-      cotizacion;
+    const {
+      conversationId,
+      priceListNumero,
+      envioEstado,
+      subtotal,
+      iva,
+      total,
+      items,
+      ventaEstado,
+      ventaMotivo,
+      ventaNota,
+      ventaAt,
+      ventaPor,
+      ...resto
+    } = cotizacion;
     return {
       ...resto,
+      venta: ventaDe({ ventaEstado, ventaMotivo, ventaNota, ventaAt, ventaPor }),
       conversacionId: conversationId,
       lista: priceListNumero,
       envioEstado: estadoDelEnvio(resto.enviadaA, envioEstado),
@@ -389,6 +442,59 @@ export class ConversacionesService {
         totalLinea: item.cantidad * item.precioUnit,
       })),
     };
+  }
+
+  /**
+   * Marca cómo va la venta de una cotización (docs/11 etapa 6). Cualquier admin, sin
+   * reautenticación; se puede cambiar. Cada cambio queda en la auditoría con el estado y el
+   * motivo de antes y de después. **La nota no va a la auditoría** (que no se borra): la escribe
+   * el admin y podría traer datos personales; solo queda si cambió. La nota se borra al suprimir
+   * al cliente. Marcar lo mismo otra vez no deja fila.
+   */
+  async cambiarVenta(id: string, cuerpo: CuerpoVenta, actor: Actor) {
+    return this.bd.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Quote" WHERE id = ${id}::uuid FOR UPDATE`;
+      const antes = await tx.quote.findUnique({ where: { id }, select: VENTA });
+      if (!antes) throw noEncontrado(NO_EXISTE_COTIZACION);
+      const estado = cuerpo.estado === SIN_MARCAR ? null : cuerpo.estado;
+      const motivo = cuerpo.motivo ?? null;
+      const nota = cuerpo.nota ?? null;
+      const igual =
+        antes.ventaEstado === estado && antes.ventaMotivo === motivo && antes.ventaNota === nota;
+      if (igual) return ventaDe(antes);
+      const despues = await tx.quote.update({
+        where: { id },
+        data: {
+          ventaEstado: estado,
+          ventaMotivo: motivo,
+          ventaNota: nota,
+          ventaAt: estado === null ? null : new Date(),
+          ventaPorId: estado === null ? null : actor.actorId,
+        },
+        select: VENTA,
+      });
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'cotizacion.venta_cambiada',
+          entidad: 'Quote',
+          entidadId: id,
+          // La auditoría guarda solo los campos que cambiaron. De la nota, nunca el texto.
+          antes: {
+            estado: antes.ventaEstado ?? SIN_MARCAR,
+            motivo: antes.ventaMotivo,
+            nota: antes.ventaNota === null ? null : NOTA_CON_TEXTO,
+          },
+          despues: {
+            estado: estado ?? SIN_MARCAR,
+            motivo,
+            nota: nota === null ? null : NOTA_CON_TEXTO,
+          },
+        },
+        tx,
+      );
+      return ventaDe(despues);
+    });
   }
 
   /**

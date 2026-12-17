@@ -70,6 +70,7 @@ model AdminUser {
   casosRetirados      SuccessCase[]         @relation("CasoRetiradoPor")
   importaciones       ImportJob[]
   movimientosStock    StockMovement[]
+  ventasMarcadas      Quote[]
 }
 
 model AdminSession {
@@ -661,16 +662,27 @@ model Quote {
   envioEstado     EstadoEnvioCotizacion @default(PENDIENTE)
   enviadaAt       DateTime?
   createdAt       DateTime              @default(now())
+  /// Cómo va la venta, lo marca comercial en el panel (docs/11 etapa 6). `null` = sin marcar.
+  ventaEstado     EstadoVenta?
+  /// Solo con `PERDIDA`.
+  ventaMotivo     MotivoPerdida?
+  /// Solo con el motivo `OTRO` (y entonces obligatoria). Se borra al suprimir al cliente.
+  ventaNota       String?
+  ventaAt         DateTime?
+  ventaPorId      String?               @db.Uuid
 
   conversacion Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   cliente      Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
   sesion       ClientSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  ventaPor     AdminUser?     @relation(fields: [ventaPorId], references: [id], onDelete: SetNull)
   items        QuoteItem[]
 
   @@index([conversationId])
   @@index([clientId])
   @@index([sessionId])
   @@index([createdAt])
+  @@index([ventaEstado])
+  @@index([ventaPorId])
 }
 
 /// Copia código, referencia, descripción y precio del momento: la cotización no cambia si
@@ -700,6 +712,22 @@ model QuoteItem {
 }
 
 /// Estado del correo de la cotización (lo lleva el worker, cola `cotizacion.enviar`).
+/// La venta de una cotización (docs/11 etapa 6, context/12 B94 punto 15).
+enum EstadoVenta {
+  EN_SEGUIMIENTO
+  GANADA
+  PERDIDA
+}
+
+/// Por qué se perdió una venta. `OTRO` lleva una nota corta.
+enum MotivoPerdida {
+  PRECIO
+  OTRO_PROVEEDOR
+  STOCK_O_ENTREGA
+  YA_NO_LO_NECESITA
+  OTRO
+}
+
 enum EstadoEnvioCotizacion {
   PENDIENTE
   ENVIADA

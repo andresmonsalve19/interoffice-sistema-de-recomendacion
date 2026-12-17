@@ -278,7 +278,9 @@ export class ClientesService {
       // que se escribió. Antes de cerrar las sesiones, que después ya no se pueden ubicar. Y las
       // que se mandaron a su correo desde cualquier otra sesión (un visitante que lo escribió).
       await tx.$executeRaw`
-        UPDATE "Quote" SET "enviadaA" = '{}'
+        UPDATE "Quote" SET "enviadaA" = '{}',
+          -- La nota de una venta perdida la escribe un admin y podría nombrar al cliente.
+          "ventaNota" = CASE WHEN "ventaMotivo" = 'OTRO' THEN ${TEXTO_SUPRIMIDO} ELSE NULL END
         WHERE "clientId" = ${id}::uuid
            OR "sessionId" IN (SELECT id FROM "ClientSession" WHERE "clientId" = ${id}::uuid)
            OR "sessionId" IN (SELECT "clientSessionId" FROM "OtpCode" WHERE "clientId" = ${id}::uuid)
