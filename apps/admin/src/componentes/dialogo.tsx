@@ -40,6 +40,20 @@ const ICONOS = {
       <path d="M11 18h2" />
     </>
   ),
+  /** Sobre: «Editar el correo» (Configuración). */
+  correo: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3.5 6.5l8.5 6.5 8.5-6.5" />
+    </>
+  ),
+  /** Flecha que vuelve: «¿Volver al texto original?». */
+  restaurar: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 4v5h5" />
+    </>
+  ),
   /** Escudo con visto: «¿Aplicar la importación?». */
   escudo: (
     <>
@@ -76,7 +90,13 @@ function Icono({ icono, peligro }: { icono: IconoDialogo; peligro: boolean }) {
   );
 }
 
-const ANCHOS = { normal: 'max-w-[640px]', ancho: 'max-w-[820px]', chico: 'max-w-[480px]' };
+const ANCHOS = {
+  normal: 'max-w-[640px]',
+  ancho: 'max-w-[820px]',
+  // El editor de un correo: el texto y la vista previa lado a lado (diseño `.modal.ancho`).
+  editor: 'max-w-[1040px]',
+  chico: 'max-w-[480px]',
+};
 
 interface Props {
   abierto: boolean;
@@ -92,7 +112,7 @@ interface Props {
    * `normal` (640 px) y `ancho` (820 px) llevan cabecera, cuerpo y pie fijos (`.modal`); `chico`
    * (480 px) es la pregunta corta, sin cabecera ni pie separados (`.modal.chico`).
    */
-  tamano?: 'normal' | 'ancho' | 'chico';
+  tamano?: 'normal' | 'ancho' | 'editor' | 'chico';
   /** Si se da, el diálogo es un formulario y el botón `submit` del pie lo envía. */
   alEnviar?: (evento: FormEvent<HTMLFormElement>) => void;
   /** Mientras se envía: Escape y el fondo no lo cierran. */

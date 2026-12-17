@@ -8,6 +8,8 @@ import {
   TEXTO_HABEAS_DATA,
   type ValoresAjustes,
   VERSION_HABEAS_DATA,
+  CORREOS_EDITABLES,
+  GRUPOS_AJUSTES,
 } from '@interoffice/shared';
 import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
@@ -41,6 +43,9 @@ export class AjustesController {
       ...(await this.ajustes.todo()),
       // Solo a la vista (decisión del usuario): se cambia en el sistema con su versión.
       autorizacion: { texto: TEXTO_HABEAS_DATA, version: VERSION_HABEAS_DATA },
+      // Los topes, los originales y las palabras de cada correo: el panel no depende de
+      // @interoffice/shared (su imagen no lo trae) y valida con los mismos que la API.
+      definiciones: { grupos: GRUPOS_AJUSTES, correos: CORREOS_EDITABLES },
     };
   }
 

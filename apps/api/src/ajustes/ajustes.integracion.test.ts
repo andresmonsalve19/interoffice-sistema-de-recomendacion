@@ -10,6 +10,10 @@ interface Todo {
   correos: Record<string, { texto: { asuntos: string[]; cuerpo: string }; editado: boolean }>;
   frenos: Record<string, boolean>;
   autorizacion: { texto: string; version: string };
+  definiciones: {
+    grupos: Record<string, Record<string, unknown>>;
+    correos: Record<string, { requerida: string }>;
+  };
 }
 
 describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () => {
@@ -26,6 +30,13 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         const inicial = cuerpo<Todo>(await enviar('GET', '/admin-api/configuracion'));
         expect(inicial.grupos['seguridad']).toEqual(valoresOriginales('seguridad'));
         expect(inicial.autorizacion.version).toMatch(/\S/);
+        expect(inicial.definiciones.grupos['seguridad']?.['minutosSinUso']).toEqual({
+          tipo: 'numero',
+          min: 5,
+          max: 30,
+          original: 30,
+        });
+        expect(inicial.definiciones.correos['cotizacion']?.requerida).toBe('numero');
 
         const seguridad = { ...valoresOriginales('seguridad'), minutosSinUso: 15 };
         const ruta = '/admin-api/configuracion/grupos/seguridad';

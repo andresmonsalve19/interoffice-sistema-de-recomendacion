@@ -1,0 +1,202 @@
+/**
+ * «Configuración» del panel (docs/11 etapa 7, ADR-042): lo que devuelve la API y las cuentas de
+ * los formularios, sin React (se prueban aparte). El panel no depende de `@interoffice/shared`
+ * (su imagen no lo trae): los topes, los textos originales y las palabras de cada correo llegan
+ * con la configuración, y la API los vuelve a revisar al guardar.
+ */
+
+export type NombreGrupo =
+  'empresa' | 'cotizacion' | 'clientes' | 'seguridad' | 'ia' | 'importaciones';
+
+export type IdCorreo =
+  | 'contrasena_creada'
+  | 'enlace_recuperacion'
+  | 'contrasena_cambiada'
+  | 'cotizacion'
+  | 'alerta_gasto';
+
+export type Interruptor = 'evaluador' | 'comentariosOptimizador' | 'memoriaDesdeConversacion';
+
+export type DefinicionAjuste =
+  | { tipo: 'numero'; min: number; max: number; original: number }
+  | {
+      tipo: 'texto';
+      max: number;
+      original: string | null;
+      opcional?: true;
+      correo?: true;
+      telefono?: true;
+    }
+  | { tipo: 'interruptor'; original: boolean };
+
+export type ValorAjuste = string | number | boolean | null;
+
+export interface DefinicionCorreo {
+  nombre: string;
+  para: string;
+  cuando: string;
+  /** Etiqueta y texto original de cada asunto. */
+  asuntos: [etiqueta: string, original: string][];
+  cuerpo: string;
+  /** Clave, descripción y ejemplo de cada palabra entre llaves. */
+  variables: [clave: string, descripcion: string, ejemplo: string][];
+  requerida: string;
+  porque: string;
+  adjunto: string | null;
+}
+
+export interface TextoCorreo {
+  asuntos: string[];
+  cuerpo: string;
+}
+
+/** Lo que devuelve `GET /admin-api/configuracion`. */
+export interface TodoAjustes {
+  grupos: Record<NombreGrupo, Record<string, ValorAjuste>>;
+  correos: Record<IdCorreo, { texto: TextoCorreo; editado: boolean }>;
+  /** Interruptores de la IA que el `.env` del servidor deja apagados. */
+  frenos: Record<Interruptor, boolean>;
+  autorizacion: { texto: string; version: string };
+  definiciones: {
+    grupos: Record<NombreGrupo, Record<string, DefinicionAjuste>>;
+    correos: Record<IdCorreo, DefinicionCorreo>;
+  };
+}
+
+/** Lo que devuelve `GET /admin-api/configuracion/comercial`. */
+export interface AjustesComercial {
+  correoCopiaCotizaciones: string | null;
+  updatedAt: string | null;
+}
+
+/** Los valores de un formulario: los números y los textos como se escriben. */
+export type Borrador = Record<string, string | boolean>;
+export type Definiciones = Record<string, DefinicionAjuste>;
+
+/** Los valores guardados como borrador de formulario (`null` queda vacío). */
+export function aBorrador(valores: Record<string, ValorAjuste>): Borrador {
+  return Object.fromEntries(
+    Object.entries(valores).map(([campo, valor]) => [
+      campo,
+      typeof valor === 'boolean' ? valor : valor === null ? '' : String(valor),
+    ]),
+  );
+}
+
+/**
+ * El error de un campo, o `null`: el rango de los números, los vacíos y el largo. El formato del
+ * correo y del teléfono lo revisa la API, que devuelve el error de su campo.
+ */
+export function errorCampo(def: DefinicionAjuste, valor: string | boolean): string | null {
+  if (def.tipo === 'interruptor') return null;
+  const texto = String(valor).trim();
+  if (def.tipo === 'numero') {
+    const n = Number(texto);
+    if (!/^\d+$/.test(texto) || n < def.min || n > def.max) {
+      return `Escriba un número entero entre ${def.min} y ${def.max}.`;
+    }
+    return null;
+  }
+  if (texto === '') return def.opcional ? null : 'Este campo no puede quedar vacío.';
+  if (texto.length > def.max) return `Escriba hasta ${def.max} caracteres.`;
+  return null;
+}
+
+/** Los errores del formulario de un grupo, por campo. */
+export function erroresGrupo(defs: Definiciones, borrador: Borrador): Record<string, string> {
+  const errores: Record<string, string> = {};
+  for (const [campo, def] of Object.entries(defs)) {
+    const error = errorCampo(def, borrador[campo] ?? '');
+    if (error) errores[campo] = error;
+  }
+  return errores;
+}
+
+/** El cuerpo de `PUT grupos/:grupo`: números como números, un texto opcional vacío como `null`. */
+export function cuerpoGrupo(defs: Definiciones, borrador: Borrador): Record<string, ValorAjuste> {
+  return Object.fromEntries(
+    Object.entries(defs).map(([campo, def]): [string, ValorAjuste] => {
+      const valor = borrador[campo] ?? '';
+      if (def.tipo === 'interruptor') return [campo, valor === true];
+      if (def.tipo === 'numero') return [campo, Number(String(valor).trim())];
+      const texto = String(valor).trim();
+      return [campo, texto === '' && def.opcional ? null : texto];
+    }),
+  );
+}
+
+/** ¿El formulario cambió algo de lo guardado? */
+export function hayCambios(defs: Definiciones, guardado: Borrador, borrador: Borrador): boolean {
+  const antes = cuerpoGrupo(defs, guardado);
+  const despues = cuerpoGrupo(defs, borrador);
+  return Object.keys(despues).some((campo) => antes[campo] !== despues[campo]);
+}
+
+// ─── Correos ────────────────────────────────────────────────────────────────────────────────
+
+/** Las palabras entre llaves de un texto (como `variablesEn` de la API). */
+function variablesEn(texto: string): string[] {
+  return [...texto.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]!);
+}
+
+/**
+ * Llena las palabras entre llaves y deja dos saltos donde hubo tres o más (como `rellenarCorreo`
+ * de la API, que es lo que se envía).
+ */
+export function rellenar(texto: string, valores: Readonly<Record<string, string>>): string {
+  return texto
+    .replace(/\{([a-z_]+)\}/g, (marca, clave: string) => valores[clave] ?? marca)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** El asunto y el texto con los valores de ejemplo, para la vista previa del editor. */
+export function vistaPrevia(
+  def: DefinicionCorreo,
+  texto: TextoCorreo,
+): { asunto: string; cuerpo: string } {
+  const ejemplos = Object.fromEntries(def.variables.map(([clave, , ej]) => [clave, ej]));
+  return {
+    asunto: rellenar(texto.asuntos[0] ?? '', ejemplos),
+    cuerpo: rellenar(texto.cuerpo, ejemplos),
+  };
+}
+
+/** Lo que impide guardar el correo (lo mismo que revisa la API, en sus palabras). */
+export function problemasEditor(def: DefinicionCorreo, texto: TextoCorreo): string[] {
+  const problemas: string[] = [];
+  if (texto.asuntos.some((a) => a.trim() === '')) problemas.push('Escriba el asunto.');
+  if (texto.cuerpo.trim() === '') problemas.push('Escriba el texto del correo.');
+  const conocidas = new Set(def.variables.map(([clave]) => clave));
+  const extranas = [
+    ...new Set(
+      [...texto.asuntos, texto.cuerpo].flatMap(variablesEn).filter((v) => !conocidas.has(v)),
+    ),
+  ];
+  if (extranas.length > 0) {
+    problemas.push(
+      `Este correo no conoce ${extranas.map((v) => `{${v}}`).join(', ')}: use solo las palabras de la lista.`,
+    );
+  }
+  if (!variablesEn(texto.cuerpo).includes(def.requerida)) {
+    problemas.push(`Falta {${def.requerida}} en el texto: ${def.porque}`);
+  }
+  return problemas;
+}
+
+/** El texto con que vino el correo. */
+export function textoOriginalDe(def: DefinicionCorreo): TextoCorreo {
+  return { asuntos: def.asuntos.map(([, original]) => original), cuerpo: def.cuerpo };
+}
+
+/** Pone `marca` entre `inicio` y `fin` del texto; devuelve el texto y dónde queda el cursor. */
+export function insertar(
+  texto: string,
+  inicio: number,
+  fin: number,
+  marca: string,
+): { texto: string; cursor: number } {
+  const a = Math.max(0, Math.min(inicio, texto.length));
+  const b = Math.max(a, Math.min(fin, texto.length));
+  return { texto: texto.slice(0, a) + marca + texto.slice(b), cursor: a + marca.length };
+}
