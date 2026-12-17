@@ -142,6 +142,7 @@ function VentanaPeriodo({
     Math.min(maximo, Math.max(indiceMes(elegido.rango.hasta), indiceMes(elegido.rango.desde) + 1)),
   );
   const ventana = useRef<HTMLDivElement>(null);
+  const idRecientes = useId();
 
   // Al abrir, el foco va al periodo elegido (como un grupo de opciones).
   useEffect(() => {
@@ -215,21 +216,25 @@ function VentanaPeriodo({
         onKeyDown={tecla}
         className="absolute top-[calc(100%+8px)] left-0 z-[21] grid w-[min(820px,calc(100vw-2.5rem))] overflow-hidden rounded-2xl border border-filete bg-white shadow-[0_18px_48px_rgba(27,31,59,.18),0_2px_6px_rgba(27,31,59,.08)] md:grid-cols-[210px_1fr]"
       >
-        <div
-          role="radiogroup"
-          aria-label="Periodos rápidos"
-          className="flex max-h-48 flex-col gap-0.5 overflow-y-auto border-b border-filete bg-sol px-2 py-3 md:max-h-[480px] md:border-r md:border-b-0"
-        >
+        {/* Dos grupos con su nombre: el lector no oye cada periodo dos veces sin saber de cuál. */}
+        <div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto border-b border-filete bg-sol px-2 py-3 md:max-h-[480px] md:border-r md:border-b-0">
           {recientes.length > 0 ? (
             <>
-              <span className="px-2.5 pt-2 pb-1 text-xs font-bold tracking-[0.04em] text-suave uppercase">
-                Usados hace poco
-              </span>
-              {recientes.map((id) => opcion(id, 'recientes'))}
+              <div role="radiogroup" aria-labelledby={idRecientes} className="contents">
+                <span
+                  id={idRecientes}
+                  className="px-2.5 pt-2 pb-1 text-xs font-bold tracking-[0.04em] text-suave uppercase"
+                >
+                  Usados hace poco
+                </span>
+                {recientes.map((id) => opcion(id, 'recientes'))}
+              </div>
               <span aria-hidden="true" className="mx-2.5 my-1.5 h-px bg-filete" />
             </>
           ) : null}
-          {IDS_PERIODO.map((id) => opcion(id, 'periodos'))}
+          <div role="radiogroup" aria-label="Periodos rápidos" className="contents">
+            {IDS_PERIODO.map((id) => opcion(id, 'periodos'))}
+          </div>
         </div>
         <div className="flex flex-col gap-3.5 px-5 pt-4 pb-[18px]">
           <div className="relative grid gap-7 sm:grid-cols-2">
