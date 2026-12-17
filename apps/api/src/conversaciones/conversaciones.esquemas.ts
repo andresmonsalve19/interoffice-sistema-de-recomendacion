@@ -1,6 +1,6 @@
 import { EstadoConversacion, EstadoVenta, MotivoPerdida, ValorFeedback } from '@interoffice/db';
 import { z } from 'zod';
-import { uuid } from '../comun/esquemas.js';
+import { texto, uuid } from '../comun/esquemas.js';
 import { booleanoQuery, camposPaginacion } from '../comun/paginacion.js';
 import { DESFASE_COLOMBIA_MS } from '../gasto/periodos.js';
 
@@ -84,7 +84,9 @@ export const esquemaVenta = z
   .strictObject({
     estado: z.enum([...Object.values(EstadoVenta), SIN_MARCAR]),
     motivo: z.enum(MotivoPerdida).optional(),
-    nota: z.string().trim().min(1).max(MAX_NOTA_VENTA).optional(),
+    // Como los demás textos del panel: espacios normalizados y sin caracteres invisibles ni de
+    // control (un NUL daría un 500 en PostgreSQL; un U+202E mostraría otra cosa).
+    nota: texto(MAX_NOTA_VENTA).optional(),
   })
   .refine((v) => (v.estado === 'PERDIDA') === (v.motivo !== undefined), {
     message: 'Elija el motivo solo cuando la venta se perdió.',

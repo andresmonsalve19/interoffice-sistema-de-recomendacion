@@ -711,7 +711,6 @@ model QuoteItem {
   @@index([bundleId])
 }
 
-/// Estado del correo de la cotización (lo lleva el worker, cola `cotizacion.enviar`).
 /// La venta de una cotización (docs/11 etapa 6, context/12 B94 punto 15).
 enum EstadoVenta {
   EN_SEGUIMIENTO
@@ -728,6 +727,7 @@ enum MotivoPerdida {
   OTRO
 }
 
+/// Estado del correo de la cotización (lo lleva el worker, cola `cotizacion.enviar`).
 enum EstadoEnvioCotizacion {
   PENDIENTE
   ENVIADA

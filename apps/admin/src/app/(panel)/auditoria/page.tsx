@@ -35,7 +35,14 @@ import {
   valorLegible,
 } from '../../../lib/auditoria';
 import { fechaHora24, numero } from '../../../lib/catalogo';
-import { AVISO_FECHAS, conFechasEnOrden } from '../../../lib/conversaciones';
+import {
+  AVISO_FECHAS,
+  conFechasEnOrden,
+  type EstadoVenta,
+  type MotivoPerdida,
+  NOMBRE_MOTIVO_PERDIDA,
+  NOMBRE_VENTA,
+} from '../../../lib/conversaciones';
 import { useConsulta, useEnvio } from '../../../lib/datos';
 import { consulta, leerFiltros } from '../../../lib/filtros';
 import { useSesion } from '../../../lib/sesion';
@@ -218,18 +225,22 @@ function Auditoria() {
       {/* Diseño `.candado`: el conteo junto a un candado, porque nada se puede cambiar. */}
       <p className="flex items-center gap-2.5 text-sm text-suave">
         <Candado />
-        <span role="status">
-          {primera.cargando
-            ? 'Cargando la auditoría…'
-            : primera.datos
-              ? `${
-                  extra
-                    ? `Se cargaron ${numero(extra.ultimas)} registros más; van ${numero(filas.length)}`
-                    : `${numero(filas.length)} ${filas.length === 1 ? 'registro' : 'registros'}`
-                }${siguiente ? ' (hay más antiguos)' : ''}. Los registros no se pueden editar ni borrar.${
-                  intercambiadas ? AVISO_FECHAS : ''
-                }`
-              : ''}
+        <span>
+          <span role="status">
+            {primera.cargando
+              ? 'Cargando la auditoría…'
+              : primera.datos
+                ? `${
+                    extra
+                      ? `Se cargaron ${numero(extra.ultimas)} registros más; van ${numero(filas.length)}`
+                      : `${numero(filas.length)} ${filas.length === 1 ? 'registro' : 'registros'}`
+                  }${siguiente ? ' (hay más antiguos)' : ''}.${intercambiadas ? AVISO_FECHAS : ''}`
+                : ''}
+          </span>
+          {/* Fuera de la región viva: no se repite cada vez que se filtra. */}
+          {primera.datos && !primera.cargando
+            ? ' Los registros no se pueden editar ni borrar.'
+            : null}
         </span>
       </p>
 
@@ -362,7 +373,7 @@ function Registro({
       </td>
       <td className={TD}>
         {lista.length === 0 ? (
-          <SinDato texto="Sin cambios de datos" />
+          <span className="text-[13px] text-suave">Sin cambios de datos</span>
         ) : (
           <Cambios fila={fila} lista={lista} />
         )}
@@ -384,9 +395,8 @@ const MONO = 'font-mono text-[13px] text-suave';
 function Cambios({ fila, lista }: { fila: FilaAuditoria; lista: ReturnType<typeof cambios> }) {
   const [abierta, setAbierta] = useState(false);
   const id = useId();
-  const resumen = `${numero(lista.length)} ${lista.length === 1 ? 'cambio' : 'cambios'}${
-    fila.antes === null ? ' (nuevo)' : fila.despues === null ? ' (borrado)' : ''
-  }`;
+  // Diseño: «1 cambio». Si el registro es nuevo o borrado, lo dice cada campo al abrirlo.
+  const resumen = `${numero(lista.length)} ${lista.length === 1 ? 'cambio' : 'cambios'}`;
   return (
     <>
       <button
@@ -397,6 +407,10 @@ function Cambios({ fila, lista }: { fila: FilaAuditoria; lista: ReturnType<typeo
         className={`inline-flex min-h-11 cursor-pointer items-center rounded-sm font-bold text-indigo underline underline-offset-3 hover:text-indigo-osc ${FOCO}`}
       >
         {abierta ? 'Ocultar los cambios' : resumen}
+        <span className="sr-only">
+          {' '}
+          de «{nombreAccion(fila.accion)}», {fechaHora24(fila.fecha)}
+        </span>
       </button>
       <dl
         id={id}
@@ -411,25 +425,25 @@ function Cambios({ fila, lista }: { fila: FilaAuditoria; lista: ReturnType<typeo
                 <>
                   Nuevo:{' '}
                   <span className="font-semibold text-ok-texto">
-                    {valorLegible(cambio.despues)}
+                    {valorVisible(fila.entidad, cambio.campo, cambio.despues)}
                   </span>
                 </>
               ) : fila.despues === null ? (
                 <>
                   Borrado:{' '}
                   <del className="text-error-texto decoration-error-texto/40">
-                    {valorLegible(cambio.antes)}
+                    {valorVisible(fila.entidad, cambio.campo, cambio.antes)}
                   </del>
                 </>
               ) : (
                 <>
                   Antes:{' '}
                   <del className="text-error-texto decoration-error-texto/40">
-                    {valorLegible(cambio.antes)}
+                    {valorVisible(fila.entidad, cambio.campo, cambio.antes)}
                   </del>
                   . Después:{' '}
                   <ins className="font-semibold text-ok-texto no-underline">
-                    {valorLegible(cambio.despues)}
+                    {valorVisible(fila.entidad, cambio.campo, cambio.despues)}
                   </ins>
                 </>
               )}
@@ -439,6 +453,17 @@ function Cambios({ fila, lista }: { fila: FilaAuditoria; lista: ReturnType<typeo
       </dl>
     </>
   );
+}
+
+/** Como `valorLegible`, pero los valores de la venta con los nombres del panel («Ganada»). */
+function valorVisible(entidad: string, campo: string, valor: unknown): string {
+  if (entidad === 'Quote' && typeof valor === 'string') {
+    if (campo === 'estado' && valor in NOMBRE_VENTA) return NOMBRE_VENTA[valor as EstadoVenta];
+    if (campo === 'motivo' && valor in NOMBRE_MOTIVO_PERDIDA) {
+      return NOMBRE_MOTIVO_PERDIDA[valor as MotivoPerdida];
+    }
+  }
+  return valorLegible(valor);
 }
 
 function Candado() {

@@ -102,7 +102,7 @@ export default function PaginaConversacion() {
             {NOMBRE_ESTADO_CONVERSACION[datos.estado]}
           </Etiqueta>
           <Etiqueta>Lista {datos.lista}</Etiqueta>
-          {datos.cliente?.esPrueba ? <Etiqueta tono="apagado">Dato de prueba</Etiqueta> : null}
+          {datos.cliente?.esPrueba ? <Etiqueta>Dato de prueba</Etiqueta> : null}
         </div>
         <p className="text-suave">
           {datos.cliente ? (
@@ -145,7 +145,8 @@ export default function PaginaConversacion() {
               <ol
                 tabIndex={0}
                 aria-label="Mensajes de la conversación"
-                className={`flex max-h-[560px] flex-col gap-3 overflow-auto rounded-sm pr-1.5 ${FOCO}`}
+                // En el celular, como mucho dos tercios de la pantalla: el resto de la página sigue a la vista.
+                className={`flex max-h-[min(560px,65dvh)] flex-col gap-3 overflow-auto overscroll-contain rounded-sm pr-1.5 ${FOCO}`}
               >
                 {datos.mensajes.map((mensaje) => (
                   <Burbuja
@@ -370,7 +371,6 @@ function Burbuja({
   const comentarios = calificaciones.filter((c) => c.comentario);
   return (
     <li
-      aria-label={`${NOMBRE_ROL[mensaje.rol]}, ${fechaHora24(mensaje.createdAt)}`}
       className={`max-w-[82%] rounded-[14px] px-3.5 py-3 leading-normal ${
         delCliente
           ? 'self-end rounded-br-[4px] bg-indigo text-white'
@@ -379,7 +379,12 @@ function Burbuja({
             : 'self-start border border-dashed border-filete bg-white text-tinta'
       }`}
     >
-      <p className="break-words whitespace-pre-wrap">{mensaje.contenido}</p>
+      <p className="break-words whitespace-pre-wrap">
+        <span className="sr-only">
+          {NOMBRE_ROL[mensaje.rol]}, {fechaHora24(mensaje.createdAt)}:{' '}
+        </span>
+        {mensaje.contenido}
+      </p>
       <small className="mt-1.5 block text-xs opacity-80">{meta.join(' · ')}</small>
       {comentarios.map((c) => (
         <small key={c.id} className="mt-1 block text-xs whitespace-pre-line opacity-90">
@@ -462,6 +467,7 @@ function Rubrica({
         ) : (
           <Etiqueta tono={conFallas ? 'alerta' : 'bien'}>
             <span className="cifra">{notaDe5(puntaje)}</span>
+            {conFallas ? <span className="sr-only">, con fallas</span> : null}
           </Etiqueta>
         )
       }
@@ -513,7 +519,7 @@ function Rubrica({
                   puntajes se conservan porque no contienen datos personales.
                 </p>
               ) : null}
-              <Tabla titulo="Puntaje por criterio">
+              <Tabla titulo="Puntaje por criterio" anchoMinimo={520}>
                 <Encabezado>
                   <th scope="col" className={`${TH} w-[38%]`}>
                     Criterio
@@ -596,8 +602,8 @@ function BarraPuntaje({ puntaje }: { puntaje: number }) {
         />
       </span>
       {numero(puntaje)}
-      {falla ? <span className="text-xs font-semibold text-error">Falla</span> : null}
       <span className="sr-only"> de {PUNTAJE_MAXIMO_CRITERIO}</span>
+      {falla ? <span className="text-xs font-semibold text-error">Falla</span> : null}
     </span>
   );
 }

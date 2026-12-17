@@ -13,6 +13,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { OPCIONES_EVALUADOR_DEFECTO } from '../evaluador/evaluador.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado } from '../comun/bd.js';
+import { ErrorApi } from '../comun/error-api.js';
 import { rango } from '../comun/paginacion.js';
 import { ENTORNO, PRISMA } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
@@ -53,6 +54,8 @@ const CLIENTE = { select: { id: true, nombre: true, esPrueba: true } } as const;
 
 /** Lo que queda en la auditoría de una nota de la venta: que había texto, nunca el texto. */
 export const NOTA_CON_TEXTO = 'con texto (no se guarda aquí)';
+/** La nota tenía texto y se cambió por otro: tampoco se guarda ninguno de los dos. */
+export const NOTA_CAMBIADA = 'texto cambiado (no se guarda aquí)';
 
 /** La venta de una cotización, con quién la marcó (docs/11 etapa 6). */
 const VENTA = {
@@ -328,7 +331,18 @@ export class ConversacionesService {
         _count: { select: { items: true } },
       },
     });
-    const total = await this.bd.quote.count({ where });
+    const [total, sumas] = await Promise.all([
+      this.bd.quote.count({ where }),
+      // Unidades de cada cotización (diseño: «Ítems» suma las cantidades de sus líneas).
+      filas.length === 0
+        ? Promise.resolve([])
+        : this.bd.quoteItem.groupBy({
+            by: ['quoteId'],
+            where: { quoteId: { in: filas.map((f) => f.id) } },
+            _sum: { cantidad: true },
+          }),
+    ]);
+    const unidades = new Map(sumas.map((s) => [s.quoteId, s._sum.cantidad ?? 0]));
     return {
       filas: filas.map(
         ({
@@ -351,6 +365,7 @@ export class ConversacionesService {
           iva: pesos(iva),
           total: pesos(fila.total),
           items: _count.items,
+          unidades: unidades.get(fila.id) ?? 0,
           // El listado no repite los correos: dice a cuántos y cómo va el envío.
           destinatarios: enviadaA.length,
           envioEstado: estadoDelEnvio(enviadaA, envioEstado),
@@ -454,11 +469,23 @@ export class ConversacionesService {
   async cambiarVenta(id: string, cuerpo: CuerpoVenta, actor: Actor) {
     return this.bd.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Quote" WHERE id = ${id}::uuid FOR UPDATE`;
-      const antes = await tx.quote.findUnique({ where: { id }, select: VENTA });
+      const antes = await tx.quote.findUnique({
+        where: { id },
+        select: { ...VENTA, clientId: true },
+      });
       if (!antes) throw noEncontrado(NO_EXISTE_COTIZACION);
       const estado = cuerpo.estado === SIN_MARCAR ? null : cuerpo.estado;
       const motivo = cuerpo.motivo ?? null;
       const nota = cuerpo.nota ?? null;
+      // Sin cliente (se suprimió, o es de antes de la contraseña) ninguna supresión futura
+      // alcanzaría la nota: no se escribe una nueva.
+      if (nota !== null && nota !== antes.ventaNota && antes.clientId === null) {
+        throw new ErrorApi(
+          409,
+          'cotizacion_sin_cliente',
+          'Esta cotización no tiene cliente: no se le puede escribir una nota. Elija otro motivo.',
+        );
+      }
       const igual =
         antes.ventaEstado === estado && antes.ventaMotivo === motivo && antes.ventaNota === nota;
       if (igual) return ventaDe(antes);
@@ -488,7 +515,13 @@ export class ConversacionesService {
           despues: {
             estado: estado ?? SIN_MARCAR,
             motivo,
-            nota: nota === null ? null : NOTA_CON_TEXTO,
+            // Si solo cambió el texto, otra marca: así la fila dice que la nota cambió.
+            nota:
+              nota === null
+                ? null
+                : antes.ventaNota !== null && antes.ventaNota !== nota
+                  ? NOTA_CAMBIADA
+                  : NOTA_CON_TEXTO,
           },
         },
         tx,

@@ -102,7 +102,8 @@ function Cotizaciones() {
             lista: valorDe(valores, 'lista'),
             desde: valorDe(valores, 'desde'),
             hasta: valorDe(valores, 'hasta'),
-            numero: valorDe(valores, 'numero'),
+            // «N.º 000059», «000059» o «59»: lo mismo (el panel muestra los ceros, la API no).
+            numero: valorDe(valores, 'numero').replace(/\D/g, '').replace(/^0+/, ''),
             venta: valorDe(valores, 'venta'),
             // El cliente no es un campo del formulario: se conserva el de la dirección.
             clienteId: filtros.clienteId,
@@ -131,8 +132,8 @@ function Cotizaciones() {
           etiqueta="Número"
           name="numero"
           inputMode="numeric"
-          pattern="[1-9][0-9]{0,8}"
           autoComplete="off"
+          ayuda="Con o sin ceros: 59 o 000059."
           defaultValue={filtros.numero}
         />
         {/* La venta (docs/11 tarea 6.3). */}
@@ -219,9 +220,12 @@ function Cotizaciones() {
             {datos.filas.map((fila) => (
               <tr key={fila.id} className={FILA}>
                 <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                  <Link href={`/cotizaciones/${fila.id}`} className={`${ENLACE_FILA} cifra`}>
-                    <span className="sr-only">Cotización </span>
+                  <Link
+                    href={`/cotizaciones/${fila.id}`}
+                    className={`${ENLACE_FILA} font-mono text-[13px]`}
+                  >
                     {numeroCotizacion(fila.numero)}
+                    <span className="sr-only">, abrir la cotización</span>
                   </Link>
                 </th>
                 <td className={`${TD} cifra whitespace-nowrap`}>{fechaCorta(fila.createdAt)}</td>
@@ -229,7 +233,8 @@ function Cotizaciones() {
                   {fila.cliente ? fila.cliente.nombre : <SinDato texto="Sin identificar" />}
                 </td>
                 <td className={`${TD} whitespace-nowrap`}>Lista {fila.lista}</td>
-                <td className={`${TD} text-right tabular-nums`}>{numero(fila.items)}</td>
+                {/* Diseño: «Ítems» son las unidades (6 + 4 + 2 = 12). */}
+                <td className={`${TD} text-right tabular-nums`}>{numero(fila.unidades)}</td>
                 <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
                   {pesos(fila.subtotal)}
                 </td>

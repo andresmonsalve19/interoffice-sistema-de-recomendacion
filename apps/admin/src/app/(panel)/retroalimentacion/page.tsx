@@ -110,7 +110,7 @@ function Retroalimentacion() {
         />
       ) : null}
 
-      <Resumen resumen={datos?.resumen ?? null} />
+      <Resumen resumen={datos?.resumen ?? null} fallo={Boolean(retro.error) && !datos} />
 
       <p role="status" className={AYUDA}>
         {retro.cargando
@@ -130,7 +130,7 @@ function Retroalimentacion() {
             <ul
               aria-label="Calificaciones"
               aria-busy={retro.cargando}
-              className={`flex flex-col gap-3 ${retro.cargando ? 'opacity-60' : ''}`}
+              className={`flex flex-col gap-3 ${retro.cargando ? 'opacity-90' : ''}`}
             >
               {datos.filas.map((fila) => (
                 <Voto key={fila.id} fila={fila} />
@@ -156,14 +156,16 @@ function Voto({ fila }: { fila: RetroFila }) {
   const util = fila.valor === 'UP';
   const delAsesor = fila.mensaje?.rol === 'ASISTENTE';
   return (
-    <li className="flex flex-col gap-2.5 rounded-xl border border-filete bg-white px-[18px] py-4">
-      <article className="contents">
+    <li>
+      <article className="flex flex-col gap-2.5 rounded-xl border border-filete bg-white px-[18px] py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2
             className={`inline-flex items-center gap-1.5 text-base font-bold ${util ? 'text-ok' : 'text-error'}`}
           >
             <Pulgar arriba={util} />
             {NOMBRE_RETRO[fila.valor]}
+            {/* Para navegar por encabezados: cada tarjeta se distingue. */}
+            <span className="sr-only">, {fechaHora24(fila.createdAt)}</span>
           </h2>
           <span className={`cifra ${AYUDA}`}>
             {fechaHora24(fila.createdAt).replace(' ', ', ')} ·{' '}
@@ -172,9 +174,14 @@ function Voto({ fila }: { fila: RetroFila }) {
         </div>
         <div>
           <span className={ETQ}>Comentario</span>
-          <blockquote className="mt-1 rounded-r-lg border-l-[3px] border-[#c9bfa6] bg-sol px-3.5 py-2.5 wrap-anywhere whitespace-pre-line text-tinta">
-            {fila.comentario ?? 'Sin comentario'}
-          </blockquote>
+          {fila.comentario === null ? (
+            // Sin la caja de cita: no es algo que el cliente escribió.
+            <p className="mt-1 text-suave">Sin comentario</p>
+          ) : (
+            <blockquote className="mt-1 rounded-r-lg border-l-[3px] border-[#c9bfa6] bg-sol px-3.5 py-2.5 wrap-anywhere whitespace-pre-line text-tinta">
+              {fila.comentario}
+            </blockquote>
+          )}
         </div>
         <div>
           <span className={ETQ}>
@@ -236,7 +243,14 @@ function Pulgar({ arriba }: { arriba: boolean }) {
  * «Resumen del periodo» (diseño): útiles y no útiles con los filtros de fecha y comentario (no el
  * de calificación), en texto y en una barra. Siempre ocupa su lugar, también mientras carga.
  */
-function Resumen({ resumen }: { resumen: { positivas: number; negativas: number } | null }) {
+function Resumen({
+  resumen,
+  fallo,
+}: {
+  resumen: { positivas: number; negativas: number } | null;
+  /** La consulta falló sin datos anteriores: no se queda en «Cargando…». */
+  fallo: boolean;
+}) {
   const positivas = resumen?.positivas ?? 0;
   const negativas = resumen?.negativas ?? 0;
   const total = positivas + negativas;
@@ -247,7 +261,7 @@ function Resumen({ resumen }: { resumen: { positivas: number; negativas: number 
         Tiene en cuenta las fechas y el comentario elegidos, pero no la calificación.
       </p>
       {resumen === null ? (
-        <p className="text-suave">Cargando…</p>
+        <p className="text-suave">{fallo ? 'No se pudo cargar el resumen.' : 'Cargando…'}</p>
       ) : total === 0 ? (
         <p className="text-suave">Aún no hay calificaciones en este periodo.</p>
       ) : (

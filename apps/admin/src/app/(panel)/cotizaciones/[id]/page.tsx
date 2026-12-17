@@ -106,7 +106,9 @@ export default function PaginaCotizacion() {
           <Seccion titulo="Datos de la cotización">
             <dl className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)] gap-x-3.5 gap-y-2.5">
               <dt className="text-suave">Número</dt>
-              <dd className="cifra font-semibold">{numeroCotizacion(datos.numero)}</dd>
+              <dd className="font-mono text-[13px] font-semibold">
+                {numeroCotizacion(datos.numero)}
+              </dd>
               <dt className="text-suave">Fecha</dt>
               <dd className="cifra font-semibold">{fechaConComa(datos.createdAt)}</dd>
               <dt className="text-suave">Cliente</dt>
@@ -168,7 +170,7 @@ export default function PaginaCotizacion() {
             key={datos.id}
             cotizacionId={datos.id}
             venta={datos.venta}
-            alGuardar={cotizacion.recargar}
+            conCliente={datos.cliente !== null}
           />
         </div>
 
@@ -248,13 +250,17 @@ type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
  */
 function Venta({
   cotizacionId,
-  venta,
-  alGuardar,
+  venta: inicial,
+  conCliente,
 }: {
   cotizacionId: string;
   venta: VentaCotizacion;
-  alGuardar: () => void;
+  /** Sin cliente (se suprimió) no se escribe una nota: la API la rechaza. */
+  conCliente: boolean;
 }) {
+  // La venta guardada sale de la respuesta del cambio: volver a pedir la cotización dejaría
+  // otra lectura en la auditoría.
+  const [venta, setVenta] = useState<VentaCotizacion>(inicial);
   const { pedir } = useSesion();
   const { ocupado, ejecutar } = useEnvio();
   const [estado, setEstado] = useState<EstadoVenta>(venta.estado);
@@ -296,13 +302,16 @@ function Venta({
         ...(perdida && motivo === 'OTRO' ? { nota: notaLimpia } : {}),
       };
       try {
-        await pedir(`cotizaciones/${segmento(cotizacionId)}/venta`, {
-          metodo: 'PUT',
-          cuerpo,
-          accion: 'marcar la venta',
-        });
-        setMensaje({ texto: `Guardado: ${NOMBRE_VENTA[estado].toLowerCase()}.`, tono: 'exito' });
-        alGuardar();
+        const guardada = await pedir<VentaCotizacion>(
+          `cotizaciones/${segmento(cotizacionId)}/venta`,
+          {
+            metodo: 'PUT',
+            cuerpo,
+            accion: 'marcar la venta',
+          },
+        );
+        setVenta(guardada);
+        setMensaje({ texto: `Se guardó la venta: ${NOMBRE_VENTA[estado]}.`, tono: 'exito' });
       } catch (falla) {
         const porCampo = erroresPorCampo(falla);
         if (porCampo.motivo || porCampo.nota) {
@@ -326,25 +335,43 @@ function Venta({
           etiqueta="¿Cómo va la venta?"
           name="estado"
           value={estado}
-          onChange={(e) => setEstado(e.target.value as EstadoVenta)}
+          onChange={(e) => {
+            setEstado(e.target.value as EstadoVenta);
+            // Un aviso de antes ya no habla de lo que se ve.
+            setMensaje(null);
+            setErrores({});
+          }}
           opciones={Object.entries(NOMBRE_VENTA)}
         />
         {estado === 'PERDIDA' ? (
           <Selector
-            etiqueta="¿Por qué se perdió?"
+            etiqueta="¿Por qué se perdió? (obligatorio)"
             name="motivo"
             vacia="Elija un motivo"
+            required
             value={motivo}
-            onChange={(e) => setMotivo(e.target.value as MotivoPerdida | '')}
-            opciones={Object.entries(NOMBRE_MOTIVO_PERDIDA)}
+            onChange={(e) => {
+              setMotivo(e.target.value as MotivoPerdida | '');
+              setMensaje(null);
+              setErrores({});
+            }}
+            opciones={Object.entries(NOMBRE_MOTIVO_PERDIDA).filter(
+              ([clave]) => conCliente || clave !== 'OTRO' || venta.motivo === 'OTRO',
+            )}
+            ayuda={
+              conCliente
+                ? undefined
+                : 'Esta cotización ya no tiene cliente: el motivo «Otro» con nota no está disponible.'
+            }
             error={errores.motivo ?? null}
           />
         ) : null}
         {estado === 'PERDIDA' && motivo === 'OTRO' ? (
           <AreaTexto
-            etiqueta="Nota corta"
+            etiqueta="Nota corta (obligatoria)"
             name="nota"
             rows={2}
+            required
             maxLength={MAX_NOTA_VENTA}
             value={nota}
             onChange={(e) => setNota(e.target.value)}

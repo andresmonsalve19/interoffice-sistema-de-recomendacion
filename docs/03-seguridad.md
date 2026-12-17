@@ -1001,7 +1001,11 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 ### Etapa 6: seguimiento (0.19, [ADR-041](adr/041-venta-de-la-cotizacion.md))
 - **`PUT /admin-api/cotizaciones/:id/venta`:** cualquier admin, sin reautenticación (decisión del usuario); guardia del admin, CSRF y esquema estricto con Zod.
   - Fila bloqueada (`FOR UPDATE`) y auditoría `cotizacion.venta_cambiada` en la misma transacción.
-  - La auditoría guarda el estado y el motivo; **de la nota solo que había texto**, nunca el texto (lista de campos de `Quote` en `@interoffice/db/auditoria`).
+  - La auditoría guarda el estado y el motivo; **de la nota solo que había texto o que se cambió**, nunca el texto (lista de campos de `Quote` en `@interoffice/db/auditoria`).
+  - La nota pasa por `texto()`: sin caracteres invisibles ni de control (un NUL no llega a PostgreSQL).
+  - Una cotización sin cliente no recibe notas nuevas (409): la supresión ya no podría encontrarlas.
+  - Las pruebas cubren 403 sin sesión, desde otro sitio o sin el token CSRF, sin dejar cambio ni fila.
+  - Sin límite de frecuencia propio, como los demás cambios del admin: queda en el riesgo aceptado de la etapa 5.
   - La BD repite las reglas con `CHECK`: motivo solo con «perdida», nota solo con «Otro» y de 1 a 200 caracteres.
 - **Supresión:** la nota de la venta se cambia por el texto de supresión junto con los correos de sus cotizaciones (§22).
 - **Retroalimentación:** cada fila trae el nombre del cliente; la página ya queda en la auditoría (`retroalimentacion.consultada`). El mensaje del cliente sigue sin salir en la lista.

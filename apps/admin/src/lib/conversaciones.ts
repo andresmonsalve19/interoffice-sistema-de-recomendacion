@@ -183,6 +183,8 @@ export interface CotizacionFila {
   iva: number;
   total: number;
   items: number;
+  /** La suma de las cantidades de sus líneas. */
+  unidades: number;
   destinatarios: number;
   envioEstado: EstadoEnvio | null;
   enviadaAt: string | null;
@@ -251,7 +253,7 @@ export function envioVisible(estado: EstadoEnvio | null): {
 
 export interface CotizacionDetalle extends Omit<
   CotizacionFila,
-  'items' | 'destinatarios' | 'venta'
+  'items' | 'unidades' | 'destinatarios' | 'venta'
 > {
   venta: VentaCotizacion;
   ivaPorcentaje: number;
