@@ -40,6 +40,7 @@ function esperar(ms: number, senal: AbortSignal): Promise<void> {
  * `alResumen`. Corta solo la conexión si pasa `SILENCIO_MAXIMO_MS` sin recibir nada.
  */
 async function leerFlujo(
+  consulta: string,
   senal: AbortSignal,
   alResumen: (resumen: ResumenGasto) => void,
 ): Promise<FinFlujo | 429 | 401> {
@@ -53,7 +54,7 @@ async function leerFlujo(
   try {
     // Con `fetch` y no con `EventSource`: así se ven el 401 y el 429 y se cancela con la señal.
     // Es un GET del mismo origen: la API exige la cookie de sesión, no el token CSRF.
-    const respuesta = await fetch(rutaApi('ia/gasto/flujo'), {
+    const respuesta = await fetch(rutaApi(`ia/gasto/flujo${consulta}`), {
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { accept: 'text/event-stream' },
@@ -96,7 +97,10 @@ async function leerFlujo(
  * la sesión del panel: si la sesión se perdió, eso lleva al login; si solo rotó (una
  * reautenticación), el flujo se abre de nuevo con la cookie nueva.
  */
-export function useGastoEnVivo() {
+export function useGastoEnVivo(
+  /** El periodo, como `?desde=…&hasta=…&compDesde=…&compHasta=…` (vacío: este mes). */
+  consulta = '',
+) {
   const { pedir } = useSesion();
   const [resumen, setResumen] = useState<ResumenGasto | null>(null);
   const [estado, setEstado] = useState<EstadoFlujo>('conectando');
@@ -139,7 +143,7 @@ export function useGastoEnVivo() {
       while (!senal.aborted) {
         if (cargar) {
           try {
-            setResumen(await pedir<ResumenGasto>('ia/gasto', { senal }));
+            setResumen(await pedir<ResumenGasto>(`ia/gasto${consulta}`, { senal }));
             setError(null);
             cargar = false;
           } catch (falla) {
@@ -150,7 +154,7 @@ export function useGastoEnVivo() {
             continue;
           }
         }
-        const fin = await leerFlujo(senal, (nuevo) => {
+        const fin = await leerFlujo(consulta, senal, (nuevo) => {
           setResumen(nuevo);
           setError(null);
           setEstado('en_vivo');
@@ -183,12 +187,12 @@ export function useGastoEnVivo() {
 
     void escuchar();
     return () => control.abort();
-  }, [visible, ciclo, pedir]);
+  }, [visible, ciclo, pedir, consulta]);
 
   /** Tras guardar algo, el resumen al instante (el flujo lo traería en unos segundos). */
   const refrescar = useCallback(async () => {
-    setResumen(await pedir<ResumenGasto>('ia/gasto'));
-  }, [pedir]);
+    setResumen(await pedir<ResumenGasto>(`ia/gasto${consulta}`));
+  }, [pedir, consulta]);
 
   /** Vuelve a intentar ya: después de `ocupado` o sin esperar el próximo reintento. */
   const reintentar = useCallback(() => {

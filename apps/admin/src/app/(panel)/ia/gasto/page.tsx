@@ -1,7 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  Suspense,
+  useRef,
+  useState,
+} from 'react';
+import { CampoModelo } from '../../../../componentes/campo-modelo';
+import { SeccionIA } from '../../../../componentes/ia';
+import { type PeriodoElegido, SelectorPeriodo } from '../../../../componentes/periodo';
 import {
   ENLACE,
   Encabezado,
@@ -12,40 +23,48 @@ import {
   TH_NUM,
   Tabla,
 } from '../../../../componentes/tabla';
-import { Aviso, Boton, Campo, RegionMensaje, Selector, Tarjeta } from '../../../../componentes/ui';
+import { Aviso, Boton, Campo, RegionMensaje, Selector } from '../../../../componentes/ui';
 import { fechaHora } from '../../../../lib/catalogo';
 import { useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
+import type { ACCIONES_TOPE } from '../../../../lib/gasto';
 import {
   accionEnFrase,
-  ACCIONES_TOPE,
   ALERTAS_SUGERIDAS,
   type DatosPresupuesto,
   entero,
   type ErroresPresupuesto,
-  MAX_TOPE_USD,
   nivelPresupuesto,
   NOMBRE_ACCION,
   NOMBRE_ESTADO_CONVERSACION,
-  nombreDia,
   nombreMes,
   porcentaje,
   type ResumenGasto,
+  type Totales,
   usd,
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
+import { AGENTE, esProveedor, NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../lib/ia';
 import {
-  AGENTE,
-  AYUDA_MODELO,
-  esProveedor,
-  NOMBRE_PROVEEDOR,
-  PROVEEDORES,
-} from '../../../../lib/ia';
+  anteriorDe,
+  cubosDeGasto,
+  esDia,
+  esIdPeriodo,
+  type IdPeriodo,
+  MESES,
+  pasoDelEje,
+  rangoDe,
+  textoCambio,
+  textoHoy,
+  textoProyeccion,
+  textoRango,
+} from '../../../../lib/periodo-gasto';
 import { useSesion } from '../../../../lib/sesion';
 
 type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
+type Rapido = Exclude<IdPeriodo, 'pers'>;
 
 const TEXTO_ESTADO: Record<EstadoFlujo, string> = {
   conectando: 'Conectando…',
@@ -56,35 +75,138 @@ const TEXTO_ESTADO: Record<EstadoFlujo, string> = {
 };
 
 const NUM = 'text-right tabular-nums';
+const RECIENTES = 'interoffice.gasto.recientes';
+const RECIENTES_INICIALES: Rapido[] = ['d7', 'mes', 'mesPas'];
+
+/** El día de hoy en Colombia según el equipo: solo hasta que la API diga el suyo. */
+function hoyEnColombia(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+}
+
+/**
+ * El periodo de la dirección: `?periodo=d7` (un periodo rápido, que se mueve con los días) o
+ * `?periodo=pers&desde=…&hasta=…`; `comparar=0` lo deja sin comparar. Sin nada, «Este mes».
+ */
+function periodoDeLaDireccion(parametros: URLSearchParams, hoy: string): PeriodoElegido {
+  const id = parametros.get('periodo');
+  const comparar = parametros.get('comparar') !== '0';
+  const desde = parametros.get('desde');
+  const hasta = parametros.get('hasta');
+  if (id === 'pers' && esDia(desde) && esDia(hasta) && desde <= hasta && hasta <= hoy) {
+    return { id: 'pers', rango: { desde, hasta }, comparar };
+  }
+  const rapido: Rapido = esIdPeriodo(id) && id !== 'pers' ? id : 'mes';
+  return { id: rapido, rango: rangoDe(rapido, hoy), comparar };
+}
+
+function consultaDe(periodo: PeriodoElegido): string {
+  const parametros = new URLSearchParams({
+    desde: periodo.rango.desde,
+    hasta: periodo.rango.hasta,
+  });
+  if (periodo.comparar) {
+    const anterior = anteriorDe(periodo.id, periodo.rango);
+    parametros.set('compDesde', anterior.desde);
+    parametros.set('compHasta', anterior.hasta);
+  }
+  return `?${parametros.toString()}`;
+}
+
+/** Los periodos rápidos usados hace poco, guardados en este navegador (no son datos personales). */
+function leerRecientes(): Rapido[] {
+  if (typeof window === 'undefined') return RECIENTES_INICIALES;
+  try {
+    const guardados: unknown = JSON.parse(localStorage.getItem(RECIENTES) ?? 'null');
+    if (!Array.isArray(guardados)) return RECIENTES_INICIALES;
+    const validos = guardados.filter(
+      (id): id is Rapido => typeof id === 'string' && esIdPeriodo(id) && id !== 'pers',
+    );
+    return validos.length > 0 ? validos.slice(0, 3) : RECIENTES_INICIALES;
+  } catch {
+    return RECIENTES_INICIALES;
+  }
+}
 
 export default function PaginaGasto() {
-  const { resumen, estado, anuncio, error, refrescar, reintentar } = useGastoEnVivo();
+  return (
+    <Suspense fallback={<p className="text-suave">Cargando el gasto…</p>}>
+      <Gasto />
+    </Suspense>
+  );
+}
+
+function Gasto() {
+  const router = useRouter();
+  const ruta = usePathname();
+  const parametros = useSearchParams();
+  // El «hoy» de la API manda en cuanto llega: el reloj del equipo puede estar corrido.
+  const [hoyApi, setHoyApi] = useState<string | null>(null);
+  const hoy = hoyApi ?? hoyEnColombia();
+  const periodo = periodoDeLaDireccion(new URLSearchParams(parametros.toString()), hoy);
+  // «Este mes» comparado es lo que la API da sin periodo: la primera carga no se repite.
+  const consulta = periodo.id === 'mes' && periodo.comparar ? '' : consultaDe(periodo);
+  const { resumen, estado, anuncio, error, refrescar, reintentar } = useGastoEnVivo(
+    hoyApi === null && periodo.id !== 'pers' ? '' : consulta,
+  );
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  // Solo se muestran al abrir la ventana del periodo: leerlos al montar no cambia el HTML.
+  const [recientes, setRecientes] = useState<Rapido[]>(leerRecientes);
+
+  if (resumen && resumen.dia !== hoyApi) setHoyApi(resumen.dia);
+
+  function aplicar(nuevo: PeriodoElegido) {
+    if (nuevo.id !== 'pers') {
+      const lista = [nuevo.id, ...recientes.filter((id) => id !== nuevo.id)].slice(0, 3);
+      setRecientes(lista);
+      try {
+        localStorage.setItem(RECIENTES, JSON.stringify(lista));
+      } catch {
+        // Sin almacenamiento local: la lista dura lo que dure la página.
+      }
+    }
+    const nuevos = new URLSearchParams();
+    if (nuevo.id !== 'mes') nuevos.set('periodo', nuevo.id);
+    if (nuevo.id === 'pers') {
+      nuevos.set('desde', nuevo.rango.desde);
+      nuevos.set('hasta', nuevo.rango.hasta);
+    }
+    if (!nuevo.comparar) nuevos.set('comparar', '0');
+    const texto = nuevos.toString();
+    router.replace(texto ? `${ruta}?${texto}` : ruta, { scroll: false });
+  }
+
+  // Lo que se ve es del periodo pedido; mientras llega el nuevo, el anterior queda marcado.
+  const alDia =
+    resumen !== null &&
+    resumen.periodo.desde === periodo.rango.desde &&
+    resumen.periodo.hasta === periodo.rango.hasta;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <p className="text-sm">
-          <Link href="/ia" className={`inline-flex min-h-11 items-center ${ENLACE}`}>
-            Volver a inteligencia artificial
-          </Link>
-        </p>
+    <div className="flex flex-col gap-[18px]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[28px] leading-tight font-bold text-indigo">Gasto de la IA</h1>
-        <p className="max-w-3xl text-suave">
-          Lo que cobran los proveedores de IA, en dólares, con el día y el mes en la hora de
-          Colombia. Se actualiza solo mientras esta página está abierta.
+        <EstadoConexion estado={estado} anuncio={anuncio} reintentar={reintentar} />
+      </div>
+      <div
+        role="group"
+        aria-label="Periodo"
+        className="flex flex-wrap items-end gap-x-[18px] gap-y-2.5 border-b border-filete pb-3.5"
+      >
+        <SelectorPeriodo hoy={hoy} elegido={periodo} recientes={recientes} alAplicar={aplicar} />
+        <p className="pb-[13px] text-sm text-suave">
+          {periodo.comparar
+            ? `Comparado con ${textoRango(anteriorDe(periodo.id, periodo.rango))}`
+            : 'Sin comparar'}
         </p>
-        <EstadoConexion
-          estado={estado}
-          anuncio={anuncio}
-          generadoAt={resumen?.generadoAt ?? null}
-          reintentar={reintentar}
-        />
       </div>
       <RegionMensaje
         mensaje={error && resumen ? `${error} Lo que ve abajo puede no estar al día.` : error}
       />
+      <RegionMensaje mensaje={mensaje} tono="exito" />
       {resumen ? (
-        <Contenido resumen={resumen} refrescar={refrescar} />
+        <div aria-busy={!alDia} className={`flex flex-col gap-[18px] ${alDia ? '' : 'opacity-60'}`}>
+          <Contenido resumen={resumen} avisar={setMensaje} refrescar={refrescar} />
+        </div>
       ) : error ? null : (
         // Sin región viva: la carga inicial es breve y anunciarla solo agrega ruido.
         <p className="text-suave">Cargando el gasto…</p>
@@ -93,33 +215,43 @@ export default function PaginaGasto() {
   );
 }
 
+/** Diseño `.vivo`: punto verde con halo y «En vivo»; los demás estados, en su color. */
 function EstadoConexion({
   estado,
   anuncio,
-  generadoAt,
   reintentar,
 }: {
   estado: EstadoFlujo;
   anuncio: string;
-  generadoAt: string | null;
   reintentar: () => void;
 }) {
-  const color =
-    estado === 'en_vivo' ? 'bg-ok' : estado === 'reconectando' ? 'bg-aviso' : 'bg-suave';
+  const enVivo = estado === 'en_vivo';
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-tinta">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       {/*
         El texto visible no se lee en voz alta: cambia al volver a la pestaña o tras una
         reautenticación. Solo se anuncian un corte, la vuelta después de un corte y «ocupado».
       */}
-      <p aria-hidden="true" className="flex items-center gap-2">
-        <span className={`inline-block h-2.5 w-2.5 rounded-full ${color}`} />
+      <p
+        aria-hidden="true"
+        className={`inline-flex items-center gap-2 text-sm font-semibold ${
+          enVivo ? 'text-ok' : estado === 'reconectando' ? 'text-aviso' : 'text-suave'
+        }`}
+      >
+        <span
+          className={`size-2.5 rounded-full ${
+            enVivo
+              ? 'bg-verde shadow-[0_0_0_4px_rgba(0,165,81,.18)]'
+              : estado === 'reconectando'
+                ? 'bg-aviso'
+                : 'bg-suave'
+          }`}
+        />
         {TEXTO_ESTADO[estado]}
       </p>
       <p role="status" className="sr-only">
         {anuncio}
       </p>
-      {generadoAt ? <p>Actualizado el {fechaHora(generadoAt)}</p> : null}
       {estado === 'ocupado' || estado === 'reconectando' ? (
         <Boton
           variante="enlace"
@@ -138,113 +270,424 @@ function EstadoConexion({
 
 function Contenido({
   resumen,
+  avisar,
   refrescar,
 }: {
   resumen: ResumenGasto;
+  avisar: (texto: string | null) => void;
   refrescar: () => Promise<void>;
 }) {
-  const { totalMes, hoy, conversaciones, presupuesto } = resumen;
-  const mes = nombreMes(resumen.mes);
   return (
     <>
       <AnuncioPresupuesto resumen={resumen} />
-      {totalMes.llamadas === 0 ? (
-        <Aviso tono="info">
-          Aún no hay gasto en {mes}. Se registra cada llamada a un modelo cuando la IA atienda
-          conversaciones.
-        </Aviso>
-      ) : null}
-
-      <section aria-labelledby="titulo-cifras">
-        <h2 id="titulo-cifras" className="sr-only">
-          Cifras principales
-        </h2>
-        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Cifra
-            titulo={`Hoy, ${nombreDia(resumen.dia)}`}
-            valor={usd(hoy.costoUsd)}
-            detalle={`${entero(hoy.llamadas)} ${hoy.llamadas === 1 ? 'llamada' : 'llamadas'}`}
-          />
-          <Cifra
-            titulo={`En ${mes}`}
-            valor={usd(totalMes.costoUsd)}
-            detalle={`${entero(totalMes.llamadas)} ${totalMes.llamadas === 1 ? 'llamada' : 'llamadas'}`}
-          />
-          <Cifra
-            titulo="Proyección del mes"
-            valor={
-              resumen.proyeccionMesUsd === null ? (
-                <SinDato texto="Sin proyección" />
-              ) : (
-                usd(resumen.proyeccionMesUsd)
-              )
-            }
-            detalle={
-              resumen.proyeccionMesUsd === null
-                ? 'Se calcula desde el segundo día del mes.'
-                : `Si sigue al ritmo de lo que va del mes, en sus ${resumen.diasDelMes} días.`
-            }
-          />
-          <Cifra
-            titulo="Promedio por conversación"
-            valor={
-              conversaciones.promedioUsd === null ? (
-                <SinDato texto="Sin dato" />
-              ) : (
-                usd(conversaciones.promedioUsd)
-              )
-            }
-            detalle={`${entero(conversaciones.cantidad)} ${conversaciones.cantidad === 1 ? 'conversación' : 'conversaciones'} en ${mes}.`}
-          />
-        </dl>
-      </section>
-
-      <Tarjeta>
-        <h2 className="text-[19px] leading-snug font-bold text-tinta">Presupuesto mensual</h2>
-        <AvisoPresupuesto resumen={resumen} />
-        {presupuesto?.problemaEconomico ? (
-          <div className="mt-3">
-            <Aviso tono="advertencia" titulo="El modelo económico no serviría hoy">
-              <p>
-                {presupuesto.problemaEconomico}
-                {presupuesto.accionAlTope === 'DEGRADAR'
-                  ? ' Al llegar al tope, la IA no podría seguir con él.'
-                  : ''}
-              </p>
-            </Aviso>
-          </div>
-        ) : null}
-        {presupuesto ? (
-          <Medidor presupuesto={presupuesto} gastoMes={totalMes.costoUsd} />
-        ) : (
-          <div className="mt-3">
-            <Aviso tono="advertencia" titulo="Sin tope mensual">
-              <p>
-                Sin tope, la IA gasta sin límite: no hay alertas y nunca se detiene. Fíjelo aquí
-                para ver cuánto se ha usado y recibir las alertas.
-              </p>
-            </Aviso>
-          </div>
-        )}
-        <FormularioPresupuesto presupuesto={presupuesto} alGuardar={refrescar} />
-      </Tarjeta>
-
-      <TablaAgentes resumen={resumen} />
-      <TablaModelos resumen={resumen} />
+      <AvisoPresupuesto resumen={resumen} />
+      <Cifras resumen={resumen} />
+      <Grafico resumen={resumen} />
+      <div className="flex flex-wrap items-start gap-[18px]">
+        <div className="flex min-w-0 flex-[1_1_420px]">
+          <TablaAgentes resumen={resumen} />
+        </div>
+        <div className="flex min-w-0 flex-[1_1_380px]">
+          <TablaModelos resumen={resumen} />
+        </div>
+      </div>
       <TablaConversaciones resumen={resumen} />
+      <Presupuesto resumen={resumen} avisar={avisar} refrescar={refrescar} />
     </>
   );
 }
 
-function Cifra({ titulo, valor, detalle }: { titulo: string; valor: ReactNode; detalle: string }) {
+/** Diseño `.tiles`: cinco cifras en tarjetas. */
+function Cifras({ resumen }: { resumen: ResumenGasto }) {
+  const { hoy, totalMes, periodo, presupuesto } = resumen;
+  const nombreDelMes = MESES[Number(resumen.mes.slice(5, 7)) - 1] ?? '';
+  const proyeccion = resumen.proyeccionMesUsd;
+  const pasaTope =
+    proyeccion !== null && presupuesto !== null && proyeccion > presupuesto.topeMensualUsd;
+  const conversaciones = periodo.conversaciones;
   return (
-    <div className="flex min-w-0 flex-col rounded-lg border border-filete bg-white p-4 shadow-sm">
-      <dt className="text-sm font-medium text-suave">{titulo}</dt>
-      <dd className="mt-1 text-2xl font-semibold break-words text-tinta tabular-nums sm:text-3xl">
+    <section aria-labelledby="titulo-cifras">
+      <h2 id="titulo-cifras" className="sr-only">
+        Cifras del gasto
+      </h2>
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
+        <Cifra
+          titulo={textoHoy(resumen.dia)}
+          valor={usd(hoy.costoUsd)}
+          detalle={`${entero(hoy.llamadas)} ${hoy.llamadas === 1 ? 'llamada' : 'llamadas'}`}
+        />
+        <Cifra
+          titulo="En el periodo"
+          valor={usd(periodo.total.costoUsd)}
+          detalle={textoRango(periodo)}
+          extra={
+            periodo.anterior ? (
+              <span className="text-[13px] font-semibold text-tinta-media">
+                {textoCambio(
+                  periodo.total.costoUsd,
+                  periodo.anterior.total.costoUsd,
+                  periodo.anterior,
+                )}
+              </span>
+            ) : null
+          }
+        />
+        <Cifra
+          titulo={`Tope de ${nombreDelMes}`}
+          valor={usd(totalMes.costoUsd)}
+          detalle={
+            presupuesto
+              ? `${porcentaje(presupuesto.usadoPct)} del tope de ${usd(presupuesto.topeMensualUsd)}. El tope es mensual.`
+              : 'Sin tope mensual: fíjelo en el presupuesto, abajo.'
+          }
+          extra={presupuesto ? <Medidor resumen={resumen} /> : null}
+        />
+        <Cifra
+          titulo="Proyección del mes"
+          valor={proyeccion === null ? <SinDato texto="Sin proyección" /> : usd(proyeccion)}
+          tonoValor={pasaTope ? 'text-aviso' : undefined}
+          detalle={textoProyeccion({
+            gastoMes: totalMes.costoUsd,
+            proyeccion,
+            tope: presupuesto?.topeMensualUsd ?? null,
+            transcurrido: resumen.transcurridoMes,
+            diasDelMes: resumen.diasDelMes,
+            mes: resumen.mes,
+          })}
+        />
+        <Cifra
+          titulo="Promedio por conversación"
+          valor={
+            conversaciones.promedioUsd === null ? (
+              <SinDato texto="Sin conversaciones en el periodo" />
+            ) : (
+              usd(conversaciones.promedioUsd)
+            )
+          }
+          detalle={`${entero(conversaciones.cantidad)} ${
+            conversaciones.cantidad === 1 ? 'conversación' : 'conversaciones'
+          } en el periodo`}
+        />
+      </dl>
+    </section>
+  );
+}
+
+function Cifra({
+  titulo,
+  valor,
+  detalle,
+  extra,
+  tonoValor,
+}: {
+  titulo: string;
+  valor: ReactNode;
+  detalle: string;
+  extra?: ReactNode;
+  tonoValor?: string | undefined;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 rounded-tarjeta border border-filete bg-white px-[18px] py-4">
+      <dt className="text-sm font-semibold text-tinta-media">{titulo}</dt>
+      <dd
+        className={`font-titulo text-[30px] leading-tight font-bold break-words tabular-nums ${
+          tonoValor ?? 'text-tinta'
+        }`}
+      >
         {valor}
       </dd>
-      <dd className="mt-1 text-sm text-suave">{detalle}</dd>
+      {extra && titulo.startsWith('Tope') ? <dd>{extra}</dd> : null}
+      <dd className="text-[13px] leading-normal text-suave tabular-nums">{detalle}</dd>
+      {extra && !titulo.startsWith('Tope') ? <dd>{extra}</dd> : null}
     </div>
+  );
+}
+
+const COLOR_NIVEL = { normal: 'bg-indigo', alerta: 'bg-aviso', tope: 'bg-error' } as const;
+
+/** Diseño `.medidor`: lo gastado del tope del mes. */
+function Medidor({ resumen }: { resumen: ResumenGasto }) {
+  const presupuesto = resumen.presupuesto;
+  if (!presupuesto) return null;
+  const nivel = nivelPresupuesto(presupuesto);
+  const gasto = resumen.totalMes.costoUsd;
+  return (
+    <div
+      role="meter"
+      aria-label="Gastado del tope mensual"
+      aria-valuemin={0}
+      aria-valuemax={presupuesto.topeMensualUsd}
+      aria-valuenow={Math.min(gasto, presupuesto.topeMensualUsd)}
+      aria-valuetext={`${usd(gasto)} de ${usd(presupuesto.topeMensualUsd)} (${porcentaje(presupuesto.usadoPct)})`}
+      className="relative mt-1.5 h-2.5 overflow-hidden rounded-[5px] bg-arena"
+    >
+      <i
+        className={`block h-full rounded-[5px] ${COLOR_NIVEL[nivel]}`}
+        style={{ width: `${Math.min(100, presupuesto.usadoPct)}%` }}
+      />
+    </div>
+  );
+}
+
+/**
+ * Diseño `.graf`: barras del gasto por día, semana o mes, con el eje en dólares. Las barras se
+ * recorren con las flechas (una sola parada del tabulador) y cada una dice su fecha y su gasto.
+ */
+function Grafico({ resumen }: { resumen: ResumenGasto }) {
+  const { periodo } = resumen;
+  const { modo, cubos } = cubosDeGasto(periodo, periodo.porDia, resumen.dia);
+  const maximo = Math.max(0, ...cubos.map((c) => c.valor));
+  const paso = pasoDelEje(maximo);
+  const tope = paso * 4;
+  const [activo, setActivo] = useState(cubos.length - 1);
+  const area = useRef<HTMLDivElement>(null);
+  const indice = Math.min(activo, cubos.length - 1);
+  const minimo = Math.min(...cubos.map((c) => c.valor));
+  const titulo = `Gasto por ${modo} · ${textoRango(periodo)}`;
+  const descripcion = `Gasto por ${modo} del ${textoRango(periodo)}: de ${usd(minimo)} a ${usd(maximo)}; total ${usd(periodo.total.costoUsd)}.`;
+  const ejeX = [cubos[0], cubos[Math.floor((cubos.length - 1) / 2)], cubos.at(-1)];
+
+  function tecla(evento: KeyboardEvent<HTMLDivElement>) {
+    const destino =
+      evento.key === 'ArrowRight'
+        ? indice + 1
+        : evento.key === 'ArrowLeft'
+          ? indice - 1
+          : evento.key === 'Home'
+            ? 0
+            : evento.key === 'End'
+              ? cubos.length - 1
+              : null;
+    if (destino === null) return;
+    evento.preventDefault();
+    const nuevo = Math.max(0, Math.min(cubos.length - 1, destino));
+    setActivo(nuevo);
+    area.current?.querySelectorAll<HTMLElement>('[data-barra]')[nuevo]?.focus();
+  }
+
+  return (
+    <SeccionIA titulo={titulo} idTitulo="titulo-grafico">
+      <p className="sr-only">{descripcion} Use las flechas para recorrer las barras.</p>
+      <div className="grid grid-cols-[44px_1fr] gap-2">
+        <div
+          aria-hidden="true"
+          className="flex h-[200px] flex-col justify-between text-right text-xs text-suave tabular-nums"
+        >
+          {[4, 3, 2, 1, 0].map((k) => (
+            <span key={k}>{k === 0 ? '0' : usd(k * paso).replace(/,00$/, '')}</span>
+          ))}
+        </div>
+        <div
+          ref={area}
+          role="group"
+          aria-label={titulo}
+          onKeyDown={tecla}
+          className="relative flex h-[200px] items-end gap-0.5 border-b border-[#c9bfa6] bg-[repeating-linear-gradient(to_top,transparent_0_49px,#f1ebdd_49px_50px)]"
+        >
+          {cubos.map((cubo, i) => (
+            <div
+              key={cubo.desde}
+              data-barra
+              role="img"
+              aria-label={`${cubo.etiqueta}: ${usd(cubo.valor)}${cubo.hoy ? ', hoy' : ''}`}
+              tabIndex={i === indice ? 0 : -1}
+              onFocus={() => setActivo(i)}
+              className="group relative flex h-full flex-1 items-end outline-none"
+            >
+              <i
+                className={`block min-h-0.5 w-full rounded-t ${
+                  cubo.hoy ? 'bg-indigo' : 'bg-marino'
+                } group-hover:bg-accion group-focus-visible:bg-accion`}
+                style={{ height: `${tope > 0 ? Math.max(1, (cubo.valor / tope) * 100) : 1}%` }}
+              />
+              <span
+                aria-hidden="true"
+                className="absolute bottom-[calc(100%+6px)] left-1/2 z-[2] hidden -translate-x-1/2 rounded-md bg-tinta px-2 py-1.5 text-xs whitespace-nowrap text-white group-hover:block group-focus-visible:block"
+              >
+                {cubo.etiqueta} · {usd(cubo.valor)}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div aria-hidden="true" className="col-start-2 flex justify-between text-xs text-suave">
+          {ejeX.map((cubo, i) => (
+            <span key={i}>{cubo?.eje ?? ''}</span>
+          ))}
+        </div>
+      </div>
+    </SeccionIA>
+  );
+}
+
+/** Tokens de entrada y salida juntos: en millones (diseño «24,1 M») o enteros si son pocos. */
+function textoTokens(totales: Totales): string {
+  const tokens = totales.tokensIn + totales.tokensOut;
+  if (tokens < 100_000) return entero(tokens);
+  return `${(tokens / 1_000_000).toLocaleString('es-CO', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} M`;
+}
+
+function TablaAgentes({ resumen }: { resumen: ResumenGasto }) {
+  return (
+    <SeccionIA titulo="Por agente" idTitulo="titulo-agentes">
+      <Tabla titulo="Gasto por agente, hoy y en el periodo" anchoMinimo={480}>
+        <Encabezado>
+          <th scope="col" className={`${TH} w-[30%]`}>
+            Agente
+          </th>
+          <th scope="col" className={`${TH_NUM} w-[16%]`}>
+            Hoy
+          </th>
+          <th scope="col" className={`${TH_NUM} w-[18%]`}>
+            En el periodo
+          </th>
+          <th scope="col" className={`${TH_NUM} w-[18%]`}>
+            Llamadas
+          </th>
+          <th scope="col" className={`${TH_NUM} w-[18%]`}>
+            Tokens
+          </th>
+        </Encabezado>
+        <tbody>
+          {resumen.periodo.porAgente.map((fila) => {
+            const { nombre, apodo } = AGENTE[fila.agente];
+            return (
+              <tr key={fila.agente} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-semibold`}>
+                  {apodo ? `${nombre} (${apodo})` : nombre}
+                </th>
+                <td className={`${TD} ${NUM}`}>
+                  {usd(resumen.hoyPorAgente.find((h) => h.agente === fila.agente)?.costoUsd ?? 0)}
+                </td>
+                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
+                <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
+                <td className={`${TD} ${NUM}`}>{textoTokens(fila)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Tabla>
+    </SeccionIA>
+  );
+}
+
+function TablaModelos({ resumen }: { resumen: ResumenGasto }) {
+  const filas = resumen.periodo.porModelo;
+  return (
+    <SeccionIA titulo="Por modelo" idTitulo="titulo-modelos">
+      {filas.length === 0 ? (
+        <p className="text-sm text-suave">Ningún modelo tuvo gasto en el periodo.</p>
+      ) : (
+        <Tabla titulo="Gasto por modelo en el periodo, de mayor a menor" anchoMinimo={440}>
+          <Encabezado>
+            <th scope="col" className={`${TH} w-[34%]`}>
+              Modelo
+            </th>
+            <th scope="col" className={`${TH} w-[18%]`}>
+              Proveedor
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[16%]`}>
+              En el periodo
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[16%]`}>
+              Llamadas
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[16%]`}>
+              Tokens
+            </th>
+          </Encabezado>
+          <tbody>
+            {filas.map((fila) => (
+              <tr key={`${fila.proveedor}|${fila.modelo}`} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-mono text-sm break-all`}>
+                  {fila.modelo}
+                </th>
+                <td className={TD}>
+                  {esProveedor(fila.proveedor) ? NOMBRE_PROVEEDOR[fila.proveedor] : fila.proveedor}
+                </td>
+                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
+                <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
+                <td className={`${TD} ${NUM}`}>{textoTokens(fila)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabla>
+      )}
+    </SeccionIA>
+  );
+}
+
+function TablaConversaciones({ resumen }: { resumen: ResumenGasto }) {
+  const { conversaciones } = resumen.periodo;
+  return (
+    <SeccionIA
+      titulo="Conversaciones que más gastan"
+      idTitulo="titulo-conversaciones"
+      ayuda={
+        conversaciones.sinConversacionUsd > 0
+          ? `Además, ${usd(conversaciones.sinConversacionUsd)} del periodo son de llamadas que no pertenecen a una conversación (búsquedas, pruebas y evaluaciones).`
+          : undefined
+      }
+    >
+      {conversaciones.mayores.length === 0 ? (
+        <p className="text-sm text-suave">Ninguna conversación tuvo gasto en el periodo.</p>
+      ) : (
+        <Tabla
+          titulo={`Las ${conversaciones.mayores.length} conversaciones con más gasto en el periodo`}
+          anchoMinimo={720}
+        >
+          <Encabezado>
+            <th scope="col" className={TH}>
+              Conversación
+            </th>
+            <th scope="col" className={TH}>
+              Inicio
+            </th>
+            <th scope="col" className={TH}>
+              Estado
+            </th>
+            <th scope="col" className={TH_NUM}>
+              Gasto
+            </th>
+            <th scope="col" className={TH_NUM}>
+              Llamadas
+            </th>
+            <th scope="col" className={TH_NUM}>
+              Tokens
+            </th>
+          </Encabezado>
+          <tbody>
+            {conversaciones.mayores.map((fila) => (
+              <tr key={fila.id} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-normal`}>
+                  {fila.estado ? (
+                    // La conversación sigue: se puede abrir (queda en la auditoría).
+                    <Link href={`/conversaciones/${fila.id}`} className={ENLACE}>
+                      <span className="sr-only">Abrir la conversación </span>
+                      <code className="text-xs wrap-anywhere">{fila.id}</code>
+                    </Link>
+                  ) : (
+                    <code className="text-xs break-all">{fila.id}</code>
+                  )}
+                </th>
+                <td className={`${TD} whitespace-nowrap`}>
+                  {fila.inicio ? fechaHora(fila.inicio) : <SinDato texto="Sin dato" />}
+                </td>
+                <td className={TD}>
+                  {fila.estado ? (
+                    NOMBRE_ESTADO_CONVERSACION[fila.estado]
+                  ) : (
+                    <SinDato texto="Sin dato" />
+                  )}
+                </td>
+                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
+                <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
+                <td className={`${TD} ${NUM}`}>{textoTokens(fila)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabla>
+      )}
+    </SeccionIA>
   );
 }
 
@@ -280,92 +723,64 @@ function AvisoPresupuesto({ resumen }: { resumen: ResumenGasto }) {
       {porcentaje(presupuesto.usadoPct)} del tope de {usd(presupuesto.topeMensualUsd)}.
     </>
   );
-  return (
-    <div className="mt-3">
-      {nivel === 'tope' ? (
-        <Aviso tono="error" titulo="Se llegó al tope del mes">
-          <p className="[overflow-wrap:anywhere]">
-            {cifras} Al tope, la acción elegida es: {accionEnFrase(presupuesto)}.
-          </p>
-        </Aviso>
-      ) : (
-        <Aviso
-          tono="advertencia"
-          titulo={`Alerta del ${Math.max(...presupuesto.alertasAlcanzadas)} %`}
-        >
-          <p>{cifras}</p>
-        </Aviso>
-      )}
-    </div>
+  return nivel === 'tope' ? (
+    <Aviso tono="error" titulo="Se llegó al tope del mes">
+      <p className="[overflow-wrap:anywhere]">
+        {cifras} Al tope, la acción elegida es: {accionEnFrase(presupuesto)}.
+      </p>
+    </Aviso>
+  ) : (
+    <Aviso tono="advertencia" titulo={`Alerta del ${Math.max(...presupuesto.alertasAlcanzadas)} %`}>
+      <p>{cifras}</p>
+    </Aviso>
   );
 }
 
-const COLOR_NIVEL = {
-  normal: 'bg-indigo',
-  alerta: 'bg-aviso',
-  tope: 'bg-error',
-} as const;
-
-function Medidor({
-  presupuesto,
-  gastoMes,
+/** Diseño `.opc`: una opción grande con su explicación, marcada en lila. */
+function OpcionTope({
+  valor,
+  elegida,
+  explicacion,
+  alElegir,
 }: {
-  presupuesto: NonNullable<ResumenGasto['presupuesto']>;
-  gastoMes: number;
+  valor: (typeof ACCIONES_TOPE)[number];
+  elegida: boolean;
+  explicacion: string;
+  alElegir: () => void;
 }) {
-  const etiqueta = useId();
-  const nivel = nivelPresupuesto(presupuesto);
-  const ancho = Math.min(100, presupuesto.usadoPct);
-  const texto = `${usd(gastoMes)} de ${usd(presupuesto.topeMensualUsd)} (${porcentaje(presupuesto.usadoPct)})`;
   return (
-    <div className="mt-3 flex flex-col gap-2">
-      <p className="flex flex-wrap items-baseline justify-between gap-2 text-tinta">
-        <span id={etiqueta} className="font-medium">
-          Usado en el mes
-        </span>
-        <span className="tabular-nums">{texto}</span>
-      </p>
-      <div
-        role="meter"
-        aria-labelledby={etiqueta}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={ancho}
-        aria-valuetext={texto}
-        className="relative h-3 w-full rounded-full border border-borde-campo bg-arena-media"
-      >
-        <div
-          className={`h-full rounded-full ${COLOR_NIVEL[nivel]}`}
-          style={{ width: `${ancho}%` }}
-        />
-        {presupuesto.alertasPct
-          .filter((pct) => pct < 100)
-          .map((pct) => (
-            <span
-              key={pct}
-              aria-hidden="true"
-              className="absolute -top-1 h-4 w-0.5 bg-indigo ring-1 ring-white"
-              style={{ left: `${pct}%` }}
-            />
-          ))}
-      </div>
-      <p className="text-sm text-suave [overflow-wrap:anywhere]">
-        Alertas al {presupuesto.alertasPct.map((pct) => `${pct} %`).join(', ')}. Al llegar al tope:{' '}
-        {accionEnFrase(presupuesto)}.{' '}
-        {/* Sin punto final: la hora ya termina en «a. m.» o «p. m.». */}
-        Cambiado el {fechaHora(presupuesto.updatedAt)}
-      </p>
-    </div>
+    <label
+      className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border-2 px-3.5 py-3 ${
+        elegida ? 'border-indigo bg-lila' : 'border-filete'
+      }`}
+    >
+      <input
+        type="radio"
+        name="accionAlTope"
+        value={valor}
+        checked={elegida}
+        onChange={alElegir}
+        className="mt-0.5 size-5 flex-none accent-indigo"
+      />
+      <span>
+        <b className="font-semibold">{NOMBRE_ACCION[valor]}</b>
+        <br />
+        <span className="text-[13px] text-suave">{explicacion}</span>
+      </span>
+    </label>
   );
 }
 
-function FormularioPresupuesto({
-  presupuesto,
-  alGuardar,
+function Presupuesto({
+  resumen,
+  avisar,
+  refrescar,
 }: {
-  presupuesto: ResumenGasto['presupuesto'];
-  alGuardar: () => Promise<void>;
+  resumen: ResumenGasto;
+  avisar: (texto: string | null) => void;
+  refrescar: () => Promise<void>;
 }) {
+  const presupuesto = resumen.presupuesto;
   const { pedir } = useSesion();
   const { valores, cambiar, marcarGuardado } = useValores(
     {
@@ -408,6 +823,7 @@ function FormularioPresupuesto({
       tono: 'error',
     });
     void ejecutar(async () => {
+      avisar(null);
       setMensaje(null);
       const resultado = validarPresupuesto(valores);
       if ('errores' in resultado) {
@@ -428,8 +844,8 @@ function FormularioPresupuesto({
           accion: 'cambiar el presupuesto de la IA',
         });
         marcarGuardado();
-        setMensaje({ texto: 'Presupuesto guardado.', tono: 'exito' });
-        await alGuardar().catch(() => undefined);
+        avisar('Presupuesto guardado.');
+        await refrescar().catch(() => undefined);
       } catch (falla) {
         // La API marca el modelo económico como `economico.modelo`; aquí es `modeloEconomico`.
         const { economico, ...porCampo }: Record<string, string> = erroresPorCampo(falla);
@@ -445,277 +861,146 @@ function FormularioPresupuesto({
     });
   }
 
+  const degradar = valores.accionAlTope === 'DEGRADAR';
   return (
-    <form onSubmit={enviar} noValidate className="mt-6 flex max-w-2xl flex-col gap-4">
-      <h3 className="text-base font-semibold text-tinta">
-        {presupuesto ? 'Cambiar el presupuesto' : 'Fijar el presupuesto'}
-      </h3>
-      <Campo
-        etiqueta="Tope mensual en dólares (US$)"
-        name="topeMensualUsd"
-        inputMode="decimal"
-        autoComplete="off"
-        value={valores.topeMensualUsd}
-        onChange={(e) => cambiar('topeMensualUsd', e.target.value)}
-        ayuda={`De 1 a ${entero(MAX_TOPE_USD)}, con hasta 2 decimales. Ejemplo: 150,50`}
-        error={errores.topeMensualUsd ?? null}
-      />
-      <Campo
-        etiqueta="Alertas (% del tope)"
-        name="alertasPct"
-        autoComplete="off"
-        value={valores.alertasPct}
-        onChange={(e) => cambiar('alertasPct', e.target.value)}
-        ayuda="De 1 a 5 porcentajes enteros, separados por comas. Ejemplo: 50, 80, 100"
-        error={errores.alertasPct ?? null}
-      />
-      <Selector
-        etiqueta="Al llegar al tope"
-        name="accionAlTope"
-        vacia="Elija una opción"
-        opciones={ACCIONES_TOPE.map((accion) => [accion, NOMBRE_ACCION[accion]] as const)}
-        value={valores.accionAlTope}
-        onChange={(e) =>
-          cambiar('accionAlTope', e.target.value as (typeof valores)['accionAlTope'])
-        }
-        ayuda="Lo aplica la IA al atender clientes. Guardar pide confirmar su identidad."
-        error={errores.accionAlTope ?? null}
-      />
-      {/* Siempre montado: el aviso se anuncia al elegir «seguir con un modelo económico». */}
-      <div role="status">
-        {valores.accionAlTope === 'DEGRADAR' && valores.proveedorEconomico === '' ? (
-          <Aviso tono="advertencia" titulo="Falta el modelo económico">
+    <section
+      aria-labelledby="titulo-presupuesto"
+      className="flex min-w-0 flex-col rounded-tarjeta border border-filete bg-white p-4 sm:px-[22px] sm:py-5"
+    >
+      <form onSubmit={enviar} noValidate className="flex flex-col gap-3.5">
+        <h2 id="titulo-presupuesto" className="text-[19px] leading-snug font-bold text-tinta">
+          Presupuesto mensual
+        </h2>
+        <p className="text-[13px] leading-normal text-suave">
+          Lo aplica la IA al atender clientes. Guardar pide confirmar su identidad.
+        </p>
+        {presupuesto === null ? (
+          <Aviso tono="advertencia" titulo="Sin tope mensual">
+            <p>Sin tope, la IA gasta sin límite: no hay alertas y nunca se detiene. Fíjelo aquí.</p>
+          </Aviso>
+        ) : null}
+        {presupuesto?.problemaEconomico ? (
+          <Aviso tono="advertencia" titulo="El modelo económico no serviría hoy">
             <p>
-              Sin él, al llegar al tope la IA se detiene en vez de seguir con un modelo económico.
-              Elíjalo abajo.
+              {presupuesto.problemaEconomico}
+              {presupuesto.accionAlTope === 'DEGRADAR'
+                ? ' Al llegar al tope, la IA no podría seguir con él.'
+                : ''}
             </p>
           </Aviso>
         ) : null}
-      </div>
-      <fieldset className="flex flex-col gap-4 border-t border-filete pt-4">
-        <legend className="text-base font-semibold text-tinta">Modelo económico</legend>
-        <p className="text-sm text-suave">
-          Con «{NOMBRE_ACCION.DEGRADAR}», al llegar al tope todos los agentes pasan a este modelo,
-          sin respaldo. Si no lo elige, la IA se detiene. Si el gasto llega al doble del tope, la IA
-          se detiene igual. Con «{NOMBRE_ACCION.BLOQUEAR}», el modelo se guarda pero no se usa.
-        </p>
-        <p className="text-sm text-suave">
-          Su proveedor necesita una{' '}
-          <Link href="/ia" className={ENLACE}>
-            clave registrada
-          </Link>
-          , y el modelo, un{' '}
-          <Link href="/ia/precios" className={ENLACE}>
-            precio
-          </Link>{' '}
-          que ya rija para que su gasto se mida: sin ellos no se puede guardar. Después de
-          guardarlo, pruébelo con «Probar el modelo económico» en la página de un{' '}
-          <Link href="/ia/ASESOR" className={ENLACE}>
-            agente
-          </Link>
-          .
-        </p>
-        <Selector
-          etiqueta="Proveedor del modelo económico"
-          name="proveedorEconomico"
-          vacia="Sin modelo económico"
-          opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
-          value={valores.proveedorEconomico}
-          onChange={(e) => cambiar('proveedorEconomico', e.target.value)}
-          error={errores.proveedorEconomico ?? null}
-        />
-        <Campo
-          etiqueta="Modelo económico"
-          name="modeloEconomico"
-          maxLength={100}
-          autoComplete="off"
-          spellCheck={false}
-          value={valores.modeloEconomico}
-          onChange={(e) => cambiar('modeloEconomico', e.target.value)}
-          error={errores.modeloEconomico ?? null}
-          ayuda={`${AYUDA_MODELO} Déjelo vacío si no elige proveedor.`}
-        />
-      </fieldset>
-      <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
-      <div>
-        <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
-          Guardar presupuesto
-        </Boton>
-      </div>
-    </form>
-  );
-}
-
-function TablaAgentes({ resumen }: { resumen: ResumenGasto }) {
-  return (
-    <section aria-labelledby="titulo-agentes" className="flex flex-col gap-2">
-      <h2 id="titulo-agentes" className="text-[19px] leading-snug font-bold text-tinta">
-        Por agente
-      </h2>
-      <Tabla titulo={`Gasto por agente, hoy y en ${nombreMes(resumen.mes)}`}>
-        <Encabezado>
-          <th scope="col" className={TH}>
-            Agente
-          </th>
-          <th scope="col" className={TH_NUM}>
-            Hoy
-          </th>
-          <th scope="col" className={TH_NUM}>
-            En el mes
-          </th>
-          <th scope="col" className={TH_NUM}>
-            Llamadas del mes
-          </th>
-          <th scope="col" className={TH_NUM}>
-            Tokens de entrada
-          </th>
-          <th scope="col" className={TH_NUM}>
-            Tokens de salida
-          </th>
-        </Encabezado>
-        <tbody>
-          {resumen.porAgente.map((fila) => (
-            <tr key={fila.agente} className={FILA}>
-              <th scope="row" className={`${TD} text-left font-medium`}>
-                {AGENTE[fila.agente]?.nombre ?? fila.agente}
-              </th>
-              <td className={`${TD} ${NUM}`}>{usd(fila.hoyUsd)}</td>
-              <td className={`${TD} ${NUM}`}>{usd(fila.mes.costoUsd)}</td>
-              <td className={`${TD} ${NUM}`}>{entero(fila.mes.llamadas)}</td>
-              <td className={`${TD} ${NUM}`}>{entero(fila.mes.tokensIn)}</td>
-              <td className={`${TD} ${NUM}`}>{entero(fila.mes.tokensOut)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </Tabla>
-    </section>
-  );
-}
-
-function TablaModelos({ resumen }: { resumen: ResumenGasto }) {
-  return (
-    <section aria-labelledby="titulo-modelos" className="flex flex-col gap-2">
-      <h2 id="titulo-modelos" className="text-[19px] leading-snug font-bold text-tinta">
-        Por modelo
-      </h2>
-      {resumen.porModelo.length === 0 ? (
-        <p className="text-suave">{`Ningún modelo ha tenido gasto en ${nombreMes(resumen.mes)}.`}</p>
-      ) : (
-        <Tabla titulo={`Gasto por modelo en ${nombreMes(resumen.mes)}, de mayor a menor`}>
-          <Encabezado>
-            <th scope="col" className={TH}>
-              Modelo
-            </th>
-            <th scope="col" className={TH}>
-              Proveedor
-            </th>
-            <th scope="col" className={TH_NUM}>
-              En el mes
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Llamadas
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Tokens de entrada
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Tokens de salida
-            </th>
-          </Encabezado>
-          <tbody>
-            {resumen.porModelo.map((fila) => (
-              <tr key={`${fila.proveedor}|${fila.modelo}`} className={FILA}>
-                <th scope="row" className={`${TD} text-left font-medium break-all`}>
-                  {fila.modelo}
-                </th>
-                <td className={TD}>
-                  {esProveedor(fila.proveedor) ? NOMBRE_PROVEEDOR[fila.proveedor] : fila.proveedor}
-                </td>
-                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
-                <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
-                <td className={`${TD} ${NUM}`}>{entero(fila.tokensIn)}</td>
-                <td className={`${TD} ${NUM}`}>{entero(fila.tokensOut)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
-      )}
-    </section>
-  );
-}
-
-function TablaConversaciones({ resumen }: { resumen: ResumenGasto }) {
-  const { conversaciones } = resumen;
-  const mes = nombreMes(resumen.mes);
-  return (
-    <section aria-labelledby="titulo-conversaciones" className="flex flex-col gap-2">
-      <h2 id="titulo-conversaciones" className="text-[19px] leading-snug font-bold text-tinta">
-        Conversaciones más costosas
-      </h2>
-      {conversaciones.sinConversacionUsd > 0 ? (
-        <p className="text-sm text-suave">
-          Además, {usd(conversaciones.sinConversacionUsd)} de {mes} son de llamadas que no
-          pertenecen a una conversación.
-        </p>
-      ) : null}
-      {conversaciones.mayores.length === 0 ? (
-        <p className="text-suave">{`Ninguna conversación ha tenido gasto en ${mes}.`}</p>
-      ) : (
-        <Tabla
-          titulo={`Las ${conversaciones.mayores.length} conversaciones con más gasto en ${mes}`}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">
+          <Campo
+            etiqueta="Tope mensual en dólares (US$)"
+            name="topeMensualUsd"
+            inputMode="decimal"
+            autoComplete="off"
+            value={valores.topeMensualUsd}
+            onChange={(e) => cambiar('topeMensualUsd', e.target.value)}
+            error={errores.topeMensualUsd ?? null}
+          />
+          <Campo
+            etiqueta="Alertas (% del tope)"
+            name="alertasPct"
+            autoComplete="off"
+            value={valores.alertasPct}
+            onChange={(e) => cambiar('alertasPct', e.target.value)}
+            ayuda="De 1 a 5 porcentajes enteros, separados por comas. Ejemplo: 50, 80, 100"
+            error={errores.alertasPct ?? null}
+          />
+        </div>
+        <fieldset
+          aria-describedby={errores.accionAlTope ? 'error-accion' : undefined}
+          className="flex flex-col gap-2.5"
         >
-          <Encabezado>
-            <th scope="col" className={TH}>
-              Conversación
-            </th>
-            <th scope="col" className={TH}>
-              Inicio
-            </th>
-            <th scope="col" className={TH}>
-              Estado
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Gasto
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Llamadas
-            </th>
-            <th scope="col" className={TH_NUM}>
-              Tokens (entrada + salida)
-            </th>
-          </Encabezado>
-          <tbody>
-            {conversaciones.mayores.map((fila) => (
-              <tr key={fila.id} className={FILA}>
-                <th scope="row" className={`${TD} text-left font-normal`}>
-                  {fila.estado ? (
-                    // La conversación sigue: se puede abrir (queda en la auditoría).
-                    <Link href={`/conversaciones/${fila.id}`} className={ENLACE}>
-                      <span className="sr-only">Abrir la conversación </span>
-                      <code className="text-xs wrap-anywhere">{fila.id}</code>
-                    </Link>
-                  ) : (
-                    <code className="text-xs break-all">{fila.id}</code>
-                  )}
-                </th>
-                <td className={`${TD} whitespace-nowrap`}>
-                  {fila.inicio ? fechaHora(fila.inicio) : <SinDato texto="Sin dato" />}
-                </td>
-                <td className={TD}>
-                  {fila.estado ? (
-                    NOMBRE_ESTADO_CONVERSACION[fila.estado]
-                  ) : (
-                    <SinDato texto="Sin dato" />
-                  )}
-                </td>
-                <td className={`${TD} ${NUM}`}>{usd(fila.costoUsd)}</td>
-                <td className={`${TD} ${NUM}`}>{entero(fila.llamadas)}</td>
-                <td className={`${TD} ${NUM}`}>{entero(fila.tokensIn + fila.tokensOut)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
-      )}
+          <legend className="mb-2 font-semibold">Al llegar al tope</legend>
+          <OpcionTope
+            valor="DEGRADAR"
+            elegida={degradar}
+            explicacion="La IA sigue atendiendo con el modelo económico que elija abajo. Si el gasto llega al doble del tope, se detiene igual."
+            alElegir={() => cambiar('accionAlTope', 'DEGRADAR')}
+          />
+          <OpcionTope
+            valor="BLOQUEAR"
+            elegida={valores.accionAlTope === 'BLOQUEAR'}
+            explicacion="La IA deja de responder hasta el mes siguiente o hasta que suba el tope."
+            alElegir={() => cambiar('accionAlTope', 'BLOQUEAR')}
+          />
+          {errores.accionAlTope ? (
+            <p id="error-accion" className="text-[13px] font-semibold text-error">
+              {errores.accionAlTope}
+            </p>
+          ) : null}
+        </fieldset>
+        {/* Siempre montado: el aviso se anuncia al elegir «seguir con un modelo económico». */}
+        <div role="status" className="empty:sr-only">
+          {degradar && valores.proveedorEconomico === '' ? (
+            <Aviso tono="advertencia" titulo="Falta el modelo económico">
+              <p>
+                Sin él, al llegar al tope la IA se detiene en vez de seguir con un modelo económico.
+                Elíjalo abajo.
+              </p>
+            </Aviso>
+          ) : null}
+        </div>
+        {degradar ? (
+          <>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5">
+              <Selector
+                etiqueta="Proveedor del modelo económico"
+                name="proveedorEconomico"
+                vacia="Sin modelo económico"
+                opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
+                value={valores.proveedorEconomico}
+                onChange={(e) => {
+                  if (e.target.value !== valores.proveedorEconomico) {
+                    cambiar(
+                      'modeloEconomico',
+                      e.target.value === presupuesto?.economico?.proveedor
+                        ? presupuesto.economico.modelo
+                        : '',
+                    );
+                  }
+                  cambiar('proveedorEconomico', e.target.value);
+                }}
+                error={errores.proveedorEconomico ?? null}
+              />
+              {valores.proveedorEconomico === '' ? null : (
+                <CampoModelo
+                  key={`economico-${valores.proveedorEconomico}`}
+                  etiqueta="Modelo económico"
+                  name="modeloEconomico"
+                  proveedor={valores.proveedorEconomico}
+                  value={valores.modeloEconomico}
+                  onChange={(modelo) => cambiar('modeloEconomico', modelo)}
+                  error={errores.modeloEconomico ?? null}
+                />
+              )}
+            </div>
+            <p className="text-[13px] leading-normal text-suave">
+              Su proveedor necesita una{' '}
+              <Link href="/ia/claves" className={ENLACE}>
+                clave
+              </Link>{' '}
+              y el modelo, un{' '}
+              <Link href="/ia/precios" className={ENLACE}>
+                precio
+              </Link>{' '}
+              que ya rija. Pruébelo con «Probar el modelo económico» en la página de un{' '}
+              <Link href="/ia/ASESOR" className={ENLACE}>
+                agente
+              </Link>
+              .
+            </p>
+          </>
+        ) : null}
+        <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+        <div>
+          <Boton type="submit" ocupado={ocupado} textoOcupado="Guardando…">
+            Guardar
+          </Boton>
+        </div>
+      </form>
     </section>
   );
 }
