@@ -15,3 +15,15 @@ export const PCT_AVISO_CUPO_CORREOS = 80;
 
 /** Cola del worker que lee el saldo de Brevo cada 15 minutos (hora de Colombia). */
 export const COLA_CUPO_CORREOS = 'correo.cupo-brevo';
+
+/**
+ * Versiones de la autorización de datos (`VERSION_HABEAS_DATA`) que cubren el análisis del uso
+ * del asesor y el seguimiento comercial. Solo con una de ellas aceptada se guardan el cliente y la
+ * conversación en los cambios del carrito y en los clics en «Hablar con un asesor» (Ley 1581,
+ * finalidad; decisión del usuario, context/12 B94 punto 20). Vacía hasta que llegue el texto
+ * nuevo: mientras tanto esos datos se guardan sin saber de quién son.
+ */
+export const VERSIONES_AUTORIZACION_CON_SEGUIMIENTO: readonly string[] = [];
+
+/** Tope de cambios del carrito guardados en 24 horas: un abuso no llena el disco (ADR-043). */
+export const TOPE_EVENTOS_CARRITO_DIA = 20_000;

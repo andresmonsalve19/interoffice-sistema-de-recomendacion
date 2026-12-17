@@ -670,15 +670,18 @@ model CartEvent {
   @@index([createdAt])
   @@index([conversationId])
   @@index([clientId])
+  @@index([productId])
+  @@index([bundleId])
 }
 
 /// Clic en «Hablar con un asesor» (8.3): la señal más clara de interés. El valor del carrito
-/// sale de la lista de la sesión, sin IVA, en el momento del clic.
+/// sale de la lista de la sesión, sin IVA y en pesos enteros, en el momento del clic. El cliente
+/// y la conversación van solo si su autorización de datos cubre el seguimiento (ADR-043).
 model ContactClick {
   id             String   @id @default(uuid(7)) @db.Uuid
   clientId       String?  @db.Uuid
   conversationId String?  @db.Uuid
-  valorCarrito   Decimal  @db.Decimal(14, 2)
+  valorCarrito   BigInt
   lineasCarrito  Int      @db.SmallInt
   createdAt      DateTime @default(now())
 
@@ -687,6 +690,7 @@ model ContactClick {
 
   @@index([createdAt])
   @@index([clientId])
+  @@index([conversationId])
 }
 
 /// Lo que buscaron y no está (8.4): ningún producto tiene todas las palabras ni el código. El
