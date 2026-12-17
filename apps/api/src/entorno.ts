@@ -366,9 +366,11 @@ const esquemaEntorno = z
       SMTP_URL: entorno.SMTP_URL ?? SMTP_URL_DESARROLLO,
     }),
     ADMIN_ORIGEN: entorno.ADMIN_ORIGEN ?? ADMIN_ORIGEN_DESARROLLO,
-    EVALUADOR_ACTIVO: entorno.EVALUADOR_ACTIVO === 'si',
-    OPTIMIZADOR_COMENTARIOS: entorno.OPTIMIZADOR_COMENTARIOS === 'si',
-    MEMORIA_DESDE_CONVERSACION: entorno.MEMORIA_DESDE_CONVERSACION === 'si',
+    // Desde la etapa 7 (ADR-042) los enciende el panel: `si` es el valor de partida si el panel
+    // no los ha tocado y `no` es el freno (el panel no los puede encender).
+    EVALUADOR_ACTIVO: entorno.EVALUADOR_ACTIVO ?? null,
+    OPTIMIZADOR_COMENTARIOS: entorno.OPTIMIZADOR_COMENTARIOS ?? null,
+    MEMORIA_DESDE_CONVERSACION: entorno.MEMORIA_DESDE_CONVERSACION ?? null,
     IMAGENES_DIR: entorno.IMAGENES_DIR ?? resolve(IMAGENES_DIR_DESARROLLO),
     IMPORTACIONES_DIR: entorno.IMPORTACIONES_DIR ?? resolve(IMPORTACIONES_DIR_DESARROLLO),
   }))

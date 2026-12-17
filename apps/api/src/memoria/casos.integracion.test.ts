@@ -60,7 +60,7 @@ const fabrica: FabricaDeModelos = (_proveedor, modelo) =>
 
 const opciones = { ia: { fabrica, fabricaEmbeddings, esperaBaseMs: 1 } };
 /** Con la compuerta de guardar casos desde una conversación encendida. */
-const conCompuerta = { ...opciones, entorno: { MEMORIA_DESDE_CONVERSACION: true } };
+const conCompuerta = { ...opciones, entorno: { MEMORIA_DESDE_CONVERSACION: 'si' as const } };
 
 const CONSULTA = 'Necesito una silla para trabajar ocho horas diarias en la oficina.';
 const RESPUESTA =

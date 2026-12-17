@@ -4,8 +4,8 @@
  * La tabla es inmutable y la Ley 1581 exige poder suprimir datos personales: por eso se usa
  * una **lista permitida** por entidad. Un campo que no esté aquí no llega a la auditoría,
  * aunque el código le pase la fila entera. Nunca se agregan secretos, hashes, documentos,
- * correos ni teléfonos (la única excepción es `SalesConfig.copia`, un correo de la empresa que
- * llega enmascarado). Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
+ * correos ni teléfonos (las excepciones son `SalesConfig.copia` y el contacto de la empresa en
+ * `Ajuste`, que llegan enmascarados). Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
  * lista aquí, con revisión de auditor-seguridad.
  */
 export const CAMPOS_AUDITABLES = {
@@ -103,6 +103,42 @@ export const CAMPOS_AUDITABLES = {
   // enmascarado como lo muestra la web (`enmascararCorreo`, lo arma el servicio): deja ver el
   // dominio al que se desvían las cotizaciones sin guardar el correo completo.
   SalesConfig: ['copia'],
+  // Configuración (etapa 7, ADR-042): los valores de cada grupo y el texto de los correos. Los
+  // correos y teléfonos de la empresa llegan enmascarados (AjustesService.paraAuditoria).
+  Ajuste: [
+    'razonSocial',
+    'sitioWeb',
+    'direccionBodega',
+    'correoComercial',
+    'telefonoComercial',
+    'otroTelefonoComercial',
+    'correoRespuestas',
+    'textoSobreStock',
+    'textoAgotado',
+    'textoProximamente',
+    'notaConfirmacion',
+    'maxUnidadesLinea',
+    'minutosSinUso',
+    'largoMensaje',
+    'largoComentario',
+    'horasMaximas',
+    'minutosReautenticacion',
+    'minutosCodigoApp',
+    'intentosBloqueo',
+    'minutosPrimerBloqueo',
+    'evaluador',
+    'comentariosOptimizador',
+    'memoriaDesdeConversacion',
+    'diasVigenciaMedicion',
+    'megasArchivo',
+    'subidasPorHora',
+    'abiertasPorAdmin',
+    'horasVistaPrevia',
+    'asunto',
+    'asunto2',
+    'asunto3',
+    'cuerpo',
+  ],
   // Precios de los modelos (5.5): solo se agregan filas, cada una con su fecha de vigencia.
   ModelPricing: [
     'proveedor',

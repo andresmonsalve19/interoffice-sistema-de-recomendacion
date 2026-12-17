@@ -78,7 +78,10 @@ AdminUser_correo_nuevo_codigo
 AdminUser_correo_nuevo_completo
 AdminUser_correo_nuevo_fallos
 AdminUser_correo_nuevo_minusculas
-AdminUser_totp_nuevo_completo'
+AdminUser_totp_nuevo_completo
+Ajuste_clave_conocida
+Ajuste_valor_objeto
+Ajuste_valor_tamano'
 TRIGGERS_ESPERADOS='AuditLog_sin_truncate
 AuditLog_sin_update_delete'
 

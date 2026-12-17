@@ -1,3 +1,4 @@
+import { AjustesModule } from '../ajustes/ajustes.module.js';
 import 'reflect-metadata';
 import { parseArgs } from 'node:util';
 import { type DynamicModule, Logger, Module } from '@nestjs/common';
@@ -45,7 +46,13 @@ class OptimizadorCliModule {
     return {
       module: OptimizadorCliModule,
       // Sin el resto de la app: ni pg-boss, ni rutas, ni correo.
-      imports: [ConfiguracionModule.con(entorno), IaModule.con(), AsesorModule, OptimizadorModule],
+      imports: [
+        ConfiguracionModule.con(entorno),
+        IaModule.con(),
+        AsesorModule,
+        OptimizadorModule,
+        AjustesModule,
+      ],
     };
   }
 }

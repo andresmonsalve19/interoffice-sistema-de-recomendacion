@@ -38,9 +38,9 @@ describe('leerEntorno', () => {
   });
 
   it('el evaluador asíncrono queda apagado salvo con EVALUADOR_ACTIVO=si', () => {
-    expect(leerEntorno(BASE).EVALUADOR_ACTIVO).toBe(false);
-    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'no' }).EVALUADOR_ACTIVO).toBe(false);
-    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'si' }).EVALUADOR_ACTIVO).toBe(true);
+    expect(leerEntorno(BASE).EVALUADOR_ACTIVO).toBeNull();
+    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'no' }).EVALUADOR_ACTIVO).toBe('no');
+    expect(leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'si' }).EVALUADOR_ACTIVO).toBe('si');
     expect(() => leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'true' })).toThrow(/EVALUADOR_ACTIVO/);
   });
 

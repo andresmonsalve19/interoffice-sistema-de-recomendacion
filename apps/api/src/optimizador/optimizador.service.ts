@@ -1,3 +1,4 @@
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { createHash, randomInt } from 'node:crypto';
 import { hostname, userInfo } from 'node:os';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -23,8 +24,7 @@ import {
 import type { ClientePrisma, Prisma } from '@interoffice/db';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { TEXTO_SUPRIMIDO } from '../clientes/clientes.service.js';
-import { ENTORNO, PRISMA } from '../configuracion.js';
-import type { Entorno } from '../entorno.js';
+import { PRISMA } from '../configuracion.js';
 import {
   EvaluacionCancelada,
   EvaluacionService,
@@ -312,7 +312,7 @@ export class OptimizadorService {
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(GatewayIaService) private readonly ia: GatewayIaService,
     @Inject(EvaluacionService) private readonly evaluacion: EvaluacionService,
-    @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'OPTIMIZADOR_COMENTARIOS'>,
+    @Inject(AjustesService) private readonly ajustes: Pick<AjustesService, 'encendida'>,
   ) {}
 
   /** Corta la llamada al modelo y la corrida del set dorado en curso (Ctrl+C). */
@@ -710,14 +710,14 @@ export class OptimizadorService {
 
   /**
    * Los comentarios de los 👎 que van al modelo (Ley 1581, docs/03 §35). Solo con
-   * `OPTIMIZADOR_COMENTARIOS=si`; solo de clientes que cargó Interoffice (no de los que se
+   * la función encendida en Configuración (el `.env` es el freno, ADR-042); solo de clientes que cargó Interoffice (no de los que se
    * registraron solos, ADR-036) y que aceptaron la autorización de datos (si la versión cubre esta
    * finalidad es B70); uno
    * por conversación y sin repetidos; sin los que parecen órdenes o hablan de las políticas; y
    * sorteados en toda la ventana, para que nadie llene la evidencia con votos seguidos.
    */
   private async comentarios(desde: Date): Promise<string[]> {
-    if (!this.entorno.OPTIMIZADOR_COMENTARIOS) return [];
+    if (!(await this.ajustes.encendida('comentariosOptimizador'))) return [];
     const filas = await this.bd.feedback.findMany({
       where: {
         createdAt: { gte: desde },

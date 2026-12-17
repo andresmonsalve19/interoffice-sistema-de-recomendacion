@@ -1,3 +1,4 @@
+import { AjustesModule } from '../ajustes/ajustes.module.js';
 import 'reflect-metadata';
 import { parseArgs } from 'node:util';
 import { type DynamicModule, Logger, Module } from '@nestjs/common';
@@ -26,10 +27,15 @@ const USO = `Uso:
 class EvaluadorCliModule {
   static con(): DynamicModule {
     // Sin el intervalo: solo la pasada que se pidió.
-    const entorno = { ...leerEntorno(), EVALUADOR_ACTIVO: false };
+    const entorno = { ...leerEntorno(), EVALUADOR_ACTIVO: 'no' as const };
     return {
       module: EvaluadorCliModule,
-      imports: [ConfiguracionModule.con(entorno), IaModule.con(), EvaluadorModule.con()],
+      imports: [
+        ConfiguracionModule.con(entorno),
+        IaModule.con(),
+        EvaluadorModule.con(),
+        AjustesModule,
+      ],
     };
   }
 }

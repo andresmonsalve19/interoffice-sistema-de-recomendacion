@@ -17,9 +17,9 @@ export const ENTORNO_PRUEBA: Entorno = {
   SMTP_URL: 'smtp://127.0.0.1:1',
   SMTP_EXIGE_TLS: true,
   CORREO_REMITENTE: 'no-responder@prueba.co',
-  EVALUADOR_ACTIVO: false,
-  OPTIMIZADOR_COMENTARIOS: false,
-  MEMORIA_DESDE_CONVERSACION: false,
+  EVALUADOR_ACTIVO: null,
+  OPTIMIZADOR_COMENTARIOS: null,
+  MEMORIA_DESDE_CONVERSACION: null,
   // Sin Cloudflare Access: las pruebas del admin no traen su JWT (access.test.ts lo prueba).
   ACCESS: undefined,
   ACCESS_MONITOREO: undefined,

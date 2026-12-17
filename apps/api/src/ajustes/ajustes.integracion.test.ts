@@ -1,0 +1,167 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import type { ClientePrisma } from '@interoffice/db';
+import { textoOriginal, valoresOriginales } from '@interoffice/shared';
+import { clientePruebas, conApp, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
+
+/** «Configuración» de punta a punta (docs/11 etapa 7, ADR-042). */
+
+interface Todo {
+  grupos: Record<string, Record<string, unknown>>;
+  correos: Record<string, { texto: { asuntos: string[]; cuerpo: string }; editado: boolean }>;
+  frenos: Record<string, boolean>;
+  autorizacion: { texto: string; version: string };
+}
+
+describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () => {
+  const prisma: ClientePrisma = clientePruebas();
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it(
+    'guarda un grupo con reautenticación, dentro de sus topes y con el antes y el después',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        await bd.ajuste.deleteMany();
+        const inicial = cuerpo<Todo>(await enviar('GET', '/admin-api/configuracion'));
+        expect(inicial.grupos['seguridad']).toEqual(valoresOriginales('seguridad'));
+        expect(inicial.autorizacion.version).toMatch(/\S/);
+
+        const seguridad = { ...valoresOriginales('seguridad'), minutosSinUso: 15 };
+        const ruta = '/admin-api/configuracion/grupos/seguridad';
+        expect((await enviar('PUT', ruta, seguridad)).statusCode).toBe(403);
+
+        await reautenticar();
+        // El valor de hoy es el máximo: no se afloja (decisión del usuario).
+        for (const malo of [
+          { ...seguridad, minutosSinUso: 31 },
+          { ...seguridad, horasMaximas: 0 },
+          { ...seguridad, intentosBloqueo: 4.5 },
+          { ...seguridad, sobra: 1 },
+          { minutosSinUso: 15 },
+        ]) {
+          expect((await enviar('PUT', ruta, malo)).statusCode).toBe(400);
+        }
+        expect(
+          (await enviar('PUT', '/admin-api/configuracion/grupos/otro', seguridad)).statusCode,
+        ).toBe(404);
+        const guardado = await enviar('PUT', ruta, seguridad);
+        expect(guardado.statusCode).toBe(200);
+        expect(cuerpo<Record<string, unknown>>(guardado)['minutosSinUso']).toBe(15);
+
+        const auditoria = await bd.auditLog.findFirstOrThrow({
+          where: { accion: 'ajustes.cambiados', entidadId: 'seguridad' },
+          select: { antes: true, despues: true },
+        });
+        expect(auditoria).toEqual({ antes: { minutosSinUso: 30 }, despues: { minutosSinUso: 15 } });
+      }),
+    TOPE_E2E,
+  );
+
+  it(
+    'enmascara el contacto de la empresa en la auditoría y acepta los opcionales vacíos',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        await bd.ajuste.deleteMany();
+        await reautenticar();
+        const empresa = {
+          ...valoresOriginales('empresa'),
+          correoComercial: 'ventas@interoffice.com.co',
+          telefonoComercial: '300 123 45 67',
+          otroTelefonoComercial: '',
+          correoRespuestas: 'respuestas@interoffice.com.co',
+        };
+        const r = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', empresa);
+        expect(r.statusCode).toBe(200);
+        expect(cuerpo<Record<string, unknown>>(r)['otroTelefonoComercial']).toBeNull();
+        const malo = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', {
+          ...empresa,
+          telefonoComercial: 'llame ya',
+        });
+        expect(malo.statusCode).toBe(400);
+        const fila = await bd.auditLog.findFirstOrThrow({
+          where: { accion: 'ajustes.cambiados', entidadId: 'empresa' },
+          select: { antes: true, despues: true },
+        });
+        const texto = JSON.stringify(fila);
+        expect(texto).not.toContain('ventas@interoffice.com.co');
+        expect(texto).not.toContain('300 123 45 67');
+        expect(texto).toContain('…4567');
+      }),
+    TOPE_E2E,
+  );
+
+  it(
+    'el .env frena un interruptor de la IA; sin freno, el panel lo enciende',
+    () =>
+      conApp(
+        prisma,
+        async ({ enviar, reautenticar, bd }) => {
+          await bd.ajuste.deleteMany();
+          await reautenticar();
+          const todo = cuerpo<Todo>(await enviar('GET', '/admin-api/configuracion'));
+          expect(todo.frenos).toMatchObject({ memoriaDesdeConversacion: true, evaluador: false });
+          expect(todo.grupos['ia']).toMatchObject({ memoriaDesdeConversacion: false });
+          const ruta = '/admin-api/configuracion/grupos/ia';
+          const frenada = await enviar('PUT', ruta, {
+            ...valoresOriginales('ia'),
+            memoriaDesdeConversacion: true,
+          });
+          expect(frenada.statusCode).toBe(409);
+          const r = await enviar('PUT', ruta, { ...valoresOriginales('ia'), evaluador: true });
+          expect(r.statusCode).toBe(200);
+          expect(cuerpo<Record<string, unknown>>(r)).toMatchObject({
+            evaluador: true,
+            memoriaDesdeConversacion: false,
+          });
+        },
+        { entorno: { MEMORIA_DESDE_CONVERSACION: 'no' } },
+      ),
+    TOPE_E2E,
+  );
+
+  it(
+    'edita un correo con sus palabras, rechaza el que no sirve y vuelve al original',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        await bd.ajuste.deleteMany();
+        await reautenticar();
+        const ruta = '/admin-api/configuracion/correos/cotizacion';
+        const sinNumero = await enviar('PUT', ruta, { asuntos: ['Hola'], cuerpo: 'Total {total}' });
+        expect(sinNumero.statusCode).toBe(400);
+        expect(cuerpo<{ mensaje: string }>(sinNumero).mensaje).toContain('{numero}');
+        const extrana = await enviar('PUT', ruta, {
+          asuntos: ['N.º {numero}'],
+          cuerpo: 'Va {numero} {clave_api}',
+        });
+        expect(extrana.statusCode).toBe(400);
+
+        const nuevo = {
+          asuntos: ['Cotización {numero}'],
+          cuerpo: 'Adjunta la {numero}.\n\nGracias.',
+        };
+        const r = await enviar('PUT', ruta, nuevo);
+        expect(r.statusCode).toBe(200);
+        expect(cuerpo<{ editado: boolean }>(r).editado).toBe(true);
+
+        const restaurado = await enviar('DELETE', ruta);
+        expect(restaurado.statusCode).toBe(200);
+        expect(cuerpo<{ texto: unknown; editado: boolean }>(restaurado)).toEqual({
+          texto: textoOriginal('cotizacion'),
+          editado: false,
+        });
+        const acciones = await bd.auditLog.findMany({
+          where: { entidadId: 'correo.cotizacion' },
+          select: { accion: true },
+        });
+        expect(acciones.map((a) => a.accion).sort()).toEqual([
+          'ajustes.correo_cambiado',
+          'ajustes.correo_restaurado',
+        ]);
+        expect(
+          (await enviar('PUT', '/admin-api/configuracion/correos/otro', nuevo)).statusCode,
+        ).toBe(404);
+      }),
+    TOPE_E2E,
+  );
+});
