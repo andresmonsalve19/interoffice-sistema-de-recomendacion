@@ -64,6 +64,10 @@ QuoteItem_producto_o_paquete
 Quote_iva_porcentaje
 Quote_montos_no_negativos
 Quote_total_cuadra
+Quote_venta_fecha
+Quote_venta_motivo
+Quote_venta_nota
+Quote_venta_nota_largo
 SalesConfig_fila_unica
 SuccessCase_activo_con_vector
 SuccessCase_largos
