@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**8 de 10 etapas hechas** (8 publicadas, hasta la 0.21.0) · 59 de 63 tareas hechas (94 %) · **En curso: etapa 9, tablero del Inicio (falta 9.12: revisiones y publicar la 0.22.0).**
+**9 de 10 etapas hechas** (8 publicadas, hasta la 0.21.0; la 9 sale en la 0.22.0) · 60 de 63 tareas hechas (95 %) · **Sigue: etapa 10, cierre.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -20,9 +20,9 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | 4 | Importaciones | ✅ Hecha y publicada | v0.17.0 |
 | 5 | Inteligencia artificial (agentes, claves, gasto y propuestas) | ✅ Hecha y publicada | v0.18.0 |
 | 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha y publicada | v0.19.0 |
-| 7 | Mi cuenta y Configuración | ✅ Hecha | 0.20.0 |
-| 8 | Datos nuevos para el tablero | ⬜ Pendiente | 0.21.0 |
-| 9 | Inicio: tablero del negocio | ⬜ Pendiente | 0.22.0 |
+| 7 | Mi cuenta y Configuración | ✅ Hecha y publicada | v0.20.0 |
+| 8 | Datos nuevos para el tablero | ✅ Hecha y publicada | v0.21.0 |
+| 9 | Inicio: tablero del negocio | ✅ Hecha | 0.22.0 |
 | 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
 
 «Hecha y publicada» quiere decir: construida, revisada (diseño, código, interfaz y, si cambió la API, seguridad), con sus pruebas, en `dev` y en producción.
@@ -239,7 +239,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - [x] ✅ **8.6** Saldo de Brevo con la clave de su API de solo lectura (decisión 4): secreto de Docker, sin seguir redirecciones, caché corta y avisos al pasar el 80 %.
 - [x] ✅ **8.7** [ADR-043](adr/043-datos-del-tablero.md) y docs/03; pruebas de integración; revisión de seguridad. Publicar.
 
-### Etapa 9 · Inicio: tablero del negocio (0.22.0) · 🔄 En curso · 11 de 12 tareas hechas
+### Etapa 9 · Inicio: tablero del negocio (0.22.0) · ✅ Hecha · 12 de 12 tareas hechas
 - [x] ✅ **9.1** Endpoints de métricas por periodo, con comparación, filtros de lista y tipo de cliente, y hora de Bogotá.
 - [x] ✅ **9.2** Selector de periodo (el mismo de Gasto), filtros, tarjetas de cifras con su variación y «Descargar en Excel».
 - [x] ✅ **9.3** Navegación por las 7 secciones (pestañas con flechas del teclado, «Sección N de 7»).
@@ -260,7 +260,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - [x] ✅ **9.9** Sección 6, Correo: cupo de Brevo de hoy, en el periodo, día con más envíos y fallidos.
 - [x] ✅ **9.10** Sección 7, Calidad y horarios: respuestas útiles, calificación del evaluador, cotizaciones por confirmar y mapa de calor por día y hora.
 - [x] ✅ **9.11** Gráficos con la skill `dataviz`: paleta validada, tabla accesible y tooltip.
-- [ ] ⬜ **9.12** Auditoría de diseño, revisiones, e2e. Publicar.
+- [x] ✅ **9.12** Auditoría de diseño, revisiones, e2e. Publicar. *(Revisiones de diseño, código, interfaz y seguridad aplicadas: solo con nombre quien puede según `SEGUIMIENTO_RIESGO_ASUMIDO`, Excel con reautenticación y límites, semáforo e índices, embudo monótono, mapa con las horas que hubo y sin aviso flotante, listas pedidas con la sección quieta; 6 e2e.)*
 
 ### Etapa 10 · Cierre · ⬜ Pendiente · 0 de 3 tareas hechas
 - [ ] ⬜ **10.1** Auditoría de diseño final de todas las pantallas, a 1440, 1024, 768 y 390 px.

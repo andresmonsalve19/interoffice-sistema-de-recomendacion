@@ -302,10 +302,11 @@ Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cot
      - las respuestas que los clientes marcaron útiles;
      - la calificación del evaluador, de 0 a 5;
      - las conversaciones con una cotización por confirmar;
-     - a qué día y hora llegan los clientes.
+     - a qué día y hora llegan los clientes (el mapa va de 7:00 a 18:59 y se alarga si llegaron antes o después). Pase el ratón o el foco por una celda para ver su cifra.
 - **Las listas con nombres** («Clientes potenciales» y «Mejores clientes») quedan en la **Auditoría** cada vez que se abren, igual que **Descargar en Excel**. Úselas solo para el trabajo comercial y no las comparta fuera de la empresa.
-- **Descargar en Excel** baja un libro con una hoja por tabla del periodo y los filtros elegidos.
-- Mientras el piloto use datos de prueba, el tablero los cuenta: sin ellos saldría vacío. Las conversaciones de las evaluaciones automáticas de Offi no cuentan.
+- **Descargar en Excel** baja un libro con una hoja por tabla del periodo y los filtros elegidos. Como trae los nombres de todos, el panel le pide su contraseña y el código de la app. Se puede descargar hasta 10 veces por hora.
+- Si el tablero dice que está **ocupado**, es porque se está calculando varias veces a la vez (por ejemplo, en varias pestañas): espere unos segundos y vuelva a intentar.
+- Mientras el piloto use datos de prueba, el tablero los cuenta: sin ellos saldría vacío. En las listas, esos clientes llevan la etiqueta **Prueba**; en el Excel, «(dato de prueba)» junto al nombre. Las conversaciones de las evaluaciones automáticas de Offi no cuentan.
 - Los grupos de clientes y los umbrales (más de 15 mensajes hasta cotizar; 7, 30 y 45 días) son provisionales.
 
 ### Conversaciones, cotizaciones y auditoría
