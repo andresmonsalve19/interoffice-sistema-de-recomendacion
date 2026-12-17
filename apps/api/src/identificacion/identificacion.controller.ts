@@ -1,8 +1,10 @@
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import {
   MAX_CONTRASENA_CLIENTE,
   MIN_CONTRASENA_CLIENTE,
   VERSION_HABEAS_DATA,
+  telefonosDe,
 } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -106,7 +108,33 @@ export class IdentificacionController {
     @Inject(IdentificacionService) private readonly servicio: IdentificacionService,
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(TIEMPO_MINIMO) private readonly tiempoMinimo: number,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
+
+  /**
+   * Lo que la web muestra de Configuración (ADR-042), también antes de identificarse: el contacto
+   * de comercial y los límites del chat. Datos públicos de la empresa, sin nada del cliente.
+   */
+  @Get('configuracion')
+  async configuracion(@Req() peticion: FastifyRequest) {
+    if (!sitioPermitido(peticion)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
+    const [empresa, clientes, cotizacion] = await Promise.all([
+      this.ajustes.leer('empresa'),
+      this.ajustes.leer('clientes'),
+      this.ajustes.leer('cotizacion'),
+    ]);
+    return {
+      contacto: {
+        telefonos: telefonosDe(empresa),
+        correo: empresa.correoComercial,
+        direccionBodega: empresa.direccionBodega,
+      },
+      limites: clientes,
+      cotizacion,
+    };
+  }
 
   @Post('identificar')
   @HttpCode(200)

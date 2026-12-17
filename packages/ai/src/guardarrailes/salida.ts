@@ -251,7 +251,10 @@ const ORDEN_NOTA: readonly HallazgoSalida[] = ['PLAZO', 'ENVIO', 'GARANTIA', 'DE
  * Lo que se agrega al final de una respuesta que prometió algo: la política literal que aplica
  * (CLAUDE.md regla 6) y el contacto de comercial. Null si no hubo promesas.
  */
-export function notaDelGuardian(hallazgos: readonly HallazgoSalida[]): string | null {
+export function notaDelGuardian(
+  hallazgos: readonly HallazgoSalida[],
+  contacto: string = CONTACTO_COMERCIAL,
+): string | null {
   const lineas: string[] = [];
   for (const hallazgo of ORDEN_NOTA) {
     if (!hallazgos.includes(hallazgo)) continue;
@@ -271,10 +274,13 @@ export function notaDelGuardian(hallazgos: readonly HallazgoSalida[]): string | 
     }
   }
   if (lineas.length === 0) return null;
-  return ['', '', ENCABEZADO_NOTA, ...lineas, CONTACTO_COMERCIAL].join('\n');
+  return ['', '', ENCABEZADO_NOTA, ...lineas, contacto].join('\n');
 }
 
 const ENCABEZADO_NOTA = '**Precisión de Interoffice:** vale lo que dicen nuestras políticas.';
+
+/** Cualquier renglón del contacto de comercial (`contactoComercial`), con los datos que tenga. */
+const RENGLON_CONTACTO = /Teléfonos y WhatsApp de comercial: [^\n]*?Correo: [^\s]+\./u;
 
 /**
  * El texto sin la nota del guardián: la nota es para el cliente, no vuelve al modelo en el
@@ -298,7 +304,10 @@ function palabras(texto: string): string[] {
 export function huellasDelPrompt(...prompts: readonly string[]): ReadonlySet<string> {
   const huellas = new Set<string>();
   for (const prompt of prompts) {
-    for (const tramo of prompt.split(CONTACTO_COMERCIAL)) {
+    // El renglón del contacto, con los datos que tenga (Configuración puede cambiarlos).
+    for (const tramo of prompt
+      .split(CONTACTO_COMERCIAL)
+      .flatMap((t) => t.split(RENGLON_CONTACTO))) {
       const lista = palabras(tramo);
       for (let i = 0; i + PALABRAS_FUGA <= lista.length; i++) {
         huellas.add(lista.slice(i, i + PALABRAS_FUGA).join(' '));

@@ -1,3 +1,5 @@
+import { ErrorApi } from '../../comun/error-api.js';
+import { AjustesService } from '../../ajustes/ajustes.service.js';
 import { Body, Controller, Inject, Logger, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { CONTACTO_COMERCIAL } from '@interoffice/ai';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -31,9 +33,13 @@ export const REGLAS_CHAT = {
 } as const satisfies Record<string, Regla>;
 
 /** El texto que ve el cliente si la respuesta falla a mitad del flujo. */
-export const MENSAJE_FALLA_CHAT =
-  `El asesor no pudo terminar la respuesta. Intente de nuevo en un momento. ` +
-  `Si prefiere, contacte a comercial. ${CONTACTO_COMERCIAL}`;
+export function mensajeFallaChat(contacto: string = CONTACTO_COMERCIAL): string {
+  return (
+    `El asesor no pudo terminar la respuesta. Intente de nuevo en un momento. ` +
+    `Si prefiere, contacte a comercial. ${contacto}`
+  );
+}
+export const MENSAJE_FALLA_CHAT = mensajeFallaChat();
 
 const esquemaChat = z.strictObject({
   conversacionId: uuid().optional(),
@@ -54,6 +60,7 @@ export class ChatController {
   constructor(
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(Limitador) private readonly limitador: Limitador,
+    @Inject(AjustesService) private readonly ajustes: AjustesService,
   ) {}
 
   @Post()
@@ -63,6 +70,14 @@ export class ChatController {
     @Req() peticion: FastifyRequest,
     @Res() respuesta: FastifyReply,
   ): Promise<void> {
+    const { largoMensaje } = await this.ajustes.leer('clientes');
+    if (cuerpo.mensaje.length > largoMensaje) {
+      throw new ErrorApi(
+        400,
+        'mensaje_largo',
+        `El mensaje puede tener hasta ${largoMensaje} caracteres.`,
+      );
+    }
     await this.limitador.consumir([
       { regla: REGLAS_CHAT.sesion, valor: sesion.id },
       { regla: REGLAS_CHAT.ip, valor: agruparIp(peticion.ip) },
@@ -94,7 +109,7 @@ export class ChatController {
     turno.ia
       .responder(salida, {
         metadataInicial: { conversacionId: turno.conversacionId, mensajeId: turno.mensajeId },
-        mensajeDeFalla: MENSAJE_FALLA_CHAT,
+        mensajeDeFalla: mensajeFallaChat(await this.chat.contacto()),
         keepAliveMs: 15_000,
       })
       .catch(() => control.abort());

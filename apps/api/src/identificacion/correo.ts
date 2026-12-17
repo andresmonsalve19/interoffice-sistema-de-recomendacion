@@ -1,7 +1,13 @@
-import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, type OnApplicationShutdown, Optional } from '@nestjs/common';
+import { AjustesService } from '../ajustes/ajustes.service.js';
 import {
-  CORREO_COMERCIAL,
-  TELEFONOS_COMERCIAL,
+  type IdCorreo,
+  rellenarCorreo,
+  telefonosDe,
+  type TextoCorreo,
+  textoOriginal,
+  valoresOriginales,
+  type ValoresAjustes,
   VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { createTransport } from 'nodemailer';
@@ -23,56 +29,62 @@ export interface EnviadorCorreo {
   enviarAvisoContrasenaCambiada(destino: string): Promise<void>;
 }
 
-/** «llame al … o al …, o escriba a …»: a quién acudir si no fue el cliente. */
-function contactoComercial(): string {
-  const telefonos = TELEFONOS_COMERCIAL.join(' o al ');
-  return `llame al ${telefonos}, o escriba a ${CORREO_COMERCIAL}`;
+/** Lo de Configuración que llevan los correos del cliente (ADR-042). */
+export interface FuenteCorreos {
+  leer(grupo: 'empresa'): Promise<ValoresAjustes<'empresa'>>;
+  leerCorreo(id: IdCorreo): Promise<{ texto: TextoCorreo }>;
 }
 
-/** El aviso de contraseña creada, en texto plano: sin el nombre, el documento ni la lista. */
-export function textoAvisoContrasena(): { asunto: string; texto: string } {
+/** Sin Configuración (pruebas): los originales. */
+export const CORREOS_ORIGINALES: FuenteCorreos = {
+  leer: () => Promise.resolve(valoresOriginales('empresa')),
+  leerCorreo: (id) => Promise.resolve({ texto: textoOriginal(id) }),
+};
+
+/** Los valores de la empresa que llevan los avisos: «313… o al 314…» y el correo de comercial. */
+function contactoDe(empresa: ValoresAjustes<'empresa'>) {
   return {
-    asunto: 'Se creó una contraseña para su cuenta en Interoffice',
-    texto: [
-      'Se creó una contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
-      '',
-      'Si fue usted, no tiene que hacer nada.',
-      `Si no fue usted, comuníquese con Interoffice cuanto antes: ${contactoComercial()}.`,
-    ].join('\n'),
+    telefonos: telefonosDe(empresa).join(' o al '),
+    correo_comercial: empresa.correoComercial,
   };
+}
+
+/** Un correo de texto plano, sin el nombre, el documento ni la lista del cliente. */
+export function redactar(
+  texto: TextoCorreo,
+  valores: Readonly<Record<string, string>>,
+): { asunto: string; texto: string } {
+  return {
+    asunto: rellenarCorreo(texto.asuntos[0] ?? '', valores),
+    texto: rellenarCorreo(texto.cuerpo, valores),
+  };
+}
+
+/** El aviso de contraseña creada con los textos originales (lo que se envía sin cambios). */
+export function textoAvisoContrasena(
+  texto: TextoCorreo = textoOriginal('contrasena_creada'),
+  empresa: ValoresAjustes<'empresa'> = valoresOriginales('empresa'),
+): { asunto: string; texto: string } {
+  return redactar(texto, contactoDe(empresa));
 }
 
 /**
- * El enlace para cambiar la contraseña, en texto plano: sin el nombre, el documento ni la lista.
- * El enlace es lo único que sirve para entrar; el correo dice que no se comparta.
+ * El enlace para cambiar la contraseña. El enlace es lo único que sirve para entrar; el correo
+ * dice que no se comparta.
  */
-export function textoEnlaceRecuperacion(enlace: string): { asunto: string; texto: string } {
-  return {
-    asunto: 'Cambie su contraseña de Interoffice',
-    texto: [
-      'Pidieron cambiar la contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
-      '',
-      'Para elegir una nueva, abra este enlace:',
-      enlace,
-      '',
-      `El enlace sirve una sola vez y durante ${VIGENCIA_ENLACE_RECUPERACION_MIN} minutos. No lo comparta: quien lo tenga puede cambiar su contraseña.`,
-      '',
-      'Si no lo pidió usted, ignore este correo: su contraseña sigue igual.',
-    ].join('\n'),
-  };
+export function textoEnlaceRecuperacion(
+  enlace: string,
+  texto: TextoCorreo = textoOriginal('enlace_recuperacion'),
+): { asunto: string; texto: string } {
+  return redactar(texto, { enlace, minutos: String(VIGENCIA_ENLACE_RECUPERACION_MIN) });
 }
 
-/** El aviso de contraseña cambiada con el enlace, en texto plano y sin datos del cliente. */
-export function textoAvisoContrasenaCambiada(): { asunto: string; texto: string } {
-  return {
-    asunto: 'Se cambió la contraseña de su cuenta en Interoffice',
-    texto: [
-      'Se cambió la contraseña para entrar con su documento al asesor de Comercializadora Interoffice, con el enlace que enviamos a este correo.',
-      '',
-      'Si fue usted, no tiene que hacer nada.',
-      `Si no fue usted, comuníquese con Interoffice cuanto antes: ${contactoComercial()}.`,
-    ].join('\n'),
-  };
+/** El aviso de contraseña cambiada con el enlace. */
+export function textoAvisoContrasenaCambiada(
+  texto: TextoCorreo = textoOriginal('contrasena_cambiada'),
+  empresa: ValoresAjustes<'empresa'> = valoresOriginales('empresa'),
+): { asunto: string; texto: string } {
+  return redactar(texto, contactoDe(empresa));
 }
 
 /** El transporte SMTP de la API, con topes cortos y TLS 1.2 o más; lo comparte el del panel. */
@@ -109,20 +121,35 @@ export function crearTransporteSmtp(entorno: Pick<Entorno, 'SMTP_URL' | 'SMTP_EX
 export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
   private readonly transporte;
 
-  constructor(@Inject(ENTORNO) private readonly entorno: Entorno) {
+  constructor(
+    @Inject(ENTORNO) private readonly entorno: Entorno,
+    @Optional() @Inject(AjustesService) ajustes?: AjustesService,
+  ) {
     this.transporte = crearTransporteSmtp(entorno);
+    this.ajustes = ajustes ?? CORREOS_ORIGINALES;
   }
 
-  enviarAvisoContrasena(destino: string): Promise<void> {
-    return this.enviar(destino, textoAvisoContrasena());
+  private readonly ajustes: FuenteCorreos;
+
+  async enviarAvisoContrasena(destino: string): Promise<void> {
+    const [{ texto }, empresa] = await Promise.all([
+      this.ajustes.leerCorreo('contrasena_creada'),
+      this.ajustes.leer('empresa'),
+    ]);
+    return this.enviar(destino, textoAvisoContrasena(texto, empresa));
   }
 
-  enviarEnlaceRecuperacion(destino: string, enlace: string): Promise<void> {
-    return this.enviar(destino, textoEnlaceRecuperacion(enlace));
+  async enviarEnlaceRecuperacion(destino: string, enlace: string): Promise<void> {
+    const { texto } = await this.ajustes.leerCorreo('enlace_recuperacion');
+    return this.enviar(destino, textoEnlaceRecuperacion(enlace, texto));
   }
 
-  enviarAvisoContrasenaCambiada(destino: string): Promise<void> {
-    return this.enviar(destino, textoAvisoContrasenaCambiada());
+  async enviarAvisoContrasenaCambiada(destino: string): Promise<void> {
+    const [{ texto }, empresa] = await Promise.all([
+      this.ajustes.leerCorreo('contrasena_cambiada'),
+      this.ajustes.leer('empresa'),
+    ]);
+    return this.enviar(destino, textoAvisoContrasenaCambiada(texto, empresa));
   }
 
   private async enviar(destino: string, { asunto, texto }: { asunto: string; texto: string }) {

@@ -79,6 +79,8 @@ export interface OpcionesTurno<H extends ToolSet> {
   ejemplos?: string;
   /** Para registrar el fallo del proveedor (sin el error: puede traer la conversación). */
   alFallar?: (error: unknown) => void;
+  /** El contacto de comercial que rige, para la nota del guardián (Configuración, ADR-042). */
+  contacto?: string;
 }
 
 export interface OpcionesRespuesta {
@@ -139,7 +141,9 @@ export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): Tur
         paso.content.flatMap((parte) => (parte.type === 'text' ? [parte.text] : [])),
       );
       const revisado = revisarPartes(partes, { huellas });
-      const nota = revisado.hallazgos.includes('FUGA') ? null : notaDelGuardian(revisado.hallazgos);
+      const nota = revisado.hallazgos.includes('FUGA')
+        ? null
+        : notaDelGuardian(revisado.hallazgos, opciones.contacto);
       return {
         texto: revisado.texto + (nota ?? ''),
         hallazgos: revisado.hallazgos,
@@ -176,7 +180,7 @@ export function iniciarTurno<H extends ToolSet>(opciones: OpcionesTurno<H>): Tur
           onError: () => mensajeDeFalla,
           messageMetadata: ({ part }) =>
             part.type === 'start' && metadataInicial ? metadataInicial : undefined,
-        }).pipeThrough(paraElCliente(huellas)),
+        }).pipeThrough(paraElCliente(huellas, opciones.contacto)),
       }),
   };
 }
@@ -270,6 +274,7 @@ function revisarMensaje(mensaje: ModelMessage, huellas: ReadonlySet<string>): Mo
  */
 function paraElCliente(
   huellas: ReadonlySet<string>,
+  contacto?: string,
 ): TransformStream<UIMessageChunk, UIMessageChunk> {
   const nombres = new Map<string, string>();
   const revisores = new Map<string, ReturnType<typeof crearRevisor>>();
@@ -319,7 +324,7 @@ function paraElCliente(
         case 'finish': {
           const nota = cortado
             ? null
-            : notaDelGuardian(detectarPromesas(vistas.join(SEPARADOR_PARTES)));
+            : notaDelGuardian(detectarPromesas(vistas.join(SEPARADOR_PARTES)), contacto);
           if (nota) {
             const id = 'guardian';
             control.enqueue({ type: 'text-start', id });

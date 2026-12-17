@@ -11,9 +11,24 @@ import type { AgenteIA } from '../proveedores.js';
  * Los datos de contacto se copian de context/01 tal como están en el catálogo.
  */
 
-const CONTACTO =
-  `Teléfonos y WhatsApp de comercial: ${TELEFONOS_COMERCIAL.join(' y ')}. ` +
-  `Correo: ${CORREO_COMERCIAL}.`;
+/** El renglón del contacto de comercial, con los datos que rigen (Configuración, ADR-042). */
+export function contactoComercial(telefonos: readonly string[], correo: string): string {
+  return `Teléfonos y WhatsApp de comercial: ${telefonos.join(' y ')}. Correo: ${correo}.`;
+}
+
+const CONTACTO = contactoComercial(TELEFONOS_COMERCIAL, CORREO_COMERCIAL);
+
+/** Marca que un prompt editado puede usar en lugar del renglón del contacto. */
+export const MARCA_CONTACTO = '{contacto_comercial}';
+
+/**
+ * El prompt con el contacto que rige: el renglón original (el de los prompts sembrados y sus
+ * versiones) y la marca se cambian por `contacto`. Así cambiar el contacto en Configuración no
+ * exige una versión nueva del prompt (decisión del usuario, 2026-12-17).
+ */
+export function ponerContacto(prompt: string, contacto: string): string {
+  return prompt.split(CONTACTO).join(contacto).split(MARCA_CONTACTO).join(contacto);
+}
 
 const REGLAS_COMUNES = `
 ## Reglas que nunca se rompen

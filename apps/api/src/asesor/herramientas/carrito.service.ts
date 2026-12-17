@@ -1,3 +1,4 @@
+import { AjustesService } from '../../ajustes/ajustes.service.js';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   type EntradaAgregarACotizacion,
@@ -72,6 +73,7 @@ export class CarritoService {
     @Inject(PRISMA) private readonly bd: ClientePrisma,
     @Inject(RELOJ) private readonly reloj: Reloj,
     @Inject(PreciosClienteService) private readonly precios: PreciosClienteService,
+    @Inject(AjustesService) private readonly ajustes: Pick<AjustesService, 'leer'>,
   ) {}
 
   /**
@@ -121,6 +123,10 @@ export class CarritoService {
       return { ok: false, motivo: 'SIN_PRECIO', paquetes };
     }
 
+    // El máximo por línea de Configuración (ADR-042; nunca más que MAX_UNIDADES_LINEA).
+    const { maxUnidadesLinea } = await this.ajustes.leer('cotizacion');
+    const tope = Math.min(maxUnidadesLinea, MAX_UNIDADES_LINEA);
+    const pedida = Math.min(entrada.cantidad, tope);
     const lleno = await this.bd.$transaction(async (tx) => {
       // Los cambios del carrito de una sesión van en fila: así el tope no se pasa en paralelo.
       // Y solo si la sesión sigue viva y con la misma lista (ADR-011): el admin pudo cerrarla.
@@ -135,10 +141,7 @@ export class CarritoService {
         select: { id: true, cantidad: true },
       });
       if (existente) {
-        const cantidad =
-          modo === 'sumar'
-            ? Math.min(existente.cantidad + entrada.cantidad, MAX_UNIDADES_LINEA)
-            : entrada.cantidad;
+        const cantidad = modo === 'sumar' ? Math.min(existente.cantidad + pedida, tope) : pedida;
         await tx.cartItem.update({ where: { id: existente.id }, data: { cantidad } });
         return false;
       }
@@ -146,7 +149,7 @@ export class CarritoService {
       const lineas = await tx.cartItem.count({ where: { sessionId: sesion.id } });
       if (lineas >= LIMITES_CARRITO.lineas) return true;
       await tx.cartItem.create({
-        data: { sessionId: sesion.id, ...articulo, cantidad: entrada.cantidad },
+        data: { sessionId: sesion.id, ...articulo, cantidad: pedida },
       });
       return false;
     });

@@ -148,6 +148,11 @@ export class ChatService implements BeforeApplicationShutdown {
     @Inject(MemoriaService) private readonly memoria: MemoriaService,
   ) {}
 
+  /** El contacto de comercial que rige (Configuración). */
+  contacto(): Promise<string> {
+    return this.ia.contactoVigente();
+  }
+
   /** Espera a que se guarden las respuestas en curso. */
   async enCurso(): Promise<void> {
     await Promise.all([...this.pendientes]);
@@ -310,8 +315,10 @@ export class ChatService implements BeforeApplicationShutdown {
       config?.prompt ? [config.prompt.contenido] : [],
     );
 
+    const contacto = await this.ia.contactoVigente();
     const ia = iniciarTurno({
       agente: asesor,
+      contacto,
       promptsProtegidos,
       historial,
       mensaje: ocultar(entrada.mensaje),

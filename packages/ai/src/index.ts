@@ -77,6 +77,9 @@ export * from './herramientas/esquemas.js';
 export {
   AGENTES_CONVERSACIONALES,
   CONTACTO_COMERCIAL,
+  contactoComercial,
+  MARCA_CONTACTO,
+  ponerContacto,
   PROMPTS_INICIALES,
   type AgenteConversacional,
 } from './agentes/prompts-iniciales.js';
