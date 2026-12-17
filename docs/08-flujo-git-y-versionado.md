@@ -15,7 +15,8 @@ fix/y                   ●
 | Rama | Sale de | Se une a | Para qué | Quién la toca |
 |---|---|---|---|---|
 | `main` | — | — | Versión estable o de producción. **Nada entra sin autorización del dueño.** | Solo con autorización |
-| `dev` | `main` | `main` | Integración continua del trabajo. Todo llega primero aquí y pasa la CI. | Merges desde ramas de trabajo |
+| `dev` | `main` | `main` (vía `release/*`) | Integración continua del trabajo. Todo llega primero aquí y pasa la CI. | Merges desde ramas de trabajo |
+| `release/X.Y.Z` | `dev` | primero `dev`, después `main` | Preparar una versión (fecha del CHANGELOG) | Con autorización para main |
 | `feature/<nombre>` | `dev` | `dev` | Nueva funcionalidad | Agentes de desarrollo |
 | `fix/<nombre>` | `dev` | `dev` | Corrección de un bug | Agentes de desarrollo |
 | `docs/`, `build/`, `ci/`, `refactor/`, `test/`, `perf/`, `style/` + `<nombre>` | `dev` | `dev` | Cambios de ese tipo | Agentes de desarrollo |
@@ -106,14 +107,14 @@ Activar en un clon nuevo: `bash scripts/git/setup.sh`.
 - **1.0.0** = salida a producción (fase 8).
 - `CHANGELOG.md` sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Cada integración a `dev` agrega una línea en `[Unreleased]`.
 
-**Release (requiere autorización para el paso a main).** El orden es siempre: todo el código llega primero a `dev` y pasa la CI; después `main` se une con `dev`. No hay rama `release/*` ni se vuelve a unir nada a `dev` al final (decisión del dueño del 2026-12-16).
+**Release (requiere autorización para el paso a main).** El orden es siempre: la rama `release/X.Y.Z` se une **primero a `dev`** y pasa su CI; **después** la misma rama se une a `main`. Nada llega a `main` sin estar antes completo en `dev`, y al final no queda nada por llevar a `dev` (decisión del dueño del 2026-12-16).
 ```bash
-bash scripts/git/preparar-release.sh 0.2.0     # fecha el CHANGELOG en dev y sube dev
+bash scripts/git/preparar-release.sh 0.2.0     # crea release/0.2.0, fecha el CHANGELOG, la une a dev y sube dev
 # — esperar la CI de dev; el dueño revisa y AUTORIZA —
-git switch main && INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff --no-edit dev
+git switch main && INTEROFFICE_ALLOW_MAIN=1 git merge --no-ff --no-edit release/0.2.0
 git tag -a v0.2.0 -m "v0.2.0"
 INTEROFFICE_ALLOW_MAIN=1 git push origin main --follow-tags
-git switch dev
+git switch dev && git branch -d release/0.2.0
 ```
 **Hotfix:** `nueva-rama.sh hotfix <nombre>` (sale de `main`), luego merge autorizado a `main`, tag de PARCHE y merge a `dev`.
 

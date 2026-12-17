@@ -8,6 +8,25 @@ Pedido del usuario (2026-12-16):
 
 Este archivo es la fuente de verdad del trabajo: si la conversación se compacta, se sigue desde aquí. Cada tarea terminada se marca `[x]` en el mismo commit que la termina.
 
+## Avance (al 2026-12-16)
+
+**5 de 10 etapas hechas y publicadas** · 31 de 63 tareas hechas (49 %) · **Sigue: etapa 6, Seguimiento.**
+
+| Etapa | Qué incluye | Estado | Versión |
+|---|---|---|---|
+| 1 | Sistema de diseño y marco (menú, ingreso, componentes) | ✅ Hecha y publicada | v0.14.0 |
+| 2 | Catálogo: productos y listas | ✅ Hecha y publicada | v0.15.0 |
+| 3 | Clientes | ✅ Hecha y publicada | v0.16.0 |
+| 4 | Importaciones | ✅ Hecha y publicada | v0.17.0 |
+| 5 | Inteligencia artificial (agentes, claves, gasto y propuestas) | ✅ Hecha y publicada | v0.18.0 |
+| 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ⏭️ Sigue | 0.19.0 |
+| 7 | Mi cuenta y Configuración | ⬜ Pendiente | 0.20.0 |
+| 8 | Datos nuevos para el tablero | ⬜ Pendiente | 0.21.0 |
+| 9 | Inicio: tablero del negocio | ⬜ Pendiente | 0.22.0 |
+| 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
+
+«Hecha y publicada» quiere decir: construida, revisada (diseño, código, interfaz y, si cambió la API, seguridad), con sus pruebas, en `dev` y en producción.
+
 ## 1. Referencia del diseño
 
 - **Artefacto:** «Asesor Interoffice · Luz del Caribe (prototipo)», página «panel».
@@ -99,7 +118,7 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 
 ## 4. Etapas y tareas
 
-### Etapa 1 · Sistema de diseño y marco (0.14.0)
+### Etapa 1 · Sistema de diseño y marco (0.14.0) · ✅ Hecha y publicada (v0.14.0, 2026-12-16)
 - [x] 1.0 ADR-039: el rediseño del panel, el sistema de diseño y cómo se audita.
 - [x] 1.1 Fuentes Poppins y Figtree locales en el panel, con la CSP actual (sin Google Fonts).
 - [x] 1.2 Tokens en `globals.css` (`@theme`) con los colores, radios, sombras y tamaños del diseño.
@@ -121,7 +140,7 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - Hecho el 2026-12-16 en `feature/panel-marco`. Auditoría de diseño, revisión de código, de UI y accesibilidad y de seguridad, con sus correcciones.
   - El borde de las casillas del código va en `borde-campo` y el botón secundario sin sombra, como `.btn.sec` de la hoja base del diseño.
 
-### Etapa 2 · Catálogo: productos y listas (0.15.0)
+### Etapa 2 · Catálogo: productos y listas (0.15.0) · ✅ Hecha y publicada (v0.15.0, 2026-12-16)
 - [x] 2.1 Productos (`PanelProductos`):
   - contador, «Importar desde Excel» y «Nuevo producto»;
   - filtros: buscar, categoría, tipo, estado y visibilidad;
@@ -143,7 +162,7 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 - [x] 2.6 Lo que falte en la API, por ejemplo el conteo de cotizaciones de un producto para «Ocultarlo».
 - [x] 2.7 Auditoría de diseño, revisiones (código, UI y seguridad) y 7 e2e. Hecho el 2026-12-16 ([ADR-040](adr/040-catalogo-del-panel.md), docs/03 §45). B95 respondida: la imagen principal no se quita, solo se cambia.
 
-### Etapa 3 · Clientes (0.16.0)
+### Etapa 3 · Clientes (0.16.0) · ✅ Hecha y publicada (v0.16.0, 2026-12-16)
 - [x] 3.1 Lista (`PanelClientes`): contador, filtros (buscar, lista, tipo y estado; §5), tabla y «Nuevo cliente».
 - [x] 3.2 Diálogo «Nuevo cliente»: tipo, documento con DV, nombre, lista, correo y activo.
 - [x] 3.3 Ficha:
@@ -152,7 +171,7 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - «Eliminar al cliente» (supresión de datos) con reautenticación.
 - [x] 3.4 Auditoría de diseño, revisiones (código y UI; la API no cambió, sin revisión de seguridad) y 6 e2e. Hecho el 2026-12-16.
 
-### Etapa 4 · Importaciones (0.17.0)
+### Etapa 4 · Importaciones (0.17.0) · ✅ Hecha y publicada (v0.17.0, 2026-12-16)
 - [x] 4.1 Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.
 - [x] 4.2 Guía «Cómo preparar el archivo» que cambia según el tipo:
   - tipo de archivo, nombre recomendado, hojas y filas;
@@ -163,7 +182,7 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 - [x] 4.5 Aplicar con confirmación, descartar, resultado (agregados, actualizados y «sin cambios», no «omitidos») e «Importaciones anteriores».
 - [x] 4.6 Auditoría de diseño, revisiones (código y UI; la API no cambió) y 5 e2e con el worker de importaciones. Hecho el 2026-12-16. Quedan como decisión: «Cancelar» antes de «Aplicar» (como en las etapas 2 y 3), el modo del stock como texto fijo y, en el celular, cada cambio en una sola celda.
 
-### Etapa 5 · Inteligencia artificial (0.18.0)
+### Etapa 5 · Inteligencia artificial (0.18.0) · ✅ Hecha y publicada (v0.18.0, 2026-12-16)
 - [x] 5.1 Agentes y claves (`PanelIA`):
   - tabla de agentes y claves de los proveedores (estado, últimos 4 y quitar);
   - claves anteriores ya borradas;
@@ -174,9 +193,9 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
   - tarjetas de hoy, periodo, tope, proyección y promedio por conversación;
   - gráfico diario, tablas por agente y por modelo, y presupuesto mensual.
 - [x] 5.4 Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
-- [x] 5.5 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
+- [x] 5.5 Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0)
+### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue
 - [ ] 6.1 Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
