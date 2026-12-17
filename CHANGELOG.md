@@ -5,6 +5,19 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 4: importaciones (docs/11):
+  - asistente por pasos en Importaciones: qué va a importar, archivo (se puede soltar), vista previa y resultado;
+  - guía «Cómo preparar el archivo» por tipo, con la hoja de ejemplo y qué escribir en cada columna;
+  - vista previa con cifras, errores por fila, avisos y el antes y el después de cada cambio;
+  - «Importaciones anteriores» debajo, con sus filtros.
+
+### Cambiado
+- Las plantillas de clientes ya no hablan del código al correo de la lista 2.
+- «Ya lo corregí: subir otra vez» vuelve al archivo con la lista y el modo elegidos.
+
 ## [0.16.0] - 2026-12-16
 
 ### Agregado

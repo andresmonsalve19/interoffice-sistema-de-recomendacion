@@ -159,6 +159,7 @@ export function Paginacion({
   total,
   enPagina,
   hrefDe,
+  sinSubir = false,
 }: {
   /** Qué se pagina, para el nombre de la navegación («Páginas de productos»). */
   nombre: string;
@@ -168,14 +169,16 @@ export function Paginacion({
   /** Cuántas filas hay en esta página. */
   enPagina: number;
   hrefDe: (pagina: number) => string;
+  /** No sube al principio al cambiar de página: la tabla está abajo de otra cosa (Importaciones). */
+  sinSubir?: boolean;
 }) {
   const router = useRouter();
   const paginas = totalPaginas(total, porPagina);
   const fuera = pagina > paginas;
   const hrefUltima = hrefDe(paginas);
   useEffect(() => {
-    if (fuera) router.replace(hrefUltima);
-  }, [fuera, hrefUltima, router]);
+    if (fuera) router.replace(hrefUltima, { scroll: !sinSubir });
+  }, [fuera, hrefUltima, router, sinSubir]);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-suave">
       <p className="cifra">
@@ -197,6 +200,7 @@ export function Paginacion({
                 <li key={numeroPagina}>
                   <Link
                     href={hrefDe(numeroPagina)}
+                    scroll={!sinSubir}
                     aria-current={numeroPagina === pagina ? 'page' : undefined}
                     aria-label={`Página ${numero(numeroPagina)}`}
                     className={`cifra grid size-9 place-items-center rounded-lg border text-sm font-semibold ${

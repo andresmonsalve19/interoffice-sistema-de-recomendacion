@@ -75,7 +75,7 @@ const entero = (minimo: number, error: string): DataValidation => ({
 
 const EXPLICACION_LISTAS: Record<number, string> = {
   1: '1 = cliente final (la de defecto)',
-  2: '2 = cliente repetitivo (pide código por correo)',
+  2: '2 = cliente final repetitivo',
 };
 
 /**
@@ -132,8 +132,8 @@ export function plantillaClientes(listas: readonly number[] = [1, 2]): Plantilla
         titulo: COLUMNAS_CLIENTES.correo,
         ancho: 34,
         ayuda:
-          'Correo del cliente. Obligatorio: a este correo llega el código de verificación de la ' +
-          'lista 2.',
+          'Correo del cliente. Obligatorio: a este correo le llegan las cotizaciones y los avisos ' +
+          'de su contraseña.',
         ejemplo: 'compras@example.com',
       },
       {

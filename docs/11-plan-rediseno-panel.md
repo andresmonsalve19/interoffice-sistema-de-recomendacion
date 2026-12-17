@@ -153,15 +153,15 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 - [x] 3.4 Auditoría de diseño, revisiones (código y UI; la API no cambió, sin revisión de seguridad) y 6 e2e. Hecho el 2026-12-16.
 
 ### Etapa 4 · Importaciones (0.17.0)
-- [ ] 4.1 Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.
-- [ ] 4.2 Guía «Cómo preparar el archivo» que cambia según el tipo:
+- [x] 4.1 Asistente por pasos (`PanelImportacion`): qué va a importar (precios de una lista, stock o clientes), lista y modo.
+- [x] 4.2 Guía «Cómo preparar el archivo» que cambia según el tipo:
   - tipo de archivo, nombre recomendado, hojas y filas;
   - la hoja de ejemplo dibujada y la tabla de columnas (obligatoria, qué escribir y ejemplo);
   - la descarga de la plantilla.
-- [ ] 4.3 Subida con arrastrar y soltar.
-- [ ] 4.4 Resumen: filas leídas, nuevos, cambios, avisos y errores, con «Errores por fila», avisos y «Lo que cambiaría» (antes y después).
-- [ ] 4.5 Aplicar con confirmación, descartar, resultado (agregados, actualizados y omitidos) e «Importaciones anteriores».
-- [ ] 4.6 Auditoría de diseño, revisiones, e2e (la imagen de la API reconstruida). Publicar.
+- [x] 4.3 Subida con arrastrar y soltar.
+- [x] 4.4 Resumen: filas leídas, nuevos, cambios, avisos y errores, con «Errores por fila», avisos y «Lo que cambiaría» (antes y después).
+- [x] 4.5 Aplicar con confirmación, descartar, resultado (agregados, actualizados y «sin cambios», no «omitidos») e «Importaciones anteriores».
+- [x] 4.6 Auditoría de diseño, revisiones (código y UI; la API no cambió) y 5 e2e con el worker de importaciones. Hecho el 2026-12-16. Quedan como decisión: «Cancelar» antes de «Aplicar» (como en las etapas 2 y 3), el modo del stock como texto fijo y, en el celular, cada cambio en una sola celda.
 
 ### Etapa 5 · Inteligencia artificial (0.18.0)
 - [ ] 5.1 Agentes y claves (`PanelIA`):
@@ -256,6 +256,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - textos adaptados: sin la nota del código de la lista 2; Correo dice «Aquí le llegan las cotizaciones y los avisos de su contraseña.»; la tarjeta «Contraseña» de hoy reemplaza a «Códigos equivocados», con el estilo del diseño;
   - se conserva «Última modificación» en la tarjeta del cliente;
   - se conservan los enlaces «Sus conversaciones», «Sus cotizaciones» e «Historial de cambios», el aviso de que cambiar documento, correo, lista o activo cierra sus sesiones, y en Activo el texto de hoy («no puede entrar ni ver precios»).
+- ~~**Etapa 4:** filtros de «Importaciones anteriores» y textos de las plantillas.~~ **Respondida (2026-12-16):** se conservan los filtros («Qué se importa» y «Estado») y las páginas de hoy; las plantillas, la guía y las ayudas dejan de hablar del código al correo («2 = cliente final repetitivo»; «A este correo le llegan las cotizaciones y los avisos de su contraseña.»). También: «Errores por fila» va sin la columna «Columna» (el sistema no la guarda; el mensaje la nombra); «Lo que cambiaría» lleva las columnas del diseño más la fila y el filtro «Mostrar»; el resultado de stock y de clientes lleva «Ver productos» y «Ver clientes», y la frase de la IA va solo con los precios; la fecha de «Importaciones anteriores» sigue abriendo la importación.
 - **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.
