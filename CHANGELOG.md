@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-17
+
 ### Agregado
 - Panel admin con el diseño «Luz del Caribe», etapa 6: seguimiento (docs/11):
   - conversaciones con filtros en vivo y el detalle en dos columnas: mensajes como chat, costo por agente y la calificación del evaluador de 0 a 5 con barras por criterio;
