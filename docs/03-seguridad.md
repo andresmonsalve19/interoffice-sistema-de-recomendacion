@@ -997,3 +997,12 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - **Claves:** la ventana pide solo la clave (campo enmascarado y sin autocompletar); al guardar sale la reautenticación de siempre. La clave se borra del estado al guardar, cancelar o cerrar.
 
 **Riesgo aceptado:** `GET ia/gasto` no tiene caché ni límite propio. Hace falta una sesión completa de admin (Access, contraseña y TOTP), y cada consulta usa el índice de `createdAt` con máximo 400 días.
+
+### Etapa 6: seguimiento (0.19, [ADR-041](adr/041-venta-de-la-cotizacion.md))
+- **`PUT /admin-api/cotizaciones/:id/venta`:** cualquier admin, sin reautenticación (decisión del usuario); guardia del admin, CSRF y esquema estricto con Zod.
+  - Fila bloqueada (`FOR UPDATE`) y auditoría `cotizacion.venta_cambiada` en la misma transacción.
+  - La auditoría guarda el estado y el motivo; **de la nota solo que había texto**, nunca el texto (lista de campos de `Quote` en `@interoffice/db/auditoria`).
+  - La BD repite las reglas con `CHECK`: motivo solo con «perdida», nota solo con «Otro» y de 1 a 200 caracteres.
+- **Supresión:** la nota de la venta se cambia por el texto de supresión junto con los correos de sus cotizaciones (§22).
+- **Retroalimentación:** cada fila trae el nombre del cliente; la página ya queda en la auditoría (`retroalimentacion.consultada`). El mensaje del cliente sigue sin salir en la lista.
+- **El panel** pinta el texto del cliente y del modelo como texto plano (React lo escapa), sin HTML.

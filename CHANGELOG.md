@@ -5,6 +5,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Panel admin con el diseño «Luz del Caribe», etapa 6: seguimiento (docs/11):
+  - conversaciones con filtros en vivo y el detalle en dos columnas: mensajes como chat, costo por agente y la calificación del evaluador de 0 a 5 con barras por criterio;
+  - cotizaciones con el detalle del diseño (datos, productos y totales) y el estado de la venta: en seguimiento, ganada o perdida con su motivo;
+  - retroalimentación en tarjetas con el resumen útil y no útil del periodo;
+  - auditoría con los cambios desplegables y «Cargar más antiguos».
+- API: `PUT admin-api/cotizaciones/:id/venta` y el filtro `venta` del listado; la retroalimentación trae el cliente que calificó ([ADR-041](docs/adr/041-venta-de-la-cotizacion.md)).
+
+### Cambiado
+- El número de las cotizaciones se muestra en el panel como en el PDF: «N.º 000042».
+- Suprimir a un cliente borra también la nota de la venta de sus cotizaciones.
+
 ## [0.18.0] - 2026-12-16
 
 ### Agregado
