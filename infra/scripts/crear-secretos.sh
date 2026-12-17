@@ -6,7 +6,8 @@
 # Uso, en el VPS y como deploy, una vez:   bash crear-secretos.sh
 #   - Las claves de PostgreSQL y la MASTER_KEY se generan al azar aquí: nadie las escribe ni
 #     las ve. Las URL de conexión se arman con ellas y con el .env del servidor.
-#   - El secreto de Turnstile, la URL del SMTP y (opcional) la clave de OpenAI se piden sin eco.
+#   - El secreto de Turnstile, la URL del SMTP y (opcionales) la clave de OpenAI y la de Brevo
+#     de solo lectura se piden sin eco. Sin la de Brevo, el despliegue pone la marca «ninguna».
 #   - Nunca sobrescribe: si un archivo ya existe lo deja. Para rotar uno, bórrelo y vuelva a
 #     correr el script; ojo, las claves de PostgreSQL solo valen al crear el volumen: después se
 #     cambian también con ALTER ROLE (docs/05 §7) y la MASTER_KEY con su rotación (ADR-013).
@@ -121,5 +122,6 @@ head -c 32 /dev/urandom | base64 -w0 | escribir master_key
 pedir turnstile_secret 'Secreto de Turnstile (Cloudflare → Turnstile → el sitio)' '^[^[:space:]]{20,}$'
 pedir smtp_url 'URL del SMTP con TLS (smtps://usuario:clave@servidor:465)' '^smtps?://[^[:space:]]+$'
 pedir openai_api_key 'Clave de OpenAI solo para los embeddings (Enter para omitir)' '^[^[:space:]]{20,}$' si
+pedir brevo_api_key 'Clave de la API de Brevo de solo lectura, para el cupo del correo (Enter para omitir)' '^[^[:space:]]{20,}$' si
 
 echo "Listo: $DESTINO. Los valores no se muestran; para revisarlos, ls -l $DESTINO."

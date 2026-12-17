@@ -9,7 +9,12 @@ import { fichaDePush } from './aviso-kuma.js';
  * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
  * Docker): así no se ven en `docker inspect` (docs/03 §8 P4).
  */
-export const SECRETOS_EN_ARCHIVO = ['DATABASE_URL', 'SMTP_URL', 'OPENAI_API_KEY'] as const;
+export const SECRETOS_EN_ARCHIVO = [
+  'DATABASE_URL',
+  'SMTP_URL',
+  'OPENAI_API_KEY',
+  'BREVO_API_KEY',
+] as const;
 
 const esquemaEntorno = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -83,6 +88,18 @@ const esquemaEntornoCorreo = esquemaEntorno
      * latidos, igual avisa).
      */
     KUMA_PUSH_RETENCION: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
+    /**
+     * Clave de la API de Brevo de solo lectura (etapa 8, ADR-043): el worker lee con ella el cupo
+     * de correos del día. Vacía o `ninguna` (la marca del despliegue): no se lee.
+     */
+    BREVO_API_KEY: opcional(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .regex(/^[^\s]+$/),
+    ),
     /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
     KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })

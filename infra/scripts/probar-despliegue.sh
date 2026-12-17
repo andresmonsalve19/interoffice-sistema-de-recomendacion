@@ -180,7 +180,10 @@ mv "$C/.env.bien" "$C/.env"
 [[ ! -s "$LOG" ]] && ok "sin requisitos no llama a docker" || no "llamó a docker"
 
 echo "▶ desplegar.sh: primer despliegue"
+mkdir -p "$C/secretos"
 pasa "despliega A" por_ssh "desplegar $A"
+iguales "$(cat "$C/secretos/brevo_api_key")" "ninguna" "sin clave de Brevo deja la marca «ninguna»"
+iguales "$(stat -c %a "$C/secretos/brevo_api_key")" 444 "la marca con permisos 444"
 iguales "$(actual)" "$A" "actual → A"
 iguales "$(anterior)" "ninguna" "sin anterior"
 iguales "$(grep -c "^docker run .*verify --key /cosign.pub --insecure-ignore-tlog=true -a app=\([a-z]*\) -a sha=$A ghcr.io/dueno/interoffice-\1:$A$" "$LOG")" 6 \

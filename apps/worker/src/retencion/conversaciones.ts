@@ -43,6 +43,11 @@ export interface ResultadoRetencion {
   casosBorrados: number;
   /** Enlaces para cambiar la contraseña ya vencidos (ADR-038): no se guardan sin necesidad. */
   enlacesBorrados: number;
+  /**
+   * Datos del tablero de más de 90 días (ADR-043): cambios del carrito, clics en «Hablar con un
+   * asesor» y búsquedas sin resultado. Los de una conversación borrada se van con ella.
+   */
+  datosTableroBorrados: number;
   /** Quedó trabajo para la noche siguiente (se llegó a `MAX_LOTES`). */
   pendiente: boolean;
 }
@@ -116,6 +121,15 @@ export async function aplicarRetencion(
   const { count: enlacesBorrados } = await bd.clientPasswordReset.deleteMany({
     where: { expiresAt: { lt: ahora } },
   });
+  // Lo del tablero que toca a un cliente, con el mismo corte de 90 días (las visitas y el cupo
+  // del correo son contadores sin datos de nadie y se quedan).
+  const viejos = { createdAt: { lt: limite } };
+  const tablero = await Promise.all([
+    bd.cartEvent.deleteMany({ where: viejos }),
+    bd.contactClick.deleteMany({ where: viejos }),
+    bd.searchMiss.deleteMany({ where: viejos }),
+  ]);
+  const datosTableroBorrados = tablero.reduce((suma, r) => suma + r.count, 0);
   let borradas = 0;
   let casosBorrados = 0;
   for (let lote = 0; lote < MAX_LOTES; lote++) {
@@ -123,10 +137,10 @@ export async function aplicarRetencion(
     borradas += r.borradas;
     casosBorrados += r.casosBorrados;
     if (r.borradas < LOTE_RETENCION) {
-      return { borradas, casosBorrados, enlacesBorrados, pendiente: false };
+      return { borradas, casosBorrados, enlacesBorrados, datosTableroBorrados, pendiente: false };
     }
   }
-  return { borradas, casosBorrados, enlacesBorrados, pendiente: true };
+  return { borradas, casosBorrados, enlacesBorrados, datosTableroBorrados, pendiente: true };
 }
 
 const OPCIONES_COLA = {
@@ -187,9 +201,11 @@ export async function vueltaDeRetencion(
     const r = await aplicarRetencion(bd, ahora);
     estado = 'up';
     resumen =
-      `${r.borradas} conversaciones, ${r.casosBorrados} casos y ${r.enlacesBorrados} enlaces vencidos borrados` +
+      `${r.borradas} conversaciones, ${r.casosBorrados} casos, ${r.enlacesBorrados} enlaces vencidos y ${r.datosTableroBorrados} datos del tablero borrados` +
       (r.pendiente ? '; sigue la noche siguiente.' : '.');
-    if (r.borradas > 0 || r.enlacesBorrados > 0 || r.pendiente) log(`[retencion] ${resumen}`);
+    if (r.borradas > 0 || r.enlacesBorrados > 0 || r.datosTableroBorrados > 0 || r.pendiente) {
+      log(`[retencion] ${resumen}`);
+    }
   } catch (error) {
     log(`[retencion] no se pudieron borrar las conversaciones viejas: ${nombreError(error)}`);
     reportarError(error, { cola: COLA_RETENCION_CONVERSACIONES });
