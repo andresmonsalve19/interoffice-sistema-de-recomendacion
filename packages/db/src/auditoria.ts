@@ -117,9 +117,11 @@ export const CAMPOS_AUDITABLES = {
   // sin ningún campo: el texto lo escribe el cliente y puede traer datos personales.
   // `conversacion.anonimizada`: al suprimir al cliente se borró su texto (sin campos).
   Conversation: [],
-  // Cotizaciones y retroalimentación (4.6): solo que un admin las leyó, sin campos (llevan
-  // correos y lo que escribe el cliente).
-  Quote: [],
+  // Cotizaciones (4.6): leerlas queda sin campos (llevan correos). La venta (etapa 6 del
+  // rediseño, `cotizacion.venta_cambiada`): el estado y el motivo; de la nota, que la escribe el
+  // admin y podría traer datos personales, solo que cambió, nunca su texto.
+  Quote: ['estado', 'motivo', 'nota'],
+  // Retroalimentación (4.6): solo que un admin la leyó, sin campos (la escribe el cliente).
   Feedback: [],
 } as const satisfies Record<string, readonly string[]>;
 

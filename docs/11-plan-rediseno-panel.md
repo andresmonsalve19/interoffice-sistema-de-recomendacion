@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-16)
 
-**5 de 10 etapas hechas y publicadas** · 31 de 63 tareas hechas (49 %) · **Sigue: etapa 6, Seguimiento.**
+**5 de 10 etapas hechas y publicadas** · 36 de 63 tareas hechas (57 %) · **Sigue: etapa 6, Seguimiento.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -197,16 +197,16 @@ Cada tarea lleva ✅ si está hecha y ⬜ si falta. Cada etapa dice su estado y 
 - [x] ✅ **5.4** Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
 - [x] ✅ **5.5** Auditoría de diseño, revisiones (código, UI y seguridad) y 6 e2e. Hecho el 2026-12-16 (docs/03 §45, etapa 5).
 
-### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 0 de 6 tareas hechas
-- [ ] ⬜ **6.1** Conversaciones (`PanelConversaciones`):
+### Etapa 6 · Seguimiento (0.19.0) · ⏭️ Sigue · 5 de 6 tareas hechas
+- [x] ✅ **6.1** Conversaciones (`PanelConversaciones`):
   - filtros por estado, lista y fechas; tabla con mensajes, cotizaciones, calificaciones y costo de la IA;
   - detalle con mensajes, agente y voto, costo por agente, calificación del evaluador por criterio y «Guardar como caso exitoso».
-- [ ] ⬜ **6.2** Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).
-- [ ] ⬜ **6.3** **Estado de venta de la cotización** (decisión 3): en seguimiento, ganada o perdida con motivo.
+- [x] ✅ **6.2** Cotizaciones (`PanelCotizaciones`): filtros, tabla y detalle (datos, productos con «Confirmar cantidad» y paquete, totales y nota de precios copiados).
+- [x] ✅ **6.3** **Estado de venta de la cotización** (decisión 3): en seguimiento, ganada o perdida con motivo.
   - Migración, endpoint con auditoría, columna y filtro en la tabla, y control en el detalle.
   - Al empezar la etapa se preguntan la lista de motivos y quién puede marcarlo.
-- [ ] ⬜ **6.4** Retroalimentación (`PanelRetro`): filtros, resumen del periodo con barra útil y no útil, y tarjetas con el comentario, la respuesta y «Toda la conversación».
-- [ ] ⬜ **6.5** Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
+- [x] ✅ **6.4** Retroalimentación (`PanelRetro`): filtros, resumen del periodo con barra útil y no útil, y tarjetas con el comentario, la respuesta y «Toda la conversación».
+- [x] ✅ **6.5** Auditoría (`PanelAuditoria`): filtros por tipo, acción e identificador; cambios desplegables (antes y después) y «Cargar más antiguos».
 - [ ] ⬜ **6.6** Auditoría de diseño, revisiones (con seguridad por la venta y los datos personales), e2e. Publicar.
 
 ### Etapa 7 · Mi cuenta y Configuración (0.20.0) · ⬜ Pendiente · 0 de 4 tareas hechas
@@ -279,7 +279,13 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - se conservan los enlaces «Sus conversaciones», «Sus cotizaciones» e «Historial de cambios», el aviso de que cambiar documento, correo, lista o activo cierra sus sesiones, y en Activo el texto de hoy («no puede entrar ni ver precios»).
 - ~~**Etapa 4:** filtros de «Importaciones anteriores» y textos de las plantillas.~~ **Respondida (2026-12-16):** se conservan los filtros («Qué se importa» y «Estado») y las páginas de hoy; las plantillas, la guía y las ayudas dejan de hablar del código al correo («2 = cliente final repetitivo»; «A este correo le llegan las cotizaciones y los avisos de su contraseña.»). También: «Errores por fila» va sin la columna «Columna» (el sistema no la guarda; el mensaje la nombra); «Lo que cambiaría» lleva las columnas del diseño más la fila y el filtro «Mostrar»; el resultado de stock y de clientes lleva «Ver productos» y «Ver clientes», y la frase de la IA va solo con los precios; la fecha de «Importaciones anteriores» sigue abriendo la importación.
 - ~~**Etapa 5:** pestañas, clave, gasto y propuestas.~~ **Respondida (2026-12-16):** «Inteligencia artificial» con las cuatro pestañas del diseño (Agentes, Claves, Precios de los modelos y Casos exitosos); «Registrar un precio» en una ventana, «Nuevo caso» en su página, y Casos conserva sus filtros y páginas. La clave se guarda en dos pasos, como hoy: la ventana pide solo la clave y después sale «Confirme que es usted» (la API no cambia). El gasto va como el diseño (calendario con periodos, comparación con el anterior y gasto por día, con lo nuevo de la API) y conserva la tabla de conversaciones que más gastan. Propuestas conserva el filtro «Estado» y las páginas.
-- **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
+- ~~**Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.~~ **Respondida (2026-12-16):**
+  - motivos de «perdida»: Precio, Compró a otro proveedor, Stock o entrega, Ya no lo necesita y Otro (con una nota corta);
+  - cualquier admin marca la venta, sin reautenticación; se puede cambiar y cada cambio queda en la auditoría con el antes y el después;
+  - las cotizaciones de antes y las nuevas empiezan «Sin marcar»; la tasa de cierre cuenta solo las ganadas y perdidas;
+  - se conservan, con el estilo nuevo: el filtro «Calificación», «Productos recomendados», «Resumen del evaluador» y las cotizaciones de la conversación; el filtro «Número» de Cotizaciones; y «Desde» y «Hasta» de Auditoría.
+  - **Tras la auditoría de diseño (2026-12-16)** también se conservan: el comentario de la calificación dentro del chat; en Auditoría, «Quién» como enlace que filtra y el código del elemento que abre su ficha; el nombre del cliente como enlace en la conversación; y la marca «Criterio crítico» con la nota «Cada criterio va de 0 a 5…» del evaluador.
+  - Quedan como convención del panel (etapas 2 a 5): el pie «Mostrando N de M» de las tablas y los filtros que llenan el ancho.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.
 - **Etapa 8:** que el usuario cree en Brevo la clave de solo lectura y la guarde en el VPS con `crear-secretos.sh`.

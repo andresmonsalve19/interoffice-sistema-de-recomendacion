@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { SeccionIA } from '../../../../componentes/ia';
+import { EnlaceRegreso } from '../../../../componentes/regreso';
 import {
   ENLACE,
-  ENLACE_SUELTO,
+  ENLACE_FILA,
   Encabezado,
   ErrorCarga,
   Etiqueta,
@@ -15,9 +17,9 @@ import {
   TH_NUM,
   Tabla,
 } from '../../../../componentes/tabla';
-import { Dato, Tarjeta } from '../../../../componentes/ui';
+import { AYUDA, ENLACE_SECUNDARIO, FOCO } from '../../../../componentes/ui';
 import { segmento } from '../../../../lib/api';
-import { fechaHora, numero, pesos } from '../../../../lib/catalogo';
+import { fechaHora24, numero, numeroCotizacion, pesos } from '../../../../lib/catalogo';
 import {
   agruparCalificaciones,
   type Calificacion,
@@ -46,18 +48,14 @@ export default function PaginaConversacion() {
     valido ? `conversaciones/${segmento(id)}` : null,
   );
   const datos = conversacion.datos;
-  useTitulo(datos ? `Conversación del ${fechaHora(datos.createdAt)}` : null, 'Conversaciones');
+  useTitulo(datos ? `Conversación del ${fechaConComa(datos.createdAt)}` : null, 'Conversaciones');
 
-  const volver = (
-    <Link href="/conversaciones" className={`self-start text-sm ${ENLACE_SUELTO}`}>
-      Volver a conversaciones
-    </Link>
-  );
+  const volver = <EnlaceRegreso href="/conversaciones" destino="Conversaciones" />;
   if (!valido || conversacion.estadoError === 404) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-[18px]">
         {volver}
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">
+        <h1 className="text-[26px] leading-tight font-bold text-indigo">
           Conversación no encontrada
         </h1>
         <p className="text-suave">
@@ -70,9 +68,9 @@ export default function PaginaConversacion() {
   }
   if (!datos) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-[18px]">
         {volver}
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">Conversación</h1>
+        <h1 className="text-[26px] leading-tight font-bold text-indigo">Conversación</h1>
         {conversacion.error ? (
           <ErrorCarga mensaje={conversacion.error} alReintentar={conversacion.recargar} />
         ) : (
@@ -89,266 +87,272 @@ export default function PaginaConversacion() {
     new Set(datos.mensajes.map((mensaje) => mensaje.id)),
   );
   const { omitidos } = datos;
+  const totalMensajes = datos.mensajes.length + datos.mensajesOmitidos;
+  const totalCotizaciones = datos.cotizaciones.length + omitidos.cotizaciones;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-[18px]">
       {volver}
-      <div>
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">
-          Conversación del {fechaHora(datos.createdAt)}
-        </h1>
-        <p className="mt-1 text-suave">
-          Solo lectura. Abrirla quedó registrado en la auditoría con su nombre y la hora.
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-[26px] leading-tight font-bold text-indigo">
+            Conversación del {fechaConComa(datos.createdAt)}
+          </h1>
+          <Etiqueta tono={TONO_ESTADO[datos.estado]}>
+            {NOMBRE_ESTADO_CONVERSACION[datos.estado]}
+          </Etiqueta>
+          <Etiqueta>Lista {datos.lista}</Etiqueta>
+          {datos.cliente?.esPrueba ? <Etiqueta>Dato de prueba</Etiqueta> : null}
+        </div>
+        <p className="text-suave">
+          {datos.cliente ? (
+            <Link href={`/clientes/${datos.cliente.id}`} className={ENLACE}>
+              {datos.cliente.nombre}
+            </Link>
+          ) : (
+            'Sin identificar'
+          )}
+          {' · '}
+          {numero(totalMensajes)} {totalMensajes === 1 ? 'mensaje' : 'mensajes'}
+          {' · '}
+          {numero(totalCotizaciones)} {totalCotizaciones === 1 ? 'cotización' : 'cotizaciones'}
+          {datos.cotizaciones.length > 0
+            ? ` (${datos.cotizaciones.map((c) => numeroCotizacion(c.numero)).join(', ')})`
+            : ''}
+          {' · '}Costo IA {usd(datos.uso.costoUsd)}
         </p>
-        {datos.memoriaDesdeConversacion && !datos.suprimida && datos.mensajes.length > 0 ? (
-          <p className="mt-2 text-sm text-suave">
-            ¿Salió bien?{' '}
-            <Link href={`/ia/casos/nuevo?conversacion=${datos.id}`} className={ENLACE_SUELTO}>
-              Guardar esta conversación como caso exitoso
-            </Link>{' '}
-            para que el asesor la use de ejemplo.
-          </p>
-        ) : null}
       </div>
 
-      <Tarjeta>
-        <h2 className="mb-3 text-[19px] leading-snug font-bold text-tinta">
-          Datos de la conversación
-        </h2>
-        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Dato termino="Cliente">
-            {datos.cliente ? (
-              <>
-                <Link href={`/clientes/${datos.cliente.id}`} className={ENLACE_SUELTO}>
-                  {datos.cliente.nombre}
-                </Link>{' '}
-                {datos.cliente.esPrueba ? <Etiqueta tono="apagado">Dato de prueba</Etiqueta> : null}
-              </>
+      <div className="flex flex-wrap items-start gap-[18px]">
+        <div className="flex min-w-0 flex-[3_1_440px] flex-col gap-[18px]">
+          <SeccionIA titulo="Mensajes" idTitulo="titulo-mensajes">
+            {datos.mensajesOmitidos > 0 ? (
+              <p className={AYUDA}>
+                Se muestran los {numero(datos.mensajes.length)} más recientes; los{' '}
+                {numero(datos.mensajesOmitidos)} más antiguos no se cargan en el panel.
+              </p>
+            ) : null}
+            {omitidos.retroalimentacion > 0 ? (
+              <p className={AYUDA}>
+                Hay {numero(omitidos.retroalimentacion)} calificaciones más que no se cargan en el
+                panel; están en Retroalimentación.
+              </p>
+            ) : null}
+            {datos.mensajes.length === 0 ? (
+              <p className="text-suave">La conversación no tiene mensajes.</p>
             ) : (
-              'Sin identificar'
+              // Diseño `.hilo`: se desplaza por dentro y con el teclado.
+              <ol
+                tabIndex={0}
+                aria-label="Mensajes de la conversación"
+                // En el celular, como mucho dos tercios de la pantalla: el resto de la página sigue a la vista.
+                className={`flex max-h-[min(560px,65dvh)] flex-col gap-3 overflow-auto overscroll-contain rounded-sm pr-1.5 ${FOCO}`}
+              >
+                {datos.mensajes.map((mensaje) => (
+                  <Burbuja
+                    key={mensaje.id}
+                    mensaje={mensaje}
+                    calificaciones={porMensaje.get(mensaje.id) ?? []}
+                  />
+                ))}
+              </ol>
             )}
-          </Dato>
-          <Dato termino="Lista de precios">Lista {datos.lista}</Dato>
-          <Dato termino="Estado">
-            <Etiqueta tono={datos.estado === 'ESCALADA' ? 'alerta' : 'neutro'}>
-              {NOMBRE_ESTADO_CONVERSACION[datos.estado]}
-            </Etiqueta>
-          </Dato>
-          <Dato termino="Última actividad">{fechaHora(datos.updatedAt)}</Dato>
-          <Dato termino="Puntaje del evaluador">
-            {datos.puntaje === null
-              ? 'Sin evaluar'
-              : `${datos.puntaje.toLocaleString('es-CO', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })} de 100`}
-          </Dato>
-          <Dato termino="Costo de la IA">
-            {usd(datos.uso.costoUsd)} en {numero(datos.uso.llamadas)}{' '}
-            {datos.uso.llamadas === 1 ? 'llamada' : 'llamadas'}
-          </Dato>
-        </dl>
-        {datos.resumen ? (
-          <div className="mt-4">
-            <h3 className="text-sm font-semibold text-tinta">Resumen del evaluador</h3>
-            <p className="mt-1 text-sm whitespace-pre-line text-tinta">{datos.resumen}</p>
-          </div>
-        ) : null}
-      </Tarjeta>
+            {generales.length > 0 ? (
+              <div className="flex flex-col gap-2 border-t border-filete pt-3">
+                <h3 className="text-[15px] font-bold text-tinta">
+                  Calificaciones de toda la conversación
+                </h3>
+                <ListaCalificaciones calificaciones={generales} />
+              </div>
+            ) : null}
+            {deOmitidos.length > 0 ? (
+              <div className="flex flex-col gap-2 border-t border-filete pt-3">
+                <h3 className="text-[15px] font-bold text-tinta">
+                  Calificaciones de mensajes no cargados
+                </h3>
+                <p className={AYUDA}>Son de mensajes antiguos que no se muestran arriba.</p>
+                <ListaCalificaciones calificaciones={deOmitidos} />
+              </div>
+            ) : null}
+          </SeccionIA>
 
-      <Rubrica evaluacion={datos.evaluacion} />
-
-      <section aria-labelledby="titulo-mensajes" className="flex flex-col gap-3">
-        <h2 id="titulo-mensajes" className="text-[19px] leading-snug font-bold text-tinta">
-          Mensajes ({numero(datos.mensajes.length + datos.mensajesOmitidos)})
-        </h2>
-        {datos.mensajesOmitidos > 0 ? (
-          <p className="text-sm text-suave">
-            Se muestran los {numero(datos.mensajes.length)} más recientes; los{' '}
-            {numero(datos.mensajesOmitidos)} más antiguos no se cargan en el panel.
-          </p>
-        ) : null}
-        {omitidos.retroalimentacion > 0 ? (
-          <p className="text-sm text-suave">
-            Hay {numero(omitidos.retroalimentacion)} calificaciones más que no se cargan en el
-            panel; están en Retroalimentación.
-          </p>
-        ) : null}
-        {datos.mensajes.length === 0 ? (
-          <p className="text-suave">La conversación no tiene mensajes.</p>
-        ) : (
-          <ol className="flex flex-col gap-3">
-            {datos.mensajes.map((mensaje) => (
-              <li key={mensaje.id}>
-                <Burbuja mensaje={mensaje} calificaciones={porMensaje.get(mensaje.id) ?? []} />
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-
-      {generales.length > 0 ? (
-        <section aria-labelledby="titulo-generales" className="flex flex-col gap-2">
-          <h2 id="titulo-generales" className="text-[19px] leading-snug font-bold text-tinta">
-            Calificaciones de toda la conversación
-          </h2>
-          <ListaCalificaciones calificaciones={generales} />
-        </section>
-      ) : null}
-
-      {deOmitidos.length > 0 ? (
-        <section aria-labelledby="titulo-omitidas" className="flex flex-col gap-2">
-          <h2 id="titulo-omitidas" className="text-[19px] leading-snug font-bold text-tinta">
-            Calificaciones de mensajes no cargados
-          </h2>
-          <p className="text-sm text-suave">Son de mensajes antiguos que no se muestran arriba.</p>
-          <ListaCalificaciones calificaciones={deOmitidos} />
-        </section>
-      ) : null}
-
-      <section aria-labelledby="titulo-recomendaciones" className="flex flex-col gap-2">
-        <h2 id="titulo-recomendaciones" className="text-[19px] leading-snug font-bold text-tinta">
-          Recomendaciones ({numero(datos.recomendaciones.length + omitidos.recomendaciones)})
-        </h2>
-        <Omitidas cantidad={omitidos.recomendaciones} mostradas={datos.recomendaciones.length} />
-        {datos.recomendaciones.length === 0 ? (
-          <p className="text-suave">El asesor no recomendó productos.</p>
-        ) : (
-          <Tabla titulo="Productos recomendados">
-            <Encabezado>
-              <th scope="col" className={TH}>
-                Producto
-              </th>
-              <th scope="col" className={TH}>
-                Motivo
-              </th>
-              <th scope="col" className={TH}>
-                Resultado
-              </th>
-              <th scope="col" className={TH}>
-                Fecha
-              </th>
-            </Encabezado>
-            <tbody>
-              {datos.recomendaciones.map((recomendacion) => (
-                <tr key={recomendacion.id} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-normal`}>
-                    {recomendacion.producto ? (
-                      <Link href={`/productos/${recomendacion.producto.id}`} className={ENLACE}>
-                        {recomendacion.producto.nombre}
-                      </Link>
-                    ) : (
-                      'Producto eliminado'
-                    )}
-                    {recomendacion.producto ? (
-                      <span className="block text-xs text-suave">
-                        {recomendacion.producto.codigo ?? recomendacion.producto.referencia}
-                      </span>
-                    ) : null}
+          {/* No están en el diseño; el usuario pidió conservarlas (docs/11 §5, etapa 6). */}
+          <SeccionIA
+            titulo={`Productos recomendados (${numero(
+              datos.recomendaciones.length + omitidos.recomendaciones,
+            )})`}
+            idTitulo="titulo-recomendaciones"
+          >
+            <Omitidas
+              cantidad={omitidos.recomendaciones}
+              mostradas={datos.recomendaciones.length}
+            />
+            {datos.recomendaciones.length === 0 ? (
+              <p className="text-suave">El asesor no recomendó productos.</p>
+            ) : (
+              <Tabla titulo="Productos recomendados" anchoMinimo={560}>
+                <Encabezado>
+                  <th scope="col" className={`${TH} w-[30%]`}>
+                    Producto
                   </th>
-                  <td className={`${TD} whitespace-pre-line`}>{recomendacion.motivo}</td>
-                  <td className={TD}>
-                    {recomendacion.aceptada === null ? (
-                      <SinDato texto="Sin respuesta" />
-                    ) : recomendacion.aceptada ? (
-                      <Etiqueta tono="bien">Aceptada</Etiqueta>
-                    ) : (
-                      <Etiqueta tono="apagado">Descartada</Etiqueta>
-                    )}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    {fechaHora(recomendacion.createdAt)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Tabla>
-        )}
-      </section>
-
-      <section aria-labelledby="titulo-cotizaciones" className="flex flex-col gap-2">
-        <h2 id="titulo-cotizaciones" className="text-[19px] leading-snug font-bold text-tinta">
-          Cotizaciones ({numero(datos.cotizaciones.length + omitidos.cotizaciones)})
-        </h2>
-        <Omitidas cantidad={omitidos.cotizaciones} mostradas={datos.cotizaciones.length} />
-        {datos.cotizaciones.length === 0 ? (
-          <p className="text-suave">No se generaron cotizaciones.</p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {datos.cotizaciones.map((cotizacion) => (
-              <li key={cotizacion.id} className="flex flex-wrap items-center gap-x-2 text-sm">
-                <Link href={`/cotizaciones/${cotizacion.id}`} className={ENLACE_SUELTO}>
-                  Cotización N.º {cotizacion.numero}
-                </Link>
-                <span className="text-tinta">
-                  {fechaHora(cotizacion.createdAt)} · {pesos(cotizacion.total)} con IVA
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="titulo-uso" className="flex flex-col gap-2">
-        <h2 id="titulo-uso" className="text-[19px] leading-snug font-bold text-tinta">
-          Uso de la IA por agente
-        </h2>
-        {datos.uso.porAgente.length === 0 ? (
-          <p className="text-suave">No hay llamadas a la IA registradas.</p>
-        ) : (
-          <Tabla titulo="Llamadas, tokens y costo por agente">
-            <Encabezado>
-              <th scope="col" className={TH}>
-                Agente
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Llamadas
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Tokens de entrada
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Tokens de salida
-              </th>
-              <th scope="col" className={TH_NUM}>
-                Costo
-              </th>
-            </Encabezado>
-            <tbody>
-              {datos.uso.porAgente.map((uso) => (
-                <tr key={uso.agente} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-normal`}>
-                    {nombreAgente(uso.agente)}
+                  <th scope="col" className={`${TH} w-[34%]`}>
+                    Motivo
                   </th>
-                  <td className={`${TD} text-right tabular-nums`}>{numero(uso.llamadas)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{numero(uso.tokensIn)}</td>
-                  <td className={`${TD} text-right tabular-nums`}>{numero(uso.tokensOut)}</td>
-                  <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
-                    {usd(uso.costoUsd)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </Tabla>
-        )}
-      </section>
+                  <th scope="col" className={`${TH} w-[16%]`}>
+                    Resultado
+                  </th>
+                  <th scope="col" className={`${TH} w-[20%]`}>
+                    Fecha
+                  </th>
+                </Encabezado>
+                <tbody>
+                  {datos.recomendaciones.map((recomendacion) => (
+                    <tr key={recomendacion.id} className={FILA}>
+                      <th scope="row" className={`${TD} text-left font-normal`}>
+                        {recomendacion.producto ? (
+                          <>
+                            <Link
+                              href={`/productos/${recomendacion.producto.id}`}
+                              className={ENLACE}
+                            >
+                              {recomendacion.producto.nombre}
+                            </Link>
+                            <span className="block text-xs text-suave">
+                              {recomendacion.producto.codigo ?? recomendacion.producto.referencia}
+                            </span>
+                          </>
+                        ) : (
+                          'Producto eliminado'
+                        )}
+                      </th>
+                      <td className={`${TD} whitespace-pre-line`}>{recomendacion.motivo}</td>
+                      <td className={TD}>
+                        {recomendacion.aceptada === null ? (
+                          <SinDato texto="Sin respuesta" />
+                        ) : recomendacion.aceptada ? (
+                          <Etiqueta tono="bien">Aceptada</Etiqueta>
+                        ) : (
+                          <Etiqueta tono="apagado">Descartada</Etiqueta>
+                        )}
+                      </td>
+                      <td className={`${TD} cifra whitespace-nowrap`}>
+                        {fechaHora24(recomendacion.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabla>
+            )}
+          </SeccionIA>
+
+          <SeccionIA
+            titulo={`Cotizaciones (${numero(totalCotizaciones)})`}
+            idTitulo="titulo-cotizaciones"
+          >
+            <Omitidas cantidad={omitidos.cotizaciones} mostradas={datos.cotizaciones.length} />
+            {datos.cotizaciones.length === 0 ? (
+              <p className="text-suave">No se generaron cotizaciones.</p>
+            ) : (
+              <ul className="flex flex-col">
+                {datos.cotizaciones.map((cotizacion) => (
+                  <li key={cotizacion.id} className="flex flex-wrap items-center gap-x-3 text-sm">
+                    <Link href={`/cotizaciones/${cotizacion.id}`} className={ENLACE_FILA}>
+                      Cotización {numeroCotizacion(cotizacion.numero)}
+                    </Link>
+                    <span className="cifra text-suave">
+                      {fechaHora24(cotizacion.createdAt)} · {pesos(cotizacion.total)} con IVA
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SeccionIA>
+        </div>
+
+        <div className="flex min-w-0 flex-[2_1_360px] flex-col gap-[18px]">
+          <SeccionIA titulo="Costo por agente" idTitulo="titulo-uso">
+            {datos.uso.porAgente.length === 0 ? (
+              <p className="text-suave">No hay llamadas a la IA registradas.</p>
+            ) : (
+              <Tabla titulo="Costo por agente">
+                <Encabezado>
+                  <th scope="col" className={`${TH} w-[30%] whitespace-normal!`}>
+                    Agente
+                  </th>
+                  <th scope="col" className={`${TH_NUM} w-[14%] whitespace-normal!`}>
+                    Llamadas
+                  </th>
+                  <th scope="col" className={`${TH_NUM} w-[20%] whitespace-normal!`}>
+                    Tokens de entrada
+                  </th>
+                  <th scope="col" className={`${TH_NUM} w-[18%] whitespace-normal!`}>
+                    Tokens de salida
+                  </th>
+                  <th scope="col" className={`${TH_NUM} w-[18%] whitespace-normal!`}>
+                    Costo
+                  </th>
+                </Encabezado>
+                <tbody>
+                  {datos.uso.porAgente.map((uso) => (
+                    <tr key={uso.agente} className={FILA}>
+                      <th scope="row" className={`${TD} text-left font-semibold`}>
+                        {nombreAgente(uso.agente)}
+                      </th>
+                      <td className={`${TD} text-right tabular-nums`}>{numero(uso.llamadas)}</td>
+                      <td className={`${TD} text-right tabular-nums`}>{numero(uso.tokensIn)}</td>
+                      <td className={`${TD} text-right tabular-nums`}>{numero(uso.tokensOut)}</td>
+                      <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
+                        {usd(uso.costoUsd)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Tabla>
+            )}
+          </SeccionIA>
+
+          <Rubrica evaluacion={datos.evaluacion} puntaje={datos.puntaje} resumen={datos.resumen} />
+
+          {datos.memoriaDesdeConversacion && !datos.suprimida && datos.mensajes.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/ia/casos/nuevo?conversacion=${datos.id}`} className={ENLACE_SECUNDARIO}>
+                Guardar como caso exitoso
+              </Link>
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
+}
+
+/** Diseño: activa en verde, cerrada en lila y escalada en ámbar. */
+const TONO_ESTADO = { ACTIVA: 'bien', CERRADA: 'neutro', ESCALADA: 'alerta' } as const;
+
+/** «15/12/2026, 10:42», como el título del diseño. */
+function fechaConComa(iso: string): string {
+  return fechaHora24(iso).replace(' ', ', ');
+}
+
+/** «10:42», la hora del mensaje en Colombia. */
+function hora(iso: string): string {
+  return fechaHora24(iso).slice(-5);
 }
 
 /** Lo que pasó del tope de 200 por parte que carga el panel. */
 function Omitidas({ cantidad, mostradas }: { cantidad: number; mostradas: number }) {
   if (cantidad === 0) return null;
   return (
-    <p className="text-sm text-suave">
+    <p className={AYUDA}>
       Se muestran {numero(mostradas)}; las otras {numero(cantidad)} no se cargan en el panel.
     </p>
   );
 }
 
 /**
- * Un mensaje como texto plano (React lo escapa: lo que escribió el cliente o el modelo nunca se
- * interpreta como HTML), con quién lo dijo, la hora y sus calificaciones.
+ * Diseño `.msg`: el cliente a la derecha en índigo y el asesor a la izquierda en arena. El texto
+ * va plano (React lo escapa: lo que escribió el cliente o el modelo nunca se interpreta como
+ * HTML). Debajo, la hora, quién lo dijo y su calificación.
  */
 function Burbuja({
   mensaje,
@@ -358,33 +362,36 @@ function Burbuja({
   calificaciones: Calificacion[];
 }) {
   const delCliente = mensaje.rol === 'USUARIO';
+  const meta = [
+    hora(mensaje.createdAt),
+    // Diseño: «Asesor» (el registro no guarda qué agente escribió cada mensaje).
+    delCliente ? null : mensaje.rol === 'ASISTENTE' ? 'Asesor' : NOMBRE_ROL[mensaje.rol],
+    ...calificaciones.map((c) => NOMBRE_RETRO[c.valor]),
+  ].filter(Boolean);
+  const comentarios = calificaciones.filter((c) => c.comentario);
   return (
-    <article
-      aria-label={`${NOMBRE_ROL[mensaje.rol]}, ${fechaHora(mensaje.createdAt)}`}
-      className={`rounded-lg border p-3 ${
+    <li
+      className={`max-w-[82%] rounded-[14px] px-3.5 py-3 leading-normal ${
         delCliente
-          ? 'border-lila-texto bg-lila sm:mr-12'
+          ? 'self-end rounded-br-[4px] bg-indigo text-white'
           : mensaje.rol === 'ASISTENTE'
-            ? 'border-filete bg-white sm:ml-12'
-            : 'border-dashed border-filete bg-arena-clara'
+            ? 'self-start rounded-bl-[4px] border border-filete bg-arena-hover text-tinta'
+            : 'self-start border border-dashed border-filete bg-white text-tinta'
       }`}
     >
-      <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold text-tinta">{NOMBRE_ROL[mensaje.rol]}</span>
-        <span className="text-xs text-suave">
-          {fechaHora(mensaje.createdAt)}
-          {mensaje.rol === 'ASISTENTE' && mensaje.tokensIn + mensaje.tokensOut > 0
-            ? ` · ${numero(mensaje.tokensIn)} + ${numero(mensaje.tokensOut)} tokens`
-            : ''}
+      <p className="break-words whitespace-pre-wrap">
+        <span className="sr-only">
+          {NOMBRE_ROL[mensaje.rol]}, {fechaHora24(mensaje.createdAt)}:{' '}
         </span>
-      </header>
-      <p className="mt-1 text-sm break-words whitespace-pre-wrap text-tinta">{mensaje.contenido}</p>
-      {calificaciones.length > 0 ? (
-        <div className="mt-2 border-t border-filete pt-2">
-          <ListaCalificaciones calificaciones={calificaciones} />
-        </div>
-      ) : null}
-    </article>
+        {mensaje.contenido}
+      </p>
+      <small className="mt-1.5 block text-xs opacity-80">{meta.join(' · ')}</small>
+      {comentarios.map((c) => (
+        <small key={c.id} className="mt-1 block text-xs whitespace-pre-line opacity-90">
+          Comentario: «{c.comentario}»
+        </small>
+      ))}
+    </li>
   );
 }
 
@@ -396,7 +403,7 @@ function ListaCalificaciones({ calificaciones }: { calificaciones: Calificacion[
           <Etiqueta tono={calificacion.valor === 'UP' ? 'bien' : 'alerta'}>
             {NOMBRE_RETRO[calificacion.valor]}
           </Etiqueta>{' '}
-          <span className="text-xs text-suave">{fechaHora(calificacion.createdAt)}</span>
+          <span className="cifra text-xs text-suave">{fechaHora24(calificacion.createdAt)}</span>
           {calificacion.comentario ? (
             <span className="mt-0.5 block whitespace-pre-line">«{calificacion.comentario}»</span>
           ) : null}
@@ -419,112 +426,132 @@ function queSigue(evaluacion: EvaluacionConversacion): string {
   }
   return new Date(proximoIntentoAt).getTime() <= Date.now()
     ? 'Se vuelve a intentar en una próxima pasada del evaluador, con la conversación terminada.'
-    : `Se vuelve a intentar desde ${fechaHora(proximoIntentoAt)}.`;
+    : `Se vuelve a intentar desde ${fechaHora24(proximoIntentoAt)}.`;
+}
+
+/** «4,6 de 5»: el puntaje de 0 a 100 es el promedio de los criterios llevado a 100. */
+function notaDe5(puntaje: number): string {
+  return `${(puntaje / (100 / PUNTAJE_MAXIMO_CRITERIO)).toLocaleString('es-CO', {
+    maximumFractionDigits: 1,
+  })} de ${PUNTAJE_MAXIMO_CRITERIO}`;
 }
 
 /**
- * La calificación del evaluador por criterio (docs/04 §6): puntaje de 0 a 5 y su motivo. Se
- * muestra siempre, también sin calificación, para que se sepa que la conversación no se evaluó.
+ * «Calificación del evaluador» (diseño): la nota de 0 a 5 y cada criterio con su barra, su
+ * puntaje y el motivo. Se muestra siempre, también sin calificación, para que se sepa que la
+ * conversación no se evaluó.
  */
-function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) {
+function Rubrica({
+  evaluacion,
+  puntaje,
+  resumen,
+}: {
+  evaluacion: EvaluacionConversacion | null;
+  puntaje: number | null;
+  resumen: string | null;
+}) {
   const conPuntajes = evaluacion?.criterios.some((c) => c.puntaje !== null) ?? false;
+  const conFallas =
+    evaluacion?.criterios.some((c) => c.puntaje !== null && c.puntaje <= UMBRAL_FALLA) ?? false;
   const quien =
     evaluacion?.modelo && evaluacion.proveedor
       ? `${NOMBRE_PROVEEDOR[evaluacion.proveedor]} · ${evaluacion.modelo}`
       : (evaluacion?.modelo ?? null);
   return (
-    <section aria-labelledby="titulo-rubrica" className="flex flex-col gap-3">
-      <h2 id="titulo-rubrica" className="text-[19px] leading-snug font-bold text-tinta">
-        Rúbrica del evaluador
-      </h2>
+    <SeccionIA
+      titulo="Calificación del evaluador"
+      idTitulo="titulo-rubrica"
+      accion={
+        puntaje === null ? (
+          <Etiqueta>Sin evaluar</Etiqueta>
+        ) : (
+          <Etiqueta tono={conFallas ? 'alerta' : 'bien'}>
+            <span className="cifra">{notaDe5(puntaje)}</span>
+            {conFallas ? <span className="sr-only">, con fallas</span> : null}
+          </Etiqueta>
+        )
+      }
+    >
       {evaluacion === null ? (
-        <p className="text-sm text-suave">
+        <p className={AYUDA}>
           Esta conversación aún no tiene evaluación. El evaluador califica las conversaciones
           terminadas cuando está activo.
         </p>
       ) : (
         <>
-          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-            <Dato termino="Estado">
-              <Etiqueta tono={evaluacion.estado === 'FALLIDA' ? 'alerta' : 'neutro'}>
-                {NOMBRE_ESTADO_EVALUACION[evaluacion.estado]}
-              </Etiqueta>
-            </Dato>
-            <Dato termino="Última calificación">
+          {evaluacion.estado !== 'CALIFICADA' || evaluacion.calificadaAt ? (
+            <p className={AYUDA}>
+              {evaluacion.estado !== 'CALIFICADA' ? (
+                <>
+                  <Etiqueta tono={evaluacion.estado === 'FALLIDA' ? 'alerta' : 'neutro'}>
+                    {NOMBRE_ESTADO_EVALUACION[evaluacion.estado]}
+                  </Etiqueta>{' '}
+                </>
+              ) : null}
               {evaluacion.calificadaAt
-                ? `${fechaHora(evaluacion.calificadaAt)}${quien ? ` con ${quien}` : ''}`
-                : 'Ninguna todavía'}
-            </Dato>
-            {evaluacion.estado === 'FALLIDA' ? (
-              <Dato termino="Por qué no se calificó">
-                <span className="break-words">
-                  {evaluacion.error ? nombreErrorEvaluacion(evaluacion.error) : 'Sin detalle'}
-                  {evaluacion.intentos > 0
-                    ? ` (${numero(evaluacion.intentos)} de ${numero(evaluacion.intentosMaximos)} ${
-                        evaluacion.intentos === 1 ? 'intento' : 'intentos'
-                      })`
-                    : ''}
-                  . {queSigue(evaluacion)}
-                </span>
-              </Dato>
-            ) : null}
-          </dl>
+                ? `Calificada el ${fechaHora24(evaluacion.calificadaAt)}${quien ? ` con ${quien}` : ''}.`
+                : 'Sin calificación todavía.'}
+            </p>
+          ) : null}
+          {evaluacion.estado === 'FALLIDA' ? (
+            <p className="text-sm break-words text-tinta">
+              <b>Por qué no se calificó:</b>{' '}
+              {evaluacion.error ? nombreErrorEvaluacion(evaluacion.error) : 'Sin detalle'}
+              {evaluacion.intentos > 0
+                ? ` (${numero(evaluacion.intentos)} de ${numero(evaluacion.intentosMaximos)} ${
+                    evaluacion.intentos === 1 ? 'intento' : 'intentos'
+                  })`
+                : ''}
+              . {queSigue(evaluacion)}
+            </p>
+          ) : null}
           {conPuntajes && evaluacion.estado !== 'CALIFICADA' ? (
-            <p className="text-sm text-suave">
+            <p className={AYUDA}>
               Los puntajes de abajo son de una calificación anterior a los últimos mensajes de la
               conversación.
             </p>
           ) : null}
           {conPuntajes ? (
             <>
-              <p className="text-sm text-suave">
-                Cada criterio va de 0 a {PUNTAJE_MAXIMO_CRITERIO}. Un puntaje de {UMBRAL_FALLA} o
-                menos es una falla. Los marcados como «Criterio crítico» son los que una propuesta
-                de mejora nunca puede empeorar.
-              </p>
               {evaluacion.motivosSuprimidos ? (
-                <p className="text-sm text-suave">
+                <p className={AYUDA}>
                   Los motivos se borraron al suprimir los datos del cliente a su solicitud; los
                   puntajes se conservan porque no contienen datos personales.
                 </p>
               ) : null}
-              <Tabla titulo="Puntaje por criterio">
+              <Tabla titulo="Puntaje por criterio" anchoMinimo={420}>
                 <Encabezado>
-                  <th scope="col" className={TH}>
+                  <th scope="col" className={`${TH} w-[38%]`}>
                     Criterio
                   </th>
-                  <th scope="col" className={TH}>
+                  <th scope="col" className={`${TH} w-[24%]`}>
                     Puntaje
                   </th>
-                  <th scope="col" className={TH}>
+                  <th scope="col" className={`${TH} w-[38%]`}>
                     Motivo
                   </th>
                 </Encabezado>
                 <tbody>
                   {evaluacion.criterios.map((c) => (
                     <tr key={c.criterio} className={FILA}>
-                      <th scope="row" className={`${TD} text-left font-normal`}>
+                      <th scope="row" className={`${TD} text-left font-semibold`}>
                         {NOMBRE_CRITERIO[c.criterio] ?? c.criterio}
                         {c.critico ? (
-                          <span className="block text-xs text-suave">Criterio crítico</span>
+                          <span className="block text-xs font-normal text-suave">
+                            Criterio crítico
+                          </span>
                         ) : null}
                       </th>
                       <td className={`${TD} whitespace-nowrap tabular-nums`}>
                         {c.puntaje === null ? (
                           <SinDato texto="Sin puntaje" />
                         ) : (
-                          <>
-                            {numero(c.puntaje)} de {PUNTAJE_MAXIMO_CRITERIO}
-                            {c.puntaje <= UMBRAL_FALLA ? (
-                              <>
-                                {' '}
-                                <Etiqueta tono="alerta">Falla</Etiqueta>
-                              </>
-                            ) : null}
-                          </>
+                          <BarraPuntaje puntaje={c.puntaje} />
                         )}
                       </td>
-                      <td className={`${TD} break-words whitespace-pre-line`}>
+                      <td
+                        className={`${TD} text-[13px] break-words whitespace-pre-line text-suave`}
+                      >
                         {c.motivo ??
                           (evaluacion.motivosSuprimidos ? (
                             <SinDato texto="Suprimido" />
@@ -536,15 +563,47 @@ function Rubrica({ evaluacion }: { evaluacion: EvaluacionConversacion | null }) 
                   ))}
                 </tbody>
               </Tabla>
+              <p className={AYUDA}>
+                Cada criterio va de 0 a {PUNTAJE_MAXIMO_CRITERIO}; {UMBRAL_FALLA} o menos es una
+                falla. Un «Criterio crítico» nunca puede empeorar con una propuesta de mejora.
+              </p>
             </>
           ) : evaluacion.estado === 'EN_CURSO' ? (
-            <p className="text-sm text-suave">
+            <p className={AYUDA}>
               La calificación está en curso o pendiente de retomarse; los puntajes aparecen al
               terminar.
             </p>
           ) : null}
         </>
       )}
-    </section>
+      {/* No está en el diseño; el usuario pidió conservarlo (docs/11 §5, etapa 6). */}
+      {resumen ? (
+        <div className="flex flex-col gap-1 border-t border-filete pt-3">
+          <h3 className="text-[15px] font-bold text-tinta">Resumen del evaluador</h3>
+          <p className="text-sm whitespace-pre-line text-tinta">{resumen}</p>
+        </div>
+      ) : null}
+    </SeccionIA>
+  );
+}
+
+/** Diseño `.barra-p`: 70 × 8 px, verde; roja si es una falla (que también se dice en texto). */
+function BarraPuntaje({ puntaje }: { puntaje: number }) {
+  const falla = puntaje <= UMBRAL_FALLA;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span
+        aria-hidden="true"
+        className="inline-block h-2 w-[70px] overflow-hidden rounded bg-arena align-middle"
+      >
+        <i
+          className={`block h-full ${falla ? 'bg-error' : 'bg-accion'}`}
+          style={{ width: `${(puntaje / PUNTAJE_MAXIMO_CRITERIO) * 100}%` }}
+        />
+      </span>
+      {numero(puntaje)}
+      <span className="sr-only"> de {PUNTAJE_MAXIMO_CRITERIO}</span>
+      {falla ? <span className="text-xs font-semibold text-error">Falla</span> : null}
+    </span>
   );
 }

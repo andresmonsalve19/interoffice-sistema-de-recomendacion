@@ -263,15 +263,18 @@ Si una versión aprobada no funciona bien, en **Revisión** de la misma propuest
 ## 6. Seguimiento
 
 - **Conversaciones**: lo que hablaron los clientes con el asesor.
-  - Se filtran por fechas, estado, lista y calificación.
-  - Cada una muestra los productos recomendados, el uso de la IA por agente y, si existe, la rúbrica del evaluador.
+  - Se filtran por estado, lista, fechas y calificación; la tabla cambia al elegir.
+  - Cada una muestra los mensajes como un chat (el cliente a la derecha), el costo de la IA por agente, la calificación del evaluador de 0 a 5 con una barra por criterio, los productos recomendados y sus cotizaciones.
   - Abrir una queda registrado en la auditoría con su nombre, porque puede traer datos personales.
   - Se guardan 90 días desde que empiezan; esa noche se borran, con sus votos, su rúbrica y los casos de la memoria sacados de ella. Las cotizaciones se quedan.
 - **Cotizaciones**: las que generó el asesor, con el subtotal sin IVA, el IVA y el total, en pesos. Abrir una también queda en la auditoría, porque muestra los correos a los que se envió.
-- **Retroalimentación**: las calificaciones «Útil» y «No útil» de los clientes, con su comentario.
+  - Se filtran por lista, fechas, número y venta.
+  - **Venta:** en el detalle, la sección «Venta» dice cómo va: Sin marcar (así empiezan todas), En seguimiento, Ganada o Perdida. Si se perdió, elija el motivo: Precio, Compró a otro proveedor, Stock o entrega, Ya no lo necesita u Otro; con «Otro» escriba una nota corta, **sin datos personales del cliente**. Pulse **Guardar la venta**. Cualquier administrador la puede marcar y cambiar; cada cambio queda en la auditoría (sin el texto de la nota).
+- **Retroalimentación**: las calificaciones «Útil» y «No útil» de los clientes, con su comentario, quién calificó y la respuesta que calificó; «Toda la conversación» la abre.
   - El resumen del periodo ayuda a ver qué está fallando.
   - Los comentarios negativos son buenos candidatos para corregir el prompt o para la memoria de casos.
 - **Auditoría**: cada cambio del panel, cada ingreso y cada consulta de una conversación o una cotización, con quién lo hizo, cuándo y los valores de antes y después.
+  - Se filtra por tipo, acción, identificador y fechas. «N cambios» muestra el antes (tachado) y el después; «Cargar más antiguos» trae los siguientes.
   - Los registros no se pueden editar ni borrar.
   - Nunca muestran contraseñas, claves ni códigos.
 - **Configuración**: el **correo de comercial** que recibe una copia oculta de cada cotización que se envía a un cliente.

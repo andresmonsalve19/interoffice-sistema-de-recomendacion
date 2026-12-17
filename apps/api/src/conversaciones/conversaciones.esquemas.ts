@@ -1,11 +1,14 @@
-import { EstadoConversacion, ValorFeedback } from '@interoffice/db';
+import { EstadoConversacion, EstadoVenta, MotivoPerdida, ValorFeedback } from '@interoffice/db';
 import { z } from 'zod';
-import { uuid } from '../comun/esquemas.js';
+import { texto, uuid } from '../comun/esquemas.js';
 import { booleanoQuery, camposPaginacion } from '../comun/paginacion.js';
 import { DESFASE_COLOMBIA_MS } from '../gasto/periodos.js';
 
 /** Un día (`AAAA-MM-DD`) en la hora de Colombia, que es fija (UTC−5, sin horario de verano). */
 const dia = z.iso.date();
+
+/** La venta que aún nadie marcó (`Quote.ventaEstado` nulo). */
+export const SIN_MARCAR = 'SIN_MARCAR';
 
 /** El número de una lista de precios (`PriceList.numero`, un `SmallInt`). */
 const numeroLista = z.coerce.number().int().min(1).max(32_767);
@@ -65,8 +68,36 @@ export const esquemaFiltroCotizaciones = z
     lista: numeroLista.optional(),
     clienteId: uuid().optional(),
     conversacionId: uuid().optional(),
+    /** La venta: un estado o `SIN_MARCAR` (docs/11 etapa 6). */
+    venta: z.enum([...Object.values(EstadoVenta), SIN_MARCAR]).optional(),
   })
   .refine(fechasEnOrden, fechasDesordenadas);
+
+/** Largo máximo de la nota del motivo «Otro» (igual que el CHECK de `Quote.ventaNota`). */
+export const MAX_NOTA_VENTA = 200;
+
+/**
+ * `PUT admin-api/cotizaciones/:id/venta`. El motivo va solo con «perdida» y la nota solo con el
+ * motivo «otro» (y entonces es obligatoria). `SIN_MARCAR` la deja como al principio.
+ */
+export const esquemaVenta = z
+  .strictObject({
+    estado: z.enum([...Object.values(EstadoVenta), SIN_MARCAR]),
+    motivo: z.enum(MotivoPerdida).optional(),
+    // Como los demás textos del panel: espacios normalizados y sin caracteres invisibles ni de
+    // control (un NUL daría un 500 en PostgreSQL; un U+202E mostraría otra cosa).
+    nota: texto(MAX_NOTA_VENTA).optional(),
+  })
+  .refine((v) => (v.estado === 'PERDIDA') === (v.motivo !== undefined), {
+    message: 'Elija el motivo solo cuando la venta se perdió.',
+    path: ['motivo'],
+  })
+  .refine((v) => (v.motivo === 'OTRO') === (v.nota !== undefined), {
+    message: 'Escriba una nota corta solo con el motivo «Otro».',
+    path: ['nota'],
+  });
+
+export type CuerpoVenta = z.output<typeof esquemaVenta>;
 
 export const esquemaFiltroRetroalimentacion = z
   .strictObject({

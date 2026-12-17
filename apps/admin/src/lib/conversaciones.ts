@@ -1,3 +1,4 @@
+import { numero } from './catalogo';
 import type { EstadoConversacion } from './gasto';
 import { AGENTE, esAgente, type Proveedor } from './ia';
 
@@ -182,9 +183,49 @@ export interface CotizacionFila {
   iva: number;
   total: number;
   items: number;
+  /** La suma de las cantidades de sus líneas. */
+  unidades: number;
   destinatarios: number;
   envioEstado: EstadoEnvio | null;
   enviadaAt: string | null;
+  venta: { estado: EstadoVenta; motivo: MotivoPerdida | null };
+}
+
+/** Cómo va la venta de una cotización (docs/11 etapa 6). Empieza sin marcar. */
+export type EstadoVenta = 'SIN_MARCAR' | 'EN_SEGUIMIENTO' | 'GANADA' | 'PERDIDA';
+export const NOMBRE_VENTA: Record<EstadoVenta, string> = {
+  SIN_MARCAR: 'Sin marcar',
+  EN_SEGUIMIENTO: 'En seguimiento',
+  GANADA: 'Ganada',
+  PERDIDA: 'Perdida',
+};
+export const TONO_VENTA = {
+  SIN_MARCAR: 'apagado',
+  EN_SEGUIMIENTO: 'neutro',
+  GANADA: 'bien',
+  PERDIDA: 'alerta',
+} as const satisfies Record<EstadoVenta, string>;
+
+/** Por qué se perdió (context/12 B94 punto 15). «Otro» lleva una nota corta. */
+export type MotivoPerdida =
+  'PRECIO' | 'OTRO_PROVEEDOR' | 'STOCK_O_ENTREGA' | 'YA_NO_LO_NECESITA' | 'OTRO';
+export const NOMBRE_MOTIVO_PERDIDA: Record<MotivoPerdida, string> = {
+  PRECIO: 'Precio',
+  OTRO_PROVEEDOR: 'Compró a otro proveedor',
+  STOCK_O_ENTREGA: 'Stock o entrega',
+  YA_NO_LO_NECESITA: 'Ya no lo necesita',
+  OTRO: 'Otro',
+};
+/** Igual que la API y el CHECK de la BD. */
+export const MAX_NOTA_VENTA = 200;
+
+/** La venta en el detalle de la cotización, con quién y cuándo la marcó. */
+export interface VentaCotizacion {
+  estado: EstadoVenta;
+  motivo: MotivoPerdida | null;
+  nota: string | null;
+  marcadaAt: string | null;
+  marcadaPor: string | null;
 }
 
 /** Cómo va el correo de la cotización; `null` si no tiene destinatarios. */
@@ -210,7 +251,11 @@ export function envioVisible(estado: EstadoEnvio | null): {
   }
 }
 
-export interface CotizacionDetalle extends Omit<CotizacionFila, 'items' | 'destinatarios'> {
+export interface CotizacionDetalle extends Omit<
+  CotizacionFila,
+  'items' | 'unidades' | 'destinatarios' | 'venta'
+> {
+  venta: VentaCotizacion;
   ivaPorcentaje: number;
   enviadaA: string[];
   /** Copia oculta a comercial fijada al cotizar; `null` si no la hubo. */
@@ -235,6 +280,8 @@ export interface RetroFila {
   comentario: string | null;
   createdAt: string;
   conversacionId: string;
+  /** El cliente de la conversación, si se identificó. */
+  cliente: ClienteBreve | null;
   /** El extracto llega solo si el mensaje es del asesor; el del cliente se lee en el detalle. */
   mensaje: { id: string; rol: RolMensaje; extracto: string | null } | null;
 }
@@ -284,3 +331,12 @@ export function conFechasEnOrden<F extends { desde: string; hasta: string }>(
 
 /** Texto para el estado de la página cuando se intercambiaron las fechas. */
 export const AVISO_FECHAS = ' Se intercambiaron las fechas «Desde» y «Hasta».';
+
+/** «1 útil», «2 útiles, 1 no útil» o «Sin calificar», en texto como el diseño. */
+export function textoCalificaciones(positivas: number, negativas: number): string {
+  const partes = [
+    positivas > 0 ? `${numero(positivas)} ${positivas === 1 ? 'útil' : 'útiles'}` : null,
+    negativas > 0 ? `${numero(negativas)} ${negativas === 1 ? 'no útil' : 'no útiles'}` : null,
+  ].filter(Boolean);
+  return partes.length > 0 ? partes.join(', ') : 'Sin calificar';
+}
