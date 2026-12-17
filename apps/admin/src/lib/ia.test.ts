@@ -19,6 +19,7 @@ import {
   MAX_PROMPT,
   textoTemperatura,
   describirPrueba,
+  vistaPrueba,
   validarAgente,
 } from './ia';
 
@@ -133,6 +134,41 @@ describe('configuración de IA en el panel', () => {
       validarAgente({ ...VALIDO, proveedorRespaldo: 'OPENAI', modeloRespaldo: 'gpt-5-mini' })
         .errores?.['modeloRespaldo'],
     ).toMatch(/otro modelo/);
+  });
+
+  it('muestra la prueba como el diseño: quién respondió, el tiempo y los tokens', () => {
+    const ok = {
+      ok: true as const,
+      respondio: { proveedor: 'OPENAI' as const, modelo: 'gpt-5.4-mini', respaldo: false },
+      tokensEntrada: 1800,
+      tokensSalida: 6,
+      duracionMs: 1234,
+      sinPrecio: false,
+    };
+    expect(vistaPrueba(ok)).toEqual({
+      tono: 'exito',
+      titulo: 'Respondió gpt-5.4-mini',
+      detalle: '1,2 s · 1.800 tokens de entrada · 6 de salida',
+      notas: [],
+    });
+    expect(vistaPrueba(ok, { economico: true }).titulo).toBe(
+      'Respondió gpt-5.4-mini (modelo económico)',
+    );
+    const respaldo = vistaPrueba({
+      ...ok,
+      respondio: { ...ok.respondio, respaldo: true },
+      sinPrecio: true,
+    });
+    expect(respaldo.tono).toBe('advertencia');
+    expect(respaldo.notas).toHaveLength(2);
+    expect(
+      vistaPrueba({ ok: false, codigo: 'SIN_PROMPT', mensaje: 'x', duracionMs: 1, intentos: [] }),
+    ).toEqual({
+      tono: 'error',
+      titulo: 'El agente no tiene un prompt activo',
+      detalle: null,
+      notas: [],
+    });
   });
 
   it('describe la prueba del modelo económico', () => {

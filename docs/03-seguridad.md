@@ -984,3 +984,16 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - **La API no cambia.** El asistente usa las mismas rutas de §14 y §19: subir, ver, aplicar (con la misma reautenticación) y cancelar. «Descartar» ya no pide confirmar, como el diseño: solo cancela la importación, que no había cambiado nada.
 - **«Ya lo corregí: subir otra vez»** vuelve con `?subir=<tipo>&lista=<id>&modo=<modo>` en la dirección. Son el tipo, el id de la lista y el modo, sin datos personales ni nombres de archivo.
 - **Las plantillas** que entrega la API ya no hablan del código al correo de la lista 2 (ADR-036). La guía del panel copia sus títulos, y una prueba de `packages/importacion` falla si se desalinean.
+
+### Etapa 5: inteligencia artificial (0.18)
+- **`GET /admin-api/ia/gasto` y `GET …/ia/gasto/flujo` aceptan el periodo:** `desde`, `hasta`, `compDesde` y `compHasta`, días `AAAA-MM-DD` de Colombia.
+  - Esquema estricto (`strictObject`, cada valor de máximo 10 caracteres; un parámetro repetido o de más da 400).
+  - `periodos.ts` revisa que el día exista, el orden, que no haya días futuros en Colombia y máximo 400 días, también en el de comparar. Responde 400 `periodo_invalido` con textos fijos, sin repetir lo enviado.
+  - El flujo valida el periodo antes de leer la sesión y de tomar un cupo: un 400 no ocupa cupo.
+  - Las consultas por día van con `$queryRaw` en plantilla etiquetada (parámetros, no texto); el desfase de Colombia es una constante del servidor.
+- **Costo de las consultas:** el resumen de los flujos se comparte por firma y periodo, con una llave por flujo (hasta `maxTotal`, sale la menos usada). Un periodo que terminó antes de hoy se reusa 10 minutos: un gasto nuevo no lo cambia.
+- **El panel:** el periodo de la dirección pasa por la lista de periodos o por `esDia`, en orden, sin pasar de hoy y de máximo 400 días; si no, vuelve a «Este mes». Un 400 de la API se muestra y no se reintenta. `localStorage` guarda además `interoffice.gasto.recientes`: hasta 3 identificadores de periodo de la lista, sin datos personales.
+- **Propuestas:** «Volver a la versión N» se movió de la página del agente al detalle de la propuesta aprobada. Usa la misma ruta `ia/prompts/volver-atras`, con reautenticación y los ids de la activa y la anterior que se ven (si otro admin cambió el prompt, no hace nada). El texto escrito por la IA sigue como texto plano, con su aviso.
+- **Claves:** la ventana pide solo la clave (campo enmascarado y sin autocompletar); al guardar sale la reautenticación de siempre. La clave se borra del estado al guardar, cancelar o cerrar.
+
+**Riesgo aceptado:** `GET ia/gasto` no tiene caché ni límite propio. Hace falta una sesión completa de admin (Access, contraseña y TOTP), y cada consulta usa el índice de `createdAt` con máximo 400 días.

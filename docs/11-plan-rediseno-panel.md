@@ -164,17 +164,17 @@ Las preguntas abiertas de cada etapa (sección 5) se le hacen al usuario **al em
 - [x] 4.6 Auditoría de diseño, revisiones (código y UI; la API no cambió) y 5 e2e con el worker de importaciones. Hecho el 2026-12-16. Quedan como decisión: «Cancelar» antes de «Aplicar» (como en las etapas 2 y 3), el modo del stock como texto fijo y, en el celular, cada cambio en una sola celda.
 
 ### Etapa 5 · Inteligencia artificial (0.18.0)
-- [ ] 5.1 Agentes y claves (`PanelIA`):
+- [x] 5.1 Agentes y claves (`PanelIA`):
   - tabla de agentes y claves de los proveedores (estado, últimos 4 y quitar);
   - claves anteriores ya borradas;
   - precios de los modelos (registrar un precio) y casos exitosos (nuevo caso).
-- [ ] 5.2 Un agente (`PanelAgente`): modelo y respaldo, temperatura, tope, probar el modelo y el económico, editor del prompt, activar o guardar borrador y tabla de versiones.
-- [ ] 5.3 Gasto de la IA (`PanelGasto`):
+- [x] 5.2 Un agente (`PanelAgente`): modelo y respaldo, temperatura, tope, probar el modelo y el económico, editor del prompt, activar o guardar borrador y tabla de versiones.
+- [x] 5.3 Gasto de la IA (`PanelGasto`):
   - «En vivo» y selector de periodo con calendario, presets y comparación con el periodo anterior (hora de Bogotá);
   - tarjetas de hoy, periodo, tope, proyección y promedio por conversación;
   - gráfico diario, tablas por agente y por modelo, y presupuesto mensual.
-- [ ] 5.4 Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
-- [ ] 5.5 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
+- [x] 5.4 Propuestas (`PanelPropuestas`): lista y detalle con el porqué, el diff marcado, la medición, los casos que mejoraron o empeoraron, aprobar con reautenticación y volver a la versión anterior.
+- [x] 5.5 Auditoría de diseño, revisiones (con seguridad), e2e. Publicar.
 
 ### Etapa 6 · Seguimiento (0.19.0)
 - [ ] 6.1 Conversaciones (`PanelConversaciones`):
@@ -257,6 +257,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - se conserva «Última modificación» en la tarjeta del cliente;
   - se conservan los enlaces «Sus conversaciones», «Sus cotizaciones» e «Historial de cambios», el aviso de que cambiar documento, correo, lista o activo cierra sus sesiones, y en Activo el texto de hoy («no puede entrar ni ver precios»).
 - ~~**Etapa 4:** filtros de «Importaciones anteriores» y textos de las plantillas.~~ **Respondida (2026-12-16):** se conservan los filtros («Qué se importa» y «Estado») y las páginas de hoy; las plantillas, la guía y las ayudas dejan de hablar del código al correo («2 = cliente final repetitivo»; «A este correo le llegan las cotizaciones y los avisos de su contraseña.»). También: «Errores por fila» va sin la columna «Columna» (el sistema no la guarda; el mensaje la nombra); «Lo que cambiaría» lleva las columnas del diseño más la fila y el filtro «Mostrar»; el resultado de stock y de clientes lleva «Ver productos» y «Ver clientes», y la frase de la IA va solo con los precios; la fecha de «Importaciones anteriores» sigue abriendo la importación.
+- ~~**Etapa 5:** pestañas, clave, gasto y propuestas.~~ **Respondida (2026-12-16):** «Inteligencia artificial» con las cuatro pestañas del diseño (Agentes, Claves, Precios de los modelos y Casos exitosos); «Registrar un precio» en una ventana, «Nuevo caso» en su página, y Casos conserva sus filtros y páginas. La clave se guarda en dos pasos, como hoy: la ventana pide solo la clave y después sale «Confirme que es usted» (la API no cambia). El gasto va como el diseño (calendario con periodos, comparación con el anterior y gasto por día, con lo nuevo de la API) y conserva la tabla de conversaciones que más gastan. Propuestas conserva el filtro «Estado» y las páginas.
 - **Etapa 6:** la lista de motivos de «perdida» y si cualquier admin puede marcar la venta.
 - **Etapa 7:** qué pasa con `EVALUADOR_ACTIVO` y los demás interruptores del `.env` cuando el panel los maneje.
 - **Etapa 7:** quién escribe los textos originales de los correos.

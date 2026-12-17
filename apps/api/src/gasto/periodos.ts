@@ -66,3 +66,59 @@ export function redondearUsd(valor: number): number {
 export function porcentajeUsado(costoMes: number, topeUsd: number): number {
   return topeUsd > 0 ? Math.round((costoMes / topeUsd) * 1000) / 10 : 0;
 }
+
+/** Días que puede abarcar un periodo del tablero: «Este año» y «Últimos 90 días» caben. */
+export const MAX_DIAS_PERIODO = 400;
+
+/** Un periodo de días enteros de Colombia, de `desde` a `hasta` (los dos incluidos). */
+export interface RangoDias {
+  desde: string;
+  hasta: string;
+}
+
+/** Medianoche de Colombia del día `AAAA-MM-DD`, como instante UTC. */
+export function inicioDelDia(dia: string): Date {
+  const [anio, mes, d] = dia.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(anio, mes - 1, d) + DESFASE_COLOMBIA_MS);
+}
+
+/** Si `AAAA-MM-DD` es un día que existe (no `2026-02-30`). */
+export function esDia(dia: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return false;
+  const [anio, mes, d] = dia.split('-').map(Number) as [number, number, number];
+  const fecha = new Date(Date.UTC(anio, mes - 1, d));
+  return (
+    fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === d
+  );
+}
+
+/** Cuántos días tiene el periodo, contando los dos extremos. */
+export function diasDelRango(rango: RangoDias): number {
+  return (
+    Math.round(
+      (inicioDelDia(rango.hasta).getTime() - inicioDelDia(rango.desde).getTime()) / DIA_MS,
+    ) + 1
+  );
+}
+
+/** Los instantes del periodo: desde la medianoche de `desde` hasta la del día después de `hasta`. */
+export function instantesDelRango(rango: RangoDias): { inicio: Date; fin: Date } {
+  return {
+    inicio: inicioDelDia(rango.desde),
+    fin: new Date(inicioDelDia(rango.hasta).getTime() + DIA_MS),
+  };
+}
+
+/**
+ * Por qué un periodo no sirve, o `null`: días que existen, en orden, sin días futuros (en
+ * Colombia) y de máximo `MAX_DIAS_PERIODO` días.
+ */
+export function problemaDelRango(rango: RangoDias, hoy: string): string | null {
+  if (!esDia(rango.desde) || !esDia(rango.hasta)) return 'Use fechas AAAA-MM-DD que existan.';
+  if (rango.desde > rango.hasta) return 'El primer día debe ir antes del último.';
+  if (rango.hasta > hoy) return 'El periodo no puede incluir días que no han pasado.';
+  if (diasDelRango(rango) > MAX_DIAS_PERIODO) {
+    return `El periodo puede tener máximo ${MAX_DIAS_PERIODO} días.`;
+  }
+  return null;
+}

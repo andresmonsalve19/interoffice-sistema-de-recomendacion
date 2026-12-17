@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Put, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Put, Query, Req, Res } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { AccionTope } from '@interoffice/db';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -16,7 +16,13 @@ import { ErrorApi } from '../comun/error-api.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { esquemaModelo } from '../ia/esquemas.js';
 import { atenderFlujo, CupoFlujos } from './flujo.js';
-import { GastoService, OPCIONES_GASTO, type OpcionesGasto } from './gasto.service.js';
+import {
+  GastoService,
+  OPCIONES_GASTO,
+  type OpcionesGasto,
+  type PeriodoGasto,
+} from './gasto.service.js';
+import { periodos, problemaDelRango } from './periodos.js';
 
 /** Tope mensual permitido en dólares. Un valor mayor es casi seguro un error de digitación. */
 export const MAX_TOPE_USD = 100_000;
@@ -46,6 +52,19 @@ const esquemaPresupuesto = z.strictObject({
   economico: esquemaModelo.nullable().optional(),
 });
 
+const dia = z.string().max(10).optional();
+
+/**
+ * El periodo del tablero (etapa 5 del rediseño): `desde` y `hasta` en días de Colombia y, para
+ * comparar, `compDesde` y `compHasta`. Sin `desde` ni `hasta`, este mes hasta hoy.
+ */
+const esquemaConsultaPeriodo = z.strictObject({
+  desde: dia,
+  hasta: dia,
+  compDesde: dia,
+  compHasta: dia,
+});
+
 /** Tablero de gasto de la IA en vivo, con el presupuesto del mes (tarea 4.5). */
 @Controller('admin-api/ia/gasto')
 export class GastoController {
@@ -60,8 +79,42 @@ export class GastoController {
   }
 
   @Get()
-  resumen() {
-    return this.gasto.resumen();
+  resumen(
+    @Query(new ValidacionZod(esquemaConsultaPeriodo))
+    consulta: z.output<typeof esquemaConsultaPeriodo>,
+  ) {
+    return this.gasto.resumen(this.periodoDe(consulta));
+  }
+
+  /** El periodo pedido, validado en la hora de Colombia; `null` si no se pidió ninguno. */
+  private periodoDe(consulta: z.output<typeof esquemaConsultaPeriodo>): PeriodoGasto | null {
+    const { desde, hasta, compDesde, compHasta } = consulta;
+    if (desde === undefined && hasta === undefined) {
+      if (compDesde !== undefined || compHasta !== undefined) {
+        throw new ErrorApi(400, 'periodo_invalido', 'Elija el periodo antes de compararlo.');
+      }
+      return null;
+    }
+    if (desde === undefined || hasta === undefined) {
+      throw new ErrorApi(400, 'periodo_invalido', 'El periodo necesita el primer y el último día.');
+    }
+    if ((compDesde === undefined) !== (compHasta === undefined)) {
+      throw new ErrorApi(
+        400,
+        'periodo_invalido',
+        'Para comparar hace falta el primer y el último día del otro periodo.',
+      );
+    }
+    const hoy = periodos(this.opciones.ahora()).hoy;
+    const rango = { desde, hasta };
+    const comparar =
+      compDesde !== undefined && compHasta !== undefined
+        ? { desde: compDesde, hasta: compHasta }
+        : null;
+    const problema =
+      problemaDelRango(rango, hoy) ?? (comparar ? problemaDelRango(comparar, hoy) : null);
+    if (problema) throw new ErrorApi(400, 'periodo_invalido', problema);
+    return { rango, comparar };
   }
 
   /**
@@ -75,7 +128,11 @@ export class GastoController {
     @Req() peticion: FastifyRequest,
     @Res() respuesta: FastifyReply,
     @SesionActual() sesion: SesionAdmin,
+    @Query(new ValidacionZod(esquemaConsultaPeriodo))
+    consulta: z.output<typeof esquemaConsultaPeriodo>,
   ): void {
+    // Antes de tomar el cupo: un periodo que no sirve responde 400 sin abrir el flujo.
+    const periodo = this.periodoDe(consulta);
     const token = leerToken(peticion.headers.cookie);
     if (!token) throw new ErrorApi(401, 'no_autenticado', 'Inicie sesión.');
     const auth = this.modulos.get(AuthAdminService, { strict: false });
@@ -94,7 +151,7 @@ export class GastoController {
       );
     }
     try {
-      this.abrir(peticion, respuesta, sesion, token, auth);
+      this.abrir(peticion, respuesta, sesion, token, auth, periodo);
     } catch (error) {
       // `atenderFlujo` suelta el cupo al cerrar; si falla antes de tomar la respuesta, aquí.
       this.cupo.soltar(sesion.sesionId);
@@ -108,6 +165,7 @@ export class GastoController {
     sesion: SesionAdmin,
     token: string,
     auth: AuthAdminService,
+    periodo: PeriodoGasto | null,
   ): void {
     atenderFlujo(
       peticion,
@@ -118,7 +176,7 @@ export class GastoController {
           return vigente !== null && vigente.mfa && vigente.sesionId === sesion.sesionId;
         },
         firma: () => this.gasto.firmaCompartida(),
-        resumen: (firma) => this.gasto.resumenCompartido(firma),
+        resumen: (firma) => this.gasto.resumenCompartido(firma, periodo),
         alCerrar: () => this.cupo.soltar(sesion.sesionId),
       },
       this.opciones,

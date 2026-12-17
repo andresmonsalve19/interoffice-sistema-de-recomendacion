@@ -47,12 +47,16 @@ export function Campo({
   enmascarado = false,
   centrado = false,
   invalido = false,
+  'aria-describedby': describeAparte,
   ...props
 }: PropsCampo) {
   const id = useId();
   const idAyuda = `${id}-ayuda`;
   const idError = `${id}-error`;
-  const descrito = [ayuda ? idAyuda : null, error ? idError : null].filter(Boolean).join(' ');
+  // Una ayuda que va fuera del campo (debajo de dos campos en fila) se suma a la suya.
+  const descrito = [ayuda ? idAyuda : null, describeAparte ?? null, error ? idError : null]
+    .filter(Boolean)
+    .join(' ');
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className={ETIQUETA}>
@@ -115,6 +119,11 @@ function useDescripcion(ayuda: ReactNode, error: string | null | undefined) {
 }
 
 const CONTROL = CAJA;
+/** La caja del prompt (diseño `.prompt`), sin los tamaños de la caja común que la pisarían. */
+const CAJA_CODIGO = CAJA.replace('min-h-[46px]', 'min-h-[260px]').replace(
+  'text-base leading-snug',
+  'font-mono text-sm leading-[1.6]',
+);
 
 type PropsSelector = Omit<ComponentProps<'select'>, 'id' | 'className' | 'children'> & {
   etiqueta: string;
@@ -163,9 +172,18 @@ type PropsAreaTexto = Omit<ComponentProps<'textarea'>, 'id' | 'className'> & {
   etiqueta: string;
   ayuda?: ReactNode;
   error?: string | null;
+  /** Diseño `.prompt`: letra monoespaciada de 14 px, interlineado 1,6 y 260 px de alto mínimo. */
+  codigo?: boolean;
 };
 
-export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsAreaTexto) {
+export function AreaTexto({
+  etiqueta,
+  ayuda,
+  error,
+  rows = 4,
+  codigo = false,
+  ...props
+}: PropsAreaTexto) {
   const { id, props: aria, textos } = useDescripcion(ayuda, error);
   return (
     <div className="flex flex-col gap-1.5">
@@ -177,7 +195,7 @@ export function AreaTexto({ etiqueta, ayuda, error, rows = 4, ...props }: PropsA
         rows={rows}
         {...aria}
         // `read-only:` solo aquí: un <select> siempre cumple :read-only y se vería apagado.
-        className={`${CONTROL} min-h-[46px] resize-y read-only:bg-arena-media ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
+        className={`${codigo ? CAJA_CODIGO : CONTROL} resize-y read-only:bg-arena-media ${error ? 'border-error' : 'border-borde-campo'} ${FOCO}`}
         {...props}
       />
       {textos}

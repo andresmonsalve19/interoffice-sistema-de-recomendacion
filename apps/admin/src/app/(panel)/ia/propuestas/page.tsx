@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import {
   BarraFiltros,
-  ENLACE_SUELTO,
   Encabezado,
   ErrorCarga,
   Etiqueta,
@@ -14,12 +13,11 @@ import {
   SinDato,
   TD,
   TH,
-  TH_NUM,
   Tabla,
   valorDe,
 } from '../../../../componentes/tabla';
-import { Selector } from '../../../../componentes/ui';
-import { fechaHora, numero } from '../../../../lib/catalogo';
+import { FOCO, Selector } from '../../../../componentes/ui';
+import { fechaCorta, fechaHora, numero } from '../../../../lib/catalogo';
 import { useConsulta } from '../../../../lib/datos';
 import { consulta, hayFiltros, leerFiltros, leerPagina } from '../../../../lib/filtros';
 import {
@@ -33,6 +31,9 @@ import {
 } from '../../../../lib/ia';
 
 const DEFINICION = { estado: ESTADOS_PROPUESTA } as const;
+
+/** Diseño `.boton-fila`: la fecha abre la propuesta. */
+const ENLACE_FILA = `inline-flex min-h-11 items-center rounded-sm font-bold text-indigo underline underline-offset-3 tabular-nums ${FOCO}`;
 
 export default function PaginaPropuestas() {
   return (
@@ -53,18 +54,15 @@ function Propuestas() {
   const datos = propuestas.datos;
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/ia" className={`self-start text-sm ${ENLACE_SUELTO}`}>
-        Volver a inteligencia artificial
-      </Link>
+    <div className="flex flex-col gap-[18px]">
       <div>
         <h1 className="text-[28px] leading-tight font-bold text-indigo">
           Propuestas del optimizador
         </h1>
-        <p className="mt-1 max-w-3xl text-suave">
-          Cambios pequeños al prompt de un agente que el optimizador midió con el set dorado y que
-          mejoraron frente al prompt activo. Ninguno se publica sin que un admin lo apruebe; después
-          se puede volver a la versión anterior desde la página del agente.
+        <p className="mt-1.5 max-w-[74ch] text-suave">
+          El optimizador propone cambios pequeños al prompt de un agente y los mide con el set
+          dorado contra el prompt activo. Solo llegan aquí las que mejoran. Nada se publica hasta
+          que usted lo apruebe.
         </p>
       </div>
 
@@ -108,88 +106,95 @@ function Propuestas() {
 
       {datos ? (
         <>
-          <Tabla titulo="Propuestas" ocupada={propuestas.cargando}>
+          <Tabla titulo="Propuestas" ocupada={propuestas.cargando} anchoMinimo={880}>
             <Encabezado>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[14%]`}>
                 Creada
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[18%]`}>
                 Agente
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[18%]`}>
                 Tipo
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[14%]`}>
                 Estado
               </th>
-              <th scope="col" className={TH_NUM}>
+              <th scope="col" className={`${TH} w-[18%]`}>
                 Cambio de puntaje
               </th>
-              <th scope="col" className={TH}>
+              <th scope="col" className={`${TH} w-[18%]`}>
                 Versiones
-              </th>
-              <th scope="col" className={TH}>
-                <span className="sr-only">Acciones</span>
               </th>
             </Encabezado>
             <tbody>
               {datos.filas.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className={`${TD} py-6! text-center text-suave!`}>
+                  <td colSpan={6} className={`${TD} py-6! text-center text-suave!`}>
                     {hayFiltros(filtros)
                       ? 'No hay propuestas con este filtro.'
                       : 'El optimizador aún no ha dejado propuestas.'}
                   </td>
                 </tr>
               ) : null}
-              {datos.filas.map((fila) => (
-                <tr key={fila.id} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
-                    {fechaHora(fila.createdAt)}
-                  </th>
-                  <td className={TD}>
-                    {fila.agente ? AGENTE[fila.agente].nombre : <SinDato texto="Sin agente" />}
-                  </td>
-                  <td className={TD}>{NOMBRE_TIPO_PROPUESTA[fila.tipo]}</td>
-                  <td className={TD}>
-                    <Etiqueta tono={TONO_ESTADO_PROPUESTA[fila.estado]}>
-                      {NOMBRE_ESTADO_PROPUESTA[fila.estado]}
-                    </Etiqueta>
-                    {fila.revisadoAt ? (
-                      <span className="mt-1 block text-xs text-suave">
-                        Revisada el {fechaHora(fila.revisadoAt)}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className={`${TD} text-right whitespace-nowrap tabular-nums`}>
-                    {textoDelta(fila.deltaPuntaje)}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    {fila.version !== null ? (
-                      fila.versionBase !== null ? (
-                        <>
-                          <span aria-hidden="true">
-                            {fila.versionBase} → {fila.version}
-                          </span>
-                          <span className="sr-only">
-                            de la versión {fila.versionBase} a la {fila.version}
-                          </span>
-                        </>
+              {datos.filas.map((fila) => {
+                const agente = fila.agente ? AGENTE[fila.agente] : null;
+                return (
+                  <tr key={fila.id} className={FILA}>
+                    <th scope="row" className={`${TD} text-left font-normal whitespace-nowrap`}>
+                      <Link href={`/ia/propuestas/${fila.id}`} className={ENLACE_FILA}>
+                        {fechaCorta(fila.createdAt)}
+                        <span className="sr-only">
+                          : {fila.estado === 'PENDIENTE' ? 'revisar' : 'ver'} la propuesta
+                        </span>
+                      </Link>
+                    </th>
+                    <td className={TD}>
+                      {agente ? (
+                        agente.apodo ? (
+                          `${agente.nombre} (${agente.apodo})`
+                        ) : (
+                          agente.nombre
+                        )
                       ) : (
-                        fila.version
-                      )
-                    ) : (
-                      <SinDato texto="Sin versión" />
-                    )}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    <Link href={`/ia/propuestas/${fila.id}`} className={ENLACE_SUELTO}>
-                      {fila.estado === 'PENDIENTE' ? 'Revisar' : 'Ver'}
-                      <span className="sr-only"> la propuesta del {fechaHora(fila.createdAt)}</span>
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+                        <SinDato texto="Sin agente" />
+                      )}
+                    </td>
+                    <td className={TD}>{NOMBRE_TIPO_PROPUESTA[fila.tipo]}</td>
+                    <td className={TD}>
+                      <Etiqueta tono={TONO_ESTADO_PROPUESTA[fila.estado]}>
+                        {NOMBRE_ESTADO_PROPUESTA[fila.estado]}
+                      </Etiqueta>
+                      {fila.revisadoAt ? (
+                        <span className="mt-1 block text-xs text-suave">
+                          El {fechaHora(fila.revisadoAt)}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className={`${TD} whitespace-nowrap tabular-nums`}>
+                      {textoDelta(fila.deltaPuntaje)}
+                    </td>
+                    <td className={`${TD} whitespace-nowrap tabular-nums`}>
+                      {fila.version !== null ? (
+                        fila.versionBase !== null ? (
+                          <>
+                            <span aria-hidden="true">
+                              {fila.versionBase} → {fila.version}
+                            </span>
+                            <span className="sr-only">
+                              de la versión {fila.versionBase} a la {fila.version}
+                            </span>
+                          </>
+                        ) : (
+                          fila.version
+                        )
+                      ) : (
+                        <SinDato texto="Sin versión" />
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </Tabla>
           <Paginacion

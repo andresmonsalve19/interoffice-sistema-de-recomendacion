@@ -19,6 +19,13 @@ const ICONOS = {
       <path d="M13.5 6.5l4 4" />
     </>
   ),
+  /** Llave: guardar la clave de un proveedor de IA. */
+  llave: (
+    <>
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l9-9M17 6l3 3M15 8l2 2" />
+    </>
+  ),
   /** Escudo con visto: «¿Aplicar la importación?». */
   escudo: (
     <>
@@ -118,14 +125,13 @@ export function Dialogo({
     if (!elemento) return;
     if (abierto && !elemento.open) {
       elemento.showModal();
-      // El navegador enfocaría la «X». El grande enfoca su primer campo; el chico, o el grande sin
-      // campos, su primer botón (la opción segura: «Cancelar» va primero).
-      const campo =
+      // El navegador enfocaría la «X». El grande, o el chico con campos (un formulario), enfoca su
+      // primer campo; si no hay campos, su primer botón (la opción segura: «Cancelar» va primero).
+      const campo = elemento.querySelector<HTMLElement>(
         tamano === 'chico'
-          ? null
-          : elemento.querySelector<HTMLElement>(
-              '[data-cuerpo] :is(input:not([type=hidden]),select,textarea)',
-            );
+          ? 'form :is(input:not([type=hidden]),select,textarea)'
+          : '[data-cuerpo] :is(input:not([type=hidden]),select,textarea)',
+      );
       (campo ?? elemento.querySelector<HTMLElement>('[data-pie] button'))?.focus();
     } else if (!abierto && elemento.open) {
       elemento.close();
