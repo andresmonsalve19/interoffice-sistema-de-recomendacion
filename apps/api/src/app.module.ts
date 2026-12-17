@@ -24,6 +24,7 @@ import type { Encolador } from './cola/cola.js';
 import { ComercialModule } from './comercial/comercial.module.js';
 import { PanelModule } from './panel/panel.module.js';
 import { GastoModule } from './gasto/gasto.module.js';
+import { TableroModule } from './tablero/tablero.module.js';
 import type { OpcionesGasto } from './gasto/gasto.service.js';
 import type { OpcionesGateway } from './ia/gateway.service.js';
 import type { OpcionesPresupuesto } from './ia/presupuesto.service.js';
@@ -124,6 +125,7 @@ export class AppModule {
         EvaluacionModule,
         EvaluadorModule.con(opciones.evaluador),
         GastoModule.con(opciones.gasto),
+        TableroModule,
         ComercialModule,
         PanelModule,
         ConversacionesModule,

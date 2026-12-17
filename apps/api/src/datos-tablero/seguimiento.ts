@@ -1,4 +1,7 @@
-import { VERSIONES_AUTORIZACION_CON_SEGUIMIENTO } from '@interoffice/shared';
+import {
+  SEGUIMIENTO_RIESGO_ASUMIDO,
+  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
+} from '@interoffice/shared';
 
 /** De quién es un dato del tablero: los dos en `null` si no se puede saber (Ley 1581). */
 export interface VinculoSeguimiento {
@@ -25,25 +28,35 @@ interface LectorSeguimiento {
 
 const SIN_VINCULO: VinculoSeguimiento = { clientId: null, conversationId: null };
 
+/** Qué decide el vínculo; por defecto, lo de `@interoffice/shared` (B94 puntos 20 y 21). */
+export interface ReglaSeguimiento {
+  versiones?: readonly string[];
+  riesgoAsumido?: boolean;
+}
+
 /**
  * El cliente y la conversación para un cambio del carrito o un clic en «Hablar con un asesor»
- * (ADR-043). Solo si el cliente aceptó una autorización de datos que cubre el seguimiento
- * comercial; si no, el dato se guarda sin saber de quién es (decisión del usuario, B94 punto
- * 20). La conversación es la que se indique (la del turno de Offi) o la más reciente de la sesión.
+ * (ADR-043, ADR-044). Con el riesgo asumido por el usuario (B94 punto 21), siempre. Si no, solo
+ * si el cliente aceptó una autorización de datos que cubre el seguimiento comercial; sin ella,
+ * el dato se guarda sin saber de quién es (B94 punto 20). La conversación es la que se indique
+ * (la del turno de Offi) o la más reciente de la sesión.
  */
 export async function vinculoDeSeguimiento(
   bd: LectorSeguimiento,
   sesion: { id: string; clienteVerificadoId: string },
   conversacionId?: string,
-  versiones: readonly string[] = VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
+  regla: ReglaSeguimiento = {},
 ): Promise<VinculoSeguimiento> {
-  if (versiones.length === 0) return SIN_VINCULO;
-  const cliente = await bd.client.findUnique({
-    where: { id: sesion.clienteVerificadoId },
-    select: { habeasDataVersion: true },
-  });
-  if (!cliente?.habeasDataVersion || !versiones.includes(cliente.habeasDataVersion)) {
-    return SIN_VINCULO;
+  const versiones = regla.versiones ?? VERSIONES_AUTORIZACION_CON_SEGUIMIENTO;
+  if (!(regla.riesgoAsumido ?? SEGUIMIENTO_RIESGO_ASUMIDO)) {
+    if (versiones.length === 0) return SIN_VINCULO;
+    const cliente = await bd.client.findUnique({
+      where: { id: sesion.clienteVerificadoId },
+      select: { habeasDataVersion: true },
+    });
+    if (!cliente?.habeasDataVersion || !versiones.includes(cliente.habeasDataVersion)) {
+      return SIN_VINCULO;
+    }
   }
   const conversationId =
     conversacionId ??

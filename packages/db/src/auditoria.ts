@@ -159,6 +159,10 @@ export const CAMPOS_AUDITABLES = {
   Quote: ['estado', 'motivo', 'nota'],
   // Retroalimentación (4.6): solo que un admin la leyó, sin campos (la escribe el cliente).
   Feedback: [],
+  // Tablero del Inicio (etapa 9, ADR-044): leer las listas con nombres
+  // (`tablero.clientes_consultados`) y descargar el Excel (`tablero.descargado`). Solo el
+  // periodo y los filtros (`dias` es el de «No vuelven»): ni nombres ni cifras.
+  Tablero: ['desde', 'hasta', 'lista', 'tipo', 'dias'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;

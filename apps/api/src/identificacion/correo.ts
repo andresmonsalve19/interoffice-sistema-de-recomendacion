@@ -11,7 +11,9 @@ import {
   VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { createTransport } from 'nodemailer';
-import { ENTORNO } from '../configuracion.js';
+import type { ClientePrisma, TipoCorreo } from '@interoffice/db';
+import { enviarYAnotar } from '../comun/registro-correos.js';
+import { ENTORNO, PRISMA } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 
 export interface EnviadorCorreo {
@@ -124,6 +126,7 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
   constructor(
     @Inject(ENTORNO) private readonly entorno: Entorno,
     @Optional() @Inject(AjustesService) ajustes?: AjustesService,
+    @Optional() @Inject(PRISMA) private readonly bd?: Pick<ClientePrisma, 'emailSent'>,
   ) {
     this.transporte = crearTransporteSmtp(entorno);
     this.ajustes = ajustes ?? CORREOS_ORIGINALES;
@@ -136,12 +139,12 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
       this.ajustes.leerCorreo('contrasena_creada'),
       this.ajustes.leer('empresa'),
     ]);
-    return this.enviar(destino, textoAvisoContrasena(texto, empresa));
+    return this.enviar('CONTRASENA_CLIENTE', destino, textoAvisoContrasena(texto, empresa));
   }
 
   async enviarEnlaceRecuperacion(destino: string, enlace: string): Promise<void> {
     const { texto } = await this.ajustes.leerCorreo('enlace_recuperacion');
-    return this.enviar(destino, textoEnlaceRecuperacion(enlace, texto));
+    return this.enviar('RECUPERACION', destino, textoEnlaceRecuperacion(enlace, texto));
   }
 
   async enviarAvisoContrasenaCambiada(destino: string): Promise<void> {
@@ -149,16 +152,22 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
       this.ajustes.leerCorreo('contrasena_cambiada'),
       this.ajustes.leer('empresa'),
     ]);
-    return this.enviar(destino, textoAvisoContrasenaCambiada(texto, empresa));
+    return this.enviar('CONTRASENA_CLIENTE', destino, textoAvisoContrasenaCambiada(texto, empresa));
   }
 
-  private async enviar(destino: string, { asunto, texto }: { asunto: string; texto: string }) {
-    await this.transporte.sendMail({
-      from: this.entorno.CORREO_REMITENTE,
-      to: destino,
-      subject: asunto,
-      text: texto,
-    });
+  private async enviar(
+    tipo: TipoCorreo,
+    destino: string,
+    { asunto, texto }: { asunto: string; texto: string },
+  ) {
+    await enviarYAnotar(this.bd, tipo, 1, () =>
+      this.transporte.sendMail({
+        from: this.entorno.CORREO_REMITENTE,
+        to: destino,
+        subject: asunto,
+        text: texto,
+      }),
+    );
   }
 
   onApplicationShutdown() {
