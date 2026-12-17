@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-17
+
 ### Agregado
 - Datos nuevos para el tablero del Inicio, etapa 8 del rediseño (docs/11, [ADR-043](docs/adr/043-datos-del-tablero.md)):
   - visitas a la entrada, una por pestaña, con un contador por día sin IP ni cookies (`POST api/cliente/visita`);
