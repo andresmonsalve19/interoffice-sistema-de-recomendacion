@@ -1,6 +1,6 @@
 import type { TarjetaProducto } from '@interoffice/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
-import { entrar as entrarComo, prepararContexto } from './entrar';
+import { aceptarAutorizacionSiPide, entrar as entrarComo, prepararContexto } from './entrar';
 
 /**
  * Tarea 6.2: el chat del asesor en un celular. La identificación es real (lista 1, dato ficticio
@@ -176,6 +176,7 @@ test('lista 1: pregunta, ve las tarjetas, compara, pide otra opción y empieza d
   await expect(page.getByRole('group', { name: /queda guardada en Conversaciones/ })).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar' }).click();
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   // Al cancelar, el foco vuelve al botón que abrió la confirmación (no al <body>).
   await expect(salirBoton).toBeFocused();
   await page.getByRole('button', { name: 'Salir' }).click();

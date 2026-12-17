@@ -96,6 +96,8 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'precio.quitado': 'Precio quitado',
   'cliente.creado': 'Cliente creado',
   'cliente.registrado': 'Cliente registrado desde el sitio',
+  'cliente.autorizacion_aceptada': 'Cliente aceptó la autorización de datos',
+  'cliente.seguimiento_retirado': 'Seguimiento comercial retirado',
   'cliente.editado': 'Cliente editado',
   'cliente.codigos_liberados': 'Códigos del cliente liberados',
   'cliente.contrasena_creada': 'Contraseña del cliente creada',

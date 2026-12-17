@@ -86,6 +86,11 @@ export async function errorDeRespuesta(respuesta: Response): Promise<ErrorApi> {
     // Un proxy o el servidor caído pueden responder HTML: se usa el mensaje genérico.
   }
   if (esCuerpoError(cuerpo)) {
+    // La autorización de datos cambió con la página abierta (el chat, el carrito o cualquier
+    // otra llamada): el asesor muestra la nueva (ADR-045).
+    if (cuerpo.error === AUTORIZACION_PENDIENTE && typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(EVENTO_AUTORIZACION_PENDIENTE));
+    }
     return new ErrorApi(
       respuesta.status,
       cuerpo.error,
@@ -180,6 +185,12 @@ export function unirSenales(a: AbortSignal, b: AbortSignal): AbortSignal {
   b.addEventListener('abort', cancelar);
   return control.signal;
 }
+
+/** Código del 403 de la API cuando falta aceptar la autorización de datos vigente (ADR-045). */
+export const AUTORIZACION_PENDIENTE = 'autorizacion_pendiente';
+
+/** Evento de `window` que `pedirApi` lanza con ese 403: el asesor pasa a la autorización. */
+export const EVENTO_AUTORIZACION_PENDIENTE = 'interoffice:autorizacion-pendiente';
 
 /** Mensaje para mostrar de cualquier error (los que no son de la API, genéricos). */
 export function mensajeDe(error: unknown): string {

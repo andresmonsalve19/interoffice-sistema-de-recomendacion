@@ -1,4 +1,5 @@
 import type { ClientePrisma } from '@interoffice/db';
+import { VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { afterAll, describe, expect, it } from 'vitest';
 import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
 import { TEXTO_SUPRIMIDO } from './clientes.service.js';
@@ -250,6 +251,41 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
     });
   });
 
+  it('retirar el seguimiento lo quita, deja sin nombre lo guardado y lo audita una vez', async () => {
+    await conApp(prisma, async ({ enviar, bd }) => {
+      const { a } = await listas(bd);
+      const cliente = cuerpo<Fila>(await enviar('POST', '/admin-api/clientes', empresa(a)));
+      await bd.client.update({
+        where: { id: cliente.id },
+        data: { seguimientoAt: new Date(), seguimientoVersion: VERSION_SEGUIMIENTO },
+      });
+      await bd.contactClick.create({
+        data: { clientId: cliente.id, valorCarrito: 0n, lineasCarrito: 0 },
+      });
+      const ruta = `/admin-api/clientes/${cliente.id}/retirar-seguimiento`;
+      const r = await enviar('POST', ruta);
+      expect(r.statusCode).toBe(200);
+      expect(cuerpo(r)).toMatchObject({ seguimientoAt: null, seguimientoVersion: null });
+      expect(await bd.contactClick.count({ where: { clientId: cliente.id } })).toBe(0);
+      // Sin seguimiento, no cambia nada ni audita otra vez.
+      expect((await enviar('POST', ruta)).statusCode).toBe(200);
+      const auditoria = await bd.auditLog.findMany({
+        where: { entidadId: cliente.id, accion: 'cliente.seguimiento_retirado' },
+        select: { antes: true, despues: true },
+      });
+      expect(auditoria).toEqual([
+        {
+          antes: { seguimientoVersion: VERSION_SEGUIMIENTO },
+          despues: { seguimientoVersion: null },
+        },
+      ]);
+      const otro = '00000000-0000-7000-8000-000000000000';
+      expect(
+        (await enviar('POST', `/admin-api/clientes/${otro}/retirar-seguimiento`)).statusCode,
+      ).toBe(404);
+    });
+  });
+
   it('suprimir pide reautenticación y borra sus datos, los destinatarios de sus cotizaciones y sus sesiones', async () => {
     await conApp(prisma, async ({ enviar, bd, reautenticar }) => {
       const { a } = await listas(bd);
@@ -389,7 +425,16 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
         select: { antes: true, despues: true },
       });
       expect(fila).toEqual({
-        antes: { tipo: 'EMPRESA', tipoDoc: 'NIT', priceListId: a, activo: true, origen: 'ADMIN' },
+        // Las versiones de las autorizaciones quedan como prueba del consentimiento (nulas aquí).
+        antes: {
+          tipo: 'EMPRESA',
+          tipoDoc: 'NIT',
+          priceListId: a,
+          activo: true,
+          origen: 'ADMIN',
+          habeasDataVersion: null,
+          seguimientoVersion: null,
+        },
         despues: null,
       });
       expect((await enviar('DELETE', url)).statusCode).toBe(404);

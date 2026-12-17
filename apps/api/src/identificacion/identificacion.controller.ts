@@ -3,6 +3,7 @@ import {
   MAX_CONTRASENA_CLIENTE,
   MIN_CONTRASENA_CLIENTE,
   VERSION_HABEAS_DATA,
+  VERSION_SEGUIMIENTO,
   telefonosDe,
 } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -91,6 +92,9 @@ const esquemaRegistro = z
     autorizaDatos: z.literal(true, { error: 'Debe autorizar el tratamiento de sus datos.' }),
     /** Versión del texto que vio la persona: debe ser la vigente (docs/03 §28). */
     versionAutorizacion: z.string().min(1).max(64),
+    /** La casilla aparte y opcional del seguimiento comercial, con la versión que se vio. */
+    aceptaSeguimiento: z.boolean().default(false),
+    versionSeguimiento: z.string().min(1).max(64).optional(),
     turnstile,
   })
   .superRefine((valor, ctx) => {
@@ -98,6 +102,27 @@ const esquemaRegistro = z
       ctx.addIssue({ code: 'custom', path: [campo], message: mensaje });
     }
   });
+
+const esquemaAutorizacion = z.strictObject({
+  autorizaDatos: z.literal(true, { error: 'Debe autorizar el tratamiento de sus datos.' }),
+  versionAutorizacion: z.string().min(1).max(64),
+  aceptaSeguimiento: z.boolean(),
+  versionSeguimiento: z.string().min(1).max(64).optional(),
+});
+
+/** Quien acepta el seguimiento debe haber visto el texto vigente de esa casilla. */
+function exigirVersionSeguimiento(cuerpo: {
+  aceptaSeguimiento: boolean;
+  versionSeguimiento?: string | undefined;
+}) {
+  if (cuerpo.aceptaSeguimiento && cuerpo.versionSeguimiento !== VERSION_SEGUIMIENTO) {
+    throw new ErrorApi(
+      409,
+      'autorizacion_desactualizada',
+      'El texto del seguimiento comercial cambió. Recargue la página, léalo y acéptelo de nuevo.',
+    );
+  }
+}
 
 /**
  * Identificación del cliente (tarea 3.6, ADR-010; contraseña, ADR-036). Públicas, desde la web: cada cambio exige
@@ -174,8 +199,10 @@ export class IdentificacionController {
         'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
       );
     }
+    exigirVersionSeguimiento(cuerpo);
     // `autorizaDatos` ya es `true` (lo exige el esquema): queda en habeasDataAt y la versión.
     const datos = {
+      aceptaSeguimiento: cuerpo.aceptaSeguimiento,
       tipo: cuerpo.tipo,
       tipoDoc: cuerpo.tipoDoc,
       documento: cuerpo.documento,
@@ -186,6 +213,32 @@ export class IdentificacionController {
     };
     return this.responder(peticion, respuesta, (contexto) =>
       this.servicio.registrar(datos, cuerpo.turnstile, contexto),
+    );
+  }
+
+  /**
+   * El cliente que entró con una autorización anterior (o sin ninguna, si lo cargó el admin)
+   * acepta la vigente y decide la casilla del seguimiento comercial (B94 punto 20). Exige su
+   * sesión, el origen de la web y la versión que se vio; queda en la auditoría.
+   */
+  @Post('autorizacion')
+  @HttpCode(200)
+  async autorizacion(
+    @Body(new ValidacionZod(esquemaAutorizacion)) cuerpo: z.output<typeof esquemaAutorizacion>,
+    @Req() peticion: FastifyRequest,
+  ) {
+    this.exigirOrigen(peticion);
+    if (cuerpo.versionAutorizacion !== VERSION_HABEAS_DATA) {
+      throw new ErrorApi(
+        409,
+        'autorizacion_desactualizada',
+        'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
+      );
+    }
+    exigirVersionSeguimiento(cuerpo);
+    return this.servicio.aceptarAutorizacion(
+      leerToken(peticion.headers.cookie, GALLETA_CLIENTE),
+      cuerpo.aceptaSeguimiento,
     );
   }
 

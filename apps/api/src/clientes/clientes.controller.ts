@@ -59,6 +59,17 @@ export class ClientesController {
     return this.clientes.editar(id, cuerpo, actor);
   }
 
+  /**
+   * Retira el seguimiento comercial a pedido del cliente (Ley 1581, revocación; ADR-045): ya no
+   * sale con nombre en el tablero y lo guardado con su nombre queda como cifras. Es una acción
+   * que solo reduce el tratamiento: sin reautenticación, con auditoría.
+   */
+  @Post(':id/retirar-seguimiento')
+  @HttpCode(200)
+  retirarSeguimiento(@Param('id', pipeId) id: string, @ActorAdmin() actor: Actor) {
+    return this.clientes.retirarSeguimiento(id, actor);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   @Reautenticacion()

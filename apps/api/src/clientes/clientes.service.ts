@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { normalizarDocumento } from '@interoffice/shared';
+import { desvincularSeguimiento } from '../datos-tablero/seguimiento.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
 import { noEncontrado, traducirErrorBd } from '../comun/bd.js';
@@ -30,6 +31,8 @@ const CAMPOS = {
   origen: true,
   habeasDataAt: true,
   habeasDataVersion: true,
+  seguimientoAt: true,
+  seguimientoVersion: true,
   activo: true,
   esPrueba: true,
   createdAt: true,
@@ -241,6 +244,34 @@ export class ClientesService {
     } catch (error) {
       traducirErrorBd(error, { duplicado: DUPLICADO });
     }
+  }
+
+  /** Retira el seguimiento comercial (ADR-045). Si no lo tenía, no cambia nada ni audita. */
+  async retirarSeguimiento(id: string, actor: Actor) {
+    await this.bd.$transaction(async (tx) => {
+      const filas = await tx.$queryRaw<{ seguimientoVersion: string | null }[]>`
+        SELECT "seguimientoVersion" FROM "Client" WHERE id = ${id}::uuid FOR UPDATE`;
+      const fila = filas[0];
+      if (!fila) throw noEncontrado(NO_EXISTE);
+      if (fila.seguimientoVersion === null) return;
+      await tx.client.update({
+        where: { id },
+        data: { seguimientoAt: null, seguimientoVersion: null },
+      });
+      await desvincularSeguimiento(tx, id);
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'cliente.seguimiento_retirado',
+          entidad: 'Client',
+          entidadId: id,
+          antes: { seguimientoVersion: fila.seguimientoVersion },
+          despues: { seguimientoVersion: null },
+        },
+        tx,
+      );
+    });
+    return this.detalle(id);
   }
 
   /**

@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { diaEnColombia } from '../comun/fecha-colombia.js';
+import { VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { TableroService } from './tablero.service.js';
 import {
   clientePruebas,
@@ -29,7 +30,7 @@ function ultimos30() {
 /** Un cliente con su sesión, una conversación con un mensaje y una cotización enviada. */
 async function sembrar(
   bd: Bd,
-  opciones: { ipHash?: string; nombre?: string; autorizacion?: string } = {},
+  opciones: { ipHash?: string; nombre?: string; seguimiento?: string | null } = {},
 ) {
   const lista2 = await bd.priceList.findFirstOrThrow({
     where: { numero: 2 },
@@ -48,9 +49,13 @@ async function sembrar(
       priceListId: lista2.id,
       origen: 'ADMIN',
       esPrueba: true,
-      ...(opciones.autorizacion
-        ? { habeasDataVersion: opciones.autorizacion, habeasDataAt: new Date() }
-        : {}),
+      // Por defecto aceptó la casilla del seguimiento comercial: sale con nombre (B94 punto 20).
+      ...(opciones.seguimiento === null
+        ? {}
+        : {
+            seguimientoVersion: opciones.seguimiento ?? VERSION_SEGUIMIENTO,
+            seguimientoAt: new Date(),
+          }),
     },
     select: { id: true },
   });
@@ -267,8 +272,8 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
 
   it('sin el riesgo asumido, solo salen con nombre quienes aceptaron la autorización nueva', () =>
     conApp(prisma, async ({ app, enviar, bd }) => {
-      const sin = await sembrar(bd, { nombre: 'SIN AUTORIZACION NUEVA' });
-      const con = await sembrar(bd, { nombre: 'CON AUTORIZACION NUEVA', autorizacion: 'v-prueba' });
+      const sin = await sembrar(bd, { nombre: 'SIN AUTORIZACION NUEVA', seguimiento: null });
+      const con = await sembrar(bd, { nombre: 'CON AUTORIZACION NUEVA', seguimiento: 'v-prueba' });
       await bd.contactClick.create({
         data: {
           clientId: sin.cliente.id,

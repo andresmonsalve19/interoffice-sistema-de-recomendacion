@@ -11,6 +11,7 @@ function bdVacia(): ClientePrisma {
   };
   return {
     $transaction: (trabajo: (t: typeof tx) => Promise<unknown>) => trabajo(tx),
+    $executeRaw: () => Promise.resolve(0),
     clientPasswordReset: { deleteMany: () => Promise.resolve({ count: 0 }) },
     cartEvent: { deleteMany: () => Promise.resolve({ count: 0 }) },
     contactClick: { deleteMany: () => Promise.resolve({ count: 0 }) },

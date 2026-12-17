@@ -25,7 +25,7 @@ import { AvatarOffi } from '../../componentes/avatar-offi';
 import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
-import { ErrorApi, esError, mensajeDe } from '../../lib/api';
+import { ErrorApi, esError, EVENTO_AUTORIZACION_PENDIENTE, mensajeDe } from '../../lib/api';
 import { cantidadesDe, leerCarrito, sumarUnidad, unidades } from '../../lib/carrito';
 import { enviarMensaje, pedirTarjetas } from '../../lib/chat';
 import { marcarFinSesion, olvidarFinSesion, tomarBorrador } from '../../lib/fin-sesion';
@@ -54,6 +54,7 @@ import {
   MENSAJE_SALIDA,
   salir,
 } from '../../lib/sesion';
+import { AutorizacionPendiente } from './autorizacion-pendiente';
 import { AvisoInactividad } from './aviso-inactividad';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
@@ -66,7 +67,9 @@ import { HASH_VISTA, TITULO_VISTA, type Vista, vistaDeHash } from './vistas';
 type EstadoSesion =
   | { tipo: 'cargando' }
   | { tipo: 'error'; mensaje: string }
-  | { tipo: 'listo'; nombre: string | null };
+  | { tipo: 'listo'; nombre: string | null }
+  /** Entró, pero falta aceptar la autorización de datos vigente (B94 punto 20). */
+  | { tipo: 'autorizacion'; nombre: string | null };
 
 type EstadoTarjetas = 'sin' | 'cargando' | 'listas' | 'error';
 
@@ -229,8 +232,15 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
 
   const [sesion, setSesion] = useState<EstadoSesion>({ tipo: 'cargando' });
   const [intento, setIntento] = useState(0);
+  /** El tipo de la sesión en pantalla, para los efectos que no deben depender de él. */
+  const tipoSesion = useRef<EstadoSesion['tipo']>('cargando');
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
   const [borrador, setBorrador] = useState('');
+  /** Lo escrito, también cuando el campo no está en pantalla (la autorización, cargando). */
+  const borradorRef = useRef('');
+  useEffect(() => {
+    borradorRef.current = borrador;
+  }, [borrador]);
   // El borrador volvió de la sesión anterior: se dice, con un botón para borrarlo (docs/03 §32).
   const [recuperado, setRecuperado] = useState(false);
   // De quién es lo escrito (la etiqueta del cliente) y lo último que hizo la persona: el borrador
@@ -312,7 +322,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       // llega al canal de esta.
       if (terminada && !saliendoRef.current) {
         // Lo que no llegó a enviarse vuelve también al campo, antes de lo escrito después.
-        const escrito = campo.current?.value ?? '';
+        const escrito = campo.current?.value ?? borradorRef.current;
         const texto = [enviado, escrito].filter((t) => t.trim()).join('\n\n');
         marcarFinSesion(texto, { etiqueta: etiqueta.current, actividad: actividad.current });
       }
@@ -376,7 +386,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     const c = new AbortController();
     leerSesion(c.signal)
       .then((s) => {
-        if (s.estado === 'ACCESO') {
+        if (s.estado === 'ACCESO' && s.autorizacionPendiente) {
+          huella.current = s.huella;
+          etiqueta.current = s.etiqueta;
+          setSesion({ tipo: 'autorizacion', nombre: s.nombre });
+        } else if (s.estado === 'ACCESO') {
           huella.current = s.huella;
           etiqueta.current = s.etiqueta;
           setSesion({ tipo: 'listo', nombre: s.nombre });
@@ -476,7 +490,12 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       if (estado === 'aviso') return;
       leerSesion()
         .then((s) => {
-          if (s.estado !== 'ACCESO' || s.huella !== huella.current) alInicio();
+          if (s.estado !== 'ACCESO' || s.huella !== huella.current) return alInicio();
+          // Otra pestaña ya la aceptó (o la versión cambió): se muestra lo que corresponde.
+          if (s.autorizacionPendiente !== (tipoSesion.current === 'autorizacion')) {
+            setSesion({ tipo: 'cargando' });
+            setIntento((n) => n + 1);
+          }
         })
         .catch(() => alInicio());
     };
@@ -495,9 +514,26 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     };
   }, [alInicio, alInactivo]);
 
+  useEffect(() => {
+    tipoSesion.current = sesion.tipo;
+  }, [sesion.tipo]);
+
+  // La API dijo que falta aceptar la autorización vigente (cambió con la página abierta): se
+  // vuelve a leer la sesión y se muestra la autorización. Lo escrito y el chat se conservan.
+  useEffect(() => {
+    const alPedir = () => {
+      if (tipoSesion.current !== 'listo') return;
+      setErrorEnvio(null);
+      setSesion({ tipo: 'cargando' });
+      setIntento((n) => n + 1);
+    };
+    window.addEventListener(EVENTO_AUTORIZACION_PENDIENTE, alPedir);
+    return () => window.removeEventListener(EVENTO_AUTORIZACION_PENDIENTE, alPedir);
+  }, []);
+
   // El tiempo sin uso se revisa cada 15 s y cuando otra pestaña usa la sesión.
   useEffect(() => {
-    if (sesion.tipo !== 'listo') return;
+    if (sesion.tipo !== 'listo' && sesion.tipo !== 'autorizacion') return;
     const revisarUso = () => {
       const ultima = ultimaActividad();
       const estado = estadoInactividad(Date.now(), ultima);
@@ -1069,6 +1105,28 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       inicialAbierto={rielAbierto}
     />
   );
+
+  if (sesion.tipo === 'autorizacion') {
+    return (
+      <Marco riel={riel} derecha={null}>
+        <AutorizacionPendiente
+          nombre={sesion.nombre}
+          alAceptar={() => {
+            setSesion({ tipo: 'cargando' });
+            setIntento((n) => n + 1);
+          }}
+          alSinSesion={() => alInicio()}
+        />
+        <RegionMensaje mensaje={errorSalir} />
+        <AvisoInactividad
+          cierre={cierreInactividad}
+          ocupado={confirmandoSesion}
+          error={errorInactividad}
+          alSeguir={seguirConectado}
+        />
+      </Marco>
+    );
+  }
 
   if (sesion.tipo !== 'listo') {
     return (

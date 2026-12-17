@@ -1,3 +1,4 @@
+import { VERSION_HABEAS_DATA } from '@interoffice/shared';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,7 +114,16 @@ export interface ContextoE2e {
    * Entra como el cliente del documento por la API, con `CONTRASENA_PRUEBA`: la crea si no tiene
    * y, si ya la tiene, entra con ella. Devuelve el token de la cookie.
    */
-  entrarCliente: (documento: string, tipoDoc?: string) => Promise<string>;
+  /**
+   * Entra con el documento y la contraseña de prueba. Antes, si el cliente no tiene la
+   * autorización de datos vigente, se la marca como aceptada (sin eso, `GuardiaCliente` no deja
+   * usar el asesor); con `sinAutorizacion`, no.
+   */
+  entrarCliente: (
+    documento: string,
+    tipoDoc?: string,
+    opciones?: { sinAutorizacion?: boolean },
+  ) => Promise<string>;
   /**
    * Solicitud desde la web del cliente: su origen, la IP `ip` (por defecto IP_CLIENTE) y, si se
    * da, el token de su cookie. Sin la sesión del admin.
@@ -266,8 +276,24 @@ export async function conApp(
               },
               ...(cuerpo === undefined ? {} : { payload: cuerpo }),
             });
-          const entrarCliente: ContextoE2e['entrarCliente'] = async (documento, tipoDoc = 'CC') => {
+          const entrarCliente: ContextoE2e['entrarCliente'] = async (
+            documento,
+            tipoDoc = 'CC',
+            opciones = {},
+          ) => {
             const datos = { tipoDoc, documento, turnstile: 'token-de-prueba' };
+            if (!opciones.sinAutorizacion) {
+              await bd.client.updateMany({
+                where: {
+                  documento,
+                  OR: [
+                    { habeasDataVersion: null },
+                    { habeasDataVersion: { not: VERSION_HABEAS_DATA } },
+                  ],
+                },
+                data: { habeasDataAt: new Date(), habeasDataVersion: VERSION_HABEAS_DATA },
+              });
+            }
             const fila = await bd.client.findFirst({
               where: { documento },
               select: { contrasenaAt: true },

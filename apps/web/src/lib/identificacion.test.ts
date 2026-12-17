@@ -1,4 +1,4 @@
-import { VERSION_HABEAS_DATA } from '@interoffice/shared';
+import { VERSION_HABEAS_DATA, VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { describe, expect, it } from 'vitest';
 import {
   erroresDeDetalles,
@@ -85,6 +85,7 @@ describe('revisarRegistro', () => {
     contrasena: 'mesa-verde-lampara-27',
     confirmacion: 'mesa-verde-lampara-27',
     autorizaDatos: true,
+    aceptaSeguimiento: false,
   };
 
   it('arma el cuerpo con el nombre como lo deja la API, el correo en minúsculas y la versión', () => {
@@ -100,7 +101,14 @@ describe('revisarRegistro', () => {
         contrasena: 'mesa-verde-lampara-27',
         autorizaDatos: true,
         versionAutorizacion: VERSION_HABEAS_DATA,
+        aceptaSeguimiento: false,
       },
+    });
+  });
+
+  it('el seguimiento comercial va solo si se aceptó, con la versión de su texto', () => {
+    expect(revisarRegistro({ ...registro, aceptaSeguimiento: true })).toMatchObject({
+      registro: { aceptaSeguimiento: true, versionSeguimiento: VERSION_SEGUIMIENTO },
     });
   });
 

@@ -1,3 +1,5 @@
+import { VERSION_SEGUIMIENTO } from './identificacion.js';
+
 /**
  * Datos del tablero del Inicio (docs/11 etapas 8 y 9, ADR-043) que comparten la API, el worker
  * y el panel.
@@ -17,21 +19,27 @@ export const PCT_AVISO_CUPO_CORREOS = 80;
 export const COLA_CUPO_CORREOS = 'correo.cupo-brevo';
 
 /**
- * Versiones de la autorización de datos (`VERSION_HABEAS_DATA`) que cubren el análisis del uso
- * del asesor y el seguimiento comercial. Solo con una de ellas aceptada se guardan el cliente y la
- * conversación en los cambios del carrito y en los clics en «Hablar con un asesor» (Ley 1581,
- * finalidad; decisión del usuario, context/12 B94 punto 20). Vacía hasta que llegue el texto
- * nuevo: mientras tanto esos datos se guardan sin saber de quién son.
+ * Versiones de la casilla del seguimiento comercial (`VERSION_SEGUIMIENTO`, guardada en
+ * `Client.seguimientoVersion`) que cubren el seguimiento con nombre. Solo con una de ellas se
+ * guardan el cliente y la conversación en los cambios del carrito y en los clics en «Hablar con
+ * un asesor», y el cliente sale con nombre en el tablero (Ley 1581, finalidad; context/12 B94
+ * puntos 20 y 21).
  */
-export const VERSIONES_AUTORIZACION_CON_SEGUIMIENTO: readonly string[] = [];
+export const VERSIONES_AUTORIZACION_CON_SEGUIMIENTO: readonly string[] = [VERSION_SEGUIMIENTO];
 
 /**
- * El usuario asume el riesgo legal de usar con nombre los datos del tablero antes de la
- * autorización nueva (context/12 B94 punto 21): con `true`, los cambios del carrito y los clics
- * se guardan con el cliente y la conversación aunque no haya aceptado una versión de
- * `VERSIONES_AUTORIZACION_CON_SEGUIMIENTO`. Al llegar el texto aprobado, vuelve a `false`.
+ * El usuario asumió el riesgo legal de usar con nombre los datos del tablero antes de la
+ * autorización nueva (context/12 B94 punto 21). Volvió a `false` con la autorización del
+ * 2026-12-17: desde ahí, solo quien aceptó la casilla del seguimiento. La migración
+ * `autorizacion_seguimiento` dejó sin cliente ni conversación lo guardado antes.
  */
-export const SEGUIMIENTO_RIESGO_ASUMIDO = true;
+export const SEGUIMIENTO_RIESGO_ASUMIDO = false;
 
 /** Tope de cambios del carrito guardados en 24 horas: un abuso no llena el disco (ADR-043). */
 export const TOPE_EVENTOS_CARRITO_DIA = 20_000;
+
+/**
+ * El `ipHash` de las sesiones del set dorado, del optimizador y de «volver a medir»: no es una
+ * conexión real. Lo usan la API (para no contarlas) y el worker (para no borrar la marca).
+ */
+export const IP_EVALUACION = 'evaluacion';

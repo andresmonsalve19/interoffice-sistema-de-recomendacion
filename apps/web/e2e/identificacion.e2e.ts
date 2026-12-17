@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  aceptarAutorizacionSiPide,
   prepararContexto,
   CONTRASENA_E2E,
   crearContrasena,
@@ -71,6 +72,7 @@ test('lista 2: la primera vez crea la contraseña; después rechaza una equivoca
 
     await crearContrasena(page);
     await expect(page).toHaveURL(/\/asesor$/);
+    await aceptarAutorizacionSiPide(page);
     const aviso = await esperarCorreo(cliente.correo, ASUNTO_AVISO, desde);
     expect(aviso.texto).not.toContain(CONTRASENA_E2E);
     await salir(page);
@@ -91,6 +93,7 @@ test('lista 2: la primera vez crea la contraseña; después rechaza una equivoca
 
   await escribirContrasena(page);
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   await expect(page.getByText(`¡Hola, ${cliente.nombre}! 👋 Soy Offi`)).toBeVisible();
   await salir(page);
 });
@@ -122,10 +125,19 @@ test('no registrado: se registra con contraseña y autorización de datos, y vue
   await page
     .getByRole('checkbox', { name: 'Acepto la autorización de tratamiento de datos personales' })
     .check();
+  // El texto completo se despliega y enlaza la política; el seguimiento es aparte y opcional.
+  await page.getByText('Leer la autorización completa').click();
+  await expect(page.getByText(/NIT 901\.735\.027-1/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /Política de tratamiento de datos/ })).toBeVisible();
+  const seguimiento = page.getByRole('checkbox', {
+    name: 'Acepto que el área comercial me contacte (opcional)',
+  });
+  await expect(seguimiento).not.toBeChecked();
   await esperarVerificacion(page);
   await page.getByRole('button', { name: 'Continuar' }).click();
 
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   await expect(page.getByRole('heading', { name: /^Offi.*Tu asesor virtual$/ })).toBeVisible();
   await salir(page);
 
@@ -134,6 +146,7 @@ test('no registrado: se registra con contraseña y autorización de datos, y vue
   expect(await pasoDeContrasena(page)).toBe('escribir');
   await escribirContrasena(page);
   await expect(page).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(page);
   await salir(page);
 });
 
