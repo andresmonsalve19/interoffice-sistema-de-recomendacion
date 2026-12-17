@@ -7,7 +7,7 @@ import {
   type MotivoLineaSujeta,
   type ResultadoCarrito,
 } from '@interoffice/ai';
-import type { Prisma } from '@interoffice/db';
+import type { OrigenEventoCarrito, Prisma } from '@interoffice/db';
 import { MAX_UNIDADES_LINEA } from '@interoffice/shared';
 import type { ClientePrisma } from '@interoffice/db';
 import { AjustesService } from '../../ajustes/ajustes.service.js';
@@ -64,6 +64,38 @@ const LINEA_OCULTA = {
 } satisfies Prisma.CartItemWhereInput;
 
 /**
+ * Deja el cambio en el historial del carrito (etapa 8, ADR-043), en la misma transacción que lo
+ * hace: así el antes y el después son los reales. La conversación es la más reciente de la
+ * sesión; sin cambio de unidades no hay evento.
+ */
+async function registrarEvento(
+  tx: Prisma.TransactionClient,
+  sesion: SesionValidada,
+  articulo: { productId: string } | { bundleId: string },
+  antes: number,
+  despues: number,
+  origen: OrigenEventoCarrito,
+) {
+  if (antes === despues) return;
+  const conversacion = await tx.conversation.findFirst({
+    where: { clientSessionId: sesion.id },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    select: { id: true },
+  });
+  await tx.cartEvent.create({
+    data: {
+      ...articulo,
+      conversationId: conversacion?.id ?? null,
+      clientId: sesion.clienteVerificadoId,
+      tipo: antes === 0 ? 'AGREGAR' : despues === 0 ? 'QUITAR' : 'CANTIDAD',
+      origen,
+      cantidadAntes: antes,
+      cantidadDespues: despues,
+    },
+  });
+}
+
+/**
  * El carrito de cotización de la sesión (tarea 5.2, ADR-017). Guarda qué y cuántas unidades,
  * nunca precios: la lista se lee de la sesión al mostrarlo y al cotizar (CLAUDE.md regla 4).
  */
@@ -81,11 +113,13 @@ export class CarritoService {
    * cotizar (DISPONIBLE o NO_APLICA, context/09) y tiene precio en la lista de la sesión.
    *
    * Con `modo: 'sumar'`, `cantidad` se suma a lo que ya hay (sin pasar del tope de la línea):
-   * así el botón «Agregar» de la web no pisa lo que el asesor cambió entre tanto.
+   * así el botón «Agregar» de la web no pisa lo que el asesor cambió entre tanto. `origen` dice
+   * quién lo cambió, para el historial del carrito: el cliente en la web u Offi.
    */
   async fijar(
     sesion: SesionValidada,
     entrada: EntradaAgregarACotizacion,
+    origen: OrigenEventoCarrito,
     modo: 'fijar' | 'sumar' = 'fijar',
   ): Promise<ResultadoCarrito> {
     const articulo = entrada.productoId
@@ -94,7 +128,20 @@ export class CarritoService {
     const id = entrada.productoId ?? entrada.paqueteId ?? '';
 
     if (entrada.cantidad === 0 && modo === 'fijar') {
-      await this.bd.cartItem.deleteMany({ where: { sessionId: sesion.id, ...articulo } });
+      await this.bd.$transaction(async (tx) => {
+        const quitadas = await tx.cartItem.findMany({
+          where: { sessionId: sesion.id, ...articulo },
+          select: { id: true, cantidad: true },
+        });
+        if (quitadas.length === 0) return;
+        const { count } = await tx.cartItem.deleteMany({
+          where: { id: { in: quitadas.map((q) => q.id) } },
+        });
+        // Otra solicitud pudo quitarla entre tanto: solo cuenta quien la quitó.
+        if (count === 0) return;
+        const antes = quitadas.reduce((suma, q) => suma + q.cantidad, 0);
+        await registrarEvento(tx, sesion, articulo, antes, 0, origen);
+      });
       return { ok: true, lineas: await this.lineas(sesion.id) };
     }
 
@@ -143,6 +190,7 @@ export class CarritoService {
       if (existente) {
         const cantidad = modo === 'sumar' ? Math.min(existente.cantidad + pedida, tope) : pedida;
         await tx.cartItem.update({ where: { id: existente.id }, data: { cantidad } });
+        await registrarEvento(tx, sesion, articulo, existente.cantidad, cantidad, origen);
         return false;
       }
       await tx.cartItem.deleteMany({ where: { sessionId: sesion.id, ...LINEA_OCULTA } });
@@ -151,6 +199,7 @@ export class CarritoService {
       await tx.cartItem.create({
         data: { sessionId: sesion.id, ...articulo, cantidad: pedida },
       });
+      await registrarEvento(tx, sesion, articulo, 0, pedida, origen);
       return false;
     });
     if (lleno) return { ok: false, motivo: 'CARRITO_LLENO' };

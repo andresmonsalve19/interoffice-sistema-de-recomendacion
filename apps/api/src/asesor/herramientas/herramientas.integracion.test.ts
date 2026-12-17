@@ -451,6 +451,32 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         });
       }));
 
+    it('guarda lo que buscaron y no tiene ningún producto con todas las palabras (ADR-043)', () =>
+      prueba(async (c) => {
+        const cat = await categoria(c.bd);
+        await producto(c.bd, cat.id, { nombre: 'Silla ergonómica gerente' });
+        const conversacion = await c.bd.conversation.create({
+          data: { priceListNumero: 1 },
+          select: { id: true },
+        });
+        const contexto = { agente: 'ASESOR' as const, conversacionId: conversacion.id };
+        const { catalogo } = servicios(c);
+        await catalogo.buscar({ texto: 'silla ergonómica', categoria: cat.slug }, contexto);
+        await catalogo.buscar(
+          { texto: 'silla gamer, escriba a ana@correo.co o al 300 123 4567', categoria: cat.slug },
+          contexto,
+        );
+        // Fuera de una conversación (pruebas, el set dorado sin guardar) no se guarda.
+        await catalogo.buscar({ texto: 'escritorio en L', categoria: cat.slug }, SIN_CONVERSACION);
+        const guardadas = await c.bd.searchMiss.findMany({
+          where: { conversationId: conversacion.id },
+          select: { texto: true },
+        });
+        expect(guardadas).toHaveLength(1);
+        expect(guardadas[0]?.texto).toContain('silla gamer');
+        expect(guardadas[0]?.texto).not.toMatch(/ana@correo|300 123 4567/);
+      }));
+
     it('la búsqueda por significado solo mira los candidatos de los filtros', () =>
       prueba(async (c) => {
         conClave(c);
@@ -705,7 +731,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
         const { carrito } = servicios(c);
 
-        expect(await carrito.fijar(sesion, { productoId: silla.id, cantidad: 2 })).toEqual({
+        expect(
+          await carrito.fijar(sesion, { productoId: silla.id, cantidad: 2 }, 'CLIENTE'),
+        ).toEqual({
           ok: true,
           lineas: [
             {
@@ -719,7 +747,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
             },
           ],
         });
-        const mas = await carrito.fijar(sesion, { productoId: silla.id, cantidad: 6 });
+        const mas = await carrito.fijar(sesion, { productoId: silla.id, cantidad: 6 }, 'ASESOR');
         expect(mas).toMatchObject({
           ok: true,
           lineas: [{ cantidad: 6, sujetaAConfirmacion: true, motivo: 'SOBRE_STOCK' }],
@@ -733,11 +761,26 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         expect(await carrito.lineas(sesion.id)).toMatchObject([
           { sujetaAConfirmacion: true, motivo: 'AGOTADO' },
         ]);
-        expect(await carrito.fijar(sesion, { productoId: silla.id, cantidad: 0 })).toEqual({
+        expect(
+          await carrito.fijar(sesion, { productoId: silla.id, cantidad: 0 }, 'CLIENTE'),
+        ).toEqual({
           ok: true,
           lineas: [],
         });
         expect(await c.bd.cartItem.count({ where: { sessionId: sesion.id } })).toBe(0);
+        // Cada cambio queda en el historial del carrito con quién lo hizo (ADR-043); quitar
+        // algo que ya no está no deja otro.
+        await carrito.fijar(sesion, { productoId: silla.id, cantidad: 0 }, 'CLIENTE');
+        const eventos = await c.bd.cartEvent.findMany({
+          where: { productId: silla.id },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { tipo: true, origen: true, cantidadAntes: true, cantidadDespues: true },
+        });
+        expect(eventos).toEqual([
+          { tipo: 'AGREGAR', origen: 'CLIENTE', cantidadAntes: 0, cantidadDespues: 2 },
+          { tipo: 'CANTIDAD', origen: 'ASESOR', cantidadAntes: 2, cantidadDespues: 6 },
+          { tipo: 'QUITAR', origen: 'CLIENTE', cantidadAntes: 6, cantidadDespues: 0 },
+        ]);
       }));
 
     it('rechaza lo agotado, lo que está por llegar, lo inactivo y lo que no tiene precio', () =>
@@ -762,7 +805,8 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         await conPrecio(c.bd, { bundleId: paquete.id });
         const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
         const { carrito } = servicios(c);
-        const fijar = (productoId: string) => carrito.fijar(sesion, { productoId, cantidad: 1 });
+        const fijar = (productoId: string) =>
+          carrito.fijar(sesion, { productoId, cantidad: 1 }, 'CLIENTE');
 
         expect(await fijar(agotado.id)).toEqual({ ok: false, motivo: 'AGOTADO' });
         expect(await fijar(proximo.id)).toEqual({
@@ -776,7 +820,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           motivo: 'SIN_PRECIO',
           paquetes: [{ id: paquete.id, nombre: 'Juego de prueba' }],
         });
-        expect(await carrito.fijar(sesion, { paqueteId: paquete.id, cantidad: 3 })).toMatchObject({
+        expect(
+          await carrito.fijar(sesion, { paqueteId: paquete.id, cantidad: 3 }, 'CLIENTE'),
+        ).toMatchObject({
           ok: true,
           lineas: [{ id: paquete.id, tipo: 'paquete', cantidad: 3, sujetaAConfirmacion: false }],
         });
@@ -785,7 +831,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           where: { id: otra.id },
           data: { estado: 'AGOTADO', stock: 0 },
         });
-        expect(await carrito.fijar(sesion, { paqueteId: paquete.id, cantidad: 4 })).toEqual({
+        expect(
+          await carrito.fijar(sesion, { paqueteId: paquete.id, cantidad: 4 }, 'CLIENTE'),
+        ).toEqual({
           ok: false,
           motivo: 'AGOTADO',
         });
@@ -820,7 +868,11 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         await conPrecio(c.bd, { bundleId: conAgotada.id });
         const sesion = await sesionEn(c.bd, (await listas(c.bd)).l1);
         expect(
-          await servicios(c).carrito.fijar(sesion, { productoId: parte.id, cantidad: 1 }),
+          await servicios(c).carrito.fijar(
+            sesion,
+            { productoId: parte.id, cantidad: 1 },
+            'CLIENTE',
+          ),
         ).toEqual({
           ok: false,
           motivo: 'SIN_PRECIO',
@@ -843,7 +895,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           data: { revokedAt: new Date() },
         });
         await expect(
-          carrito.fijar(cerrada, { productoId: silla.id, cantidad: 1 }),
+          carrito.fijar(cerrada, { productoId: silla.id, cantidad: 1 }, 'CLIENTE'),
         ).rejects.toMatchObject({ codigo: 'SESION_VENCIDA' });
         const h = herramientas.paraSesion(cerrada, SIN_CONVERSACION);
         expect(
@@ -857,7 +909,7 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const cambiada = await sesionEn(c.bd, l2);
         await c.bd.clientSession.update({ where: { id: cambiada.id }, data: { priceListId: l1 } });
         await expect(
-          carrito.fijar(cambiada, { productoId: silla.id, cantidad: 1 }),
+          carrito.fijar(cambiada, { productoId: silla.id, cantidad: 1 }, 'CLIENTE'),
         ).rejects.toMatchObject({ codigo: 'SESION_VENCIDA' });
         expect(
           await c.bd.cartItem.count({ where: { sessionId: { in: [cerrada.id, cambiada.id] } } }),
@@ -894,19 +946,25 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
         const { carrito } = servicios(c);
         let ultimo: ResultadoCarrito | undefined;
         for (const p of productos.slice(0, LIMITES_CARRITO.lineas)) {
-          ultimo = await carrito.fijar(sesion, { productoId: p.id, cantidad: 1 });
+          ultimo = await carrito.fijar(sesion, { productoId: p.id, cantidad: 1 }, 'CLIENTE');
         }
         expect(ultimo).toMatchObject({ ok: true });
         const extra = productos.at(-1)?.id ?? '';
-        expect(await carrito.fijar(sesion, { productoId: extra, cantidad: 1 })).toEqual({
+        expect(await carrito.fijar(sesion, { productoId: extra, cantidad: 1 }, 'CLIENTE')).toEqual({
           ok: false,
           motivo: 'CARRITO_LLENO',
         });
         // Cambiar la cantidad de una línea que ya está sí se puede.
         expect(
-          await carrito.fijar(sesion, { productoId: productos[0]?.id ?? '', cantidad: 2 }),
+          await carrito.fijar(
+            sesion,
+            { productoId: productos[0]?.id ?? '', cantidad: 2 },
+            'CLIENTE',
+          ),
         ).toMatchObject({ ok: true });
-        expect(await carrito.fijar(otra, { productoId: extra, cantidad: 1 })).toMatchObject({
+        expect(
+          await carrito.fijar(otra, { productoId: extra, cantidad: 1 }, 'CLIENTE'),
+        ).toMatchObject({
           ok: true,
           lineas: [{ id: extra }],
         });
@@ -915,7 +973,9 @@ describe.skipIf(!conBd)('Herramientas del asesor', { timeout: TOPE_E2E }, () => 
           where: { id: productos[1]?.id ?? '' },
           data: { activo: false },
         });
-        expect(await carrito.fijar(sesion, { productoId: extra, cantidad: 1 })).toMatchObject({
+        expect(
+          await carrito.fijar(sesion, { productoId: extra, cantidad: 1 }, 'CLIENTE'),
+        ).toMatchObject({
           ok: true,
         });
         expect(await c.bd.cartItem.count({ where: { sessionId: sesion.id } })).toBe(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { idsDeRespuesta } from './historial.service.js';
+import { idsDeRespuesta } from './ids-de-respuesta.js';
 
 const A = '0190a1b2-0000-7000-8000-00000000000a';
 const B = '0190a1b2-0000-7000-8000-00000000000b';

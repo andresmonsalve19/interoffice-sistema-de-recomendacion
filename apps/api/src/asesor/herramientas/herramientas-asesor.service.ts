@@ -67,11 +67,15 @@ export class HerramientasAsesorService {
           ...(parteId === undefined ? {} : { parteId: minusculas(parteId) }),
         }),
       agregarACotizacion: async ({ productoId, paqueteId, cantidad }) =>
-        this.carrito.fijar(await vigente(), {
-          ...(productoId === undefined ? {} : { productoId: minusculas(productoId) }),
-          ...(paqueteId === undefined ? {} : { paqueteId: minusculas(paqueteId) }),
-          cantidad,
-        }),
+        this.carrito.fijar(
+          await vigente(),
+          {
+            ...(productoId === undefined ? {} : { productoId: minusculas(productoId) }),
+            ...(paqueteId === undefined ? {} : { paqueteId: minusculas(paqueteId) }),
+            cantidad,
+          },
+          'ASESOR',
+        ),
     };
   }
 
