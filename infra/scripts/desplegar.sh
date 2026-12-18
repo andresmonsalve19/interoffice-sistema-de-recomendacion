@@ -103,10 +103,10 @@ preparar() {
     printf 'ninguna' | secreto_nuevo brevo_api_key
     aviso "Sin secretos/brevo_api_key: queda la marca «ninguna» (el worker no lo usa)."
   fi
-  secretos_costos
   # Un despliegue a la vez (la CI puede reintentar mientras otro sigue).
   exec 9>"$CARPETA/.desplegar.lock"
   flock -n 9 || fallar "Ya hay un despliegue en curso."
+  secretos_costos
 }
 
 # Escribe secretos/<nombre> con lo que llega por stdin, 444, si no existe. Nunca pisa uno.
@@ -125,7 +125,7 @@ secreto_nuevo() {
 # interoffice_costos (y su URL) y el par de llaves con que el panel cifra las credenciales para
 # worker-costos (la API solo monta la pública). Nadie las escribe ni las ve.
 secretos_costos() {
-  local s="$CARPETA/secretos" bd
+  local s="$CARPETA/secretos" bd url
   [[ -d "$s" ]] || return 0
   bd="$(leer_env POSTGRES_DB)"
   [[ "$bd" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fallar "POSTGRES_DB inválido en $ENTORNO."
@@ -133,8 +133,13 @@ secretos_costos() {
     head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' | secreto_nuevo costos_db_clave
     aviso "Creada la clave del rol de la BD del gasto real."
   fi
-  printf 'postgresql://interoffice_costos:%s@postgres:5432/%s' "$(<"$s/costos_db_clave")" "$bd" |
-    secreto_nuevo database_url_costos
+  [[ "$(<"$s/costos_db_clave")" =~ ^[0-9a-f]{64}$ ]] || fallar "secretos/costos_db_clave no es válida."
+  url="postgresql://interoffice_costos:$(<"$s/costos_db_clave")@postgres:5432/$bd"
+  # Si cambió la clave o la base, la URL vieja no serviría: se rehace.
+  if [[ -e "$s/database_url_costos" && "$(<"$s/database_url_costos")" != "$url" ]]; then
+    rm -f "$s/database_url_costos"
+  fi
+  printf '%s' "$url" | secreto_nuevo database_url_costos
   if [[ ! -e "$s/costos_llave_privada" ]]; then
     command -v openssl >/dev/null || fallar "Falta openssl para crear la llave del gasto real."
     openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null |
@@ -147,16 +152,69 @@ secretos_costos() {
     openssl pkey -in "$s/costos_llave_privada" -pubout 2>/dev/null | secreto_nuevo costos_llave_publica
 }
 
-# El rol interoffice_costos lo crea la migración sin contraseña: aquí se le pone la del secreto
-# (cada despliegue, así también se repone). Por la entrada estándar: no queda en ningún argumento,
-# y sin registrar la sentencia.
+# El rol interoffice_costos (ADR-047), en cada despliegue y sin depender de que la migración haya
+# corrido en esta base (una restauración la trae ya aplicada): lo crea si falta, le pone la
+# contraseña del secreto, sus permisos (solo las tablas del gasto real) y el cierre de lo que PUBLIC
+# ejecuta por defecto (migración costos_endurecer). Todo es idempotente.
+# La contraseña va por la entrada estándar (no queda en ningún argumento), sin registrar la
+# sentencia ni aunque falle, y la salida de error de psql se descarta (podría repetirla).
 clave_rol_costos() {
-  local usuario bd
+  local usuario bd clave
   usuario="$(leer_env POSTGRES_USER)"
   bd="$(leer_env POSTGRES_DB)"
-  printf "SET log_statement = 'none';\nALTER ROLE interoffice_costos PASSWORD '%s';\n" \
-    "$(<"$CARPETA/secretos/costos_db_clave")" |
-    compose "$1" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U "$usuario" -d "$bd" >/dev/null
+  clave="$(<"$CARPETA/secretos/costos_db_clave")"
+  [[ "$clave" =~ ^[0-9a-f]{64}$ ]] || fallar "secretos/costos_db_clave no es válida."
+  {
+    printf "SET log_statement = 'none';\nSET log_min_error_statement = 'panic';\n"
+    printf "\\set clave '%s'\n" "$clave"
+    cat <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'interoffice_costos') THEN
+    CREATE ROLE interoffice_costos LOGIN;
+  END IF;
+END
+$$;
+ALTER ROLE interoffice_costos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+  CONNECTION LIMIT 3 PASSWORD :'clave';
+\unset clave
+GRANT CONNECT ON DATABASE :"bd" TO interoffice_costos;
+GRANT USAGE ON SCHEMA public TO interoffice_costos;
+GRANT SELECT ON "CredencialCosto" TO interoffice_costos;
+GRANT SELECT, INSERT, UPDATE, DELETE ON "CostoProveedor", "LecturaCosto" TO interoffice_costos;
+DO $$
+DECLARE
+  funcion regprocedure;
+  rol text;
+BEGIN
+  FOR funcion IN
+    SELECT p.oid::regprocedure FROM pg_proc p
+    WHERE p.pronamespace = 'pg_catalog'::regnamespace
+      AND (p.proname LIKE 'pg\_advisory\_%' OR p.proname LIKE 'pg\_try\_advisory\_%')
+      AND p.proname NOT LIKE '%unlock%'
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', funcion);
+    FOR rol IN
+      SELECT DISTINCT a.grantee::regrole::text FROM pg_class c, aclexplode(c.relacl) a
+      WHERE c.oid = 'public."Product"'::regclass AND a.privilege_type = 'SELECT'
+        AND a.grantee <> 0 AND a.grantee <> c.relowner
+        AND a.grantee <> 'interoffice_costos'::regrole
+    LOOP
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %s', funcion, rol);
+    END LOOP;
+  END LOOP;
+  FOR funcion IN
+    SELECT p.oid::regprocedure FROM pg_proc p
+    WHERE p.pronamespace = 'pg_catalog'::regnamespace
+      AND p.proname IN ('lo_create', 'lo_creat', 'lo_from_bytea', 'lowrite', 'lo_put')
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', funcion);
+  END LOOP;
+END
+$$;
+SQL
+  } | compose "$1" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -v bd="$bd" -U "$usuario" -d "$bd" \
+    >/dev/null 2>&1
 }
 
 imagen() { printf 'ghcr.io/%s/interoffice-%s' "$GHCR_OWNER" "$1"; }

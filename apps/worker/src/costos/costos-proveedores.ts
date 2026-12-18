@@ -16,7 +16,8 @@ export type LectoresCostos = Partial<Record<ProveedorIA, LeerCostos>>;
 
 export interface ResultadoProveedor {
   proveedor: ProveedorIA;
-  estado: 'LEIDO' | 'ERROR';
+  /** `DESCARTADO`: la credencial cambió o se quitó mientras se leía; no se guardó nada. */
+  estado: 'LEIDO' | 'ERROR' | 'DESCARTADO';
   filas?: number;
   error?: string;
 }
@@ -33,7 +34,7 @@ const dia = (texto: string) => new Date(`${texto}T00:00:00Z`);
  * Guarda lo leído de un proveedor: reemplaza solo los días que llegaron (una respuesta vacía o
  * parcial no borra días buenos). `cubreDesde` es el primer día que alguna lectura trajo: antes de
  * él no hay datos, y el panel no lo muestra como un cobro de cero. Un candado por proveedor evita
- * que dos lecturas a la vez se pisen.
+ * que dos lecturas a la vez se pisen (un candado de fila en `LecturaCosto`).
  */
 async function guardar(
   bd: ClientePrisma,
@@ -41,7 +42,8 @@ async function guardar(
   filas: FilaCosto[],
   desde: Date,
   ahora: Date,
-): Promise<void> {
+  vigencia: Date | undefined,
+): Promise<boolean> {
   const hoy = dia(ahora.toISOString().slice(0, 10));
   // El último día terminado (UTC): hoy llega incompleto.
   const ayer = new Date(hoy.getTime() - 24 * 60 * 60_000);
@@ -49,8 +51,15 @@ async function guardar(
   const dias = [...new Set(dentro.map((f) => f.dia))].map(dia);
   const terminados = dias.filter((d) => d <= ayer).map((d) => d.getTime());
   const primero = dias.length === 0 ? null : new Date(Math.min(...dias.map((d) => d.getTime())));
-  await bd.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`costos-${proveedor}`}))`;
+  return bd.$transaction(async (tx) => {
+    // Candado de fila en su propia tabla: el rol del gasto real no puede usar los de asesoría
+    // (migración costos_endurecer), que son de la aplicación.
+    await tx.$executeRaw`
+      INSERT INTO "LecturaCosto" ("proveedor") VALUES (${proveedor}::"ProveedorIA")
+      ON CONFLICT ("proveedor") DO NOTHING`;
+    await tx.$queryRaw`
+      SELECT 1 FROM "LecturaCosto" WHERE "proveedor" = ${proveedor}::"ProveedorIA" FOR UPDATE`;
+    if (!(await credencialVigente(tx, proveedor, vigencia))) return false;
     if (dias.length > 0) {
       await tx.costoProveedor.deleteMany({ where: { proveedor, dia: { in: dias } } });
       await tx.costoProveedor.createMany({
@@ -76,7 +85,24 @@ async function guardar(
       create: { proveedor, leidoAt: ahora, datosHasta, cubreDesde },
       update: { leidoAt: ahora, datosHasta, cubreDesde, error: null, errorAt: null },
     });
+    return true;
   });
+}
+
+type Transaccion = Parameters<Parameters<ClientePrisma['$transaction']>[0]>[0];
+
+/**
+ * Si la credencial con que se leyó sigue siendo la guardada. Si el admin la cambió o la quitó
+ * mientras se leía, lo leído (o el error de la clave vieja) no se guarda. Sin `vigencia` (las
+ * pruebas que llaman a los lectores directo), siempre.
+ */
+async function credencialVigente(tx: Transaccion, proveedor: ProveedorIA, vigencia?: Date) {
+  if (!vigencia) return true;
+  const fila = await tx.credencialCosto.findFirst({
+    where: { proveedor, actualizadoAt: vigencia },
+    select: { proveedor: true },
+  });
+  return fila !== null;
 }
 
 /** Lee y guarda cada proveedor con clave. Un error de uno no detiene a los demás. */
@@ -84,23 +110,44 @@ export async function leerCostosProveedores(
   bd: ClientePrisma,
   lectores: LectoresCostos,
   ahora: Date = new Date(),
+  /** El `actualizadoAt` de la credencial de cada proveedor al empezar (ADR-047). */
+  vigencias: Partial<Record<ProveedorIA, Date>> = {},
 ): Promise<ResultadoProveedor[]> {
   const rango = rangoDeLectura(ahora, DIAS_RELECTURA_COSTOS);
   const resultados: ResultadoProveedor[] = [];
   for (const [proveedor, leer] of Object.entries(lectores) as [ProveedorIA, LeerCostos][]) {
     try {
       const filas = await leer(rango);
-      await guardar(bd, proveedor, filas, rango.desde, ahora);
-      resultados.push({ proveedor, estado: 'LEIDO', filas: filas.length });
+      const guardado = await guardar(
+        bd,
+        proveedor,
+        filas,
+        rango.desde,
+        ahora,
+        vigencias[proveedor],
+      );
+      resultados.push(
+        guardado
+          ? { proveedor, estado: 'LEIDO', filas: filas.length }
+          : { proveedor, estado: 'DESCARTADO' },
+      );
     } catch (error) {
       const tipo = tipoDeError(error);
-      await bd.lecturaCosto
-        .upsert({
-          where: { proveedor },
-          create: { proveedor, errorAt: ahora, error: tipo },
-          update: { errorAt: ahora, error: tipo },
+      const anotado = await bd
+        .$transaction(async (tx) => {
+          if (!(await credencialVigente(tx, proveedor, vigencias[proveedor]))) return false;
+          await tx.lecturaCosto.upsert({
+            where: { proveedor },
+            create: { proveedor, errorAt: ahora, error: tipo },
+            update: { errorAt: ahora, error: tipo },
+          });
+          return true;
         })
-        .catch(() => undefined);
+        .catch(() => true);
+      if (!anotado) {
+        resultados.push({ proveedor, estado: 'DESCARTADO' });
+        continue;
+      }
       reportarError(error, { origen: `costos-${proveedor.toLowerCase()}` });
       resultados.push({ proveedor, estado: 'ERROR', error: tipo });
     }
@@ -140,15 +187,19 @@ export async function vueltaDeCostos(
   ahora: Date = new Date(),
 ): Promise<ResultadoProveedor[]> {
   const [credenciales, lecturas] = await Promise.all([
-    bd.credencialCosto.findMany({ select: { proveedor: true, sobre: true, tabla: true } }),
+    bd.credencialCosto.findMany({
+      select: { proveedor: true, sobre: true, tabla: true, actualizadoAt: true },
+    }),
     bd.lecturaCosto.findMany({
       select: { proveedor: true, leidoAt: true, errorAt: true, pedidoAt: true },
     }),
   ]);
   const lectores: LectoresCostos = {};
+  const vigencias: Partial<Record<ProveedorIA, Date>> = {};
   for (const c of credenciales) {
     const lectura = lecturas.find((l) => l.proveedor === c.proveedor) ?? null;
     if (!debeLeer(lectura, ahora)) continue;
+    vigencias[c.proveedor] = c.actualizadoAt;
     lectores[c.proveedor] = async (rango) => {
       let texto: string;
       try {
@@ -160,5 +211,5 @@ export async function vueltaDeCostos(
     };
   }
   if (Object.keys(lectores).length === 0) return [];
-  return leerCostosProveedores(bd, lectores, ahora);
+  return leerCostosProveedores(bd, lectores, ahora, vigencias);
 }

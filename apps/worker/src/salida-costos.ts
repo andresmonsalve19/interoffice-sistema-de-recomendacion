@@ -8,7 +8,7 @@ import { crearFiltro, DESTINOS_PERMITIDOS, hostDeSentry } from './costos/filtro-
 const PUERTO = 3128;
 const sentry = hostDeSentry(process.env['SENTRY_DSN']);
 const permitidos = sentry ? [...DESTINOS_PERMITIDOS, sentry] : [...DESTINOS_PERMITIDOS];
-const servidor = crearFiltro(permitidos, (texto) => console.warn(texto));
+const servidor = crearFiltro({ permitidos, log: (texto) => console.warn(texto) });
 servidor.listen(PUERTO, '0.0.0.0', () =>
   console.info(`[filtro] escuchando en ${PUERTO}: ${permitidos.join(', ')}.`),
 );

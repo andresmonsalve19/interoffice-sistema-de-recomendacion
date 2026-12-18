@@ -107,7 +107,7 @@ services:
     tmpfs:
       - /var/run/postgresql:size=1m,uid=999,gid=999,mode=0775
       - /tmp:size=64m,uid=999,gid=999,mode=0700
-    networks: [datos, importaciones]
+    networks: [datos, importaciones, costos-bd]
     # Tiempo para cerrar limpio (sin SIGKILL a los 10 s) cuando se recrea o se apaga.
     stop_grace_period: 60s
     mem_limit: 2g
@@ -239,7 +239,7 @@ services:
       NODE_USE_ENV_PROXY: '1'
     secrets: [database_url_costos, costos_llave_privada]
     tmpfs: ['/tmp:size=16m']
-    networks: [datos, costos]
+    networks: [costos-bd, costos]
     mem_limit: 256m
     pids_limit: 64
     depends_on:
@@ -383,6 +383,9 @@ networks:
     internal: true
   # Interna, solo worker-costos y su filtro de salida (ADR-047).
   costos:
+    internal: true
+  # Interna, solo PostgreSQL y worker-costos: no llega a la API ni a los demás (ADR-047).
+  costos-bd:
     internal: true
   salida:
   monitoreo:

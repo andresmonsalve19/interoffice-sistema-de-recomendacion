@@ -34,6 +34,9 @@ interface Sobre {
 
 const OAEP = { padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' } as const;
 
+/** Lo que el sobre ata sin cifrar: la versión y el proveedor. */
+const datoAutenticado = (proveedor: string) => Buffer.from(`v${VERSION}|${proveedor}`, 'utf8');
+
 /** Cifra `texto` para el proveedor con la llave pública (PEM). Devuelve el sobre en JSON. */
 export function cerrarSobre(llavePublica: string, proveedor: string, texto: string): string {
   if (texto.length === 0 || texto.length > MAX_TEXTO_SOBRE) {
@@ -42,8 +45,8 @@ export function cerrarSobre(llavePublica: string, proveedor: string, texto: stri
   const publica = createPublicKey(llavePublica);
   const llave = randomBytes(32);
   const iv = randomBytes(12);
-  const cifrador = createCipheriv('aes-256-gcm', llave, iv);
-  cifrador.setAAD(Buffer.from(proveedor, 'utf8'));
+  const cifrador = createCipheriv('aes-256-gcm', llave, iv, { authTagLength: 16 });
+  cifrador.setAAD(datoAutenticado(proveedor));
   const c = Buffer.concat([cifrador.update(texto, 'utf8'), cifrador.final()]);
   const sobre: Sobre = {
     v: VERSION,
@@ -72,9 +75,13 @@ export function abrirSobre(llavePrivada: string, proveedor: string, sobreJson: s
   try {
     const privada = createPrivateKey(llavePrivada);
     const llave = privateDecrypt({ key: privada, ...OAEP }, Buffer.from(sobre.k, 'base64'));
-    const descifrador = createDecipheriv('aes-256-gcm', llave, Buffer.from(sobre.iv, 'base64'));
-    descifrador.setAAD(Buffer.from(proveedor, 'utf8'));
-    descifrador.setAuthTag(Buffer.from(sobre.tag, 'base64'));
+    const iv = Buffer.from(sobre.iv, 'base64');
+    const etiqueta = Buffer.from(sobre.tag, 'base64');
+    // Largos exactos: una etiqueta GCM corta se podría adivinar.
+    if (llave.length !== 32 || iv.length !== 12 || etiqueta.length !== 16) throw new Error();
+    const descifrador = createDecipheriv('aes-256-gcm', llave, iv, { authTagLength: 16 });
+    descifrador.setAAD(datoAutenticado(proveedor));
+    descifrador.setAuthTag(etiqueta);
     return Buffer.concat([
       descifrador.update(Buffer.from(sobre.c, 'base64')),
       descifrador.final(),

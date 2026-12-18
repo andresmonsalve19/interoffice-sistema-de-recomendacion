@@ -195,8 +195,11 @@ contiene "$C/secretos/costos_llave_publica" "PUBLIC KEY" "y su llave pública"
 iguales "$(openssl pkey -in "$C/secretos/costos_llave_privada" -pubout)" "$(cat "$C/secretos/costos_llave_publica")" \
   "la pública es la de la privada"
 iguales "$(stat -c %a "$C/secretos/costos_llave_privada")" 444 "la llave con permisos 444"
-contiene "$DATOS/entrada_exec" "ALTER ROLE interoffice_costos PASSWORD '$clave_costos'" \
-  "pone la clave del rol tras las migraciones"
+contiene "$DATOS/entrada_exec" "\\set clave '$clave_costos'" "pone la clave del rol tras las migraciones"
+contiene "$DATOS/entrada_exec" "CONNECTION LIMIT 3 PASSWORD :'clave'" "con pocas conexiones"
+contiene "$DATOS/entrada_exec" "GRANT CONNECT ON DATABASE :\"bd\" TO interoffice_costos" \
+  "y le vuelve a dar sus permisos (sirve tras restaurar)"
+contiene "$DATOS/entrada_exec" "SET log_min_error_statement = 'panic'" "sin registrar la sentencia aunque falle"
 no_contiene "$LOG" "$clave_costos" "la clave del rol no va en ningún argumento"
 iguales "$(grep -n 'compose run\|compose exec' "$LOG" | head -2 | sed 's/^[0-9]*:compose \([a-z]*\).*/\1/' | tr '\n' ' ')" \
   "run exec " "primero las migraciones (crean el rol), luego la clave"
@@ -249,6 +252,12 @@ rm -f "$C/secretos/brevo_api_key" && printf 'clave-de-prueba-brevo-0001' >"$C/se
 pasa "despliega B" por_ssh "desplegar $B"
 iguales "$(cat "$C/secretos/brevo_api_key")" "clave-de-prueba-brevo-0001" "no pisa una clave de Brevo que existe"
 iguales "$(cat "$C/secretos/costos_llave_privada")" "$llave_antes" "no cambia la llave del gasto real"
+rm -f "$C/secretos/costos_db_clave"
+: >"$LOG"
+pasa "despliega B otra vez sin la clave del rol" por_ssh "desplegar $B"
+iguales "$(cat "$C/secretos/database_url_costos")" \
+  "postgresql://interoffice_costos:$(cat "$C/secretos/costos_db_clave")@postgres:5432/interoffice" \
+  "con una clave nueva rehace la URL del rol"
 iguales "$(actual)" "$B" "actual → B"
 iguales "$(anterior)" "$A" "anterior → A"
 iguales "$(de_version "$B" ARCHIVOS_CADDY)" "$CADDY_A" "mismo Caddyfile, misma carpeta (Caddy no se recrea)"

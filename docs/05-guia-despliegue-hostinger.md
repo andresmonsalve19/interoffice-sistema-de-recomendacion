@@ -296,6 +296,7 @@ La prueba restaura el último backup en el disco del VPS y lo carga en una BD ap
    GRANT CONNECT, TEMPORARY ON DATABASE "<POSTGRES_DB>" TO "<APP_DB_USER>";
    SQL
    ```
+   Los permisos del rol del gasto real (`interoffice_costos`, ADR-047) los vuelve a dar el siguiente despliegue: hasta entonces `worker-costos` no entra. En un VPS nuevo, `secretos/` no viene en el backup: el despliegue crea otra llave y hay que pegar de nuevo las claves de los proveedores en el panel.
 6. Reemplaza las imágenes; no las mezcles con las actuales. Antes revisa que lo restaurado solo tenga archivos y carpetas: un enlace simbólico o un dispositivo ahí es señal de un backup alterado (no sigas y trátalo como un incidente).
    ```bash
    sudo find /root/restaurado/opt/interoffice/data/uploads ! -type f ! -type d    # debe salir vacío

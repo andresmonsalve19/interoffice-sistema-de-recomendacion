@@ -63,7 +63,10 @@ async function vuelta() {
     if (resultados.length > 0) {
       console.info(
         `[costos] ${resultados
-          .map((r) => `${r.proveedor}: ${r.estado === 'LEIDO' ? `${r.filas} filas` : r.error}`)
+          .map(
+            (r) =>
+              `${r.proveedor}: ${r.estado === 'LEIDO' ? `${r.filas} filas` : (r.error ?? r.estado)}`,
+          )
           .join(', ')}`,
       );
     }
@@ -87,6 +90,7 @@ if (!privada) {
   // Sin la llave no se puede abrir ninguna credencial: el contenedor queda quieto (sin terminar,
   // o se reiniciaría sin parar) y el panel dice que la conexión no está lista.
   console.warn('[costos] falta la llave privada (COSTOS_LLAVE_PRIVADA_FILE): no se lee nada.');
+  reportarError(new Error('Falta la llave privada del gasto real'), { origen: 'costos-llave' });
 }
 const reloj = setInterval(() => void vuelta(), VUELTA_MS);
 process.on('SIGTERM', () => void cerrar('SIGTERM'));

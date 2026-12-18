@@ -6,7 +6,11 @@ const cuenta = JSON.stringify({
   type: 'service_account',
   client_email: 'lector-gasto@proyecto-prueba.iam.gserviceaccount.com',
   // Armada por partes: el gancho de secretos del repo no deja escribirla seguida.
-  private_key: ['-----BEGIN', 'PRIVATE KEY-----\nxyz\n-----END', 'PRIVATE KEY-----'].join(' '),
+  private_key: [
+    '-----BEGIN',
+    `PRIVATE KEY-----\n${'x'.repeat(120)}\n-----END`,
+    'PRIVATE KEY-----',
+  ].join(' '),
 });
 const admin = (prefijo: string) => `${prefijo}${'a'.repeat(24)}wxyz`;
 
@@ -31,6 +35,8 @@ describe('problemaCredencial', () => {
       /no es la clave/,
     );
     expect(problemaCredencial('GOOGLE', '{"type":', TABLA)).toMatch(/contenido completo/);
+    const corta = JSON.stringify({ ...JSON.parse(cuenta), private_key: 'PRIVATE KEY' });
+    expect(problemaCredencial('GOOGLE', corta, TABLA)).toMatch(/no es la clave/);
   });
 
   it('los últimos 4: de la clave, o del nombre de la cuenta de servicio', () => {

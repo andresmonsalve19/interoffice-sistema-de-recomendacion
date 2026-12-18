@@ -1,8 +1,9 @@
+import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
-import { crearFiltro, destinoPermitido, hostDeSentry } from './filtro-salida.js';
+import { crearFiltro, destinoPermitido, esIpPublica, hostDeSentry } from './filtro-salida.js';
 
 describe('destinoPermitido', () => {
   it('solo los dominios de los proveedores por el 443', () => {
@@ -18,6 +19,29 @@ describe('destinoPermitido', () => {
       undefined,
     ]) {
       expect(destinoPermitido(malo), String(malo)).toBeNull();
+    }
+  });
+});
+
+describe('esIpPublica', () => {
+  it('rechaza las direcciones internas, también las IPv4 dentro de IPv6', () => {
+    expect(esIpPublica('104.18.33.45')).toBe(true);
+    expect(esIpPublica('2606:4700::6810:84e5')).toBe(true);
+    for (const interna of [
+      '10.1.2.3',
+      '172.30.10.10',
+      '192.168.1.1',
+      '127.0.0.1',
+      '169.254.169.254',
+      '100.64.0.1',
+      '0.0.0.0',
+      '::1',
+      '::ffff:10.0.0.1',
+      'fd00::1',
+      'fe80::1',
+      'no-es-ip',
+    ]) {
+      expect(esIpPublica(interna), interna).toBe(false);
     }
   });
 });
@@ -56,7 +80,11 @@ describe('el filtro', () => {
     await once(destino, 'listening');
     const puertoDestino = (destino.address() as AddressInfo).port;
     // En la prueba, el destino local hace de proveedor: sin permisos no se escucha en el 443.
-    filtro = crearFiltro(['localhost'], () => undefined, puertoDestino);
+    filtro = crearFiltro({
+      permitidos: ['localhost'],
+      puertoPermitido: puertoDestino,
+      permitirInternas: true,
+    });
     filtro.listen(0, '127.0.0.1');
     await once(filtro, 'listening');
     const puerto = (filtro.address() as AddressInfo).port;
@@ -69,5 +97,41 @@ describe('el filtro', () => {
       ).end();
     });
     expect(plano).toBe(405);
+  });
+
+  it('fetch de Node con NODE_USE_ENV_PROXY sí pasa por el filtro (si no, saldría directo)', async () => {
+    const vistos: string[] = [];
+    const otro = crearFiltro({ permitidos: [], log: (texto) => vistos.push(texto) });
+    otro.listen(0, '127.0.0.1');
+    await once(otro, 'listening');
+    const puerto = (otro.address() as AddressInfo).port;
+    // Sin red: el filtro rechaza el CONNECT y fetch falla; lo que importa es que llegó al filtro.
+    await new Promise<void>((listo) => {
+      execFile(
+        process.execPath,
+        ['-e', "fetch('https://destino-de-prueba.invalid/').catch(() => {}).finally(() => {})"],
+        {
+          env: {
+            ...process.env,
+            NODE_USE_ENV_PROXY: '1',
+            HTTPS_PROXY: `http://127.0.0.1:${puerto}`,
+            NO_PROXY: '',
+          },
+          timeout: 15_000,
+        },
+        () => listo(),
+      );
+    });
+    otro.close();
+    expect(vistos).toEqual(['[filtro] rechazado: destino-de-prueba.invalid:443']);
+  });
+
+  it('con internas prohibidas, un destino permitido que resuelve a la red local da 502', async () => {
+    const local = crearFiltro({ permitidos: ['localhost'], puertoPermitido: 443 });
+    local.listen(0, '127.0.0.1');
+    await once(local, 'listening');
+    const puerto = (local.address() as AddressInfo).port;
+    expect(await conectar(puerto, 'localhost:443')).toBe(502);
+    local.close();
   });
 });

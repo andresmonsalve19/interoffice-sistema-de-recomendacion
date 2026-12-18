@@ -47,13 +47,20 @@ function problemaGoogle(texto: string, tabla: string): string | null {
   } catch {
     return 'Pegue el contenido completo del archivo .json de la cuenta de servicio.';
   }
+  // Las mismas reglas del lector (apps/worker/src/costos/lectores.ts, esquemaCuentaServicio).
   const c = cuenta as Record<string, unknown> | null;
+  const correo = c?.['client_email'];
+  const llave = c?.['private_key'];
   if (
     !c ||
     c['type'] !== 'service_account' ||
-    typeof c['client_email'] !== 'string' ||
-    typeof c['private_key'] !== 'string' ||
-    !c['private_key'].includes('PRIVATE KEY')
+    typeof correo !== 'string' ||
+    correo.length > 200 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) ||
+    typeof llave !== 'string' ||
+    llave.length < 100 ||
+    llave.length > 10_000 ||
+    !llave.includes('PRIVATE KEY')
   ) {
     return 'Ese archivo no es la clave de una cuenta de servicio de Google.';
   }

@@ -158,6 +158,12 @@ esperar_igual 'interoffice_costos no es superusuario' \
 esperar_igual 'interoffice_costos solo ve las tablas del gasto real' \
   "$(consulta "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege('interoffice_costos', oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') ORDER BY relname COLLATE \"C\"")" \
   "$(printf 'CostoProveedor\nCredencialCosto\nLecturaCosto')"
+esperar_igual 'interoffice_costos: hasta 3 conexiones' \
+  "$(consulta "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'interoffice_costos'")" '3'
+esperar_igual 'interoffice_costos no usa los candados de asesoría ni crea objetos grandes' \
+  "$(consulta "SELECT has_function_privilege('interoffice_costos', 'pg_advisory_lock(bigint)', 'EXECUTE') OR has_function_privilege('interoffice_costos', 'lo_create(oid)', 'EXECUTE')")" 'f'
+esperar_igual 'La aplicación sí usa los candados de asesoría' \
+  "$(consulta "SELECT has_function_privilege(current_user, 'pg_advisory_xact_lock(bigint)', 'EXECUTE')")" 't'
 esperar_igual 'interoffice_costos no escribe las credenciales' \
   "$(consulta "SELECT has_table_privilege('interoffice_costos', 'public.\"CredencialCosto\"', 'INSERT,UPDATE,DELETE')")" 'f'
 

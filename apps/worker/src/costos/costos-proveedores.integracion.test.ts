@@ -173,6 +173,95 @@ describe.skipIf(!conBd)('gasto real de la IA contra la BD', { timeout: 30_000 },
     }));
 });
 
+describe.skipIf(!conBd)('gasto real: credencial cambiada y rol propio', { timeout: 30_000 }, () => {
+  const bd = crearClientePrisma(process.env['DATABASE_URL'] ?? '', { maxConexiones: 1 });
+  afterAll(() => bd.$disconnect());
+  const ahora = new Date('2026-12-17T12:00:00Z');
+  const limpiar = async () => {
+    await bd.credencialCosto.deleteMany({ where: { proveedor: 'ANTHROPIC' } });
+    await bd.lecturaCosto.deleteMany({ where: { proveedor: 'ANTHROPIC' } });
+    await bd.costoProveedor.deleteMany({
+      where: { proveedor: 'ANTHROPIC', servicio: 'prueba-vuelta' },
+    });
+  };
+
+  it('si la clave cambia o se quita mientras se lee, no guarda lo leído ni el error', async () => {
+    await limpiar();
+    try {
+      await bd.credencialCosto.create({
+        data: { proveedor: 'ANTHROPIC', sobre: 'sobre-1', ultimos4: 'aaaa' },
+      });
+      const fila = { dia: '2026-12-16', servicio: 'prueba-vuelta', monto: '1', moneda: 'USD' };
+      const r = await vueltaDeCostos(
+        bd,
+        () => 'clave',
+        () => async () => {
+          // El admin cambia la clave mientras el lector espera al proveedor.
+          await bd.credencialCosto.update({
+            where: { proveedor: 'ANTHROPIC' },
+            data: { sobre: 'sobre-2', ultimos4: 'bbbb' },
+          });
+          return [fila];
+        },
+        ahora,
+      );
+      expect(r).toEqual([{ proveedor: 'ANTHROPIC', estado: 'DESCARTADO' }]);
+      expect(await bd.costoProveedor.count({ where: { servicio: 'prueba-vuelta' } })).toBe(0);
+
+      await bd.lecturaCosto.deleteMany({ where: { proveedor: 'ANTHROPIC' } });
+      const conError = await vueltaDeCostos(
+        bd,
+        () => 'clave',
+        () => async () => {
+          await bd.credencialCosto.delete({ where: { proveedor: 'ANTHROPIC' } });
+          throw new ErrorProveedor('HTTP_401', 'rechazada');
+        },
+        ahora,
+      );
+      expect(conError).toEqual([{ proveedor: 'ANTHROPIC', estado: 'DESCARTADO' }]);
+      const lectura = await bd.lecturaCosto.findUnique({ where: { proveedor: 'ANTHROPIC' } });
+      expect(lectura?.error ?? null).toBeNull();
+    } finally {
+      await limpiar();
+    }
+  });
+
+  it('con el rol interoffice_costos: lee la credencial y guarda, y no ve nada más', async (ctx) => {
+    // Hace falta poder ponerle contraseña al rol (superusuario, como en este equipo); en la CI la
+    // prueba corre con el rol de la aplicación y se salta: allí lo revisa verificar-permisos.sh.
+    try {
+      await bd.$executeRawUnsafe(`ALTER ROLE interoffice_costos PASSWORD 'prueba-rol-costos'`);
+    } catch {
+      ctx.skip();
+    }
+    const url = new URL(process.env['DATABASE_URL'] ?? '');
+    url.username = 'interoffice_costos';
+    url.password = 'prueba-rol-costos';
+    const costos = crearClientePrisma(url.toString(), { maxConexiones: 1 });
+    await limpiar();
+    try {
+      await bd.credencialCosto.create({
+        data: { proveedor: 'ANTHROPIC', sobre: 'sobre-1', ultimos4: 'aaaa' },
+      });
+      const r = await vueltaDeCostos(
+        costos,
+        () => 'clave',
+        () => () =>
+          Promise.resolve([
+            { dia: '2026-12-16', servicio: 'prueba-vuelta', monto: '2.5', moneda: 'USD' },
+          ]),
+        ahora,
+      );
+      expect(r).toEqual([{ proveedor: 'ANTHROPIC', estado: 'LEIDO', filas: 1 }]);
+      await expect(costos.client.findFirst()).rejects.toThrow();
+      await expect(costos.$queryRaw`SELECT pg_advisory_lock(1)`).rejects.toThrow();
+    } finally {
+      await costos.$disconnect();
+      await limpiar();
+    }
+  });
+});
+
 describe('debeLeer', () => {
   const ahora = new Date('2026-12-17T12:00:00Z');
   const hace = (h: number) => new Date(ahora.getTime() - h * 3_600_000);
@@ -183,5 +272,14 @@ describe('debeLeer', () => {
     expect(debeLeer({ leidoAt: hace(7), errorAt: hace(1), pedidoAt: null }, ahora)).toBe(false);
     expect(debeLeer({ leidoAt: hace(2), errorAt: null, pedidoAt: hace(1) }, ahora)).toBe(true);
     expect(debeLeer({ leidoAt: hace(1), errorAt: null, pedidoAt: hace(2) }, ahora)).toBe(false);
+    // Sin ninguna lectura buena: el error cuenta como la última vuelta.
+    expect(debeLeer({ leidoAt: null, errorAt: hace(1), pedidoAt: null }, ahora)).toBe(false);
+    expect(debeLeer({ leidoAt: null, errorAt: hace(7), pedidoAt: null }, ahora)).toBe(true);
+    // Pedido mientras se leía: `leidoAt` es el comienzo de esa vuelta, así que se vuelve a leer.
+    const comienzo = hace(0.01);
+    const pedidoDurante = new Date(comienzo.getTime() + 5_000);
+    expect(debeLeer({ leidoAt: comienzo, errorAt: null, pedidoAt: pedidoDurante }, ahora)).toBe(
+      true,
+    );
   });
 });

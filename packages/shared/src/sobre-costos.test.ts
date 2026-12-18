@@ -36,6 +36,14 @@ describe('sobre de las credenciales del gasto real', () => {
     const alterado = JSON.stringify({ ...datos, c: Buffer.from('otra-cosa').toString('base64') });
     expect(() => abrirSobre(a.privada, 'OPENAI', alterado)).toThrow(/^No se pudo abrir/);
     expect(() => abrirSobre(a.privada, 'OPENAI', '{"v":2}')).toThrow(/no es válido/);
+    // Una etiqueta corta no se acepta.
+    const corta = JSON.stringify({
+      ...datos,
+      tag: Buffer.from(datos['tag'] ?? '', 'base64')
+        .subarray(0, 4)
+        .toString('base64'),
+    });
+    expect(() => abrirSobre(a.privada, 'OPENAI', corta)).toThrow(/^No se pudo abrir/);
   });
 
   it('rechaza un texto vacío o demasiado largo', () => {
