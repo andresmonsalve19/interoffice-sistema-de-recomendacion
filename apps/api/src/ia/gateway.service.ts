@@ -264,6 +264,16 @@ export class GatewayIaService {
   }
 
   /**
+   * Con el tope alcanzado y `DEGRADAR`, el modelo económico con que sigue la IA; si no, `null`.
+   * Para el monitor «Chat con la IA» (ADR-049): revisa la clave del proveedor que de verdad se
+   * usa. No avisa del tope (eso lo hace la llamada).
+   */
+  async modeloAlTope(): Promise<ModeloElegido | null> {
+    const estado = await this.presupuesto.estado();
+    return estado.alcanzado && estado.accion === 'DEGRADAR' ? estado.economico : null;
+  }
+
+  /**
    * ¿Se alcanzó el tope del mes? Con `DEGRADAR` la IA sigue con el modelo económico: el
    * optimizador (7.3) no compara corridas así, porque no serían del modelo configurado.
    */

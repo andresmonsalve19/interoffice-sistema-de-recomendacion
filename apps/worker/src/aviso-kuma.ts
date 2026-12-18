@@ -1,14 +1,13 @@
 /**
  * Aviso a un monitor Push de Uptime Kuma (8.5, ADR-034), como el de los respaldos
  * (infra/vps/respaldos.sh): el trabajo dice «up» al terminar y «down» si falla. Si un día no
- * llega nada, Kuma avisa por su cuenta: así se nota también un proceso caído o un horario que no
- * corrió. Lo usan el worker (borrado de cada noche y envío de cotizaciones) y la API (chat con la
- * IA, ADR-049). Solo en Node: no va en el índice del paquete, que también usa la web.
+ * llega nada, Kuma avisa por su cuenta: así se nota también un worker caído o un horario que no
+ * corrió.
  *
- * El aviso va a la IP fija de Caddy en la red interna `aviso-kuma` del compose (solo Caddy, el
- * worker y la API), sin pasar por Cloudflare ni resolver nombres: Caddy solo deja pasar GET
- * /api/push/<ficha> hacia Kuma, así nadie llega al resto de Kuma. La ficha (la parte final de la
- * URL de push) solo deja marcar ese monitor, como el DSN de Sentry: va en `.env` y nunca se
+ * El aviso va a la IP fija de Caddy en la red interna `aviso-kuma` del compose (solo Caddy y el
+ * worker), sin pasar por Cloudflare ni resolver nombres: Caddy solo deja pasar GET
+ * /api/push/<ficha> hacia Kuma, así el worker no llega al resto de Kuma. La ficha (la parte final
+ * de la URL de push) solo deja marcar ese monitor, como el DSN de Sentry: va en `.env` y nunca se
  * escribe en los logs.
  */
 

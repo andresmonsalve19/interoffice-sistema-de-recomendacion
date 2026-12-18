@@ -1,23 +1,31 @@
 /**
  * «Envío de cotizaciones» en Uptime Kuma (ADR-049): cada 5 minutos el worker revisa que el
  * servidor de correo responda (sin enviar nada: solo saluda y se identifica) y que ninguna
- * cotización lleve más de 20 minutos esperando su correo, y se lo dice a un monitor Push de Kuma.
- * Los reintentos de una cotización (1, 2, 4 y 8 minutos) terminan antes de los 20 minutos: una
- * que sigue pendiente después es una cola atascada. Si el worker se cae, Kuma deja de recibir
- * latidos y avisa solo.
+ * cotización siga esperando su correo después de lo más que pueden tardar sus reintentos, y se lo
+ * dice a un monitor Push de Kuma. Una que sigue pendiente después es una cola atascada; una que
+ * agotó sus intentos queda FALLIDA y no lo marca caído (puede ser un correo mal escrito). Si el
+ * worker se cae, Kuma deja de recibir latidos y avisa solo.
  *
  * Sin la ficha `KUMA_PUSH_CORREOS` no corre: no hay a quién avisarle.
  */
 import type { ClientePrisma } from '@interoffice/db';
-import type { AvisarKuma, EstadoKuma } from '@interoffice/shared/aviso-kuma';
+import { minutosMaximosEnvioCotizacion } from '@interoffice/shared';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import type { PgBoss } from 'pg-boss';
+import type { AvisarKuma, EstadoKuma } from '../aviso-kuma.js';
 
 export const COLA_SALUD_CORREOS = 'monitoreo.correos';
 const CRON_SALUD = '*/5 * * * *';
 
-/** Más que los reintentos de una cotización (unos 15 minutos en total). */
-export const MINUTOS_ATASCADA = 20;
+/** Lo más que tardan los reintentos de una cotización (55 minutos) y un margen: 60 minutos. */
+export const MINUTOS_ATASCADA = minutosMaximosEnvioCotizacion() + 5;
+
+/**
+ * Tras una clave rechazada (EAUTH), no se vuelve a intentar el ingreso hasta pasada una hora: 288
+ * ingresos fallidos al día podrían hacer que el proveedor frene la IP, también para los envíos
+ * de verdad. Mientras tanto se repite el mismo resultado.
+ */
+export const PAUSA_TRAS_EAUTH_MS = 60 * 60_000;
 
 /** Más vieja que esto ya no se cuenta: la ve el panel, y Kuma no queda caído para siempre. */
 const HORAS_VENTANA = 24;
@@ -42,8 +50,34 @@ function nombreError(error: unknown): string {
 }
 
 /**
+ * Envuelve `verify()`: si el servidor rechazó la clave, devuelve el mismo error sin conectarse
+ * hasta que pase `PAUSA_TRAS_EAUTH_MS`.
+ */
+export function conPausaTrasEauth(
+  verificar: () => Promise<unknown>,
+  ahora: () => number = Date.now,
+): () => Promise<unknown> {
+  let rechazo: { error: unknown; hasta: number } | undefined;
+  return async () => {
+    if (rechazo && ahora() < rechazo.hasta) throw rechazo.error;
+    rechazo = undefined;
+    try {
+      return await verificar();
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === 'EAUTH') {
+        rechazo = { error, hasta: ahora() + PAUSA_TRAS_EAUTH_MS };
+      }
+      throw error;
+    }
+  };
+}
+
+/**
  * Revisa el correo. `verificarSmtp` es `transporte.verify()` de nodemailer: abre la conexión,
  * hace el TLS y se identifica, sin mandar ningún mensaje.
+ *
+ * Límite conocido: si el correo salió pero no se pudo marcar ENVIADA (la BD falló justo ahí), la
+ * cotización queda PENDIENTE y el monitor sigue caído hasta que salga de la ventana de 24 horas.
  */
 export async function revisarCorreos(
   bd: ClientePrisma,
@@ -108,9 +142,10 @@ export async function iniciarSaludCorreos(
     return false;
   }
   await asegurarCola(boss);
+  const verificar = conPausaTrasEauth(verificarSmtp);
   await boss.work(COLA_SALUD_CORREOS, { localConcurrency: 1 }, async () => {
     try {
-      const r = await revisarCorreos(bd, verificarSmtp, new Date());
+      const r = await revisarCorreos(bd, verificar, new Date());
       if (r.estado === 'down') log(`[monitoreo] correo: ${r.mensaje}`);
       await avisar(r.estado, r.mensaje);
     } catch (error) {

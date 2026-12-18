@@ -1,6 +1,6 @@
 import type { ClientePrisma } from '@interoffice/db';
 import { describe, expect, it, vi } from 'vitest';
-import type { AvisarKuma } from '@interoffice/shared/aviso-kuma';
+import type { AvisarKuma } from '../aviso-kuma.js';
 import { vueltaDeRetencion } from './conversaciones.js';
 
 /** Una BD sin conversaciones vencidas: el lote no encuentra nada. */

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import type { GatewayIaService, ListaModelos } from './gateway.service.js';
 import { CADA_MS, MonitorIaService } from './monitor-ia.service.js';
+import type { Encolador } from '../cola/cola.js';
+import { COLA_MONITOR_IA } from '@interoffice/shared';
 
 type Config = Awaited<ReturnType<GatewayIaService['configuracion']>>;
 
@@ -18,6 +20,7 @@ const ok: ListaModelos = { estado: 'ok', modelos: ['gpt-5.4-mini'] };
 function gatewayFalso(opciones: {
   config?: Config;
   detenida?: boolean;
+  economico?: { proveedor: 'OPENAI' | 'ANTHROPIC' | 'GOOGLE'; modelo: string } | null;
   listas?: Partial<Record<'OPENAI' | 'ANTHROPIC' | 'GOOGLE', ListaModelos>>;
 }) {
   const modelos = vi.fn((p: 'OPENAI' | 'ANTHROPIC' | 'GOOGLE') =>
@@ -29,19 +32,21 @@ function gatewayFalso(opciones: {
   const gateway = {
     configuracion,
     detenida: vi.fn(() => Promise.resolve(opciones.detenida ?? false)),
+    modeloAlTope: vi.fn(() => Promise.resolve(opciones.economico ?? null)),
     modelos,
   };
   return { gateway: gateway as unknown as GatewayIaService, modelos, configuracion };
 }
 
-function monitor(gateway: GatewayIaService, avisar = vi.fn().mockResolvedValue(true)) {
+function monitor(gateway: GatewayIaService, activo = true) {
+  const enviar = vi.fn().mockResolvedValue(undefined);
+  const encolador: Encolador = { enviar };
   return {
-    servicio: new MonitorIaService(
-      gateway,
-      { ...ENTORNO_PRUEBA, KUMA_PUSH_IA: 'Ficha_1234' },
-      avisar,
-    ),
-    avisar,
+    servicio: new MonitorIaService(gateway, encolador, {
+      ...ENTORNO_PRUEBA,
+      MONITOR_IA: activo ? 'si' : undefined,
+    }),
+    enviar,
   };
 }
 
@@ -109,36 +114,92 @@ describe('MonitorIaService.revisar', () => {
   });
 });
 
-describe('MonitorIaService: avisos', () => {
-  it('sin KUMA_PUSH_IA no revisa ni avisa', async () => {
+describe('MonitorIaService: al tope con DEGRADAR', () => {
+  it('revisa la clave del proveedor del modelo económico, no la del principal', async () => {
+    const { gateway, modelos } = gatewayFalso({
+      economico: { proveedor: 'GOOGLE', modelo: 'gemini-flash' },
+      listas: { OPENAI: { estado: 'clave_rechazada', modelos: [] } },
+    });
+    expect(await monitor(gateway).servicio.revisar()).toEqual({
+      estado: 'up',
+      mensaje: 'Al tope del mes responde el modelo económico (Google).',
+    });
+    expect(modelos).toHaveBeenCalledWith('GOOGLE');
+    expect(modelos).not.toHaveBeenCalledWith('OPENAI');
+  });
+
+  it('si el proveedor del económico rechaza la clave, está caído', async () => {
+    const { gateway } = gatewayFalso({
+      economico: { proveedor: 'ANTHROPIC', modelo: 'claude-haiku-4-5' },
+      listas: { ANTHROPIC: { estado: 'clave_rechazada', modelos: [] } },
+    });
+    expect(await monitor(gateway).servicio.revisar()).toEqual({
+      estado: 'down',
+      mensaje: 'Anthropic rechazó la clave.',
+    });
+  });
+});
+
+describe('MonitorIaService: la cola del worker', () => {
+  it('sin MONITOR_IA no revisa ni encola', async () => {
     const { gateway, configuracion } = gatewayFalso({});
-    const servicio = new MonitorIaService(gateway, { ...ENTORNO_PRUEBA }, undefined);
+    const { servicio, enviar } = monitor(gateway, false);
     servicio.onApplicationBootstrap();
-    await servicio.revisarYAvisar();
+    await servicio.revisarYEncolar();
     expect(configuracion).not.toHaveBeenCalled();
+    expect(enviar).not.toHaveBeenCalled();
     servicio.onModuleDestroy();
   });
 
-  it('al arrancar y cada 5 minutos le dice a Kuma; un error es down con su tipo', async () => {
+  it('al arrancar y cada 5 minutos deja el resultado en la cola; un error es down con su tipo', async () => {
     vi.useFakeTimers();
     const { gateway, configuracion } = gatewayFalso({});
-    const { servicio, avisar } = monitor(gateway);
+    const { servicio, enviar } = monitor(gateway);
     servicio.onApplicationBootstrap();
     await vi.advanceTimersByTimeAsync(0);
-    expect(avisar).toHaveBeenLastCalledWith('up', 'OpenAI acepta la clave.');
+    expect(enviar).toHaveBeenLastCalledWith(COLA_MONITOR_IA, {
+      estado: 'up',
+      mensaje: 'OpenAI acepta la clave.',
+    });
     configuracion.mockRejectedValueOnce(
       Object.assign(new Error('postgresql://u:p@x/db'), {
         name: 'PrismaClientInitializationError',
       }),
     );
     await vi.advanceTimersByTimeAsync(CADA_MS);
-    expect(avisar).toHaveBeenLastCalledWith(
-      'down',
-      'No se pudo revisar (PrismaClientInitializationError).',
-    );
-    expect(avisar).toHaveBeenCalledTimes(2);
+    expect(enviar).toHaveBeenLastCalledWith(COLA_MONITOR_IA, {
+      estado: 'down',
+      mensaje: 'No se pudo revisar (PrismaClientInitializationError).',
+    });
+    expect(enviar).toHaveBeenCalledTimes(2);
     servicio.onModuleDestroy();
     await vi.advanceTimersByTimeAsync(CADA_MS);
-    expect(avisar).toHaveBeenCalledTimes(2);
+    expect(enviar).toHaveBeenCalledTimes(2);
+  });
+
+  it('al apagar no encola lo que estaba en curso, y dos vueltas no se enciman', async () => {
+    const { gateway, configuracion } = gatewayFalso({});
+    const { servicio, enviar } = monitor(gateway);
+    let soltar: () => void = () => {};
+    configuracion.mockImplementationOnce(
+      () =>
+        new Promise((resolver) => {
+          soltar = () => resolver(CONFIG);
+        }),
+    );
+    const primera = servicio.revisarYEncolar();
+    await servicio.revisarYEncolar();
+    expect(configuracion).toHaveBeenCalledTimes(1);
+    servicio.onModuleDestroy();
+    soltar();
+    await primera;
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it('si la cola no responde, no lanza', async () => {
+    const { gateway } = gatewayFalso({});
+    const { servicio, enviar } = monitor(gateway);
+    enviar.mockRejectedValueOnce(new Error('pg-boss no respondió a tiempo'));
+    await expect(servicio.revisarYEncolar()).resolves.toBeUndefined();
   });
 });

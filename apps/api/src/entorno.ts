@@ -1,6 +1,5 @@
 import { isIP } from 'node:net';
 import { isAbsolute, relative, resolve } from 'node:path';
-import { fichaDePush } from '@interoffice/shared/aviso-kuma';
 import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remotos';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
@@ -269,14 +268,11 @@ const esquemaEntorno = z
     /** Sentry (8.5, ADR-034): vacío lo deja apagado. Un DSN mal escrito no deja arrancar. */
     SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
     /**
-     * Monitor Push «Chat con la IA» de Uptime Kuma (ADR-049): su URL de push o solo la ficha.
-     * Cada 5 minutos la API le dice si el asesor puede responder. Vacía lo deja apagado; mal
-     * pegada queda en `false` y la API arranca igual, con el monitor apagado y un aviso en el log
-     * (sin la ficha): un monitor mal configurado no detiene el asesor.
+     * Monitor «Chat con la IA» de Uptime Kuma (ADR-049): con `si`, cada 5 minutos la API revisa
+     * si el asesor puede responder y deja el resultado en la cola `monitoreo.ia`; el worker se
+     * lo dice a Kuma. El compose lo pone en `si` cuando hay `KUMA_PUSH_IA`, sin pasarle la ficha.
      */
-    KUMA_PUSH_IA: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
-    /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
-    KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
+    MONITOR_IA: opcional(z.enum(['si', 'no'])),
     /**
      * La llave pública con que se cifran las credenciales del gasto real que pega el panel
      * (ADR-047): un PEM de varias líneas, por eso va la ruta y no el contenido. Solo

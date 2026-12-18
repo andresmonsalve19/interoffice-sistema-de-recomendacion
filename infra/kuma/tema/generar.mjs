@@ -101,10 +101,27 @@ export function cambiarColores(valor) {
   });
 }
 
+/** Parte una lista de selectores en sus comas de primer nivel (no las de `:is(.a,.b)`). */
+export function partirSelectores(selector) {
+  const partes = [];
+  let nivel = 0;
+  let desde = 0;
+  for (let i = 0; i < selector.length; i += 1) {
+    const c = selector[i];
+    if (c === '(' || c === '[') nivel += 1;
+    else if (c === ')' || c === ']') nivel -= 1;
+    else if (c === ',' && nivel === 0) {
+      partes.push(selector.slice(desde, i));
+      desde = i + 1;
+    }
+  }
+  partes.push(selector.slice(desde));
+  return partes;
+}
+
 /** Más peso que la regla original, para ganarle aunque Kuma cargue su CSS después. */
 export function conMasPeso(selector) {
-  return selector
-    .split(',')
+  return partirSelectores(selector)
     .map((parte) => {
       const s = parte.trim();
       if (s.startsWith(':root')) return `html${s}`;
@@ -116,7 +133,11 @@ export function conMasPeso(selector) {
 
 /** Recorre el CSS con una pila de llaves: guarda las reglas con sus @media. */
 export function generar(css) {
-  const sinComentarios = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  // Sin comentarios ni las reglas de una línea (`@charset "UTF-8";`, `@import …;`): si no, quedan
+  // pegadas al selector de la primera regla, que se descartaría por empezar con `@`.
+  const sinComentarios = css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/@(charset|import|namespace|layer)\b[^;{]*;/g, '');
   const salida = [];
   const pila = [];
   let i = 0;

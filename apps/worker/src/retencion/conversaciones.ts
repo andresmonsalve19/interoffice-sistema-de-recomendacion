@@ -27,7 +27,7 @@ import {
   ZONA_RETENCION_CONVERSACIONES,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
-import { sinAvisoKuma, type AvisarKuma } from '@interoffice/shared/aviso-kuma';
+import { sinAvisoKuma, type AvisarKuma } from '../aviso-kuma.js';
 
 /** El panel calcula con este horario cuándo se borra cada caso (`fechaBorradoConversacion`). */
 const CRON_RETENCION = CRON_RETENCION_CONVERSACIONES;

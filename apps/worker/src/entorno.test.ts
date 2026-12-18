@@ -175,6 +175,24 @@ describe('leerEntorno (worker)', () => {
       leerEntornoCorreo({ DATABASE_URL: url, KUMA_PUSH_CORREOS: 'ficha mala, secreta!' }),
     ).toMatchObject({ KUMA_PUSH_CORREOS: undefined, KUMA_PUSH_CORREOS_MALA: true });
   });
+
+  it('KUMA_PUSH_IA (ADR-049): igual, sin mostrar la ficha', () => {
+    const url = 'postgresql://u:p@localhost:5432/db';
+    expect(leerEntornoCorreo({ DATABASE_URL: url })).toMatchObject({
+      KUMA_PUSH_IA: undefined,
+      KUMA_PUSH_IA_MALA: false,
+    });
+    expect(
+      leerEntornoCorreo({
+        DATABASE_URL: url,
+        KUMA_PUSH_IA: 'https://m.example.test/api/push/Chat_9999',
+      }),
+    ).toMatchObject({ KUMA_PUSH_IA: 'Chat_9999', KUMA_PUSH_IA_MALA: false });
+    expect(leerEntornoCorreo({ DATABASE_URL: url, KUMA_PUSH_IA: 'mala secreta!' })).toMatchObject({
+      KUMA_PUSH_IA: undefined,
+      KUMA_PUSH_IA_MALA: true,
+    });
+  });
 });
 
 describe('secretos en archivos (worker, docs/03 §8 P4)', () => {

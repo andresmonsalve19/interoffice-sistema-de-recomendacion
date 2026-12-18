@@ -20,10 +20,6 @@
     "./sobre-costos": {
       "types": "./dist/sobre-costos.d.ts",
       "default": "./dist/sobre-costos.js"
-    },
-    "./aviso-kuma": {
-      "types": "./dist/aviso-kuma.d.ts",
-      "default": "./dist/aviso-kuma.js"
     }
   },
   "files": [

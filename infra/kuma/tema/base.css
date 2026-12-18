@@ -1,8 +1,8 @@
 /*
  * Tema «Luz del Caribe» para Uptime Kuma (ADR-049): letras, encabezado, tarjetas, botones,
  * campos y la página de estado, con los tokens del panel (apps/admin/src/app/globals.css) y la
- * pantalla «Monitoreo» del diseño. Los colores sueltos de Kuma los cambia `colores.css`, que se
- * genera al construir la imagen y va ANTES de este archivo: lo de aquí gana. Solo el modo claro:
+ * pantalla «Monitoreo» del diseño. Los colores sueltos de Kuma los cambia `generar.mjs`, que los
+ * escribe al construir la imagen en el mismo `tema.css`, ANTES de este archivo: lo de aquí gana. Solo el modo claro:
  * en Ajustes → Apariencia se elige «Claro». Los selectores llevan `html` delante para ganarle al
  * CSS de Kuma, que carga después.
  */
@@ -246,7 +246,9 @@ html .badge {
   font-weight: 700;
   letter-spacing: 0;
 }
+/* Blanco sobre el naranja del aviso no llega a 4,5:1: el naranja oscuro del panel sí. */
 html .badge.bg-warning {
+  background-color: #9a4a00 !important;
   color: #fff !important;
 }
 

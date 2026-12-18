@@ -13,7 +13,8 @@
 FROM louislam/uptime-kuma:2.5.13-slim-rootless@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227 AS tema-kuma
 COPY --chown=node:node infra/kuma/tema/ /tmp/tema/
 COPY --chown=node:node apps/admin/src/app/fuentes/figtree-latin.woff2 apps/admin/src/app/fuentes/poppins-600-latin.woff2 apps/admin/src/app/fuentes/poppins-700-latin.woff2 apps/admin/public/marca/logo-interoffice.webp /tmp/kuma/interoffice/
-RUN node /tmp/tema/armar.mjs /app/dist /tmp/tema /tmp/kuma
+# Sin red: solo lee el CSS de la imagen y escribe archivos.
+RUN --network=none node /tmp/tema/armar.mjs /app/dist /tmp/tema /tmp/kuma
 
 FROM scratch
 COPY infra/docker-compose.yml /docker-compose.yml

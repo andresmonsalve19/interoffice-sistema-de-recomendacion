@@ -3,8 +3,10 @@ import type { PgBoss } from 'pg-boss';
 import { describe, expect, it, vi } from 'vitest';
 import {
   COLA_SALUD_CORREOS,
+  conPausaTrasEauth,
   iniciarSaludCorreos,
   MINUTOS_ATASCADA,
+  PAUSA_TRAS_EAUTH_MS,
   revisarCorreos,
 } from './salud-correos.js';
 
@@ -20,7 +22,7 @@ describe('revisarCorreos', () => {
     const { bd, count } = bdCon(0);
     const r = await revisarCorreos(bd, () => Promise.resolve(true), AHORA);
     expect(r).toEqual({ estado: 'up', mensaje: expect.stringContaining('responde') as string });
-    // Solo las pendientes de entre 24 horas y 20 minutos atrás.
+    // Solo las pendientes de entre 24 horas y 60 minutos atrás.
     expect(count).toHaveBeenCalledWith({
       where: {
         envioEstado: 'PENDIENTE',
@@ -46,12 +48,12 @@ describe('revisarCorreos', () => {
 
   it('down con cuántas cotizaciones esperan su correo', async () => {
     expect((await revisarCorreos(bdCon(1).bd, () => Promise.resolve(true), AHORA)).mensaje).toBe(
-      'Una cotización espera su correo hace más de 20 minutos.',
+      'Una cotización espera su correo hace más de 60 minutos.',
     );
     const r = await revisarCorreos(bdCon(3).bd, () => Promise.resolve(true), AHORA);
     expect(r).toEqual({
       estado: 'down',
-      mensaje: '3 cotizaciones esperan su correo hace más de 20 minutos.',
+      mensaje: '3 cotizaciones esperan su correo hace más de 60 minutos.',
     });
   });
 });
@@ -108,5 +110,32 @@ describe('iniciarSaludCorreos', () => {
     expect(avisar).toHaveBeenLastCalledWith('up', expect.any(String));
     await correr();
     expect(avisar).toHaveBeenLastCalledWith('down', 'No se pudo revisar (Error P1001).');
+  });
+});
+
+describe('conPausaTrasEauth', () => {
+  it('el umbral cubre los reintentos de la cotización', () => {
+    expect(MINUTOS_ATASCADA).toBe(60);
+  });
+
+  it('tras EAUTH no se vuelve a identificar hasta pasada la pausa; otro error no pausa', async () => {
+    let reloj = 0;
+    const rechazo = Object.assign(new Error('535 auth failed'), { code: 'EAUTH' });
+    const verificar = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }))
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(rechazo)
+      .mockResolvedValue(true);
+    const conPausa = conPausaTrasEauth(verificar, () => reloj);
+    await expect(conPausa()).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    await expect(conPausa()).resolves.toBe(true);
+    await expect(conPausa()).rejects.toBe(rechazo);
+    reloj += PAUSA_TRAS_EAUTH_MS - 1;
+    await expect(conPausa()).rejects.toBe(rechazo);
+    expect(verificar).toHaveBeenCalledTimes(3);
+    reloj += 1;
+    await expect(conPausa()).resolves.toBe(true);
+    expect(verificar).toHaveBeenCalledTimes(4);
   });
 });

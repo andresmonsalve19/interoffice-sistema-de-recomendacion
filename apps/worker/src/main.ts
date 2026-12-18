@@ -7,11 +7,12 @@ import {
 } from '@interoffice/shared/errores-remotos';
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
-import { crearAvisoKuma } from '@interoffice/shared/aviso-kuma';
+import { crearAvisoKuma } from './aviso-kuma.js';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { iniciarCupoBrevo } from './correos/cupo-brevo.js';
 import { iniciarPreciosReferencia } from './precios/referencia.js';
+import { iniciarMonitorIa } from './monitoreo/ia.js';
 import { iniciarSaludCorreos } from './correos/salud-correos.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
@@ -41,6 +42,11 @@ if (entorno.KUMA_PUSH_RETENCION_MALA) {
 if (entorno.KUMA_PUSH_CORREOS_MALA) {
   console.warn(
     '[worker] KUMA_PUSH_CORREOS no es una URL de push de Kuma: el monitor del correo queda apagado.',
+  );
+}
+if (entorno.KUMA_PUSH_IA_MALA) {
+  console.warn(
+    '[worker] KUMA_PUSH_IA no es una URL de push de Kuma: el monitor del chat queda apagado.',
   );
 }
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
@@ -165,6 +171,21 @@ try {
   ).catch((error: unknown) => {
     console.error('[worker] no se pudo iniciar el monitor del correo:', mensaje(error));
     reportarError(error, { origen: 'salud-correos' });
+  });
+  // El monitor del chat (ADR-049): lo revisa la API y el worker se lo pasa a Kuma.
+  await iniciarMonitorIa(
+    boss,
+    entorno.KUMA_PUSH_IA
+      ? crearAvisoKuma({
+          ficha: entorno.KUMA_PUSH_IA,
+          base: entorno.KUMA_URL,
+          log: (texto) => console.warn(texto),
+        })
+      : null,
+    (texto) => console.warn(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar el monitor del chat:', mensaje(error));
+    reportarError(error, { origen: 'monitor-ia' });
   });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {

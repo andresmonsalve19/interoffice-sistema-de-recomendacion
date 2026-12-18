@@ -4,7 +4,8 @@
 # 1) El compose y infra/docker/despliegue.Dockerfile usan la MISMA imagen de Kuma: el tema se
 #    arma con el CSS y el index.html de esa versión, y Kuma recibe ese index.html montado.
 # 2) El generador de colores (tabla, más peso, sin modo oscuro, @media y transparencias).
-# 3) La imagen `despliegue` trae el tema completo (sin Docker, con SIN_DOCKER=1 se salta).
+# 3) La imagen `despliegue` trae el tema completo, y el Kuma oficial, con esos archivos montados
+#    de solo lectura y sin root, los sirve (sin Docker, con SIN_DOCKER=1 se salta).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
@@ -26,7 +27,7 @@ en_dockerfile="$(grep -oE "^FROM $patron" infra/docker/despliegue.Dockerfile | s
 
 echo "▶ Generador de colores"
 if node --input-type=module -e "
-import { generar, conMasPeso, cambiarColores } from './infra/kuma/tema/generar.mjs';
+import { generar, conMasPeso, cambiarColores, partirSelectores } from './infra/kuma/tema/generar.mjs';
 const css = [
   '.btn-primary{color:#000;background-color:#5cdd8b;border-color:#5cdd8b}',
   '.dark .btn-primary{background-color:#5cdd8b}',
@@ -37,6 +38,7 @@ const css = [
   '@keyframes k{0%{color:#5cdd8b}}',
   '/* .c{color:#5cdd8b} */',
 ].join('');
+const conCharset = generar('@charset \"UTF-8\";:root{--bs-primary:#5cdd8b}.b{color:#dc3545}');
 const salida = generar(css);
 const esperar = (cond, texto) => { if (!cond) { console.error('falla: ' + texto + '\n' + salida); process.exit(1); } };
 esperar(salida.includes('html .btn-primary{background-color:#00843f;border-color:#00843f}'), 'cambia el verde y deja fuera lo que no cambia');
@@ -48,6 +50,9 @@ esperar(salida.includes('@media (min-width:768px){html .m{color:#b3261e}}'), 'co
 esperar(!salida.includes('@keyframes') && !salida.includes('.c{'), 'omite animaciones y comentarios');
 esperar(conMasPeso('html .a, body') === 'html:root .a,html body', 'más peso con html y body');
 esperar(cambiarColores('#FFF #5CDD8B') === '#FFF #00843f', 'sin importar mayúsculas');
+esperar(conCharset.includes('html:root{--bs-primary:#00843f}'), 'no pierde la primera regla tras @charset');
+esperar(partirSelectores('.a:is(.b,.c),.d[x=\"1,2\"]').length === 2, 'no parte en las comas de :is() ni de [ ]');
+esperar(conMasPeso('.a:is(.b,.c),.d') === 'html .a:is(.b,.c),html .d', 'más peso con :is()');
 "; then ok "cambia los colores, con más peso, sin modo oscuro y con sus @media"; else no "el generador"; fi
 
 if [[ "${SIN_DOCKER:-}" == 1 ]]; then
@@ -56,7 +61,9 @@ else
   echo "▶ La imagen despliegue trae el tema"
   salida="$(mktemp -d)"
   trap 'rm -rf "$salida"' EXIT
-  if docker build -q -f infra/docker/despliegue.Dockerfile --output "type=local,dest=$salida" . >/dev/null; then
+  # En Git Bash (Windows) Docker necesita la ruta de Windows; en Linux queda igual.
+  origen() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
+  if docker build -q -f infra/docker/despliegue.Dockerfile --output "type=local,dest=$(origen "$salida")" . >/dev/null; then
     ok "se construye"
     k="$salida/caddy/kuma"
     for archivo in index.html index.html.br index.html.gz interoffice/tema.css interoffice/logo-interoffice.webp \
@@ -77,6 +84,38 @@ else
       no "al tema le falta la base"
     [[ -z "$(find "$salida" ! -type f ! -type d -print -quit)" ]] && ok "solo archivos y carpetas" ||
       no "la imagen trae enlaces u otros tipos de archivo"
+
+    echo "▶ El Kuma oficial sirve el tema montado (como en el compose)"
+    montar=()
+    for archivo in index.html index.html.br index.html.gz interoffice; do
+      montar+=(--mount "type=bind,source=$(origen "$k/$archivo"),target=/app/dist/$archivo,readonly")
+    done
+    imagen="${en_compose}"
+    nombre="kuma-tema-prueba-$$"
+    if MSYS_NO_PATHCONV=1 docker run -d --rm --name "$nombre" --read-only --cap-drop ALL \
+      --security-opt no-new-privileges:true --user 1000:1000 \
+      --tmpfs /app/data:uid=1000,gid=1000 --tmpfs /tmp:size=64m -p 127.0.0.1::3001 \
+      "${montar[@]}" "$imagen" >/dev/null; then
+      trap 'docker rm -f "$nombre" >/dev/null 2>&1 || true; rm -rf "$salida"' EXIT
+      puerto="$(docker port "$nombre" 3001/tcp | head -1 | sed 's/.*://')"
+      base="http://127.0.0.1:$puerto"
+      pagina=""
+      for _ in $(seq 1 60); do
+        pagina="$(curl -fsS "$base/dashboard" 2>/dev/null || true)"
+        [[ -n "$pagina" ]] && break
+        sleep 2
+      done
+      grep -qF '/interoffice/tema.css' <<<"$pagina" && ok "/dashboard enlaza el tema" ||
+        no "/dashboard no enlaza el tema (¿Kuma ya no lee dist/index.html?)"
+      [[ "$(curl -fsS -o /dev/null -w '%{http_code} %{content_type}' "$base/interoffice/tema.css")" == "200 text/css"* ]] &&
+        ok "sirve /interoffice/tema.css como CSS" || no "no sirve /interoffice/tema.css"
+      curl -fsS -H 'Accept-Encoding: br' "$base/index.html" -o "$salida/br" -D "$salida/cabeceras" || true
+      grep -qi '^content-encoding: br' "$salida/cabeceras" &&
+        node -e "process.exit(require('node:zlib').brotliDecompressSync(require('node:fs').readFileSync(process.argv[1])).includes('/interoffice/tema.css') ? 0 : 1)" "$(origen "$salida/br")" &&
+        ok "la copia .br que sirve también enlaza el tema" || no "la copia .br servida no enlaza el tema"
+    else
+      no "el Kuma oficial no arranca con el tema montado"
+    fi
   else
     no "la imagen despliegue no se construye"
   fi
