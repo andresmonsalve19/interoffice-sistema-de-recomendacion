@@ -7,7 +7,7 @@ CREATE TABLE "CostoProveedor" (
     "moneda" VARCHAR(3) NOT NULL,
     "leidoAt" TIMESTAMP(3) NOT NULL,
 
-    CONSTRAINT "CostoProveedor_pkey" PRIMARY KEY ("proveedor","dia","servicio")
+    CONSTRAINT "CostoProveedor_pkey" PRIMARY KEY ("proveedor","dia","servicio","moneda")
 );
 
 CREATE INDEX "CostoProveedor_dia_idx" ON "CostoProveedor"("dia");

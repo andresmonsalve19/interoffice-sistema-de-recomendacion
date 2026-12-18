@@ -1127,7 +1127,7 @@ model CostoProveedor {
   moneda    String      @db.VarChar(3)
   leidoAt   DateTime
 
-  @@id([proveedor, dia, servicio])
+  @@id([proveedor, dia, servicio, moneda])
   @@index([dia])
 }
 

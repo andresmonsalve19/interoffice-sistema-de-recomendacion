@@ -86,6 +86,15 @@ export class GastoController {
     return this.gasto.resumen(this.periodoDe(consulta));
   }
 
+  /** Lo que cobró cada proveedor en su cuenta en el periodo, frente al cálculo (ADR-046). */
+  @Get('proveedores')
+  proveedores(
+    @Query(new ValidacionZod(esquemaConsultaPeriodo))
+    consulta: z.output<typeof esquemaConsultaPeriodo>,
+  ) {
+    return this.gasto.realDeProveedores(this.periodoDe(consulta));
+  }
+
   /** El periodo pedido, validado en la hora de Colombia; `null` si no se pidió ninguno. */
   private periodoDe(consulta: z.output<typeof esquemaConsultaPeriodo>): PeriodoGasto | null {
     const { desde, hasta, compDesde, compHasta } = consulta;
