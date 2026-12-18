@@ -65,7 +65,7 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (21).
    - «Aquí se pierden más» es el paso con el menor porcentaje frente al anterior.
    - Los mensajes y el tiempo hasta cotizar se miden hasta la primera cotización de cada conversación, de todas las que tuvo; cuenta si esa primera cae en el periodo.
    - Los productos quitados del carrito se agrupan por producto o paquete.
-8. **Grupos de «Mejores clientes»** (provisionales, B94 (21b); `apps/api/src/tablero/grupos.ts`):
+8. **Grupos de «Mejores clientes»** (confirmados por el usuario el 2026-12-18, B94 (21b); `apps/api/src/tablero/grupos.ts`):
    - **Activos de alto valor:** 2 o más cotizaciones en los últimos 30 días, por un valor entre el 25 % más alto de quienes cotizaron en esos 30 días.
    - **En riesgo:** lo cumplían en el total y llevan más de 45 días sin cotizar.
    - **Nuevos:** primera cotización en los últimos 30 días.
@@ -117,4 +117,4 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (21).
 - **Riesgo asumido (Ley 1581):** mientras `SEGUIMIENTO_RIESGO_ASUMIDO` sea `true`, el seguimiento comercial usa datos de clientes cuya autorización no lo cubre. Lo decidió el usuario. Cerrarlo depende del texto nuevo de B94 (20a).
 - Un admin puede pedir consultas de hasta 400 días. Son de solo lectura, el panel tiene pocos usuarios, hay índices por fecha y como máximo 2 tableros se calculan a la vez. Si aun así pesan, se agrega una vista resumida.
 - Las cifras del piloto incluyen los datos ficticios; se aclara en el manual (docs/10).
-- Los umbrales (15 mensajes; 7, 30, 45 y 30/60/90 días; 80 %) y los grupos son provisionales y están en un solo lugar (`UMBRALES_TABLERO`, `REGLAS_GRUPOS`).
+- Los umbrales (15 mensajes; 7, 30, 45 y 30/60/90 días; 80 %) y los grupos los confirmó el usuario el 2026-12-18 y están en un solo lugar (`UMBRALES_TABLERO`, `REGLAS_GRUPOS`).

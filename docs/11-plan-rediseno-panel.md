@@ -309,7 +309,7 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
   - **Búsquedas sin resultado:** cuentan las que ningún producto tiene con todas sus palabras ni por código, aunque Offi muestre otros parecidos por significado.
   - **Carrito:** se guardan los cambios del cliente en la web y los de Offi, marcando quién los hizo.
   - **Cupo de Brevo:** al pasar el 80 % del día, aviso en el Inicio del panel y un solo correo a los admins ese día.
-- **Etapa 9:** **Respondida (2026-12-17), context/12 B94 (21):** todas las listas con nombres desde ya (riesgo legal asumido por el usuario hasta la autorización nueva); «alto valor» con 2 o más cotizaciones en 30 días y el 25 % más alto; cada correo se guarda por tipo. Los umbrales que trae el diseño se usan y se anotan como provisionales en context/12:
+- **Etapa 9:** **Respondida (2026-12-17), context/12 B94 (21):** todas las listas con nombres desde ya (riesgo legal asumido por el usuario hasta la autorización nueva); «alto valor» con 2 o más cotizaciones en 30 días y el 25 % más alto; cada correo se guarda por tipo. Los umbrales que trae el diseño se usan; el usuario los confirmó el 2026-12-18 (context/12 B94):
   - más de 15 mensajes hasta cotizar;
   - «En riesgo»: más de 45 días;
   - «Activos de alto valor» y «Nuevos»: 30 días;
