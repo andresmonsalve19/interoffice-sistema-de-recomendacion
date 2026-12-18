@@ -1187,18 +1187,23 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - La API la valida y la cifra con la llave pública de `worker-costos`: RSA-OAEP con SHA-256 para una llave AES-256-GCM al azar, con el proveedor como dato autenticado. Guarda el sobre en `CredencialCosto`.
 - La API no tiene la llave privada: ni ella ni el panel pueden volver a leer la clave. Las respuestas solo traen los últimos 4.
 - La clave normal de la API se rechaza (OpenAI exige `sk-admin-`, Anthropic `sk-ant-admin`), y el error no la repite.
-- El campo no es de contraseña, para que el gestor no la guarde, y se borra de la página al cerrar la ventana.
+- El campo se enmascara sin ser de contraseña, para que el gestor no la guarde; si el navegador no sabe enmascarar, queda como contraseña de un solo uso (`one-time-code`). Se borra de la página al cerrar la ventana.
+- Con la API comprometida, una clave que se pegue mientras tanto se vería en claro: al reconectar se crea siempre una clave nueva y se revoca la anterior.
 
 **Las llaves:** `desplegar.sh` crea la primera vez `costos_llave_privada` (RSA de 3072 bits, solo la monta `worker-costos`) y `costos_llave_publica` (solo la monta la API). Si se pierde la privada, se crea otra y hay que pegar las claves de nuevo.
 
 **La BD:**
-- `worker-costos` entra con el rol `interoffice_costos`: DML sobre `CostoProveedor` y `LecturaCosto`, solo SELECT sobre `CredencialCosto`, nada más.
-- La migración lo crea sin contraseña. `desplegar.sh` le pone la de `costos_db_clave` tras las migraciones, por la entrada estándar y sin registrar la sentencia.
+- `worker-costos` entra con el rol `interoffice_costos`, por la red `costos-bd` (solo PostgreSQL y él): DML sobre `CostoProveedor` y `LecturaCosto`, solo SELECT sobre `CredencialCosto`, hasta 3 conexiones.
+- Los candados de asesoría y la creación de objetos grandes se quitan a PUBLIC (los candados vuelven a la aplicación): el rol no puede frenar a la API tomando sus candados ni llenar el disco. El lector usa un candado de fila.
+- La migración lo crea sin contraseña. `desplegar.sh` en cada despliegue lo crea si falta, le pone la de `costos_db_clave` por la entrada estándar, le vuelve a dar sus permisos (sirve tras restaurar) y no registra la sentencia ni aunque falle.
 - `verificar-permisos.sh` lo comprueba.
 
 **La salida:**
 - `worker-costos` está en la red interna `costos`, sin internet. Sale solo por `salida-costos`, un proxy que acepta `CONNECT` al 443 de `api.openai.com`, `api.anthropic.com`, `oauth2.googleapis.com`, `bigquery.googleapis.com` y el host de Sentry. Rechaza lo demás, HTTP plano incluido.
-- El filtro no ve el contenido (TLS de punta a punta), no tiene secretos ni acceso a la BD.
+- Tras resolver el nombre solo conecta a IP públicas; hasta 16 túneles a la vez; 502 si no llega.
+- El filtro no ve el contenido (TLS de punta a punta), no tiene secretos ni acceso a la BD. Por eso no impide que, con código ejecutándose en `worker-costos`, se usen las claves en esos mismos dominios (ADR-047, consecuencias): se vigila con la auditoría de cada organización.
 
-**«Leer ahora»:** como mucho uno cada 2 minutos por proveedor, en una sola sentencia; sin confirmar la identidad, porque solo pide una lectura.
+**«Leer ahora»:** como mucho uno cada 2 minutos por proveedor, en una sola sentencia; sin confirmar la identidad ni ir a la auditoría, porque solo pide una lectura.
+
+**Lo que muestra el panel:** el tipo del error de la lectura lo escribe el lector; el panel solo muestra textos de una lista conocida, nunca el tipo tal cual.
 

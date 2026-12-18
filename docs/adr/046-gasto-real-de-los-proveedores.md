@@ -1,6 +1,6 @@
 # ADR-046: Gasto real de la IA leído de las cuentas de los proveedores
 
-- **Estado:** Aceptada; las claves como secretos y el riesgo que quedaba los reemplaza el [ADR-047](047-conexion-del-gasto-real-desde-el-panel.md)
+- **Estado:** Aceptada. El [ADR-047](047-conexion-del-gasto-real-desde-el-panel.md) reemplaza el punto 1 (la cola y el horario: ahora una vuelta cada minuto con «Leer ahora»), el punto 3 (las claves como secretos: ahora se pegan en el panel) y reduce el riesgo que quedaba
 - **Fecha:** 2026-12-17
 - **Relacionado:** [ADR-014](014-tablero-de-gasto-en-vivo.md), [ADR-020](020-costos-y-tope-de-gasto.md), [ADR-043](043-datos-del-tablero.md) (cupo de Brevo, el mismo patrón), [docs/03 §47](../03-seguridad.md), [docs/05 §5](../05-guia-despliegue-hostinger.md), [context/12 B96](../../context/12-pendientes-y-preguntas.md)
 
@@ -52,7 +52,7 @@ El usuario pidió ver el gasto real, consultado en la cuenta de cada proveedor y
     - rotarlas cada 90 días;
     - activar las alertas de la auditoría de cada organización (claves, miembros e invitaciones nuevos);
     - revocarlas en la consola si algo no cuadra.
-  - Riesgo que quedaba: el contenedor usaba la conexión de la BD de la aplicación y salía a internet sin lista de destinos. Lo cierra el ADR-047 (rol propio y salida solo a los proveedores).
+  - Riesgo que quedaba: el contenedor usaba la conexión de la BD de la aplicación y salía a internet sin lista de destinos. El ADR-047 lo reduce (rol propio, red propia y salida solo a los proveedores); lo que sigue abierto está allí.
 - El dato real llega con retraso: los proveedores cuentan por día UTC y el último día puede estar incompleto. El panel lo dice.
 - Cada lectura de Google es una consulta de BigQuery, con un tope de 2 GB leídos por consulta (`maximumBytesBilled`). La exportación de la facturación solo trae datos desde el día en que se activa.
 - La consulta filtra por `usage_start_time` y lee toda la tabla. Si la exportación crece hasta el tope, las lecturas de Google fallarán: habrá que filtrar por la columna de partición, que todavía no está confirmada en la documentación de Google (context/12 B96).
