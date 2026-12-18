@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-18
+
 ### Corregido
 - Uptime Kuma en modo oscuro: las letras del tema del panel no se leían sobre el fondo oscuro. Ahora el modo oscuro tiene su versión «noche» del panel, con letras claras de al menos 4,5:1. En el modo claro solo cambian las etiquetas elegidas (como «200-299»), que pasan a letra blanca sobre el verde, y la opción «Eliminar» del menú de acciones, que toma el rojo del panel ([ADR-049](docs/adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)).
 
