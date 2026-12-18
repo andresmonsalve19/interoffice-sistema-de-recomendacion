@@ -302,7 +302,6 @@ function Contenido({
       <AnuncioPresupuesto resumen={resumen} />
       <AvisoPresupuesto resumen={resumen} />
       <Cifras resumen={resumen} />
-      <GastoReal desde={resumen.periodo.desde} hasta={resumen.periodo.hasta} />
       <Grafico resumen={resumen} />
       <div className="flex flex-wrap items-start gap-[18px]">
         {/* Cada base es lo que su tabla necesita para verse entera; solas en su fila, llenan el
@@ -315,6 +314,8 @@ function Contenido({
         </div>
       </div>
       <TablaConversaciones resumen={resumen} />
+      {/* Después de lo calculado: llega en su propia consulta y, arriba, empujaba lo demás (CLS). */}
+      <GastoReal desde={resumen.periodo.desde} hasta={resumen.periodo.hasta} />
       <Presupuesto resumen={resumen} avisar={avisar} refrescar={refrescar} />
     </>
   );

@@ -46,6 +46,8 @@ Los cambios delicados le piden de nuevo la contraseña y un código de la app. P
 
 El menú de la izquierda tiene todas las secciones, con el total de cada una. El botón de arriba lo pliega y deja solo los íconos; el panel lo recuerda en ese equipo. En el celular, el menú se abre con el botón **Menú** de la cabecera.
 
+En pantallas angostas, una tabla que no cabe muestra una sombra en el borde y el aviso «Deslice la tabla a los lados para ver todas las columnas». Las pestañas que no caben quedan en una sola fila que también se desliza.
+
 Abajo del menú están su nombre y su correo. Al tocarlos se abre el menú de la cuenta: **Mi cuenta**, **Configuración** y **Cerrar sesión**.
 
 En **Mi cuenta** hay cuatro pestañas:
@@ -57,7 +59,7 @@ En **Mi cuenta** hay cuatro pestañas:
 - **Verificación en dos pasos.**
   - «Cambiar de app» le muestra un código QR nuevo. Escanéelo con la app nueva y escriba el código que le da: desde ahí, la app vieja ya no sirve, se cierran sus sesiones en los demás equipos y le llega un aviso a su correo.
   - Si ya no tiene la app vieja, use «¿Perdió la app? Use un código de recuperación». Le pide su contraseña y uno de sus códigos de recuperación, que queda gastado.
-  - «Generar códigos nuevos» de recuperación hace que los anteriores dejen de servir.
+  - «Generar 10 códigos nuevos» de recuperación hace que los anteriores dejen de servir.
 - **Sesiones abiertas.**
   - Cierre las de los equipos que no reconozca. Si ve una que no es suya, ciérrela y cambie la contraseña.
   - «Cerrar la sesión en todos los equipos» cierra todas sus sesiones, incluida esta. Se confirma con «Sí, cerrar todas».
@@ -197,19 +199,22 @@ Al editar un prompt, recuerde:
 - **Gráfico**: el gasto por día; si el periodo es largo, por semana o por mes. Con el mouse o con las flechas del teclado sobre cada barra se ve su cifra (Escape la esconde). «Ver los datos del gráfico» muestra las mismas cifras en una tabla, útil en el celular.
 - **Por agente** y **Por modelo**: lo gastado hoy y en el periodo, las llamadas y los tokens.
 - **Conversaciones que más gastan** en el periodo, y cuánto se gastó fuera de una conversación (búsquedas, pruebas y evaluaciones).
-- **Lo que cobró cada proveedor**: el cobro real del periodo según la cuenta de OpenAI, Anthropic y Google, en la moneda de cada uno, junto a lo que calculó el sistema («Calculado»).
+- **Lo que cobró cada proveedor**: el cobro real del periodo según la cuenta de OpenAI, Anthropic y Google, en la moneda de cada uno (los dólares como «US$»; otra moneda con su código, por ejemplo «COP 36.780»), junto a lo que calculó el sistema («Calculado»).
   - Se lee cada 6 horas, o al presionar «Leer ahora».
   - Los proveedores cuentan por día en hora UTC y tardan hasta un día en reportar, así que los últimos días pueden estar incompletos. La columna «Lectura» dice hasta qué día está completo.
   - De Google salen todos los servicios de la cuenta de facturación, cada uno aparte.
+  - Si desconecta un proveedor, la tabla sigue mostrando lo último leído y lo dice («Desconectado; se muestra lo último leído el…»).
   - Lo «Calculado» sí se ve al momento, con cada mensaje, si el modelo tiene su precio en la pestaña Precios.
 - **Conectar los proveedores** (debajo de la tabla): una tarjeta por proveedor.
   1. Presione **Conectar** en la tarjeta del proveedor. Se abre su guía paso a paso, con el enlace a su consola.
   2. Siga los pasos para crear la clave de administrador. En Google son la exportación de la facturación a BigQuery y una cuenta de servicio.
-  3. Pegue la clave (en Google, el contenido del archivo `.json` y el nombre de la tabla) y presione **Conectar**. El panel le pide confirmar su identidad.
-  4. La tarjeta dice «Leyendo…» y en uno o dos minutos muestra lo cobrado.
+  3. Pegue la clave y presione **Conectar**. En Google, presione **«Elegir el archivo .json»** y elija el archivo que descargó (o pegue su contenido), y escriba el nombre de la tabla. El panel le pide confirmar su identidad.
+  4. La tarjeta dice «Leyendo…» y en uno o dos minutos muestra lo cobrado. La página avisa cuando termina.
   - La clave se guarda cifrada y nadie la puede volver a ver, ni siquiera desde el panel: solo sus últimos 4 caracteres.
   - Si pega la clave normal de la API, el panel avisa: para esto sirve solo la de administrador (OpenAI: `sk-admin-…`; Anthropic: `sk-ant-admin…`).
-  - **Cambiar clave** reemplaza la guardada. **Desconectar** la borra; lo ya leído se queda. En los dos casos, revoque la anterior en la consola del proveedor.
+  - **Leer ahora** pide una lectura en ese momento (como mucho una cada 2 minutos por proveedor). Mientras lee, el botón dice «Leyendo…».
+  - **Cambiar clave** reemplaza la guardada. En Google se puede cambiar solo la tabla: deje vacío el campo del archivo. **Desconectar** la borra; lo ya leído se queda. En los dos casos, revoque la anterior en la consola del proveedor.
+  - Si la tarjeta dice **Sin respuesta**, el lector del gasto no atendió el pedido en 5 minutos: pida la lectura otra vez y, si sigue igual, avise a soporte técnico.
   - Si la tarjeta dice **Falló**, debajo explica qué pasó; por ejemplo, que el proveedor rechazó la clave porque la revocaron.
   - Hoy se conectan OpenAI, Anthropic y Google. Otro proveedor necesita un cambio de programación.
 - El tope, la proyección y las alertas siempre son del mes, sin importar el periodo elegido. Salen del cálculo del sistema, porque el cobro real llega tarde; para que no salgan en cero, registre los precios de los modelos.
