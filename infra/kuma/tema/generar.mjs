@@ -5,8 +5,8 @@
 // oficial y, por cada regla que usa un color de la tabla, escribe la misma regla solo con esas
 // declaraciones y el color del panel: las del modo claro con `COLORES` y las del modo oscuro
 // (`.dark`, que Kuma pone en el body) con `COLORES_OSCURO`, la versión «noche» del panel. Lo usa
-// armar.mjs al construir la imagen
-// `despliegue`: si Kuma cambia de versión, el tema se vuelve a generar con su CSS nuevo.
+// armar.mjs al construir la imagen `despliegue`: si Kuma cambia de versión, el tema se vuelve a
+// generar con su CSS nuevo.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -120,10 +120,18 @@ export const COLORES_OSCURO = {
   '#5cdd8b': '#00a551',
   '#7ce8a4': '#3ccf85',
   '#005cb2': '#00843f',
+  // Peligro: el rojo claro, que se lee sobre la noche.
+  '#dc3545': '#ff7a70',
 };
 
-/** Las reglas del modo oscuro de Kuma (y de su selector de fechas). */
-const OSCURO = /\.dark\b|theme_dark|dp__theme_dark/;
+/**
+ * ¿Es un selector del modo oscuro de Kuma (o de su selector de fechas)? `.dark` como clase entera
+ * (no `.dark-calendar`), y no dentro de `:not(…)`, que es justo lo contrario.
+ */
+export function esOscuro(selector) {
+  const sinNegaciones = selector.replace(/:not\([^)]*\)/g, '');
+  return /\.dark(?![\w-])|theme_dark/.test(sinNegaciones);
+}
 
 /** Cambia los colores de una declaración. Respeta la transparencia (#rrggbbaa). */
 export function cambiarColores(valor, tabla = COLORES) {
@@ -194,8 +202,8 @@ export function generar(css) {
         // Una lista con selectores claros y oscuros se parte: cada grupo, con su tabla.
         const partes = partirSelectores(cabeza).map((s) => s.trim());
         for (const [grupo, tabla] of [
-          [partes.filter((s) => !OSCURO.test(s)), COLORES],
-          [partes.filter((s) => OSCURO.test(s)), COLORES_OSCURO],
+          [partes.filter((s) => !esOscuro(s)), COLORES],
+          [partes.filter((s) => esOscuro(s)), COLORES_OSCURO],
         ]) {
           if (grupo.length === 0) continue;
           const cambiadas = cuerpo

@@ -37,7 +37,7 @@ Lo que se confirmó:
 ## Decisión
 
 1. **Un tema para todo Kuma, en dos partes** (`infra/kuma/tema/`).
-   - `generar.mjs` lee el CSS de la imagen oficial. Por cada regla del modo claro que usa un color de su tabla (`COLORES`), escribe la misma regla solo con esas declaraciones y el color del panel.
+   - `generar.mjs` lee el CSS de la imagen oficial. Por cada regla que usa un color de su tabla, escribe la misma regla solo con esas declaraciones y el color del panel: `COLORES` para el modo claro y `COLORES_OSCURO` para el oscuro.
      - Conserva los `@media` y la transparencia.
      - Omite el modo oscuro, las animaciones y los comentarios.
      - Antepone `html` a cada selector, para ganarle al CSS de Kuma, que carga después.

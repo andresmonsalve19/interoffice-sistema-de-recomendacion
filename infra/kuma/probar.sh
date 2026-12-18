@@ -3,7 +3,7 @@
 #   bash infra/kuma/probar.sh
 # 1) El compose y infra/docker/despliegue.Dockerfile usan la MISMA imagen de Kuma: el tema se
 #    arma con el CSS y el index.html de esa versión, y Kuma recibe ese index.html montado.
-# 2) El generador de colores (tabla, más peso, sin modo oscuro, @media y transparencias).
+# 2) El generador de colores (las tablas del claro y del oscuro, más peso, @media y transparencias).
 # 3) La imagen `despliegue` trae el tema completo, y el Kuma oficial, con esos archivos montados
 #    de solo lectura y sin root, los sirve (sin Docker, con SIN_DOCKER=1 se salta).
 set -euo pipefail
@@ -27,7 +27,7 @@ en_dockerfile="$(grep -oE "^FROM $patron" infra/docker/despliegue.Dockerfile | s
 
 echo "▶ Generador de colores"
 if node --input-type=module -e "
-import { generar, conMasPeso, cambiarColores, partirSelectores } from './infra/kuma/tema/generar.mjs';
+import { generar, conMasPeso, cambiarColores, partirSelectores, esOscuro } from './infra/kuma/tema/generar.mjs';
 const css = [
   '.btn-primary{color:#000;background-color:#5cdd8b;border-color:#5cdd8b}',
   '.dark .btn-primary{background-color:#5cdd8b;color:#123456}',
@@ -44,7 +44,9 @@ const salida = generar(css);
 const esperar = (cond, texto) => { if (!cond) { console.error('falla: ' + texto + '\n' + salida); process.exit(1); } };
 esperar(salida.includes('html .btn-primary{background-color:#00843f;border-color:#00843f}'), 'cambia el verde y deja fuera lo que no cambia');
 esperar(salida.includes('html .dark .btn-primary{background-color:#00a551}'), 'el modo oscuro con su tabla');
-esperar(salida.includes('html .y{color:#b3261e}') && salida.includes('html .dark .y{background-color:#1a1d3d}'), 'parte una lista clara y oscura');
+esperar(!salida.includes('#123456'), 'no copia un color oscuro que no está en la tabla');
+esperar(esOscuro('.dark .a') && esOscuro('.dp__theme_dark') && !esOscuro('.dark-calendar .a') && !esOscuro(':not(.dark) .a'), 'reconoce el modo oscuro (no .dark-calendar ni :not(.dark))');
+esperar(salida.includes('html .y{color:#b3261e}') && salida.includes('html .dark .y{color:#ff7a70;background-color:#1a1d3d}'), 'parte una lista clara y oscura');
 esperar(salida.includes('html:root{--bs-primary:#00843f}'), ':root con más peso');
 esperar(!salida.includes('.x{'), 'no copia reglas sin colores de la tabla');
 esperar(salida.includes('#00843f40'), 'conserva la transparencia');
@@ -55,7 +57,7 @@ esperar(cambiarColores('#FFF #5CDD8B') === '#FFF #00843f', 'sin importar mayúsc
 esperar(conCharset.includes('html:root{--bs-primary:#00843f}'), 'no pierde la primera regla tras @charset');
 esperar(partirSelectores('.a:is(.b,.c),.d[x=\"1,2\"]').length === 2, 'no parte en las comas de :is() ni de [ ]');
 esperar(conMasPeso('.a:is(.b,.c),.d') === 'html .a:is(.b,.c),html .d', 'más peso con :is()');
-"; then ok "cambia los colores, con más peso, sin modo oscuro y con sus @media"; else no "el generador"; fi
+"; then ok "cambia los colores del claro y del oscuro, con más peso y con sus @media"; else no "el generador"; fi
 
 if [[ "${SIN_DOCKER:-}" == 1 ]]; then
   echo "▶ Imagen despliegue: se salta (SIN_DOCKER=1)"

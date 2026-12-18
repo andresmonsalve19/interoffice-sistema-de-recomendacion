@@ -2,8 +2,8 @@
  * Tema «Luz del Caribe» para Uptime Kuma (ADR-049): letras, encabezado, tarjetas, botones,
  * campos y la página de estado, con los tokens del panel (apps/admin/src/app/globals.css) y la
  * pantalla «Monitoreo» del diseño. Los colores sueltos de Kuma los cambia `generar.mjs`, que los
- * escribe al construir la imagen en el mismo `tema.css`, ANTES de este archivo: lo de aquí gana. El modo oscuro va al
- * final, en su sección. Los selectores llevan `html` delante para ganarle al
+ * escribe al construir la imagen en el mismo `tema.css`, ANTES de este archivo: lo de aquí gana.
+ * El modo oscuro va al final, en su sección. Los selectores llevan `html` delante para ganarle al
  * CSS de Kuma, que carga después.
  */
 
@@ -372,9 +372,10 @@ html .multiselect__option--highlight::after {
   background-color: var(--io-lila);
   color: var(--io-indigo-osc);
 }
-html .multiselect__tag {
-  background-color: var(--io-lila);
-  color: var(--io-indigo-osc);
+/* Las etiquetas elegidas (por ejemplo «200-299»): Kuma les deja el verde; letra blanca. */
+html .multiselect__tag,
+html .multiselect__tag-icon::after {
+  color: #fff;
 }
 
 /* Ajustes: el menú de la izquierda. */
@@ -491,7 +492,9 @@ html footer {
  * claras de al menos 4,5:1 y la misma barra índigo arriba. Las variables van en la raíz para que
  * también las lean las barras de cada servicio (canvas).
  */
-html:root:has(> body.dark) {
+html:root:has(> body.dark),
+html body.dark {
+  /* También en el body: un navegador sin :has() hereda estas desde ahí (las barras no). */
   --beat-empty-color: #34386a;
   --bs-body-color: #eceef8;
   --bs-body-color-rgb: 236, 238, 248;
@@ -511,11 +514,62 @@ html body.dark {
   background-color: #12142c;
   color: var(--io-tinta);
 }
-html body.dark a {
+html body.dark a:not(.btn) {
   color: #3ccf85;
 }
-html body.dark a:hover {
+html body.dark a:not(.btn):hover {
   color: #6fe0a6;
+}
+/* Letra blanca sobre los rellenos de color (Kuma les pone una casi negra en oscuro). */
+html body.dark .bg-primary,
+html body.dark .nav-pills .nav-link.active,
+html body.dark .multiselect__tag,
+html body.dark .btn-check:checked + .btn-outline-primary,
+html body.dark .btn-check:checked + .btn-outline-normal,
+html body.dark .alert.bg-info,
+html body.dark .alert.bg-primary,
+html body.dark .alert.bg-danger {
+  color: #fff;
+}
+/* Las opciones elegidas de Ajustes → Apariencia (Kuma les pone negro con más peso). */
+html body.dark .btn-check:checked + .btn-outline-primary,
+html body.dark .btn-check:active + .btn-outline-primary {
+  color: #fff !important;
+}
+/* Rojos, grises y verdes del modo claro que no se leen sobre la noche. */
+html body.dark .text-danger,
+html body.dark .btn-outline-danger {
+  border-color: #ff7a70;
+  color: #ff7a70 !important;
+}
+html body.dark .btn-outline-danger:hover {
+  background-color: #ff7a70;
+  color: #12142c !important;
+}
+html body.dark .text-secondary,
+html body.dark .text-muted,
+html body.dark .btn-outline-secondary {
+  border-color: var(--io-suave);
+  color: var(--io-suave) !important;
+}
+html body.dark .text-primary,
+html body.dark .text-success {
+  color: #3ccf85 !important;
+}
+/* La URL del monitor (y «Push:») y los fragmentos de código de las ayudas. */
+html body.dark .monitor-id {
+  color: var(--io-suave);
+}
+html body.dark .url,
+html body.dark .url a {
+  color: #3ccf85;
+}
+html body.dark code {
+  color: #ff9bd0;
+}
+/* El selector de fechas: el verde de acción con letra blanca. */
+html body.dark .dp__theme_dark {
+  --dp-primary-color: #00843f;
 }
 html body.dark :focus-visible {
   outline-color: #3ccf85;
