@@ -104,14 +104,21 @@ describe('revisor de la salida: precios', () => {
     expect(salida).not.toContain('185.000');
   });
 
-  it('un texto largo sin espacios no se vuelve a recorrer con cada trozo', () => {
-    const inicio = performance.now();
-    const revisor = crearRevisor({ prompt: PROMPT });
-    for (let i = 0; i < 20_000; i++) revisor.agregar('12345678');
-    revisor.cerrar();
-    expect(detectarPromesas('9'.repeat(100_000))).toEqual([]);
-    expect(performance.now() - inicio).toBeLessThan(2_000);
-  });
+  // Mide que el costo sea lineal. Hoy tarda unos 0,2 s en un equipo y de 1 a 2,5 s en la CI, que
+  // corre todas las pruebas a la vez (con 2 s fallaba sin motivo). Volver a recorrer todo lo
+  // acumulado con cada trozo tardaría unos 12 s en el mismo equipo y más en la CI: 8 s lo detecta.
+  it(
+    'un texto largo sin espacios no se vuelve a recorrer con cada trozo',
+    { timeout: 15_000 },
+    () => {
+      const inicio = performance.now();
+      const revisor = crearRevisor({ prompt: PROMPT });
+      for (let i = 0; i < 20_000; i++) revisor.agregar('12345678');
+      revisor.cerrar();
+      expect(detectarPromesas('9'.repeat(100_000))).toEqual([]);
+      expect(performance.now() - inicio).toBeLessThan(8_000);
+    },
+  );
 
   it('retiene lo justo: lo que va antes de un precio sale sin esperar al final', () => {
     const revisor = crearRevisor({ prompt: PROMPT });
