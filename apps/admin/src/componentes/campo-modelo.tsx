@@ -211,7 +211,7 @@ export function CampoModelo({
       <ul
         id={idLista}
         role="listbox"
-        aria-label={`Modelos de ${nombre || 'el proveedor'}`}
+        aria-label={nombre ? `Modelos de ${nombre}` : 'Modelos del proveedor'}
         hidden={!mostrar}
         className="m-0 max-h-64 list-none overflow-y-auto rounded-campo border border-filete bg-white p-1 shadow-sm"
       >
