@@ -14,9 +14,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ### Cambiado
 - El tablero del Inicio solo muestra con nombre a quien aceptó el seguimiento comercial; terminó el riesgo asumido y los datos guardados antes quedan sin cliente.
+- Cierre del rediseño del panel, etapa 10 (docs/11): las tablas que no caben muestran sombra en el borde y «Deslice la tabla a los lados…»; las pestañas se deslizan en una sola fila, con barra fina si hay mouse; el gasto en otra moneda lleva su código («COP»); la ficha del cliente va en dos columnas fijas; «Lo que cobró cada proveedor» va después de lo calculado.
+- Manual del admin (docs/10) con capturas nuevas en `docs/manual-del-admin/`.
 
 ### Corregido
 - El cupo de correo de hoy cuenta los correos que anotó el sistema cuando Brevo no los descuenta de su saldo.
+- Accesibilidad del panel: el nombre de cada sección del menú coincide con lo que se ve y las tablas de Agentes y Casos tienen nombre propio (axe sin fallas en las 27 pantallas).
+- La prueba de tiempo del guardián de la salida tiene un margen que la CI cumple.
 
 ## [0.22.0] - 2026-12-17
 
