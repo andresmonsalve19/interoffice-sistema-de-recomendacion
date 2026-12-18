@@ -2,8 +2,8 @@
  * Tema «Luz del Caribe» para Uptime Kuma (ADR-049): letras, encabezado, tarjetas, botones,
  * campos y la página de estado, con los tokens del panel (apps/admin/src/app/globals.css) y la
  * pantalla «Monitoreo» del diseño. Los colores sueltos de Kuma los cambia `generar.mjs`, que los
- * escribe al construir la imagen en el mismo `tema.css`, ANTES de este archivo: lo de aquí gana. Solo el modo claro:
- * en Ajustes → Apariencia se elige «Claro». Los selectores llevan `html` delante para ganarle al
+ * escribe al construir la imagen en el mismo `tema.css`, ANTES de este archivo: lo de aquí gana.
+ * El modo oscuro va al final, en su sección. Los selectores llevan `html` delante para ganarle al
  * CSS de Kuma, que carga después.
  */
 
@@ -372,9 +372,10 @@ html .multiselect__option--highlight::after {
   background-color: var(--io-lila);
   color: var(--io-indigo-osc);
 }
-html .multiselect__tag {
-  background-color: var(--io-lila);
-  color: var(--io-indigo-osc);
+/* Las etiquetas elegidas (por ejemplo «200-299»): Kuma les deja el verde; letra blanca. */
+html .multiselect__tag,
+html .multiselect__tag-icon::after {
+  color: #fff;
 }
 
 /* Ajustes: el menú de la izquierda. */
@@ -481,4 +482,211 @@ html .incident {
 }
 html footer {
   color: var(--io-suave);
+}
+
+/* ---------- Modo oscuro ---------- */
+
+/*
+ * Kuma pone `.dark` en el body (Ajustes → Apariencia, o «Automático» con el sistema en oscuro).
+ * El diseño no trae modo oscuro: es la versión «noche» del panel, con su índigo y su verde, letras
+ * claras de al menos 4,5:1 y la misma barra índigo arriba. Las variables van en la raíz para que
+ * también las lean las barras de cada servicio (canvas).
+ */
+/* En el body: también sirve en un navegador sin :has(), que descartaría una lista con él. */
+html body.dark {
+  --beat-empty-color: #34386a;
+  --bs-body-color: #eceef8;
+  --bs-body-color-rgb: 236, 238, 248;
+  --bs-body-bg: #12142c;
+  --bs-border-color: #363a6e;
+  --bs-link-color: #3ccf85;
+  --bs-link-hover-color: #6fe0a6;
+  --io-tinta: #eceef8;
+  --io-suave: #b4b7d4;
+  --io-filete: #363a6e;
+  --io-lila: #23274f;
+  --io-indigo-osc: #fff;
+  --io-acento: #b8bcf5;
+  --io-sombra-boton: 4px 4px 0 rgb(0 0 0 / 0.35);
+}
+/* En la raíz, para las barras de cada servicio (canvas), que leen las variables desde ahí. */
+html:root:has(> body.dark) {
+  --beat-empty-color: #34386a;
+  --bs-body-color: #eceef8;
+  --bs-body-color-rgb: 236, 238, 248;
+  --bs-body-bg: #12142c;
+  --bs-border-color: #363a6e;
+  --bs-link-color: #3ccf85;
+  --bs-link-hover-color: #6fe0a6;
+  --io-tinta: #eceef8;
+  --io-suave: #b4b7d4;
+  --io-filete: #363a6e;
+  --io-lila: #23274f;
+  --io-indigo-osc: #fff;
+  --io-acento: #b8bcf5;
+  --io-sombra-boton: 4px 4px 0 rgb(0 0 0 / 0.35);
+}
+html body.dark {
+  background-color: #12142c;
+  color: var(--io-tinta);
+}
+html body.dark a:not(.btn) {
+  color: #3ccf85;
+}
+html body.dark a:not(.btn):hover {
+  color: #6fe0a6;
+}
+/* Letra blanca sobre los rellenos de color (Kuma les pone una casi negra en oscuro). */
+html body.dark .bg-primary,
+html body.dark .nav-pills .nav-link.active,
+html body.dark .multiselect__tag,
+html body.dark .btn-check:checked + .btn-outline-primary,
+html body.dark .btn-check:checked + .btn-outline-normal,
+html body.dark .alert.bg-info,
+html body.dark .alert.bg-primary,
+html body.dark .alert.bg-danger {
+  color: #fff;
+}
+/* Las opciones elegidas de Ajustes → Apariencia (Kuma les pone negro con más peso). */
+html body.dark .btn-check:checked + .btn-outline-primary,
+html body.dark .btn-check:active + .btn-outline-primary {
+  color: #fff !important;
+}
+/* Rojos, grises y verdes del modo claro que no se leen sobre la noche. */
+html body.dark .text-danger,
+html body.dark .btn-outline-danger {
+  border-color: #ff7a70;
+  color: #ff7a70 !important;
+}
+/*
+ * «Eliminar» del menú de acciones, al pasar el mouse: letra oscura sobre el rojo claro. La clase
+ * repetida da el peso para ganarle a la regla de Kuma, que lleva su atributo [data-v-…].
+ */
+html body.dark .actions-wrapper .dropdown-item.dropdown-item.text-danger:hover,
+html body.dark .actions-wrapper .dropdown-item.dropdown-item.text-danger:hover svg {
+  color: #12142c !important;
+}
+html body.dark .btn-outline-danger:hover {
+  background-color: #ff7a70;
+  color: #12142c !important;
+}
+html body.dark .text-secondary,
+html body.dark .text-muted,
+html body.dark .btn-outline-secondary {
+  border-color: var(--io-suave);
+  color: var(--io-suave) !important;
+}
+html body.dark .text-primary,
+html body.dark .text-success {
+  color: #3ccf85 !important;
+}
+/* La URL del monitor (y «Push:») y los fragmentos de código de las ayudas. */
+html body.dark .monitor-id {
+  color: var(--io-suave);
+}
+html body.dark .url,
+html body.dark .url a {
+  color: #3ccf85;
+}
+html body.dark code {
+  color: #ff9bd0;
+}
+/* El selector de fechas: el verde de acción con letra blanca. */
+html body.dark .dp__theme_dark {
+  --dp-primary-color: #00843f;
+}
+html body.dark :focus-visible {
+  outline-color: #3ccf85;
+}
+html body.dark .shadow-box,
+html body.dark .modal-content,
+html body.dark .dropdown-menu,
+html body.dark .bottom-nav {
+  background-color: #1a1d3d;
+}
+html body.dark .bottom-nav a.router-link-exact-active,
+html body.dark .bottom-nav a.active {
+  color: var(--io-acento) !important;
+}
+html body.dark .monitor-list .item:hover {
+  background-color: #23274f;
+}
+html body.dark .monitor-list .item.active,
+html body.dark .monitor-list .item.active:hover {
+  box-shadow: inset 4px 0 0 var(--io-acento);
+}
+html body.dark .stats h4,
+html body.dark .group-title {
+  color: var(--io-acento);
+}
+/* Botones: el verde de acción con letra blanca, como en el claro (el verde vivo no llega a 4,5:1). */
+html body.dark .btn-primary,
+html body.dark .btn-success,
+html body.dark .btn.btn-primary:disabled {
+  background-color: var(--io-accion);
+  border-color: var(--io-accion);
+}
+html body.dark .btn-primary:hover,
+html body.dark .btn-primary:focus,
+html body.dark .btn-primary:active,
+html body.dark .btn-success:hover,
+html body.dark .btn-success:focus,
+html body.dark .btn-success:active {
+  background-color: var(--io-accion-osc);
+  border-color: var(--io-accion-osc);
+}
+html body.dark .btn-secondary,
+html body.dark .btn-outline-primary,
+html body.dark .btn-outline-normal,
+html body.dark .btn-normal {
+  background-color: transparent;
+  border-color: var(--io-acento);
+  color: #e3e5ff;
+}
+html body.dark .btn-secondary:hover,
+html body.dark .btn-outline-primary:hover,
+html body.dark .btn-outline-normal:hover,
+html body.dark .btn-normal:hover,
+html body.dark .btn-outline-normal.active {
+  background-color: #23274f;
+  border-color: var(--io-acento);
+  color: #fff;
+}
+html body.dark .form-control,
+html body.dark .form-select,
+html body.dark .multiselect__tags,
+html body.dark .multiselect__input,
+html body.dark .multiselect__single {
+  border-color: #7b7fa8;
+  background-color: #12142c;
+  color: var(--io-tinta);
+}
+html body.dark .settings-menu .menu-item.active,
+html body.dark .settings-menu .active .menu-item {
+  border-left-color: var(--io-acento) !important;
+}
+/* Página de estado: la franja y el texto del estado, en tonos que se leen sobre la noche. */
+html body.dark .overall-status {
+  border-left-color: #00a551;
+}
+html body.dark .overall-status:has(.danger) {
+  border-left-color: #e5534b;
+}
+html body.dark .overall-status:has(.warning) {
+  border-left-color: #f0a54a;
+}
+html body.dark .overall-status:has(.maintenance) {
+  border-left-color: var(--io-acento);
+}
+html body.dark .overall-status .ok {
+  color: #3ccf85;
+}
+html body.dark .overall-status .danger {
+  color: #ff7a70;
+}
+html body.dark .overall-status .warning {
+  color: #f0a54a;
+}
+html body.dark .overall-status .maintenance {
+  color: var(--io-acento);
 }

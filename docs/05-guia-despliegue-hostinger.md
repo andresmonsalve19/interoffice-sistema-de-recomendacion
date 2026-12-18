@@ -344,7 +344,7 @@ Decisiones en [ADR-034](adr/034-monitoreo.md); lo que falta decidir, en [context
 7. **La configuración de Kuma no va en el backup** (vive en el volumen `kuma-datos`). Anota los monitores en el gestor de contraseñas o en esta guía: si se pierde el VPS, se vuelven a crear a mano, y luego se corre otra vez `interoffice-respaldos aviso` con la nueva URL y se cambian `KUMA_PUSH_RETENCION`, `KUMA_PUSH_CORREOS` y `KUMA_PUSH_IA` en el `.env`.
 8. Kuma está en el mismo VPS: si el VPS se cae, no avisa. El chequeo desde afuera queda en B77.
 9. **Tema del panel** (desde la 0.25, [ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Llega solo con el despliegue: no hay que instalar nada.
-   - En Kuma, Ajustes → Apariencia, elige el tema **«Claro»**. El tema del panel es solo para el modo claro.
+   - En Kuma, Ajustes → Apariencia, elige **«Claro»**, **«Oscuro»** o **«Automático»**: el tema tiene las dos versiones. Ese ajuste se guarda en cada navegador.
    - Si Kuma se sigue viendo verde claro, recarga la página sin caché (Ctrl + F5).
 10. **Monitores «Chat con la IA» y «Envío de cotizaciones»** ([ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Cada 5 minutos la API revisa que el asesor pueda responder (el worker se lo pasa a Kuma), y el worker revisa que el correo responda y que no haya cotizaciones atascadas.
    - Crea dos monitores de tipo **Push**: «Chat con la IA» y «Envío de cotizaciones», cada uno con un intervalo de **600 segundos**. Así, una revisión que se pierda no lo marca caído.

@@ -37,7 +37,7 @@ Lo que se confirmó:
 ## Decisión
 
 1. **Un tema para todo Kuma, en dos partes** (`infra/kuma/tema/`).
-   - `generar.mjs` lee el CSS de la imagen oficial. Por cada regla del modo claro que usa un color de su tabla (`COLORES`), escribe la misma regla solo con esas declaraciones y el color del panel.
+   - `generar.mjs` lee el CSS de la imagen oficial. Por cada regla que usa un color de su tabla, escribe la misma regla solo con esas declaraciones y el color del panel: `COLORES` para el modo claro y `COLORES_OSCURO` para el oscuro.
      - Conserva los `@media` y la transparencia.
      - Omite el modo oscuro, las animaciones y los comentarios.
      - Antepone `html` a cada selector, para ganarle al CSS de Kuma, que carga después.
@@ -48,7 +48,7 @@ Lo que se confirmó:
      - las variables de las barras con los colores del diseño (verde `#00A551`, naranja `#C26A00`, rojo `#B3261E`);
      - el estado general con la franja del color de su estado;
      - el logo de Interoffice en lugar del que se suba a la página de estado.
-   - Solo el modo claro: en Ajustes → Apariencia se elige «Claro».
+   - El modo oscuro (Ajustes → Apariencia, o «Automático» con el sistema en oscuro) tiene su versión «noche»: el diseño no la trae, y el usuario pidió el 2026-12-18 que se leyera bien. `COLORES_OSCURO` traduce los colores oscuros de Kuma a fondos y filetes índigo muy oscuros, y `base.css` cambia las letras a tonos claros con al menos 4,5:1, deja el verde de acción en los botones y la misma barra índigo arriba.
 2. **El tema viaja con los archivos del despliegue, sin tocar Kuma.**
    - La imagen `despliegue` tiene una etapa con la **misma** imagen oficial de Kuma. `armar.mjs` deja en `caddy/kuma/`:
      - `index.html` con un `<link>` al tema;
