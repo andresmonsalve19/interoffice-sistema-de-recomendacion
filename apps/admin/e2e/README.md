@@ -7,7 +7,8 @@ teclado, el código de 6 casillas y el cajón del celular. No van en CI.
 ## Cómo correrlas
 
 1. Levantar PostgreSQL con la semilla y la API con `ADMIN_ORIGEN` igual a la dirección del panel y
-   el secreto de prueba de Turnstile (`TURNSTILE_SECRET=1x0000000000000000000000000000000AA`).
+   el secreto de prueba de Turnstile (`TURNSTILE_SECRET=1x0000000000000000000000000000000AA`). Para
+   `costos.e2e.ts`, también `COSTOS_LLAVE_PUBLICA_FILE` con una llave pública RSA de prueba (PEM).
 2. Levantar el panel: `API_DESARROLLO_URL=http://localhost:<puerto de la API> pnpm --filter @interoffice/admin dev`.
 3. Correr:
    `E2E_PANEL_URL=http://localhost:3002 E2E_DATABASE_URL=<url de la base local> pnpm --filter @interoffice/admin e2e`.

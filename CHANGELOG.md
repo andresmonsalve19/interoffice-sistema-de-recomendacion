@@ -10,6 +10,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Quien entra con una autorización anterior la acepta antes de usar el asesor; la API tampoco deja usarlo antes.
 - Página «Política de tratamiento de datos» en la web.
 - «Lo que cobró cada proveedor» en el gasto de la IA: el cobro real leído de la cuenta de OpenAI, Anthropic y Google, junto al calculado ([ADR-046](docs/adr/046-gasto-real-de-los-proveedores.md)).
+- Conectar el gasto real de cada proveedor desde el panel, con una guía paso a paso y la clave cifrada para el lector; «Leer ahora». El lector tiene su propio rol de la BD y solo sale a internet hacia los proveedores ([ADR-047](docs/adr/047-conexion-del-gasto-real-desde-el-panel.md)).
 
 ### Cambiado
 - El tablero del Inicio solo muestra con nombre a quien aceptó el seguimiento comercial; terminó el riesgo asumido y los datos guardados antes quedan sin cliente.
