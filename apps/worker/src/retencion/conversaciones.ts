@@ -20,7 +20,10 @@ import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   COLA_RETENCION_CONVERSACIONES,
   CRON_RETENCION_CONVERSACIONES,
+  IP_EVALUACION,
   limiteBorradoHasta,
+  SEGUIMIENTO_RIESGO_ASUMIDO,
+  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
   ZONA_RETENCION_CONVERSACIONES,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
@@ -152,8 +155,43 @@ async function borrarDatosTablero(bd: ClientePrisma, limite: Date): Promise<numb
       where: { carritoAt: { lt: limite } },
       data: { carritoAt: null },
     }),
+    // La huella de la conexión de las sesiones sin uso en 90 días (ADR-045): la sesión queda,
+    // sin decir desde dónde entró. Las de las evaluaciones llevan una marca, no una huella.
+    bd.clientSession.updateMany({
+      where: { ultimoUsoAt: { lt: limite }, ipHash: { notIn: ['', IP_EVALUACION] } },
+      data: { ipHash: '' },
+    }),
   ]);
-  return tablero.reduce((suma, r) => suma + r.count, 0);
+  const desvinculados = await desvincularSinSeguimiento(bd);
+  return tablero.reduce((suma, r) => suma + r.count, 0) + desvinculados;
+}
+
+/**
+ * Quita el cliente y la conversación de los cambios del carrito y los clics que no tienen el
+ * seguimiento comercial (ADR-045): de un cliente que no lo aceptó o lo retiró, o de antes de que
+ * lo aceptara. Repara lo que una versión vieja del sistema (un despliegue a medias, una vuelta
+ * atrás) haya guardado con nombre. Repetirla no cambia nada.
+ */
+async function desvincularSinSeguimiento(bd: ClientePrisma): Promise<number> {
+  if (SEGUIMIENTO_RIESGO_ASUMIDO) return 0;
+  const versiones = [...VERSIONES_AUTORIZACION_CON_SEGUIMIENTO];
+  const [carrito, clics] = await Promise.all([
+    bd.$executeRaw`
+      UPDATE "CartEvent" e SET "clientId" = NULL, "conversationId" = NULL
+      FROM "Client" cl
+      WHERE cl.id = e."clientId"
+        AND (cl."seguimientoVersion" IS NULL
+          OR NOT (cl."seguimientoVersion" = ANY(${versiones}::text[]))
+          OR e."createdAt" < cl."seguimientoAt")`,
+    bd.$executeRaw`
+      UPDATE "ContactClick" k SET "clientId" = NULL, "conversationId" = NULL
+      FROM "Client" cl
+      WHERE cl.id = k."clientId"
+        AND (cl."seguimientoVersion" IS NULL
+          OR NOT (cl."seguimientoVersion" = ANY(${versiones}::text[]))
+          OR k."createdAt" < cl."seguimientoAt")`,
+  ]);
+  return carrito + clics;
 }
 
 const OPCIONES_COLA = {

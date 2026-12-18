@@ -8,6 +8,7 @@ import {
   normalizarDocumento,
   tieneInvisibles,
   VERSION_HABEAS_DATA,
+  VERSION_SEGUIMIENTO,
 } from '@interoffice/shared';
 import type { DetalleError } from './api';
 
@@ -64,6 +65,8 @@ export interface DatosRegistro extends DatosDocumento, DatosContrasenaNueva {
   nombre: string;
   correo: string;
   autorizaDatos: boolean;
+  /** La casilla aparte y opcional del seguimiento comercial. */
+  aceptaSeguimiento: boolean;
 }
 
 export type Errores = Partial<
@@ -174,6 +177,9 @@ export interface Registro extends Documento {
   autorizaDatos: true;
   /** Versión del texto que vio la persona: la API la compara con la suya (docs/03 §28). */
   versionAutorizacion: string;
+  aceptaSeguimiento: boolean;
+  /** Va solo si aceptó el seguimiento: la versión del texto de esa casilla. */
+  versionSeguimiento?: string;
 }
 
 /** Revisa todo el registro: documento, nombre, correo, contraseña y la autorización de datos. */
@@ -212,6 +218,8 @@ export function revisarRegistro(
       contrasena: datos.contrasena,
       autorizaDatos: true,
       versionAutorizacion: VERSION_HABEAS_DATA,
+      aceptaSeguimiento: datos.aceptaSeguimiento,
+      ...(datos.aceptaSeguimiento ? { versionSeguimiento: VERSION_SEGUIMIENTO } : {}),
     },
   };
 }

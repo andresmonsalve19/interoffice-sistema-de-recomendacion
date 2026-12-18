@@ -6,6 +6,7 @@ import {
   CORREO_REMITENTE_DESARROLLO,
   leerEntorno,
   leerEntornoCorreo,
+  leerEntornoCostos,
   leerEntornoEmbeddings,
   leerEntornoImportaciones,
   SMTP_URL_DESARROLLO,
@@ -207,5 +208,16 @@ describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
     expect(mala.BREVO_API_KEY).toBeUndefined();
     expect(mala.BREVO_API_KEY_MALA).toBe(true);
     expect(leerEntornoCorreo({ ...base, BREVO_API_KEY: '' }).BREVO_API_KEY).toBeUndefined();
+  });
+
+  it('el contenedor del gasto real solo lee la BD, Sentry y la ruta de su llave (ADR-047)', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@db:5432/x' };
+    const costos = leerEntornoCostos({
+      ...base,
+      COSTOS_LLAVE_PRIVADA_FILE: '/run/secrets/costos_llave_privada',
+      SMTP_URL: 'smtps://u:p@correo:465',
+    });
+    expect(costos.COSTOS_LLAVE_PRIVADA_FILE).toBe('/run/secrets/costos_llave_privada');
+    expect(costos).not.toHaveProperty('SMTP_URL');
   });
 });

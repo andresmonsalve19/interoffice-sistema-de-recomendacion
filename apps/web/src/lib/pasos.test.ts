@@ -14,7 +14,15 @@ const error = (codigo: string, estado = 400, detalles: ErrorApi['detalles'] = []
 
 describe('pasoInicial', () => {
   it('con sesión entra y sin sesión pide el documento', () => {
-    expect(pasoInicial({ estado: 'ACCESO', nombre: 'Ana', huella: 'h', etiqueta: 'e' })).toEqual({
+    expect(
+      pasoInicial({
+        estado: 'ACCESO',
+        nombre: 'Ana',
+        huella: 'h',
+        etiqueta: 'e',
+        autorizacionPendiente: false,
+      }),
+    ).toEqual({
       tipo: 'entrar',
     });
     expect(pasoInicial({ estado: 'SIN_SESION' })).toEqual({

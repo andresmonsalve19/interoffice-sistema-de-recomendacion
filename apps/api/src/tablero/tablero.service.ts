@@ -18,6 +18,7 @@ import {
 } from '../gasto/periodos.js';
 import {
   conSeguimiento,
+  desdeSeguimiento,
   conversacionesDel,
   cotizacionesDel,
   enColombia,
@@ -516,20 +517,30 @@ export class TableroService {
     const total = (grupos: { _sum: { destinatarios: number | null } }[]) =>
       grupos.reduce((suma, g) => suma + (g._sum.destinatarios ?? 0), 0);
     const mayor = porDia[0];
+    const enviadosHoy = total(hoyPorTipo);
     return {
       cupoDiario: cupo?.cupo ?? CUPO_DIARIO_CORREOS,
       avisoPct: PCT_AVISO_CUPO_CORREOS,
-      /** La lectura de Brevo de hoy, o `null` si no hay clave o aún no se leyó. */
+      /**
+       * La lectura de Brevo de hoy, o `null` si no hay clave o aún no se leyó. `usados` es el mayor
+       * entre lo que descontó Brevo y lo que anotó el sistema: el saldo del plan gratis no bajó con
+       * los correos por SMTP (2026-12-17). `segun` dice de dónde salió el número.
+       */
       hoy: cupo
-        ? {
-            usados: cupo.cupo - cupo.restantes,
-            restantes: cupo.restantes,
-            leidoAt: cupo.leidoAt,
-            avisado: cupo.avisadoAt !== null,
-          }
+        ? (() => {
+            const deBrevo = cupo.cupo - cupo.restantes;
+            const usados = Math.max(deBrevo, enviadosHoy);
+            return {
+              usados,
+              restantes: Math.max(0, cupo.cupo - usados),
+              leidoAt: cupo.leidoAt,
+              avisado: cupo.avisadoAt !== null,
+              segun: deBrevo >= enviadosHoy ? ('BREVO' as const) : ('SISTEMA' as const),
+            };
+          })()
         : null,
       hoyPorTipo: tipos(hoyPorTipo),
-      hoyEnviados: total(hoyPorTipo),
+      hoyEnviados: enviadosHoy,
       periodoPorTipo: tipos(periodo),
       periodoEnviados: total(periodo),
       diaConMas: mayor
@@ -757,6 +768,7 @@ export class TableroService {
         LEFT JOIN "Conversation" c ON c.id = k."conversationId"
         -- Quien no puede salir con nombre queda como «Sin identificar».
         LEFT JOIN "Client" cl ON cl.id = k."clientId" AND ${seguimiento}
+          AND ${desdeSeguimiento(this.seguimiento, Prisma.sql`k."createdAt"`)}
         LEFT JOIN "PriceList" pl ON pl.id = cl."priceListId"
         LEFT JOIN LATERAL (
           SELECT q.id, q."numero" FROM "Quote" q

@@ -54,6 +54,8 @@ export default function PaginaCliente() {
   const cliente = useConsulta<ClienteDetalle>(valido ? `clientes/${segmento(id)}` : null);
   const listas = useConsulta<{ filas: Lista[] }>('listas');
   useTitulo(cliente.datos?.nombre ?? null, 'Clientes');
+  /** La sección queda con el aviso tras retirarlo, para que el foco no se pierda. */
+  const [seguimientoRetirado, setSeguimientoRetirado] = useState(false);
 
   const volver = <EnlaceRegreso href="/clientes" destino="Clientes" />;
   if (!valido) {
@@ -120,6 +122,15 @@ export default function PaginaCliente() {
             />
             <div className="flex min-w-0 flex-[2_1_300px] flex-col gap-[18px]">
               <Registro cliente={datos} />
+              {datos.seguimientoVersion || seguimientoRetirado ? (
+                <RetirarSeguimiento
+                  cliente={datos}
+                  alRetirar={() => {
+                    setSeguimientoRetirado(true);
+                    cliente.recargar();
+                  }}
+                />
+              ) : null}
               <Contrasena idCliente={datos.id} />
               <Eliminar cliente={datos} />
             </div>
@@ -256,7 +267,8 @@ function DatosCliente({
           del cliente. Su contraseña se maneja aparte, en «Contraseña».
         </p>
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
+        {/* Dos columnas fijas: con «auto-fit» a veces quedaban tres y la lista se cortaba. */}
+        <div className="grid items-start gap-3.5 min-[560px]:grid-cols-2">
           <div className="col-span-full">
             <Campo
               etiqueta="Nombre o razón social"
@@ -437,6 +449,12 @@ function Registro({ cliente }: { cliente: ClienteDetalle }) {
             ? `Aceptada el ${fechaHora(cliente.habeasDataAt)}${cliente.habeasDataVersion ? ` (versión ${cliente.habeasDataVersion})` : ''}`
             : 'Sin registro'}
         </dd>
+        <dt className="font-semibold">Seguimiento comercial</dt>
+        <dd className="m-0 text-suave">
+          {cliente.seguimientoAt
+            ? `Aceptado el ${fechaHora(cliente.seguimientoAt)}${cliente.seguimientoVersion ? ` (versión ${cliente.seguimientoVersion})` : ''}`
+            : 'No lo ha aceptado: no sale con nombre en el tablero'}
+        </dd>
         <dt className="font-semibold">Cotizaciones</dt>
         <dd className="cifra m-0 text-suave">{numero(cliente.cotizaciones)}</dd>
         <dt className="font-semibold">Creado</dt>
@@ -600,6 +618,93 @@ function Contrasena({ idCliente }: { idCliente: string }) {
               onClick={() => cambiar('borrar')}
             >
               Borrar
+            </Boton>
+          </>
+        }
+      />
+    </Seccion>
+  );
+}
+
+/**
+ * Retira el seguimiento comercial cuando el cliente lo pide (Ley 1581, revocación; ADR-045):
+ * deja de salir con nombre en el tablero y lo guardado con su nombre queda solo como cifras.
+ */
+function RetirarSeguimiento({
+  cliente,
+  alRetirar,
+}: {
+  cliente: ClienteDetalle;
+  alRetirar: () => void;
+}) {
+  const { pedir } = useSesion();
+  const [confirmando, setConfirmando] = useState(false);
+  const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const { ocupado, ejecutar } = useEnvio();
+  const aviso = useRef<HTMLDivElement>(null);
+  const retirado = !cliente.seguimientoVersion;
+
+  function retirar() {
+    void ejecutar(async () => {
+      setMensaje(null);
+      try {
+        await pedir(`clientes/${segmento(cliente.id)}/retirar-seguimiento`, {
+          metodo: 'POST',
+          accion: 'retirar el seguimiento comercial',
+        });
+        setConfirmando(false);
+        setMensaje({ texto: 'Seguimiento comercial retirado.', tono: 'exito' });
+        alRetirar();
+        // El botón desaparece: el foco pasa al aviso.
+        requestAnimationFrame(() => aviso.current?.focus());
+      } catch (error) {
+        setConfirmando(false);
+        setMensaje(resultadoDeError(error));
+      }
+    });
+  }
+
+  return (
+    <Seccion titulo="Seguimiento comercial">
+      <p className={AYUDA}>
+        {retirado ? 'Ya no tiene el seguimiento. ' : null}Si el cliente pide que no lo contacten
+        más, retire aquí su permiso. Deja de salir con su nombre en el Inicio, y lo que hizo en el
+        asesor queda solo en las cifras. Para volver a darlo, el cliente tendría que aceptarlo otra
+        vez.
+      </p>
+      <div ref={aviso} tabIndex={-1} className="outline-none">
+        <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
+      </div>
+      {retirado ? null : (
+        <div>
+          <Boton variante="secundario" onClick={() => setConfirmando(true)}>
+            Retirar el seguimiento…
+          </Boton>
+        </div>
+      )}
+      <Dialogo
+        abierto={confirmando}
+        alCerrar={() => {
+          if (!ocupado) setConfirmando(false);
+        }}
+        tamano="chico"
+        icono="alerta"
+        titulo={`¿Retirar el seguimiento comercial de ${cliente.nombre}?`}
+        descripcion="Lo que hizo en el asesor deja de verse con su nombre. No se puede deshacer desde el panel."
+        ocupado={ocupado}
+        pie={
+          <>
+            <Boton
+              variante="secundario"
+              onClick={() => {
+                if (!ocupado) setConfirmando(false);
+              }}
+              aria-disabled={ocupado || undefined}
+            >
+              Cancelar
+            </Boton>
+            <Boton ocupado={ocupado} textoOcupado="Retirando…" onClick={retirar}>
+              Retirar
             </Boton>
           </>
         }

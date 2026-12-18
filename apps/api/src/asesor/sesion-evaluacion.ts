@@ -1,6 +1,5 @@
 /**
- * El `ipHash` de las sesiones del set dorado, del optimizador y de «volver a medir»
- * (`evaluacion.service`): no es una conexión real. Aparte de `chat.service` para que el carrito lo
- * use sin un ciclo de importaciones.
+ * El `ipHash` de las sesiones de las evaluaciones (`evaluacion.service`): no es una conexión real.
+ * Vive en `@interoffice/shared` para que el worker no borre la marca (ADR-045).
  */
-export const IP_EVALUACION = 'evaluacion';
+export { IP_EVALUACION } from '@interoffice/shared';

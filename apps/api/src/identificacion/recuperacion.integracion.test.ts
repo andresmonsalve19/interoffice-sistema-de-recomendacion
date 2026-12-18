@@ -1,3 +1,4 @@
+import { VERSION_HABEAS_DATA } from '@interoffice/shared';
 import { createHash, randomInt } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -87,6 +88,11 @@ describe.skipIf(!conBd)('Recuperación de la contraseña contra la BD', { timeou
       conDocumento(cliente.documento, CONTRASENA_PRUEBA),
     );
     expect(creada.statusCode).toBe(200);
+    // Con la autorización vigente: sin ella, el asesor no deja ver sus conversaciones.
+    await bd.client.update({
+      where: { id: cliente.id },
+      data: { habeasDataAt: new Date(), habeasDataVersion: VERSION_HABEAS_DATA },
+    });
     await bd.clientSession.updateMany({
       where: { clientId: cliente.id },
       data: { revokedAt: new Date() },

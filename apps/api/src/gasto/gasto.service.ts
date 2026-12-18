@@ -4,7 +4,7 @@ import {
   AgenteIA,
   type ClientePrisma,
   Prisma,
-  type ProveedorIA,
+  ProveedorIA,
 } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -40,6 +40,11 @@ export interface OpcionesGasto {
   maxTotal: number;
   /** La hora actual (las pruebas la fijan). */
   ahora: () => Date;
+  /**
+   * La llave pública del gasto real (ADR-047), solo para las pruebas. Sin ella se lee el archivo
+   * de `COSTOS_LLAVE_PUBLICA_FILE`.
+   */
+  llavePublicaCostos?: () => string | null;
 }
 
 export const OPCIONES_GASTO = Symbol('OPCIONES_GASTO');
@@ -53,6 +58,18 @@ export const OPCIONES_GASTO_DEFECTO: OpcionesGasto = {
   maxTotal: 10,
   ahora: () => new Date(),
 };
+
+/** Un «Leer ahora» sin atender en este tiempo quiere decir que el lector no responde. */
+export const PEDIDO_ATRASADO_MS = 5 * 60_000;
+
+/** El pedido de lectura todavía sin atender: posterior a la última vuelta, buena o con error. */
+function pendiente(
+  lectura: { pedidoAt: Date | null; leidoAt: Date | null; errorAt: Date | null } | null,
+): Date | null {
+  if (!lectura?.pedidoAt) return null;
+  const ultima = Math.max(lectura.leidoAt?.getTime() ?? 0, lectura.errorAt?.getTime() ?? 0);
+  return lectura.pedidoAt.getTime() > ultima ? lectura.pedidoAt : null;
+}
 
 /** Conversaciones más costosas del mes que muestra el tablero. */
 export const MAX_CONVERSACIONES = 10;
@@ -257,6 +274,92 @@ export class GastoService {
             topeAlcanzado: topeAlcanzado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
           }
         : null,
+    };
+  }
+
+  /**
+   * El gasto real de la IA en el periodo (ADR-046): lo que cobró cada proveedor según su cuenta
+   * (`CostoProveedor`, que llena el worker), junto a lo que calculó el sistema para los mismos
+   * días. Los proveedores cuentan por día UTC: el periodo se toma en días UTC, no de Colombia,
+   * para comparar lo mismo. El monto va en la moneda del proveedor, sin convertir.
+   */
+  async realDeProveedores(elegido: PeriodoGasto | null = null) {
+    const p = periodos(this.opciones.ahora());
+    const { desde, hasta } = (elegido ?? periodoPorDefecto(p)).rango;
+    const inicio = new Date(`${desde}T00:00:00Z`);
+    const ultimo = new Date(`${hasta}T00:00:00Z`);
+    const fin = new Date(ultimo.getTime() + 24 * 60 * 60_000);
+    const enDias = { dia: { gte: inicio, lte: ultimo } };
+    const [totales, servicios, estimado, lecturas, credenciales] = await Promise.all([
+      this.bd.costoProveedor.groupBy({
+        by: ['proveedor', 'moneda'],
+        where: enDias,
+        _sum: { monto: true },
+        orderBy: [{ proveedor: 'asc' }, { moneda: 'asc' }],
+      }),
+      this.bd.costoProveedor.groupBy({
+        by: ['proveedor', 'servicio', 'moneda'],
+        where: { ...enDias, servicio: { not: '' } },
+        _sum: { monto: true },
+        orderBy: [{ proveedor: 'asc' }, { servicio: 'asc' }],
+      }),
+      this.bd.usageEvent.groupBy({
+        by: ['proveedor'],
+        where: { createdAt: { gte: inicio, lt: fin } },
+        _sum: { costoUsd: true },
+      }),
+      this.bd.lecturaCosto.findMany(),
+      this.bd.credencialCosto.findMany({
+        select: { proveedor: true, ultimos4: true, tabla: true, actualizadoAt: true },
+      }),
+    ]);
+    const monto = (v: Prisma.Decimal | null) => (v ?? new Prisma.Decimal(0)).toFixed(6);
+    return {
+      desde,
+      hasta,
+      proveedores: Object.values(ProveedorIA).map((proveedor) => {
+        const lectura = lecturas.find((l) => l.proveedor === proveedor) ?? null;
+        const credencial = credenciales.find((c) => c.proveedor === proveedor) ?? null;
+        return {
+          proveedor,
+          /** Con credencial pegada en el panel (ADR-047): solo sus últimos 4 y la tabla. */
+          conexion: credencial
+            ? {
+                ultimos4: credencial.ultimos4,
+                tabla: credencial.tabla,
+                actualizadoAt: credencial.actualizadoAt,
+              }
+            : null,
+          /** «Leer ahora» pendiente: posterior a la última lectura (buena o con error). */
+          pedidoAt: pendiente(lectura),
+          /**
+           * Pendiente hace más de 5 minutos: el lector (`worker-costos`) no está respondiendo. El
+           * panel lo dice y deja pedir otra vez.
+           */
+          pedidoAtrasado:
+            (pendiente(lectura)?.getTime() ?? Infinity) <
+            this.opciones.ahora().getTime() - PEDIDO_ATRASADO_MS,
+          /** Sin ninguna lectura buena todavía (sin conectar, o esperando la primera). */
+          leido: lectura?.leidoAt !== null && lectura?.leidoAt !== undefined,
+          leidoAt: lectura?.leidoAt ?? null,
+          /** El último día terminado (UTC) con datos; los últimos pueden cambiar todavía. */
+          datosHasta: lectura?.datosHasta?.toISOString().slice(0, 10) ?? null,
+          /** El primer día con datos: antes no se leyó (no es un cobro de cero). */
+          cubreDesde: lectura?.cubreDesde?.toISOString().slice(0, 10) ?? null,
+          /** El tipo del último error, si es posterior a la última lectura buena. */
+          error:
+            lectura?.error && (!lectura.leidoAt || (lectura.errorAt ?? 0) > lectura.leidoAt)
+              ? { tipo: lectura.error, at: lectura.errorAt }
+              : null,
+          totales: totales
+            .filter((t) => t.proveedor === proveedor)
+            .map((t) => ({ moneda: t.moneda, monto: monto(t._sum.monto) })),
+          servicios: servicios
+            .filter((s) => s.proveedor === proveedor)
+            .map((s) => ({ servicio: s.servicio, moneda: s.moneda, monto: monto(s._sum.monto) })),
+          estimadoUsd: num(estimado.find((e) => e.proveedor === proveedor)?._sum.costoUsd),
+        };
+      }),
     };
   }
 

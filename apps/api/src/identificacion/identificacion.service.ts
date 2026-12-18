@@ -8,9 +8,11 @@ import {
   RUTA_RESTABLECER,
   type SesionCliente,
   VERSION_HABEAS_DATA,
+  VERSION_SEGUIMIENTO,
   VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
+import { desvincularSeguimiento } from '../datos-tablero/seguimiento.js';
 import { nuevoToken, sha256 } from '../auth-admin/codigos.js';
 import {
   normalizarParaComparar,
@@ -63,6 +65,8 @@ export interface Registro extends Identificacion {
   nombre: string;
   correo: string;
   contrasena: string;
+  /** Aceptó la casilla aparte del seguimiento comercial. */
+  aceptaSeguimiento: boolean;
 }
 
 type Consultas = Pick<ClientePrisma, 'clientSession' | 'priceList'>;
@@ -351,6 +355,9 @@ export class IdentificacionService {
             origen: 'REGISTRO',
             habeasDataAt: ahora,
             habeasDataVersion: VERSION_HABEAS_DATA,
+            ...(datos.aceptaSeguimiento
+              ? { seguimientoAt: ahora, seguimientoVersion: VERSION_SEGUIMIENTO }
+              : {}),
             contrasenaHash: hash,
             contrasenaAt: ahora,
           },
@@ -361,6 +368,8 @@ export class IdentificacionService {
             priceListId: true,
             activo: true,
             origen: true,
+            habeasDataVersion: true,
+            seguimientoVersion: true,
           },
         });
         await this.auditoria.registrarCambio(
@@ -604,7 +613,75 @@ export class IdentificacionService {
       nombre: cliente.nombre,
       huella,
       etiqueta: this.huellas.etiquetaCliente(sesion.clienteVerificadoId),
+      autorizacionPendiente: sesion.autorizacionPendiente === true,
     };
+  }
+
+  /**
+   * Acepta la autorización vigente y decide la casilla del seguimiento (B94 punto 20). Solo
+   * cambia algo si el cliente tenía otra versión: si ya tiene la vigente (otra pestaña la aceptó)
+   * devuelve el estado sin tocar nada, así una pestaña vieja no retira el seguimiento sin querer;
+   * retirarlo después es una acción del panel. Con límite por sesión; sin sesión, 401.
+   */
+  async aceptarAutorizacion(
+    token: string | null,
+    aceptaSeguimiento: boolean,
+  ): Promise<SesionCliente> {
+    const sesion = await this.sesiones.sesionValidada(token);
+    if (!sesion) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+    await this.limitador.consumir([{ regla: REGLAS.autorizacionSesion, valor: sesion.id }]);
+    const ahora = new Date(this.reloj());
+    await this.bd.$transaction(async (tx) => {
+      // En fila: dos aceptaciones a la vez (o una supresión) no se pisan.
+      const filas = await tx.$queryRaw<
+        {
+          habeasDataVersion: string | null;
+          seguimientoVersion: string | null;
+          seguimientoAt: Date | null;
+        }[]
+      >`
+        SELECT "habeasDataVersion", "seguimientoVersion", "seguimientoAt" FROM "Client"
+        WHERE id = ${sesion.clienteVerificadoId}::uuid FOR UPDATE`;
+      const fila = filas[0];
+      if (!fila) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
+      if (fila.habeasDataVersion === VERSION_HABEAS_DATA) return;
+      const antes = {
+        habeasDataVersion: fila.habeasDataVersion,
+        seguimientoVersion: fila.seguimientoVersion,
+      };
+      // Si ya tenía el seguimiento vigente, se conserva desde cuándo: lo de ese tiempo sigue
+      // siendo suyo con nombre.
+      const seguimientoAt = !aceptaSeguimiento
+        ? null
+        : fila.seguimientoVersion === VERSION_SEGUIMIENTO && fila.seguimientoAt
+          ? fila.seguimientoAt
+          : ahora;
+      const despues = await tx.client.update({
+        where: { id: sesion.clienteVerificadoId },
+        data: {
+          habeasDataAt: ahora,
+          habeasDataVersion: VERSION_HABEAS_DATA,
+          seguimientoAt,
+          seguimientoVersion: aceptaSeguimiento ? VERSION_SEGUIMIENTO : null,
+        },
+        select: { habeasDataVersion: true, seguimientoVersion: true },
+      });
+      // Sin el seguimiento, lo guardado antes con su nombre deja de ser suyo.
+      if (!aceptaSeguimiento) await desvincularSeguimiento(tx, sesion.clienteVerificadoId);
+      await this.auditoria.registrarCambio(
+        {
+          actorId: null,
+          accion: 'cliente.autorizacion_aceptada',
+          entidad: 'Client',
+          entidadId: sesion.clienteVerificadoId,
+          antes,
+          despues,
+          ip: null,
+        },
+        tx,
+      );
+    });
+    return this.estado(token);
   }
 
   /**

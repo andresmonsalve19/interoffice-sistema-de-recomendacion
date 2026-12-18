@@ -47,7 +47,10 @@ Client_dv_rango
 Client_dv_solo_nit
 Client_email_minusculas
 Client_habeas_data_registro
+Client_seguimiento_completo
 ConversationEval_rubrica_0_a_5
+CostoProveedor_moneda
+CredencialCosto_tabla_solo_google
 EvalRun_versionSet_positivo
 ImportJob_lista_destino
 ImportJob_sha256
@@ -148,6 +151,21 @@ debe_fallar 'No puede crear tablas en public' 'CREATE TABLE public.intruso (id i
 debe_fallar 'No puede alterar tablas' 'ALTER TABLE "Product" ADD COLUMN intruso int' 'must be owner'
 debe_fallar 'No puede vaciar otras tablas' 'TRUNCATE "Product" CASCADE' 'permission denied'
 debe_fallar 'No puede mover el consecutivo de cotizaciones' "SELECT setval('\"Quote_numero_seq\"', 1)" 'permission denied'
+
+echo "Rol del gasto real (ADR-047):"
+esperar_igual 'interoffice_costos no es superusuario' \
+  "$(consulta "SELECT rolsuper FROM pg_roles WHERE rolname = 'interoffice_costos'")" 'f'
+esperar_igual 'interoffice_costos solo ve las tablas del gasto real' \
+  "$(consulta "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege('interoffice_costos', oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') ORDER BY relname COLLATE \"C\"")" \
+  "$(printf 'CostoProveedor\nCredencialCosto\nLecturaCosto')"
+esperar_igual 'interoffice_costos: hasta 3 conexiones' \
+  "$(consulta "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'interoffice_costos'")" '3'
+esperar_igual 'interoffice_costos no usa los candados de asesoría ni crea objetos grandes' \
+  "$(consulta "SELECT has_function_privilege('interoffice_costos', 'pg_advisory_lock(bigint)', 'EXECUTE') OR has_function_privilege('interoffice_costos', 'lo_create(oid)', 'EXECUTE')")" 'f'
+esperar_igual 'La aplicación sí usa los candados de asesoría' \
+  "$(consulta "SELECT has_function_privilege(current_user, 'pg_advisory_xact_lock(bigint)', 'EXECUTE')")" 't'
+esperar_igual 'interoffice_costos no escribe las credenciales' \
+  "$(consulta "SELECT has_table_privilege('interoffice_costos', 'public.\"CredencialCosto\"', 'INSERT,UPDATE,DELETE')")" 'f'
 
 echo "Reglas presentes en el catálogo:"
 esperar_igual 'Todos los CHECK esperados (y ninguno de más)' \

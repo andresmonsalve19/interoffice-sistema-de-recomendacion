@@ -267,6 +267,14 @@ const esquemaEntorno = z
     ACCESS_AUD_MONITOREO: audsAccess.optional(),
     /** Sentry (8.5, ADR-034): vacío lo deja apagado. Un DSN mal escrito no deja arrancar. */
     SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
+    /**
+     * La llave pública con que se cifran las credenciales del gasto real que pega el panel
+     * (ADR-047): un PEM de varias líneas, por eso va la ruta y no el contenido. Solo
+     * `worker-costos` tiene la privada. Sin ella, el panel no deja conectar.
+     */
+    COSTOS_LLAVE_PUBLICA_FILE: opcional(
+      z.string().min(1).refine(isAbsolute, { message: 'Debe ser una ruta absoluta' }),
+    ),
     /** El commit de la imagen (node.Dockerfile); va como `release` a Sentry. */
     VERSION_APP: opcional(z.string().refine(esVersionValida)),
     /** Remitente de los correos (`Interoffice <no-responder@dominio>`); obligatorio en producción. */

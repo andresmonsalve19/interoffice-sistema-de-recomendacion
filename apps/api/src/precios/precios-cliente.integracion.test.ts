@@ -209,7 +209,13 @@ describe.skipIf(!conBd)('Precios con la lista de la sesión', { timeout: TOPE_E2
       const datos = cuerpo<Record<string, unknown>>(estado);
       expect(datos).toMatchObject({ estado: 'ACCESO' });
       expect(typeof datos.nombre).toBe('string');
-      expect(Object.keys(datos).sort()).toEqual(['estado', 'etiqueta', 'huella', 'nombre']);
+      expect(Object.keys(datos).sort()).toEqual([
+        'autorizacionPendiente',
+        'estado',
+        'etiqueta',
+        'huella',
+        'nombre',
+      ]);
     }));
 
   it('solo productos activos y paquetes con todos sus productos activos, sin repetir', () =>

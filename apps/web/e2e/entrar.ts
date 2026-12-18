@@ -68,10 +68,30 @@ export async function escribirContrasena(pagina: Page, contrasena = CONTRASENA_E
   await pagina.getByRole('button', { name: 'Entrar' }).click();
 }
 
+/**
+ * Si el asesor pide aceptar la autorización de datos vigente (los clientes de la semilla no la
+ * traen; B94 punto 20), la acepta sin el seguimiento comercial. Espera al asesor.
+ */
+export async function aceptarAutorizacionSiPide(pagina: Page) {
+  const pide = pagina.getByRole('heading', { name: /actualizamos la autorización de datos$/i });
+  const asesor = pagina.getByRole('heading', { name: /^Offi.*Tu asesor virtual$/ });
+  // Mientras se lee la sesión, la cabecera del asesor ya está: se espera a que termine.
+  await expect(pagina.getByText('Cargando…')).toHaveCount(0);
+  await expect(pide.or(asesor)).toBeVisible();
+  if (await pide.isVisible()) {
+    await pagina
+      .getByRole('checkbox', { name: 'Acepto la autorización de tratamiento de datos personales' })
+      .check();
+    await pagina.getByRole('button', { name: 'Aceptar y continuar' }).click();
+    await expect(asesor).toBeVisible();
+  }
+}
+
 /** Entra con un cliente registrado, sea la primera vez o no, y espera al asesor. */
 export async function entrar(pagina: Page, datos: Documento) {
   await escribirDocumento(pagina, datos);
   if ((await pasoDeContrasena(pagina)) === 'crear') await crearContrasena(pagina);
   else await escribirContrasena(pagina);
   await expect(pagina).toHaveURL(/\/asesor$/);
+  await aceptarAutorizacionSiPide(pagina);
 }

@@ -124,10 +124,12 @@ pedir turnstile_secret 'Secreto de Turnstile (Cloudflare → Turnstile → el si
 pedir smtp_url 'URL del SMTP con TLS (smtps://usuario:clave@servidor:465)' '^smtps?://[^[:space:]]+$'
 pedir openai_api_key 'Clave de OpenAI solo para los embeddings (Enter para omitir)' '^[^[:space:]]{20,}$' si
 pedir brevo_api_key 'Clave de la API de Brevo, para el cupo del correo (Enter para omitir)' '^[^[:space:]]{20,500}$' si
-# Sin clave, la marca: el compose monta el secreto siempre y el worker arranca sin leer el cupo.
-# Con SECRETOS_SIN_PREGUNTAR=si queda pendiente (y la pone desplegar.sh), como dice `pedir`.
-if [[ "${SECRETOS_SIN_PREGUNTAR:-}" != si && ! -e "$DESTINO/brevo_api_key" ]]; then
-  printf 'ninguna' | escribir brevo_api_key
+# Sin clave de Brevo, la marca: el compose monta el secreto siempre y el worker arranca sin usarlo.
+# Lo del gasto real de la IA no va aquí: lo crea desplegar.sh y las claves se pegan en el panel
+# (ADR-047).
+# Con SECRETOS_SIN_PREGUNTAR=si quedan pendientes (y las pone desplegar.sh), como dice `pedir`.
+if [[ "${SECRETOS_SIN_PREGUNTAR:-}" != si ]]; then
+  [[ -e "$DESTINO/brevo_api_key" ]] || printf 'ninguna' | escribir brevo_api_key
 fi
 
 echo "Listo: $DESTINO. Los valores no se muestran; para revisarlos, ls -l $DESTINO."

@@ -29,6 +29,7 @@ import { Boton, FOCO, RegionMensaje } from '../../../componentes/ui';
 import type { ArchivoDescargado } from '../../../lib/api';
 import { pesos } from '../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../lib/datos';
+import { llevarALaVista, mascaraDeBordes, useBordesOcultos } from '../../../lib/desborde';
 import { guardarArchivo } from '../../../lib/descarga';
 import { resultadoDeError } from '../../../lib/errores';
 import { dolares, entero, porcentaje } from '../../../lib/gasto';
@@ -577,6 +578,7 @@ function Secciones({
 }) {
   const botones = useRef<(HTMLButtonElement | null)[]>([]);
   const lista = useRef<HTMLDivElement>(null);
+  const bordes = useBordesOcultos(lista);
   const anterior = useRef<HTMLButtonElement>(null);
   const siguiente = useRef<HTMLButtonElement>(null);
   const indiceActual = SECCIONES.indexOf(actual);
@@ -587,12 +589,8 @@ function Secciones({
   useEffect(() => {
     const contenedor = lista.current;
     const boton = botones.current[indice];
-    if (!contenedor || !boton || contenedor.scrollWidth <= contenedor.clientWidth) return;
-    const izquierda = boton.offsetLeft - contenedor.offsetLeft;
-    if (izquierda < contenedor.scrollLeft) contenedor.scrollLeft = izquierda;
-    else if (izquierda + boton.offsetWidth > contenedor.scrollLeft + contenedor.clientWidth) {
-      contenedor.scrollLeft = izquierda + boton.offsetWidth - contenedor.clientWidth;
-    }
+    if (!contenedor || !boton) return;
+    llevarALaVista(contenedor, boton);
   }, [indice]);
 
   function alTecla(evento: KeyboardEvent<HTMLDivElement>) {
@@ -640,7 +638,9 @@ function Secciones({
         role="tablist"
         aria-label="Secciones del tablero"
         onKeyDown={alTecla}
-        className="flex gap-1 overflow-x-auto rounded-tarjeta bg-[#f1ebdd] p-[5px] [scrollbar-width:thin]"
+        // El borde con más secciones se desvanece: la pista de que la fila se desliza.
+        style={mascaraDeBordes(bordes)}
+        className="flex scroll-px-10 gap-1 overflow-x-auto rounded-tarjeta bg-[#f1ebdd] p-[5px] [scrollbar-width:thin]"
       >
         {SECCIONES.map((s, i) => {
           const elegida = s === actual;

@@ -10,7 +10,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 
 ## Avance (al 2026-12-17)
 
-**9 de 10 etapas hechas** (8 publicadas, hasta la 0.21.0; la 9 sale en la 0.22.0) · 60 de 63 tareas hechas (95 %) · **Sigue: etapa 10, cierre.**
+**10 de 10 etapas hechas** (9 publicadas, hasta la 0.22.0; la 10 sale en la 0.23.0) · 63 de 63 tareas hechas (100 %) · **Rediseño terminado.**
 
 | Etapa | Qué incluye | Estado | Versión |
 |---|---|---|---|
@@ -22,8 +22,8 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | 6 | Seguimiento: conversaciones, cotizaciones, retroalimentación y auditoría | ✅ Hecha y publicada | v0.19.0 |
 | 7 | Mi cuenta y Configuración | ✅ Hecha y publicada | v0.20.0 |
 | 8 | Datos nuevos para el tablero | ✅ Hecha y publicada | v0.21.0 |
-| 9 | Inicio: tablero del negocio | ✅ Hecha | 0.22.0 |
-| 10 | Cierre: auditoría final, accesibilidad y manual | ⬜ Pendiente | — |
+| 9 | Inicio: tablero del negocio | ✅ Hecha y publicada | v0.22.0 |
+| 10 | Cierre: auditoría final, accesibilidad y manual | ✅ Hecha (en `dev`) | v0.23.0 |
 
 «Hecha y publicada» quiere decir: construida, revisada (diseño, código, interfaz y, si cambió la API, seguridad), con sus pruebas, en `dev` y en producción.
 
@@ -262,10 +262,15 @@ Todo sin datos personales de más y dentro de la retención de 90 días, salvo l
 - [x] ✅ **9.11** Gráficos con la skill `dataviz`: paleta validada, tabla accesible y tooltip.
 - [x] ✅ **9.12** Auditoría de diseño, revisiones, e2e. Publicar. *(Revisiones de diseño, código, interfaz y seguridad aplicadas: solo con nombre quien puede según `SEGUIMIENTO_RIESGO_ASUMIDO`, Excel con reautenticación y límites, semáforo e índices, embudo monótono, mapa con las horas que hubo y sin aviso flotante, listas pedidas con la sección quieta; 6 e2e.)*
 
-### Etapa 10 · Cierre · ⬜ Pendiente · 0 de 3 tareas hechas
-- [ ] ⬜ **10.1** Auditoría de diseño final de todas las pantallas, a 1440, 1024, 768 y 390 px.
-- [ ] ⬜ **10.2** Accesibilidad completa (WCAG 2.2 AA y axe) y rendimiento.
-- [ ] ⬜ **10.3** Manual del admin (docs/10) con capturas nuevas, y CLAUDE.md al día.
+### Etapa 10 · Cierre (0.23.0) · ✅ Hecha · 3 de 3 tareas hechas
+- [x] ✅ **10.1** Auditoría de diseño final de todas las pantallas, a 1440, 1024, 768 y 390 px.
+  - Las 27 pantallas en los 4 anchos (108 capturas) con el revisor de diseño. Arreglado: las tablas que no caben muestran sombra en el borde y «Deslice la tabla a los lados…»; las pestañas y las secciones del Inicio se deslizan en una sola fila en cualquier ancho, con el borde desvanecido; «Por agente» y «Por modelo» del gasto enteras a 1280 y 1440; otra moneda con su código («COP»); la ficha del cliente en dos columnas fijas.
+  - Se deja: el texto de «Calificada el…» del evaluador con el estilo de ayuda, como los demás datos secundarios del panel.
+- [x] ✅ **10.2** Accesibilidad completa (WCAG 2.2 AA y axe) y rendimiento.
+  - axe 4.14 (WCAG 2.0, 2.1 y 2.2 A y AA y buenas prácticas): 0 fallas en las 27 pantallas a 1440 y a 390, y en la guía de conexión del gasto. Arreglado: el nombre de cada sección del menú sale de lo que se ve (2.5.3) y las tablas de Agentes y Casos ya no repiten el nombre de su sección.
+  - Rendimiento con el build de producción, en 8 pantallas: LCP de 84 a 288 ms en el computador y de 572 a 1060 ms a 390 px con la CPU 4 veces más lenta y 1,6 Mb/s; CLS 0 (0,001 en Conversaciones). El gasto saltaba (CLS 0,126) porque «Lo que cobró cada proveedor» llegaba después y empujaba lo demás: ahora va tras lo calculado.
+- [x] ✅ **10.3** Manual del admin (docs/10) con capturas nuevas, y CLAUDE.md al día.
+  - 10 capturas en `docs/manual-del-admin/` (WebP, datos ficticios); el manual dice cómo conectar el gasto real con los textos de hoy.
 
 ## 5. Preguntas abiertas (se hacen al empezar su etapa)
 

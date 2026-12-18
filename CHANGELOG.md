@@ -5,6 +5,25 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-17
+
+### Agregado
+- Autorización de datos definitiva, con los datos de Interoffice, y casilla aparte y opcional para que comercial haga seguimiento por correo o WhatsApp ([ADR-045](docs/adr/045-autorizacion-de-datos-y-seguimiento.md)).
+- Quien entra con una autorización anterior la acepta antes de usar el asesor; la API tampoco deja usarlo antes.
+- Página «Política de tratamiento de datos» en la web.
+- «Lo que cobró cada proveedor» en el gasto de la IA: el cobro real leído de la cuenta de OpenAI, Anthropic y Google, junto al calculado ([ADR-046](docs/adr/046-gasto-real-de-los-proveedores.md)).
+- Conectar el gasto real de cada proveedor desde el panel, con una guía paso a paso y la clave cifrada para el lector; «Leer ahora». El lector tiene su propio rol de la BD y solo sale a internet hacia los proveedores ([ADR-047](docs/adr/047-conexion-del-gasto-real-desde-el-panel.md)).
+
+### Cambiado
+- El tablero del Inicio solo muestra con nombre a quien aceptó el seguimiento comercial; terminó el riesgo asumido y los datos guardados antes quedan sin cliente.
+- Cierre del rediseño del panel, etapa 10 (docs/11): las tablas que no caben muestran sombra en el borde y «Deslice la tabla a los lados…»; las pestañas se deslizan en una sola fila, con barra fina si hay mouse; el gasto en otra moneda lleva su código («COP»); la ficha del cliente va en dos columnas fijas; «Lo que cobró cada proveedor» va después de lo calculado.
+- Manual del admin (docs/10) con capturas nuevas en `docs/manual-del-admin/`.
+
+### Corregido
+- El cupo de correo de hoy cuenta los correos que anotó el sistema cuando Brevo no los descuenta de su saldo.
+- Accesibilidad del panel: el nombre de cada sección del menú coincide con lo que se ve y las tablas de Agentes y Casos tienen nombre propio (axe sin fallas en las 27 pantallas).
+- La prueba de tiempo del guardián de la salida tiene un margen que la CI cumple.
+
 ## [0.22.0] - 2026-12-17
 
 ### Agregado

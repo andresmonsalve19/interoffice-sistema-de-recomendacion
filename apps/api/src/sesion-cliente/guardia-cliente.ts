@@ -48,6 +48,14 @@ export class GuardiaCliente implements CanActivate {
     if (!sesion) {
       throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
     }
+    if (sesion.autorizacionPendiente) {
+      // La web muestra la autorización nueva; sin aceptarla, el asesor no trata más datos.
+      throw new ErrorApi(
+        403,
+        'autorizacion_pendiente',
+        'Lea y acepte la autorización de datos para seguir usando el asesor.',
+      );
+    }
     peticion.sesionCliente = sesion;
     return true;
   }

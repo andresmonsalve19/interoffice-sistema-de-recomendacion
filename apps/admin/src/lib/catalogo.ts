@@ -148,6 +148,9 @@ export interface Cliente {
   origen: OrigenCliente;
   habeasDataAt: string | null;
   habeasDataVersion: string | null;
+  /** Cuándo aceptó la casilla aparte del seguimiento comercial; nulo si no la aceptó. */
+  seguimientoAt: string | null;
+  seguimientoVersion: string | null;
   activo: boolean;
   esPrueba: boolean;
   createdAt: string;

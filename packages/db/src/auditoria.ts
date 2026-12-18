@@ -54,6 +54,9 @@ export const CAMPOS_AUDITABLES = {
     'tieneContrasena',
     'intentosFallidos',
     'sesionesCerradas',
+    // Las versiones de las autorizaciones que aceptó (prueba del consentimiento), sin fechas.
+    'habeasDataVersion',
+    'seguimientoVersion',
   ],
   // Importaciones (3.5): sin el nombre del archivo, que lo escribe quien lo arma, ni las filas.
   // Los conteos los arma el worker con el resumen del plan.
@@ -163,6 +166,9 @@ export const CAMPOS_AUDITABLES = {
   // (`tablero.clientes_consultados`) y descargar el Excel (`tablero.descargado`). Solo el
   // periodo y los filtros (`dias` es el de «No vuelven»): ni nombres ni cifras.
   Tablero: ['desde', 'hasta', 'lista', 'tipo', 'dias'],
+  // Gasto real de la IA (ADR-047): solo los últimos 4 de la credencial y la tabla de Google
+  // (no es secreta). La credencial va cifrada y nunca llega aquí.
+  CredencialCosto: ['ultimos4', 'tabla'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;

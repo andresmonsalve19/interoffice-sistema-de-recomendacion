@@ -24,7 +24,9 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (21).
 
 ### Quién es quién
 
-1. **Listas con nombres desde la 0.22, con el riesgo legal asumido por el usuario.** «Clientes potenciales» y «Mejores clientes» muestran nombres, aunque la autorización de datos de hoy no cubre el seguimiento comercial (ADR-043 punto 1).
+1. *Cambiado por [ADR-045](045-autorizacion-de-datos-y-seguimiento.md):* desde la autorización del 2026-12-18, solo sale con nombre quien aceptó la casilla aparte del seguimiento comercial, y el riesgo asumido terminó.
+
+   **Listas con nombres desde la 0.22, con el riesgo legal asumido por el usuario.** «Clientes potenciales» y «Mejores clientes» muestran nombres, aunque la autorización de datos de hoy no cubre el seguimiento comercial (ADR-043 punto 1).
    - Por eso los cambios del carrito y los clics en «Hablar con un asesor» vuelven a guardarse con el cliente y la conversación. Lo controla `SEGUIMIENTO_RIESGO_ASUMIDO = true` en `@interoffice/shared`.
    - **Cuando llegue el texto nuevo** de la autorización (B94 (20a)), se pone en `false`. Desde ahí solo se vinculan los clientes que aceptaron una versión de `VERSIONES_AUTORIZACION_CON_SEGUIMIENTO`.
    - Con `false`, las listas también dejan de mostrar a los demás (`conSeguimiento` en cada consulta con nombres); en «Pidieron un asesor», su clic se cuenta como «Sin identificar» y sin la conversación.

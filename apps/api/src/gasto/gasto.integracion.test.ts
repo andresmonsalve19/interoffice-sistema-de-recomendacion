@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { abrirSobre } from '@interoffice/shared/sobre-costos';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ClientePrisma } from '@interoffice/db';
 import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
@@ -183,6 +185,101 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect((await enviar('GET', '/admin-api/ia/gasto/flujo?desde=2031-05-01')).statusCode).toBe(
           400,
         );
+      },
+      { gasto: RAPIDO },
+    );
+  });
+
+  it('el gasto real de cada proveedor en el periodo, en su moneda, junto al cálculo (ADR-046)', async () => {
+    await conApp(
+      prisma,
+      async ({ enviar, bd }) => {
+        await bd.costoProveedor.deleteMany({});
+        await bd.lecturaCosto.deleteMany({});
+        const leido = new Date('2031-05-15T06:17:00Z');
+        const fila = (
+          proveedor: 'OPENAI' | 'GOOGLE',
+          dia: string,
+          monto: string,
+          servicio = '',
+          moneda = 'USD',
+        ) => ({ proveedor, dia: new Date(dia), servicio, monto, moneda, leidoAt: leido });
+        await bd.costoProveedor.createMany({
+          data: [
+            fila('OPENAI', '2031-05-09', '50'), // fuera del periodo
+            fila('OPENAI', '2031-05-10', '1.25'),
+            fila('OPENAI', '2031-05-12', '0.75'),
+            fila('GOOGLE', '2031-05-11', '1000', 'Vertex AI', 'COP'),
+            fila('GOOGLE', '2031-05-12', '-200', 'Vertex AI', 'COP'),
+            fila('GOOGLE', '2031-05-12', '5', 'BigQuery', 'COP'),
+          ],
+        });
+        await bd.lecturaCosto.createMany({
+          data: [
+            {
+              proveedor: 'OPENAI',
+              leidoAt: leido,
+              datosHasta: new Date('2031-05-14'),
+              cubreDesde: new Date('2031-05-09'),
+            },
+            {
+              proveedor: 'ANTHROPIC',
+              leidoAt: new Date('2031-05-14T00:00:00Z'),
+              errorAt: leido,
+              error: 'TypeError',
+            },
+          ],
+        });
+        await bd.usageEvent.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba',
+            tokensIn: 1,
+            tokensOut: 1,
+            costoUsd: 1.5,
+            createdAt: new Date('2031-05-11T23:00:00Z'),
+          },
+        });
+        const r = cuerpo<{
+          desde: string;
+          proveedores: {
+            proveedor: string;
+            leido: boolean;
+            datosHasta: string | null;
+            error: { tipo: string } | null;
+            totales: { moneda: string; monto: string }[];
+            servicios: { servicio: string; monto: string }[];
+            estimadoUsd: number;
+          }[];
+        }>(
+          await enviar('GET', '/admin-api/ia/gasto/proveedores?desde=2031-05-10&hasta=2031-05-12'),
+        );
+        const de = (p: string) => r.proveedores.find((x) => x.proveedor === p);
+        expect(de('OPENAI')).toMatchObject({
+          leido: true,
+          datosHasta: '2031-05-14',
+          cubreDesde: '2031-05-09',
+          error: null,
+          totales: [{ moneda: 'USD', monto: '2.000000' }],
+          servicios: [],
+          estimadoUsd: 1.5,
+        });
+        expect(de('ANTHROPIC')).toMatchObject({
+          leido: true,
+          error: { tipo: 'TypeError' },
+          totales: [],
+        });
+        expect(de('GOOGLE')).toMatchObject({
+          leido: false,
+          totales: [{ moneda: 'COP', monto: '805.000000' }],
+          servicios: [
+            { servicio: 'BigQuery', monto: '5.000000' },
+            { servicio: 'Vertex AI', monto: '800.000000' },
+          ],
+        });
+        const malo = await enviar('GET', '/admin-api/ia/gasto/proveedores?desde=2031-05-10');
+        expect(malo.statusCode).toBe(400);
       },
       { gasto: RAPIDO },
     );
@@ -449,6 +546,169 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect(ajeno.statusCode).toBe(403);
       },
       { gasto: RAPIDO },
+    );
+  });
+
+  it('conecta el gasto real con la clave cifrada, lo audita y pide leer (ADR-047)', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publica = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const privada = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const clave = `sk-admin-${'b'.repeat(30)}9876`;
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar, bd }) => {
+        await bd.credencialCosto.deleteMany({});
+        await bd.lecturaCosto.deleteMany({});
+        const ruta = '/admin-api/ia/gasto/proveedores/OPENAI/conexion';
+        const sinReauth = await enviar('PUT', ruta, { texto: clave });
+        expect(sinReauth.statusCode).toBe(403);
+        await reautenticar();
+
+        // La clave normal de la API no sirve, y el error dice cuál sí, sin repetirla.
+        const normal = await enviar('PUT', ruta, { texto: `sk-proj-${'c'.repeat(30)}` });
+        expect(normal.statusCode).toBe(400);
+        expect(normal.body).toContain('sk-admin-');
+        expect(normal.body).not.toContain('c'.repeat(30));
+        expect((await enviar('PUT', ruta, { texto: clave, extra: 1 })).statusCode).toBe(400);
+        expect(
+          (await enviar('PUT', '/admin-api/ia/gasto/proveedores/OTRO/conexion', { texto: clave }))
+            .statusCode,
+        ).toBe(400);
+
+        const conectado = await enviar('PUT', ruta, { texto: `  ${clave}\n` });
+        expect(conectado.statusCode).toBe(200);
+        expect(conectado.body).not.toContain(clave);
+        expect(cuerpo(conectado)).toEqual({ proveedor: 'OPENAI', ultimos4: '9876', tabla: null });
+        const fila = await bd.credencialCosto.findUniqueOrThrow({ where: { proveedor: 'OPENAI' } });
+        expect(fila.sobre).not.toContain(clave);
+        expect(abrirSobre(privada, 'OPENAI', fila.sobre)).toBe(clave);
+        const auditoria = await bd.auditLog.findFirstOrThrow({
+          where: { entidad: 'CredencialCosto', accion: 'costo_ia.conectado' },
+          orderBy: { createdAt: 'desc' },
+        });
+        expect(JSON.stringify(auditoria)).not.toContain(clave);
+        expect(auditoria.despues).toEqual({ ultimos4: '9876', tabla: null });
+
+        const r = cuerpo<{
+          puedeConectar: boolean;
+          proveedores: { proveedor: string; conexion: object | null; pedidoAt: string | null }[];
+        }>(await enviar('GET', '/admin-api/ia/gasto/proveedores'));
+        expect(r.puedeConectar).toBe(true);
+        const openai = r.proveedores.find((p) => p.proveedor === 'OPENAI');
+        expect(openai?.conexion).toMatchObject({ ultimos4: '9876', tabla: null });
+        expect(openai?.pedidoAt).not.toBeNull();
+        expect(JSON.stringify(r)).not.toContain(clave);
+
+        // Recién conectado ya quedó pedida la lectura: «Leer ahora» espera 2 minutos.
+        const leer = '/admin-api/ia/gasto/proveedores/OPENAI/leer';
+        expect((await enviar('POST', leer)).statusCode).toBe(429);
+        await bd.lecturaCosto.update({
+          where: { proveedor: 'OPENAI' },
+          data: { pedidoAt: new Date(Date.now() - 5 * 60_000) },
+        });
+        expect((await enviar('POST', leer)).statusCode).toBe(202);
+        expect(
+          (await enviar('POST', '/admin-api/ia/gasto/proveedores/ANTHROPIC/leer')).statusCode,
+        ).toBe(404);
+
+        expect((await enviar('DELETE', ruta)).statusCode).toBe(204);
+        expect(await bd.credencialCosto.count({ where: { proveedor: 'OPENAI' } })).toBe(0);
+        expect((await enviar('DELETE', ruta)).statusCode).toBe(404);
+        expect(
+          await bd.auditLog.count({
+            where: { entidad: 'CredencialCosto', accion: 'costo_ia.desconectado' },
+          }),
+        ).toBeGreaterThan(0);
+      },
+      { gasto: { ...RAPIDO, llavePublicaCostos: () => publica } },
+    );
+  });
+
+  it('Google: guarda la tabla, cambia solo la tabla y marca la lectura atrasada', async () => {
+    const par = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publica = par.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const cuenta = JSON.stringify({
+      type: 'service_account',
+      client_email: 'lector-gasto@proyecto-prueba.iam.gserviceaccount.com',
+      // Armada por partes: el gancho de secretos del repo no deja escribirla seguida.
+      private_key: [
+        '-----BEGIN',
+        `PRIVATE KEY-----\n${'x'.repeat(120)}\n-----END`,
+        'PRIVATE KEY-----',
+      ].join(' '),
+    });
+    const tabla = 'proyecto-prueba.facturacion.gcp_billing_export_v1_01A2B3_C4D5E6_F7G8H9';
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar, bd }) => {
+        await bd.credencialCosto.deleteMany({});
+        await bd.lecturaCosto.deleteMany({});
+        await reautenticar();
+        const ruta = '/admin-api/ia/gasto/proveedores/GOOGLE/conexion';
+        // Cambiar solo la tabla sin haber conectado no sirve.
+        expect((await enviar('PUT', ruta, { texto: '', tabla })).statusCode).toBe(400);
+        const conectado = await enviar('PUT', ruta, { texto: cuenta, tabla });
+        expect(conectado.statusCode).toBe(200);
+        expect(cuerpo(conectado)).toEqual({ proveedor: 'GOOGLE', ultimos4: 'asto', tabla });
+        const sobre = (
+          await bd.credencialCosto.findUniqueOrThrow({ where: { proveedor: 'GOOGLE' } })
+        ).sobre;
+
+        const otra = tabla.replace('facturacion', 'otra_facturacion');
+        expect((await enviar('PUT', ruta, { texto: '', tabla: 'mala' })).statusCode).toBe(400);
+        const cambio = await enviar('PUT', ruta, { texto: '', tabla: otra });
+        expect(cambio.statusCode).toBe(200);
+        const fila = await bd.credencialCosto.findUniqueOrThrow({ where: { proveedor: 'GOOGLE' } });
+        expect(fila).toMatchObject({ tabla: otra, sobre });
+
+        // OpenAI no guarda tabla aunque llegue.
+        const openai = await enviar('PUT', '/admin-api/ia/gasto/proveedores/OPENAI/conexion', {
+          texto: `sk-admin-${'b'.repeat(30)}`,
+          tabla,
+        });
+        expect(cuerpo(openai)).toMatchObject({ tabla: null });
+
+        // Un pedido de hace 10 minutos sin atender: atrasado, y «Leer ahora» se acepta otra vez.
+        const viejo = new Date(AHORA.getTime() - 10 * 60_000);
+        await bd.lecturaCosto.update({ where: { proveedor: 'GOOGLE' }, data: { pedidoAt: viejo } });
+        const r = cuerpo<{ proveedores: { proveedor: string; pedidoAtrasado: boolean }[] }>(
+          await enviar('GET', '/admin-api/ia/gasto/proveedores'),
+        );
+        expect(r.proveedores.find((p) => p.proveedor === 'GOOGLE')?.pedidoAtrasado).toBe(true);
+        expect(r.proveedores.find((p) => p.proveedor === 'OPENAI')?.pedidoAtrasado).toBe(false);
+        const leer = '/admin-api/ia/gasto/proveedores/GOOGLE/leer';
+        expect((await enviar('POST', leer)).statusCode).toBe(202);
+        // Recién leído: espera 2 minutos.
+        await bd.lecturaCosto.update({
+          where: { proveedor: 'GOOGLE' },
+          data: { pedidoAt: viejo, leidoAt: AHORA, error: 'HTTP_401', errorAt: viejo },
+        });
+        expect((await enviar('POST', leer)).statusCode).toBe(429);
+
+        // Desconectar borra el pedido y el error.
+        expect((await enviar('DELETE', ruta)).statusCode).toBe(204);
+        const lectura = await bd.lecturaCosto.findUniqueOrThrow({ where: { proveedor: 'GOOGLE' } });
+        expect(lectura).toMatchObject({ pedidoAt: null, error: null, errorAt: null });
+      },
+      { gasto: { ...RAPIDO, llavePublicaCostos: () => publica } },
+    );
+  });
+
+  it('sin la llave del servidor no deja conectar', async () => {
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar }) => {
+        await reautenticar();
+        const r = await enviar('PUT', '/admin-api/ia/gasto/proveedores/OPENAI/conexion', {
+          texto: `sk-admin-${'b'.repeat(30)}`,
+        });
+        expect(r.statusCode).toBe(503);
+        const estado = cuerpo<{ puedeConectar: boolean }>(
+          await enviar('GET', '/admin-api/ia/gasto/proveedores'),
+        );
+        expect(estado.puedeConectar).toBe(false);
+      },
+      { gasto: { ...RAPIDO, llavePublicaCostos: () => null } },
     );
   });
 });

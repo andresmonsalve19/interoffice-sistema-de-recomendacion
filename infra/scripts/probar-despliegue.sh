@@ -98,6 +98,8 @@ case "$1" in
     done
     for sub in config run up ps exec logs; do [[ " $* " == *" $sub "* ]] && break; done
     echo "compose $sub VER=$ver RANGOS=${RANGOS_CLOUDFLARE:-} CARPETA=$CARPETA" >>"$LOG"
+    # Lo que llega por la entrada estándar a un exec -T (la clave del rol del gasto real).
+    [[ "$sub" == exec && " $* " == *" -T "* ]] && cat >>"$DATOS/entrada_exec"
     case "$sub" in
       config)
         if [[ " $* " == *" --services "* ]]; then
@@ -135,7 +137,7 @@ export PATH="$TMP/bin:$PATH" ESPERA_ESTABLE=0
 mkdir -p "$C" "$DOCKER_CONFIG"
 touch "$DATOS/locales"
 printf '# comentario\n173.245.48.0/20 2400:cb00::/32\n' >"$RANGOS"
-printf 'GHCR_OWNER=dueno\nDOMINIO_WEB=x\n' >"$C/.env"
+printf 'GHCR_OWNER=dueno\nDOMINIO_WEB=x\nPOSTGRES_USER=duenio\nPOSTGRES_DB=interoffice\n' >"$C/.env"
 echo "llave" >"$C/cosign.pub"
 
 desplegar() { env -u SSH_ORIGINAL_COMMAND bash "$DIR/desplegar.sh" "$@"; }
@@ -184,6 +186,24 @@ mkdir -p "$C/secretos"
 pasa "despliega A" por_ssh "desplegar $A"
 iguales "$(cat "$C/secretos/brevo_api_key")" "ninguna" "sin clave de Brevo deja la marca «ninguna»"
 iguales "$(stat -c %a "$C/secretos/brevo_api_key")" 444 "la marca con permisos 444"
+clave_costos="$(cat "$C/secretos/costos_db_clave")"
+[[ "$clave_costos" =~ ^[0-9a-f]{64}$ ]] && ok "crea la clave del rol del gasto real" || no "clave del gasto real mal"
+iguales "$(cat "$C/secretos/database_url_costos")" \
+  "postgresql://interoffice_costos:$clave_costos@postgres:5432/interoffice" "URL del rol del gasto real"
+contiene "$C/secretos/costos_llave_privada" "PRIVATE KEY" "crea la llave privada del gasto real"
+contiene "$C/secretos/costos_llave_publica" "PUBLIC KEY" "y su llave pública"
+iguales "$(openssl pkey -in "$C/secretos/costos_llave_privada" -pubout)" "$(cat "$C/secretos/costos_llave_publica")" \
+  "la pública es la de la privada"
+iguales "$(stat -c %a "$C/secretos/costos_llave_privada")" 444 "la llave con permisos 444"
+contiene "$DATOS/entrada_exec" "\\set clave '$clave_costos'" "pone la clave del rol tras las migraciones"
+contiene "$DATOS/entrada_exec" "CONNECTION LIMIT 3 PASSWORD :'clave'" "con pocas conexiones"
+contiene "$DATOS/entrada_exec" "GRANT CONNECT ON DATABASE :\"bd\" TO interoffice_costos" \
+  "y le vuelve a dar sus permisos (sirve tras restaurar)"
+contiene "$DATOS/entrada_exec" "SET log_min_error_statement = 'panic'" "sin registrar la sentencia aunque falle"
+no_contiene "$LOG" "$clave_costos" "la clave del rol no va en ningún argumento"
+iguales "$(grep -n 'compose run\|compose exec' "$LOG" | head -2 | sed 's/^[0-9]*:compose \([a-z]*\).*/\1/' | tr '\n' ' ')" \
+  "run exec " "primero las migraciones (crean el rol), luego la clave"
+llave_antes="$(cat "$C/secretos/costos_llave_privada")"
 iguales "$(actual)" "$A" "actual → A"
 iguales "$(anterior)" "ninguna" "sin anterior"
 iguales "$(grep -c "^docker run .*verify --key /cosign.pub --insecure-ignore-tlog=true -a app=\([a-z]*\) -a sha=$A ghcr.io/dueno/interoffice-\1:$A$" "$LOG")" 6 \
@@ -231,6 +251,13 @@ echo "▶ desplegar.sh: segundo despliegue"
 rm -f "$C/secretos/brevo_api_key" && printf 'clave-de-prueba-brevo-0001' >"$C/secretos/brevo_api_key"
 pasa "despliega B" por_ssh "desplegar $B"
 iguales "$(cat "$C/secretos/brevo_api_key")" "clave-de-prueba-brevo-0001" "no pisa una clave de Brevo que existe"
+iguales "$(cat "$C/secretos/costos_llave_privada")" "$llave_antes" "no cambia la llave del gasto real"
+rm -f "$C/secretos/costos_db_clave"
+: >"$LOG"
+pasa "despliega B otra vez sin la clave del rol" por_ssh "desplegar $B"
+iguales "$(cat "$C/secretos/database_url_costos")" \
+  "postgresql://interoffice_costos:$(cat "$C/secretos/costos_db_clave")@postgres:5432/interoffice" \
+  "con una clave nueva rehace la URL del rol"
 iguales "$(actual)" "$B" "actual → B"
 iguales "$(anterior)" "$A" "anterior → A"
 iguales "$(de_version "$B" ARCHIVOS_CADDY)" "$CADDY_A" "mismo Caddyfile, misma carpeta (Caddy no se recrea)"

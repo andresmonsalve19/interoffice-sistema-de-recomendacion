@@ -146,6 +146,13 @@ export const REGLAS = {
     ventanaMs: 10 * MINUTO,
     mensaje: 'Demasiadas solicitudes desde esta conexión. Espere unos minutos.',
   },
+  /** Aceptar la autorización de datos (ADR-045): basta una vez; frena a quien la repite. */
+  autorizacionSesion: {
+    nombre: 'autorizacion-sesion',
+    max: 5,
+    ventanaMs: HORA,
+    mensaje: 'Demasiados intentos. Espere unos minutos.',
+  },
 } as const satisfies Record<string, Regla>;
 
 /** Las filas de más de un día se borran (ninguna ventana es más larga). */

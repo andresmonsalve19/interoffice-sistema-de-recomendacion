@@ -43,7 +43,7 @@ export default function PaginaIa() {
             </p>
           )
         ) : (
-          <Tabla titulo="Agentes de IA" ocupada={cargando} anchoMinimo={980}>
+          <Tabla titulo="Agentes y sus modelos" ocupada={cargando} anchoMinimo={980}>
             <Encabezado>
               <th scope="col" className={`${TH} w-[17%]`}>
                 Agente

@@ -154,6 +154,23 @@ export function leerEntornoImportaciones(
   return validar(esquemaEntornoImportaciones, variables);
 }
 
+/**
+ * El contenedor del gasto real de la IA (ADR-046, ADR-047): la BD (con su rol propio), Sentry y la
+ * ruta de la llave privada que abre las credenciales del panel (un PEM de varias líneas: se lee
+ * aparte, no como `*_FILE`).
+ */
+const esquemaEntornoCostos = esquemaEntorno.extend({
+  SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
+  VERSION_APP: opcional(z.string().refine(esVersionValida)),
+  COSTOS_LLAVE_PRIVADA_FILE: opcional(z.string().trim().max(500)),
+});
+
+export type EntornoCostos = z.infer<typeof esquemaEntornoCostos>;
+
+export function leerEntornoCostos(variables: NodeJS.ProcessEnv = process.env): EntornoCostos {
+  return validar(esquemaEntornoCostos, variables);
+}
+
 function validar<T extends z.ZodType>(esquema: T, variables: NodeJS.ProcessEnv): z.infer<T> {
   const resultado = esquema.safeParse(leerSecretosDeArchivos(variables, SECRETOS_EN_ARCHIVO));
   if (!resultado.success) {

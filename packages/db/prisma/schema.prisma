@@ -170,6 +170,11 @@ model Client {
   habeasDataAt      DateTime?
   /// Versión del texto de autorización que aceptó (prueba del consentimiento).
   habeasDataVersion String?
+  /// Cuándo aceptó la casilla aparte y opcional del seguimiento comercial (context/12 B94 punto
+  /// 20). Nulo: no la aceptó o la retiró. Va junto con la versión (CHECK).
+  seguimientoAt      DateTime?
+  /// Versión del texto de esa casilla (`VERSION_SEGUIMIENTO`).
+  seguimientoVersion String?
   activo            Boolean       @default(true)
   esPrueba          Boolean       @default(false)
   /// Hash argon2id (PHC) de la contraseña del cliente (ADR-036). Columna secreta: se omite en
@@ -1107,6 +1112,50 @@ model EvalRun {
 
   @@index([promptVersionId])
   @@index([versionSet, createdAt])
+}
+
+/// Lo que cobró cada proveedor de IA por día, leído de su cuenta (ADR-046): el gasto real, frente
+/// al que calcula el sistema con `ModelPricing`. Un día UTC por fila; `servicio` separa los
+/// servicios de Google Cloud (el resto va con ''). El monto es el del proveedor, en su moneda,
+/// sin convertir.
+model CostoProveedor {
+  proveedor ProveedorIA
+  dia       DateTime    @db.Date
+  servicio  String      @default("") @db.VarChar(200)
+  monto     Decimal     @db.Decimal(18, 6)
+  moneda    String      @db.VarChar(3)
+  leidoAt   DateTime
+
+  @@id([proveedor, dia, servicio, moneda])
+  @@index([dia])
+}
+
+/// La última lectura del gasto de cada proveedor (ADR-046): cuándo salió bien, y el tipo del
+/// último error, sin el mensaje (puede repetir datos de la cuenta).
+model LecturaCosto {
+  proveedor    ProveedorIA @id
+  leidoAt      DateTime?
+  /// El primer día que cubre alguna lectura buena: antes no hay datos (no es un cobro de cero).
+  cubreDesde   DateTime?   @db.Date
+  datosHasta   DateTime?   @db.Date
+  errorAt      DateTime?
+  error        String?     @db.VarChar(80)
+  /// «Leer ahora» del panel (o una credencial nueva): el lector lo atiende en su próxima vuelta.
+  pedidoAt     DateTime?
+}
+
+/// La credencial con la que se lee el gasto real de un proveedor (ADR-047): la pega el admin en el
+/// panel y se guarda cifrada con la llave pública de `worker-costos`. Solo ese contenedor tiene la
+/// llave privada: ni la API ni el panel pueden volver a leerla. Se ven solo sus últimos 4.
+model CredencialCosto {
+  proveedor     ProveedorIA @id
+  /// Sobre cifrado (RSA-OAEP + AES-256-GCM), en JSON.
+  sobre         String      @db.Text
+  ultimos4      String      @db.VarChar(4)
+  /// Solo Google: la tabla de la exportación de la facturación (no es secreta).
+  tabla         String?     @db.VarChar(1200)
+  actualizadoAt DateTime    @updatedAt
+  actualizadoPorId String?  @db.Uuid
 }
 
 /// Una fila por llamada al modelo: base del tablero de gasto en vivo.

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  enMoneda,
+  textoTotales,
   accionEnFrase,
   esperaReconexion,
   LectorSse,
@@ -150,4 +152,27 @@ describe('acción al tope', () => {
 
 it('espera cada vez más antes de reconectar, hasta 60 s', () => {
   expect([0, 1, 2, 5, 10].map(esperaReconexion)).toEqual([2_000, 4_000, 8_000, 60_000, 60_000]);
+});
+
+describe('gasto real de los proveedores (ADR-046)', () => {
+  it('cada monto en su moneda, sin convertir; lo menor a un centavo no se esconde', () => {
+    const normal = (t: string) => t.replace(/\s/g, ' ');
+    expect(normal(enMoneda('1.260000', 'USD'))).toBe('US$ 1,26');
+    expect(normal(enMoneda('805.000000', 'COP'))).toMatch(/^COP 805(,00)?$/);
+    expect(normal(enMoneda('0.004000', 'USD'))).toBe('< US$ 0,01');
+    expect(normal(enMoneda('2', 'ZZZ'))).toMatch(/2/);
+  });
+
+  it('varios totales se suman con «+»; sin filas, cero dólares', () => {
+    const normal = (t: string) => t.replace(/\s/g, ' ');
+    expect(normal(textoTotales([]))).toBe('US$ 0,00');
+    expect(
+      normal(
+        textoTotales([
+          { moneda: 'USD', monto: '2' },
+          { moneda: 'USD', monto: '0.5' },
+        ]),
+      ),
+    ).toBe('US$ 2,00 + US$ 0,50');
+  });
 });
