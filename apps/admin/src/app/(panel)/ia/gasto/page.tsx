@@ -50,6 +50,7 @@ import {
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
+import { ConexionesCosto } from './conexiones';
 import { AGENTE, esProveedor, NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../lib/ia';
 import {
   anteriorDe,
@@ -342,9 +343,10 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
       idTitulo="titulo-gasto-real"
       ayuda={
         <>
-          El cobro real, leído de la cuenta de cada proveedor cada 6 horas. «Calculado» es lo que
-          estima el sistema con los precios de la pestaña Precios. Los proveedores cuentan por día
-          UTC y pueden tardar hasta un día en reportar: los últimos días pueden estar incompletos.
+          El cobro real, leído de la cuenta de cada proveedor cada 6 horas o cuando lo pide.
+          «Calculado» es lo que estima el sistema con los precios de la pestaña Precios. Los
+          proveedores cuentan por día UTC y pueden tardar hasta un día en reportar: los últimos días
+          pueden estar incompletos.
         </>
       }
     >
@@ -403,7 +405,9 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
                       {p.leido ? ' Se muestra lo de la anterior.' : ''}
                     </span>
                   ) : !p.leido ? (
-                    <span className="text-suave">Sin conectar: falta su clave en el servidor.</span>
+                    <span className="text-suave">
+                      {p.conexion ? 'Esperando la primera lectura.' : 'Sin conectar.'}
+                    </span>
                   ) : (
                     <span className="text-suave">
                       {p.leidoAt ? `Leído el ${fechaHora(p.leidoAt)}` : 'Leído'}
@@ -419,6 +423,9 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
           </tbody>
         </Tabla>
       )}
+      {consulta.datos ? (
+        <ConexionesCosto datos={consulta.datos} recargar={consulta.recargar} />
+      ) : null}
     </SeccionIA>
   );
 }
