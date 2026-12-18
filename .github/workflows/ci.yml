@@ -47,7 +47,7 @@ jobs:
       - name: Scripts del VPS, del despliegue y de los respaldos (sintaxis y simulación, 8.1, 8.3 y 8.4)
         run: |
           shellcheck --version
-          shellcheck -S warning -x infra/vps/*.sh infra/scripts/*.sh infra/postgres/init/*.sh infra/caddy/*.sh
+          shellcheck -S warning -x infra/vps/*.sh infra/scripts/*.sh infra/postgres/init/*.sh infra/caddy/*.sh infra/kuma/*.sh
           bash infra/vps/probar.sh
           bash infra/scripts/probar-despliegue.sh
           # Con el restic de Ubuntu, también contra un repositorio local de verdad.
@@ -55,6 +55,8 @@ jobs:
           bash infra/vps/probar-respaldos.sh
       - name: Caddyfile con Caddy de verdad (cabeceras de los errores y logs sin datos, 8.6)
         run: bash infra/caddy/probar.sh
+      - name: Tema de Uptime Kuma (misma imagen, colores y archivos de la imagen despliegue, ADR-049)
+        run: bash infra/kuma/probar.sh
 
   integracion:
     name: Integración (API + PostgreSQL/pgvector)

@@ -29,6 +29,7 @@ import type { OpcionesGasto } from './gasto/gasto.service.js';
 import type { OpcionesGateway } from './ia/gateway.service.js';
 import type { OpcionesPresupuesto } from './ia/presupuesto.service.js';
 import { IaModule } from './ia/ia.module.js';
+import { MonitorIaModule } from './ia/monitor-ia.module.js';
 import { ImportacionesModule } from './importaciones/importaciones.module.js';
 import {
   IdentificacionModule,
@@ -119,6 +120,7 @@ export class AppModule {
         ColaModule.con(opciones.encolador),
         ImportacionesModule,
         IaModule.con(opciones.ia),
+        MonitorIaModule,
         AsesorModule,
         CotizacionesModule,
         DatosTableroModule,

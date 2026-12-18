@@ -341,8 +341,38 @@ Decisiones en [ADR-034](adr/034-monitoreo.md); lo que falta decidir, en [context
    - El aviso va del worker a Caddy por la red interna `aviso-kuma`, y Caddy lo pasa a Kuma: no pasa por Cloudflare y el worker solo puede marcar monitores *push*. Con *Trust Proxy* activo (paso 3), Kuma ve la IP del worker. El primero llega la noche siguiente; mientras tanto el monitor sale pendiente.
    - Vacía, el aviso queda apagado y el borrado sigue igual.
 6. **Notificaciones:** en Settings → Notifications, el canal que se decida en B77 (correo por SMTP, Telegram u otro), y asígnalo a todos los monitores. Manda una prueba.
-7. **La configuración de Kuma no va en el backup** (vive en el volumen `kuma-datos`). Anota los monitores en el gestor de contraseñas o en esta guía: si se pierde el VPS, se vuelven a crear a mano, y luego se corre otra vez `interoffice-respaldos aviso` con la nueva URL y se cambia `KUMA_PUSH_RETENCION` en el `.env`.
+7. **La configuración de Kuma no va en el backup** (vive en el volumen `kuma-datos`). Anota los monitores en el gestor de contraseñas o en esta guía: si se pierde el VPS, se vuelven a crear a mano, y luego se corre otra vez `interoffice-respaldos aviso` con la nueva URL y se cambian `KUMA_PUSH_RETENCION`, `KUMA_PUSH_CORREOS` y `KUMA_PUSH_IA` en el `.env`.
 8. Kuma está en el mismo VPS: si el VPS se cae, no avisa. El chequeo desde afuera queda en B77.
+9. **Tema del panel** (desde la 0.25, [ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Llega solo con el despliegue: no hay que instalar nada.
+   - En Kuma, Ajustes → Apariencia, elige el tema **«Claro»**. El tema del panel es solo para el modo claro.
+   - Si Kuma se sigue viendo verde claro, recarga la página sin caché (Ctrl + F5).
+10. **Monitores «Chat con la IA» y «Envío de cotizaciones»** ([ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Cada 5 minutos la API revisa que el asesor pueda responder (el worker se lo pasa a Kuma), y el worker revisa que el correo responda y que no haya cotizaciones atascadas.
+   - Crea dos monitores de tipo **Push**: «Chat con la IA» y «Envío de cotizaciones», cada uno con un intervalo de **600 segundos**. Así, una revisión que se pierda no lo marca caído.
+   - Copia la URL de push de cada uno.
+   - En el VPS, ábrelas en el `.env` (`sudo nano /opt/interoffice/.env`) y pégalas en `KUMA_PUSH_IA=` (la del chat) y `KUMA_PUSH_CORREOS=` (la del correo). Va la URL completa o solo la ficha.
+   - Vuelve a desplegar el commit actual: `interoffice-desplegar desplegar <sha>`.
+   - Si una quedó mal pegada, el monitor queda apagado y el log lo dice:
+     - `interoffice-compose logs worker | grep KUMA_PUSH`.
+   - Cuando un monitor cae, Kuma muestra el motivo en el detalle del monitor. Por ejemplo: «OpenAI rechazó la clave», «La IA está detenida: se alcanzó el tope de gasto del mes» o «2 cotizaciones esperan su correo hace más de 60 minutos».
+   - «Chat con la IA» arriba quiere decir que la clave sirve, no que la cuenta del proveedor tenga saldo.
+11. **Página de estado «Estado del asesor»** (la pantalla «Monitoreo del servicio» del diseño). La ve solo el equipo, detrás de Access.
+   - Ponles a los monitores los nombres del diseño:
+     - «Sitio del asesor» (la web);
+     - «Panel de administración»;
+     - «Respaldo de la base de datos» (el Push de los respaldos).
+     
+     Los demás pueden quedar como están: el de `/api/health` y el del borrado de conversaciones.
+   - En «Páginas de estado» → «Nueva página de estado», ponle de nombre «Estado del asesor» y de slug `estado`.
+   - En la edición de la página:
+     - **Descripción:** «Revisión automática cada pocos minutos».
+     - **Texto del pie:** «Comercializadora Interoffice S.A.S. · Barranquilla».
+     - **Tema:** «Claro».
+     - Apaga «Mostrar Potenciado Por».
+   - Agrega dos grupos:
+     - «Para los clientes»: «Sitio del asesor», «Chat con la IA» y «Envío de cotizaciones»;
+     - «Internos»: «Panel de administración», «Respaldo de la base de datos» y, si quieres, los otros dos.
+   - Guarda. El logo de Interoffice sale solo: no hace falta subirlo.
+   - Las barras son de las últimas revisiones y el porcentaje es de 24 horas. Kuma no tiene la vista de 90 días del diseño; el detalle de cada monitor da 30 días y 1 año.
 
 **Sentry** (opcional, plan gratis) recibe los errores de la API y el worker, sin datos personales: el tipo, el código y la pila (archivo, función y línea), nunca el mensaje. Cada proceso manda como máximo 30 eventos por hora y 100 por día, y el mismo error una vez cada 10 minutos.
 

@@ -13,8 +13,11 @@
 #   ven entre sí), `datos` (PostgreSQL), `importaciones` y `salida` (internet: la API, el worker
 #   y la herramienta de embeddings). Las internas no tienen salida. `monitoreo` es solo de
 #   Uptime Kuma y Caddy: Kuma sale a internet para revisar los hosts públicos y avisar.
-#   `aviso-kuma` es solo de Caddy y el worker: el aviso del borrado de cada noche llega a la IP
-#   fija de Caddy, que solo deja pasar GET /api/push/<ficha> hacia Kuma (ADR-037).
+#   `aviso-kuma` es solo de Caddy y el worker: los avisos a los monitores Push (el borrado de cada
+#   noche, el correo y el chat con la IA, que revisa la API y el worker pasa) llegan a la IP fija
+#   de Caddy, que solo deja pasar GET /api/push/<ficha> hacia Kuma (ADR-037, ADR-049). La API no
+#   entra: con dos redes compartidas, Caddy podría llegarle por esta y la API perdería la IP de
+#   cada cliente (sus límites por IP serían uno solo para todos).
 # - CARPETA (por defecto /opt/interoffice) solo cambia para probar el compose en otra máquina.
 # - Contraseñas y claves como secretos de Docker (archivos en /opt/interoffice/secretos, que crea
 #   infra/scripts/crear-secretos.sh): no aparecen en `docker inspect` (docs/03 §8, P4).
@@ -174,13 +177,17 @@ services:
       OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-}
       MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-}
       DOMINIOS_CORREO_EMPRESA: ${DOMINIOS_CORREO_EMPRESA:-}
+      # «Chat con la IA» (ADR-049): con la ficha en KUMA_PUSH_IA, la API revisa cada 5 minutos y
+      # deja el resultado en la cola; el worker se lo pasa a Kuma. La API no recibe la ficha.
+      MONITOR_IA: ${KUMA_PUSH_IA:+si}
     secrets: [database_url_app, master_key, turnstile_secret, smtp_url, costos_llave_publica]
     volumes:
       # Carpetas que crea endurecer.sh para el usuario `node` (UID 1000).
       - ${CARPETA:-/opt/interoffice}/data/uploads:/data/uploads
       - ${CARPETA:-/opt/interoffice}/data/importaciones:/data/importaciones
     tmpfs: ['/tmp:size=64m']
-    # Salida a internet: proveedores de IA, Turnstile y el correo.
+    # Salida a internet: proveedores de IA, Turnstile y el correo. Nunca en aviso-kuma: Caddy y la
+    # API comparten solo borde-api (infra/caddy/probar.sh lo revisa).
     networks: [borde-api, datos, salida]
     mem_limit: 1g
     pids_limit: 256
@@ -209,6 +216,10 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Opcional (docs/05 §9): la URL de push del monitor del borrado de cada noche (ADR-037).
       KUMA_PUSH_RETENCION: ${KUMA_PUSH_RETENCION:-}
+      # Opcionales (docs/05 §9): las URL de push de «Envío de cotizaciones» y «Chat con la IA»
+      # (ADR-049).
+      KUMA_PUSH_CORREOS: ${KUMA_PUSH_CORREOS:-}
+      KUMA_PUSH_IA: ${KUMA_PUSH_IA:-}
       # Clave de Brevo de solo lectura para el cupo del correo (ADR-043); «ninguna» la apaga.
       BREVO_API_KEY_FILE: /run/secrets/brevo_api_key
     secrets: [database_url_app, smtp_url, brevo_api_key]
@@ -331,10 +342,31 @@ services:
     # en el volumen. Al subirla, el digest del índice con
     # `docker buildx imagetools inspect louislam/uptime-kuma:<versión>-slim-rootless`.
     <<: *endurecido
+    # El digest es el mismo de infra/docker/despliegue.Dockerfile, que arma el tema con esta imagen
+    # (infra/kuma/probar.sh lo revisa).
     image: louislam/uptime-kuma:2.5.13-slim-rootless@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227
     user: '1000:1000'
     volumes:
       - kuma-datos:/app/data
+      # Tema «Luz del Caribe» (ADR-049): el index.html con el enlace al tema (y sus copias
+      # comprimidas, que Kuma sirve si existen) y la carpeta del tema, de solo lectura. Viajan con
+      # los archivos de Caddy en la imagen `despliegue`. Sin create_host_path: si falta uno, Kuma
+      # no arranca, pero Docker no crea carpetas dentro de la carpeta fijada por su huella.
+      - &tema-kuma
+        type: bind
+        source: ${ARCHIVOS_CADDY:?Falta ARCHIVOS_CADDY (lo pone desplegar.sh)}/kuma/index.html
+        target: /app/dist/index.html
+        read_only: true
+        bind: { create_host_path: false }
+      - <<: *tema-kuma
+        source: ${ARCHIVOS_CADDY:?Falta ARCHIVOS_CADDY (lo pone desplegar.sh)}/kuma/index.html.br
+        target: /app/dist/index.html.br
+      - <<: *tema-kuma
+        source: ${ARCHIVOS_CADDY:?Falta ARCHIVOS_CADDY (lo pone desplegar.sh)}/kuma/index.html.gz
+        target: /app/dist/index.html.gz
+      - <<: *tema-kuma
+        source: ${ARCHIVOS_CADDY:?Falta ARCHIVOS_CADDY (lo pone desplegar.sh)}/kuma/interoffice
+        target: /app/dist/interoffice
     tmpfs: ['/tmp:size=64m']
     # monitoreo: la ve Caddy y sale a revisar los hosts. El aviso del worker le llega por Caddy.
     networks: [monitoreo]

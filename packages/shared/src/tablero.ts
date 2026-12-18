@@ -58,3 +58,24 @@ export const COLA_PRECIOS_REFERENCIA = 'ia.precios-referencia';
  * cuando el worker vuelve a recibir la lista completa, se borra (ADR-048).
  */
 export const DIAS_VIGENCIA_REFERENCIA = 7;
+
+/**
+ * Cola por la que la API le pasa al worker el resultado del monitor «Chat con la IA» (ADR-049):
+ * la API revisa (solo ella descifra las claves) y el worker, que es el único en la red
+ * `aviso-kuma`, se lo dice a Kuma. Así la API no gana una red.
+ */
+export const COLA_MONITOR_IA = 'monitoreo.ia';
+
+/** Un resultado viejo no se manda a Kuma; sin reintentos: el siguiente llega en 5 minutos. */
+export const OPCIONES_COLA_MONITOR_IA = {
+  retryLimit: 0,
+  expireInSeconds: 60,
+  retentionSeconds: 10 * 60,
+  deleteAfterSeconds: 24 * 60 * 60,
+} as const;
+
+/** Lo que la API encola: el estado y un texto fijo, sin datos. */
+export interface ResultadoMonitorIa {
+  estado: 'up' | 'down';
+  mensaje: string;
+}

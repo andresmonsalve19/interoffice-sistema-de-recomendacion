@@ -5,6 +5,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-18
+
+### Agregado
+- Uptime Kuma con el tema del panel «Luz del Caribe» en todas sus pantallas y en la página de estado: barra índigo con el logo, letras, botones, tarjetas y barras con los colores del diseño. El tema viaja como archivos montados en el Kuma oficial, sin imagen propia ([ADR-049](docs/adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)).
+- Monitores Push «Chat con la IA» (la API revisa cada 5 minutos el modelo del asesor, el tope de gasto y la clave del proveedor, sin gastar, y el worker se lo pasa a Kuma por la cola) y «Envío de cotizaciones» (el worker revisa que el correo responda y que ninguna cotización espere más de 60 minutos), con `KUMA_PUSH_IA` y `KUMA_PUSH_CORREOS`.
+
 ## [0.24.0] - 2026-12-18
 
 ### Agregado
