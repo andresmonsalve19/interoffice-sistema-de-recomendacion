@@ -72,7 +72,7 @@ Este archivo es la fuente de verdad del trabajo: si la conversación se compacta
 | Mi cuenta | `PanelCuenta.dc.html` | `/cuenta` |
 | Configuración | `PanelConfiguracion.dc.html` | `/configuracion` |
 
-`Monitor.dc.html` (la página de estado de Uptime Kuma) no es del panel: la pinta Kuma y queda fuera de este plan.
+`Monitor.dc.html` (la página de estado de Uptime Kuma) no es del panel: la pinta Kuma y quedó fuera de este plan. Se hizo aparte en la 0.25, con un tema para todo Kuma y los monitores «Chat con la IA» y «Envío de cotizaciones» ([ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md), context/12 B98).
 
 ## 2. Decisiones del usuario (2026-12-16, context/12 B94)
 
