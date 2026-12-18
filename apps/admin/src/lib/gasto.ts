@@ -57,6 +57,12 @@ export function accionEnFrase(presupuesto: Pick<Presupuesto, 'accionAlTope' | 'e
   return `seguir con el modelo económico ${presupuesto.economico.modelo} hasta el doble del tope, y ahí detener la IA`;
 }
 
+/** Un modelo en uso sin precio registrado. */
+export interface ModeloSinPrecio {
+  proveedor: string;
+  modelo: string;
+}
+
 export interface ResumenGasto {
   generadoAt: string;
   zonaHoraria: string;
@@ -66,6 +72,11 @@ export interface ResumenGasto {
   diasDelMes: number;
   /** Fracción del mes que ya pasó (de 0 a 1). */
   transcurridoMes: number;
+  /**
+   * Los modelos en uso sin precio en la pestaña Precios: sus llamadas se guardan con costo 0 y
+   * las cifras calculadas no las cuentan.
+   */
+  sinPrecio: ModeloSinPrecio[];
   hoy: Totales;
   totalMes: Totales;
   /** Gasto del mes a este ritmo; `null` el primer día (muy poco para proyectar). */
@@ -403,4 +414,20 @@ export function enMoneda(monto: string, moneda: string): string {
 export function textoTotales(totales: { moneda: string; monto: string }[]): string {
   if (totales.length === 0) return enMoneda('0', 'USD');
   return totales.map((t) => enMoneda(t.monto, t.moneda)).join(' + ');
+}
+
+/**
+ * Suma por moneda los cobros de varios proveedores (sin convertir monedas), para un solo total.
+ * Los montos llegan como texto con 6 decimales; para mostrarlos basta con `Number`.
+ */
+export function sumarPorMoneda(
+  listas: { moneda: string; monto: string }[][],
+): { moneda: string; monto: string }[] {
+  const suma = new Map<string, number>();
+  for (const lista of listas) {
+    for (const t of lista) suma.set(t.moneda, (suma.get(t.moneda) ?? 0) + Number(t.monto));
+  }
+  return [...suma.entries()]
+    .sort(([a], [b]) => (a === 'USD' ? -1 : b === 'USD' ? 1 : a.localeCompare(b)))
+    .map(([moneda, monto]) => ({ moneda, monto: monto.toFixed(6) }));
 }

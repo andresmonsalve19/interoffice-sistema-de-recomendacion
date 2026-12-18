@@ -62,6 +62,75 @@ const foto = (fila: FilaPrecio) => ({
   vigenteDesde: fila.vigenteDesde.toISOString(),
 });
 
+/** Un modelo que usa el sistema y dónde lo usa. */
+export interface ModeloEnUso {
+  proveedor: ProveedorIA;
+  modelo: string;
+  usos: UsoDeModelo[];
+}
+
+/**
+ * Los modelos en uso (agentes, respaldos, modelo económico y embeddings) sin un precio que ya
+ * rija: su gasto se mide en cero y el tope no los ve (ADR-020). Lo usan la pestaña Precios, el
+ * gasto de la IA y el tablero del Inicio. `conVigente` trae los que ya se sabe que tienen precio.
+ */
+export async function modelosSinPrecio(
+  bd: ClientePrisma,
+  ahora: Date,
+  conVigente: ReadonlySet<string> = new Set(),
+): Promise<ModeloEnUso[]> {
+  const [agentes, presupuesto] = await Promise.all([
+    bd.agentConfig.findMany({
+      select: {
+        agente: true,
+        proveedor: true,
+        modelo: true,
+        proveedorRespaldo: true,
+        modeloRespaldo: true,
+      },
+    }),
+    bd.budgetConfig.findUnique({
+      where: { id: 1 },
+      select: { proveedorEconomico: true, modeloEconomico: true },
+    }),
+  ]);
+
+  const usos = new Map<string, ModeloEnUso>();
+  const anotar = (proveedor: ProveedorIA, modelo: string, uso: UsoDeModelo) => {
+    const llave = clave(proveedor, modelo);
+    const actual = usos.get(llave) ?? { proveedor, modelo, usos: [] };
+    actual.usos.push(uso);
+    usos.set(llave, actual);
+  };
+  for (const config of agentes) {
+    anotar(config.proveedor, config.modelo, { tipo: 'AGENTE', agente: config.agente });
+    if (config.proveedorRespaldo && config.modeloRespaldo) {
+      anotar(config.proveedorRespaldo, config.modeloRespaldo, {
+        tipo: 'RESPALDO',
+        agente: config.agente,
+      });
+    }
+  }
+  if (presupuesto?.proveedorEconomico && presupuesto.modeloEconomico) {
+    anotar(presupuesto.proveedorEconomico, presupuesto.modeloEconomico, { tipo: 'ECONOMICO' });
+  }
+  // Los embeddings de las búsquedas del asesor (el gateway los registra como OPENAI).
+  anotar('OPENAI', MODELO_EMBEDDINGS.id, { tipo: 'EMBEDDINGS' });
+
+  // Un modelo cuyo único precio quedó fuera del listado (más de 500 filas) se buscaría aquí
+  // como sin precio: se confirma en la BD antes de avisar.
+  const sinPrecio: ModeloEnUso[] = [];
+  for (const [llave, modelo] of usos) {
+    if (conVigente.has(llave)) continue;
+    const existe = await bd.modelPricing.findFirst({
+      where: { proveedor: modelo.proveedor, modelo: modelo.modelo, vigenteDesde: { lte: ahora } },
+      select: { id: true },
+    });
+    if (!existe) sinPrecio.push(modelo);
+  }
+  return sinPrecio;
+}
+
 /**
  * Precios de los modelos (tarea 5.5). El gasto de cada llamada se calcula con el precio que
  * regía en ese momento (`GatewayIaService.registrarUso`), así que los precios solo se agregan:
@@ -81,26 +150,11 @@ export class PreciosService {
    * modelos en uso sin precio vigente: su gasto se mide en cero y el tope no los ve.
    */
   async listar(ahora = new Date()) {
-    const [filas, agentes, presupuesto] = await Promise.all([
-      this.bd.modelPricing.findMany({
-        select: CAMPOS,
-        orderBy: [{ vigenteDesde: 'desc' }, { id: 'desc' }],
-        take: MAX_PRECIOS_LISTADOS,
-      }),
-      this.bd.agentConfig.findMany({
-        select: {
-          agente: true,
-          proveedor: true,
-          modelo: true,
-          proveedorRespaldo: true,
-          modeloRespaldo: true,
-        },
-      }),
-      this.bd.budgetConfig.findUnique({
-        where: { id: 1 },
-        select: { proveedorEconomico: true, modeloEconomico: true },
-      }),
-    ]);
+    const filas = await this.bd.modelPricing.findMany({
+      select: CAMPOS,
+      orderBy: [{ vigenteDesde: 'desc' }, { id: 'desc' }],
+      take: MAX_PRECIOS_LISTADOS,
+    });
 
     const conVigente = new Set<string>();
     const precios = filas.map((fila) => {
@@ -115,44 +169,7 @@ export class PreciosService {
       return { ...foto(fila), estado };
     });
 
-    const usos = new Map<string, { proveedor: ProveedorIA; modelo: string; usos: UsoDeModelo[] }>();
-    const anotar = (proveedor: ProveedorIA, modelo: string, uso: UsoDeModelo) => {
-      const llave = clave(proveedor, modelo);
-      const actual = usos.get(llave) ?? { proveedor, modelo, usos: [] };
-      actual.usos.push(uso);
-      usos.set(llave, actual);
-    };
-    for (const config of agentes) {
-      anotar(config.proveedor, config.modelo, { tipo: 'AGENTE', agente: config.agente });
-      if (config.proveedorRespaldo && config.modeloRespaldo) {
-        anotar(config.proveedorRespaldo, config.modeloRespaldo, {
-          tipo: 'RESPALDO',
-          agente: config.agente,
-        });
-      }
-    }
-    if (presupuesto?.proveedorEconomico && presupuesto.modeloEconomico) {
-      anotar(presupuesto.proveedorEconomico, presupuesto.modeloEconomico, { tipo: 'ECONOMICO' });
-    }
-    // Los embeddings de las búsquedas del asesor (el gateway los registra como OPENAI).
-    anotar('OPENAI', MODELO_EMBEDDINGS.id, { tipo: 'EMBEDDINGS' });
-
-    // Un modelo cuyo único precio quedó fuera del listado (más de 500 filas) se buscaría aquí
-    // como sin precio: se confirma en la BD antes de avisar.
-    const sinPrecio = [];
-    for (const [llave, modelo] of usos) {
-      if (conVigente.has(llave)) continue;
-      const existe = await this.bd.modelPricing.findFirst({
-        where: {
-          proveedor: modelo.proveedor,
-          modelo: modelo.modelo,
-          vigenteDesde: { lte: ahora },
-        },
-        select: { id: true },
-      });
-      if (!existe) sinPrecio.push(modelo);
-    }
-    return { precios, sinPrecio };
+    return { precios, sinPrecio: await modelosSinPrecio(this.bd, ahora, conVigente) };
   }
 
   /** Registra un precio (docs/03 §4: el controlador exige reautenticación) y lo audita. */
