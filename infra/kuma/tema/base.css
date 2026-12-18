@@ -1,0 +1,482 @@
+/*
+ * Tema «Luz del Caribe» para Uptime Kuma (ADR-049): letras, encabezado, tarjetas, botones,
+ * campos y la página de estado, con los tokens del panel (apps/admin/src/app/globals.css) y la
+ * pantalla «Monitoreo» del diseño. Los colores sueltos de Kuma los cambia `colores.css`, que se
+ * genera al construir la imagen y va ANTES de este archivo: lo de aquí gana. Solo el modo claro:
+ * en Ajustes → Apariencia se elige «Claro». Los selectores llevan `html` delante para ganarle al
+ * CSS de Kuma, que carga después.
+ */
+
+@font-face {
+  font-family: 'Figtree';
+  src: url('/interoffice/figtree-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/interoffice/poppins-600-latin.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Poppins';
+  src: url('/interoffice/poppins-700-latin.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+html:root {
+  /* Las barras de cada servicio (canvas) leen estas variables: los colores del diseño. */
+  --bs-primary: #00a551;
+  --bs-danger: #b3261e;
+  --bs-warning: #c26a00;
+  --maintenance: #2d318c;
+  --beat-empty-color: #efe9dc;
+  /* Insignias y fondos `.bg-primary`: el verde de acción, que con texto blanco se lee bien. */
+  --bs-primary-rgb: 0, 132, 63;
+  --bs-success-rgb: 0, 96, 46;
+  --bs-danger-rgb: 179, 38, 30;
+  --bs-warning-rgb: 194, 106, 0;
+  --bs-info-rgb: 45, 49, 140;
+  --bs-secondary-rgb: 90, 93, 116;
+  --bs-body-color: #1b1f3b;
+  --bs-body-color-rgb: 27, 31, 59;
+  --bs-body-bg: #fcfaf4;
+  --bs-body-font-family: 'Figtree', system-ui, sans-serif;
+  --bs-font-sans-serif: 'Figtree', system-ui, sans-serif;
+  --bs-border-color: #e6dfcf;
+  --bs-link-color: #00843f;
+  --bs-link-hover-color: #006b33;
+  --io-indigo: #2d318c;
+  --io-indigo-osc: #23266f;
+  --io-tinta: #1b1f3b;
+  --io-suave: #5a5d74;
+  --io-filete: #e6dfcf;
+  --io-lila: #ecedf6;
+  --io-accion: #00843f;
+  --io-accion-osc: #006b33;
+  --io-sombra-boton: 4px 4px 0 rgb(0 53 122 / 0.16);
+}
+
+html body {
+  font-family: 'Figtree', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--io-tinta);
+  background-color: #fcfaf4;
+}
+
+html ::selection {
+  background-color: var(--io-lila);
+  color: var(--io-indigo-osc);
+}
+
+html h1,
+html h2,
+html h3,
+html h4,
+html h5,
+html .h1,
+html .h2,
+html .h3,
+html .h4,
+html .h5 {
+  font-family: 'Poppins', 'Figtree', system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--io-tinta);
+}
+
+html a {
+  color: var(--io-accion);
+}
+html a:hover {
+  color: var(--io-accion-osc);
+}
+
+/* Foco visible como en el panel: contorno verde oscuro de 3 px. */
+html :focus-visible {
+  outline: 3px solid var(--io-accion-osc);
+  outline-offset: 2px;
+}
+
+/* ---------- Encabezado: barra índigo con el logo, como la pantalla «Monitoreo» ---------- */
+
+/* El encabezado de Kuma (en el celular no lleva `.border-bottom`). */
+html #app > div > header {
+  background-color: var(--io-indigo);
+  border-bottom: 0 !important;
+  margin-bottom: 1.25rem !important;
+  padding-top: 14px !important;
+  padding-bottom: 14px !important;
+}
+/* La marca: el logo en su caja blanca y «Monitoreo», en lugar del ícono y «Uptime Kuma». */
+html #app > div > header > a:first-child {
+  gap: 16px;
+  color: #fff !important;
+}
+html #app > div > header > a:first-child > object,
+html #app > div > header > a:first-child > img,
+html #app > div > header > a:first-child > svg {
+  display: none;
+}
+html #app > div > header > a:first-child::before {
+  content: '';
+  display: block;
+  margin-inline-start: 1.5rem;
+  width: 112px;
+  height: 44px;
+  border-radius: 10px;
+  background: #fff url('/interoffice/logo-interoffice.webp') center / 88px auto no-repeat;
+}
+html #app > div > header > a:first-child .title {
+  font-size: 0 !important;
+}
+html #app > div > header > a:first-child .title::after {
+  content: 'Monitoreo';
+  font:
+    700 22px/1.2 'Poppins',
+    'Figtree',
+    sans-serif;
+  color: #fff;
+}
+html #app > div > header .nav-link {
+  color: #fff !important;
+  border-radius: 10px;
+  font-weight: 600;
+}
+html #app > div > header .nav-link:hover {
+  background-color: rgb(255 255 255 / 0.12) !important;
+  color: #fff !important;
+}
+html #app > div > header .nav-link.active,
+html #app > div > header .nav-link.active:hover {
+  background-color: #fff !important;
+  color: var(--io-indigo) !important;
+}
+html #app > div > header .dropdown-profile-pic .nav-link {
+  background-color: rgb(255 255 255 / 0.14) !important;
+}
+html #app > div > header .profile-pic {
+  background-color: #fff !important;
+  color: var(--io-indigo) !important;
+  font-weight: 700;
+}
+html .dropdown-menu {
+  border: 1px solid var(--io-filete);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(27 31 59 / 0.28);
+}
+html .dropdown-item:hover,
+html .dropdown-item:focus {
+  background-color: var(--io-lila);
+  color: var(--io-indigo-osc);
+}
+
+/* Navegación de abajo en el celular: los íconos sin elegir en el gris suave del panel. */
+html .bottom-nav {
+  background-color: #fff;
+  border-top: 1px solid var(--io-filete);
+}
+html .bottom-nav .nav-link {
+  color: var(--io-suave) !important;
+}
+html .bottom-nav a.router-link-exact-active,
+html .bottom-nav a.active {
+  color: var(--io-indigo) !important;
+}
+
+/* ---------- Tarjetas ---------- */
+
+html .shadow-box {
+  background-color: #fff;
+  border: 1px solid var(--io-filete);
+  border-radius: 14px;
+  box-shadow: none;
+}
+html .shadow-box.big-padding {
+  padding: 22px 26px;
+}
+html .modal-content {
+  border: 0;
+  border-radius: 18px;
+  box-shadow:
+    0 24px 60px rgb(27 31 59 / 0.3),
+    0 2px 6px rgb(27 31 59 / 0.12);
+}
+html .modal-header,
+html .modal-footer {
+  border-color: var(--io-filete);
+}
+
+/* Lista de monitores: la fila elegida en lila, como el menú del panel. */
+html .monitor-list .item {
+  border-radius: 10px;
+  color: var(--io-tinta);
+}
+html .monitor-list .item:hover {
+  background-color: #f7f3e9;
+}
+html .monitor-list .item.active,
+html .monitor-list .item.active:hover {
+  background-color: var(--io-lila);
+  box-shadow: inset 4px 0 0 var(--io-indigo);
+}
+html .list-header {
+  border-bottom-color: var(--io-filete) !important;
+}
+
+/* Cifras del detalle de un monitor. */
+html .stats h4 {
+  font-size: 17px;
+  color: var(--io-indigo);
+}
+html .stats .num,
+html .badge {
+  font-variant-numeric: tabular-nums;
+}
+html .word,
+html .stats p {
+  color: var(--io-suave) !important;
+}
+
+/* Insignias en píldora con el peso del panel. */
+html .badge {
+  font-weight: 700;
+  letter-spacing: 0;
+}
+html .badge.bg-warning {
+  color: #fff !important;
+}
+
+/* ---------- Botones ---------- */
+
+html .btn {
+  border-radius: 10px;
+  font-weight: 600;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+html .btn-sm {
+  min-height: 36px;
+  border-radius: 8px;
+}
+html .btn-primary,
+html .btn-success,
+html .btn.btn-primary:disabled {
+  background-color: var(--io-accion);
+  border-color: var(--io-accion);
+  color: #fff !important;
+  box-shadow: var(--io-sombra-boton);
+}
+html .btn-primary:hover,
+html .btn-primary:focus,
+html .btn-primary:active,
+html .btn-primary.active,
+html .btn-success:hover,
+html .btn-success:focus,
+html .btn-success:active {
+  background-color: var(--io-accion-osc);
+  border-color: var(--io-accion-osc);
+  color: #fff !important;
+}
+html .btn-danger {
+  background-color: #b3261e;
+  border-color: #b3261e;
+  color: #fff;
+  box-shadow: var(--io-sombra-boton);
+}
+html .btn-danger:hover {
+  background-color: #7a1913;
+  border-color: #7a1913;
+}
+/* Secundarios: borde índigo y fondo blanco, como «secundario» del panel. */
+html .btn-secondary,
+html .btn-outline-primary,
+html .btn-outline-normal,
+html .btn-normal {
+  background-color: #fff;
+  border: 1.5px solid var(--io-indigo);
+  color: var(--io-indigo);
+}
+html .btn-secondary:hover,
+html .btn-outline-primary:hover,
+html .btn-outline-normal:hover,
+html .btn-normal:hover,
+html .btn-outline-normal.active {
+  background-color: var(--io-lila);
+  border-color: var(--io-indigo);
+  color: var(--io-indigo-osc);
+}
+/* Barra de acciones del monitor (Pausar, Editar, Clonar, Eliminar). */
+html .functions {
+  background: transparent;
+  gap: 8px;
+}
+html .functions .btn {
+  box-shadow: none;
+}
+
+/* ---------- Campos ---------- */
+
+html .form-control,
+html .form-select,
+html .multiselect__tags,
+html .input-group-text {
+  border: 1.5px solid #8a826e;
+  border-radius: 10px;
+  min-height: 46px;
+  color: var(--io-tinta);
+  background-color: #fff;
+}
+html .input-group > .form-control,
+html .input-group > .input-group-text {
+  border-radius: 10px;
+}
+html .input-group > :not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+html .input-group > :not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+html .form-control:focus,
+html .form-select:focus {
+  border-color: var(--io-accion);
+  box-shadow: 0 0 0 3px rgb(0 132 63 / 0.2);
+}
+html .form-control::placeholder {
+  color: var(--io-suave);
+}
+html .form-label,
+html label {
+  font-weight: 600;
+  color: var(--io-tinta);
+}
+html .form-text {
+  color: var(--io-suave);
+}
+html .form-check-input:checked {
+  background-color: var(--io-accion);
+  border-color: var(--io-accion);
+}
+html .multiselect__option--highlight,
+html .multiselect__option--highlight::after {
+  background-color: var(--io-lila);
+  color: var(--io-indigo-osc);
+}
+html .multiselect__tag {
+  background-color: var(--io-lila);
+  color: var(--io-indigo-osc);
+}
+
+/* Ajustes: el menú de la izquierda. */
+html .settings-menu .menu-item {
+  border-radius: 10px;
+  color: var(--io-tinta);
+}
+html .settings-menu .menu-item.active,
+html .settings-menu .active .menu-item {
+  background-color: var(--io-lila);
+  color: var(--io-indigo-osc);
+  font-weight: 600;
+  border-left-color: var(--io-indigo) !important;
+}
+
+/* Tablas. */
+html .table {
+  --bs-table-color: var(--io-tinta);
+  --bs-table-border-color: var(--io-filete);
+}
+html .table > thead th {
+  font-size: 13px;
+  color: var(--io-suave);
+  font-weight: 600;
+}
+
+/* Avisos emergentes (abajo a la derecha). */
+html .Vue-Toastification__toast {
+  border-radius: 12px;
+  font-family: 'Figtree', system-ui, sans-serif;
+  box-shadow: 0 12px 32px rgb(27 31 59 / 0.28);
+}
+
+/* ---------- Página de estado («Estado del asesor» del diseño) ---------- */
+
+/* El título va en la barra índigo de lado a lado, con el logo en su caja blanca. */
+html .main > h1.title-flex {
+  margin-top: -1rem;
+  padding: 20px 0;
+  background-color: var(--io-indigo);
+  box-shadow: 0 0 0 100vmax var(--io-indigo);
+  clip-path: inset(0 -100vmax);
+  color: #fff;
+  font:
+    700 22px/1.3 'Poppins',
+    'Figtree',
+    sans-serif;
+}
+html .main > h1.title-flex > span:not(.logo-wrapper) {
+  color: #fff;
+}
+/* Al editar la página, el título se escribe sobre el índigo: fondo translúcido, no gris. */
+html .main > h1.title-flex [contenteditable] {
+  background-color: rgb(255 255 255 / 0.16) !important;
+  color: #fff;
+  border-radius: 8px;
+}
+/* El logo de Interoffice en lugar del que se suba en Kuma (reemplazo de imagen). */
+html .main > h1.title-flex img.logo {
+  box-sizing: border-box;
+  width: 112px;
+  height: 48px;
+  padding-left: 112px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fff url('/interoffice/logo-interoffice.webp') center / 88px auto no-repeat;
+}
+/* El estado general: tarjeta blanca con la franja del color de su estado a la izquierda. */
+html .overall-status {
+  border-left: 8px solid #00843f;
+  font-family: 'Poppins', 'Figtree', sans-serif;
+}
+html .overall-status:has(.danger) {
+  border-left-color: #b3261e;
+}
+html .overall-status:has(.warning) {
+  border-left-color: #c26a00;
+}
+html .overall-status:has(.maintenance) {
+  border-left-color: var(--io-indigo);
+}
+html .overall-status .ok {
+  color: #00843f;
+}
+html .overall-status .danger {
+  color: #b3261e;
+}
+html .overall-status .warning {
+  color: #c26a00;
+}
+html .overall-status .maintenance {
+  color: var(--io-indigo);
+}
+html .group-title {
+  font:
+    700 17px/1.3 'Poppins',
+    'Figtree',
+    sans-serif;
+  color: var(--io-indigo);
+}
+html .incident {
+  border-radius: 14px;
+  border: 1px solid var(--io-filete);
+}
+html footer {
+  color: var(--io-suave);
+}
