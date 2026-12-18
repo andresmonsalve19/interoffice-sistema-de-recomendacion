@@ -10,7 +10,7 @@ export const FOCO =
   'focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accion-osc';
 
 /** Etiqueta de un campo (diseño `.campo label`). */
-const ETIQUETA = 'text-sm font-semibold text-tinta';
+export const ETIQUETA = 'text-sm font-semibold text-tinta';
 /** Ayuda bajo un campo (diseño `.ayuda`). */
 export const AYUDA = 'text-[13px] leading-normal text-suave';
 /** Error bajo un campo. */

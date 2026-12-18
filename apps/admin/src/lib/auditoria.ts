@@ -44,6 +44,7 @@ export const NOMBRE_ENTIDAD: Record<string, string> = {
   SuccessCase: 'Caso de la memoria',
   EvalRun: 'Evaluación',
   ModelPricing: 'Precio de modelo',
+  PrecioDescartado: 'Precio sugerido',
 };
 
 export function nombreEntidad(entidad: string): string {
@@ -147,6 +148,7 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'evaluacion.iniciada': 'Evaluación iniciada',
   'evaluacion.cancelada': 'Evaluación cancelada',
   'precio_modelo.creado': 'Precio de modelo registrado',
+  'precio_sugerido.descartado': 'Precio sugerido descartado',
   'cotizacion.consultada': 'Cotización consultada',
   'cotizacion.venta_cambiada': 'Venta de la cotización cambiada',
   'retroalimentacion.consultada': 'Retroalimentación consultada',

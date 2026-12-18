@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useRef, useState } from 'react';
+import { CampoModelo } from '../../../../componentes/campo-modelo';
 import { Dialogo } from '../../../../componentes/dialogo';
 import { CabeceraIA, SeccionIA } from '../../../../componentes/ia';
 import {
@@ -12,13 +13,20 @@ import {
   TH,
   TH_NUM,
   Tabla,
+  ENLACE,
 } from '../../../../componentes/tabla';
 import { Aviso, Boton, Campo, RegionMensaje, Selector } from '../../../../componentes/ui';
 import { fechaHora, fechaHora24 } from '../../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
-import { AYUDA_MODELO, NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../lib/ia';
+import {
+  AYUDA_MODELO,
+  esProveedor,
+  NOMBRE_PROVEEDOR,
+  PROVEEDORES,
+  type ReferenciaModelo,
+} from '../../../../lib/ia';
 import {
   avisosDePrecio,
   type DatosPrecio,
@@ -28,6 +36,9 @@ import {
   NOMBRE_ESTADO_PRECIO,
   nombreUso,
   cifraPrecio,
+  cifrasParaCampos,
+  PAGINA_PRECIOS,
+  type PrecioSugerido,
   textoPrecio,
   validarPrecio,
   type ValoresPrecio,
@@ -59,11 +70,30 @@ export default function PaginaPrecios() {
   const { datos, error, recargar, cargando } = consulta;
   const [abierto, setAbierto] = useState(false);
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  // Abrir desde un sugerido llena la ventana con sus cifras (una ventana nueva cada vez).
+  const [desde, setDesde] = useState<{ n: number; sugerido: PrecioSugerido | null }>({
+    n: 0,
+    sugerido: null,
+  });
   return (
     <div className="flex flex-col gap-[18px]">
       <CabeceraIA actual="/ia/precios" />
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       {datos ? <SinPrecio listado={datos} /> : null}
+      {datos ? (
+        <Sugeridos
+          listado={datos}
+          alRevisar={(sugerido) => {
+            setMensaje(null);
+            setDesde((d) => ({ n: d.n + 1, sugerido }));
+            setAbierto(true);
+          }}
+          alDescartar={(texto) => {
+            setMensaje({ texto, tono: 'exito' });
+            recargar();
+          }}
+        />
+      ) : null}
       <SeccionIA
         titulo="Precios de los modelos"
         idTitulo="titulo-precios"
@@ -73,6 +103,7 @@ export default function PaginaPrecios() {
               tamano="chico"
               onClick={() => {
                 setMensaje(null);
+                if (desde.sugerido) setDesde((d) => ({ n: d.n + 1, sugerido: null }));
                 setAbierto(true);
               }}
             >
@@ -97,6 +128,17 @@ export default function PaginaPrecios() {
       </SeccionIA>
       {datos ? (
         <RegistrarPrecio
+          key={desde.n}
+          inicial={
+            desde.sugerido
+              ? {
+                  ...VACIO,
+                  proveedor: desde.sugerido.proveedor,
+                  modelo: desde.sugerido.modelo,
+                  ...cifrasParaCampos(desde.sugerido.sugerido),
+                }
+              : VACIO
+          }
           abierto={abierto}
           listado={datos}
           alCerrar={() => setAbierto(false)}
@@ -138,16 +180,143 @@ function SinPrecio({ listado }: { listado: ListadoPrecios }) {
   );
 }
 
+/** Aviso de que las cifras vienen de la lista pública, con el enlace a la página oficial. */
+function NotaReferencia({ proveedor, leidoAt }: { proveedor: string; leidoAt: string | null }) {
+  const oficial = esProveedor(proveedor) ? PAGINA_PRECIOS[proveedor] : null;
+  return (
+    <Aviso tono="info">
+      <p>
+        Las cifras vienen de la lista pública de precios
+        {leidoAt ? ` (leída el ${fechaHora(leidoAt)})` : ''}, que no es del proveedor. Compárelas
+        con su página oficial antes de registrar.
+        {oficial ? (
+          <>
+            {' '}
+            <a href={oficial} target="_blank" rel="noopener noreferrer" className={ENLACE}>
+              Precios de {esProveedor(proveedor) ? NOMBRE_PROVEEDOR[proveedor] : ''}
+              <span className="sr-only"> (se abre en otra pestaña)</span>
+            </a>
+          </>
+        ) : null}
+      </p>
+    </Aviso>
+  );
+}
+
+/** Las cuatro cifras en una línea: «0,75 · 4,50 · caché 0,075 · —». */
+function lineaPrecio(c: {
+  usdPorMTokIn: string;
+  usdPorMTokOut: string;
+  usdPorMTokCacheLectura: string | null;
+  usdPorMTokCacheEscritura: string | null;
+}): string {
+  const cache = (v: string | null) => (v === null ? '—' : textoPrecio(v));
+  return `entrada ${textoPrecio(c.usdPorMTokIn)} · salida ${textoPrecio(c.usdPorMTokOut)} · caché leída ${cache(c.usdPorMTokCacheLectura)} · caché escrita ${cache(c.usdPorMTokCacheEscritura)}`;
+}
+
+/**
+ * Precios sugeridos (ADR-048): los de la lista pública que faltan o cambiaron, para los modelos en
+ * uso o con precio. «Revisar y registrar» abre la ventana con las cifras; «Descartar» lo oculta
+ * hasta que la lista traiga otros valores.
+ */
+function Sugeridos({
+  listado,
+  alRevisar,
+  alDescartar,
+}: {
+  listado: ListadoPrecios;
+  alRevisar: (sugerido: PrecioSugerido) => void;
+  alDescartar: (texto: string) => void;
+}) {
+  const { pedir } = useSesion();
+  const { ocupado, ejecutar } = useEnvio();
+  const [error, setError] = useState<string | null>(null);
+  if (listado.sugeridos.length === 0) return null;
+
+  function descartar(s: PrecioSugerido) {
+    setError(null);
+    void ejecutar(async () => {
+      try {
+        await pedir('ia/precios/sugeridos/descartar', {
+          metodo: 'POST',
+          cuerpo: { proveedor: s.proveedor, modelo: s.modelo, huella: s.huella },
+          accion: 'descartar el precio sugerido',
+        });
+        alDescartar(`Precio sugerido de ${s.modelo} descartado.`);
+      } catch (falla) {
+        setError(resultadoDeError(falla).texto);
+      }
+    });
+  }
+
+  return (
+    <SeccionIA
+      titulo="Precios sugeridos"
+      idTitulo="titulo-sugeridos"
+      ayuda={
+        <>
+          De la lista pública de precios de LiteLLM, que copia las páginas de los proveedores y se
+          lee cada día
+          {listado.referenciaLeidaAt
+            ? ` (última vez: ${fechaHora(listado.referenciaLeidaAt)})`
+            : ''}
+          . No es oficial: nada cambia hasta que usted lo revise y lo registre.
+        </>
+      }
+    >
+      <RegionMensaje mensaje={error} />
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {listado.sugeridos.map((s) => (
+          <li
+            key={`${s.proveedor}|${s.modelo}`}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-filete px-4 py-3"
+          >
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="font-semibold">
+                <span className="font-mono break-all">{s.modelo}</span>{' '}
+                <span className="text-sm font-normal text-suave">
+                  ({NOMBRE_PROVEEDOR[s.proveedor]})
+                </span>
+              </p>
+              <p className="text-sm">
+                <span className="font-semibold">Sugerido:</span> {lineaPrecio(s.sugerido)}
+              </p>
+              <p className="text-sm text-suave">
+                {s.actual ? `Rige hoy: ${lineaPrecio(s.actual)}` : 'Hoy no tiene precio.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Boton tamano="chico" onClick={() => alRevisar(s)}>
+                Revisar y registrar<span className="sr-only"> el precio de {s.modelo}</span>
+              </Boton>
+              <Boton
+                tamano="chico"
+                variante="secundario"
+                ocupado={ocupado}
+                onClick={() => descartar(s)}
+              >
+                Descartar<span className="sr-only"> el precio sugerido de {s.modelo}</span>
+              </Boton>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </SeccionIA>
+  );
+}
+
 /**
  * Diseño: «Registrar un precio» abre una ventana. Primero se llenan las cifras; después se
  * revisan, porque un precio no se edita, y al registrar se confirma la identidad.
  */
 function RegistrarPrecio({
+  inicial,
   abierto,
   listado,
   alCerrar,
   alGuardar,
 }: {
+  inicial: ValoresPrecio;
   abierto: boolean;
   listado: ListadoPrecios;
   alCerrar: () => void;
@@ -155,7 +324,52 @@ function RegistrarPrecio({
 }) {
   const { pedir } = useSesion();
   const [guardados, setGuardados] = useState(0);
-  const { valores, cambiar, marcarGuardado } = useValores(VACIO, String(guardados));
+  const { valores, cambiar, marcarGuardado } = useValores(inicial, String(guardados));
+  // Las cifras que llenó la lista pública, para avisarlo y para no pisar lo que se escriba.
+  const [llenado, setLlenado] = useState<{
+    modelo: string;
+    leidoAt: string;
+    campos: string;
+  } | null>(null);
+  const campos = [
+    valores.usdPorMTokIn,
+    valores.usdPorMTokOut,
+    valores.usdPorMTokCacheLectura,
+    valores.usdPorMTokCacheEscritura,
+  ].join('|');
+
+  /** Con un modelo de la lista pública, llena las cifras si están vacías o las llenó ella. */
+  function llenarDesde(ref: ReferenciaModelo) {
+    const vacias = campos === '|||';
+    if (!vacias && llenado?.campos !== campos) return;
+    const nuevas = cifrasParaCampos(ref);
+    cambiar('usdPorMTokIn', nuevas.usdPorMTokIn);
+    cambiar('usdPorMTokOut', nuevas.usdPorMTokOut);
+    cambiar('usdPorMTokCacheLectura', nuevas.usdPorMTokCacheLectura);
+    cambiar('usdPorMTokCacheEscritura', nuevas.usdPorMTokCacheEscritura);
+    setLlenado({
+      modelo: ref.modelo,
+      leidoAt: ref.leidoAt,
+      campos: [
+        nuevas.usdPorMTokIn,
+        nuevas.usdPorMTokOut,
+        nuevas.usdPorMTokCacheLectura,
+        nuevas.usdPorMTokCacheEscritura,
+      ].join('|'),
+    });
+  }
+  const vinoDeLista =
+    llenado !== null && llenado.modelo === valores.modelo.trim() && llenado.campos === campos;
+  const vinoDeSugerido =
+    inicial !== VACIO &&
+    valores.modelo === inicial.modelo &&
+    campos ===
+      [
+        inicial.usdPorMTokIn,
+        inicial.usdPorMTokOut,
+        inicial.usdPorMTokCacheLectura,
+        inicial.usdPorMTokCacheEscritura,
+      ].join('|');
   const [errores, setErrores] = useState<Partial<Record<keyof ValoresPrecio, string>>>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   const [porConfirmar, setPorConfirmar] = useState<DatosPrecio | null>(null);
@@ -301,17 +515,20 @@ function RegistrarPrecio({
               onChange={(e) => cambiar('proveedor', e.target.value)}
               error={errores.proveedor ?? null}
             />
-            <Campo
+            <CampoModelo
               etiqueta="Modelo"
               name="modelo"
-              maxLength={100}
-              autoComplete="off"
-              spellCheck={false}
+              proveedor={valores.proveedor}
               value={valores.modelo}
-              onChange={(e) => cambiar('modelo', e.target.value)}
+              onChange={(modelo) => cambiar('modelo', modelo)}
               ayuda={AYUDA_MODELO}
               error={errores.modelo ?? null}
+              conReferencia
+              alElegirReferencia={llenarDesde}
             />
+            {vinoDeLista || vinoDeSugerido ? (
+              <NotaReferencia proveedor={valores.proveedor} leidoAt={llenado?.leidoAt ?? null} />
+            ) : null}
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <Campo
                 etiqueta={`Entrada ${cajaUnidad})`}
