@@ -1,6 +1,6 @@
 'use client';
 
-import { type KeyboardEvent, useId, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useState } from 'react';
 import { useConsulta } from '../lib/datos';
 import {
   AYUDA_MODELO,
@@ -17,8 +17,8 @@ import { AYUDA, ERROR, ETIQUETA, FOCO } from './ui';
 
 const ORIGEN: Record<OpcionModelo['origen'], string | null> = {
   clave: null,
-  referencia: 'precio de referencia',
-  ambas: 'con precio de referencia',
+  referencia: 'de la lista de precios',
+  ambas: 'su clave y la lista de precios',
 };
 
 /**
@@ -78,6 +78,8 @@ export function CampoModelo({
   const enLista = vista.tipo === 'lista';
   const opciones = enLista ? vista.opciones : [];
   const halladas = filtrarModelos(opciones, busqueda);
+  // Cuántas coinciden en total: la lista muestra las primeras y pide escribir para ver las demás.
+  const coincidencias = filtrarModelos(opciones, busqueda, Infinity).length;
   const texto = value.trim();
   // La última opción, «Otro»: usar lo escrito aunque no esté en la lista.
   const conOtro = texto !== '' && !opciones.some((o) => o.modelo === texto);
@@ -90,6 +92,13 @@ export function CampoModelo({
     const ref = referencia.datos?.modelos.find((m) => m.modelo === modelo.trim());
     if (ref && alElegirReferencia) alElegirReferencia(ref);
   }
+
+  // Con el foco virtual (`aria-activedescendant`) el navegador no desplaza la lista: se lleva a la
+  // vista la opción marcada con las flechas.
+  useEffect(() => {
+    if (!mostrar || activa < 0) return;
+    document.getElementById(`${id}-opcion-${activa}`)?.scrollIntoView({ block: 'nearest' });
+  }, [mostrar, activa, id]);
 
   function cerrar() {
     setAbierta(false);
@@ -251,6 +260,11 @@ export function CampoModelo({
           </li>
         ) : null}
       </ul>
+      {mostrar && coincidencias > halladas.length ? (
+        <p className={AYUDA}>
+          Se ven {halladas.length} de {coincidencias}: escriba parte del nombre para ver los demás.
+        </p>
+      ) : null}
       <p role="status" className="sr-only">
         {mostrar && busqueda.trim()
           ? `${halladas.length} ${halladas.length === 1 ? 'modelo' : 'modelos'} con «${busqueda.trim()}».`

@@ -54,6 +54,15 @@ test('el modelo se busca, se elige con el teclado y llena las cifras de la lista
     'https://developers.openai.com/api/docs/pricing',
   );
 
+  // Con muchas opciones, la marcada con las flechas se desplaza a la vista.
+  await modelo.fill('');
+  await modelo.press('ArrowDown');
+  for (let i = 0; i < 11; i += 1) await modelo.press('ArrowDown');
+  const marcada = await modelo.getAttribute('aria-activedescendant');
+  expect(marcada).toMatch(/opcion-11$/);
+  await expect(dialogo.locator(`[id="${marcada ?? ''}"]`)).toBeInViewport();
+  await modelo.press('Escape');
+
   // Un nombre que no está: se puede usar igual, y Escape cierra solo la lista.
   await modelo.fill('gpt-que-no-existe');
   await expect(lista.getByRole('option', { name: 'Otro: usar «gpt-que-no-existe»' })).toBeVisible();

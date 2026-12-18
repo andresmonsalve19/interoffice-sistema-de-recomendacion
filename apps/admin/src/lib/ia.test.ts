@@ -446,6 +446,14 @@ describe('vistaCampoModelo', () => {
     expect(vista({ datos: { estado: 'clave_rechazada', modelos: [] } })).toMatchObject({
       aviso: expect.stringContaining('rechazó la clave') as string,
     });
+    expect(vista({ datos: { estado: 'no_disponible', modelos: [] } })).toMatchObject({
+      opciones: [],
+      aviso: 'No se pudo leer la lista de modelos de Anthropic. Escriba el nombre.',
+    });
+    expect(vista({ datos: { estado: 'ok', modelos: [] } })).toMatchObject({
+      opciones: [],
+      aviso: 'No se pudo leer la lista de modelos de Anthropic. Escriba el nombre.',
+    });
     expect(vista({ falloCarga: true })).toMatchObject({
       opciones: [],
       aviso: 'No se pudo leer la lista de modelos de Anthropic. Escriba el nombre.',

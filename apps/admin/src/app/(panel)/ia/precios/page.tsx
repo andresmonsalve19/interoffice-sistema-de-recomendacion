@@ -92,6 +92,7 @@ export default function PaginaPrecios() {
             setMensaje({ texto, tono: 'exito' });
             recargar();
           }}
+          alFallar={recargar}
         />
       ) : null}
       <SeccionIA
@@ -139,6 +140,7 @@ export default function PaginaPrecios() {
                 }
               : VACIO
           }
+          leidoAtInicial={desde.sugerido?.leidoAt ?? null}
           abierto={abierto}
           listado={datos}
           alCerrar={() => setAbierto(false)}
@@ -223,10 +225,13 @@ function Sugeridos({
   listado,
   alRevisar,
   alDescartar,
+  alFallar,
 }: {
   listado: ListadoPrecios;
   alRevisar: (sugerido: PrecioSugerido) => void;
   alDescartar: (texto: string) => void;
+  /** Si el sugerido cambió mientras se veía (409), se recarga para mostrar el nuevo. */
+  alFallar: () => void;
 }) {
   const { pedir } = useSesion();
   const { ocupado, ejecutar } = useEnvio();
@@ -245,6 +250,7 @@ function Sugeridos({
         alDescartar(`Precio sugerido de ${s.modelo} descartado.`);
       } catch (falla) {
         setError(resultadoDeError(falla).texto);
+        alFallar();
       }
     });
   }
@@ -311,12 +317,15 @@ function Sugeridos({
  */
 function RegistrarPrecio({
   inicial,
+  leidoAtInicial,
   abierto,
   listado,
   alCerrar,
   alGuardar,
 }: {
   inicial: ValoresPrecio;
+  /** Cuándo se leyó el precio sugerido con que se abrió la ventana. */
+  leidoAtInicial: string | null;
   abierto: boolean;
   listado: ListadoPrecios;
   alCerrar: () => void;
@@ -341,7 +350,7 @@ function RegistrarPrecio({
   /** Con un modelo de la lista pública, llena las cifras si están vacías o las llenó ella. */
   function llenarDesde(ref: ReferenciaModelo) {
     const vacias = campos === '|||';
-    if (!vacias && llenado?.campos !== campos) return;
+    if (!vacias && llenado?.campos !== campos && !vinoDeSugerido) return;
     const nuevas = cifrasParaCampos(ref);
     cambiar('usdPorMTokIn', nuevas.usdPorMTokIn);
     cambiar('usdPorMTokOut', nuevas.usdPorMTokOut);
@@ -357,6 +366,17 @@ function RegistrarPrecio({
         nuevas.usdPorMTokCacheEscritura,
       ].join('|'),
     });
+  }
+  /** Vacía las cifras si las llenó la lista y nadie las tocó: ya no son de este modelo. */
+  function soltarLlenado() {
+    const deLista = llenado !== null && llenado.campos === campos;
+    const deSugerido = llenado === null && vinoDeSugerido;
+    if (!deLista && !deSugerido) return;
+    cambiar('usdPorMTokIn', '');
+    cambiar('usdPorMTokOut', '');
+    cambiar('usdPorMTokCacheLectura', '');
+    cambiar('usdPorMTokCacheEscritura', '');
+    setLlenado(null);
   }
   const vinoDeLista =
     llenado !== null && llenado.modelo === valores.modelo.trim() && llenado.campos === campos;
@@ -512,7 +532,13 @@ function RegistrarPrecio({
               vacia="Elija un proveedor"
               opciones={PROVEEDORES.map((p) => [p, NOMBRE_PROVEEDOR[p]] as const)}
               value={valores.proveedor}
-              onChange={(e) => cambiar('proveedor', e.target.value)}
+              onChange={(e) => {
+                if (e.target.value === valores.proveedor) return;
+                // Otro proveedor: el modelo y las cifras de la lista eran del anterior.
+                soltarLlenado();
+                cambiar('modelo', '');
+                cambiar('proveedor', e.target.value);
+              }}
               error={errores.proveedor ?? null}
             />
             <CampoModelo
@@ -520,14 +546,22 @@ function RegistrarPrecio({
               name="modelo"
               proveedor={valores.proveedor}
               value={valores.modelo}
-              onChange={(modelo) => cambiar('modelo', modelo)}
+              key={valores.proveedor}
+              onChange={(modelo) => {
+                // Si después es un modelo de la lista, `alElegirReferencia` las vuelve a llenar.
+                if (modelo.trim() !== valores.modelo.trim()) soltarLlenado();
+                cambiar('modelo', modelo);
+              }}
               ayuda={AYUDA_MODELO}
               error={errores.modelo ?? null}
               conReferencia
               alElegirReferencia={llenarDesde}
             />
             {vinoDeLista || vinoDeSugerido ? (
-              <NotaReferencia proveedor={valores.proveedor} leidoAt={llenado?.leidoAt ?? null} />
+              <NotaReferencia
+                proveedor={valores.proveedor}
+                leidoAt={llenado?.leidoAt ?? leidoAtInicial}
+              />
             ) : null}
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <Campo
