@@ -1,7 +1,7 @@
 'use client';
 
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
-import { mascaraDeBordes, useBordesOcultos } from '../lib/desborde';
+import { llevarALaVista, mascaraDeBordes, useBordesOcultos } from '../lib/desborde';
 import { FOCO } from './ui';
 
 /**
@@ -34,12 +34,8 @@ export function Pestanas<Clave extends string>({
   useEffect(() => {
     const contenedor = lista.current;
     const boton = botones.current[indiceActual];
-    if (!contenedor || !boton || contenedor.scrollWidth <= contenedor.clientWidth) return;
-    const izquierda = boton.offsetLeft - contenedor.offsetLeft;
-    if (izquierda < contenedor.scrollLeft) contenedor.scrollLeft = izquierda;
-    else if (izquierda + boton.offsetWidth > contenedor.scrollLeft + contenedor.clientWidth) {
-      contenedor.scrollLeft = izquierda + boton.offsetWidth - contenedor.clientWidth;
-    }
+    if (!contenedor || !boton) return;
+    llevarALaVista(contenedor, boton);
   }, [indiceActual]);
 
   function alTecla(evento: KeyboardEvent<HTMLDivElement>) {
@@ -78,7 +74,9 @@ export function Pestanas<Clave extends string>({
         // segunda parece un subnivel); el borde con más pestañas se desvanece. El filete es una
         // sombra interior: con `overflow` un borde de abajo quedaría tapado o recortado.
         style={mascaraDeBordes(bordes)}
-        className="flex snap-x gap-1 overflow-x-auto shadow-[inset_0_-2px_0_var(--color-filete)] [scrollbar-width:none]"
+        // Con mouse, una barra fina (la rueda no desliza a los lados); en el táctil, sin barra.
+        // `scroll-px-10`: lo que encaja el deslizamiento no queda bajo el desvanecido.
+        className="flex snap-x scroll-px-10 gap-1 overflow-x-auto shadow-[inset_0_-2px_0_var(--color-filete)] [scrollbar-width:none] pointer-fine:[scrollbar-width:thin]"
       >
         {pestanas.map(([clave, nombre], indice) => {
           const elegida = clave === actual;

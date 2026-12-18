@@ -474,6 +474,8 @@ function Navegacion({
           <span className={plegado ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{seccion.nombre}</span>
           {/* El nombre accesible sale del contenido («Productos 157»): así siempre coincide con lo
               que se ve (WCAG 2.5.3). Plegado, el número queda solo para el lector de pantalla. */}
+          {/* Espacios escritos: el nombre no depende de cómo separa los bloques cada navegador. */}
+          {textoCuenta ? ' ' : null}
           {textoCuenta ? (
             <em
               className={
@@ -485,7 +487,7 @@ function Navegacion({
               {textoCuenta}
             </em>
           ) : null}
-          {pendientes ? <span className="sr-only">{pendientes}</span> : null}
+          {pendientes ? <span className="sr-only"> {pendientes}</span> : null}
         </Link>
       </li>
     );
