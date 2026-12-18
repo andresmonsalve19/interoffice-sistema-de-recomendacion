@@ -272,11 +272,12 @@
 	}
 }
 
-# El aviso del borrado de cada noche (worker → monitor push de Kuma, ADR-037). Por HTTP y solo en
-# la IP de Caddy en la red interna `aviso-kuma`, que comparte solo con el worker (no en la
-# pública ni en los bordes): así el worker no llega al resto de Kuma (su ingreso, su API) y Kuma ve
-# la IP del worker que pone Caddy, no la que el worker diga. Solo GET /api/push/<ficha>; lo demás,
-# 404. Sin log de acceso: la ruta lleva la ficha (los errores sí, sin ella: ver el log global).
+# Los avisos a los monitores push de Kuma: el borrado de cada noche y el correo (worker) y el chat
+# con la IA (API), ADR-037 y ADR-049. Por HTTP y solo en la IP de Caddy en la red interna
+# `aviso-kuma`, que comparte solo con el worker y la API (no en la pública ni en los bordes): así
+# no llegan al resto de Kuma (su ingreso, su API) y Kuma ve la IP que pone Caddy, no la que digan.
+# Solo GET /api/push/<ficha>; lo demás, 404. Sin log de acceso: la ruta lleva la ficha (los
+# errores sí, sin ella: ver el log global).
 # Sin la variable escucha solo en 127.0.0.1: nunca en todas las redes de Caddy.
 http://:8080 {
 	bind {$IP_AVISO_KUMA:127.0.0.1}
@@ -292,8 +293,8 @@ http://:8080 {
 		request_body {
 			max_size 1KB
 		}
-		# X-Forwarded-For lo pone Caddy con la IP del worker: el worker no está en
-		# trusted_proxies y lo que mande en esa cabecera se descarta.
+		# X-Forwarded-For lo pone Caddy con la IP de quien avisa: el worker y la API no están
+		# en trusted_proxies y lo que manden en esa cabecera se descarta.
 		reverse_proxy kuma:3001 {
 			header_up -CF-Connecting-IP
 			header_up -True-Client-IP

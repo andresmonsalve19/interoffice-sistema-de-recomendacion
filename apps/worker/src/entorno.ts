@@ -3,7 +3,7 @@ import { esDsnValido, esVersionValida } from '@interoffice/shared/errores-remoto
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { leerSecretosDeArchivos } from '@interoffice/shared/secretos-en-archivo';
 import { z } from 'zod';
-import { fichaDePush } from './aviso-kuma.js';
+import { fichaDePush } from '@interoffice/shared/aviso-kuma';
 
 /**
  * Variables secretas que también pueden venir en un archivo (`<NOMBRE>_FILE`, un secreto de
@@ -89,6 +89,12 @@ const esquemaEntornoCorreo = esquemaEntorno
      */
     KUMA_PUSH_RETENCION: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
     /**
+     * Monitor Push «Envío de cotizaciones» de Uptime Kuma (ADR-049): cada 5 minutos el worker le
+     * dice si el correo responde y si hay cotizaciones atascadas. Igual que la del borrado: vacía
+     * lo apaga y una mal pegada también, con `KUMA_PUSH_CORREOS_MALA`.
+     */
+    KUMA_PUSH_CORREOS: opcional(z.string().transform((valor) => fichaDePush(valor) ?? false)),
+    /**
      * Clave de la API de Brevo (etapa 8, ADR-043): el worker lee con ella el cupo de correos del
      * día. Vacía o `ninguna` (la marca del despliegue): no se lee. Mal formada (espacios, menos de
      * 4 o más de 500 caracteres): tampoco, con `BREVO_API_KEY_MALA` para avisarlo en el log, sin
@@ -117,6 +123,8 @@ const esquemaEntornoCorreo = esquemaEntorno
       CORREO_RESPUESTAS: e.CORREO_RESPUESTAS ?? CORREO_COMERCIAL,
       KUMA_PUSH_RETENCION: e.KUMA_PUSH_RETENCION === false ? undefined : e.KUMA_PUSH_RETENCION,
       KUMA_PUSH_RETENCION_MALA: e.KUMA_PUSH_RETENCION === false,
+      KUMA_PUSH_CORREOS: e.KUMA_PUSH_CORREOS === false ? undefined : e.KUMA_PUSH_CORREOS,
+      KUMA_PUSH_CORREOS_MALA: e.KUMA_PUSH_CORREOS === false,
       BREVO_API_KEY: e.BREVO_API_KEY === false ? undefined : e.BREVO_API_KEY,
       BREVO_API_KEY_MALA: e.BREVO_API_KEY === false,
       SMTP_EXIGE_TLS: !(

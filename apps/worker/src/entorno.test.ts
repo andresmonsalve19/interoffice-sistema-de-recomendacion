@@ -158,6 +158,23 @@ describe('leerEntorno (worker)', () => {
       /KUMA_URL/,
     );
   });
+
+  it('KUMA_PUSH_CORREOS (ADR-049): igual que la del borrado, sin mostrar la ficha', () => {
+    const url = 'postgresql://u:p@localhost:5432/db';
+    expect(leerEntornoCorreo({ DATABASE_URL: url, KUMA_PUSH_CORREOS: '' })).toMatchObject({
+      KUMA_PUSH_CORREOS: undefined,
+      KUMA_PUSH_CORREOS_MALA: false,
+    });
+    expect(
+      leerEntornoCorreo({
+        DATABASE_URL: url,
+        KUMA_PUSH_CORREOS: 'https://monitor.example.test/api/push/Correo_1234?status=up',
+      }),
+    ).toMatchObject({ KUMA_PUSH_CORREOS: 'Correo_1234', KUMA_PUSH_CORREOS_MALA: false });
+    expect(
+      leerEntornoCorreo({ DATABASE_URL: url, KUMA_PUSH_CORREOS: 'ficha mala, secreta!' }),
+    ).toMatchObject({ KUMA_PUSH_CORREOS: undefined, KUMA_PUSH_CORREOS_MALA: true });
+  });
 });
 
 describe('secretos en archivos (worker, docs/03 §8 P4)', () => {

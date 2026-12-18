@@ -7,11 +7,12 @@ import {
 } from '@interoffice/shared/errores-remotos';
 import { CORREO_COMERCIAL } from '@interoffice/shared';
 import { PgBoss } from 'pg-boss';
-import { crearAvisoKuma } from './aviso-kuma.js';
+import { crearAvisoKuma } from '@interoffice/shared/aviso-kuma';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { iniciarCupoBrevo } from './correos/cupo-brevo.js';
 import { iniciarPreciosReferencia } from './precios/referencia.js';
+import { iniciarSaludCorreos } from './correos/salud-correos.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
@@ -35,6 +36,11 @@ if (entorno.CORREO_RESPUESTAS !== CORREO_COMERCIAL) {
 if (entorno.KUMA_PUSH_RETENCION_MALA) {
   console.warn(
     '[worker] KUMA_PUSH_RETENCION no es una URL de push de Kuma: el aviso del borrado queda apagado.',
+  );
+}
+if (entorno.KUMA_PUSH_CORREOS_MALA) {
+  console.warn(
+    '[worker] KUMA_PUSH_CORREOS no es una URL de push de Kuma: el monitor del correo queda apagado.',
   );
 }
 // Sentry (8.5, ADR-034): apagado sin SENTRY_DSN. VERSION_APP la pone la imagen (el commit).
@@ -143,6 +149,23 @@ try {
       reportarError(error, { origen: 'precios-referencia' });
     },
   );
+  // El monitor del correo en Kuma (ADR-049): si no arranca, el correo sigue saliendo.
+  await iniciarSaludCorreos(
+    boss,
+    bd,
+    () => transporte.verify(),
+    entorno.KUMA_PUSH_CORREOS
+      ? crearAvisoKuma({
+          ficha: entorno.KUMA_PUSH_CORREOS,
+          base: entorno.KUMA_URL,
+          log: (texto) => console.warn(texto),
+        })
+      : null,
+    (texto) => console.warn(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar el monitor del correo:', mensaje(error));
+    reportarError(error, { origen: 'salud-correos' });
+  });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));

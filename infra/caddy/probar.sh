@@ -5,9 +5,9 @@
 #   - TRACE responda 405;
 #   - ni el log de acceso ni el de errores guarden la consulta, el Referer, el JWT ni el correo de
 #     Cloudflare Access (ASVS 14.2.1), también sin el `handle_errors` de los sitios;
-#   - el puerto del aviso del worker a Kuma (8080) solo pase GET /api/push/<ficha> y no deje la
-#     ficha en el log, y en el compose la red `aviso-kuma` sea solo de Caddy (en la IP que usa el
-#     worker) y del worker, Kuma no esté en ella y solo Caddy publique puertos.
+#   - el puerto de los avisos a Kuma (8080) solo pase GET /api/push/<ficha> y no deje la ficha en
+#     el log, y en el compose la red `aviso-kuma` sea solo de Caddy (en la IP a la que avisan), del
+#     worker y de la API (ADR-049), Kuma no esté en ella y solo Caddy publique puertos.
 # Uso: bash infra/caddy/probar.sh   (CADDY_IMAGEN cambia la imagen; por defecto, la del compose)
 set -euo pipefail
 
@@ -149,7 +149,7 @@ compose_json="$(
   export ARCHIVOS_CADDY=/prueba/caddy ARCHIVOS_POSTGRES=/prueba/postgres
   docker compose -f "$RAIZ/infra/docker-compose.yml" config --format json
 )" || { no "docker compose config falló"; compose_json='{}'; }
-URL_WORKER="$(sed -n "s/^export const URL_AVISO_KUMA = '\(.*\)';$/\1/p" "$RAIZ/apps/worker/src/aviso-kuma.ts")"
+URL_WORKER="$(sed -n "s/^export const URL_AVISO_KUMA = '\(.*\)';$/\1/p" "$RAIZ/packages/shared/src/aviso-kuma.ts")"
 while IFS= read -r linea; do
   case "$linea" in ok:*) ok "${linea#ok:}" ;; *) no "${linea#no:}" ;; esac
 done < <(URL_WORKER="$URL_WORKER" node -e '
@@ -158,12 +158,12 @@ done < <(URL_WORKER="$URL_WORKER" node -e '
   const redes = (n) => Object.keys(s[n]?.networks ?? {}).sort();
   const dar = (bien, texto) => console.log((bien ? "ok:" : "no:") + texto);
   const enAviso = Object.keys(s).filter((n) => redes(n).includes("aviso-kuma")).sort();
-  dar(enAviso.join() === "caddy,worker", `aviso-kuma es de caddy y worker (${enAviso.join()})`);
+  dar(enAviso.join() === "api,caddy,worker", `aviso-kuma es de caddy, worker y api (${enAviso.join()})`);
   dar(redes("kuma").join() === "monitoreo", `kuma solo en monitoreo (${redes("kuma").join()})`);
   dar(c.networks?.["aviso-kuma"]?.internal === true, "aviso-kuma es interna");
   const ip = s.caddy?.networks?.["aviso-kuma"]?.ipv4_address;
   dar(ip && s.caddy?.environment?.IP_AVISO_KUMA === ip, `Caddy escucha el aviso en su IP fija (${ip})`);
-  dar(process.env.URL_WORKER === `http://${ip}:8080`, `el worker avisa a ${process.env.URL_WORKER}`);
+  dar(process.env.URL_WORKER === `http://${ip}:8080`, `el worker y la API avisan a ${process.env.URL_WORKER}`);
   const conPuertos = Object.keys(s).filter((n) => (s[n].ports ?? []).length > 0);
   dar(conPuertos.join() === "caddy", `solo Caddy publica puertos (${conPuertos.join()})`);
 ' <<<"$compose_json")

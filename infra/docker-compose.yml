@@ -13,8 +13,9 @@
 #   ven entre sí), `datos` (PostgreSQL), `importaciones` y `salida` (internet: la API, el worker
 #   y la herramienta de embeddings). Las internas no tienen salida. `monitoreo` es solo de
 #   Uptime Kuma y Caddy: Kuma sale a internet para revisar los hosts públicos y avisar.
-#   `aviso-kuma` es solo de Caddy y el worker: el aviso del borrado de cada noche llega a la IP
-#   fija de Caddy, que solo deja pasar GET /api/push/<ficha> hacia Kuma (ADR-037).
+#   `aviso-kuma` es solo de Caddy, el worker y la API: los avisos a los monitores Push (el borrado
+#   de cada noche, el correo y el chat con la IA) llegan a la IP fija de Caddy, que solo deja pasar
+#   GET /api/push/<ficha> hacia Kuma (ADR-037, ADR-049).
 # - CARPETA (por defecto /opt/interoffice) solo cambia para probar el compose en otra máquina.
 # - Contraseñas y claves como secretos de Docker (archivos en /opt/interoffice/secretos, que crea
 #   infra/scripts/crear-secretos.sh): no aparecen en `docker inspect` (docs/03 §8, P4).
@@ -76,7 +77,7 @@ services:
         ipv4_address: 172.30.10.10
       monitoreo:
       aviso-kuma:
-        # El worker avisa a esta IP (URL_AVISO_KUMA en apps/worker), sin nombres que resolver.
+        # El worker y la API avisan a esta IP (URL_AVISO_KUMA en packages/shared), sin nombres.
         ipv4_address: 172.30.11.10
     mem_limit: 256m
     pids_limit: 128
@@ -174,14 +175,17 @@ services:
       OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-}
       MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-}
       DOMINIOS_CORREO_EMPRESA: ${DOMINIOS_CORREO_EMPRESA:-}
+      # Opcional (docs/05 §9): la URL de push del monitor «Chat con la IA» de Kuma (ADR-049).
+      KUMA_PUSH_IA: ${KUMA_PUSH_IA:-}
     secrets: [database_url_app, master_key, turnstile_secret, smtp_url, costos_llave_publica]
     volumes:
       # Carpetas que crea endurecer.sh para el usuario `node` (UID 1000).
       - ${CARPETA:-/opt/interoffice}/data/uploads:/data/uploads
       - ${CARPETA:-/opt/interoffice}/data/importaciones:/data/importaciones
     tmpfs: ['/tmp:size=64m']
-    # Salida a internet: proveedores de IA, Turnstile y el correo.
-    networks: [borde-api, datos, salida]
+    # Salida a internet: proveedores de IA, Turnstile y el correo. aviso-kuma: solo para el
+    # monitor «Chat con la IA» por Caddy (ADR-049), como el worker.
+    networks: [borde-api, datos, salida, aviso-kuma]
     mem_limit: 1g
     pids_limit: 256
     depends_on:
@@ -209,6 +213,8 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       # Opcional (docs/05 §9): la URL de push del monitor del borrado de cada noche (ADR-037).
       KUMA_PUSH_RETENCION: ${KUMA_PUSH_RETENCION:-}
+      # Opcional (docs/05 §9): la URL de push del monitor «Envío de cotizaciones» (ADR-049).
+      KUMA_PUSH_CORREOS: ${KUMA_PUSH_CORREOS:-}
       # Clave de Brevo de solo lectura para el cupo del correo (ADR-043); «ninguna» la apaga.
       BREVO_API_KEY_FILE: /run/secrets/brevo_api_key
     secrets: [database_url_app, smtp_url, brevo_api_key]
