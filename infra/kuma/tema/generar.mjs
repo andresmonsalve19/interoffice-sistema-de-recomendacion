@@ -2,13 +2,15 @@
 //
 // Kuma trae sus colores fijos en su CSS compilado (Bootstrap y los componentes de Vue), repartidos
 // en muchos archivos. En vez de copiar a mano cada regla, este script lee el CSS de la imagen
-// oficial y, por cada regla del modo claro que usa un color de la tabla, escribe la misma regla
-// solo con esas declaraciones y el color del panel. Lo usa armar.mjs al construir la imagen
-// `despliegue`: si Kuma cambia de versión, el tema se vuelve a generar con su CSS nuevo.
+// oficial y, por cada regla que usa un color de la tabla, escribe la misma regla solo con esas
+// declaraciones y el color del panel: las del modo claro con `COLORES` y las del modo oscuro
+// (`.dark`, que Kuma pone en el body) con `COLORES_OSCURO`, la versión «noche» del panel. Lo usa
+// armar.mjs al construir la imagen `despliegue`: si Kuma cambia de versión, el tema se vuelve a
+// generar con su CSS nuevo.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Color de Kuma → color del panel (apps/admin/src/app/globals.css). Solo el modo claro. */
+/** Color de Kuma → color del panel (apps/admin/src/app/globals.css). El modo claro. */
 export const COLORES = {
   // Verde de Kuma (botones, enlaces, activo) → verde de acción del panel.
   '#5cdd8b': '#00843f',
@@ -87,16 +89,57 @@ export const COLORES = {
   '#f0f8ff': '#f6f2e8',
 };
 
-/** Reglas de Kuma que no se tocan: el modo oscuro y los bloques sin declaraciones de color. */
-const OMITIR = /\.dark\b|theme_dark|dp__theme_dark/;
+/**
+ * Modo oscuro: color oscuro de Kuma → la versión «noche» del panel (fondo índigo muy oscuro,
+ * tarjetas y filetes índigo, letras claras y el verde del diseño). El diseño no trae modo oscuro:
+ * estos tonos salen del índigo y el verde del panel (context/12 B98).
+ */
+export const COLORES_OSCURO = {
+  // Fondos: página, tarjetas y menús, y lo elevado (hover, elegido, campos de solo lectura).
+  '#090c10': '#12142c',
+  '#0d1117': '#1a1d3d',
+  '#161b22': '#1a1d3d',
+  '#1f2937': '#1a1d3d',
+  '#212121': '#1a1d3d',
+  '#070a10': '#23274f',
+  '#101419': '#23274f',
+  '#232f3b': '#23274f',
+  '#282f39': '#23274f',
+  '#484848': '#23274f',
+  '#020b05': '#12142c',
+  // Filetes y la barra vacía de cada servicio.
+  '#1d2634': '#363a6e',
+  '#2d2d2d': '#363a6e',
+  '#848484': '#34386a',
+  // Letras.
+  '#b1b8c0': '#d6d8ec',
+  '#f0f6fc': '#eceef8',
+  '#6b7280': '#8f92b8',
+  '#535864': '#8f92b8',
+  // Verde y el primario del selector de fechas.
+  '#5cdd8b': '#00a551',
+  '#7ce8a4': '#3ccf85',
+  '#005cb2': '#00843f',
+  // Peligro: el rojo claro, que se lee sobre la noche.
+  '#dc3545': '#ff7a70',
+};
+
+/**
+ * ¿Es un selector del modo oscuro de Kuma (o de su selector de fechas)? `.dark` como clase entera
+ * (no `.dark-calendar`), y no dentro de `:not(…)`, que es justo lo contrario.
+ */
+export function esOscuro(selector) {
+  const sinNegaciones = selector.replace(/:not\([^)]*\)/g, '');
+  return /\.dark(?![\w-])|theme_dark/.test(sinNegaciones);
+}
 
 /** Cambia los colores de una declaración. Respeta la transparencia (#rrggbbaa). */
-export function cambiarColores(valor) {
+export function cambiarColores(valor, tabla = COLORES) {
   return valor.replace(/#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi, (color) => {
     const bajo = color.toLowerCase();
-    if (COLORES[bajo]) return COLORES[bajo];
-    if (bajo.length === 9 && COLORES[bajo.slice(0, 7)])
-      return COLORES[bajo.slice(0, 7)] + bajo.slice(7);
+    if (tabla[bajo]) return tabla[bajo];
+    if (bajo.length === 9 && tabla[bajo.slice(0, 7)])
+      return tabla[bajo.slice(0, 7)] + bajo.slice(7);
     return color;
   });
 }
@@ -155,21 +198,23 @@ export function generar(css) {
       const enAnimacion = [...pila, cabeza].some((p) =>
         /^@(-webkit-)?keyframes|^@font-face/.test(p),
       );
-      if (
-        !cabeza.startsWith('@') &&
-        !enAnimacion &&
-        !OMITIR.test(cabeza) &&
-        !cuerpo.includes('{')
-      ) {
-        const cambiadas = cuerpo
-          .split(';')
-          .map((d) => d.trim())
-          .filter((d) => d.includes(':') && /#[0-9a-f]{3,8}\b/i.test(d))
-          .map((d) => [d, cambiarColores(d)])
-          .filter(([antes, despues]) => antes !== despues)
-          .map(([, despues]) => despues);
-        if (cambiadas.length > 0) {
-          let regla = `${conMasPeso(cabeza)}{${cambiadas.join(';')}}`;
+      if (!cabeza.startsWith('@') && !enAnimacion && !cuerpo.includes('{')) {
+        // Una lista con selectores claros y oscuros se parte: cada grupo, con su tabla.
+        const partes = partirSelectores(cabeza).map((s) => s.trim());
+        for (const [grupo, tabla] of [
+          [partes.filter((s) => !esOscuro(s)), COLORES],
+          [partes.filter((s) => esOscuro(s)), COLORES_OSCURO],
+        ]) {
+          if (grupo.length === 0) continue;
+          const cambiadas = cuerpo
+            .split(';')
+            .map((d) => d.trim())
+            .filter((d) => d.includes(':') && /#[0-9a-f]{3,8}\b/i.test(d))
+            .map((d) => [d, cambiarColores(d, tabla)])
+            .filter(([antes, despues]) => antes !== despues)
+            .map(([, despues]) => despues);
+          if (cambiadas.length === 0) continue;
+          let regla = `${conMasPeso(grupo.join(','))}{${cambiadas.join(';')}}`;
           for (const envoltura of [...dentroDe].reverse()) regla = `${envoltura}{${regla}}`;
           salida.push(regla);
         }
