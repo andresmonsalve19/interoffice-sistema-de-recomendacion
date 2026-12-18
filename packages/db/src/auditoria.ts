@@ -169,6 +169,17 @@ export const CAMPOS_AUDITABLES = {
   // Gasto real de la IA (ADR-047): solo los últimos 4 de la credencial y la tabla de Google
   // (no es secreta). La credencial va cifrada y nunca llega aquí.
   CredencialCosto: ['ultimos4', 'tabla'],
+  // Precio sugerido descartado (ADR-048): el modelo y los valores que no se quisieron, y la
+  // huella del descarte anterior. Son precios públicos.
+  PrecioDescartado: [
+    'proveedor',
+    'modelo',
+    'huella',
+    'usdPorMTokIn',
+    'usdPorMTokOut',
+    'usdPorMTokCacheLectura',
+    'usdPorMTokCacheEscritura',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 export type EntidadAuditable = keyof typeof CAMPOS_AUDITABLES;

@@ -62,6 +62,54 @@ const foto = (fila: FilaPrecio) => ({
   vigenteDesde: fila.vigenteDesde.toISOString(),
 });
 
+/** Modelos de un proveedor que devuelve la lista de referencia (hoy son menos de 200). */
+export const MAX_REFERENCIAS = 1_000;
+
+/** Los cuatro precios de un modelo, como texto, tal como salen al panel. */
+export interface ValoresPrecio {
+  usdPorMTokIn: string;
+  usdPorMTokOut: string;
+  usdPorMTokCacheLectura: string | null;
+  usdPorMTokCacheEscritura: string | null;
+}
+
+/** Un precio sugerido por la lista pública (ADR-048), frente al que rige hoy. */
+export interface PrecioSugerido {
+  proveedor: ProveedorIA;
+  modelo: string;
+  /** El que rige hoy, o `null` si el modelo no tiene precio. */
+  actual: ValoresPrecio | null;
+  sugerido: ValoresPrecio;
+  /** Los valores sugeridos en una línea: con ella se descarta justo lo que se vio. */
+  huella: string;
+  leidoAt: string;
+}
+
+const valoresDe = (fila: {
+  usdPorMTokIn: Prisma.Decimal;
+  usdPorMTokOut: Prisma.Decimal;
+  usdPorMTokCacheLectura: Prisma.Decimal | null;
+  usdPorMTokCacheEscritura: Prisma.Decimal | null;
+}): ValoresPrecio => ({
+  usdPorMTokIn: fila.usdPorMTokIn.toString(),
+  usdPorMTokOut: fila.usdPorMTokOut.toString(),
+  usdPorMTokCacheLectura: usd(fila.usdPorMTokCacheLectura),
+  usdPorMTokCacheEscritura: usd(fila.usdPorMTokCacheEscritura),
+});
+
+/** `0.75|4.5|0.075|`: los Decimal de la BD se escriben sin ceros de más, así que comparan bien. */
+const huellaDe = (v: ValoresPrecio) =>
+  [
+    v.usdPorMTokIn,
+    v.usdPorMTokOut,
+    v.usdPorMTokCacheLectura ?? '',
+    v.usdPorMTokCacheEscritura ?? '',
+  ].join('|');
+
+/** El nombre como lo guarda la referencia: en Google, sin `models/`. */
+const nombreBase = (proveedor: ProveedorIA, modelo: string) =>
+  proveedor === 'GOOGLE' && modelo.startsWith('models/') ? modelo.slice('models/'.length) : modelo;
+
 /** Un modelo que usa el sistema y dónde lo usa. */
 export interface ModeloEnUso {
   proveedor: ProveedorIA;
@@ -79,6 +127,23 @@ export async function modelosSinPrecio(
   ahora: Date,
   conVigente: ReadonlySet<string> = new Set(),
 ): Promise<ModeloEnUso[]> {
+  const usos = await modelosEnUso(bd);
+  // Un modelo cuyo único precio quedó fuera del listado (más de 500 filas) se buscaría aquí
+  // como sin precio: se confirma en la BD antes de avisar.
+  const sinPrecio: ModeloEnUso[] = [];
+  for (const modelo of usos) {
+    if (conVigente.has(clave(modelo.proveedor, modelo.modelo))) continue;
+    const existe = await bd.modelPricing.findFirst({
+      where: { proveedor: modelo.proveedor, modelo: modelo.modelo, vigenteDesde: { lte: ahora } },
+      select: { id: true },
+    });
+    if (!existe) sinPrecio.push(modelo);
+  }
+  return sinPrecio;
+}
+
+/** Los modelos en uso: de los agentes y sus respaldos, el económico del tope y los embeddings. */
+export async function modelosEnUso(bd: ClientePrisma): Promise<ModeloEnUso[]> {
   const [agentes, presupuesto] = await Promise.all([
     bd.agentConfig.findMany({
       select: {
@@ -116,19 +181,7 @@ export async function modelosSinPrecio(
   }
   // Los embeddings de las búsquedas del asesor (el gateway los registra como OPENAI).
   anotar('OPENAI', MODELO_EMBEDDINGS.id, { tipo: 'EMBEDDINGS' });
-
-  // Un modelo cuyo único precio quedó fuera del listado (más de 500 filas) se buscaría aquí
-  // como sin precio: se confirma en la BD antes de avisar.
-  const sinPrecio: ModeloEnUso[] = [];
-  for (const [llave, modelo] of usos) {
-    if (conVigente.has(llave)) continue;
-    const existe = await bd.modelPricing.findFirst({
-      where: { proveedor: modelo.proveedor, modelo: modelo.modelo, vigenteDesde: { lte: ahora } },
-      select: { id: true },
-    });
-    if (!existe) sinPrecio.push(modelo);
-  }
-  return sinPrecio;
+  return [...usos.values()];
 }
 
 /**
@@ -169,7 +222,146 @@ export class PreciosService {
       return { ...foto(fila), estado };
     });
 
-    return { precios, sinPrecio: await modelosSinPrecio(this.bd, ahora, conVigente) };
+    const [sinPrecio, sugeridos] = await Promise.all([
+      modelosSinPrecio(this.bd, ahora, conVigente),
+      this.sugeridos(filas, ahora),
+    ]);
+    const ultima = await this.bd.precioReferencia.aggregate({ _max: { leidoAt: true } });
+    return {
+      precios,
+      sinPrecio,
+      sugeridos,
+      /** Cuándo leyó el worker la lista pública por última vez (ADR-048); `null` si nunca. */
+      referenciaLeidaAt: ultima._max.leidoAt,
+    };
+  }
+
+  /**
+   * Precios sugeridos (ADR-048): para cada modelo en uso o con precio, el de la lista pública si
+   * no tiene precio que rija o si es distinto del que rige. No se sugiere el que ya está
+   * programado con esos valores, ni el que el admin descartó con esos mismos valores.
+   */
+  private async sugeridos(filas: FilaPrecio[], ahora: Date): Promise<PrecioSugerido[]> {
+    const enUso = await modelosEnUso(this.bd);
+    const candidatos = new Map<string, { proveedor: ProveedorIA; modelo: string }>();
+    for (const m of enUso) candidatos.set(clave(m.proveedor, m.modelo), m);
+    for (const f of filas) candidatos.set(clave(f.proveedor, f.modelo), f);
+    if (candidatos.size === 0) return [];
+
+    const lista = [...candidatos.values()];
+    const [referencias, descartes] = await Promise.all([
+      this.bd.precioReferencia.findMany({
+        where: {
+          OR: lista.map((m) => ({
+            proveedor: m.proveedor,
+            modelo: nombreBase(m.proveedor, m.modelo),
+          })),
+        },
+      }),
+      this.bd.precioDescartado.findMany(),
+    ]);
+
+    const sugeridos: PrecioSugerido[] = [];
+    for (const m of lista) {
+      const ref = referencias.find(
+        (r) => r.proveedor === m.proveedor && r.modelo === nombreBase(m.proveedor, m.modelo),
+      );
+      if (!ref) continue;
+      const sugerido = valoresDe(ref);
+      const huella = huellaDe(sugerido);
+      const propias = filas.filter((f) => f.proveedor === m.proveedor && f.modelo === m.modelo);
+      const vigente = propias.find((f) => f.vigenteDesde <= ahora) ?? null;
+      const actual = vigente ? valoresDe(vigente) : null;
+      if (actual && huellaDe(actual) === huella) continue;
+      if (propias.some((f) => f.vigenteDesde > ahora && huellaDe(valoresDe(f)) === huella))
+        continue;
+      const descarte = descartes.find((d) => d.proveedor === m.proveedor && d.modelo === m.modelo);
+      if (descarte?.huella === huella) continue;
+      sugeridos.push({
+        proveedor: m.proveedor,
+        modelo: m.modelo,
+        actual,
+        sugerido,
+        huella,
+        leidoAt: ref.leidoAt.toISOString(),
+      });
+    }
+    return sugeridos.sort((a, b) =>
+      clave(a.proveedor, a.modelo).localeCompare(clave(b.proveedor, b.modelo)),
+    );
+  }
+
+  /**
+   * Los modelos de la lista pública de un proveedor con su precio de referencia (ADR-048): para
+   * elegir el modelo en un formulario y llenar las cifras al registrar un precio.
+   */
+  async referencia(proveedor: ProveedorIA) {
+    const filas = await this.bd.precioReferencia.findMany({
+      where: { proveedor },
+      orderBy: { modelo: 'asc' },
+      take: MAX_REFERENCIAS,
+    });
+    return {
+      modelos: filas.map((f) => ({
+        modelo: f.modelo,
+        tipo: f.tipo,
+        ...valoresDe(f),
+        leidoAt: f.leidoAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Descarta un precio sugerido (ADR-048): no se vuelve a sugerir mientras la referencia traiga
+   * los mismos valores. No cambia el gasto, así que no pide reautenticación; queda en la
+   * auditoría. Si la referencia cambió desde que el admin la vio, no se descarta.
+   */
+  async descartar(
+    datos: { proveedor: ProveedorIA; modelo: string; huella: string },
+    actor: Actor,
+    ahora = new Date(),
+  ) {
+    const ref = await this.bd.precioReferencia.findUnique({
+      where: {
+        proveedor_modelo: {
+          proveedor: datos.proveedor,
+          modelo: nombreBase(datos.proveedor, datos.modelo),
+        },
+      },
+    });
+    if (!ref || huellaDe(valoresDe(ref)) !== datos.huella) {
+      throw new ErrorApi(
+        409,
+        'sugerido_cambio',
+        'El precio sugerido cambió o ya no está: recargue la página y revíselo otra vez.',
+      );
+    }
+    const fila = {
+      huella: datos.huella,
+      descartadoAt: ahora,
+      descartadoPorId: actor.actorId,
+    };
+    await this.bd.$transaction(async (tx) => {
+      const antes = await tx.precioDescartado.findUnique({
+        where: { proveedor_modelo: { proveedor: datos.proveedor, modelo: datos.modelo } },
+      });
+      await tx.precioDescartado.upsert({
+        where: { proveedor_modelo: { proveedor: datos.proveedor, modelo: datos.modelo } },
+        create: { proveedor: datos.proveedor, modelo: datos.modelo, ...fila },
+        update: fila,
+      });
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'precio_sugerido.descartado',
+          entidad: 'PrecioDescartado',
+          entidadId: null,
+          antes: antes ? { huella: antes.huella } : null,
+          despues: { proveedor: datos.proveedor, modelo: datos.modelo, ...valoresDe(ref) },
+        },
+        tx,
+      );
+    });
   }
 
   /** Registra un precio (docs/03 §4: el controlador exige reautenticación) y lo audita. */
