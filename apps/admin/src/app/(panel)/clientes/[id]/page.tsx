@@ -267,7 +267,8 @@ function DatosCliente({
           del cliente. Su contraseña se maneja aparte, en «Contraseña».
         </p>
         <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
+        {/* Dos columnas fijas: con «auto-fit» a veces quedaban tres y la lista se cortaba. */}
+        <div className="grid items-start gap-3.5 min-[560px]:grid-cols-2">
           <div className="col-span-full">
             <Campo
               etiqueta="Nombre o razón social"

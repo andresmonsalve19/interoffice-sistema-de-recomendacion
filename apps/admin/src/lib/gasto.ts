@@ -386,6 +386,8 @@ export function enMoneda(monto: string, moneda: string): string {
     formato = new Intl.NumberFormat('es-CO', {
       style: 'currency',
       currency: moneda,
+      // Junto a «US$», el «$» de los pesos se confunde: otra moneda lleva su código («COP 36.780»).
+      currencyDisplay: moneda === 'USD' ? 'symbol' : 'code',
       maximumFractionDigits: 2,
     });
   } catch {

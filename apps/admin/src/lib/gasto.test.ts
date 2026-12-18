@@ -158,7 +158,7 @@ describe('gasto real de los proveedores (ADR-046)', () => {
   it('cada monto en su moneda, sin convertir; lo menor a un centavo no se esconde', () => {
     const normal = (t: string) => t.replace(/\s/g, ' ');
     expect(normal(enMoneda('1.260000', 'USD'))).toBe('US$ 1,26');
-    expect(normal(enMoneda('805.000000', 'COP'))).toMatch(/^\$ 805$|^COP 805$|^\$ 805,00$/);
+    expect(normal(enMoneda('805.000000', 'COP'))).toMatch(/^COP 805(,00)?$/);
     expect(normal(enMoneda('0.004000', 'USD'))).toBe('< US$ 0,01');
     expect(normal(enMoneda('2', 'ZZZ'))).toMatch(/2/);
   });

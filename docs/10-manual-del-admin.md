@@ -2,7 +2,7 @@
 
 Guía para las personas de Comercializadora Interoffice que administran el asesor (tarea 9.1). Explica cómo entrar, cargar los Excel, mantener el catálogo, los precios y los clientes, manejar la IA y su gasto, y aprobar las mejoras que propone. Los nombres entre comillas son los textos de los botones y los títulos del panel.
 
-> Mientras no se carguen los datos reales (tarea 9.2), el panel muestra productos, clientes y precios **de prueba**. Los clientes de prueba se pueden filtrar en **Clientes → Datos de prueba**.
+> Mientras no se carguen los datos reales (tarea 9.2), el panel muestra productos, clientes y precios **de prueba**. La ficha de cada uno lo dice con la etiqueta «Dato de prueba». Las capturas de este manual también usan datos de prueba.
 
 ## 1. Entrar al panel
 
@@ -44,7 +44,11 @@ Los cambios delicados le piden de nuevo la contraseña y un código de la app. P
 
 ### Mi cuenta
 
+![Mi cuenta, con el menú lateral y las pestañas Mis datos, Contraseña, Verificación en dos pasos y Sesiones abiertas](manual-del-admin/cuenta.webp)
+
 El menú de la izquierda tiene todas las secciones, con el total de cada una. El botón de arriba lo pliega y deja solo los íconos; el panel lo recuerda en ese equipo. En el celular, el menú se abre con el botón **Menú** de la cabecera.
+
+En pantallas angostas, una tabla que no cabe muestra una sombra en el borde y el aviso «Deslice la tabla a los lados para ver todas las columnas». Las pestañas que no caben quedan en una sola fila que también se desliza.
 
 Abajo del menú están su nombre y su correo. Al tocarlos se abre el menú de la cuenta: **Mi cuenta**, **Configuración** y **Cerrar sesión**.
 
@@ -57,7 +61,7 @@ En **Mi cuenta** hay cuatro pestañas:
 - **Verificación en dos pasos.**
   - «Cambiar de app» le muestra un código QR nuevo. Escanéelo con la app nueva y escriba el código que le da: desde ahí, la app vieja ya no sirve, se cierran sus sesiones en los demás equipos y le llega un aviso a su correo.
   - Si ya no tiene la app vieja, use «¿Perdió la app? Use un código de recuperación». Le pide su contraseña y uno de sus códigos de recuperación, que queda gastado.
-  - «Generar códigos nuevos» de recuperación hace que los anteriores dejen de servir.
+  - «Generar 10 códigos nuevos» de recuperación hace que los anteriores dejen de servir.
 - **Sesiones abiertas.**
   - Cierre las de los equipos que no reconozca. Si ve una que no es suya, ciérrela y cambie la contraseña.
   - «Cerrar la sesión en todos los equipos» cierra todas sus sesiones, incluida esta. Se confirma con «Sí, cerrar todas».
@@ -77,6 +81,8 @@ La sección **Importaciones** carga tres tipos de archivo:
 Nada cambia hasta que usted revise la vista previa y la aplique.
 
 ### Pasos
+
+![El asistente de importación con sus cuatro pasos y la guía «Cómo preparar el archivo»](manual-del-admin/importacion-nueva.webp)
 
 El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va a importar», «Archivo», «Vista previa» y «Resultado». Debajo está la guía **«Cómo preparar el archivo»**, que cambia con lo que elija. Tiene cuatro partes: «Paso a paso», «Nombre y formato», «Columnas» (la hoja de ejemplo y qué escribir en cada columna) y «Recomendaciones».
 
@@ -113,6 +119,8 @@ El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va
 
 ### Productos
 
+![La tabla de productos con sus filtros](manual-del-admin/productos.webp)
+
 - La tabla se filtra mientras escribe o elige: buscar, categoría, tipo, estado y visibilidad. No hay botón «Filtrar».
 - **Cambiar un precio en la tabla:** toque el precio, escriba el nuevo y oprima Enter. Esc cancela. En el celular o la tableta salen los botones «Guardar» y «Cancelar». Los precios van en pesos, **sin IVA**.
 - **Nuevo producto:** pide referencia, nombre, tipo, categoría, estado, unidades, el precio de cada lista y la descripción. La imagen se sube después, en la ficha. Para muchos productos a la vez, use **Importar desde Excel**.
@@ -133,6 +141,8 @@ El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va
 - La **lista 1** es la de defecto. La **lista 2** la ven solo los clientes asignados a ella. Todos entran igual, con su documento y su contraseña.
 
 ### Clientes
+
+![La ficha de un cliente con sus datos, su lista de precios y su contraseña](manual-del-admin/cliente.webp)
 
 - El **documento** del cliente define su lista de precios.
 - La tabla se filtra mientras escribe o elige: buscar (nombre, correo o documento completo), lista, tipo y estado.
@@ -163,6 +173,8 @@ Todo está en el grupo **Inteligencia artificial** del menú: **Agentes y claves
 - Quitar una clave del panel no la anula en el proveedor: si ya no la va a usar o cree que se filtró, revóquela también en la página del proveedor.
 
 ### Agentes
+
+![La pestaña Agentes con el modelo de cada agente](manual-del-admin/ia.webp)
 
 La pestaña **Agentes** muestra para cada agente:
 
@@ -197,22 +209,29 @@ Al editar un prompt, recuerde:
 - **Gráfico**: el gasto por día; si el periodo es largo, por semana o por mes. Con el mouse o con las flechas del teclado sobre cada barra se ve su cifra (Escape la esconde). «Ver los datos del gráfico» muestra las mismas cifras en una tabla, útil en el celular.
 - **Por agente** y **Por modelo**: lo gastado hoy y en el periodo, las llamadas y los tokens.
 - **Conversaciones que más gastan** en el periodo, y cuánto se gastó fuera de una conversación (búsquedas, pruebas y evaluaciones).
-- **Lo que cobró cada proveedor**: el cobro real del periodo según la cuenta de OpenAI, Anthropic y Google, en la moneda de cada uno, junto a lo que calculó el sistema («Calculado»).
+- **Lo que cobró cada proveedor**: el cobro real del periodo según la cuenta de OpenAI, Anthropic y Google, en la moneda de cada uno (los dólares como «US$»; otra moneda con su código, por ejemplo «COP 36.780»), junto a lo que calculó el sistema («Calculado»).
   - Se lee cada 6 horas, o al presionar «Leer ahora».
   - Los proveedores cuentan por día en hora UTC y tardan hasta un día en reportar, así que los últimos días pueden estar incompletos. La columna «Lectura» dice hasta qué día está completo.
   - De Google salen todos los servicios de la cuenta de facturación, cada uno aparte.
+  - Si desconecta un proveedor, la tabla sigue mostrando lo último leído y lo dice («Desconectado; se muestra lo último leído el…»).
   - Lo «Calculado» sí se ve al momento, con cada mensaje, si el modelo tiene su precio en la pestaña Precios.
 - **Conectar los proveedores** (debajo de la tabla): una tarjeta por proveedor.
   1. Presione **Conectar** en la tarjeta del proveedor. Se abre su guía paso a paso, con el enlace a su consola.
   2. Siga los pasos para crear la clave de administrador. En Google son la exportación de la facturación a BigQuery y una cuenta de servicio.
-  3. Pegue la clave (en Google, el contenido del archivo `.json` y el nombre de la tabla) y presione **Conectar**. El panel le pide confirmar su identidad.
-  4. La tarjeta dice «Leyendo…» y en uno o dos minutos muestra lo cobrado.
+  3. Pegue la clave y presione **Conectar**. En Google, presione **«Elegir el archivo .json»** y elija el archivo que descargó (o pegue su contenido), y escriba el nombre de la tabla. El panel le pide confirmar su identidad.
+  4. La tarjeta dice «Leyendo…» y en uno o dos minutos muestra lo cobrado. La página avisa cuando termina.
   - La clave se guarda cifrada y nadie la puede volver a ver, ni siquiera desde el panel: solo sus últimos 4 caracteres.
   - Si pega la clave normal de la API, el panel avisa: para esto sirve solo la de administrador (OpenAI: `sk-admin-…`; Anthropic: `sk-ant-admin…`).
-  - **Cambiar clave** reemplaza la guardada. **Desconectar** la borra; lo ya leído se queda. En los dos casos, revoque la anterior en la consola del proveedor.
+  - **Leer ahora** pide una lectura en ese momento (como mucho una cada 2 minutos por proveedor). Mientras lee, el botón dice «Leyendo…».
+  - **Cambiar clave** reemplaza la guardada. En Google se puede cambiar solo la tabla: deje vacío el campo del archivo. **Desconectar** la borra; lo ya leído se queda. En los dos casos, revoque la anterior en la consola del proveedor.
+  - Si la tarjeta dice **Sin respuesta**, el lector del gasto no atendió el pedido en 5 minutos: pida la lectura otra vez y, si sigue igual, avise a soporte técnico.
   - Si la tarjeta dice **Falló**, debajo explica qué pasó; por ejemplo, que el proveedor rechazó la clave porque la revocaron.
   - Hoy se conectan OpenAI, Anthropic y Google. Otro proveedor necesita un cambio de programación.
 - El tope, la proyección y las alertas siempre son del mes, sin importar el periodo elegido. Salen del cálculo del sistema, porque el cobro real llega tarde; para que no salgan en cero, registre los precios de los modelos.
+
+![Las tarjetas de «Conectar los proveedores», una por proveedor](manual-del-admin/ia-gasto-conectar.webp)
+
+![La guía para conectar OpenAI: cuatro pasos, la nota y el campo de la clave](manual-del-admin/ia-gasto-guia-openai.webp)
 
 En **Presupuesto mensual** se fija:
 
@@ -287,6 +306,8 @@ Si una versión aprobada no funciona bien, en **Revisión** de la misma propuest
 
 ### Tablero del negocio (Inicio)
 
+![El tablero del Inicio con el periodo, las cifras y la sección Embudo](manual-del-admin/inicio.webp)
+
 Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cotizan los clientes del asesor.
 
 - **Periodo:** el mismo de Gasto de la IA. Elija un periodo rápido o unos días en el calendario y pulse **Aplicar**. Con «Comparar con el periodo anterior», cada cifra dice si subió (▲) o bajó (▼). Las fechas van en hora de Bogotá.
@@ -327,6 +348,8 @@ Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cot
 
 ### Conversaciones, cotizaciones y auditoría
 
+![Una conversación con el chat, el cliente y la calificación del evaluador](manual-del-admin/conversacion.webp)
+
 - **Conversaciones**: lo que hablaron los clientes con el asesor.
   - Se filtran por estado, lista, fechas y calificación; la tabla cambia al elegir.
   - Cada una muestra los mensajes como un chat (el cliente a la derecha), el costo de la IA por agente, la calificación del evaluador de 0 a 5 con una barra por criterio, los productos recomendados y sus cotizaciones.
@@ -350,6 +373,8 @@ Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cot
   - Las copias quedan en el buzón de comercial: suprimir a un cliente no las borra de ahí.
 
 ## 7. Configuración
+
+![Configuración en la pestaña Correos](manual-del-admin/configuracion.webp)
 
 Está en el menú de la cuenta, abajo a la izquierda. Tiene un tema por pestaña.
 

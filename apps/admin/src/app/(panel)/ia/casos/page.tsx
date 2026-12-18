@@ -212,7 +212,7 @@ function Casos() {
 
         {datos ? (
           <>
-            <Tabla titulo="Casos exitosos" ocupada={casos.cargando} anchoMinimo={760}>
+            <Tabla titulo="Casos guardados" ocupada={casos.cargando} anchoMinimo={760}>
               <Encabezado>
                 <th scope="col" className={`${TH} w-[13%]`}>
                   Creado
