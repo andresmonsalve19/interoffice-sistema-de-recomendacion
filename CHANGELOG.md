@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Corregido
+- Uptime Kuma en modo oscuro: las letras del tema del panel no se leían sobre el fondo oscuro. Ahora el modo oscuro tiene su versión «noche» del panel, con letras claras, y el modo claro queda igual ([ADR-049](docs/adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)).
+
 ## [0.25.0] - 2026-12-18
 
 ### Agregado

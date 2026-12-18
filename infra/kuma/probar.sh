@@ -30,7 +30,8 @@ if node --input-type=module -e "
 import { generar, conMasPeso, cambiarColores, partirSelectores } from './infra/kuma/tema/generar.mjs';
 const css = [
   '.btn-primary{color:#000;background-color:#5cdd8b;border-color:#5cdd8b}',
-  '.dark .btn-primary{background-color:#5cdd8b}',
+  '.dark .btn-primary{background-color:#5cdd8b;color:#123456}',
+  '.y,.dark .y{color:#dc3545;background-color:#0d1117}',
   ':root{--bs-primary:#5cdd8b}',
   '.x{color:#123456}',
   '.f:focus{box-shadow:0 0 0 .25rem #5cdd8b40}',
@@ -42,7 +43,8 @@ const conCharset = generar('@charset \"UTF-8\";:root{--bs-primary:#5cdd8b}.b{col
 const salida = generar(css);
 const esperar = (cond, texto) => { if (!cond) { console.error('falla: ' + texto + '\n' + salida); process.exit(1); } };
 esperar(salida.includes('html .btn-primary{background-color:#00843f;border-color:#00843f}'), 'cambia el verde y deja fuera lo que no cambia');
-esperar(!salida.includes('.dark'), 'omite el modo oscuro');
+esperar(salida.includes('html .dark .btn-primary{background-color:#00a551}'), 'el modo oscuro con su tabla');
+esperar(salida.includes('html .y{color:#b3261e}') && salida.includes('html .dark .y{background-color:#1a1d3d}'), 'parte una lista clara y oscura');
 esperar(salida.includes('html:root{--bs-primary:#00843f}'), ':root con más peso');
 esperar(!salida.includes('.x{'), 'no copia reglas sin colores de la tabla');
 esperar(salida.includes('#00843f40'), 'conserva la transparencia');

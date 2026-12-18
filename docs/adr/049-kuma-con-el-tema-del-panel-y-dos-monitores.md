@@ -48,7 +48,7 @@ Lo que se confirmó:
      - las variables de las barras con los colores del diseño (verde `#00A551`, naranja `#C26A00`, rojo `#B3261E`);
      - el estado general con la franja del color de su estado;
      - el logo de Interoffice en lugar del que se suba a la página de estado.
-   - Solo el modo claro: en Ajustes → Apariencia se elige «Claro».
+   - El modo oscuro (Ajustes → Apariencia, o «Automático» con el sistema en oscuro) tiene su versión «noche»: el diseño no la trae, y el usuario pidió el 2026-12-18 que se leyera bien. `COLORES_OSCURO` traduce los colores oscuros de Kuma a fondos y filetes índigo muy oscuros, y `base.css` cambia las letras a tonos claros con al menos 4,5:1, deja el verde de acción en los botones y la misma barra índigo arriba.
 2. **El tema viaja con los archivos del despliegue, sin tocar Kuma.**
    - La imagen `despliegue` tiene una etapa con la **misma** imagen oficial de Kuma. `armar.mjs` deja en `caddy/kuma/`:
      - `index.html` con un `<link>` al tema;
