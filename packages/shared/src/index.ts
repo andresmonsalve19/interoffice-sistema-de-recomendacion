@@ -155,6 +155,6 @@ export {
   TOPE_EVENTOS_CARRITO_DIA,
   VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
   IP_EVALUACION,
-  COLA_COSTOS_PROVEEDORES,
   DIAS_RELECTURA_COSTOS,
 } from './tablero.js';
+export * from './conexion-costos.js';

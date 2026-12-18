@@ -119,6 +119,11 @@ interface Props {
   ocupado?: boolean;
   /** Botones: a la derecha, la acción principal de último. */
   pie: ReactNode;
+  /**
+   * Al abrir, el foco va al título y no al primer campo: para un contenido largo que se lee antes
+   * de llenar (una guía paso a paso). En el celular se ve el comienzo y no se abre el teclado.
+   */
+  enfocarTitulo?: boolean;
   children?: ReactNode;
 }
 
@@ -139,6 +144,7 @@ export function Dialogo({
   alEnviar,
   ocupado = false,
   pie,
+  enfocarTitulo = false,
   children,
 }: Props) {
   const dialogo = useRef<HTMLDialogElement>(null);
@@ -159,6 +165,10 @@ export function Dialogo({
     if (!elemento) return;
     if (abierto && !elemento.open) {
       elemento.showModal();
+      if (enfocarTitulo) {
+        elemento.querySelector<HTMLElement>(`[id="${id}-titulo"]`)?.focus();
+        return;
+      }
       // El navegador enfocaría la «X». El grande, o el chico con campos (un formulario), enfoca su
       // primer campo; si no hay campos, su primer botón (la opción segura: «Cancelar» va primero).
       const campo = elemento.querySelector<HTMLElement>(
@@ -170,7 +180,7 @@ export function Dialogo({
     } else if (!abierto && elemento.open) {
       elemento.close();
     }
-  }, [abierto, tamano]);
+  }, [abierto, tamano, enfocarTitulo, id]);
 
   function cerrar() {
     if (!ocupadoRef.current) cerrarRef.current();
@@ -203,7 +213,8 @@ export function Dialogo({
         <div className="min-w-0">
           <h2
             id={`${id}-titulo`}
-            className="font-titulo text-[21px] leading-tight font-bold text-indigo"
+            tabIndex={enfocarTitulo ? -1 : undefined}
+            className={`font-titulo text-[21px] leading-tight font-bold text-indigo ${enfocarTitulo ? `rounded-sm ${FOCO}` : ''}`}
           >
             {titulo}
           </h2>

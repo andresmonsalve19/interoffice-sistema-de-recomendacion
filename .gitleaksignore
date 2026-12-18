@@ -7,3 +7,5 @@ cf2dd45eeb146bcbd5f7fd81385f7530dcf12af7:apps/api/src/auth-admin/auth-admin.test
 e7dfe7eb3f3e2e80e3657c69ea2f01dcc426105f:packages/shared/src/errores-remotos.test.ts:generic-api-key:80
 # Llaves de un bucket inventado en el archivo de configuración falso de la prueba de respaldos.
 4f98e0df845bd83849b49ab4fa915e235c88a781:infra/vps/probar-respaldos.sh:generic-api-key:153
+# Clave inventada de la prueba del gasto real (ya borrada) que no parecía de administrador.
+84fc5f5c2b484765ad945dc880e37fce881f7af8:apps/worker/src/costos/configurar.test.ts:generic-api-key:64

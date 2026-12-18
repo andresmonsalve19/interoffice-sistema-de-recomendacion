@@ -210,34 +210,14 @@ describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
     expect(leerEntornoCorreo({ ...base, BREVO_API_KEY: '' }).BREVO_API_KEY).toBeUndefined();
   });
 
-  it('las claves del gasto real van en su propio entorno: «ninguna» las apaga y una mala no lo detiene', () => {
+  it('el contenedor del gasto real solo lee la BD, Sentry y la ruta de su llave (ADR-047)', () => {
     const base = { DATABASE_URL: 'postgresql://u:p@db:5432/x' };
-    const cuenta = Buffer.from(
-      JSON.stringify({ type: 'service_account', relleno: 'x'.repeat(120) }),
-    ).toString('base64');
-    const buena = leerEntornoCostos({
+    const costos = leerEntornoCostos({
       ...base,
-      OPENAI_COSTOS_KEY_FILE: archivo('openai-costos', 'clave-admin-de-prueba-openai-0001\n'),
-      ANTHROPIC_COSTOS_KEY_FILE: archivo('anthropic-costos', 'ninguna'),
-      GOOGLE_COSTOS_CUENTA_FILE: archivo('google-costos', cuenta),
-      GOOGLE_COSTOS_TABLA: 'proyecto-prueba.facturacion.gcp_billing_export_v1_01A2B3_C4D5E6_F7G8H9',
+      COSTOS_LLAVE_PRIVADA_FILE: '/run/secrets/costos_llave_privada',
+      SMTP_URL: 'smtps://u:p@correo:465',
     });
-    expect(buena.OPENAI_COSTOS_KEY).toBe('clave-admin-de-prueba-openai-0001');
-    expect(buena.ANTHROPIC_COSTOS_KEY).toBeUndefined();
-    expect(buena.GOOGLE_COSTOS_CUENTA).toBe(cuenta);
-    expect(buena.COSTOS_MALAS).toEqual([]);
-    // El JSON de Google pegado sin base64 (varias líneas) no tumba el contenedor: se avisa.
-    const mala = leerEntornoCostos({
-      ...base,
-      OPENAI_COSTOS_KEY: 'corta',
-      GOOGLE_COSTOS_CUENTA_FILE: archivo('google-json', '{\n  "type": "service_account"\n}\n'),
-    });
-    expect(mala.OPENAI_COSTOS_KEY).toBeUndefined();
-    expect(mala.GOOGLE_COSTOS_CUENTA).toBeUndefined();
-    expect(mala.COSTOS_MALAS).toEqual(['OPENAI_COSTOS_KEY', 'GOOGLE_COSTOS_CUENTA']);
-    // El worker de los correos no las conoce.
-    expect(leerEntornoCorreo({ ...base, OPENAI_COSTOS_KEY: 'x'.repeat(30) })).not.toHaveProperty(
-      'OPENAI_COSTOS_KEY',
-    );
+    expect(costos.COSTOS_LLAVE_PRIVADA_FILE).toBe('/run/secrets/costos_llave_privada');
+    expect(costos).not.toHaveProperty('SMTP_URL');
   });
 });
