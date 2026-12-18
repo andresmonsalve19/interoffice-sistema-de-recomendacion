@@ -445,20 +445,18 @@ function Navegacion({
     const actual = actualDe(rutaActual, seccion);
     const cuenta = seccion.conteo && conteos ? conteos[seccion.conteo] : undefined;
     const textoCuenta = cuenta === undefined ? '' : numero(cuenta);
-    // En Propuestas, el número son las pendientes: se dice en el nombre accesible. Sin coma: el
-    // nombre debe empezar igual que lo que se ve, «Productos 157» (WCAG 2.5.3).
-    const sufijo =
-      cuenta === undefined
-        ? ''
-        : seccion.conteo === 'propuestasPendientes'
-          ? ` ${textoCuenta} ${cuenta === 1 ? 'pendiente' : 'pendientes'}`
-          : ` ${textoCuenta}`;
+    // En Propuestas, el número son las pendientes: se dice solo al lector de pantalla.
+    const pendientes =
+      seccion.conteo === 'propuestasPendientes' && cuenta !== undefined
+        ? cuenta === 1
+          ? 'pendiente'
+          : 'pendientes'
+        : null;
     return (
       <li key={seccion.ruta}>
         <Link
           href={seccion.ruta}
           aria-current={actual}
-          aria-label={`${seccion.nombre}${sufijo}`}
           data-nombre={cuenta === undefined ? seccion.nombre : `${seccion.nombre} · ${textoCuenta}`}
           {...eventosEtiqueta}
           className={`relative flex items-center gap-3 rounded-lg font-medium no-underline focus-visible:outline-3 focus-visible:-outline-offset-3 ${
@@ -474,14 +472,20 @@ function Navegacion({
         >
           <Trazo icono={seccion.icono} className={sub ? 'size-[18px]' : 'size-5'} />
           <span className={plegado ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{seccion.nombre}</span>
-          {textoCuenta && !plegado ? (
+          {/* El nombre accesible sale del contenido («Productos 157»): así siempre coincide con lo
+              que se ve (WCAG 2.5.3). Plegado, el número queda solo para el lector de pantalla. */}
+          {textoCuenta ? (
             <em
-              aria-hidden="true"
-              className={`cifra text-[13px] not-italic ${actual ? 'text-indigo' : 'text-lila-suave'}`}
+              className={
+                plegado
+                  ? 'sr-only'
+                  : `cifra text-[13px] not-italic ${actual ? 'text-indigo' : 'text-lila-suave'}`
+              }
             >
               {textoCuenta}
             </em>
           ) : null}
+          {pendientes ? <span className="sr-only">{pendientes}</span> : null}
         </Link>
       </li>
     );
