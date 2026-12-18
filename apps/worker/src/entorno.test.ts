@@ -208,4 +208,30 @@ describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
     expect(mala.BREVO_API_KEY_MALA).toBe(true);
     expect(leerEntornoCorreo({ ...base, BREVO_API_KEY: '' }).BREVO_API_KEY).toBeUndefined();
   });
+
+  it('las claves del gasto real de la IA: de archivo, la marca «ninguna» las apaga y una mala se avisa', () => {
+    const base = { DATABASE_URL: 'postgresql://u:p@db:5432/x' };
+    const cuenta = Buffer.from(
+      JSON.stringify({ type: 'service_account', relleno: 'x'.repeat(120) }),
+    ).toString('base64');
+    const buena = leerEntornoCorreo({
+      ...base,
+      OPENAI_COSTOS_KEY_FILE: archivo('openai-costos', 'clave-admin-de-prueba-openai-0001\n'),
+      ANTHROPIC_COSTOS_KEY_FILE: archivo('anthropic-costos', 'ninguna'),
+      GOOGLE_COSTOS_CUENTA_FILE: archivo('google-costos', cuenta),
+      GOOGLE_COSTOS_TABLA: 'proyecto-prueba.facturacion.gcp_billing_export_v1_01A2B3_C4D5E6_F7G8H9',
+    });
+    expect(buena.OPENAI_COSTOS_KEY).toBe('clave-admin-de-prueba-openai-0001');
+    expect(buena.ANTHROPIC_COSTOS_KEY).toBeUndefined();
+    expect(buena.GOOGLE_COSTOS_CUENTA).toBe(cuenta);
+    expect(buena.COSTOS_MALAS).toEqual([]);
+    const mala = leerEntornoCorreo({
+      ...base,
+      OPENAI_COSTOS_KEY: 'corta',
+      GOOGLE_COSTOS_CUENTA: '{"type":"service_account"}',
+    });
+    expect(mala.OPENAI_COSTOS_KEY).toBeUndefined();
+    expect(mala.GOOGLE_COSTOS_CUENTA).toBeUndefined();
+    expect(mala.COSTOS_MALAS).toEqual(['OPENAI_COSTOS_KEY', 'GOOGLE_COSTOS_CUENTA']);
+  });
 });

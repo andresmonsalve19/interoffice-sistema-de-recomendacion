@@ -14,7 +14,27 @@ export const SECRETOS_EN_ARCHIVO = [
   'SMTP_URL',
   'OPENAI_API_KEY',
   'BREVO_API_KEY',
+  'OPENAI_COSTOS_KEY',
+  'ANTHROPIC_COSTOS_KEY',
+  'GOOGLE_COSTOS_CUENTA',
 ] as const;
+
+/**
+ * Un secreto que cumple `formato`, la marca `ninguna` del despliegue, o `false` si está mal formado
+ * (se avisa en el log).
+ */
+const secretoCon = (formato: RegExp) =>
+  z.string().transform((texto) => {
+    const valor = texto.trim();
+    if (valor === 'ninguna') return valor;
+    return formato.test(valor) ? valor : false;
+  });
+
+const claveDeUnaLinea = secretoCon(/^\S{20,500}$/);
+
+/** Vacía, la marca `ninguna` del despliegue o mal formada: no hay clave. */
+const sinMarca = (valor: string | false | undefined): string | undefined =>
+  valor === 'ninguna' || valor === false ? undefined : valor;
 
 const esquemaEntorno = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -97,6 +117,16 @@ const esquemaEntornoCorreo = esquemaEntorno
     BREVO_API_KEY: opcional(
       z.string().transform((valor) => (/^\S{4,500}$/.test(valor.trim()) ? valor.trim() : false)),
     ),
+    /**
+     * Gasto real de la IA (ADR-046): la clave de administrador de OpenAI y la de Anthropic, la
+     * cuenta de servicio de Google en base64 (el JSON que descarga Google Cloud) y la tabla de la
+     * exportación de la facturación. Vacías o `ninguna`: ese proveedor no se lee. Mal formadas:
+     * tampoco, con su marca `_MALA` para avisarlo en el log, sin detener el worker.
+     */
+    OPENAI_COSTOS_KEY: opcional(claveDeUnaLinea),
+    ANTHROPIC_COSTOS_KEY: opcional(claveDeUnaLinea),
+    GOOGLE_COSTOS_CUENTA: opcional(secretoCon(/^[A-Za-z0-9+/=]{100,8000}$/)),
+    GOOGLE_COSTOS_TABLA: opcional(z.string().trim().max(1200)),
     /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
     KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })
@@ -119,6 +149,14 @@ const esquemaEntornoCorreo = esquemaEntorno
       KUMA_PUSH_RETENCION_MALA: e.KUMA_PUSH_RETENCION === false,
       BREVO_API_KEY: e.BREVO_API_KEY === false ? undefined : e.BREVO_API_KEY,
       BREVO_API_KEY_MALA: e.BREVO_API_KEY === false,
+      OPENAI_COSTOS_KEY: sinMarca(e.OPENAI_COSTOS_KEY),
+      ANTHROPIC_COSTOS_KEY: sinMarca(e.ANTHROPIC_COSTOS_KEY),
+      GOOGLE_COSTOS_CUENTA: sinMarca(e.GOOGLE_COSTOS_CUENTA),
+      COSTOS_MALAS: [
+        e.OPENAI_COSTOS_KEY === false ? 'OPENAI_COSTOS_KEY' : null,
+        e.ANTHROPIC_COSTOS_KEY === false ? 'ANTHROPIC_COSTOS_KEY' : null,
+        e.GOOGLE_COSTOS_CUENTA === false ? 'GOOGLE_COSTOS_CUENTA' : null,
+      ].filter((n) => n !== null),
       SMTP_EXIGE_TLS: !(
         esSmtpLocal(SMTP_URL) &&
         (e.NODE_ENV !== 'production' || e.SMTP_SIN_TLS_LOCAL === 'si')

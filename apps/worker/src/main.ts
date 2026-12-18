@@ -11,6 +11,8 @@ import { crearAvisoKuma } from './aviso-kuma.js';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { iniciarCupoBrevo } from './correos/cupo-brevo.js';
+import { iniciarCostosProveedores } from './costos/costos-proveedores.js';
+import { lectoresDeCostos } from './costos/configurar.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
@@ -134,6 +136,19 @@ try {
   ).catch((error: unknown) => {
     console.error('[worker] no se pudo iniciar la lectura del cupo de Brevo:', mensaje(error));
     reportarError(error, { origen: 'cupo-brevo' });
+  });
+  // El gasto real de la IA (ADR-046) es un dato del panel: si no arranca, nada más se detiene.
+  for (const nombre of entorno.COSTOS_MALAS) {
+    console.warn(`[worker] ${nombre} no tiene el formato esperado: ese proveedor no se lee.`);
+  }
+  await iniciarCostosProveedores(
+    boss,
+    bd,
+    lectoresDeCostos(entorno, (texto) => console.warn(texto)),
+    (texto) => console.info(texto),
+  ).catch((error: unknown) => {
+    console.error('[worker] no se pudo iniciar la lectura del gasto de la IA:', mensaje(error));
+    reportarError(error, { origen: 'costos-proveedores' });
   });
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
