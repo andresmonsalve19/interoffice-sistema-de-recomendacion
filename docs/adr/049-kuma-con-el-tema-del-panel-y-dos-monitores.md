@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-18
-- **Cambia en parte:** [ADR-034](034-monitoreo.md) (Kuma deja de verse como viene: lleva el tema del panel, y hay dos monitores Push más) y [ADR-037](037-conversaciones-guardadas.md) (la red `aviso-kuma` ya no es solo del worker)
+- **Cambia en parte:** [ADR-034](034-monitoreo.md) (Kuma deja de verse como viene: lleva el tema del panel, y hay dos monitores Push más) y [ADR-037](037-conversaciones-guardadas.md) (el worker también avisa del correo y del chat)
 - **Relacionado:** [ADR-031](031-despliegue-a-produccion.md), [ADR-039](039-rediseno-del-panel.md), [docs/03 §50](../03-seguridad.md), [docs/05 §9](../05-guia-despliegue-hostinger.md), [context/12 B98](../../context/12-pendientes-y-preguntas.md)
 
 ## Contexto
@@ -20,7 +20,7 @@ El 2026-12-18 el usuario pidió hacerla, y además: «rediseña por dentro todas
 Lo que se confirmó:
 - Kuma es un programa de terceros que se usa tal como viene (`louislam/uptime-kuma`). Su código no está en el repositorio.
 - Su organización por dentro (menús, tablas, formularios) no se puede cambiar sin hacerle una copia propia, que habría que mantener en cada versión. Sí acepta una hoja de estilo.
-- Kuma trae sus colores fijos en el CSS compilado (Bootstrap 5 y los componentes de Vue), repartidos en unos 240 archivos.
+- Kuma trae sus colores fijos en el CSS compilado (Bootstrap 5 y los componentes de Vue), en 5 hojas de estilo entre los unos 240 archivos de su carpeta `assets/`.
 - Las barras de cada monitor son un `<canvas>` que lee las variables `--bs-primary`, `--bs-danger`, `--bs-warning`, `--maintenance` y `--beat-empty-color`.
 - La imagen oficial 2.5.13 trae vulnerabilidades altas con arreglo:
   - en `cloudflared`, en el binario `healthcheck` (Go), en dependencias de Node y en paquetes de Debian;
@@ -59,27 +59,35 @@ Lo que se confirmó:
    - `infra/kuma/probar.sh` corre en la CI. Revisa:
      - que el compose y `despliegue.Dockerfile` usen el mismo digest de Kuma;
      - el generador;
-     - que la imagen traiga el tema completo, con las copias comprimidas iguales al `index.html`.
+     - que la imagen traiga el tema completo, con las copias comprimidas iguales al `index.html`;
+     - que el Kuma oficial, con esos archivos montados de solo lectura y sin root, sirva el `index.html` con el enlace (también la copia `.br`) y el tema. Así una versión nueva de Kuma que dejara de leerlos falla en la CI.
+   - Si falta un archivo del tema en el VPS, Kuma no arranca, pero Docker no crea carpetas dentro de la carpeta fijada por su huella (`create_host_path: false`).
+   - La etapa que arma el tema corre sin red (`RUN --network=none`).
    - Kuma se sigue actualizando con el digest, en los dos archivos a la vez, y el tema se vuelve a generar solo.
 3. **«Envío de cotizaciones»: lo revisa el worker** (`apps/worker/src/correos/salud-correos.ts`).
    - Cada 5 minutos (cola `monitoreo.correos`) revisa dos cosas:
      - que el servidor de correo responda, con `verify()` de nodemailer: saluda, hace el TLS y se identifica, sin mandar nada ni gastar cupo;
-     - que ninguna cotización lleve más de 20 minutos `PENDIENTE`. Sus reintentos terminan antes, así que una que sigue pendiente es una cola atascada. Solo cuentan las de las últimas 24 horas.
+     - que ninguna cotización lleve más de 60 minutos `PENDIENTE`. Sus reintentos (4, con esperas de entre 1 y 2, 2 y 4, 4 y 8 y 8 y 16 minutos, porque pg-boss les suma algo al azar) y sus 5 intentos de hasta 5 minutos tardan como mucho 55 minutos; `minutosMaximosEnvioCotizacion` lo calcula de las opciones de la cola, y el umbral le suma 5. Una que sigue pendiente después es una cola atascada. Solo cuentan las de las últimas 24 horas.
+   - Si el servidor rechaza la clave (`EAUTH`), no vuelve a identificarse hasta pasada una hora y repite el mismo `down`: 288 ingresos fallidos al día podrían hacer que el proveedor frene la IP, también para los envíos de verdad.
    - Le dice `up` o `down` al monitor Push de `KUMA_PUSH_CORREOS`. Un error de la BD es `down` con su tipo. Sin la variable no corre.
    - Una cotización `FALLIDA` no lo marca caído: puede ser un correo mal escrito del cliente. Si el servidor falla, lo dice `verify()`.
-4. **«Chat con la IA»: lo revisa la API** (`apps/api/src/ia/monitor-ia.service.ts`).
-   - Cada 5 minutos revisa en orden:
+   - Límite conocido: si el correo salió pero la BD falló justo al marcarla `ENVIADA` (tras 3 intentos), la cotización queda `PENDIENTE` y el monitor sigue caído hasta que salga de la ventana de 24 horas.
+4. **«Chat con la IA»: lo revisa la API** (`apps/api/src/ia/monitor-ia.service.ts`) **y lo avisa el worker** (`apps/worker/src/monitoreo/ia.ts`).
+   - Cada 5 minutos la API revisa en orden:
      - que el asesor tenga modelo y prompt activo;
      - que el tope de gasto no haya detenido la IA;
      - que el proveedor acepte la clave, con su lista de modelos. Esa lista no cobra, y el gateway la guarda 10 minutos (es la misma del panel).
+   - Al tope con `DEGRADAR`, el chat sigue con el modelo económico y sin respaldo: se revisa la clave del proveedor de ese modelo.
    - Si el principal falla pero el respaldo es de otro proveedor que sí responde, queda `up` con el aviso.
+   - Si la revisión anterior no ha terminado, la vuelta se salta; al apagar la API, lo que estaba en curso no se encola (fallaría por la BD cerrada y diría `down`).
    - No manda un mensaje de prueba: gastaría en cada revisión. Por eso no ve una falla del modelo mismo con la clave buena; esa la ve el gateway y la registra.
    - Lo revisa la API porque solo ella descifra las claves: el worker no recibe un secreto más.
-   - Solo la API lo carga (`MonitorIaModule`, aparte de `IaModule`, que también usan las consolas), y solo con `KUMA_PUSH_IA`.
-5. **La API entra a la red `aviso-kuma`.**
-   - El aviso a Kuma (`crearAvisoKuma`) pasa a `@interoffice/shared/aviso-kuma`, fuera del índice del paquete, que también usa la web.
-   - La API avisa igual que el worker: a la IP fija de Caddy, que solo deja pasar `GET /api/push/<ficha>`.
-   - `infra/caddy/probar.sh` revisa que la red sea solo de Caddy, el worker y la API.
+   - Solo la API lo carga (`MonitorIaModule`, aparte de `IaModule`, que también usan las consolas), y solo con `MONITOR_IA=si`, que el compose pone cuando hay `KUMA_PUSH_IA`. La API no recibe la ficha.
+5. **La API no entra a la red `aviso-kuma`: el resultado va por la cola.**
+   - La API deja `{estado, mensaje}` en la cola `monitoreo.ia` (sin reintentos; vence al minuto). El worker, que ya está en `aviso-kuma`, lo valida (estado conocido, un texto de una línea y de hasta 200 caracteres), descarta lo de más de 4 minutos y se lo dice al monitor Push de `KUMA_PUSH_IA`.
+   - Si la API o el worker se caen, Kuma deja de recibir latidos y avisa solo.
+   - Por qué: la primera versión metía la API en `aviso-kuma`. La auditoría de seguridad encontró que, con dos redes compartidas, el DNS de Docker le daba a Caddy la IP de la API en `aviso-kuma`. La API solo reconoce a Caddy como proxy por su IP en `borde-api`, así que habría visto a todos los clientes con la IP de Caddy: cada límite por IP habría sido uno solo para todos (20 intentos fallidos bloqueaban el ingreso de todos los admins). La API, que es lo expuesto a internet, tampoco gana una red.
+   - `infra/caddy/probar.sh` revisa que `aviso-kuma` sea solo de Caddy y el worker, y que Caddy y la API compartan solo `borde-api`.
 6. **La página de estado y los monitores se configuran en Kuma**, con los pasos de docs/05 §9:
    - los nombres del diseño;
    - los dos grupos;
@@ -102,7 +110,8 @@ Lo que se confirmó:
 
 - Kuma se ve como el panel, pero sigue siendo el oficial. Sus menús, sus textos y el gráfico de respuesta (que pinta su JavaScript) quedan como vienen.
 - Una versión nueva de Kuma puede mover clases: el generador se adapta a los colores, pero `base.css` puede necesitar ajustes. Hay que mirar las pantallas al subir de versión.
-- Cambiar el tema cambia la huella de la carpeta de Caddy, así que Caddy se recrea en ese despliegue: unos segundos sin servicio. Solo pasa cuando cambia el tema o la versión de Kuma.
+- Cambiar el tema cambia la huella de la carpeta de Caddy, así que Caddy se recrea en ese despliegue: unos segundos sin servicio. Pasa cuando cambia el tema, la versión de Kuma o las fuentes y el logo del panel, que se copian al tema. Al revés, cualquier cambio del Caddyfile cambia la ruta de los montajes de Kuma y lo recrea.
 - Las vulnerabilidades de la imagen oficial de Kuma siguen como hoy. Kuma está detrás de Access, con su propia contraseña y segundo factor, y solo en la red `monitoreo`. Subir de versión cuando salga una con arreglos queda en context/12 B98.
 - Las barras de la página de estado son de los últimos latidos y el porcentaje es de 24 horas. El diseño muestra 90 días, y Kuma no tiene esa vista: su detalle de cada monitor sí da 30 días y 1 año.
-- La API y el worker hacen una conexión al servidor de correo y como mucho una consulta de la lista de modelos cada 5 o 10 minutos. Nada de eso gasta cupo ni dinero.
+- El worker hace una conexión al servidor de correo cada 5 minutos y la API como mucho una consulta de la lista de modelos por proveedor cada 10. Nada de eso gasta cupo ni dinero.
+- «Chat con la IA» arriba dice que la clave sirve, no que la cuenta tenga saldo: listar modelos no cobra. Una cuenta sin saldo la ve el gateway en la primera llamada.

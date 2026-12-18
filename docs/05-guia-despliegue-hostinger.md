@@ -346,15 +346,15 @@ Decisiones en [ADR-034](adr/034-monitoreo.md); lo que falta decidir, en [context
 9. **Tema del panel** (desde la 0.25, [ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Llega solo con el despliegue: no hay que instalar nada.
    - En Kuma, Ajustes → Apariencia, elige el tema **«Claro»**. El tema del panel es solo para el modo claro.
    - Si Kuma se sigue viendo verde claro, recarga la página sin caché (Ctrl + F5).
-10. **Monitores «Chat con la IA» y «Envío de cotizaciones»** ([ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Cada 5 minutos la API revisa que el asesor pueda responder, y el worker que el correo responda y que no haya cotizaciones atascadas.
+10. **Monitores «Chat con la IA» y «Envío de cotizaciones»** ([ADR-049](adr/049-kuma-con-el-tema-del-panel-y-dos-monitores.md)). Cada 5 minutos la API revisa que el asesor pueda responder (el worker se lo pasa a Kuma), y el worker revisa que el correo responda y que no haya cotizaciones atascadas.
    - Crea dos monitores de tipo **Push**: «Chat con la IA» y «Envío de cotizaciones», cada uno con un intervalo de **600 segundos**. Así, una revisión que se pierda no lo marca caído.
    - Copia la URL de push de cada uno.
    - En el VPS, ábrelas en el `.env` (`sudo nano /opt/interoffice/.env`) y pégalas en `KUMA_PUSH_IA=` (la del chat) y `KUMA_PUSH_CORREOS=` (la del correo). Va la URL completa o solo la ficha.
    - Vuelve a desplegar el commit actual: `interoffice-desplegar desplegar <sha>`.
    - Si una quedó mal pegada, el monitor queda apagado y el log lo dice:
-     - `interoffice-compose logs api | grep KUMA_PUSH_IA`;
-     - `interoffice-compose logs worker | grep KUMA_PUSH_CORREOS`.
-   - Cuando un monitor cae, Kuma muestra el motivo en el detalle del monitor. Por ejemplo: «OpenAI rechazó la clave», «La IA está detenida: se alcanzó el tope de gasto del mes» o «2 cotizaciones esperan su correo hace más de 20 minutos».
+     - `interoffice-compose logs worker | grep KUMA_PUSH`.
+   - Cuando un monitor cae, Kuma muestra el motivo en el detalle del monitor. Por ejemplo: «OpenAI rechazó la clave», «La IA está detenida: se alcanzó el tope de gasto del mes» o «2 cotizaciones esperan su correo hace más de 60 minutos».
+   - «Chat con la IA» arriba quiere decir que la clave sirve, no que la cuenta del proveedor tenga saldo.
 11. **Página de estado «Estado del asesor»** (la pantalla «Monitoreo del servicio» del diseño). La ve solo el equipo, detrás de Access.
    - Ponles a los monitores los nombres del diseño:
      - «Sitio del asesor» (la web);

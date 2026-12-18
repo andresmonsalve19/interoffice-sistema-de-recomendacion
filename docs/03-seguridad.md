@@ -922,7 +922,7 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - **Cierre por inactividad (30 min):** `ClientSession.ultimoUsoAt` guarda el último uso. `SesionClienteService.revisar` (§16) rechaza la sesión con más de 30 minutos sin uso y anota el uso como mucho una vez por minuto, con un `UPDATE` condicionado a que la sesión siga viva. El tope de 12 h sigue. La web avisa a los 26 minutos («Seguir conectado» confirma con la API, WCAG 2.2.1) y a los 28 cierra la sesión en el servidor, sin avisar a las otras pestañas para que guarden su borrador (§32). Recargar o volver a la pestaña revisa el tiempo sin uso antes de leer la sesión, y si la API rechaza el cierre, la salida de respaldo borra la cookie igual. Los 5xx no cuentan como uso. La hora del último uso en `localStorage` (y en un `BroadcastChannel` entre pestañas) es solo un número: no lleva datos del cliente.
 - **Retención (90 días desde la creación):** la lista y abrir filtran `createdAt` con el reloj de la API, y la tarea nocturna `conversaciones.retencion` del worker borra las vencidas en lotes de 200 (tope de 50 lotes por noche), con el candado del asesor y `SKIP LOCKED`, sin tocar las de una sesión abierta. Se borran en cascada mensajes, recomendaciones, votos, evaluación y casos de la memoria; cotizaciones y `UsageEvent` quedan sin la conversación. Los respaldos cifrados (§39) guardan lo borrado hasta unos 6 meses. La auditoría lleva `caso.borrado` con los campos permitidos del caso y un resumen con conteos y la fecha de corte, sin texto ni ids de clientes.
 - **Aviso del borrado a Kuma:** con `KUMA_PUSH_RETENCION`, el worker llama `http://172.30.11.10:8080/api/push/<ficha>` al terminar cada vuelta (`up` con conteos, `down` con el tipo y el código del error, nunca el mensaje), sin redirecciones (`redirect: 'error'`), con 10 s de espera y sin leer más de 4 KB de la respuesta; si falla, el borrado sigue y no cuenta como un borrado fallido.
-  - **Por Caddy, no directo a Kuma.** `aviso-kuma` es una red interna con subred fija que comparten solo Caddy (en su IP fija, la .10), el worker y, desde la 0.25, la API (§50); Kuma no está en ella. Caddy escucha el puerto 8080 solo en esa IP (sin la variable, solo en 127.0.0.1) y deja pasar únicamente `GET /api/push/<ficha>` (la ficha con su patrón) hacia `kuma:3001`; cualquier otra ruta o método responde 404. Compara la URI tal como llega y no la ruta limpia, porque Kuma recibe la cruda: `/socket.io/../api/push/…`, `//api/push/…` o `/api/%70ush/…` responden 404 y no llegan al Socket.IO ni a `/metrics` de Kuma; una petición con `Upgrade` (WebSocket) también. Así el worker no llega al ingreso ni a la API de Kuma, y Kuma ve la IP del worker que pone Caddy (activar *Trust Proxy*, docs/05 §9), no la que diga el worker.
+  - **Por Caddy, no directo a Kuma.** `aviso-kuma` es una red interna con subred fija que comparten solo Caddy (en su IP fija, la .10) y el worker; Kuma no está en ella. La API no entra (§50). Caddy escucha el puerto 8080 solo en esa IP (sin la variable, solo en 127.0.0.1) y deja pasar únicamente `GET /api/push/<ficha>` (la ficha con su patrón) hacia `kuma:3001`; cualquier otra ruta o método responde 404. Compara la URI tal como llega y no la ruta limpia, porque Kuma recibe la cruda: `/socket.io/../api/push/…`, `//api/push/…` o `/api/%70ush/…` responden 404 y no llegan al Socket.IO ni a `/metrics` de Kuma; una petición con `Upgrade` (WebSocket) también. Así el worker no llega al ingreso ni a la API de Kuma, y Kuma ve la IP del worker que pone Caddy (activar *Trust Proxy*, docs/05 §9), no la que diga el worker.
   - **La ficha no queda escrita.** Solo marca ese monitor, como el DSN de Sentry (§40): va en `.env` (una variable simple, como `SENTRY_DSN`; quien lea el entorno del worker ya puede más que marcar un monitor). Una mal pegada deja el aviso apagado y el worker lo dice en su log sin mostrarla, en vez de no arrancar. El sitio de Caddy no tiene log de acceso y el filtro global del log de errores quita la ficha de la ruta; ni la URL ni la respuesta de Kuma van al log del worker.
   - **Riesgo aceptado:** Caddy resuelve `kuma` por el DNS de Docker en la red `monitoreo`, como ya lo hace para el sitio de Kuma (§40).
 - **Aviso del borrado de los casos en el panel:** la lista de la memoria de casos (§37) trae la fecha de borrado de cada caso sacado de una conversación y cuántos activos se borran en 14 días, con el filtro `?pronto=1` (solo `1`; otro valor, 400) para ver solo esos, el primero arriba; el borrador desde una conversación trae la suya. La fecha es la de la vuelta del worker que la borra de verdad (3:30 de Bogotá, la primera después de los 90 días), calculada en `@interoffice/shared` con el mismo horario y la misma zona que usa la tarea; no se exponen datos de la conversación. Una conversación que ya cumplió los 90 días (la borra la próxima vuelta) no sirve para crear un caso: el borrador y crear responden 404 y no se crea nada.
@@ -1224,18 +1224,17 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 
 **El tema no cambia Kuma:**
 - Kuma sigue siendo la imagen oficial, fijada por digest.
-- El tema son archivos estáticos (CSS, fuentes y logo, sin JavaScript) y un `index.html` con un `<link>` de más.
-- Viajan en la imagen `despliegue`, que firma la CI, y se montan de solo lectura.
+- El tema son archivos estáticos (CSS, fuentes y logo, sin JavaScript) y un `index.html` con un `<link>` de más. Solo usa recursos del mismo origen.
+- Viajan en la imagen `despliegue`, que firma la CI, y se montan de solo lectura, sin crear rutas que falten (`create_host_path: false`). La etapa que los arma corre sin red.
 - Kuma sigue detrás de Access, con su contraseña y su segundo factor (§40).
 - No hay imagen propia de Kuma, así que el escaneo de Trivy del despliegue no cambia. Las vulnerabilidades de la imagen oficial siguen como antes (context/12 B98).
 
-**La red `aviso-kuma` ahora es de Caddy, el worker y la API:**
-- La API entra solo para avisar a su monitor Push. Caddy, en esa red, deja pasar únicamente `GET /api/push/<ficha>` hacia Kuma (§43).
-- La API no llega al resto de Kuma, y Kuma no llega a la API.
-- `infra/caddy/probar.sh` revisa quién está en la red.
+**La API no entra a `aviso-kuma`:**
+- El chat lo revisa la API (solo ella descifra las claves), pero deja el resultado en la cola `monitoreo.ia`. El worker, ya en `aviso-kuma`, lo valida y lo pasa a Kuma por Caddy (§43).
+- Regla: **Caddy y la API comparten solo `borde-api`.** Con dos redes compartidas, el DNS de Docker puede darle a Caddy la IP de la API en la otra. La API solo cree en `X-Forwarded-For` si la conexión viene de `PROXY_CONFIABLE` (la IP de Caddy en `borde-api`), así que vería a todos con la IP de Caddy: cada límite por IP sería uno solo para todos y la auditoría perdería la IP. `infra/caddy/probar.sh` lo revisa.
 
 **Las fichas:**
-- `KUMA_PUSH_IA` (API) y `KUMA_PUSH_CORREOS` (worker) van en el `.env`, como la del borrado. Solo dejan marcar su monitor.
+- `KUMA_PUSH_IA` y `KUMA_PUSH_CORREOS` van en el `.env` y solo las recibe el worker, como la del borrado. Solo dejan marcar su monitor. La API recibe `MONITOR_IA=si`, no la ficha.
 - No se escriben en los logs. Una mal pegada apaga el monitor y lo avisa sin repetirla.
 
 **Lo que se le cuenta a Kuma:**
@@ -1245,7 +1244,6 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 
 Nunca un correo, la URL de la BD, el mensaje del SMTP ni una clave.
 
-**Sin gasto:**
-- El correo se revisa con `verify()`: se conecta y se identifica, sin enviar.
+**Sin gasto ni bloqueos:**
+- El correo se revisa con `verify()`: se conecta y se identifica, sin enviar. Tras una clave rechazada espera una hora antes de volver a identificarse, para que el proveedor no frene la IP.
 - La IA se revisa con la lista de modelos del proveedor, que no cobra y se guarda 10 minutos. No con un mensaje de prueba.
-
