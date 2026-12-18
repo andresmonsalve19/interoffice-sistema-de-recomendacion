@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ClientePrisma, ProveedorIA } from '@interoffice/db';
-import { problemaCredencial, ultimos4Credencial } from '@interoffice/shared';
+import { problemaCredencial, TABLA_FACTURACION, ultimos4Credencial } from '@interoffice/shared';
 import { cerrarSobre } from '@interoffice/shared/sobre-costos';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -12,6 +12,8 @@ import { OPCIONES_GASTO, type OpcionesGasto } from './gasto.service.js';
 
 /** «Leer ahora» no se repite antes de esto: cada lectura relee 35 días en la cuenta. */
 export const ESPERA_LEER_AHORA_MS = 2 * 60_000;
+/** Cuánto se guarda en memoria la llave pública leída del archivo. */
+const VIGENCIA_LLAVE_MS = 60_000;
 
 /**
  * La conexión del gasto real de cada proveedor desde el panel (ADR-047). La credencial se cifra
@@ -27,9 +29,19 @@ export class ConexionCostosService {
     @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
   ) {}
 
+  private llaveEnMemoria: { pem: string | null; hasta: number } | null = null;
+
   /** La llave pública, o `null` si el servidor todavía no la tiene. */
   llavePublica(): string | null {
     if (this.opciones.llavePublicaCostos) return this.opciones.llavePublicaCostos();
+    const ahora = this.opciones.ahora().getTime();
+    if (this.llaveEnMemoria && this.llaveEnMemoria.hasta > ahora) return this.llaveEnMemoria.pem;
+    const pem = this.leerLlave();
+    this.llaveEnMemoria = { pem, hasta: ahora + VIGENCIA_LLAVE_MS };
+    return pem;
+  }
+
+  private leerLlave(): string | null {
     const ruta = this.entorno.COSTOS_LLAVE_PUBLICA_FILE;
     if (!ruta) return null;
     try {
@@ -40,7 +52,55 @@ export class ConexionCostosService {
     }
   }
 
+  /**
+   * Google: cambiar solo el nombre de la tabla, sin volver a pegar la cuenta de servicio (la guía
+   * pide borrar el archivo). La tabla no es secreta y el lector la vuelve a validar.
+   */
+  private async cambiarTabla(tabla: string, actor: Actor) {
+    const nueva = tabla.trim();
+    if (!TABLA_FACTURACION.test(nueva)) {
+      throw new ErrorApi(
+        400,
+        'credencial_invalida',
+        'Escriba la tabla como proyecto.conjunto.gcp_billing_export_v1_…, tal como la muestra BigQuery.',
+      );
+    }
+    const ahora = this.opciones.ahora();
+    return this.bd.$transaction(async (tx) => {
+      const antes = await tx.credencialCosto.findUnique({
+        where: { proveedor: 'GOOGLE' },
+        select: { ultimos4: true, tabla: true },
+      });
+      if (!antes)
+        throw new ErrorApi(400, 'credencial_invalida', 'Pegue el contenido del archivo .json.');
+      await tx.credencialCosto.update({
+        where: { proveedor: 'GOOGLE' },
+        data: { tabla: nueva, actualizadoPorId: actor.actorId },
+      });
+      await tx.lecturaCosto.upsert({
+        where: { proveedor: 'GOOGLE' },
+        create: { proveedor: 'GOOGLE', pedidoAt: ahora },
+        update: { pedidoAt: ahora, error: null, errorAt: null },
+      });
+      await this.auditoria.registrarCambio(
+        {
+          ...actor,
+          accion: 'costo_ia.tabla_cambiada',
+          entidad: 'CredencialCosto',
+          entidadId: 'GOOGLE',
+          antes,
+          despues: { ultimos4: antes.ultimos4, tabla: nueva },
+        },
+        tx,
+      );
+      return { proveedor: 'GOOGLE' as const, ultimos4: antes.ultimos4, tabla: nueva };
+    });
+  }
+
   async conectar(proveedor: ProveedorIA, texto: string, tabla: string | null, actor: Actor) {
+    if (proveedor === 'GOOGLE' && texto.trim() === '' && tabla) {
+      return this.cambiarTabla(tabla, actor);
+    }
     const problema = problemaCredencial(proveedor, texto, tabla);
     if (problema) throw new ErrorApi(400, 'credencial_invalida', problema);
     const llave = this.llavePublica();

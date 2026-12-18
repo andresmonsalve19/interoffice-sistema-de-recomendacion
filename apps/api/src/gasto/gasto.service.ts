@@ -59,6 +59,18 @@ export const OPCIONES_GASTO_DEFECTO: OpcionesGasto = {
   ahora: () => new Date(),
 };
 
+/** Un «Leer ahora» sin atender en este tiempo quiere decir que el lector no responde. */
+export const PEDIDO_ATRASADO_MS = 5 * 60_000;
+
+/** El pedido de lectura todavía sin atender: posterior a la última vuelta, buena o con error. */
+function pendiente(
+  lectura: { pedidoAt: Date | null; leidoAt: Date | null; errorAt: Date | null } | null,
+): Date | null {
+  if (!lectura?.pedidoAt) return null;
+  const ultima = Math.max(lectura.leidoAt?.getTime() ?? 0, lectura.errorAt?.getTime() ?? 0);
+  return lectura.pedidoAt.getTime() > ultima ? lectura.pedidoAt : null;
+}
+
 /** Conversaciones más costosas del mes que muestra el tablero. */
 export const MAX_CONVERSACIONES = 10;
 /** Cuánto se reusan las cuentas de un periodo que ya terminó. */
@@ -319,13 +331,15 @@ export class GastoService {
               }
             : null,
           /** «Leer ahora» pendiente: posterior a la última lectura (buena o con error). */
-          pedidoAt:
-            lectura?.pedidoAt &&
-            lectura.pedidoAt > (lectura.leidoAt ?? new Date(0)) &&
-            lectura.pedidoAt > (lectura.errorAt ?? new Date(0))
-              ? lectura.pedidoAt
-              : null,
-          /** Sin lectura nunca: el worker no tiene la clave de ese proveedor. */
+          pedidoAt: pendiente(lectura),
+          /**
+           * Pendiente hace más de 5 minutos: el lector (`worker-costos`) no está respondiendo. El
+           * panel lo dice y deja pedir otra vez.
+           */
+          pedidoAtrasado:
+            (pendiente(lectura)?.getTime() ?? Infinity) <
+            this.opciones.ahora().getTime() - PEDIDO_ATRASADO_MS,
+          /** Sin ninguna lectura buena todavía (sin conectar, o esperando la primera). */
           leido: lectura?.leidoAt !== null && lectura?.leidoAt !== undefined,
           leidoAt: lectura?.leidoAt ?? null,
           /** El último día terminado (UTC) con datos; los últimos pueden cambiar todavía. */

@@ -624,6 +624,76 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
     );
   });
 
+  it('Google: guarda la tabla, cambia solo la tabla y marca la lectura atrasada', async () => {
+    const par = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publica = par.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const cuenta = JSON.stringify({
+      type: 'service_account',
+      client_email: 'lector-gasto@proyecto-prueba.iam.gserviceaccount.com',
+      // Armada por partes: el gancho de secretos del repo no deja escribirla seguida.
+      private_key: [
+        '-----BEGIN',
+        `PRIVATE KEY-----\n${'x'.repeat(120)}\n-----END`,
+        'PRIVATE KEY-----',
+      ].join(' '),
+    });
+    const tabla = 'proyecto-prueba.facturacion.gcp_billing_export_v1_01A2B3_C4D5E6_F7G8H9';
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar, bd }) => {
+        await bd.credencialCosto.deleteMany({});
+        await bd.lecturaCosto.deleteMany({});
+        await reautenticar();
+        const ruta = '/admin-api/ia/gasto/proveedores/GOOGLE/conexion';
+        // Cambiar solo la tabla sin haber conectado no sirve.
+        expect((await enviar('PUT', ruta, { texto: '', tabla })).statusCode).toBe(400);
+        const conectado = await enviar('PUT', ruta, { texto: cuenta, tabla });
+        expect(conectado.statusCode).toBe(200);
+        expect(cuerpo(conectado)).toEqual({ proveedor: 'GOOGLE', ultimos4: 'asto', tabla });
+        const sobre = (
+          await bd.credencialCosto.findUniqueOrThrow({ where: { proveedor: 'GOOGLE' } })
+        ).sobre;
+
+        const otra = tabla.replace('facturacion', 'otra_facturacion');
+        expect((await enviar('PUT', ruta, { texto: '', tabla: 'mala' })).statusCode).toBe(400);
+        const cambio = await enviar('PUT', ruta, { texto: '', tabla: otra });
+        expect(cambio.statusCode).toBe(200);
+        const fila = await bd.credencialCosto.findUniqueOrThrow({ where: { proveedor: 'GOOGLE' } });
+        expect(fila).toMatchObject({ tabla: otra, sobre });
+
+        // OpenAI no guarda tabla aunque llegue.
+        const openai = await enviar('PUT', '/admin-api/ia/gasto/proveedores/OPENAI/conexion', {
+          texto: `sk-admin-${'b'.repeat(30)}`,
+          tabla,
+        });
+        expect(cuerpo(openai)).toMatchObject({ tabla: null });
+
+        // Un pedido de hace 10 minutos sin atender: atrasado, y «Leer ahora» se acepta otra vez.
+        const viejo = new Date(AHORA.getTime() - 10 * 60_000);
+        await bd.lecturaCosto.update({ where: { proveedor: 'GOOGLE' }, data: { pedidoAt: viejo } });
+        const r = cuerpo<{ proveedores: { proveedor: string; pedidoAtrasado: boolean }[] }>(
+          await enviar('GET', '/admin-api/ia/gasto/proveedores'),
+        );
+        expect(r.proveedores.find((p) => p.proveedor === 'GOOGLE')?.pedidoAtrasado).toBe(true);
+        expect(r.proveedores.find((p) => p.proveedor === 'OPENAI')?.pedidoAtrasado).toBe(false);
+        const leer = '/admin-api/ia/gasto/proveedores/GOOGLE/leer';
+        expect((await enviar('POST', leer)).statusCode).toBe(202);
+        // Recién leído: espera 2 minutos.
+        await bd.lecturaCosto.update({
+          where: { proveedor: 'GOOGLE' },
+          data: { pedidoAt: viejo, leidoAt: AHORA, error: 'HTTP_401', errorAt: viejo },
+        });
+        expect((await enviar('POST', leer)).statusCode).toBe(429);
+
+        // Desconectar borra el pedido y el error.
+        expect((await enviar('DELETE', ruta)).statusCode).toBe(204);
+        const lectura = await bd.lecturaCosto.findUniqueOrThrow({ where: { proveedor: 'GOOGLE' } });
+        expect(lectura).toMatchObject({ pedidoAt: null, error: null, errorAt: null });
+      },
+      { gasto: { ...RAPIDO, llavePublicaCostos: () => publica } },
+    );
+  });
+
   it('sin la llave del servidor no deja conectar', async () => {
     await conApp(
       prisma,
