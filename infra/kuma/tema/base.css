@@ -492,9 +492,25 @@ html footer {
  * claras de al menos 4,5:1 y la misma barra índigo arriba. Las variables van en la raíz para que
  * también las lean las barras de cada servicio (canvas).
  */
-html:root:has(> body.dark),
+/* En el body: también sirve en un navegador sin :has(), que descartaría una lista con él. */
 html body.dark {
-  /* También en el body: un navegador sin :has() hereda estas desde ahí (las barras no). */
+  --beat-empty-color: #34386a;
+  --bs-body-color: #eceef8;
+  --bs-body-color-rgb: 236, 238, 248;
+  --bs-body-bg: #12142c;
+  --bs-border-color: #363a6e;
+  --bs-link-color: #3ccf85;
+  --bs-link-hover-color: #6fe0a6;
+  --io-tinta: #eceef8;
+  --io-suave: #b4b7d4;
+  --io-filete: #363a6e;
+  --io-lila: #23274f;
+  --io-indigo-osc: #fff;
+  --io-acento: #b8bcf5;
+  --io-sombra-boton: 4px 4px 0 rgb(0 0 0 / 0.35);
+}
+/* En la raíz, para las barras de cada servicio (canvas), que leen las variables desde ahí. */
+html:root:has(> body.dark) {
   --beat-empty-color: #34386a;
   --bs-body-color: #eceef8;
   --bs-body-color-rgb: 236, 238, 248;
@@ -541,6 +557,14 @@ html body.dark .text-danger,
 html body.dark .btn-outline-danger {
   border-color: #ff7a70;
   color: #ff7a70 !important;
+}
+/*
+ * «Eliminar» del menú de acciones, al pasar el mouse: letra oscura sobre el rojo claro. La clase
+ * repetida da el peso para ganarle a la regla de Kuma, que lleva su atributo [data-v-…].
+ */
+html body.dark .actions-wrapper .dropdown-item.dropdown-item.text-danger:hover,
+html body.dark .actions-wrapper .dropdown-item.dropdown-item.text-danger:hover svg {
+  color: #12142c !important;
 }
 html body.dark .btn-outline-danger:hover {
   background-color: #ff7a70;
