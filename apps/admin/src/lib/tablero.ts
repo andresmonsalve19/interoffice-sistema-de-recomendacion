@@ -72,6 +72,14 @@ export interface ResumenTablero {
     porAgente: { agente: string; usd: number }[];
     porConversacionUsd: number | null;
     porCotizacionUsd: number | null;
+    /** Lo que cobraron los proveedores en el periodo, leído de su cuenta (días UTC). */
+    cobrado: {
+      totales: { moneda: string; monto: string }[];
+      /** Los proveedores con alguna lectura buena y hasta qué día tienen datos. */
+      leidos: { proveedor: string; datosHasta: string | null }[];
+    };
+    /** Modelos en uso sin precio: las cifras calculadas no cuentan sus llamadas. */
+    sinPrecio: { proveedor: string; modelo: string }[];
   };
   correo: {
     cupoDiario: number;

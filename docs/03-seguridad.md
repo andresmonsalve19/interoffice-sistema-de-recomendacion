@@ -1207,3 +1207,15 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 
 **Lo que muestra el panel:** el tipo del error de la lectura lo escribe el lector; el panel solo muestra textos de una lista conocida, nunca el tipo tal cual.
 
+## 49. Precios de referencia de los modelos (0.24, [ADR-048](adr/048-precios-de-referencia-y-modelo-con-buscador.md))
+
+**La fuente:** la lista pública de LiteLLM en GitHub (`raw.githubusercontent.com`), de terceros. El worker la lee a las 5:00 de Colombia por la red `salida`, sin redirecciones, con 30 segundos y 12 MB como tope. No manda nada: es un GET sin credenciales.
+
+**La validación:** cada entrada pasa por un esquema; los nombres, como los acepta el gateway; los precios, finitos, sin negativos y de hasta US$ 1.000 por millón. Más de 2.000 modelos de un proveedor detiene la lectura. Si llegan menos de la mitad de los vigentes, no se borra nada y Sentry recibe el aviso. Una referencia de más de 7 días no se sugiere. El registro y Sentry reciben solo el tipo del error.
+
+**Solo sugiere:**
+- `PrecioReferencia` no entra en ningún cálculo del gasto ni del tope.
+- Un precio cuenta cuando el admin lo registra en «Precios de los modelos», con reautenticación y auditoría (§27). La ventana enlaza la página oficial del proveedor para compararlo.
+- Descartar un sugerido no cambia el gasto: no pide reautenticación, va con el CSRF de siempre y queda en la auditoría (`precio_sugerido.descartado`) con el modelo y los valores, que son públicos. Se descarta justo lo que se vio: si la referencia cambió, 409.
+
+**El buscador del modelo:** la lista de la clave sale de la API del proveedor (§20) y la de referencia de la BD. El nombre que se escribe se valida igual que antes, en el panel y en la API.

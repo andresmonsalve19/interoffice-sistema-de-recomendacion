@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { FOCO } from './ui';
+import { esProveedor, NOMBRE_PROVEEDOR } from '../lib/ia';
+import { ENLACE } from './tabla';
+import { Aviso, FOCO } from './ui';
 
 /** Las pestañas de «Inteligencia artificial» (diseño PanelIA `.tabs`), cada una con su dirección. */
 export const PESTANAS_IA = [
@@ -92,5 +94,40 @@ export function SeccionIA({
       {ayuda ? <p className="text-[13px] leading-normal text-suave">{ayuda}</p> : null}
       {children}
     </section>
+  );
+}
+
+/**
+ * Aviso de los modelos en uso sin precio (Gasto de la IA e Inicio): sus llamadas se guardan con
+ * costo 0, así que lo calculado, la proyección y el tope no las cuentan hasta registrar el precio.
+ */
+export function AvisoSinPrecio({ modelos }: { modelos: { proveedor: string; modelo: string }[] }) {
+  if (modelos.length === 0) return null;
+  const uno = modelos.length === 1;
+  return (
+    <Aviso
+      tono="advertencia"
+      titulo={
+        uno
+          ? 'Un modelo en uso no tiene precio'
+          : `${modelos.length} modelos en uso no tienen precio`
+      }
+    >
+      <p>
+        Sus llamadas se guardan con costo 0: el gasto calculado, la proyección y el tope no las
+        cuentan. Lo que cobró el proveedor de verdad sale en «Cobrado por los proveedores».{' '}
+        <Link href="/ia/precios" className={ENLACE}>
+          Registrar {uno ? 'su precio' : 'sus precios'}
+        </Link>
+      </p>
+      <ul className="mt-2 list-disc pl-5">
+        {modelos.map((m) => (
+          <li key={`${m.proveedor}|${m.modelo}`}>
+            <span className="font-mono font-medium break-all">{m.modelo}</span> (
+            {esProveedor(m.proveedor) ? NOMBRE_PROVEEDOR[m.proveedor] : m.proveedor})
+          </li>
+        ))}
+      </ul>
+    </Aviso>
   );
 }

@@ -57,6 +57,7 @@ ImportJob_sha256
 ModelPricing_cache_no_negativa
 ModelPricing_no_negativos
 OtpCode_intentos
+PrecioReferencia_no_negativos
 PriceListItem_precio_positivo
 PriceListItem_producto_o_paquete
 PriceList_numero_positivo

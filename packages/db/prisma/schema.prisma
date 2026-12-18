@@ -1197,6 +1197,43 @@ model ModelPricing {
   @@unique([proveedor, modelo, vigenteDesde])
 }
 
+/// Qué clase de modelo es un precio de referencia (ADR-048).
+enum TipoModeloReferencia {
+  CHAT
+  EMBEDDINGS
+}
+
+/// El precio de referencia de un modelo, leído cada día por el worker de la lista pública de
+/// LiteLLM (ADR-048). No es oficial y no mide gasto: solo sugiere. Un precio cuenta para el gasto
+/// cuando el admin lo registra en `ModelPricing`. Un modelo que sale de la lista se borra.
+model PrecioReferencia {
+  proveedor                ProveedorIA
+  /// El nombre como lo usa el gateway (en Google, sin `models/`).
+  modelo                   String               @db.VarChar(100)
+  tipo                     TipoModeloReferencia
+  usdPorMTokIn             Decimal              @db.Decimal(12, 6)
+  usdPorMTokOut            Decimal              @db.Decimal(12, 6)
+  usdPorMTokCacheLectura   Decimal?             @db.Decimal(12, 6)
+  usdPorMTokCacheEscritura Decimal?             @db.Decimal(12, 6)
+  /// Cuándo lo leyó el worker.
+  leidoAt                  DateTime
+
+  @@id([proveedor, modelo])
+}
+
+/// Un precio sugerido que el admin descartó (ADR-048): no se vuelve a sugerir mientras la
+/// referencia traiga los mismos valores (`huella`); si cambian, se sugiere otra vez.
+model PrecioDescartado {
+  proveedor       ProveedorIA
+  modelo          String      @db.VarChar(100)
+  /// Los cuatro valores descartados, como texto.
+  huella          String      @db.VarChar(200)
+  descartadoAt    DateTime
+  descartadoPorId String?     @db.Uuid
+
+  @@id([proveedor, modelo])
+}
+
 /// Fila única (id = 1, CHECK).
 model BudgetConfig {
   id                 Int          @id @default(1) @db.SmallInt

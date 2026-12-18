@@ -4,6 +4,7 @@ import {
   AGENTES,
   SUGERIDO_AGENTE,
   textoEntero,
+  filtrarModelos,
   vistaCampoModelo,
   errorDeClave,
   erroresDeLargo,
@@ -361,10 +362,24 @@ describe('resumenCaso', () => {
 });
 
 describe('vistaCampoModelo', () => {
-  const base = { datos: null, falloCarga: false, valor: '', escribir: false, ayuda: 'Ayuda.' };
-  const lista = { estado: 'ok' as const, modelos: ['gpt-a', 'gpt-b'] };
+  const base = { datos: null, falloCarga: false };
+  const lista = { estado: 'ok' as const, modelos: ['gpt-b', 'gpt-a'] };
+  const ref = (modelos: string[]) => ({
+    datos: {
+      modelos: modelos.map((modelo) => ({
+        modelo,
+        tipo: 'CHAT' as const,
+        usdPorMTokIn: '1',
+        usdPorMTokOut: '2',
+        usdPorMTokCacheLectura: null,
+        usdPorMTokCacheEscritura: null,
+        leidoAt: '2026-12-18T10:00:00.000Z',
+      })),
+    },
+    fallo: false,
+  });
 
-  it('sin proveedor o mientras carga, un desplegable en espera (nada que escribir y perder)', () => {
+  it('sin proveedor o mientras carga alguna lista, en espera (nada que escribir y perder)', () => {
     expect(vistaCampoModelo({ ...base, proveedor: '' })).toEqual({
       tipo: 'espera',
       texto: 'Elija primero el proveedor',
@@ -373,41 +388,97 @@ describe('vistaCampoModelo', () => {
       tipo: 'espera',
       texto: 'Cargando los modelos…',
     });
+    expect(
+      vistaCampoModelo({
+        ...base,
+        proveedor: 'OPENAI',
+        datos: lista,
+        referencia: { datos: null, fallo: false },
+      }),
+    ).toMatchObject({ tipo: 'espera' });
   });
 
-  it('con la lista, el desplegable; un modelo guardado que no está sale como «Otro»', () => {
+  it('con la lista de la clave, sus modelos en orden y sin aviso', () => {
     expect(vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista })).toEqual({
       tipo: 'lista',
-      modelos: ['gpt-a', 'gpt-b'],
-      otro: false,
+      opciones: [
+        { modelo: 'gpt-a', origen: 'clave' },
+        { modelo: 'gpt-b', origen: 'clave' },
+      ],
+      aviso: null,
     });
-    expect(
-      vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista, valor: 'gpt-b' }),
-    ).toMatchObject({ otro: false });
-    expect(
-      vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista, valor: 'gpt-viejo' }),
-    ).toMatchObject({ otro: true });
-    expect(
-      vistaCampoModelo({ ...base, proveedor: 'OPENAI', datos: lista, escribir: true }),
-    ).toMatchObject({ otro: true });
   });
 
-  it('sin clave, con la clave rechazada, con la lista vacía o si falla, el campo de texto', () => {
-    const texto = (entrada: Partial<Parameters<typeof vistaCampoModelo>[0]>) =>
+  it('con la referencia, une las dos listas y marca de dónde sale cada modelo', () => {
+    expect(
+      vistaCampoModelo({
+        ...base,
+        proveedor: 'OPENAI',
+        datos: lista,
+        referencia: ref(['gpt-b', 'gpt-c']),
+      }),
+    ).toEqual({
+      tipo: 'lista',
+      opciones: [
+        { modelo: 'gpt-a', origen: 'clave' },
+        { modelo: 'gpt-b', origen: 'ambas' },
+        { modelo: 'gpt-c', origen: 'referencia' },
+      ],
+      aviso: null,
+    });
+  });
+
+  it('sin clave, con la clave rechazada o si falla, avisa; sin opciones, pide escribir', () => {
+    const vista = (entrada: Partial<Parameters<typeof vistaCampoModelo>[0]>) =>
       vistaCampoModelo({ ...base, proveedor: 'ANTHROPIC', ...entrada });
-    expect(texto({ datos: { estado: 'sin_clave', modelos: [] } })).toEqual({
-      tipo: 'texto',
-      ayuda: 'Guarde la clave de Anthropic para elegir el modelo de una lista. Ayuda.',
+    expect(vista({ datos: { estado: 'sin_clave', modelos: [] } })).toEqual({
+      tipo: 'lista',
+      opciones: [],
+      aviso: 'Guarde la clave de Anthropic para ver la lista de sus modelos. Escriba el nombre.',
     });
-    expect(texto({ datos: { estado: 'clave_rechazada', modelos: [] } })).toMatchObject({
-      tipo: 'texto',
-      ayuda: expect.stringContaining('rechazó la clave') as string,
+    expect(
+      vista({ datos: { estado: 'sin_clave', modelos: [] }, referencia: ref(['claude-a']) }),
+    ).toEqual({
+      tipo: 'lista',
+      opciones: [{ modelo: 'claude-a', origen: 'referencia' }],
+      aviso: 'Sin la clave de Anthropic guardada, la lista no sabe cuáles puede usar su cuenta.',
     });
-    expect(texto({ datos: { estado: 'no_disponible', modelos: [] } })).toMatchObject({
-      tipo: 'texto',
+    expect(vista({ datos: { estado: 'clave_rechazada', modelos: [] } })).toMatchObject({
+      aviso: expect.stringContaining('rechazó la clave') as string,
     });
-    expect(texto({ datos: { estado: 'ok', modelos: [] } })).toMatchObject({ tipo: 'texto' });
-    expect(texto({ falloCarga: true })).toMatchObject({ tipo: 'texto' });
+    expect(vista({ datos: { estado: 'no_disponible', modelos: [] } })).toMatchObject({
+      opciones: [],
+      aviso: 'No se pudo leer la lista de modelos de Anthropic. Escriba el nombre.',
+    });
+    expect(vista({ datos: { estado: 'ok', modelos: [] } })).toMatchObject({
+      opciones: [],
+      aviso: 'No se pudo leer la lista de modelos de Anthropic. Escriba el nombre.',
+    });
+    expect(vista({ falloCarga: true })).toMatchObject({
+      opciones: [],
+      aviso: 'No se pudo leer la lista de modelos de Anthropic. Escriba el nombre.',
+    });
+  });
+});
+
+describe('filtrarModelos', () => {
+  const opciones = ['gpt-5.4', 'gpt-5.4-mini', 'GPT-4o', 'text-embedding-3-small'].map(
+    (modelo) => ({ modelo, origen: 'clave' as const }),
+  );
+
+  it('sin texto, todas; con texto, las que lo contienen sin importar mayúsculas', () => {
+    expect(filtrarModelos(opciones, '')).toHaveLength(4);
+    expect(filtrarModelos(opciones, '  MINI ').map((o) => o.modelo)).toEqual(['gpt-5.4-mini']);
+    expect(filtrarModelos(opciones, 'gpt').map((o) => o.modelo)).toEqual([
+      'gpt-5.4',
+      'gpt-5.4-mini',
+      'GPT-4o',
+    ]);
+    expect(filtrarModelos(opciones, 'nada')).toEqual([]);
+  });
+
+  it('muestra como máximo las primeras', () => {
+    expect(filtrarModelos(opciones, '', 2)).toHaveLength(2);
   });
 });
 

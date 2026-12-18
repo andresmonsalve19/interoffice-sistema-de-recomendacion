@@ -46,3 +46,15 @@ export const IP_EVALUACION = 'evaluacion';
 
 /** Días hacia atrás que relee cada vuelta: los proveedores corrigen días ya pasados. */
 export const DIAS_RELECTURA_COSTOS = 35;
+
+/**
+ * Cola del worker que lee cada día los precios de referencia de los modelos de la lista pública
+ * de LiteLLM (ADR-048). Solo sugieren: el gasto se mide con los precios que registra el admin.
+ */
+export const COLA_PRECIOS_REFERENCIA = 'ia.precios-referencia';
+
+/**
+ * Días que vale un precio de referencia: uno que la lista no trae hace más se deja de sugerir y,
+ * cuando el worker vuelve a recibir la lista completa, se borra (ADR-048).
+ */
+export const DIAS_VIGENCIA_REFERENCIA = 7;

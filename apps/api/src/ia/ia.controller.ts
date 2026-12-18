@@ -114,6 +114,18 @@ const esquemaPrecio = z
     path: ['modelo'],
     message: MENSAJE_MODELO,
   });
+/** El sugerido que vio el admin: los cuatro valores en una línea (`0.75|4.5|0.075|`). */
+const esquemaDescarte = z
+  .strictObject({
+    proveedor,
+    modelo: z.string().max(100),
+    huella: z.string().regex(/^[0-9.]{1,30}\|[0-9.]{1,30}\|[0-9.]{0,30}\|[0-9.]{0,30}$/),
+  })
+  .refine((datos) => esModeloValido(datos.proveedor, datos.modelo), {
+    path: ['modelo'],
+    message: MENSAJE_MODELO,
+  });
+const esquemaModelos = z.strictObject({ proveedor });
 const esquemaPromptNuevo = z.strictObject({ agente, contenido: contenidoPrompt });
 const esquemaPromptEdicion = z.strictObject({ contenido: contenidoPrompt });
 /** La huella del texto que vio quien activa: si el borrador cambió después, no se activa. */
@@ -167,6 +179,22 @@ export class PreciosController {
     return this.precios.listar();
   }
 
+  /** Los modelos de la lista pública de un proveedor con su precio de referencia (ADR-048). */
+  @Get('referencia')
+  referencia(@Query(new ValidacionZod(esquemaModelos)) consulta: z.output<typeof esquemaModelos>) {
+    return this.precios.referencia(consulta.proveedor);
+  }
+
+  /** Descarta un precio sugerido: no cambia el gasto, queda en la auditoría (ADR-048). */
+  @Post('sugeridos/descartar')
+  @HttpCode(204)
+  async descartar(
+    @Body(new ValidacionZod(esquemaDescarte)) cuerpo: z.output<typeof esquemaDescarte>,
+    @ActorAdmin() actor: Actor,
+  ): Promise<void> {
+    await this.precios.descartar(cuerpo, actor);
+  }
+
   /** Un precio cambia cuánto se mide y cuándo se llega al tope: exige reautenticación. */
   @Post()
   @Reautenticacion()
@@ -177,8 +205,6 @@ export class PreciosController {
     return this.precios.crear(cuerpo, actor);
   }
 }
-
-const esquemaModelos = z.strictObject({ proveedor });
 
 /**
  * Los modelos de conversación de un proveedor, para elegir el de un agente sin escribirlo
