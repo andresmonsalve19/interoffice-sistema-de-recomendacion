@@ -74,6 +74,18 @@ export function agrupar(filas: FilaCosto[]): FilaCosto[] {
   return [...suma.values()].map(({ total, ...f }) => ({ ...f, monto: total.toFixed(6) }));
 }
 
+/**
+ * Un error de un proveedor con un nombre que sirve para diagnosticar sin datos de la cuenta:
+ * `HTTP_401` (clave revocada), `HTTP_503` (caída), `LecturaIncompleta`… Es lo que se guarda en
+ * `LecturaCosto.error` y lo que ve el panel.
+ */
+export class ErrorProveedor extends Error {
+  constructor(nombre: string, mensaje: string) {
+    super(mensaje);
+    this.name = nombre;
+  }
+}
+
 async function pedirJson(
   pedir: typeof fetch,
   url: string,
@@ -85,7 +97,11 @@ async function pedirJson(
     redirect: 'error',
     signal: AbortSignal.timeout(TOPE_MS),
   });
-  if (!respuesta.ok) throw new Error(`${quien} respondió ${respuesta.status}.`);
+  if (!respuesta.ok) {
+    // El cuerpo de un error puede repetir datos de la cuenta: no se lee.
+    await respuesta.body?.cancel().catch(() => undefined);
+    throw new ErrorProveedor(`HTTP_${respuesta.status}`, `${quien} respondió ${respuesta.status}.`);
+  }
   return respuesta.json();
 }
 
@@ -122,7 +138,33 @@ export function filasOpenAI(cuerpo: unknown): { filas: FilaCosto[]; siguiente: s
       filas.push({ dia, servicio: '', monto: decimal(r.amount.value), moneda: r.amount.currency });
     }
   }
-  return { filas, siguiente: pagina.has_more && pagina.next_page ? pagina.next_page : null };
+  return { filas, siguiente: siguientePagina(pagina.has_more ?? false, pagina.next_page ?? null) };
+}
+
+/** La página siguiente; «hay más» sin cómo pedirla es una respuesta incompleta, no el final. */
+function siguientePagina(hayMas: boolean, siguiente: string | null): string | null {
+  if (hayMas && !siguiente) {
+    throw new ErrorProveedor(
+      'LecturaIncompleta',
+      'El proveedor dijo que hay más páginas sin dar la siguiente.',
+    );
+  }
+  return hayMas ? siguiente : null;
+}
+
+/**
+ * Anthropic da un balde por día terminado, aunque esté vacío (lo dice su documentación): si falta
+ * un día del rango, la respuesta está incompleta y no se guarda. De OpenAI no está confirmado:
+ * ahí solo se reemplazan los días que llegan (`guardar`).
+ */
+export function exigirTodosLosDias(filas: FilaCosto[], { desde, hasta }: Rango): FilaCosto[] {
+  const dias = new Set(filas.map((f) => f.dia));
+  for (let t = desde.getTime(); t + DIA_MS <= hasta.getTime(); t += DIA_MS) {
+    if (!dias.has(diaUtc(new Date(t)))) {
+      throw new ErrorProveedor('LecturaIncompleta', 'Faltan días en la respuesta del proveedor.');
+    }
+  }
+  return filas;
 }
 
 export function lectorOpenAI(clave: string, pedir: typeof fetch = fetch): LeerCostos {
@@ -150,7 +192,7 @@ export function lectorOpenAI(clave: string, pedir: typeof fetch = fetch): LeerCo
       pagina = r.siguiente;
       if (!pagina) return agrupar(filas);
     }
-    throw new Error('OpenAI devolvió demasiadas páginas.');
+    throw new ErrorProveedor('DemasiadasPaginas', 'OpenAI devolvió demasiadas páginas.');
   };
 }
 
@@ -164,7 +206,7 @@ const esquemaAnthropic = z.object({
         results: z
           .array(
             z.object({
-              amount: z.string().regex(/^-?\d{1,15}(\.\d{1,12})?$/),
+              amount: z.string().regex(/^-?\d{1,15}(\.\d{1,30})?$/),
               currency: moneda,
             }),
           )
@@ -193,7 +235,7 @@ export function filasAnthropic(cuerpo: unknown): { filas: FilaCosto[]; siguiente
       filas.push({ dia, servicio: '', monto: decimal(r.amount, 100), moneda: r.currency });
     }
   }
-  return { filas, siguiente: pagina.has_more && pagina.next_page ? pagina.next_page : null };
+  return { filas, siguiente: siguientePagina(pagina.has_more, pagina.next_page) };
 }
 
 /** Versión de la API de Anthropic de las cabeceras (la estable de la API). */
@@ -226,9 +268,9 @@ export function lectorAnthropic(clave: string, pedir: typeof fetch = fetch): Lee
       const r = filasAnthropic(cuerpo);
       filas.push(...r.filas);
       pagina = r.siguiente;
-      if (!pagina) return agrupar(filas);
+      if (!pagina) return exigirTodosLosDias(agrupar(filas), { desde, hasta });
     }
-    throw new Error('Anthropic devolvió demasiadas páginas.');
+    throw new ErrorProveedor('DemasiadasPaginas', 'Anthropic devolvió demasiadas páginas.');
   };
 }
 
@@ -296,8 +338,12 @@ const esquemaConsulta = z.object({
 /** Las filas de la respuesta de BigQuery: día, servicio, moneda y costo neto. */
 export function filasGoogle(cuerpo: unknown): FilaCosto[] {
   const r = esquemaConsulta.parse(cuerpo);
-  if (!r.jobComplete) throw new Error('La consulta de BigQuery no terminó a tiempo.');
-  if (r.pageToken) throw new Error('La consulta de BigQuery devolvió más filas de las esperadas.');
+  if (!r.jobComplete) {
+    throw new ErrorProveedor('ConsultaSinTerminar', 'La consulta de BigQuery no terminó a tiempo.');
+  }
+  if (r.pageToken) {
+    throw new ErrorProveedor('DemasiadasFilas', 'La consulta de BigQuery devolvió más filas.');
+  }
   return (r.rows ?? []).map(({ f: [dia, servicio, mon, monto] }) => ({
     dia: dia.v,
     servicio: (servicio.v ?? '').slice(0, 200) || 'Sin servicio',
@@ -342,7 +388,8 @@ export function lectorGoogle(
     const consulta = {
       query: `SELECT CAST(DATE(usage_start_time) AS STRING) AS dia, service.description AS servicio,
   currency AS moneda,
-  CAST(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)) AS STRING) AS monto
+  CAST(ROUND(CAST(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0))
+    AS NUMERIC), 6) AS STRING) AS monto
 FROM \`${tabla}\`
 WHERE usage_start_time >= @desde AND usage_start_time < @hasta
 GROUP BY dia, servicio, moneda

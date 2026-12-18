@@ -214,7 +214,12 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         });
         await bd.lecturaCosto.createMany({
           data: [
-            { proveedor: 'OPENAI', leidoAt: leido, datosHasta: new Date('2031-05-14') },
+            {
+              proveedor: 'OPENAI',
+              leidoAt: leido,
+              datosHasta: new Date('2031-05-14'),
+              cubreDesde: new Date('2031-05-09'),
+            },
             {
               proveedor: 'ANTHROPIC',
               leidoAt: new Date('2031-05-14T00:00:00Z'),
@@ -252,6 +257,7 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect(de('OPENAI')).toMatchObject({
           leido: true,
           datosHasta: '2031-05-14',
+          cubreDesde: '2031-05-09',
           error: null,
           totales: [{ moneda: 'USD', monto: '2.000000' }],
           servicios: [],

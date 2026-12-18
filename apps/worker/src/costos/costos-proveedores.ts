@@ -33,7 +33,12 @@ function tipoDeError(error: unknown): string {
 
 const dia = (texto: string) => new Date(`${texto}T00:00:00Z`);
 
-/** Guarda lo leído de un proveedor, reemplazando su rango. */
+/**
+ * Guarda lo leído de un proveedor: reemplaza solo los días que llegaron (una respuesta vacía o
+ * parcial no borra días buenos). `cubreDesde` es el primer día que alguna lectura trajo: antes de
+ * él no hay datos, y el panel no lo muestra como un cobro de cero. Un candado por proveedor evita
+ * que dos lecturas a la vez se pisen.
+ */
 async function guardar(
   bd: ClientePrisma,
   proveedor: ProveedorIA,
@@ -42,15 +47,16 @@ async function guardar(
   ahora: Date,
 ): Promise<void> {
   const hoy = dia(ahora.toISOString().slice(0, 10));
-  // El último día completo: el de ayer (UTC). Hoy llega incompleto.
+  // El último día terminado (UTC): hoy llega incompleto.
   const ayer = new Date(hoy.getTime() - 24 * 60 * 60_000);
   const dentro = filas.filter((f) => dia(f.dia) >= desde && dia(f.dia) <= hoy);
-  const conDatos = dentro.map((f) => dia(f.dia)).filter((d) => d <= ayer);
-  const datosHasta =
-    conDatos.length === 0 ? null : new Date(Math.max(...conDatos.map((d) => d.getTime())));
+  const dias = [...new Set(dentro.map((f) => f.dia))].map(dia);
+  const terminados = dias.filter((d) => d <= ayer).map((d) => d.getTime());
+  const primero = dias.length === 0 ? null : new Date(Math.min(...dias.map((d) => d.getTime())));
   await bd.$transaction(async (tx) => {
-    await tx.costoProveedor.deleteMany({ where: { proveedor, dia: { gte: desde, lte: hoy } } });
-    if (dentro.length > 0) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`costos-${proveedor}`}))`;
+    if (dias.length > 0) {
+      await tx.costoProveedor.deleteMany({ where: { proveedor, dia: { in: dias } } });
       await tx.costoProveedor.createMany({
         data: dentro.map((f) => ({
           proveedor,
@@ -62,10 +68,17 @@ async function guardar(
         })),
       });
     }
+    const previa = await tx.lecturaCosto.findUnique({ where: { proveedor } });
+    const datosHasta =
+      terminados.length > 0 ? new Date(Math.max(...terminados)) : (previa?.datosHasta ?? null);
+    const cubreDesde =
+      primero && (!previa?.cubreDesde || primero < previa.cubreDesde)
+        ? primero
+        : (previa?.cubreDesde ?? null);
     await tx.lecturaCosto.upsert({
       where: { proveedor },
-      create: { proveedor, leidoAt: ahora, datosHasta },
-      update: { leidoAt: ahora, datosHasta, error: null, errorAt: null },
+      create: { proveedor, leidoAt: ahora, datosHasta, cubreDesde },
+      update: { leidoAt: ahora, datosHasta, cubreDesde, error: null, errorAt: null },
     });
   });
 }
@@ -97,6 +110,23 @@ export async function leerCostosProveedores(
     }
   }
   return resultados;
+}
+
+/** ¿Algún proveedor sin una lectura (buena o fallida) en la última hora? */
+export async function hayQueLeer(
+  bd: Pick<ClientePrisma, 'lecturaCosto'>,
+  proveedores: ProveedorIA[],
+  ahora: Date,
+): Promise<boolean> {
+  const hace = new Date(ahora.getTime() - 60 * 60_000);
+  const recientes = await bd.lecturaCosto.findMany({
+    where: {
+      proveedor: { in: proveedores },
+      OR: [{ leidoAt: { gte: hace } }, { errorAt: { gte: hace } }],
+    },
+    select: { proveedor: true },
+  });
+  return recientes.length < proveedores.length;
 }
 
 const OPCIONES_COLA = {
@@ -147,7 +177,11 @@ export async function iniciarCostosProveedores(
     );
   });
   await boss.schedule(COLA_COSTOS_PROVEEDORES, CRON_COSTOS, null, { tz: 'UTC' });
-  await boss.send(COLA_COSTOS_PROVEEDORES, null, { singletonKey: 'al-arrancar' });
+  // Al arrancar, solo si alguna lectura tiene más de una hora: un contenedor que se reinicia en
+  // bucle no llama a los proveedores (ni a BigQuery, que cobra por consulta) en cada vuelta.
+  if (await hayQueLeer(bd, nombres as ProveedorIA[], new Date())) {
+    await boss.send(COLA_COSTOS_PROVEEDORES, null);
+  }
   log(`[costos] se lee el gasto real de: ${nombres.join(', ')}.`);
   return true;
 }

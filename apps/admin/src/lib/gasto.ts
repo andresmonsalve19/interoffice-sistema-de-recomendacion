@@ -123,6 +123,10 @@ const USD_FINO = new Intl.NumberFormat('es-CO', {
   maximumFractionDigits: 4,
 });
 const ENTERO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+const DOS_DECIMALES = new Intl.NumberFormat('es-CO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const PORCENTAJE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
 /**
@@ -355,6 +359,7 @@ export interface GastoProveedores {
     leido: boolean;
     leidoAt: string | null;
     datosHasta: string | null;
+    cubreDesde: string | null;
     error: { tipo: string; at: string | null } | null;
     totales: { moneda: string; monto: string }[];
     servicios: { servicio: string; moneda: string; monto: string }[];
@@ -377,7 +382,7 @@ export function enMoneda(monto: string, moneda: string): string {
     });
   } catch {
     // Un código que el navegador no conoce: el número con el código al lado.
-    return `${ENTERO.format(Math.round(valor))} ${moneda}`;
+    return `${DOS_DECIMALES.format(valor)} ${moneda}`;
   }
   const minimo = 10 ** -(formato.resolvedOptions().maximumFractionDigits ?? 2);
   if (valor > 0 && valor < minimo) return `< ${formato.format(minimo)}`;

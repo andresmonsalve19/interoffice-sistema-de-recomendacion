@@ -14,6 +14,10 @@ export const SECRETOS_EN_ARCHIVO = [
   'SMTP_URL',
   'OPENAI_API_KEY',
   'BREVO_API_KEY',
+] as const;
+
+/** Los secretos del contenedor del gasto real (ADR-046): opcionales, uno malo no lo detiene. */
+export const SECRETOS_COSTOS = [
   'OPENAI_COSTOS_KEY',
   'ANTHROPIC_COSTOS_KEY',
   'GOOGLE_COSTOS_CUENTA',
@@ -117,16 +121,6 @@ const esquemaEntornoCorreo = esquemaEntorno
     BREVO_API_KEY: opcional(
       z.string().transform((valor) => (/^\S{4,500}$/.test(valor.trim()) ? valor.trim() : false)),
     ),
-    /**
-     * Gasto real de la IA (ADR-046): la clave de administrador de OpenAI y la de Anthropic, la
-     * cuenta de servicio de Google en base64 (el JSON que descarga Google Cloud) y la tabla de la
-     * exportación de la facturación. Vacías o `ninguna`: ese proveedor no se lee. Mal formadas:
-     * tampoco, con su marca `_MALA` para avisarlo en el log, sin detener el worker.
-     */
-    OPENAI_COSTOS_KEY: opcional(claveDeUnaLinea),
-    ANTHROPIC_COSTOS_KEY: opcional(claveDeUnaLinea),
-    GOOGLE_COSTOS_CUENTA: opcional(secretoCon(/^[A-Za-z0-9+/=]{100,8000}$/)),
-    GOOGLE_COSTOS_TABLA: opcional(z.string().trim().max(1200)),
     /** Dónde avisar; por defecto el puerto 8080 de Caddy en la red `aviso-kuma`. Para probar en local. */
     KUMA_URL: opcional(z.url({ protocol: /^https?$/ })),
   })
@@ -149,14 +143,6 @@ const esquemaEntornoCorreo = esquemaEntorno
       KUMA_PUSH_RETENCION_MALA: e.KUMA_PUSH_RETENCION === false,
       BREVO_API_KEY: e.BREVO_API_KEY === false ? undefined : e.BREVO_API_KEY,
       BREVO_API_KEY_MALA: e.BREVO_API_KEY === false,
-      OPENAI_COSTOS_KEY: sinMarca(e.OPENAI_COSTOS_KEY),
-      ANTHROPIC_COSTOS_KEY: sinMarca(e.ANTHROPIC_COSTOS_KEY),
-      GOOGLE_COSTOS_CUENTA: sinMarca(e.GOOGLE_COSTOS_CUENTA),
-      COSTOS_MALAS: [
-        e.OPENAI_COSTOS_KEY === false ? 'OPENAI_COSTOS_KEY' : null,
-        e.ANTHROPIC_COSTOS_KEY === false ? 'ANTHROPIC_COSTOS_KEY' : null,
-        e.GOOGLE_COSTOS_CUENTA === false ? 'GOOGLE_COSTOS_CUENTA' : null,
-      ].filter((n) => n !== null),
       SMTP_EXIGE_TLS: !(
         esSmtpLocal(SMTP_URL) &&
         (e.NODE_ENV !== 'production' || e.SMTP_SIN_TLS_LOCAL === 'si')
@@ -190,6 +176,53 @@ export function leerEntornoImportaciones(
   variables: NodeJS.ProcessEnv = process.env,
 ): EntornoImportaciones {
   return validar(esquemaEntornoImportaciones, variables);
+}
+
+/**
+ * El contenedor del gasto real de la IA (ADR-046): la BD, Sentry y las claves de los proveedores.
+ * Las claves de administrador de OpenAI y Anthropic, la cuenta de servicio de Google en base64 y la
+ * tabla de la exportación de la facturación. Vacías o `ninguna`: ese proveedor no se lee. Mal
+ * formadas (o un archivo que no se puede leer): tampoco, con su nombre en `COSTOS_MALAS` para
+ * avisarlo en el log, sin detener el contenedor.
+ */
+const esquemaEntornoCostos = esquemaEntorno
+  .extend({
+    SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
+    VERSION_APP: opcional(z.string().refine(esVersionValida)),
+    OPENAI_COSTOS_KEY: opcional(claveDeUnaLinea),
+    ANTHROPIC_COSTOS_KEY: opcional(claveDeUnaLinea),
+    GOOGLE_COSTOS_CUENTA: opcional(secretoCon(/^[A-Za-z0-9+/=]{100,8000}$/)),
+    GOOGLE_COSTOS_TABLA: opcional(secretoCon(/^[\w.-]{1,1200}$/)),
+  })
+  .transform((e) => ({
+    ...e,
+    OPENAI_COSTOS_KEY: sinMarca(e.OPENAI_COSTOS_KEY),
+    ANTHROPIC_COSTOS_KEY: sinMarca(e.ANTHROPIC_COSTOS_KEY),
+    GOOGLE_COSTOS_CUENTA: sinMarca(e.GOOGLE_COSTOS_CUENTA),
+    GOOGLE_COSTOS_TABLA: sinMarca(e.GOOGLE_COSTOS_TABLA),
+    COSTOS_MALAS: (['OPENAI_COSTOS_KEY', 'ANTHROPIC_COSTOS_KEY', 'GOOGLE_COSTOS_CUENTA'] as const)
+      .filter((nombre) => e[nombre] === false)
+      .map(String),
+  }));
+
+export type EntornoCostos = z.infer<typeof esquemaEntornoCostos>;
+
+export function leerEntornoCostos(variables: NodeJS.ProcessEnv = process.env): EntornoCostos {
+  // Cada secreto aparte: uno que no se puede leer (varias líneas, muy grande) se trata como mal
+  // formado y no tumba el contenedor.
+  const ilegibles: string[] = [];
+  let resueltas: NodeJS.ProcessEnv = { ...variables };
+  for (const nombre of SECRETOS_COSTOS) {
+    try {
+      resueltas = leerSecretosDeArchivos(resueltas, [nombre]);
+    } catch {
+      ilegibles.push(nombre);
+      delete resueltas[nombre];
+      delete resueltas[`${nombre}_FILE`];
+    }
+  }
+  const entorno = validar(esquemaEntornoCostos, resueltas);
+  return { ...entorno, COSTOS_MALAS: [...new Set([...entorno.COSTOS_MALAS, ...ilegibles])] };
 }
 
 function validar<T extends z.ZodType>(esquema: T, variables: NodeJS.ProcessEnv): z.infer<T> {

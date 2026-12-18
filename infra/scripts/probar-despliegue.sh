@@ -443,6 +443,7 @@ iguales "$(cat "$S/secretos/database_url_migraciones")" \
 antes="$(cat "$S/secretos/master_key")"
 pasa "segunda corrida" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=si bash "$DIR/crear-secretos.sh"
 iguales "$(cat "$S/secretos/master_key")" "$antes" "no sobrescribe"
+contiene "$TMP/salida" "master_key ya existe" "avisa que ya existe"
 printf '{\n  "type": "service_account",\n  "client_email": "x@y.iam.gserviceaccount.com"\n}\n' >"$TMP/clave.json"
 pasa "guarda la cuenta de Google en base64" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=si \
   GOOGLE_COSTOS_JSON="$TMP/clave.json" bash "$DIR/crear-secretos.sh"
@@ -451,7 +452,11 @@ printf '{"type": "authorized_user"}' >"$TMP/otra.json"
 rm -f "$S/secretos/google_costos_cuenta"
 falla_con "otra clave de Google" "no es la clave de una cuenta de servicio" env CARPETA="$S" \
   SECRETOS_SIN_PREGUNTAR=si GOOGLE_COSTOS_JSON="$TMP/otra.json" bash "$DIR/crear-secretos.sh"
-contiene "$TMP/salida" "master_key ya existe" "avisa que ya existe"
+pasa "la cuenta de Google por la entrada estándar" env CARPETA="$S" SECRETOS_SIN_PREGUNTAR=si \
+  GOOGLE_COSTOS_JSON=- bash "$DIR/crear-secretos.sh" <"$TMP/clave.json"
+iguales "$(base64 -d "$S/secretos/google_costos_cuenta")" "$(cat "$TMP/clave.json")" "la de la entrada estándar, igual"
+falla_con "no pisa una cuenta de Google que existe" "ya existe" env CARPETA="$S" \
+  SECRETOS_SIN_PREGUNTAR=si GOOGLE_COSTOS_JSON="$TMP/clave.json" bash "$DIR/crear-secretos.sh"
 falla_con "sin terminal pide y falla" "Sin terminal" env CARPETA="$S" bash "$DIR/crear-secretos.sh" </dev/null
 [[ -z "$(find "$S/secretos" -name '.*')" ]] && ok "sin temporales" || no "quedaron temporales"
 

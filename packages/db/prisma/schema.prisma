@@ -1114,7 +1114,6 @@ model EvalRun {
   @@index([versionSet, createdAt])
 }
 
-/// Una fila por llamada al modelo: base del tablero de gasto en vivo.
 /// Lo que cobró cada proveedor de IA por día, leído de su cuenta (ADR-046): el gasto real, frente
 /// al que calcula el sistema con `ModelPricing`. Un día UTC por fila; `servicio` separa los
 /// servicios de Google Cloud (el resto va con ''). El monto es el del proveedor, en su moneda,
@@ -1136,11 +1135,14 @@ model CostoProveedor {
 model LecturaCosto {
   proveedor    ProveedorIA @id
   leidoAt      DateTime?
+  /// El primer día que cubre alguna lectura buena: antes no hay datos (no es un cobro de cero).
+  cubreDesde   DateTime?   @db.Date
   datosHasta   DateTime?   @db.Date
   errorAt      DateTime?
   error        String?     @db.VarChar(80)
 }
 
+/// Una fila por llamada al modelo: base del tablero de gasto en vivo.
 model UsageEvent {
   id                   String      @id @default(uuid(7)) @db.Uuid
   agente               AgenteIA

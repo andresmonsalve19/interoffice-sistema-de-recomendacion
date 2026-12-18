@@ -95,9 +95,12 @@ describe('OpenAI', () => {
 
   it('un error lleva solo el estado, nunca el cuerpo', async () => {
     const { pedir } = falso([{ estado: 401, cuerpo: { error: { message: 'clave de prueba' } } }]);
-    await expect(lectorOpenAI('clave-admin-prueba-openai-0000', pedir)(rango)).rejects.toThrow(
-      /^OpenAI respondió 401\.$/,
-    );
+    await expect(
+      lectorOpenAI('clave-admin-prueba-openai-0000', pedir)(rango),
+    ).rejects.toMatchObject({
+      name: 'HTTP_401',
+      message: 'OpenAI respondió 401.',
+    });
   });
 
   it('una respuesta con otra forma no se guarda', () => {
@@ -129,7 +132,16 @@ describe('Anthropic', () => {
   });
 
   it('pide con la clave en x-api-key y la versión de la API', async () => {
-    const { pedir, llamadas } = falso([{ cuerpo: { data: [], has_more: false, next_page: null } }]);
+    const balde = (dia: string) => ({ starting_at: `${dia}T00:00:00Z`, results: [] });
+    const { pedir, llamadas } = falso([
+      {
+        cuerpo: {
+          data: [balde('2026-12-01'), balde('2026-12-02')],
+          has_more: false,
+          next_page: null,
+        },
+      },
+    ]);
     await lectorAnthropic('clave-admin-prueba-anthropic-00', pedir)(rango);
     const url = new URL(llamadas[0]?.url ?? '');
     expect(`${url.origin}${url.pathname}`).toBe(URL_COSTOS_ANTHROPIC);
@@ -138,6 +150,30 @@ describe('Anthropic', () => {
       'x-api-key': 'clave-admin-prueba-anthropic-00',
       'anthropic-version': '2023-06-01',
     });
+  });
+
+  it('si falta un día terminado del rango, la lectura está incompleta y no se guarda', async () => {
+    const { pedir } = falso([
+      {
+        cuerpo: {
+          data: [{ starting_at: '2026-12-01T00:00:00Z', results: [] }],
+          has_more: false,
+          next_page: null,
+        },
+      },
+    ]);
+    // El rango termina el 3 a las 10:00: el 1 y el 2 están terminados; falta el 2.
+    await expect(
+      lectorAnthropic('clave-admin-prueba-anthropic-00', pedir)(rango),
+    ).rejects.toMatchObject({
+      name: 'LecturaIncompleta',
+    });
+  });
+
+  it('«hay más» sin la página siguiente es una respuesta incompleta', () => {
+    expect(() => filasAnthropic({ data: [], has_more: true, next_page: null })).toThrow(
+      expect.objectContaining({ name: 'LecturaIncompleta' }) as Error,
+    );
   });
 
   it('rechaza un monto que no es un decimal', () => {

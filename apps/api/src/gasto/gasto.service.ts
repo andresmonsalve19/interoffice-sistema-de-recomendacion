@@ -304,8 +304,10 @@ export class GastoService {
           /** Sin lectura nunca: el worker no tiene la clave de ese proveedor. */
           leido: lectura?.leidoAt !== null && lectura?.leidoAt !== undefined,
           leidoAt: lectura?.leidoAt ?? null,
-          /** El último día completo (UTC) que trajo la última lectura. */
+          /** El último día terminado (UTC) con datos; los últimos pueden cambiar todavía. */
           datosHasta: lectura?.datosHasta?.toISOString().slice(0, 10) ?? null,
+          /** El primer día con datos: antes no se leyó (no es un cobro de cero). */
+          cubreDesde: lectura?.cubreDesde?.toISOString().slice(0, 10) ?? null,
           /** El tipo del último error, si es posterior a la última lectura buena. */
           error:
             lectura?.error && (!lectura.leidoAt || (lectura.errorAt ?? 0) > lectura.leidoAt)

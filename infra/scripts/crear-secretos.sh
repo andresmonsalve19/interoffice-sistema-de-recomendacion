@@ -127,13 +127,24 @@ pedir brevo_api_key 'Clave de la API de Brevo, para el cupo del correo (Enter pa
 # Gasto real de la IA (ADR-046): las claves de administrador de OpenAI y de Anthropic.
 pedir openai_costos_key 'Clave de administrador de OpenAI, para el gasto real (Enter para omitir)' '^[^[:space:]]{20,500}$' si
 pedir anthropic_costos_key 'Clave de administrador de Anthropic, para el gasto real (Enter para omitir)' '^[^[:space:]]{20,500}$' si
-# La cuenta de servicio de Google es un JSON de varias líneas: se guarda en base64 desde el
-# archivo que descargó Google Cloud (GOOGLE_COSTOS_JSON=/ruta/clave.json), que luego se borra.
-if [[ -n "${GOOGLE_COSTOS_JSON:-}" && ! -e "$DESTINO/google_costos_cuenta" ]]; then
-  [[ -f "$GOOGLE_COSTOS_JSON" ]] || fallar "No existe $GOOGLE_COSTOS_JSON."
-  grep -q '"type": *"service_account"' "$GOOGLE_COSTOS_JSON" ||
-    fallar "$GOOGLE_COSTOS_JSON no es la clave de una cuenta de servicio."
-  base64 -w0 "$GOOGLE_COSTOS_JSON" | escribir google_costos_cuenta
+# La cuenta de servicio de Google es un JSON de varias líneas: se guarda en base64. Llega por la
+# entrada estándar (GOOGLE_COSTOS_JSON=-, sin copiarla al disco del VPS) o desde un archivo
+# (GOOGLE_COSTOS_JSON=/ruta/clave.json), que este script no borra.
+if [[ -n "${GOOGLE_COSTOS_JSON:-}" ]]; then
+  [[ ! -e "$DESTINO/google_costos_cuenta" ]] ||
+    fallar "google_costos_cuenta ya existe (quizá con «ninguna»): bórrelo primero y repita."
+  cuenta_google="$(mktemp)"
+  trap 'rm -f "$cuenta_google"' EXIT
+  if [[ "$GOOGLE_COSTOS_JSON" == - ]]; then
+    head -c 20000 >"$cuenta_google"
+  else
+    [[ -f "$GOOGLE_COSTOS_JSON" ]] || fallar "No existe $GOOGLE_COSTOS_JSON."
+    head -c 20000 "$GOOGLE_COSTOS_JSON" >"$cuenta_google"
+  fi
+  grep -q '"type": *"service_account"' "$cuenta_google" ||
+    fallar "Lo recibido no es la clave de una cuenta de servicio de Google."
+  base64 -w0 "$cuenta_google" | escribir google_costos_cuenta
+  rm -f "$cuenta_google"
 fi
 # Sin clave, la marca: el compose monta el secreto siempre y el worker arranca sin usarlo.
 # Con SECRETOS_SIN_PREGUNTAR=si quedan pendientes (y las pone desplegar.sh), como dice `pedir`.

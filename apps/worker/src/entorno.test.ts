@@ -6,6 +6,7 @@ import {
   CORREO_REMITENTE_DESARROLLO,
   leerEntorno,
   leerEntornoCorreo,
+  leerEntornoCostos,
   leerEntornoEmbeddings,
   leerEntornoImportaciones,
   SMTP_URL_DESARROLLO,
@@ -209,12 +210,12 @@ describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
     expect(leerEntornoCorreo({ ...base, BREVO_API_KEY: '' }).BREVO_API_KEY).toBeUndefined();
   });
 
-  it('las claves del gasto real de la IA: de archivo, la marca «ninguna» las apaga y una mala se avisa', () => {
+  it('las claves del gasto real van en su propio entorno: «ninguna» las apaga y una mala no lo detiene', () => {
     const base = { DATABASE_URL: 'postgresql://u:p@db:5432/x' };
     const cuenta = Buffer.from(
       JSON.stringify({ type: 'service_account', relleno: 'x'.repeat(120) }),
     ).toString('base64');
-    const buena = leerEntornoCorreo({
+    const buena = leerEntornoCostos({
       ...base,
       OPENAI_COSTOS_KEY_FILE: archivo('openai-costos', 'clave-admin-de-prueba-openai-0001\n'),
       ANTHROPIC_COSTOS_KEY_FILE: archivo('anthropic-costos', 'ninguna'),
@@ -225,13 +226,18 @@ describe('secretos en archivos (worker, docs/03 §8 P4)', () => {
     expect(buena.ANTHROPIC_COSTOS_KEY).toBeUndefined();
     expect(buena.GOOGLE_COSTOS_CUENTA).toBe(cuenta);
     expect(buena.COSTOS_MALAS).toEqual([]);
-    const mala = leerEntornoCorreo({
+    // El JSON de Google pegado sin base64 (varias líneas) no tumba el contenedor: se avisa.
+    const mala = leerEntornoCostos({
       ...base,
       OPENAI_COSTOS_KEY: 'corta',
-      GOOGLE_COSTOS_CUENTA: '{"type":"service_account"}',
+      GOOGLE_COSTOS_CUENTA_FILE: archivo('google-json', '{\n  "type": "service_account"\n}\n'),
     });
     expect(mala.OPENAI_COSTOS_KEY).toBeUndefined();
     expect(mala.GOOGLE_COSTOS_CUENTA).toBeUndefined();
     expect(mala.COSTOS_MALAS).toEqual(['OPENAI_COSTOS_KEY', 'GOOGLE_COSTOS_CUENTA']);
+    // El worker de los correos no las conoce.
+    expect(leerEntornoCorreo({ ...base, OPENAI_COSTOS_KEY: 'x'.repeat(30) })).not.toHaveProperty(
+      'OPENAI_COSTOS_KEY',
+    );
   });
 });

@@ -333,7 +333,9 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
   const consulta = useConsulta<GastoProveedores>(
     `ia/gasto/proveedores?${new URLSearchParams({ desde, hasta }).toString()}`,
   );
-  const datos = consulta.datos;
+  // Mientras llega el periodo nuevo no se muestran las cifras del anterior.
+  const datos =
+    consulta.datos?.desde === desde && consulta.datos.hasta === hasta ? consulta.datos : null;
   return (
     <SeccionIA
       titulo="Lo que cobró cada proveedor"
@@ -346,7 +348,7 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
         </>
       }
     >
-      {consulta.error && !datos ? (
+      {consulta.error && !consulta.datos ? (
         <ErrorCarga mensaje={consulta.error} alReintentar={consulta.recargar} />
       ) : !datos ? (
         <p className="text-sm text-suave">Cargando lo que cobró cada proveedor…</p>
@@ -373,7 +375,16 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
                   {esProveedor(p.proveedor) ? NOMBRE_PROVEEDOR[p.proveedor] : p.proveedor}
                 </th>
                 <td className={`${TD} ${NUM}`}>
-                  {p.leido || p.totales.length > 0 ? textoTotales(p.totales) : '—'}
+                  {!p.leido && p.totales.length === 0 ? (
+                    <SinDato texto="Sin lectura" />
+                  ) : (
+                    textoTotales(p.totales)
+                  )}
+                  {p.cubreDesde && desde < p.cubreDesde ? (
+                    <span className="block text-xs text-suave">
+                      Sin datos antes del {diaCorto(p.cubreDesde)}
+                    </span>
+                  ) : null}
                   {p.servicios.length > 0 ? (
                     <ul className="m-0 mt-1 list-none p-0 text-xs text-suave">
                       {p.servicios.map((s) => (
@@ -396,7 +407,10 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
                   ) : (
                     <span className="text-suave">
                       {p.leidoAt ? `Leído el ${fechaHora(p.leidoAt)}` : 'Leído'}
-                      {p.datosHasta ? `; días completos hasta el ${diaCorto(p.datosHasta)}` : ''}.
+                      {p.datosHasta
+                        ? `; datos hasta el ${diaCorto(p.datosHasta)} (los últimos días pueden cambiar)`
+                        : ''}
+                      .
                     </span>
                   )}
                 </td>

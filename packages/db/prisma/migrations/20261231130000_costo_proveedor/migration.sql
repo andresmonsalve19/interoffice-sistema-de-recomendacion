@@ -15,6 +15,7 @@ CREATE INDEX "CostoProveedor_dia_idx" ON "CostoProveedor"("dia");
 CREATE TABLE "LecturaCosto" (
     "proveedor" "ProveedorIA" NOT NULL,
     "leidoAt" TIMESTAMP(3),
+    "cubreDesde" DATE,
     "datosHasta" DATE,
     "errorAt" TIMESTAMP(3),
     "error" VARCHAR(80),
