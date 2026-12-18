@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-17
+
 ### Agregado
 - Autorización de datos definitiva, con los datos de Interoffice, y casilla aparte y opcional para que comercial haga seguimiento por correo o WhatsApp ([ADR-045](docs/adr/045-autorizacion-de-datos-y-seguimiento.md)).
 - Quien entra con una autorización anterior la acepta antes de usar el asesor; la API tampoco deja usarlo antes.
