@@ -185,9 +185,9 @@ export const OPCIONES_COLA_AVISO_COPIA = {
 } as const;
 
 /**
- * Reintentos con espera creciente, de aproximadamente 1, 2, 4 y 8 minutos (pg-boss agrega algo
- * de azar a cada espera): un servidor de correo caído suele volver pronto. El worker no reenvía
- * una que ya salió.
+ * Reintentos con espera creciente: entre 1 y 2, 2 y 4, 4 y 8 y 8 y 16 minutos (pg-boss duplica
+ * la espera en cada vuelta y le suma hasta otro tanto al azar): un servidor de correo caído suele
+ * volver pronto. El worker no reenvía una que ya salió.
  */
 export const OPCIONES_COLA_COTIZACION = {
   retryLimit: 4,
@@ -197,3 +197,21 @@ export const OPCIONES_COLA_COTIZACION = {
   retentionSeconds: 24 * 60 * 60,
   deleteAfterSeconds: 7 * 24 * 60 * 60,
 } as const;
+
+/**
+ * Lo más que puede tardar una cotización en quedar ENVIADA o FALLIDA con esos reintentos, en
+ * minutos: la espera más larga de cada reintento (`retryDelay · 2^(n+1)`, con el azar al tope)
+ * más cada intento a su tope (`expireInSeconds`). Una que sigue PENDIENTE después está atascada
+ * (monitor «Envío de cotizaciones», ADR-049).
+ */
+export function minutosMaximosEnvioCotizacion(
+  opciones: {
+    retryLimit: number;
+    retryDelay: number;
+    expireInSeconds: number;
+  } = OPCIONES_COLA_COTIZACION,
+): number {
+  let segundos = (opciones.retryLimit + 1) * opciones.expireInSeconds;
+  for (let n = 0; n < opciones.retryLimit; n++) segundos += opciones.retryDelay * 2 ** (n + 1);
+  return Math.ceil(segundos / 60);
+}

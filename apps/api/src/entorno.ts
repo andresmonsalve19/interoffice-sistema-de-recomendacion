@@ -268,6 +268,12 @@ const esquemaEntorno = z
     /** Sentry (8.5, ADR-034): vacío lo deja apagado. Un DSN mal escrito no deja arrancar. */
     SENTRY_DSN: opcional(z.string().refine(esDsnValido)),
     /**
+     * Monitor «Chat con la IA» de Uptime Kuma (ADR-049): con `si`, cada 5 minutos la API revisa
+     * si el asesor puede responder y deja el resultado en la cola `monitoreo.ia`; el worker se
+     * lo dice a Kuma. El compose lo pone en `si` cuando hay `KUMA_PUSH_IA`, sin pasarle la ficha.
+     */
+    MONITOR_IA: opcional(z.enum(['si', 'no'])),
+    /**
      * La llave pública con que se cifran las credenciales del gasto real que pega el panel
      * (ADR-047): un PEM de varias líneas, por eso va la ruta y no el contenido. Solo
      * `worker-costos` tiene la privada. Sin ella, el panel no deja conectar.

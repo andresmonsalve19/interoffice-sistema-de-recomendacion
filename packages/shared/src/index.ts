@@ -89,6 +89,7 @@ export {
   numeroVisible,
   OPCIONES_COLA_AVISO_COPIA,
   OPCIONES_COLA_COTIZACION,
+  minutosMaximosEnvioCotizacion,
   pesos,
   TEXTO_SOBRE_STOCK,
   totalesDe,
@@ -150,6 +151,9 @@ export {
 export {
   COLA_CUPO_CORREOS,
   COLA_PRECIOS_REFERENCIA,
+  COLA_MONITOR_IA,
+  OPCIONES_COLA_MONITOR_IA,
+  type ResultadoMonitorIa,
   DIAS_VIGENCIA_REFERENCIA,
   CUPO_DIARIO_CORREOS,
   PCT_AVISO_CUPO_CORREOS,

@@ -46,6 +46,16 @@ describe('leerEntorno', () => {
     expect(() => leerEntorno({ ...BASE, EVALUADOR_ACTIVO: 'true' })).toThrow(/EVALUADOR_ACTIVO/);
   });
 
+  it('el monitor «Chat con la IA» (ADR-049) corre solo con MONITOR_IA=si', () => {
+    expect(leerEntorno(BASE).MONITOR_IA).toBeUndefined();
+    // El compose pone `${KUMA_PUSH_IA:+si}`: vacía sin ficha.
+    expect(leerEntorno({ ...BASE, MONITOR_IA: '' }).MONITOR_IA).toBeUndefined();
+    expect(leerEntorno({ ...BASE, MONITOR_IA: 'si' }).MONITOR_IA).toBe('si');
+    expect(() => leerEntorno({ ...BASE, MONITOR_IA: 'https://x/api/push/f' })).toThrow(
+      /MONITOR_IA/,
+    );
+  });
+
   it('lee los dominios de los correos de la empresa', () => {
     expect(leerEntorno(BASE).DOMINIOS_CORREO_EMPRESA).toBeNull();
     expect(

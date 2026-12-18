@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { conIva } from './asesor.js';
-import { numeroVisible, pesos, totalesDe } from './cotizacion.js';
+import { minutosMaximosEnvioCotizacion, numeroVisible, pesos, totalesDe } from './cotizacion.js';
 
 describe('totalesDe', () => {
   it('suma sin IVA, IVA por unidad redondeado y total', () => {
@@ -38,5 +38,15 @@ describe('pesos', () => {
   it('sin centavos, con puntos de miles y espacio duro tras el signo', () => {
     expect(pesos(410_000)).toBe('$\u00a0410.000');
     expect(pesos(0)).toBe('$\u00a00');
+  });
+});
+
+describe('minutosMaximosEnvioCotizacion', () => {
+  it('suma las esperas al tope del azar y cada intento a su tope', () => {
+    // 4 reintentos: 120 + 240 + 480 + 960 s = 30 min; 5 intentos de 5 min = 25 min.
+    expect(minutosMaximosEnvioCotizacion()).toBe(55);
+    expect(
+      minutosMaximosEnvioCotizacion({ retryLimit: 0, retryDelay: 60, expireInSeconds: 90 }),
+    ).toBe(2);
   });
 });
