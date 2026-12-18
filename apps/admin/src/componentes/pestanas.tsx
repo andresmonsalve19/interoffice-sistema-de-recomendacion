@@ -1,6 +1,7 @@
 'use client';
 
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
+import { mascaraDeBordes, useBordesOcultos } from '../lib/desborde';
 import { FOCO } from './ui';
 
 /**
@@ -27,6 +28,7 @@ export function Pestanas<Clave extends string>({
   const botones = useRef<(HTMLButtonElement | null)[]>([]);
   const lista = useRef<HTMLDivElement>(null);
   const indiceActual = pestanas.findIndex(([clave]) => clave === actual);
+  const bordes = useBordesOcultos(lista);
 
   // La elegida a la vista en la fila que se desliza (sin mover la página).
   useEffect(() => {
@@ -72,10 +74,11 @@ export function Pestanas<Clave extends string>({
         aria-label={etiqueta}
         onKeyDown={alTecla}
         ref={lista}
-        // En el celular, una sola fila que se desliza (las pestañas en varias filas dejan la raya de
-        // la elegida flotando). El filete es una sombra interior: con `overflow` un borde de abajo
-        // quedaría tapado o recortado.
-        className="flex gap-1 shadow-[inset_0_-2px_0_var(--color-filete)] max-[640px]:snap-x max-[640px]:overflow-x-auto max-[640px]:[scrollbar-width:none] min-[641px]:flex-wrap"
+        // Una sola fila que se desliza en cualquier ancho donde no quepan (en varias filas, la
+        // segunda parece un subnivel); el borde con más pestañas se desvanece. El filete es una
+        // sombra interior: con `overflow` un borde de abajo quedaría tapado o recortado.
+        style={mascaraDeBordes(bordes)}
+        className="flex snap-x gap-1 overflow-x-auto shadow-[inset_0_-2px_0_var(--color-filete)] [scrollbar-width:none]"
       >
         {pestanas.map(([clave, nombre], indice) => {
           const elegida = clave === actual;

@@ -83,7 +83,8 @@ const TEXTO_ESTADO: Record<EstadoFlujo, string> = {
   detenido: 'Sin datos de este periodo',
 };
 
-const NUM = 'text-right tabular-nums';
+// Sin partir: «< US$ 0,01» no deja el «<» solo en su renglón.
+const NUM = 'text-right tabular-nums whitespace-nowrap';
 const RECIENTES = 'interoffice.gasto.recientes';
 const RECIENTES_INICIALES: Rapido[] = ['d7', 'mes', 'mesPas'];
 
@@ -304,10 +305,12 @@ function Contenido({
       <GastoReal desde={resumen.periodo.desde} hasta={resumen.periodo.hasta} />
       <Grafico resumen={resumen} />
       <div className="flex flex-wrap items-start gap-[18px]">
-        <div className="flex min-w-0 flex-[1_1_420px]">
+        {/* Cada base es lo que su tabla necesita para verse entera; solas en su fila, llenan el
+            ancho. */}
+        <div className="flex min-w-0 flex-[1_1_560px] [&>*]:flex-1">
           <TablaAgentes resumen={resumen} />
         </div>
-        <div className="flex min-w-0 flex-[1_1_380px]">
+        <div className="flex min-w-0 flex-[1_1_480px] [&>*]:flex-1">
           <TablaModelos resumen={resumen} />
         </div>
       </div>
@@ -726,7 +729,7 @@ function textoTokens(totales: Totales): string {
 function TablaAgentes({ resumen }: { resumen: ResumenGasto }) {
   return (
     <SeccionIA titulo="Por agente" idTitulo="titulo-agentes">
-      <Tabla titulo="Gasto por agente, hoy y en el periodo" anchoMinimo={480}>
+      <Tabla titulo="Gasto por agente, hoy y en el periodo" anchoMinimo={480} compacta>
         <Encabezado>
           <th scope="col" className={`${TH} w-[30%]`}>
             Agente
@@ -776,7 +779,7 @@ function TablaModelos({ resumen }: { resumen: ResumenGasto }) {
       {filas.length === 0 ? (
         <p className="text-sm text-suave">Ningún modelo tuvo gasto en el periodo.</p>
       ) : (
-        <Tabla titulo="Gasto por modelo en el periodo, de mayor a menor" anchoMinimo={440}>
+        <Tabla titulo="Gasto por modelo en el periodo, de mayor a menor" anchoMinimo={440} compacta>
           <Encabezado>
             <th scope="col" className={`${TH} w-[34%]`}>
               Modelo

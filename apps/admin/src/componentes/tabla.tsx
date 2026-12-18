@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { useBordesOcultos } from '../lib/desborde';
 import { numero } from '../lib/catalogo';
 import { totalPaginas } from '../lib/filtros';
 import { Aviso, Boton, FOCO } from './ui';
@@ -57,53 +58,68 @@ export function Tabla({
 }) {
   const id = useId();
   const contenedor = useRef<HTMLDivElement>(null);
-  const [desborda, setDesborda] = useState(false);
-  useEffect(() => {
-    const elemento = contenedor.current;
-    if (!elemento) return;
-    const medir = () => setDesborda(elemento.scrollWidth > elemento.clientWidth);
-    medir();
-    const observador = new ResizeObserver(medir);
-    observador.observe(elemento);
-    if (elemento.firstElementChild) observador.observe(elemento.firstElementChild);
-    return () => observador.disconnect();
-  }, []);
+  const { desborda, izquierda, derecha } = useBordesOcultos(contenedor);
   const envuelta = Boolean(pie || leyenda);
+  const sombra =
+    'pointer-events-none absolute inset-y-0 z-[1] w-6 from-tinta/12 to-transparent transition-opacity duration-150 motion-reduce:transition-none';
   const region = (
-    <div
-      ref={contenedor}
-      role="region"
-      aria-labelledby={id}
-      tabIndex={desborda ? 0 : undefined}
-      // `relative`: los textos solo para el lector (`sr-only`) quedan dentro y no ensanchan la página.
-      className={`relative overflow-x-auto ${
-        envuelta ? '' : 'rounded-tabla border border-filete bg-white'
-      } ${FOCO}`}
-    >
-      <table
-        aria-busy={ocupada || undefined}
-        aria-describedby={leyenda ? `${id}-leyenda` : undefined}
-        style={anchoMinimo ? { minWidth: anchoMinimo } : undefined}
-        // `compacta` gana a `px-3.5` de TD por especificidad (`.x td`), sin `!important`.
-        className={`cifra w-full border-collapse text-sm ${ocupada ? 'opacity-80' : ''} ${
-          compacta ? '[&_td]:px-2.5 [&_th]:px-2.5' : ''
-        }`}
+    <div className="relative">
+      <div
+        ref={contenedor}
+        role="region"
+        aria-labelledby={id}
+        tabIndex={desborda ? 0 : undefined}
+        // `relative`: los textos solo para el lector (`sr-only`) quedan dentro y no ensanchan la página.
+        className={`relative overflow-x-auto ${
+          envuelta ? '' : 'rounded-tabla border border-filete bg-white'
+        } ${FOCO}`}
       >
-        <caption
-          id={id}
-          className={
-            tituloVisible && !leyenda
-              ? 'px-3.5 pt-3.5 pb-2 text-left font-titulo text-base font-semibold text-tinta'
-              : 'sr-only'
-          }
+        <table
+          aria-busy={ocupada || undefined}
+          aria-describedby={leyenda ? `${id}-leyenda` : undefined}
+          style={anchoMinimo ? { minWidth: anchoMinimo } : undefined}
+          // `compacta` gana a `px-3.5` de TD por especificidad (`.x td`), sin `!important`.
+          className={`cifra w-full border-collapse text-sm ${ocupada ? 'opacity-80' : ''} ${
+            compacta ? '[&_td]:px-2.5 [&_th]:px-2.5' : ''
+          }`}
         >
-          {titulo}
-        </caption>
-        {children}
-      </table>
+          <caption
+            id={id}
+            className={
+              tituloVisible && !leyenda
+                ? 'px-3.5 pt-3.5 pb-2 text-left font-titulo text-base font-semibold text-tinta'
+                : 'sr-only'
+            }
+          >
+            {titulo}
+          </caption>
+          {children}
+        </table>
+      </div>
+      <span
+        aria-hidden="true"
+        className={`${sombra} left-0 rounded-l-tabla bg-linear-to-r ${izquierda ? 'opacity-100' : 'opacity-0'}`}
+      />
+      <span
+        aria-hidden="true"
+        className={`${sombra} right-0 rounded-r-tabla bg-linear-to-l ${derecha ? 'opacity-100' : 'opacity-0'}`}
+      />
     </div>
   );
-  if (!envuelta) return region;
+  // Si no cabe, se dice con palabras además de la sombra (también en el celular, sin barra visible).
+  const pista = desborda ? (
+    <p className="px-3.5 pt-2 text-[13px] text-suave" aria-hidden="true">
+      Deslice la tabla a los lados para ver todas las columnas.
+    </p>
+  ) : null;
+  // Siempre el mismo árbol: si la tabla cambiara de padre al desbordar, se volvería a montar.
+  if (!envuelta)
+    return (
+      <div className="min-w-0">
+        {region}
+        {pista}
+      </div>
+    );
   return (
     <div className="overflow-hidden rounded-tabla border border-filete bg-white">
       {/* La instrucción va fuera de lo que se desplaza: en el celular se lee entera. */}
@@ -113,6 +129,7 @@ export function Tabla({
         </p>
       ) : null}
       {region}
+      {pista ? <div className="border-t border-filete pb-2">{pista}</div> : null}
       {pie ? <div className="border-t border-filete px-3.5 py-3">{pie}</div> : null}
     </div>
   );
