@@ -11,7 +11,7 @@ import {
   useState,
 } from 'react';
 import { CampoModelo } from '../../../../componentes/campo-modelo';
-import { SeccionIA } from '../../../../componentes/ia';
+import { AvisoSinPrecio, SeccionIA } from '../../../../componentes/ia';
 import { type PeriodoElegido, SelectorPeriodo } from '../../../../componentes/periodo';
 import {
   ENLACE,
@@ -26,7 +26,7 @@ import {
 } from '../../../../componentes/tabla';
 import { Aviso, Boton, Campo, FOCO, RegionMensaje, Selector } from '../../../../componentes/ui';
 import { fechaHora } from '../../../../lib/catalogo';
-import { useConsulta, useEnvio } from '../../../../lib/datos';
+import { type Consulta, useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
 import type { ACCIONES_TOPE } from '../../../../lib/gasto';
@@ -46,6 +46,7 @@ import {
   dolares,
   enMoneda,
   type GastoProveedores,
+  sumarPorMoneda,
   textoTotales,
   validarPresupuesto,
 } from '../../../../lib/gasto';
@@ -297,11 +298,17 @@ function Contenido({
   avisar: (texto: string | null) => void;
   refrescar: () => Promise<void>;
 }) {
+  const { desde, hasta } = resumen.periodo;
+  // Una sola consulta para la cifra de arriba y la tabla de abajo.
+  const cobro = useConsulta<GastoProveedores>(
+    `ia/gasto/proveedores?${new URLSearchParams({ desde, hasta }).toString()}`,
+  );
   return (
     <>
       <AnuncioPresupuesto resumen={resumen} />
       <AvisoPresupuesto resumen={resumen} />
-      <Cifras resumen={resumen} />
+      <AvisoSinPrecio modelos={resumen.sinPrecio} />
+      <Cifras resumen={resumen} cobro={cobro} />
       <Grafico resumen={resumen} />
       <div className="flex flex-wrap items-start gap-[18px]">
         {/* Cada base es lo que su tabla necesita para verse entera; solas en su fila, llenan el
@@ -315,7 +322,7 @@ function Contenido({
       </div>
       <TablaConversaciones resumen={resumen} />
       {/* Después de lo calculado: llega en su propia consulta y, arriba, empujaba lo demás (CLS). */}
-      <GastoReal desde={resumen.periodo.desde} hasta={resumen.periodo.hasta} />
+      <GastoReal desde={desde} hasta={hasta} consulta={cobro} />
       <Presupuesto resumen={resumen} avisar={avisar} refrescar={refrescar} />
     </>
   );
@@ -335,10 +342,15 @@ function diaCorto(dia: string): string {
  * Lo que cobró cada proveedor según su cuenta (ADR-046), junto a lo que calculó el sistema. Lo
  * lee el worker cada 6 horas; los proveedores cuentan por día UTC y tardan en reportar.
  */
-function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
-  const consulta = useConsulta<GastoProveedores>(
-    `ia/gasto/proveedores?${new URLSearchParams({ desde, hasta }).toString()}`,
-  );
+function GastoReal({
+  desde,
+  hasta,
+  consulta,
+}: {
+  desde: string;
+  hasta: string;
+  consulta: Consulta<GastoProveedores>;
+}) {
   // Mientras llega el periodo nuevo no se muestran las cifras del anterior.
   const datos =
     consulta.datos?.desde === desde && consulta.datos.hasta === hasta ? consulta.datos : null;
@@ -442,8 +454,60 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
   );
 }
 
-/** Diseño `.tiles`: cinco cifras en tarjetas. */
-function Cifras({ resumen }: { resumen: ResumenGasto }) {
+/**
+ * Lo que cobraron los proveedores en el periodo, sumado (ADR-046): la cifra real junto a las
+ * calculadas. Llega en su propia consulta; mientras tanto la tarjeta ya ocupa su lugar.
+ */
+function CifraCobrado({
+  cobro,
+  desde,
+  hasta,
+}: {
+  cobro: Consulta<GastoProveedores>;
+  desde: string;
+  hasta: string;
+}) {
+  const titulo = 'Cobrado por los proveedores';
+  const datos = cobro.datos?.desde === desde && cobro.datos.hasta === hasta ? cobro.datos : null;
+  if (!datos) {
+    return cobro.error ? (
+      <Cifra
+        titulo={titulo}
+        valor={<SinDato texto="Sin datos" />}
+        detalle="No se pudo cargar: vea «Lo que cobró cada proveedor», abajo."
+      />
+    ) : (
+      <Cifra titulo={titulo} valor={<SinDato texto="Cargando…" />} detalle="Leído de su cuenta." />
+    );
+  }
+  const leidos = datos.proveedores.filter((p) => p.leido || p.totales.length > 0);
+  if (leidos.length === 0) {
+    return (
+      <Cifra
+        titulo={titulo}
+        valor={<SinDato texto="Sin conectar" />}
+        detalle="Conecte los proveedores abajo para ver lo que cobraron."
+      />
+    );
+  }
+  const nombres = leidos
+    .map((p) => (esProveedor(p.proveedor) ? NOMBRE_PROVEEDOR[p.proveedor] : p.proveedor))
+    .join(', ');
+  const hastas = leidos.flatMap((p) => (p.datosHasta ? [p.datosHasta] : [])).sort();
+  const antes = leidos.some((p) => p.cubreDesde !== null && desde < p.cubreDesde);
+  return (
+    <Cifra
+      titulo={titulo}
+      valor={textoTotales(sumarPorMoneda(leidos.map((p) => p.totales)))}
+      detalle={`${nombres}${hastas[0] ? `, con datos hasta el ${diaCorto(hastas[0])}` : ''}${
+        antes ? '; sin datos de los primeros días del periodo' : ''
+      }. El último día puede estar incompleto.`}
+    />
+  );
+}
+
+/** Diseño `.tiles`: las cifras en tarjetas, con lo cobrado junto a lo calculado del periodo. */
+function Cifras({ resumen, cobro }: { resumen: ResumenGasto; cobro: Consulta<GastoProveedores> }) {
   const { hoy, totalMes, periodo, presupuesto } = resumen;
   const nombreDelMes = MESES[Number(resumen.mes.slice(5, 7)) - 1] ?? '';
   const proyeccion = resumen.proyeccionMesUsd;
@@ -451,11 +515,12 @@ function Cifras({ resumen }: { resumen: ResumenGasto }) {
     proyeccion !== null && presupuesto !== null && proyeccion > presupuesto.topeMensualUsd;
   const conversaciones = periodo.conversaciones;
   return (
-    <section aria-labelledby="titulo-cifras">
+    <section aria-labelledby="titulo-cifras" className="@container">
       <h2 id="titulo-cifras" className="sr-only">
         Cifras del gasto
       </h2>
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3.5">
+      {/* Seis tarjetas: tres por fila cuando caben, para no dejar una sola en la segunda. */}
+      <dl className="grid grid-cols-1 gap-3.5 @min-[420px]:grid-cols-2 @min-[680px]:grid-cols-3">
         <Cifra
           titulo={textoHoy(resumen.dia)}
           valor={dolares(hoy.costoUsd)}
@@ -477,6 +542,7 @@ function Cifras({ resumen }: { resumen: ResumenGasto }) {
             ) : null
           }
         />
+        <CifraCobrado cobro={cobro} desde={periodo.desde} hasta={periodo.hasta} />
         <Cifra
           titulo={`Tope de ${nombreDelMes}`}
           valor={dolares(totalMes.costoUsd)}

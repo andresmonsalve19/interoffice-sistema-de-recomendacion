@@ -3,7 +3,7 @@
  * valor original (el que el sistema traía fijo en el código) y sus topes. Decisión del usuario
  * (2026-12-17): en la seguridad del panel y en las importaciones, el valor de hoy es el máximo;
  * solo se endurecen. Los mínimos evitan que alguien deje el panel o el asesor sin poder usarse
- * (context/12 B94, provisionales).
+ * (context/12 B94 punto 17, confirmados por el usuario el 2026-12-18).
  *
  * Se guardan en la tabla `Ajuste` (una fila por grupo, JSON). Sin fila, o con un valor que no
  * cumple, vale el original: `valoresVigentes` nunca devuelve algo fuera de los topes.

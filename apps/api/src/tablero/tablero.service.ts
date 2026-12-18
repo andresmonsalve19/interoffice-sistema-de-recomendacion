@@ -9,6 +9,7 @@ import {
 import { ErrorApi } from '../comun/error-api.js';
 import { Semaforo } from '../cotizaciones/cotizaciones.service.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
+import { cobradoDelRango } from '../gasto/cobrado.js';
 import {
   instantesDelRango,
   periodos,
@@ -16,6 +17,7 @@ import {
   proyectarMes,
   type RangoDias,
 } from '../gasto/periodos.js';
+import { modelosSinPrecio } from '../ia/precios.service.js';
 import {
   conSeguimiento,
   desdeSeguimiento,
@@ -37,7 +39,7 @@ export interface PeriodoTablero {
   comparar: RangoDias | null;
 }
 
-/** Umbrales del diseño (provisionales, docs/11 §5 y context/12 B94 punto 21). */
+/** Umbrales del diseño, confirmados por el usuario (docs/11 §5 y context/12 B94 punto 21). */
 export const UMBRALES_TABLERO = {
   mensajesHastaCotizar: 15,
   diasParaLlamar: 7,
@@ -109,7 +111,7 @@ export class TableroService {
         c ? this.cifras(c, f) : null,
         this.embudo(periodo.rango, r, f),
         this.demanda(r, f),
-        this.costos(r),
+        this.costos(periodo.rango, r),
         this.correo(r),
         this.atencion(r, f),
         this.paraLlamarHoy(f),
@@ -436,9 +438,10 @@ export class TableroService {
   }
 
   /** Sección 5: lo que cuesta la IA (sin filtros: el gasto no es de una lista). */
-  private async costos(r: Instantes) {
-    const p = periodos(this.ahora());
-    const [periodo, mes, porAgente, presupuesto] = await Promise.all([
+  private async costos(rango: RangoDias, r: Instantes) {
+    const ahora = this.ahora();
+    const p = periodos(ahora);
+    const [periodo, mes, porAgente, presupuesto, cobrado, sinPrecio] = await Promise.all([
       this.bd.usageEvent.aggregate({
         where: { createdAt: { gte: r.inicio, lt: r.fin } },
         _sum: { costoUsd: true },
@@ -456,6 +459,8 @@ export class TableroService {
         where: { id: 1 },
         select: { topeMensualUsd: true, accionAlTope: true },
       }),
+      cobradoDelRango(this.bd, rango),
+      modelosSinPrecio(this.bd, ahora),
     ]);
     const mesUsd = numero(mes._sum.costoUsd);
     const proyeccion = proyectarMes(mesUsd, p);
@@ -481,6 +486,10 @@ export class TableroService {
           usd: numero(porAgente.find((a) => a.agente === agente)?._sum.costoUsd),
         }))
         .sort((a, b) => b.usd - a.usd),
+      /** Lo que cobraron los proveedores en el periodo, leído de su cuenta (ADR-046). */
+      cobrado,
+      /** Modelos en uso sin precio: su gasto se mide en 0 y las cifras de arriba no lo cuentan. */
+      sinPrecio: sinPrecio.map(({ proveedor, modelo }) => ({ proveedor, modelo })),
     };
   }
 

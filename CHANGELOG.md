@@ -5,6 +5,16 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-18
+
+### Agregado
+- Precios sugeridos de los modelos: el worker lee cada día la lista pública de precios de LiteLLM y el panel sugiere el precio que falta o cambió; se revisa con la página oficial y se registra, o se descarta ([ADR-048](docs/adr/048-precios-de-referencia-y-modelo-con-buscador.md)).
+- El campo del modelo tiene buscador en todos los formularios (precio, agente, respaldo y modelo económico); «Otro» usa el nombre escrito. En Precios, elegir un modelo llena sus cifras.
+- «Cobrado por los proveedores» arriba en el gasto de la IA y en los costos del Inicio, junto a lo calculado.
+
+### Corregido
+- El gasto de la IA y el Inicio avisan qué modelos en uso no tienen precio: sus llamadas se guardan con costo 0 y lo calculado no las cuenta.
+
 ## [0.23.0] - 2026-12-17
 
 ### Agregado

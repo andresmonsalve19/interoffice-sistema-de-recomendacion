@@ -1,5 +1,5 @@
 /**
- * Los grupos de «Mejores clientes» del tablero (etapa 9, ADR-044; reglas provisionales de
+ * Los grupos de «Mejores clientes» del tablero (etapa 9, ADR-044; reglas confirmadas en
  * context/12 B94 punto 21):
  * - **Alto valor:** 2 o más cotizaciones en los últimos 30 días y un valor de esos 30 días entre
  *   el 25 % más alto de los clientes que cotizaron en ellos.

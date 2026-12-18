@@ -47,7 +47,7 @@ Las decisiones del usuario (2026-12-17) están en B94 punto (16).
    - `GET /admin-api/configuracion` las manda al panel, porque el panel no depende de ese paquete.
 5. **Topes.** En la seguridad del panel y en las importaciones, el valor de hoy es el máximo: solo se endurecen.
    - Única excepción: el primer bloqueo, que solo se alarga (de 15 a 60 minutos).
-   - Los mínimos son provisionales (B94).
+   - Los mínimos los confirmó el usuario el 2026-12-18 (B94 punto 17).
    - La duración máxima de las sesiones del panel también vale para las ya abiertas: acortarla cierra las que pasaron de ese tiempo desde que entraron con el código.
    - El máximo de unidades por línea vale para lo que se agrega al carrito desde que se guarda. Una línea que ya tenía más unidades se cotiza con las que tiene: el admin no cambia un carrito ajeno.
 6. **Guardar** (`PUT grupos/:grupo`, `PUT correos/:id`, `DELETE correos/:id` para volver al original):

@@ -11,6 +11,7 @@ import { crearAvisoKuma } from './aviso-kuma.js';
 import { enviadorAvisosSmtp, iniciarAlertasDeGasto } from './correos/alertas-gasto.js';
 import { iniciarAvisoCopia } from './correos/aviso-copia.js';
 import { iniciarCupoBrevo } from './correos/cupo-brevo.js';
+import { iniciarPreciosReferencia } from './precios/referencia.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
@@ -135,6 +136,13 @@ try {
     console.error('[worker] no se pudo iniciar la lectura del cupo de Brevo:', mensaje(error));
     reportarError(error, { origen: 'cupo-brevo' });
   });
+  // Los precios de referencia solo sugieren (ADR-048): si no arrancan, nada más se detiene.
+  await iniciarPreciosReferencia(boss, bd, (texto) => console.info(texto)).catch(
+    (error: unknown) => {
+      console.error('[worker] no se pudo iniciar la lectura de precios:', mensaje(error));
+      reportarError(error, { origen: 'precios-referencia' });
+    },
+  );
   console.info('[worker] pg-boss iniciado; esperando trabajos.');
 } catch (error) {
   console.error('[worker] no se pudo iniciar pg-boss:', mensaje(error));

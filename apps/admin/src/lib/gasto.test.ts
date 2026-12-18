@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   enMoneda,
+  sumarPorMoneda,
   textoTotales,
   accionEnFrase,
   esperaReconexion,
@@ -174,5 +175,27 @@ describe('gasto real de los proveedores (ADR-046)', () => {
         ]),
       ),
     ).toBe('US$ 2,00 + US$ 0,50');
+  });
+});
+
+describe('sumarPorMoneda', () => {
+  it('suma los cobros de varios proveedores por moneda, con los dólares primero', () => {
+    expect(
+      sumarPorMoneda([
+        [{ moneda: 'USD', monto: '4.086830' }],
+        [
+          { moneda: 'COP', monto: '1200.000000' },
+          { moneda: 'USD', monto: '0.913170' },
+        ],
+        [],
+      ]),
+    ).toEqual([
+      { moneda: 'USD', monto: '5.000000' },
+      { moneda: 'COP', monto: '1200.000000' },
+    ]);
+  });
+
+  it('sin cobros no inventa un total', () => {
+    expect(sumarPorMoneda([[], []])).toEqual([]);
   });
 });

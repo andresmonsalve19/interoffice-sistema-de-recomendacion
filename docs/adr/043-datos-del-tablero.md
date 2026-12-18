@@ -67,7 +67,7 @@ Las decisiones del usuario (2026-12-17) están en B94 puntos (19) y (20). El pun
 11. Abrir la tarjeta de contacto en «Mi cotización» avisa `POST /api/cliente/contacto`.
     - La ruta pide la sesión del cliente y tiene un límite de 10 por sesión cada hora, silencioso.
     - Cerrar la tarjeta no cuenta.
-    - La vista «Contacto» del menú tampoco cuenta por ahora (B94 (20) lo deja por confirmar).
+    - La vista «Contacto» del menú tampoco cuenta: lo decidió el usuario el 2026-12-18 (B94 (20)).
 12. El valor del carrito lo calcula la API con la lista de la sesión: **subtotal sin IVA, en pesos enteros**, y el número de líneas. La ruta ignora el cuerpo que mande la web, así que nadie puede inflarlo.
 
 ### Búsquedas sin resultado
@@ -100,17 +100,16 @@ Las decisiones del usuario (2026-12-17) están en B94 puntos (19) y (20). El pun
     - usa la clave de la API de Brevo del secreto de Docker `brevo_api_key`, que solo ve el worker;
     - no sigue redirecciones (`redirect: 'error'`) y tiene un tope de 10 s;
     - del cuerpo de un error solo usa el código.
-19. **Sin confirmar:** que Brevo ofrezca una clave **de solo lectura**. Su página de ayuda no se pudo leer. Al crearla, el usuario:
+19. Brevo permite claves con acceso restringido y «Read» por recurso (su ayuda «Create and manage your API keys», revisada el 2026-12-18). Al crearla, el usuario:
     - le da los permisos más acotados que Brevo permita (solo leer la cuenta, si existe la opción);
     - la limita a la IP del VPS en las IP autorizadas de Brevo, como la del SMTP (context/12 C3).
 
-    Si Brevo solo da claves completas, quien robe esta clave podría enviar correos como Interoffice y leer los contactos. Por eso la clave va solo en el worker y se cambia si cambia quien administra el VPS.
+    Si la clave se crea con acceso completo, quien robe esta clave podría enviar correos como Interoffice y leer los contactos. Por eso la clave va solo en el worker y se cambia si cambia quien administra el VPS.
 20. Toma el plan que cuenta envíos (`creditsType: 'sendLimit'`) y no es de SMS. Guarda `EmailQuota {dia, restantes, cupo, leidoAt}` del día de Colombia.
     - Esa fila es la caché: el panel la lee y nunca llama a Brevo.
     - Si Brevo no responde, queda la última lectura con su hora.
-21. **Supuestos por confirmar (B94 (19)):**
+21. **Supuestos por confirmar (B94 (19)).** El cupo de 300 al día del plan gratuito lo confirmó el usuario el 2026-12-18. Faltan:
     - que en el plan gratuito `credits` son los correos que quedan hoy (la referencia de Brevo dice solo «créditos restantes»);
-    - que el cupo es de 300 al día (sale del diseño);
     - que el día de Brevo empieza a la misma hora que el de Colombia. Si empieza a medianoche UTC, la fila de un día de Colombia mezcla dos días de Brevo.
 22. **Al pasar el 80 % del día:**
     - sale un solo correo a los admins activos, en copia oculta;

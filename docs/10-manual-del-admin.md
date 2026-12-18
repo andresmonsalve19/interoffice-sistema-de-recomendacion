@@ -186,7 +186,7 @@ La pestaña **Agentes** muestra para cada agente:
 
 El nombre del agente abre su página, en dos columnas: a la izquierda el modelo y la prueba, a la derecha el prompt y sus versiones.
 
-- **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. El modelo se elige de una lista con los modelos que su clave del proveedor puede usar; si el que busca no está, elija «Otro (escribir el nombre)». Sin clave guardada, o si el proveedor no da la lista, se escribe el nombre a mano. Un agente sin modelo trae una temperatura y un tope de tokens sugeridos (0,3 y de 1 500 a 4 000), que puede cambiar antes de guardar. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
+- **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. El campo del modelo tiene buscador: escriba parte del nombre o use la flecha abajo para ver los modelos que su clave del proveedor puede usar. Si el que busca no está, escríbalo completo y elija «Otro: usar «…»». Sin clave guardada, o si el proveedor no da la lista, se escribe el nombre. El modelo económico del tope se elige igual. Un agente sin modelo trae una temperatura y un tope de tokens sugeridos (0,3 y de 1 500 a 4 000), que puede cambiar antes de guardar. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
   - Cambiar el proveedor o el modelo, principal o de respaldo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
 - **Probar el modelo**: «Probar» manda un mensaje corto, sin el prompt ni datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens, que cuentan en el gasto y quedan en la auditoría. «Probar el modelo económico» hace lo mismo con el modelo del presupuesto.
 - **Prompt**: las instrucciones del agente, guardadas por versiones. El texto de la versión en pantalla se edita ahí mismo.
@@ -205,7 +205,8 @@ Al editar un prompt, recuerde:
 **Gasto de la IA** muestra en vivo, en dólares y con la hora de Colombia («En vivo» arriba a la derecha).
 
 - **Periodo**: el botón con el calendario abre los periodos rápidos (hoy, últimos 7 días, este mes, mes pasado, últimos 90 días…) y dos meses para elegir un periodo propio, de hasta 400 días. Los usados hace poco salen arriba. «Comparar con el periodo anterior» compara con los mismos días justo antes. Pulse «Aplicar»; «Cancelar» o Escape lo dejan como estaba. El periodo queda en la dirección de la página, para volver a él o compartirlo.
-- **Cifras** (en dólares con 2 decimales; menos de un centavo dice «< US$ 0,01»): lo gastado hoy, en el periodo (con el cambio frente al anterior), el tope del mes con su barra, la proyección del mes y el promedio por conversación.
+- **Cifras** (en dólares con 2 decimales; menos de un centavo dice «< US$ 0,01»): lo gastado hoy, en el periodo (con el cambio frente al anterior), lo **cobrado por los proveedores** en el periodo (lo leído de su cuenta, hasta el día que dice), el tope del mes con su barra, la proyección del mes y el promedio por conversación.
+- Si un modelo en uso no tiene precio, arriba sale un aviso con su nombre: sus llamadas se guardan con costo 0 y las cifras calculadas no las cuentan. «Registrar sus precios» lleva a la pestaña Precios. Las llamadas que ya quedaron en 0 no se recalculan: lo de antes se ve en lo cobrado.
 - **Gráfico**: el gasto por día; si el periodo es largo, por semana o por mes. Con el mouse o con las flechas del teclado sobre cada barra se ve su cifra (Escape la esconde). «Ver los datos del gráfico» muestra las mismas cifras en una tabla, útil en el celular.
 - **Por agente** y **Por modelo**: lo gastado hoy y en el periodo, las llamadas y los tokens.
 - **Conversaciones que más gastan** en el periodo, y cuánto se gastó fuera de una conversación (búsquedas, pruebas y evaluaciones).
@@ -248,8 +249,14 @@ En **Presupuesto mensual** se fija:
 
 ### Precios de los modelos
 
-- El gasto se calcula con los precios que se registran en **Precios de los modelos**: dólares por millón de tokens, copiados de la página de precios de cada proveedor.
+- El gasto se calcula con los precios que se registran en **Precios de los modelos**: dólares por millón de tokens, de la página de precios de cada proveedor.
+- **Precios sugeridos:** cada día el sistema lee una lista pública de precios (de LiteLLM, que copia las páginas de los proveedores). Si un modelo en uso no tiene precio, o su precio cambió en esa lista, sale aquí con el precio sugerido y el que rige hoy.
+  - **Revisar y registrar** abre la ventana con las cifras llenas y el enlace a la página oficial del proveedor. Compárelas antes de registrar: la lista no es del proveedor.
+  - **Descartar** lo oculta hasta que la lista traiga otros valores. No cambia el gasto y queda en la auditoría.
+  - Nada cambia solo: un precio cuenta cuando usted lo registra.
 - En la pestaña **Precios de los modelos**, «Registrar un precio» abre una ventana. Llene los datos y pulse «Revisar»: la ventana muestra el resumen. «Registrar precio» lo guarda y pide confirmar su identidad; «Corregir» vuelve a los datos.
+- El campo **Modelo** tiene buscador: escriba parte del nombre (por ejemplo «mini») o use la flecha abajo para ver la lista, y elija con Enter o con el mouse. Muestra los modelos de la lista de precios y los que su clave puede usar. Si el modelo no está, escríbalo completo y elija «Otro: usar «…»».
+- Al elegir un modelo de la lista de precios, las cifras vacías se llenan solas y la ventana dice de dónde salen.
 - Un precio no se edita: para cambiarlo, registre otro con la fecha desde la que rige («Rige desde (opcional)»).
 - El gasto ya medido no cambia.
 - Sin el precio de un modelo, su gasto no se puede medir.
@@ -329,7 +336,7 @@ Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cot
      - lo que no se pudo atender (agotado, llega después o sobre el stock);
      - lo que buscaron y no está en el catálogo;
      - lo que Offi recomendó frente a lo que se cotizó.
-  5. **Costos de la IA:** el gasto del periodo, por conversación y por cotización, y la proyección del mes frente al tope.
+  5. **Costos de la IA:** el gasto del periodo, lo cobrado por los proveedores, el gasto por conversación y por cotización, y la proyección del mes frente al tope. Si un modelo en uso no tiene precio, lo avisa.
   6. **Correo:**
      - cuántos correos van hoy del cupo diario de Brevo, por tipo;
      - cuántos salieron en el periodo;

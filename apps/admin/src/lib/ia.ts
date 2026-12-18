@@ -220,55 +220,84 @@ export type ListaModelos =
   | { estado: 'ok'; modelos: string[] }
   | { estado: 'sin_clave' | 'clave_rechazada' | 'no_disponible'; modelos: [] };
 
-/** La opción del desplegable para escribir un modelo que no está en la lista. */
-export const OTRO_MODELO = '__otro__';
+/** Un modelo de la lista pública de precios (ADR-048), con su precio de referencia por millón. */
+export interface ReferenciaModelo {
+  modelo: string;
+  tipo: 'CHAT' | 'EMBEDDINGS';
+  usdPorMTokIn: string;
+  usdPorMTokOut: string;
+  usdPorMTokCacheLectura: string | null;
+  usdPorMTokCacheEscritura: string | null;
+  leidoAt: string;
+}
+
+/** `GET /admin-api/ia/precios/referencia`. */
+export interface ListaReferencia {
+  modelos: ReferenciaModelo[];
+}
+
+/** Una opción del campo del modelo y de dónde salió. */
+export interface OpcionModelo {
+  modelo: string;
+  /** La lista de su clave, la de precios de referencia o las dos. */
+  origen: 'clave' | 'referencia' | 'ambas';
+}
 
 /**
- * Qué muestra el campo del modelo: un desplegable desactivado mientras no hay lista (sin
- * proveedor o cargando: no hay dónde escribir algo que se pierda al llegar la lista), el
- * desplegable con «Otro», o el campo de texto si no hay lista que mostrar.
+ * Qué muestra el campo del modelo: en espera mientras no hay proveedor o se cargan las listas
+ * (no hay dónde escribir algo que se pierda al llegar), o el campo con sus opciones y un aviso
+ * de por qué faltan algunas. Sin opciones, el campo sirve igual para escribir el nombre.
  */
 export type VistaCampoModelo =
   | { tipo: 'espera'; texto: string }
-  | { tipo: 'lista'; modelos: string[]; otro: boolean }
-  | { tipo: 'texto'; ayuda: string };
+  | { tipo: 'lista'; opciones: OpcionModelo[]; aviso: string | null };
 
 export function vistaCampoModelo(entrada: {
   proveedor: string;
   datos: ListaModelos | null;
   falloCarga: boolean;
-  valor: string;
-  /** La persona eligió «Otro». */
-  escribir: boolean;
-  ayuda: string;
+  /** `undefined`: el formulario no usa la lista de referencia (el de cada agente). */
+  referencia?: { datos: ListaReferencia | null; fallo: boolean } | undefined;
 }): VistaCampoModelo {
-  const { proveedor, datos, valor, ayuda } = entrada;
+  const { proveedor, datos, referencia } = entrada;
   if (!esProveedor(proveedor)) return { tipo: 'espera', texto: 'Elija primero el proveedor' };
   const nombre = NOMBRE_PROVEEDOR[proveedor];
-  if (datos === null && !entrada.falloCarga) {
+  if (
+    (datos === null && !entrada.falloCarga) ||
+    (referencia && referencia.datos === null && !referencia.fallo)
+  ) {
     return { tipo: 'espera', texto: 'Cargando los modelos…' };
   }
+  const deClave = datos?.estado === 'ok' ? datos.modelos : [];
+  const deReferencia = referencia?.datos?.modelos.map((m) => m.modelo) ?? [];
+  const opciones = new Map<string, OpcionModelo>();
+  for (const modelo of deClave) opciones.set(modelo, { modelo, origen: 'clave' });
+  for (const modelo of deReferencia) {
+    opciones.set(modelo, { modelo, origen: opciones.has(modelo) ? 'ambas' : 'referencia' });
+  }
+  const lista = [...opciones.values()].sort((a, b) => a.modelo.localeCompare(b.modelo));
+
+  let aviso: string | null = null;
   if (datos?.estado === 'sin_clave') {
-    return {
-      tipo: 'texto',
-      ayuda: `Guarde la clave de ${nombre} para elegir el modelo de una lista. ${ayuda}`,
-    };
+    aviso = referencia
+      ? `Sin la clave de ${nombre} guardada, la lista no sabe cuáles puede usar su cuenta.`
+      : `Guarde la clave de ${nombre} para ver la lista de sus modelos.`;
+  } else if (datos?.estado === 'clave_rechazada') {
+    aviso = `${nombre} rechazó la clave guardada: revísela en Inteligencia artificial.`;
+  } else if (datos === null || datos.estado !== 'ok' || datos.modelos.length === 0) {
+    aviso = `No se pudo leer la lista de modelos de ${nombre}.`;
   }
-  if (datos?.estado === 'clave_rechazada') {
-    return {
-      tipo: 'texto',
-      ayuda: `${nombre} rechazó la clave guardada: revísela en Inteligencia artificial. ${ayuda}`,
-    };
-  }
-  if (datos === null || datos.estado !== 'ok' || datos.modelos.length === 0) {
-    return {
-      tipo: 'texto',
-      ayuda: `No se pudo leer la lista de modelos de ${nombre}: escriba el nombre. ${ayuda}`,
-    };
-  }
-  // Un modelo guardado que ya no está en la lista se muestra como «Otro», con su nombre.
-  const otro = entrada.escribir || (valor !== '' && !datos.modelos.includes(valor));
-  return { tipo: 'lista', modelos: datos.modelos, otro };
+  if (lista.length === 0 && aviso) aviso = `${aviso} Escriba el nombre.`;
+  return { tipo: 'lista', opciones: lista, aviso };
+}
+
+/** Las opciones que se muestran al escribir: las que contienen el texto, sin importar mayúsculas. */
+export function filtrarModelos(opciones: OpcionModelo[], texto: string, max = 200): OpcionModelo[] {
+  const buscado = texto.trim().toLowerCase();
+  const halladas = buscado
+    ? opciones.filter((o) => o.modelo.toLowerCase().includes(buscado))
+    : opciones;
+  return halladas.slice(0, max);
 }
 
 /** La ayuda del campo del nombre de un modelo, igual en todos los formularios. */

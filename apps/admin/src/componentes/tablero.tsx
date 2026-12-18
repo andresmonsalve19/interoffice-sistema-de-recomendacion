@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { numeroCotizacion, pesos, TIPOS_CLIENTE } from '../lib/catalogo';
-import { dolares, entero, porcentaje } from '../lib/gasto';
-import { AGENTE, type Agente } from '../lib/ia';
-import { MESES } from '../lib/periodo-gasto';
+import { dolares, entero, porcentaje, sumarPorMoneda, textoTotales } from '../lib/gasto';
+import { AGENTE, type Agente, esProveedor, NOMBRE_PROVEEDOR } from '../lib/ia';
+import { diaCorto, MESES } from '../lib/periodo-gasto';
 import {
   type Cambio,
   type ClientesTablero,
@@ -27,6 +27,7 @@ import {
   textoMinutos,
 } from '../lib/tablero';
 import { ENLACE, Encabezado, Etiqueta, FILA, SinDato, Tabla, TD, TH, TH_NUM } from './tabla';
+import { AvisoSinPrecio } from './ia';
 import { FOCO } from './ui';
 
 const NUM = `${TD} text-right tabular-nums`;
@@ -1183,6 +1184,8 @@ export function SeccionCostos({ resumen }: { resumen: ResumenTablero }) {
     c.topeMensualUsd !== null &&
     c.proyeccionMesUsd > c.topeMensualUsd;
   const agentes = c.porAgente.filter((a) => a.usd > 0);
+  const leidos = c.cobrado.leidos;
+  const hastas = leidos.flatMap((l) => (l.datosHasta ? [l.datosHasta] : [])).sort();
   return (
     <Seccion
       numero={5}
@@ -1198,6 +1201,7 @@ export function SeccionCostos({ resumen }: { resumen: ResumenTablero }) {
         </>
       }
     >
+      <AvisoSinPrecio modelos={c.sinPrecio} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
         <Cifra
           titulo="Gasto del periodo"
@@ -1206,6 +1210,32 @@ export function SeccionCostos({ resumen }: { resumen: ResumenTablero }) {
             c.topeMensualUsd === null
               ? `${mayuscula(nombreMes)} lleva ${dolares(c.mesUsd)}, sin tope mensual`
               : `${mayuscula(nombreMes)} lleva ${dolares(c.mesUsd)} de un tope de ${dolares(c.topeMensualUsd)}`
+          }
+        />
+        <Cifra
+          titulo="Cobrado por los proveedores"
+          valor={
+            leidos.length === 0 && c.cobrado.totales.length === 0 ? (
+              <SinDato texto="Sin conectar" />
+            ) : (
+              textoTotales(sumarPorMoneda([c.cobrado.totales]))
+            )
+          }
+          detalle={
+            leidos.length === 0 ? (
+              <>
+                Conéctelos en{' '}
+                <Link href="/ia/gasto" className={ENLACE}>
+                  Gasto de la IA
+                </Link>
+              </>
+            ) : (
+              `${leidos
+                .map((l) =>
+                  esProveedor(l.proveedor) ? NOMBRE_PROVEEDOR[l.proveedor] : l.proveedor,
+                )
+                .join(', ')}${hastas[0] ? `, datos hasta el ${diaCorto(hastas[0])}` : ''}`
+            )
           }
         />
         <Cifra

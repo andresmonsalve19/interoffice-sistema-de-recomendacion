@@ -708,5 +708,167 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
         });
       });
     });
+
+    it('sugiere los precios de la lista pública que faltan o cambiaron y deja descartarlos (ADR-048)', async () => {
+      interface Sugerido {
+        proveedor: string;
+        modelo: string;
+        actual: Record<string, string | null> | null;
+        sugerido: Record<string, string | null>;
+        huella: string;
+      }
+      interface ListadoConSugeridos {
+        sugeridos: Sugerido[];
+        referenciaLeidaAt: string | null;
+      }
+      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+        await bd.modelPricing.deleteMany();
+        await bd.agentConfig.deleteMany();
+        await bd.precioReferencia.deleteMany();
+        await bd.precioDescartado.deleteMany();
+        await bd.agentConfig.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba-ref',
+            temperatura: 0.2,
+            maxTokens: 500,
+          },
+        });
+        // Leída hoy: lo leído hace más de 7 días ya no se sugiere.
+        const leidoAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+        const referencia = (modelo: string, entrada: string) => ({
+          proveedor: 'OPENAI' as const,
+          modelo,
+          tipo: 'CHAT' as const,
+          usdPorMTokIn: entrada,
+          usdPorMTokOut: '4.5',
+          usdPorMTokCacheLectura: '0.075',
+          usdPorMTokCacheEscritura: null,
+          leidoAt,
+        });
+        await bd.precioReferencia.createMany({
+          data: [referencia('gpt-prueba-ref', '0.75'), referencia('gpt-sin-uso', '1')],
+        });
+        const ruta = '/admin-api/ia/precios';
+        const listar = async () => cuerpo<ListadoConSugeridos>(await enviar('GET', ruta));
+
+        // Sin precio: se sugiere el de la lista; el modelo que nadie usa, no.
+        const antes = await listar();
+        expect(antes.referenciaLeidaAt).toBe(leidoAt.toISOString());
+        expect(antes.sugeridos).toEqual([
+          {
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba-ref',
+            actual: null,
+            sugerido: {
+              usdPorMTokIn: '0.75',
+              usdPorMTokOut: '4.5',
+              usdPorMTokCacheLectura: '0.075',
+              usdPorMTokCacheEscritura: null,
+            },
+            huella: '0.75|4.5|0.075|',
+            leidoAt: leidoAt.toISOString(),
+          },
+        ]);
+
+        // La lista de un proveedor, en orden, para el formulario.
+        const lista = cuerpo<{ modelos: { modelo: string; usdPorMTokIn: string }[] }>(
+          await enviar('GET', `${ruta}/referencia?proveedor=OPENAI`),
+        );
+        expect(lista.modelos.map((m) => [m.modelo, m.usdPorMTokIn])).toEqual([
+          ['gpt-prueba-ref', '0.75'],
+          ['gpt-sin-uso', '1'],
+        ]);
+        expect((await enviar('GET', `${ruta}/referencia?proveedor=OTRO`)).statusCode).toBe(400);
+
+        // Registrado igual que la lista: ya no se sugiere.
+        await reautenticar();
+        const registrado = await enviar('POST', ruta, {
+          proveedor: 'OPENAI',
+          modelo: 'gpt-prueba-ref',
+          usdPorMTokIn: 0.75,
+          usdPorMTokOut: 4.5,
+          usdPorMTokCacheLectura: 0.075,
+          usdPorMTokCacheEscritura: null,
+        });
+        expect(registrado.statusCode).toBe(201);
+        expect((await listar()).sugeridos).toEqual([]);
+
+        // La lista cambia: se sugiere con el precio que rige al lado.
+        await bd.precioReferencia.update({
+          where: { proveedor_modelo: { proveedor: 'OPENAI', modelo: 'gpt-prueba-ref' } },
+          data: { usdPorMTokIn: '0.8' },
+        });
+        const cambio = await listar();
+        expect(cambio.sugeridos).toHaveLength(1);
+        expect(cambio.sugeridos[0]).toMatchObject({
+          actual: { usdPorMTokIn: '0.75' },
+          sugerido: { usdPorMTokIn: '0.8' },
+          huella: '0.8|4.5|0.075|',
+        });
+
+        // Descartar: la huella vieja no sirve, la del sugerido que se vio sí.
+        const descartar = `${ruta}/sugeridos/descartar`;
+        const base = { proveedor: 'OPENAI', modelo: 'gpt-prueba-ref' };
+        expect(
+          (await enviar('POST', descartar, { ...base, huella: 'no es una huella' })).statusCode,
+        ).toBe(400);
+        const vieja = await enviar('POST', descartar, { ...base, huella: '0.75|4.5|0.075|' });
+        expect(vieja.statusCode).toBe(409);
+        expect(cuerpo(vieja)).toMatchObject({ error: 'sugerido_cambio' });
+        const bien = await enviar('POST', descartar, { ...base, huella: '0.8|4.5|0.075|' });
+        expect(bien.statusCode).toBe(204);
+        expect((await listar()).sugeridos).toEqual([]);
+        const auditoria = await bd.auditLog.findMany({
+          where: { accion: 'precio_sugerido.descartado' },
+        });
+        expect(auditoria).toHaveLength(1);
+        expect(auditoria[0]?.despues).toMatchObject({
+          modelo: 'gpt-prueba-ref',
+          usdPorMTokIn: '0.8',
+        });
+
+        // Si la lista vuelve a cambiar, se sugiere otra vez.
+        await bd.precioReferencia.update({
+          where: { proveedor_modelo: { proveedor: 'OPENAI', modelo: 'gpt-prueba-ref' } },
+          data: { usdPorMTokIn: '0.9' },
+        });
+        expect((await listar()).sugeridos.map((x) => x.huella)).toEqual(['0.9|4.5|0.075|']);
+
+        // Google: el agente usa `models/…` y la referencia guarda el nombre sin el prefijo.
+        await bd.agentConfig.update({
+          where: { agente: 'ASESOR' },
+          data: { proveedorRespaldo: 'GOOGLE', modeloRespaldo: 'models/gemini-prueba' },
+        });
+        await bd.precioReferencia.create({
+          data: {
+            ...referencia('gemini-prueba', '0.3'),
+            proveedor: 'GOOGLE',
+            usdPorMTokCacheLectura: null,
+          },
+        });
+        const google = (await listar()).sugeridos.find((x) => x.proveedor === 'GOOGLE');
+        expect(google).toMatchObject({ modelo: 'models/gemini-prueba', huella: '0.3|4.5||' });
+        const descarteGoogle = await enviar('POST', descartar, {
+          proveedor: 'GOOGLE',
+          modelo: 'models/gemini-prueba',
+          huella: '0.3|4.5||',
+        });
+        expect(descarteGoogle.statusCode).toBe(204);
+        expect((await listar()).sugeridos.map((x) => x.proveedor)).toEqual(['OPENAI']);
+
+        // Una referencia que la lista dejó de traer hace más de 7 días no se sugiere ni se lista.
+        await bd.precioReferencia.update({
+          where: { proveedor_modelo: { proveedor: 'OPENAI', modelo: 'gpt-prueba-ref' } },
+          data: { leidoAt: new Date(Date.now() - 8 * 24 * 3600_000) },
+        });
+        expect((await listar()).sugeridos).toEqual([]);
+        const vigentes = cuerpo<{ modelos: { modelo: string }[] }>(
+          await enviar('GET', `${ruta}/referencia?proveedor=OPENAI`),
+        );
+        expect(vigentes.modelos.map((m) => m.modelo)).toEqual(['gpt-sin-uso']);
+      });
+    });
   });
 });

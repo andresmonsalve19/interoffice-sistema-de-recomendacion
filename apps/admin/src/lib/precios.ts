@@ -21,6 +21,55 @@ export type UsoDeModelo =
 export interface ListadoPrecios {
   precios: PrecioModelo[];
   sinPrecio: { proveedor: Proveedor; modelo: string; usos: UsoDeModelo[] }[];
+  /** Precios de la lista pública distintos de los que rigen, o de modelos sin precio (ADR-048). */
+  sugeridos: PrecioSugerido[];
+  /** Cuándo leyó el worker la lista pública por última vez; `null` si nunca. */
+  referenciaLeidaAt: string | null;
+}
+
+/** Los cuatro precios de un modelo, en dólares por millón, como texto con punto decimal. */
+export interface CifrasPrecio {
+  usdPorMTokIn: string;
+  usdPorMTokOut: string;
+  usdPorMTokCacheLectura: string | null;
+  usdPorMTokCacheEscritura: string | null;
+}
+
+/** Un precio sugerido por la lista pública de LiteLLM (ADR-048), frente al que rige hoy. */
+export interface PrecioSugerido {
+  proveedor: Proveedor;
+  modelo: string;
+  actual: CifrasPrecio | null;
+  sugerido: CifrasPrecio;
+  /** Los valores en una línea: se envía al descartar, para descartar justo lo que se vio. */
+  huella: string;
+  leidoAt: string;
+}
+
+/**
+ * La página oficial de precios de cada proveedor: la lista pública es de terceros y el admin la
+ * compara con esta antes de registrar.
+ */
+export const PAGINA_PRECIOS: Record<Proveedor, string> = {
+  OPENAI: 'https://developers.openai.com/api/docs/pricing',
+  ANTHROPIC: 'https://platform.claude.com/docs/en/about-claude/pricing',
+  GOOGLE: 'https://ai.google.dev/gemini-api/docs/pricing',
+};
+
+/** Las cifras para los campos del formulario, con coma decimal como se escriben. */
+export function cifrasParaCampos(
+  cifras: CifrasPrecio,
+): Pick<
+  ValoresPrecio,
+  'usdPorMTokIn' | 'usdPorMTokOut' | 'usdPorMTokCacheLectura' | 'usdPorMTokCacheEscritura'
+> {
+  const campo = (valor: string | null) => (valor === null ? '' : valor.replace('.', ','));
+  return {
+    usdPorMTokIn: campo(cifras.usdPorMTokIn),
+    usdPorMTokOut: campo(cifras.usdPorMTokOut),
+    usdPorMTokCacheLectura: campo(cifras.usdPorMTokCacheLectura),
+    usdPorMTokCacheEscritura: campo(cifras.usdPorMTokCacheEscritura),
+  };
 }
 
 export const NOMBRE_ESTADO_PRECIO: Record<EstadoPrecio, string> = {

@@ -11,6 +11,7 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { Compartida } from '../comun/compartida.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
+import { modelosSinPrecio } from '../ia/precios.service.js';
 import {
   alertasAlcanzadas,
   DESFASE_COLOMBIA_MS,
@@ -223,13 +224,14 @@ export class GastoService {
     const enMes = { createdAt: { gte: p.inicioMes, lt: p.finMes } };
     const enHoy = { createdAt: { gte: p.inicioHoy, lt: p.finHoy } };
 
-    const [hoy, mes, agentesHoy, presupuesto, delPeriodo, anterior] = await Promise.all([
+    const [hoy, mes, agentesHoy, presupuesto, delPeriodo, anterior, sinPrecio] = await Promise.all([
       this.bd.usageEvent.aggregate({ where: enHoy, ...SUMA }),
       this.bd.usageEvent.aggregate({ where: enMes, ...SUMA }),
       this.bd.usageEvent.groupBy({ by: ['agente'], where: enHoy, _sum: { costoUsd: true } }),
       this.bd.budgetConfig.findUnique({ where: { id: 1 } }),
       this.delRango('gasto', periodo.rango, p.hoy, () => this.gastoDelRango(periodo.rango)),
       comparar ? this.delRango('total', comparar, p.hoy, () => this.totalDelRango(comparar)) : null,
+      modelosSinPrecio(this.bd, ahora),
     ]);
 
     const economico = presupuesto ? economicoDe(presupuesto) : null;
@@ -243,6 +245,11 @@ export class GastoService {
       diasDelMes: p.diasDelMes,
       /** Fracción del mes que ya pasó (de 0 a 1): con ella el panel dice cuándo se pasaría el tope. */
       transcurridoMes: p.transcurrido,
+      /**
+       * Los modelos en uso sin precio: sus llamadas se guardan con costo 0, así que las cifras de
+       * arriba no las cuentan. El panel lo avisa (lo cobrado de verdad sale de cada proveedor).
+       */
+      sinPrecio: sinPrecio.map(({ proveedor, modelo }) => ({ proveedor, modelo })),
       hoy: totales(hoy),
       totalMes,
       proyeccionMesUsd: proyectarMes(totalMes.costoUsd, p),

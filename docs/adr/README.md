@@ -51,6 +51,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [045](045-autorizacion-de-datos-y-seguimiento.md) | Autorización de datos definitiva, seguimiento comercial aparte y opcional, aceptación al entrar y política de datos | Aceptada | 2026-12-17 |
 | [046](046-gasto-real-de-los-proveedores.md) | Gasto real de la IA leído de las cuentas de OpenAI, Anthropic y Google por el worker, junto al calculado | Aceptada | 2026-12-17 |
 | [047](047-conexion-del-gasto-real-desde-el-panel.md) | Conexión del gasto real desde el panel (clave cifrada para el lector), rol propio de la BD y salida solo a los proveedores | Aceptada | 2026-12-17 |
+| [048](048-precios-de-referencia-y-modelo-con-buscador.md) | Precios de referencia de los modelos (lista pública de LiteLLM, cada día) que el admin aprueba, y modelo con buscador | Aceptada | 2026-12-18 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 
