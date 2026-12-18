@@ -197,7 +197,13 @@ Al editar un prompt, recuerde:
 - **Gráfico**: el gasto por día; si el periodo es largo, por semana o por mes. Con el mouse o con las flechas del teclado sobre cada barra se ve su cifra (Escape la esconde). «Ver los datos del gráfico» muestra las mismas cifras en una tabla, útil en el celular.
 - **Por agente** y **Por modelo**: lo gastado hoy y en el periodo, las llamadas y los tokens.
 - **Conversaciones que más gastan** en el periodo, y cuánto se gastó fuera de una conversación (búsquedas, pruebas y evaluaciones).
-- El tope, la proyección y las alertas siempre son del mes, sin importar el periodo elegido.
+- **Lo que cobró cada proveedor**: el cobro real del periodo según la cuenta de OpenAI, Anthropic y Google, en la moneda de cada uno, junto a lo que calculó el sistema («Calculado»).
+  - El worker lo lee cada 6 horas.
+  - Los proveedores cuentan por día en hora UTC y tardan hasta un día en reportar, así que los últimos días pueden estar incompletos. La columna «Lectura» dice hasta qué día está completo.
+  - De Google salen todos los servicios de la cuenta de facturación, cada uno aparte.
+  - «Sin conectar» quiere decir que el servidor no tiene la clave de ese proveedor (docs/05 §5).
+  - «La última lectura falló» puede ser una clave revocada o vencida.
+- El tope, la proyección y las alertas siempre son del mes, sin importar el periodo elegido. Salen del cálculo del sistema, porque el cobro real llega tarde; para que no salgan en cero, registre los precios de los modelos.
 
 En **Presupuesto mensual** se fija:
 

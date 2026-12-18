@@ -97,12 +97,16 @@ preparar() {
   [[ -f "$LLAVE_PUBLICA" ]] || fallar "Falta $LLAVE_PUBLICA, la llave pública de cosign (docs/05 §6)."
   cargar
   mkdir -p "$VERSIONES" "$ARCHIVOS"
-  # La clave de Brevo es opcional (ADR-043): sin ella, la marca «ninguna» deja arrancar al worker
-  # sin leer el cupo. crear-secretos.sh no la pisa; para ponerla, borre el archivo y córralo.
-  if [[ -d "$CARPETA/secretos" && ! -e "$CARPETA/secretos/brevo_api_key" ]]; then
-    (umask 077 && printf 'ninguna' >"$CARPETA/secretos/brevo_api_key" && chmod 444 "$CARPETA/secretos/brevo_api_key")
-    aviso "Sin clave de Brevo: el cupo del correo no se lee (secretos/brevo_api_key = ninguna)."
-  fi
+  # Las claves opcionales del worker (Brevo, ADR-043; gasto real de la IA, ADR-046): sin ellas, la
+  # marca «ninguna» lo deja arrancar sin leer eso. crear-secretos.sh no las pisa; para poner una,
+  # borre el archivo y córralo (o escríbala a mano, docs/05 §5).
+  local opcional
+  for opcional in brevo_api_key openai_costos_key anthropic_costos_key google_costos_cuenta; do
+    if [[ -d "$CARPETA/secretos" && ! -e "$CARPETA/secretos/$opcional" ]]; then
+      (umask 077 && printf 'ninguna' >"$CARPETA/secretos/$opcional" && chmod 444 "$CARPETA/secretos/$opcional")
+      aviso "Sin secretos/$opcional: queda la marca «ninguna» (el worker no lo usa)."
+    fi
+  done
   # Un despliegue a la vez (la CI puede reintentar mientras otro sigue).
   exec 9>"$CARPETA/.desplegar.lock"
   flock -n 9 || fallar "Ya hay un despliegue en curso."

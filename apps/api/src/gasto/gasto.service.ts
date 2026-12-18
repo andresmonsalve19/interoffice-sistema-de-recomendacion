@@ -4,7 +4,7 @@ import {
   AgenteIA,
   type ClientePrisma,
   Prisma,
-  type ProveedorIA,
+  ProveedorIA,
 } from '@interoffice/db';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import type { Actor } from '../auth-admin/guardia.js';
@@ -257,6 +257,71 @@ export class GastoService {
             topeAlcanzado: topeAlcanzado(totalMes.costoUsd, num(presupuesto.topeMensualUsd)),
           }
         : null,
+    };
+  }
+
+  /**
+   * El gasto real de la IA en el periodo (ADR-046): lo que cobró cada proveedor según su cuenta
+   * (`CostoProveedor`, que llena el worker), junto a lo que calculó el sistema para los mismos
+   * días. Los proveedores cuentan por día UTC: el periodo se toma en días UTC, no de Colombia,
+   * para comparar lo mismo. El monto va en la moneda del proveedor, sin convertir.
+   */
+  async realDeProveedores(elegido: PeriodoGasto | null = null) {
+    const p = periodos(this.opciones.ahora());
+    const { desde, hasta } = (elegido ?? periodoPorDefecto(p)).rango;
+    const inicio = new Date(`${desde}T00:00:00Z`);
+    const ultimo = new Date(`${hasta}T00:00:00Z`);
+    const fin = new Date(ultimo.getTime() + 24 * 60 * 60_000);
+    const enDias = { dia: { gte: inicio, lte: ultimo } };
+    const [totales, servicios, estimado, lecturas] = await Promise.all([
+      this.bd.costoProveedor.groupBy({
+        by: ['proveedor', 'moneda'],
+        where: enDias,
+        _sum: { monto: true },
+        orderBy: [{ proveedor: 'asc' }, { moneda: 'asc' }],
+      }),
+      this.bd.costoProveedor.groupBy({
+        by: ['proveedor', 'servicio', 'moneda'],
+        where: { ...enDias, servicio: { not: '' } },
+        _sum: { monto: true },
+        orderBy: [{ proveedor: 'asc' }, { servicio: 'asc' }],
+      }),
+      this.bd.usageEvent.groupBy({
+        by: ['proveedor'],
+        where: { createdAt: { gte: inicio, lt: fin } },
+        _sum: { costoUsd: true },
+      }),
+      this.bd.lecturaCosto.findMany(),
+    ]);
+    const monto = (v: Prisma.Decimal | null) => (v ?? new Prisma.Decimal(0)).toFixed(6);
+    return {
+      desde,
+      hasta,
+      proveedores: Object.values(ProveedorIA).map((proveedor) => {
+        const lectura = lecturas.find((l) => l.proveedor === proveedor) ?? null;
+        return {
+          proveedor,
+          /** Sin lectura nunca: el worker no tiene la clave de ese proveedor. */
+          leido: lectura?.leidoAt !== null && lectura?.leidoAt !== undefined,
+          leidoAt: lectura?.leidoAt ?? null,
+          /** El último día terminado (UTC) con datos; los últimos pueden cambiar todavía. */
+          datosHasta: lectura?.datosHasta?.toISOString().slice(0, 10) ?? null,
+          /** El primer día con datos: antes no se leyó (no es un cobro de cero). */
+          cubreDesde: lectura?.cubreDesde?.toISOString().slice(0, 10) ?? null,
+          /** El tipo del último error, si es posterior a la última lectura buena. */
+          error:
+            lectura?.error && (!lectura.leidoAt || (lectura.errorAt ?? 0) > lectura.leidoAt)
+              ? { tipo: lectura.error, at: lectura.errorAt }
+              : null,
+          totales: totales
+            .filter((t) => t.proveedor === proveedor)
+            .map((t) => ({ moneda: t.moneda, monto: monto(t._sum.monto) })),
+          servicios: servicios
+            .filter((s) => s.proveedor === proveedor)
+            .map((s) => ({ servicio: s.servicio, moneda: s.moneda, monto: monto(s._sum.monto) })),
+          estimadoUsd: num(estimado.find((e) => e.proveedor === proveedor)?._sum.costoUsd),
+        };
+      }),
     };
   }
 

@@ -49,6 +49,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [043](043-datos-del-tablero.md) | Datos nuevos para el tablero: visitas por pestaña, cambios del carrito, clic en «Hablar con un asesor», búsquedas sin resultado, recomendaciones y cupo de Brevo con clave de solo lectura | Aceptada | 2026-12-17 |
 | [044](044-tablero-del-inicio.md) | Tablero del negocio en el Inicio: cifras por periodo, listas de clientes con nombres auditadas, Excel seguro y correos por tipo | Aceptada | 2026-12-17 |
 | [045](045-autorizacion-de-datos-y-seguimiento.md) | Autorización de datos definitiva, seguimiento comercial aparte y opcional, aceptación al entrar y política de datos | Aceptada | 2026-12-17 |
+| [046](046-gasto-real-de-los-proveedores.md) | Gasto real de la IA leído de las cuentas de OpenAI, Anthropic y Google por el worker, junto al calculado | Aceptada | 2026-12-17 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

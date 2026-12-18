@@ -218,6 +218,29 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
+  worker-costos:
+    # Lee el gasto real de la IA en las cuentas de los proveedores (ADR-046), aparte: es el único
+    # que ve sus claves de administrador, y solo carga lo de los costos (sin correo ni PDF). Las
+    # claves en «ninguna» apagan ese proveedor; la tabla de la facturación de Google va en .env.
+    <<: *endurecido
+    image: ${IMAGEN_WORKER:?Falta IMAGEN_WORKER (lo pone desplegar.sh)}
+    command: ['node', 'dist/costos.js']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      OPENAI_COSTOS_KEY_FILE: /run/secrets/openai_costos_key
+      ANTHROPIC_COSTOS_KEY_FILE: /run/secrets/anthropic_costos_key
+      GOOGLE_COSTOS_CUENTA_FILE: /run/secrets/google_costos_cuenta
+      GOOGLE_COSTOS_TABLA: ${GOOGLE_COSTOS_TABLA:-}
+    secrets: [database_url_app, openai_costos_key, anthropic_costos_key, google_costos_cuenta]
+    tmpfs: ['/tmp:size=16m']
+    networks: [datos, salida]
+    mem_limit: 256m
+    pids_limit: 64
+    depends_on:
+      postgres: { condition: service_healthy }
+
   worker-importaciones:
     # Analiza y aplica las importaciones por Excel (ADR-009), aparte: un archivo hostil no tumba
     # la API ni las colas de correo. Solo ve PostgreSQL: sin internet.
@@ -373,3 +396,9 @@ secrets:
     file: ${CARPETA:-/opt/interoffice}/secretos/openai_api_key
   brevo_api_key:
     file: ${CARPETA:-/opt/interoffice}/secretos/brevo_api_key
+  openai_costos_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/openai_costos_key
+  anthropic_costos_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/anthropic_costos_key
+  google_costos_cuenta:
+    file: ${CARPETA:-/opt/interoffice}/secretos/google_costos_cuenta

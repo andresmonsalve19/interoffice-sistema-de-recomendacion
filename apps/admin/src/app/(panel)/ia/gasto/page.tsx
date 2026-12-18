@@ -16,6 +16,7 @@ import { type PeriodoElegido, SelectorPeriodo } from '../../../../componentes/pe
 import {
   ENLACE,
   Encabezado,
+  ErrorCarga,
   FILA,
   SinDato,
   TD,
@@ -25,7 +26,7 @@ import {
 } from '../../../../componentes/tabla';
 import { Aviso, Boton, Campo, FOCO, RegionMensaje, Selector } from '../../../../componentes/ui';
 import { fechaHora } from '../../../../lib/catalogo';
-import { useEnvio } from '../../../../lib/datos';
+import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { useValores } from '../../../../lib/formulario';
 import type { ACCIONES_TOPE } from '../../../../lib/gasto';
@@ -43,6 +44,9 @@ import {
   type ResumenGasto,
   type Totales,
   dolares,
+  enMoneda,
+  type GastoProveedores,
+  textoTotales,
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
@@ -295,6 +299,7 @@ function Contenido({
       <AnuncioPresupuesto resumen={resumen} />
       <AvisoPresupuesto resumen={resumen} />
       <Cifras resumen={resumen} />
+      <GastoReal desde={resumen.periodo.desde} hasta={resumen.periodo.hasta} />
       <Grafico resumen={resumen} />
       <div className="flex flex-wrap items-start gap-[18px]">
         <div className="flex min-w-0 flex-[1_1_420px]">
@@ -307,6 +312,114 @@ function Contenido({
       <TablaConversaciones resumen={resumen} />
       <Presupuesto resumen={resumen} avisar={avisar} refrescar={refrescar} />
     </>
+  );
+}
+
+/** Un día `AAAA-MM-DD` como «16 dic.», sin pasar por la zona horaria del navegador. */
+function diaCorto(dia: string): string {
+  const [anio, mes, d] = dia.split('-').map(Number) as [number, number, number];
+  return new Intl.DateTimeFormat('es-CO', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(anio, mes - 1, d)));
+}
+
+/**
+ * Lo que cobró cada proveedor según su cuenta (ADR-046), junto a lo que calculó el sistema. Lo
+ * lee el worker cada 6 horas; los proveedores cuentan por día UTC y tardan en reportar.
+ */
+function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
+  const consulta = useConsulta<GastoProveedores>(
+    `ia/gasto/proveedores?${new URLSearchParams({ desde, hasta }).toString()}`,
+  );
+  // Mientras llega el periodo nuevo no se muestran las cifras del anterior.
+  const datos =
+    consulta.datos?.desde === desde && consulta.datos.hasta === hasta ? consulta.datos : null;
+  return (
+    <SeccionIA
+      titulo="Lo que cobró cada proveedor"
+      idTitulo="titulo-gasto-real"
+      ayuda={
+        <>
+          El cobro real, leído de la cuenta de cada proveedor cada 6 horas. «Calculado» es lo que
+          estima el sistema con los precios de la pestaña Precios. Los proveedores cuentan por día
+          UTC y pueden tardar hasta un día en reportar: los últimos días pueden estar incompletos.
+        </>
+      }
+    >
+      {consulta.error && !consulta.datos ? (
+        <ErrorCarga mensaje={consulta.error} alReintentar={consulta.recargar} />
+      ) : !datos ? (
+        <p className="text-sm text-suave">Cargando lo que cobró cada proveedor…</p>
+      ) : (
+        <Tabla titulo="Cobro real y calculado de cada proveedor en el periodo" anchoMinimo={620}>
+          <Encabezado>
+            <th scope="col" className={`${TH} w-[18%]`}>
+              Proveedor
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[22%]`}>
+              Cobrado
+            </th>
+            <th scope="col" className={`${TH_NUM} w-[18%]`}>
+              Calculado
+            </th>
+            <th scope="col" className={`${TH} w-[42%]`}>
+              Lectura
+            </th>
+          </Encabezado>
+          <tbody>
+            {datos.proveedores.map((p) => (
+              <tr key={p.proveedor} className={FILA}>
+                <th scope="row" className={`${TD} text-left font-semibold whitespace-nowrap`}>
+                  {esProveedor(p.proveedor) ? NOMBRE_PROVEEDOR[p.proveedor] : p.proveedor}
+                </th>
+                <td className={`${TD} ${NUM}`}>
+                  {!p.leido && p.totales.length === 0 ? (
+                    <SinDato texto="Sin lectura" />
+                  ) : (
+                    textoTotales(p.totales)
+                  )}
+                  {p.cubreDesde && desde < p.cubreDesde ? (
+                    <span className="block text-xs text-suave">
+                      Sin datos antes del {diaCorto(p.cubreDesde)}
+                    </span>
+                  ) : null}
+                  {p.servicios.length > 0 ? (
+                    <ul className="m-0 mt-1 list-none p-0 text-xs text-suave">
+                      {p.servicios.map((s) => (
+                        <li key={`${s.servicio}|${s.moneda}`}>
+                          {s.servicio}: {enMoneda(s.monto, s.moneda)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </td>
+                <td className={`${TD} ${NUM}`}>{dolares(p.estimadoUsd)}</td>
+                <td className={`${TD} text-sm`}>
+                  {p.error ? (
+                    <span className="text-error-texto">
+                      La última lectura falló{p.error.at ? ` (${fechaHora(p.error.at)})` : ''}.
+                      {p.leido ? ' Se muestra lo de la anterior.' : ''}
+                    </span>
+                  ) : !p.leido ? (
+                    <span className="text-suave">Sin conectar: falta su clave en el servidor.</span>
+                  ) : (
+                    <span className="text-suave">
+                      {p.leidoAt ? `Leído el ${fechaHora(p.leidoAt)}` : 'Leído'}
+                      {p.datosHasta
+                        ? `; datos hasta el ${diaCorto(p.datosHasta)} (los últimos días pueden cambiar)`
+                        : ''}
+                      .
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabla>
+      )}
+    </SeccionIA>
   );
 }
 

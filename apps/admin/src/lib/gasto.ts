@@ -123,6 +123,10 @@ const USD_FINO = new Intl.NumberFormat('es-CO', {
   maximumFractionDigits: 4,
 });
 const ENTERO = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+const DOS_DECIMALES = new Intl.NumberFormat('es-CO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const PORCENTAJE = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 
 /**
@@ -344,4 +348,49 @@ export class LectorSse {
 /** Espera antes de reconectar el flujo tras un corte: 2, 4, 8… hasta 60 s. */
 export function esperaReconexion(intento: number): number {
   return Math.min(60_000, 2_000 * 2 ** Math.max(0, intento));
+}
+
+/** Lo que cobró cada proveedor en su cuenta en el periodo (ADR-046), de `ia/gasto/proveedores`. */
+export interface GastoProveedores {
+  desde: string;
+  hasta: string;
+  proveedores: {
+    proveedor: string;
+    leido: boolean;
+    leidoAt: string | null;
+    datosHasta: string | null;
+    cubreDesde: string | null;
+    error: { tipo: string; at: string | null } | null;
+    totales: { moneda: string; monto: string }[];
+    servicios: { servicio: string; moneda: string; monto: string }[];
+    estimadoUsd: number;
+  }[];
+}
+
+/**
+ * Un monto en su moneda (la del proveedor, sin convertir). Hasta 2 decimales; un monto mayor que
+ * cero pero menor que la unidad mínima dice «< …», como `dolares`.
+ */
+export function enMoneda(monto: string, moneda: string): string {
+  const valor = Number(monto);
+  let formato: Intl.NumberFormat;
+  try {
+    formato = new Intl.NumberFormat('es-CO', {
+      style: 'currency',
+      currency: moneda,
+      maximumFractionDigits: 2,
+    });
+  } catch {
+    // Un código que el navegador no conoce: el número con el código al lado.
+    return `${DOS_DECIMALES.format(valor)} ${moneda}`;
+  }
+  const minimo = 10 ** -(formato.resolvedOptions().maximumFractionDigits ?? 2);
+  if (valor > 0 && valor < minimo) return `< ${formato.format(minimo)}`;
+  return formato.format(valor);
+}
+
+/** Los totales de un proveedor, uno por moneda («US$ 1,20 + COP 3.000»); sin filas, «US$ 0,00». */
+export function textoTotales(totales: { moneda: string; monto: string }[]): string {
+  if (totales.length === 0) return enMoneda('0', 'USD');
+  return totales.map((t) => enMoneda(t.monto, t.moneda)).join(' + ');
 }

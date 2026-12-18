@@ -9,6 +9,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Autorización de datos definitiva, con los datos de Interoffice, y casilla aparte y opcional para que comercial haga seguimiento por correo o WhatsApp ([ADR-045](docs/adr/045-autorizacion-de-datos-y-seguimiento.md)).
 - Quien entra con una autorización anterior la acepta antes de usar el asesor; la API tampoco deja usarlo antes.
 - Página «Política de tratamiento de datos» en la web.
+- «Lo que cobró cada proveedor» en el gasto de la IA: el cobro real leído de la cuenta de OpenAI, Anthropic y Google, junto al calculado ([ADR-046](docs/adr/046-gasto-real-de-los-proveedores.md)).
 
 ### Cambiado
 - El tablero del Inicio solo muestra con nombre a quien aceptó el seguimiento comercial; terminó el riesgo asumido y los datos guardados antes quedan sin cliente.

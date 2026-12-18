@@ -188,6 +188,101 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
     );
   });
 
+  it('el gasto real de cada proveedor en el periodo, en su moneda, junto al cálculo (ADR-046)', async () => {
+    await conApp(
+      prisma,
+      async ({ enviar, bd }) => {
+        await bd.costoProveedor.deleteMany({});
+        await bd.lecturaCosto.deleteMany({});
+        const leido = new Date('2031-05-15T06:17:00Z');
+        const fila = (
+          proveedor: 'OPENAI' | 'GOOGLE',
+          dia: string,
+          monto: string,
+          servicio = '',
+          moneda = 'USD',
+        ) => ({ proveedor, dia: new Date(dia), servicio, monto, moneda, leidoAt: leido });
+        await bd.costoProveedor.createMany({
+          data: [
+            fila('OPENAI', '2031-05-09', '50'), // fuera del periodo
+            fila('OPENAI', '2031-05-10', '1.25'),
+            fila('OPENAI', '2031-05-12', '0.75'),
+            fila('GOOGLE', '2031-05-11', '1000', 'Vertex AI', 'COP'),
+            fila('GOOGLE', '2031-05-12', '-200', 'Vertex AI', 'COP'),
+            fila('GOOGLE', '2031-05-12', '5', 'BigQuery', 'COP'),
+          ],
+        });
+        await bd.lecturaCosto.createMany({
+          data: [
+            {
+              proveedor: 'OPENAI',
+              leidoAt: leido,
+              datosHasta: new Date('2031-05-14'),
+              cubreDesde: new Date('2031-05-09'),
+            },
+            {
+              proveedor: 'ANTHROPIC',
+              leidoAt: new Date('2031-05-14T00:00:00Z'),
+              errorAt: leido,
+              error: 'TypeError',
+            },
+          ],
+        });
+        await bd.usageEvent.create({
+          data: {
+            agente: 'ASESOR',
+            proveedor: 'OPENAI',
+            modelo: 'gpt-prueba',
+            tokensIn: 1,
+            tokensOut: 1,
+            costoUsd: 1.5,
+            createdAt: new Date('2031-05-11T23:00:00Z'),
+          },
+        });
+        const r = cuerpo<{
+          desde: string;
+          proveedores: {
+            proveedor: string;
+            leido: boolean;
+            datosHasta: string | null;
+            error: { tipo: string } | null;
+            totales: { moneda: string; monto: string }[];
+            servicios: { servicio: string; monto: string }[];
+            estimadoUsd: number;
+          }[];
+        }>(
+          await enviar('GET', '/admin-api/ia/gasto/proveedores?desde=2031-05-10&hasta=2031-05-12'),
+        );
+        const de = (p: string) => r.proveedores.find((x) => x.proveedor === p);
+        expect(de('OPENAI')).toMatchObject({
+          leido: true,
+          datosHasta: '2031-05-14',
+          cubreDesde: '2031-05-09',
+          error: null,
+          totales: [{ moneda: 'USD', monto: '2.000000' }],
+          servicios: [],
+          estimadoUsd: 1.5,
+        });
+        expect(de('ANTHROPIC')).toMatchObject({
+          leido: true,
+          error: { tipo: 'TypeError' },
+          totales: [],
+        });
+        expect(de('GOOGLE')).toMatchObject({
+          leido: false,
+          totales: [{ moneda: 'COP', monto: '805.000000' }],
+          servicios: [
+            { servicio: 'BigQuery', monto: '5.000000' },
+            { servicio: 'Vertex AI', monto: '800.000000' },
+          ],
+        });
+        const malo = await enviar('GET', '/admin-api/ia/gasto/proveedores?desde=2031-05-10');
+        expect(malo.statusCode).toBe(400);
+      },
+      { gasto: RAPIDO },
+    );
+  });
+
   it('guarda el presupuesto con reautenticación, lo audita y calcula las alertas', async () => {
     await conApp(
       prisma,

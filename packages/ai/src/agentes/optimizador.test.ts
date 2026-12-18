@@ -341,7 +341,9 @@ describe('aplicarCambios', () => {
     expect(r.ok).toBe(true);
   });
 
-  it('rechaza un prompt que crece demasiado o pasa el máximo', () => {
+  // Pesada para el procesador (mide prompts largos): con todas las pruebas del monorepo a la vez
+  // en un computador cargado pasaba de los 10 s del límite por defecto.
+  it('rechaza un prompt que crece demasiado o pasa el máximo', { timeout: 60_000 }, () => {
     const largo = 'a'.repeat(2_900);
     const cambios = Array.from({ length: 2 }, (_, i) => ({
       buscar: i === 0 ? '## Tu objetivo' : '## Cómo conversas',

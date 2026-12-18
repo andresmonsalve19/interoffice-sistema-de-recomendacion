@@ -1161,3 +1161,28 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - La misma vuelta deja vacío el `ipHash` de las sesiones sin uso en 90 días, salvo la marca de las evaluaciones.
 
 **Política pública:** `/politica-de-datos` es una página estática, sin datos de nadie. La enlaza el texto de la autorización.
+
+## 47. Gasto real de la IA desde las cuentas de los proveedores (0.23, [ADR-046](adr/046-gasto-real-de-los-proveedores.md))
+
+**Claves:**
+- `openai_costos_key` y `anthropic_costos_key` son claves de administrador. Los proveedores no ofrecen una de solo lectura para los costos.
+- `google_costos_cuenta` es una cuenta de servicio con solo «BigQuery Data Viewer» y «BigQuery Job User».
+- Son secretos de Docker montados solo en `worker-costos`, un contenedor aparte que solo carga lo de los costos (sin correo ni PDF). Quedan en `ninguna` salvo que el usuario las ponga. Ni la API ni el worker de los correos las ven.
+- La cuenta de Google se entrega por la entrada estándar (`GOOGLE_COSTOS_JSON=-`) y se guarda en base64, sin copiar el JSON al VPS.
+- «BigQuery Data Viewer» se da solo en el dataset de la exportación.
+- Riesgo que queda mientras tanto: el contenedor usa la conexión de la BD de la aplicación y sale a internet sin lista de destinos (rol propio y salida limitada, context/12 B95). Las claves de administrador se rotan cada 90 días y se vigilan con la auditoría de cada proveedor.
+- No van a la BD, al panel, a los logs ni a Sentry.
+
+**Llamadas:**
+- Solo GET a `api.openai.com/v1/organization/costs` y `api.anthropic.com/v1/organizations/cost_report`. En Google, el token de OAuth y una consulta de solo lectura a BigQuery.
+- Todas sin seguir redirecciones (`redirect: 'error'`, docs/03 §41) y con tope de 20 s.
+- Las respuestas se validan con Zod antes de guardarlas.
+- Un error guarda solo su tipo (`LecturaCosto.error`, por ejemplo `HTTP_401`). El cuerpo de una respuesta con error no se lee.
+- Una respuesta vacía o incompleta no borra días guardados.
+
+**Consulta de BigQuery:**
+- El nombre de la tabla va dentro del SQL, así que se valida entero con una expresión estricta (`proyecto.dataset.gcp_billing_export_v1_<CUENTA>`), y lo que no coincide se rechaza antes de arrancar.
+- Las fechas van como parámetros con nombre.
+- `maximumBytesBilled` limita lo que puede costar una consulta.
+
+**Datos:** `CostoProveedor` y `LecturaCosto` solo tienen montos y fechas, sin datos de nadie.
