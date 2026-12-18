@@ -124,10 +124,23 @@ pedir turnstile_secret 'Secreto de Turnstile (Cloudflare → Turnstile → el si
 pedir smtp_url 'URL del SMTP con TLS (smtps://usuario:clave@servidor:465)' '^smtps?://[^[:space:]]+$'
 pedir openai_api_key 'Clave de OpenAI solo para los embeddings (Enter para omitir)' '^[^[:space:]]{20,}$' si
 pedir brevo_api_key 'Clave de la API de Brevo, para el cupo del correo (Enter para omitir)' '^[^[:space:]]{20,500}$' si
-# Sin clave, la marca: el compose monta el secreto siempre y el worker arranca sin leer el cupo.
-# Con SECRETOS_SIN_PREGUNTAR=si queda pendiente (y la pone desplegar.sh), como dice `pedir`.
-if [[ "${SECRETOS_SIN_PREGUNTAR:-}" != si && ! -e "$DESTINO/brevo_api_key" ]]; then
-  printf 'ninguna' | escribir brevo_api_key
+# Gasto real de la IA (ADR-046): las claves de administrador de OpenAI y de Anthropic.
+pedir openai_costos_key 'Clave de administrador de OpenAI, para el gasto real (Enter para omitir)' '^[^[:space:]]{20,500}$' si
+pedir anthropic_costos_key 'Clave de administrador de Anthropic, para el gasto real (Enter para omitir)' '^[^[:space:]]{20,500}$' si
+# La cuenta de servicio de Google es un JSON de varias líneas: se guarda en base64 desde el
+# archivo que descargó Google Cloud (GOOGLE_COSTOS_JSON=/ruta/clave.json), que luego se borra.
+if [[ -n "${GOOGLE_COSTOS_JSON:-}" && ! -e "$DESTINO/google_costos_cuenta" ]]; then
+  [[ -f "$GOOGLE_COSTOS_JSON" ]] || fallar "No existe $GOOGLE_COSTOS_JSON."
+  grep -q '"type": *"service_account"' "$GOOGLE_COSTOS_JSON" ||
+    fallar "$GOOGLE_COSTOS_JSON no es la clave de una cuenta de servicio."
+  base64 -w0 "$GOOGLE_COSTOS_JSON" | escribir google_costos_cuenta
+fi
+# Sin clave, la marca: el compose monta el secreto siempre y el worker arranca sin usarlo.
+# Con SECRETOS_SIN_PREGUNTAR=si quedan pendientes (y las pone desplegar.sh), como dice `pedir`.
+if [[ "${SECRETOS_SIN_PREGUNTAR:-}" != si ]]; then
+  for opcional in brevo_api_key openai_costos_key anthropic_costos_key google_costos_cuenta; do
+    [[ -e "$DESTINO/$opcional" ]] || printf 'ninguna' | escribir "$opcional"
+  done
 fi
 
 echo "Listo: $DESTINO. Los valores no se muestran; para revisarlos, ls -l $DESTINO."

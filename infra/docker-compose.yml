@@ -209,7 +209,21 @@ services:
       KUMA_PUSH_RETENCION: ${KUMA_PUSH_RETENCION:-}
       # Clave de Brevo de solo lectura para el cupo del correo (ADR-043); «ninguna» la apaga.
       BREVO_API_KEY_FILE: /run/secrets/brevo_api_key
-    secrets: [database_url_app, smtp_url, brevo_api_key]
+      # Gasto real de la IA (ADR-046): claves de administrador de OpenAI y Anthropic y la cuenta de
+      # servicio de Google en base64; «ninguna» apaga cada una. La tabla de la facturación va en .env.
+      OPENAI_COSTOS_KEY_FILE: /run/secrets/openai_costos_key
+      ANTHROPIC_COSTOS_KEY_FILE: /run/secrets/anthropic_costos_key
+      GOOGLE_COSTOS_CUENTA_FILE: /run/secrets/google_costos_cuenta
+      GOOGLE_COSTOS_TABLA: ${GOOGLE_COSTOS_TABLA:-}
+    secrets:
+      [
+        database_url_app,
+        smtp_url,
+        brevo_api_key,
+        openai_costos_key,
+        anthropic_costos_key,
+        google_costos_cuenta,
+      ]
     tmpfs: ['/tmp:size=32m']
     # aviso-kuma: solo para avisarle a Kuma por Caddy, sin pasar por Cloudflare.
     networks: [datos, salida, aviso-kuma]
@@ -373,3 +387,9 @@ secrets:
     file: ${CARPETA:-/opt/interoffice}/secretos/openai_api_key
   brevo_api_key:
     file: ${CARPETA:-/opt/interoffice}/secretos/brevo_api_key
+  openai_costos_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/openai_costos_key
+  anthropic_costos_key:
+    file: ${CARPETA:-/opt/interoffice}/secretos/anthropic_costos_key
+  google_costos_cuenta:
+    file: ${CARPETA:-/opt/interoffice}/secretos/google_costos_cuenta
