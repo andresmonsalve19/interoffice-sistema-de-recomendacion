@@ -735,7 +735,8 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
             maxTokens: 500,
           },
         });
-        const leidoAt = new Date('2026-12-18T10:00:00Z');
+        // Leída hoy: lo leído hace más de 7 días ya no se sugiere.
+        const leidoAt = new Date(Math.floor(Date.now() / 1000) * 1000);
         const referencia = (modelo: string, entrada: string) => ({
           proveedor: 'OPENAI' as const,
           modelo,
@@ -834,6 +835,39 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           data: { usdPorMTokIn: '0.9' },
         });
         expect((await listar()).sugeridos.map((x) => x.huella)).toEqual(['0.9|4.5|0.075|']);
+
+        // Google: el agente usa `models/…` y la referencia guarda el nombre sin el prefijo.
+        await bd.agentConfig.update({
+          where: { agente: 'ASESOR' },
+          data: { proveedorRespaldo: 'GOOGLE', modeloRespaldo: 'models/gemini-prueba' },
+        });
+        await bd.precioReferencia.create({
+          data: {
+            ...referencia('gemini-prueba', '0.3'),
+            proveedor: 'GOOGLE',
+            usdPorMTokCacheLectura: null,
+          },
+        });
+        const google = (await listar()).sugeridos.find((x) => x.proveedor === 'GOOGLE');
+        expect(google).toMatchObject({ modelo: 'models/gemini-prueba', huella: '0.3|4.5||' });
+        const descarteGoogle = await enviar('POST', descartar, {
+          proveedor: 'GOOGLE',
+          modelo: 'models/gemini-prueba',
+          huella: '0.3|4.5||',
+        });
+        expect(descarteGoogle.statusCode).toBe(204);
+        expect((await listar()).sugeridos.map((x) => x.proveedor)).toEqual(['OPENAI']);
+
+        // Una referencia que la lista dejó de traer hace más de 7 días no se sugiere ni se lista.
+        await bd.precioReferencia.update({
+          where: { proveedor_modelo: { proveedor: 'OPENAI', modelo: 'gpt-prueba-ref' } },
+          data: { leidoAt: new Date(Date.now() - 8 * 24 * 3600_000) },
+        });
+        expect((await listar()).sugeridos).toEqual([]);
+        const vigentes = cuerpo<{ modelos: { modelo: string }[] }>(
+          await enviar('GET', `${ruta}/referencia?proveedor=OPENAI`),
+        );
+        expect(vigentes.modelos.map((m) => m.modelo)).toEqual(['gpt-sin-uso']);
       });
     });
   });

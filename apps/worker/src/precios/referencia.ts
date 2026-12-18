@@ -11,7 +11,7 @@
  */
 import { esModeloValido } from '@interoffice/ai';
 import { type ClientePrisma, Prisma, type ProveedorIA } from '@interoffice/db';
-import { COLA_PRECIOS_REFERENCIA } from '@interoffice/shared';
+import { COLA_PRECIOS_REFERENCIA, DIAS_VIGENCIA_REFERENCIA } from '@interoffice/shared';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import type { PgBoss } from 'pg-boss';
 import { z } from 'zod';
@@ -21,8 +21,11 @@ export const URL_PRECIOS_REFERENCIA =
   'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
 
 const TOPE_MS = 30_000;
-/** Hoy pesa unos 5,8 MB; el tope deja margen sin aceptar cualquier cosa. */
-export const TOPE_BYTES = 25 * 1024 * 1024;
+/**
+ * Hoy pesa unos 5,8 MB. El tope deja margen sin arriesgar la memoria del worker (512 MB), que
+ * también envía las cotizaciones: entre los pedazos, el texto y el JSON, se usa varias veces esto.
+ */
+export const TOPE_BYTES = 12 * 1024 * 1024;
 /** Más modelos que esto de un proveedor no es la lista que se espera. */
 const MAX_POR_PROVEEDOR = 2_000;
 /**
@@ -32,6 +35,8 @@ const MAX_POR_PROVEEDOR = 2_000;
 const MAX_USD_POR_TOKEN = 0.001;
 /** Si llegan menos de esta fracción de los modelos guardados, no se borra nada. */
 const FRACCION_MINIMA = 0.5;
+
+const DIA_MS = 24 * 60 * 60_000;
 
 /** Todos los días a las 5:00 de Colombia. */
 const CRON_PRECIOS = '0 5 * * *';
@@ -169,9 +174,11 @@ export type ResultadoReferencia = {
 }[];
 
 /**
- * Guarda la referencia de cada proveedor. Si llegan al menos la mitad de los modelos que había,
- * se reemplaza todo lo del proveedor (un modelo que salió de la lista se borra); si no, solo se
- * actualizan los que llegaron y nada se borra.
+ * Guarda la referencia de cada proveedor. Si llegan al menos la mitad de los modelos vigentes
+ * (leídos en los últimos `DIAS_VIGENCIA_REFERENCIA` días), se reemplaza todo lo del proveedor (un
+ * modelo que salió de la lista se borra); si no, solo se actualizan los que llegaron y nada se
+ * borra. Lo que no llega deja de estar vigente: la API no lo sugiere, y en unos días la cuenta
+ * vuelve a ser la de la lista y se reemplaza todo.
  */
 export async function guardarReferencia(
   bd: Pick<ClientePrisma, 'precioReferencia' | '$transaction'>,
@@ -183,7 +190,12 @@ export async function guardarReferencia(
     const nuevas = filas
       .filter((f) => f.proveedor === proveedor)
       .map((f) => ({ ...f, leidoAt: ahora }));
-    const antes = await bd.precioReferencia.count({ where: { proveedor } });
+    const antes = await bd.precioReferencia.count({
+      where: {
+        proveedor,
+        leidoAt: { gte: new Date(ahora.getTime() - DIAS_VIGENCIA_REFERENCIA * DIA_MS) },
+      },
+    });
     const sospechoso = nuevas.length < antes * FRACCION_MINIMA;
     if (nuevas.length === 0) {
       resultado.push({ proveedor, guardados: 0, sospechoso: antes > 0 });
@@ -260,6 +272,16 @@ export async function iniciarPreciosReferencia(
           .map((r) => `${r.proveedor} ${r.guardados}${r.sospechoso ? ' (sin borrar)' : ''}`)
           .join(', ')}.`,
       );
+      // Llegaron muchos menos modelos que antes: quizá cambió el formato de la lista. No se
+      // reintenta (traería lo mismo), pero se avisa para revisarlo (ADR-048).
+      const raros = resultado.filter((r) => r.sospechoso).map((r) => r.proveedor);
+      if (raros.length > 0) {
+        const aviso = new Error(
+          `La lista de precios trajo muy pocos modelos de ${raros.join(', ')}.`,
+        );
+        aviso.name = 'ReferenciaSospechosa';
+        reportarError(aviso, { cola: COLA_PRECIOS_REFERENCIA });
+      }
     } catch (error) {
       log(`[precios] no se pudo leer la lista de precios: ${nombreError(error)}`);
       reportarError(error, { cola: COLA_PRECIOS_REFERENCIA });

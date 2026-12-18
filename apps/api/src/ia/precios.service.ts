@@ -6,6 +6,7 @@ import type { Actor } from '../auth-admin/guardia.js';
 import { traducirErrorBd } from '../comun/bd.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { PRISMA } from '../configuracion.js';
+import { DIAS_VIGENCIA_REFERENCIA } from '@interoffice/shared';
 
 /** Margen para el reloj de quien escribe: una vigencia de hace menos de esto vale como «ahora». */
 export const MARGEN_VIGENCIA_MS = 60_000;
@@ -62,8 +63,15 @@ const foto = (fila: FilaPrecio) => ({
   vigenteDesde: fila.vigenteDesde.toISOString(),
 });
 
-/** Modelos de un proveedor que devuelve la lista de referencia (hoy son menos de 200). */
-export const MAX_REFERENCIAS = 1_000;
+/** Modelos de un proveedor que devuelve la lista de referencia: los mismos que acepta el worker. */
+export const MAX_REFERENCIAS = 2_000;
+
+/**
+ * Desde cuándo vale una referencia: lo que la lista dejó de traer hace más de
+ * `DIAS_VIGENCIA_REFERENCIA` días no se sugiere ni sale en el buscador (ADR-048).
+ */
+const vigenteDesde = (ahora: Date) =>
+  new Date(ahora.getTime() - DIAS_VIGENCIA_REFERENCIA * 24 * 60 * 60_000);
 
 /** Los cuatro precios de un modelo, como texto, tal como salen al panel. */
 export interface ValoresPrecio {
@@ -126,20 +134,23 @@ export async function modelosSinPrecio(
   bd: ClientePrisma,
   ahora: Date,
   conVigente: ReadonlySet<string> = new Set(),
+  enUso?: ModeloEnUso[],
 ): Promise<ModeloEnUso[]> {
-  const usos = await modelosEnUso(bd);
+  const usos = enUso ?? (await modelosEnUso(bd));
   // Un modelo cuyo único precio quedó fuera del listado (más de 500 filas) se buscaría aquí
-  // como sin precio: se confirma en la BD antes de avisar.
-  const sinPrecio: ModeloEnUso[] = [];
-  for (const modelo of usos) {
-    if (conVigente.has(clave(modelo.proveedor, modelo.modelo))) continue;
-    const existe = await bd.modelPricing.findFirst({
-      where: { proveedor: modelo.proveedor, modelo: modelo.modelo, vigenteDesde: { lte: ahora } },
-      select: { id: true },
-    });
-    if (!existe) sinPrecio.push(modelo);
-  }
-  return sinPrecio;
+  // como sin precio: se confirma en la BD antes de avisar, en una sola consulta.
+  const porRevisar = usos.filter((m) => !conVigente.has(clave(m.proveedor, m.modelo)));
+  if (porRevisar.length === 0) return [];
+  const conPrecio = await bd.modelPricing.findMany({
+    where: {
+      vigenteDesde: { lte: ahora },
+      OR: porRevisar.map((m) => ({ proveedor: m.proveedor, modelo: m.modelo })),
+    },
+    distinct: ['proveedor', 'modelo'],
+    select: { proveedor: true, modelo: true },
+  });
+  const tienen = new Set(conPrecio.map((m) => clave(m.proveedor, m.modelo)));
+  return porRevisar.filter((m) => !tienen.has(clave(m.proveedor, m.modelo)));
 }
 
 /** Los modelos en uso: de los agentes y sus respaldos, el económico del tope y los embeddings. */
@@ -222,9 +233,10 @@ export class PreciosService {
       return { ...foto(fila), estado };
     });
 
+    const enUso = await modelosEnUso(this.bd);
     const [sinPrecio, sugeridos] = await Promise.all([
-      modelosSinPrecio(this.bd, ahora, conVigente),
-      this.sugeridos(filas, ahora),
+      modelosSinPrecio(this.bd, ahora, conVigente, enUso),
+      this.sugeridos(filas, enUso, ahora),
     ]);
     const ultima = await this.bd.precioReferencia.aggregate({ _max: { leidoAt: true } });
     return {
@@ -241,8 +253,11 @@ export class PreciosService {
    * no tiene precio que rija o si es distinto del que rige. No se sugiere el que ya está
    * programado con esos valores, ni el que el admin descartó con esos mismos valores.
    */
-  private async sugeridos(filas: FilaPrecio[], ahora: Date): Promise<PrecioSugerido[]> {
-    const enUso = await modelosEnUso(this.bd);
+  private async sugeridos(
+    filas: FilaPrecio[],
+    enUso: ModeloEnUso[],
+    ahora: Date,
+  ): Promise<PrecioSugerido[]> {
     const candidatos = new Map<string, { proveedor: ProveedorIA; modelo: string }>();
     for (const m of enUso) candidatos.set(clave(m.proveedor, m.modelo), m);
     for (const f of filas) candidatos.set(clave(f.proveedor, f.modelo), f);
@@ -252,6 +267,7 @@ export class PreciosService {
     const [referencias, descartes] = await Promise.all([
       this.bd.precioReferencia.findMany({
         where: {
+          leidoAt: { gte: vigenteDesde(ahora) },
           OR: lista.map((m) => ({
             proveedor: m.proveedor,
             modelo: nombreBase(m.proveedor, m.modelo),
@@ -295,9 +311,9 @@ export class PreciosService {
    * Los modelos de la lista pública de un proveedor con su precio de referencia (ADR-048): para
    * elegir el modelo en un formulario y llenar las cifras al registrar un precio.
    */
-  async referencia(proveedor: ProveedorIA) {
+  async referencia(proveedor: ProveedorIA, ahora = new Date()) {
     const filas = await this.bd.precioReferencia.findMany({
-      where: { proveedor },
+      where: { proveedor, leidoAt: { gte: vigenteDesde(ahora) } },
       orderBy: { modelo: 'asc' },
       take: MAX_REFERENCIAS,
     });

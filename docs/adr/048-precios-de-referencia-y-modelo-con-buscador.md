@@ -32,9 +32,10 @@ Lo que se confirmó:
    - Guarda en `PrecioReferencia` los modelos de conversación (`chat`, `responses`) y de embeddings (`embedding`) de `openai`, `anthropic` y `gemini`: los cuatro precios por millón de tokens (entrada, salida, caché leída, caché escrita), con 6 decimales.
    - Se ignoran los precios por tramos (más de 272 mil tokens), por lote, prioridad o región: solo el precio base, que es el que cobra el gateway.
 2. **La lista se lee con desconfianza.**
-   - Sin redirecciones, 30 segundos y 25 MB como tope.
+   - Sin redirecciones, 30 segundos y 12 MB como tope (el worker tiene 512 MB y también envía las cotizaciones).
    - Cada entrada se valida: el nombre como lo acepta el gateway y de hasta 100 caracteres; los precios finitos, sin negativos y de hasta US$ 1.000 por millón; un modelo de conversación sin precio de salida se salta. Más de 2.000 modelos de un proveedor detiene la lectura.
-   - Si llegan menos de la mitad de los modelos que había, se actualizan los que llegaron y no se borra nada: un cambio de formato no deja al panel sin referencias.
+   - Si llegan menos de la mitad de los modelos vigentes que había, se actualizan los que llegaron, no se borra nada y Sentry recibe el aviso `ReferenciaSospechosa`: un cambio de formato no deja al panel sin referencias.
+   - Una referencia vale 7 días (`DIAS_VIGENCIA_REFERENCIA`). Lo que la lista dejó de traer hace más no se sugiere ni sale en el buscador, y deja de contar como vigente: cuando la lista vuelve a llegar completa frente a lo vigente, se reemplaza todo y se borra lo viejo.
    - Sale por la red `salida` del worker, la que ya usa para el correo.
 3. **La referencia solo sugiere.**
    - El gasto sigue midiéndose solo con `ModelPricing`, que el admin registra con reautenticación (ADR-020). Ningún precio se registra solo.

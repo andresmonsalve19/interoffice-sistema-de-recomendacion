@@ -162,9 +162,11 @@ describe('lectorLista', () => {
 function bdFalsa(guardados: Record<string, number>) {
   const llamadas: string[] = [];
   const tabla = {
-    count: vi.fn(({ where }: { where: { proveedor: string } }) =>
-      Promise.resolve(guardados[where.proveedor] ?? 0),
-    ),
+    count: vi.fn(({ where }: { where: { proveedor: string; leidoAt: { gte: Date } } }) => {
+      // Solo cuenta los vigentes: los leídos en los últimos 7 días.
+      llamadas.push(`contar desde ${where.leidoAt.gte.toISOString().slice(0, 10)}`);
+      return Promise.resolve(guardados[where.proveedor] ?? 0);
+    }),
     deleteMany: vi.fn(({ where }: { where: { proveedor: string } }) => {
       llamadas.push(`borrar ${where.proveedor}`);
       return Promise.resolve({ count: 0 });
@@ -197,10 +199,13 @@ describe('guardarReferencia', () => {
       { proveedor: 'GOOGLE', guardados: 1, sospechoso: false },
     ]);
     expect(llamadas).toEqual([
+      'contar desde 2026-12-11',
       'borrar OPENAI',
       'crear 2',
+      'contar desde 2026-12-11',
       'borrar ANTHROPIC',
       'crear 1',
+      'contar desde 2026-12-11',
       'borrar GOOGLE',
       'crear 1',
     ]);
@@ -218,6 +223,9 @@ describe('guardarReferencia', () => {
       { proveedor: 'ANTHROPIC', guardados: 0, sospechoso: false },
       { proveedor: 'GOOGLE', guardados: 0, sospechoso: true },
     ]);
-    expect(llamadas).toEqual(['actualizar gpt-prueba-mini', 'actualizar text-embedding-prueba']);
+    expect(llamadas.filter((l) => !l.startsWith('contar'))).toEqual([
+      'actualizar gpt-prueba-mini',
+      'actualizar text-embedding-prueba',
+    ]);
   });
 });
