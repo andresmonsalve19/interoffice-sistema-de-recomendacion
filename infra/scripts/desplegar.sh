@@ -97,19 +97,66 @@ preparar() {
   [[ -f "$LLAVE_PUBLICA" ]] || fallar "Falta $LLAVE_PUBLICA, la llave pública de cosign (docs/05 §6)."
   cargar
   mkdir -p "$VERSIONES" "$ARCHIVOS"
-  # Las claves opcionales del worker (Brevo, ADR-043; gasto real de la IA, ADR-046): sin ellas, la
-  # marca «ninguna» lo deja arrancar sin leer eso. crear-secretos.sh no las pisa; para poner una,
-  # borre el archivo y córralo (o escríbala a mano, docs/05 §5).
-  local opcional
-  for opcional in brevo_api_key openai_costos_key anthropic_costos_key google_costos_cuenta; do
-    if [[ -d "$CARPETA/secretos" && ! -e "$CARPETA/secretos/$opcional" ]]; then
-      (umask 077 && printf 'ninguna' >"$CARPETA/secretos/$opcional" && chmod 444 "$CARPETA/secretos/$opcional")
-      aviso "Sin secretos/$opcional: queda la marca «ninguna» (el worker no lo usa)."
-    fi
-  done
+  # La clave opcional de Brevo (ADR-043): sin ella, la marca «ninguna» deja arrancar al worker sin
+  # leer el cupo. crear-secretos.sh no la pisa; para ponerla, borre el archivo y córralo.
+  if [[ -d "$CARPETA/secretos" && ! -e "$CARPETA/secretos/brevo_api_key" ]]; then
+    printf 'ninguna' | secreto_nuevo brevo_api_key
+    aviso "Sin secretos/brevo_api_key: queda la marca «ninguna» (el worker no lo usa)."
+  fi
+  secretos_costos
   # Un despliegue a la vez (la CI puede reintentar mientras otro sigue).
   exec 9>"$CARPETA/.desplegar.lock"
   flock -n 9 || fallar "Ya hay un despliegue en curso."
+}
+
+# Escribe secretos/<nombre> con lo que llega por stdin, 444, si no existe. Nunca pisa uno.
+secreto_nuevo() {
+  local archivo="$CARPETA/secretos/$1"
+  if [[ -e "$archivo" ]]; then
+    cat >/dev/null
+    return 0
+  fi
+  (umask 077 && cat >"$archivo.nuevo" && [[ -s "$archivo.nuevo" ]] && chmod 444 "$archivo.nuevo" &&
+    mv -n "$archivo.nuevo" "$archivo") || fallar "No se pudo crear secretos/$1."
+  rm -f "$archivo.nuevo"
+}
+
+# Lo del gasto real de la IA (ADR-047), que se crea solo la primera vez: la clave del rol
+# interoffice_costos (y su URL) y el par de llaves con que el panel cifra las credenciales para
+# worker-costos (la API solo monta la pública). Nadie las escribe ni las ve.
+secretos_costos() {
+  local s="$CARPETA/secretos" bd
+  [[ -d "$s" ]] || return 0
+  bd="$(leer_env POSTGRES_DB)"
+  [[ "$bd" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || fallar "POSTGRES_DB inválido en $ENTORNO."
+  if [[ ! -e "$s/costos_db_clave" ]]; then
+    head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' | secreto_nuevo costos_db_clave
+    aviso "Creada la clave del rol de la BD del gasto real."
+  fi
+  printf 'postgresql://interoffice_costos:%s@postgres:5432/%s' "$(<"$s/costos_db_clave")" "$bd" |
+    secreto_nuevo database_url_costos
+  if [[ ! -e "$s/costos_llave_privada" ]]; then
+    command -v openssl >/dev/null || fallar "Falta openssl para crear la llave del gasto real."
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null |
+      secreto_nuevo costos_llave_privada
+    # Una pública vieja no serviría con la privada nueva.
+    rm -f "$s/costos_llave_publica"
+    aviso "Creado el par de llaves del gasto real."
+  fi
+  [[ -e "$s/costos_llave_publica" ]] ||
+    openssl pkey -in "$s/costos_llave_privada" -pubout 2>/dev/null | secreto_nuevo costos_llave_publica
+}
+
+# El rol interoffice_costos lo crea la migración sin contraseña: aquí se le pone la del secreto
+# (cada despliegue, así también se repone). Por la entrada estándar: no queda en ningún argumento,
+# y sin registrar la sentencia.
+clave_rol_costos() {
+  local usuario bd
+  usuario="$(leer_env POSTGRES_USER)"
+  bd="$(leer_env POSTGRES_DB)"
+  printf "SET log_statement = 'none';\nALTER ROLE interoffice_costos PASSWORD '%s';\n" \
+    "$(<"$CARPETA/secretos/costos_db_clave")" |
+    compose "$1" exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U "$usuario" -d "$bd" >/dev/null
 }
 
 imagen() { printf 'ghcr.io/%s/interoffice-%s' "$GHCR_OWNER" "$1"; }
@@ -343,6 +390,8 @@ desplegar() {
   # (cambios que solo agregan; docs/05 §6).
   compose "$tag" --profile migraciones run --rm --pull never migraciones ||
     fallar "Las migraciones de $tag fallaron; sigue corriendo ${previa:-nada}."
+  clave_rol_costos "$tag" ||
+    fallar "No se pudo poner la clave del rol del gasto real; sigue corriendo ${previa:-nada}."
   if levantar "$tag"; then
     if [[ -n "$previa" && "$previa" != "$tag" ]]; then enlazar anterior "$previa"; fi
     enlazar actual "$tag"

@@ -40,6 +40,11 @@ export interface OpcionesGasto {
   maxTotal: number;
   /** La hora actual (las pruebas la fijan). */
   ahora: () => Date;
+  /**
+   * La llave pública del gasto real (ADR-047), solo para las pruebas. Sin ella se lee el archivo
+   * de `COSTOS_LLAVE_PUBLICA_FILE`.
+   */
+  llavePublicaCostos?: () => string | null;
 }
 
 export const OPCIONES_GASTO = Symbol('OPCIONES_GASTO');
@@ -273,7 +278,7 @@ export class GastoService {
     const ultimo = new Date(`${hasta}T00:00:00Z`);
     const fin = new Date(ultimo.getTime() + 24 * 60 * 60_000);
     const enDias = { dia: { gte: inicio, lte: ultimo } };
-    const [totales, servicios, estimado, lecturas] = await Promise.all([
+    const [totales, servicios, estimado, lecturas, credenciales] = await Promise.all([
       this.bd.costoProveedor.groupBy({
         by: ['proveedor', 'moneda'],
         where: enDias,
@@ -292,6 +297,9 @@ export class GastoService {
         _sum: { costoUsd: true },
       }),
       this.bd.lecturaCosto.findMany(),
+      this.bd.credencialCosto.findMany({
+        select: { proveedor: true, ultimos4: true, tabla: true, actualizadoAt: true },
+      }),
     ]);
     const monto = (v: Prisma.Decimal | null) => (v ?? new Prisma.Decimal(0)).toFixed(6);
     return {
@@ -299,8 +307,24 @@ export class GastoService {
       hasta,
       proveedores: Object.values(ProveedorIA).map((proveedor) => {
         const lectura = lecturas.find((l) => l.proveedor === proveedor) ?? null;
+        const credencial = credenciales.find((c) => c.proveedor === proveedor) ?? null;
         return {
           proveedor,
+          /** Con credencial pegada en el panel (ADR-047): solo sus últimos 4 y la tabla. */
+          conexion: credencial
+            ? {
+                ultimos4: credencial.ultimos4,
+                tabla: credencial.tabla,
+                actualizadoAt: credencial.actualizadoAt,
+              }
+            : null,
+          /** «Leer ahora» pendiente: posterior a la última lectura (buena o con error). */
+          pedidoAt:
+            lectura?.pedidoAt &&
+            lectura.pedidoAt > (lectura.leidoAt ?? new Date(0)) &&
+            lectura.pedidoAt > (lectura.errorAt ?? new Date(0))
+              ? lectura.pedidoAt
+              : null,
           /** Sin lectura nunca: el worker no tiene la clave de ese proveedor. */
           leido: lectura?.leidoAt !== null && lectura?.leidoAt !== undefined,
           leidoAt: lectura?.leidoAt ?? null,

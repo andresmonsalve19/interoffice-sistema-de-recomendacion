@@ -154,6 +154,8 @@ services:
       MASTER_KEY_VERSION: ${MASTER_KEY_VERSION:-1}
       TURNSTILE_SECRET_FILE: /run/secrets/turnstile_secret
       SMTP_URL_FILE: /run/secrets/smtp_url
+      # Solo la llave pública: con ella cifra las credenciales del gasto real (ADR-047).
+      COSTOS_LLAVE_PUBLICA_FILE: /run/secrets/costos_llave_publica
       WEB_ORIGEN: https://${DOMINIO_WEB:?Falta DOMINIO_WEB}
       ADMIN_ORIGEN: https://${DOMINIO_ADMIN:?Falta DOMINIO_ADMIN}
       # Cloudflare Access (8.2, ADR-032): la API exige su JWT en todo /admin-api.
@@ -172,7 +174,7 @@ services:
       OPTIMIZADOR_COMENTARIOS: ${OPTIMIZADOR_COMENTARIOS:-}
       MEMORIA_DESDE_CONVERSACION: ${MEMORIA_DESDE_CONVERSACION:-}
       DOMINIOS_CORREO_EMPRESA: ${DOMINIOS_CORREO_EMPRESA:-}
-    secrets: [database_url_app, master_key, turnstile_secret, smtp_url]
+    secrets: [database_url_app, master_key, turnstile_secret, smtp_url, costos_llave_publica]
     volumes:
       # Carpetas que crea endurecer.sh para el usuario `node` (UID 1000).
       - ${CARPETA:-/opt/interoffice}/data/uploads:/data/uploads
@@ -219,27 +221,45 @@ services:
       postgres: { condition: service_healthy }
 
   worker-costos:
-    # Lee el gasto real de la IA en las cuentas de los proveedores (ADR-046), aparte: es el único
-    # que ve sus claves de administrador, y solo carga lo de los costos (sin correo ni PDF). Las
-    # claves en «ninguna» apagan ese proveedor; la tabla de la facturación de Google va en .env.
+    # Lee el gasto real de la IA en las cuentas de los proveedores (ADR-046, ADR-047), aislado:
+    # - entra a la BD con su propio rol, que solo ve las tablas del gasto real;
+    # - es el único con la llave privada que abre las credenciales que pegó el admin en el panel;
+    # - no tiene internet: sale solo por salida-costos, hacia los dominios de los proveedores.
     <<: *endurecido
     image: ${IMAGEN_WORKER:?Falta IMAGEN_WORKER (lo pone desplegar.sh)}
     command: ['node', 'dist/costos.js']
     environment:
       NODE_ENV: production
-      DATABASE_URL_FILE: /run/secrets/database_url_app
+      DATABASE_URL_FILE: /run/secrets/database_url_costos
       SENTRY_DSN: ${SENTRY_DSN:-}
-      OPENAI_COSTOS_KEY_FILE: /run/secrets/openai_costos_key
-      ANTHROPIC_COSTOS_KEY_FILE: /run/secrets/anthropic_costos_key
-      GOOGLE_COSTOS_CUENTA_FILE: /run/secrets/google_costos_cuenta
-      GOOGLE_COSTOS_TABLA: ${GOOGLE_COSTOS_TABLA:-}
-    secrets: [database_url_app, openai_costos_key, anthropic_costos_key, google_costos_cuenta]
+      COSTOS_LLAVE_PRIVADA_FILE: /run/secrets/costos_llave_privada
+      # fetch de Node 24 usa el proxy de las variables de entorno con NODE_USE_ENV_PROXY.
+      HTTPS_PROXY: http://salida-costos:3128
+      HTTP_PROXY: http://salida-costos:3128
+      NODE_USE_ENV_PROXY: '1'
+    secrets: [database_url_costos, costos_llave_privada]
     tmpfs: ['/tmp:size=16m']
-    networks: [datos, salida]
+    networks: [datos, costos]
     mem_limit: 256m
     pids_limit: 64
     depends_on:
       postgres: { condition: service_healthy }
+      salida-costos: { condition: service_started }
+
+  salida-costos:
+    # El filtro de salida de worker-costos (ADR-047): un proxy que solo abre túneles TLS (CONNECT,
+    # puerto 443) hacia los dominios de los proveedores de IA y, si hay SENTRY_DSN, hacia Sentry.
+    # No ve el contenido ni ninguna clave, y no tiene secretos ni acceso a la BD.
+    <<: *endurecido
+    image: ${IMAGEN_WORKER:?Falta IMAGEN_WORKER (lo pone desplegar.sh)}
+    command: ['node', 'dist/salida-costos.js']
+    environment:
+      NODE_ENV: production
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    tmpfs: ['/tmp:size=8m']
+    networks: [costos, salida]
+    mem_limit: 96m
+    pids_limit: 32
 
   worker-importaciones:
     # Analiza y aplica las importaciones por Excel (ADR-009), aparte: un archivo hostil no tumba
@@ -361,6 +381,9 @@ networks:
     internal: true
   importaciones:
     internal: true
+  # Interna, solo worker-costos y su filtro de salida (ADR-047).
+  costos:
+    internal: true
   salida:
   monitoreo:
   # Interna, solo Caddy y el worker: el worker avisa a Kuma por http://172.30.11.10:8080.
@@ -396,9 +419,10 @@ secrets:
     file: ${CARPETA:-/opt/interoffice}/secretos/openai_api_key
   brevo_api_key:
     file: ${CARPETA:-/opt/interoffice}/secretos/brevo_api_key
-  openai_costos_key:
-    file: ${CARPETA:-/opt/interoffice}/secretos/openai_costos_key
-  anthropic_costos_key:
-    file: ${CARPETA:-/opt/interoffice}/secretos/anthropic_costos_key
-  google_costos_cuenta:
-    file: ${CARPETA:-/opt/interoffice}/secretos/google_costos_cuenta
+  # Los crea desplegar.sh si faltan (ADR-047).
+  database_url_costos:
+    file: ${CARPETA:-/opt/interoffice}/secretos/database_url_costos
+  costos_llave_privada:
+    file: ${CARPETA:-/opt/interoffice}/secretos/costos_llave_privada
+  costos_llave_publica:
+    file: ${CARPETA:-/opt/interoffice}/secretos/costos_llave_publica

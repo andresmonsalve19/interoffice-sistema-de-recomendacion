@@ -1,6 +1,20 @@
-import { Body, Controller, Get, Inject, Put, Query, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { AccionTope } from '@interoffice/db';
+import { AccionTope, type ProveedorIA } from '@interoffice/db';
+import { MAX_CREDENCIAL } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AuthAdminService, type SesionAdmin } from '../auth-admin/auth-admin.service.js';
@@ -14,7 +28,8 @@ import {
 } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ValidacionZod } from '../comun/validacion.js';
-import { esquemaModelo } from '../ia/esquemas.js';
+import { esquemaModelo, proveedor as esquemaProveedor } from '../ia/esquemas.js';
+import { ConexionCostosService } from './conexion-costos.service.js';
 import { atenderFlujo, CupoFlujos } from './flujo.js';
 import {
   GastoService,
@@ -54,6 +69,12 @@ const esquemaPresupuesto = z.strictObject({
 
 const dia = z.string().max(10).optional();
 
+/** La credencial del gasto real que se pega en el panel (ADR-047). Solo Google lleva la tabla. */
+const esquemaConexion = z.strictObject({
+  texto: z.string().max(MAX_CREDENCIAL),
+  tabla: z.string().max(1200).nullable().optional(),
+});
+
 /**
  * El periodo del tablero (etapa 5 del rediseño): `desde` y `hasta` en días de Colombia y, para
  * comparar, `compDesde` y `compHasta`. Sin `desde` ni `hasta`, este mes hasta hoy.
@@ -74,6 +95,7 @@ export class GastoController {
     @Inject(GastoService) private readonly gasto: GastoService,
     @Inject(OPCIONES_GASTO) private readonly opciones: OpcionesGasto,
     @Inject(ModuleRef) private readonly modulos: ModuleRef,
+    @Inject(ConexionCostosService) private readonly conexion: ConexionCostosService,
   ) {
     this.cupo = new CupoFlujos(opciones);
   }
@@ -88,11 +110,43 @@ export class GastoController {
 
   /** Lo que cobró cada proveedor en su cuenta en el periodo, frente al cálculo (ADR-046). */
   @Get('proveedores')
-  proveedores(
+  async proveedores(
     @Query(new ValidacionZod(esquemaConsultaPeriodo))
     consulta: z.output<typeof esquemaConsultaPeriodo>,
   ) {
-    return this.gasto.realDeProveedores(this.periodoDe(consulta));
+    const real = await this.gasto.realDeProveedores(this.periodoDe(consulta));
+    return { ...real, puedeConectar: this.conexion.llavePublica() !== null };
+  }
+
+  /**
+   * Conecta (o cambia) la lectura del gasto real de un proveedor con la clave que pegó el admin.
+   * Se guarda cifrada para `worker-costos` y la respuesta solo trae sus últimos 4 (ADR-047).
+   */
+  @Put('proveedores/:proveedor/conexion')
+  @Reautenticacion()
+  conectar(
+    @Param('proveedor', new ValidacionZod(esquemaProveedor)) proveedor: ProveedorIA,
+    @Body(new ValidacionZod(esquemaConexion)) cuerpo: z.output<typeof esquemaConexion>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    return this.conexion.conectar(proveedor, cuerpo.texto, cuerpo.tabla ?? null, actor);
+  }
+
+  @Delete('proveedores/:proveedor/conexion')
+  @HttpCode(204)
+  @Reautenticacion()
+  async desconectar(
+    @Param('proveedor', new ValidacionZod(esquemaProveedor)) proveedor: ProveedorIA,
+    @ActorAdmin() actor: Actor,
+  ): Promise<void> {
+    await this.conexion.desconectar(proveedor, actor);
+  }
+
+  /** Pide leer ya lo que cobró el proveedor (como mucho, una vez cada 2 minutos). */
+  @Post('proveedores/:proveedor/leer')
+  @HttpCode(202)
+  leerAhora(@Param('proveedor', new ValidacionZod(esquemaProveedor)) proveedor: ProveedorIA) {
+    return this.conexion.leerAhora(proveedor);
   }
 
   /** El periodo pedido, validado en la hora de Colombia; `null` si no se pidió ninguno. */

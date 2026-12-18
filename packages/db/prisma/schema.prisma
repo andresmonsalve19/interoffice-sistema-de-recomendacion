@@ -1140,6 +1140,22 @@ model LecturaCosto {
   datosHasta   DateTime?   @db.Date
   errorAt      DateTime?
   error        String?     @db.VarChar(80)
+  /// «Leer ahora» del panel (o una credencial nueva): el lector lo atiende en su próxima vuelta.
+  pedidoAt     DateTime?
+}
+
+/// La credencial con la que se lee el gasto real de un proveedor (ADR-047): la pega el admin en el
+/// panel y se guarda cifrada con la llave pública de `worker-costos`. Solo ese contenedor tiene la
+/// llave privada: ni la API ni el panel pueden volver a leerla. Se ven solo sus últimos 4.
+model CredencialCosto {
+  proveedor     ProveedorIA @id
+  /// Sobre cifrado (RSA-OAEP + AES-256-GCM), en JSON.
+  sobre         String      @db.Text
+  ultimos4      String      @db.VarChar(4)
+  /// Solo Google: la tabla de la exportación de la facturación (no es secreta).
+  tabla         String?     @db.VarChar(1200)
+  actualizadoAt DateTime    @updatedAt
+  actualizadoPorId String?  @db.Uuid
 }
 
 /// Una fila por llamada al modelo: base del tablero de gasto en vivo.

@@ -16,6 +16,10 @@
     "./errores-remotos": {
       "types": "./dist/errores-remotos.d.ts",
       "default": "./dist/errores-remotos.js"
+    },
+    "./sobre-costos": {
+      "types": "./dist/sobre-costos.d.ts",
+      "default": "./dist/sobre-costos.js"
     }
   },
   "files": [

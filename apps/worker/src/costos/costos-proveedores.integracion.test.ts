@@ -1,7 +1,7 @@
 import { crearClientePrisma, type ClientePrisma } from '@interoffice/db';
 import { afterAll, describe, expect, it } from 'vitest';
 import { conPuntosDeGuardado } from '../pruebas/puntos-de-guardado.prueba.js';
-import { hayQueLeer, leerCostosProveedores } from './costos-proveedores.js';
+import { debeLeer, leerCostosProveedores, vueltaDeCostos } from './costos-proveedores.js';
 import { ErrorProveedor } from './lectores.js';
 
 /** El gasto real de la IA contra PostgreSQL real (PRUEBAS_BD=1), en una transacción que se deshace. */
@@ -29,6 +29,7 @@ describe.skipIf(!conBd)('gasto real de la IA contra la BD', { timeout: 30_000 },
   it('reemplaza solo los días que llegaron y anota desde y hasta qué día hay datos', () =>
     enTransaccion(async (bd) => {
       await bd.costoProveedor.deleteMany({ where: { proveedor: 'OPENAI' } });
+      await bd.lecturaCosto.deleteMany({});
       // Los días que no llegaron se quedan (una respuesta parcial no borra días buenos).
       const fijo = (d: string) => ({
         proveedor: 'OPENAI' as const,
@@ -92,13 +93,6 @@ describe.skipIf(!conBd)('gasto real de la IA contra la BD', { timeout: 30_000 },
       const despues = await bd.lecturaCosto.findUniqueOrThrow({ where: { proveedor: 'OPENAI' } });
       expect(despues.datosHasta?.toISOString().slice(0, 10)).toBe('2026-12-16');
       expect(despues.cubreDesde?.toISOString().slice(0, 10)).toBe('2026-12-15');
-
-      // Con lecturas de la última hora no hace falta leer al arrancar.
-      expect(await hayQueLeer(bd, ['OPENAI'], new Date(ahora.getTime() + 30 * 60_000))).toBe(false);
-      expect(await hayQueLeer(bd, ['OPENAI', 'GOOGLE'], ahora)).toBe(true);
-      expect(await hayQueLeer(bd, ['OPENAI'], new Date(ahora.getTime() + 2 * 60 * 60_000))).toBe(
-        true,
-      );
     }));
 
   it('si un proveedor falla, los demás se guardan y queda el tipo del error, sin el mensaje', () =>
@@ -125,4 +119,69 @@ describe.skipIf(!conBd)('gasto real de la IA contra la BD', { timeout: 30_000 },
       expect(fallo).toMatchObject({ error: 'HTTP_401', errorAt: ahora });
       expect(await bd.costoProveedor.count({ where: { proveedor: 'GOOGLE' } })).toBe(2);
     }));
+
+  it('la vuelta lee solo a quien tiene credencial y le toca; un sobre que no abre queda como error', () =>
+    enTransaccion(async (bd) => {
+      await bd.credencialCosto.deleteMany({});
+      await bd.lecturaCosto.deleteMany({});
+      await bd.credencialCosto.createMany({
+        data: [
+          { proveedor: 'OPENAI', sobre: 'sobre-openai', ultimos4: 'abcd' },
+          { proveedor: 'ANTHROPIC', sobre: 'sobre-roto', ultimos4: 'wxyz' },
+        ],
+      });
+      const leidos: string[] = [];
+      const r = await vueltaDeCostos(
+        bd,
+        (proveedor, sobre) => {
+          if (sobre === 'sobre-roto') throw new Error('otra llave');
+          return `clave-${proveedor}`;
+        },
+        (proveedor, { texto }) =>
+          () => {
+            leidos.push(`${proveedor}:${texto}`);
+            return Promise.resolve([
+              { dia: '2026-12-16', servicio: '', monto: '1', moneda: 'USD' },
+            ]);
+          },
+        ahora,
+      );
+      expect(leidos).toEqual(['OPENAI:clave-OPENAI']);
+      expect(r).toEqual([
+        { proveedor: 'OPENAI', estado: 'LEIDO', filas: 1 },
+        { proveedor: 'ANTHROPIC', estado: 'ERROR', error: 'CredencialIlegible' },
+      ]);
+      // Recién leídos: la vuelta siguiente no llama a nadie, salvo que lo pidan.
+      const otra = await vueltaDeCostos(
+        bd,
+        () => 'x',
+        () => () => Promise.resolve([]),
+        ahora,
+      );
+      expect(otra).toEqual([]);
+      await bd.lecturaCosto.update({
+        where: { proveedor: 'OPENAI' },
+        data: { pedidoAt: new Date(ahora.getTime() + 1000) },
+      });
+      const pedida = await vueltaDeCostos(
+        bd,
+        () => 'x',
+        () => () => Promise.resolve([]),
+        new Date(ahora.getTime() + 2000),
+      );
+      expect(pedida.map((x) => x.proveedor)).toEqual(['OPENAI']);
+    }));
+});
+
+describe('debeLeer', () => {
+  const ahora = new Date('2026-12-17T12:00:00Z');
+  const hace = (h: number) => new Date(ahora.getTime() - h * 3_600_000);
+  it('nunca leído, cada 6 horas o cuando el panel lo pide', () => {
+    expect(debeLeer(null, ahora)).toBe(true);
+    expect(debeLeer({ leidoAt: hace(1), errorAt: null, pedidoAt: null }, ahora)).toBe(false);
+    expect(debeLeer({ leidoAt: hace(7), errorAt: null, pedidoAt: null }, ahora)).toBe(true);
+    expect(debeLeer({ leidoAt: hace(7), errorAt: hace(1), pedidoAt: null }, ahora)).toBe(false);
+    expect(debeLeer({ leidoAt: hace(2), errorAt: null, pedidoAt: hace(1) }, ahora)).toBe(true);
+    expect(debeLeer({ leidoAt: hace(1), errorAt: null, pedidoAt: hace(2) }, ahora)).toBe(false);
+  });
 });

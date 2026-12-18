@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AuditoriaModule } from '../auditoria/auditoria.module.js';
+import { ConexionCostosService } from './conexion-costos.service.js';
 import { GastoController } from './gasto.controller.js';
 import {
   GastoService,
@@ -21,6 +22,7 @@ export class GastoModule {
       controllers: [GastoController],
       providers: [
         GastoService,
+        ConexionCostosService,
         { provide: OPCIONES_GASTO, useValue: { ...OPCIONES_GASTO_DEFECTO, ...opciones } },
       ],
     };

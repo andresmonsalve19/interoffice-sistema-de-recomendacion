@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { abrirSobre } from '@interoffice/shared/sobre-costos';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ClientePrisma } from '@interoffice/db';
 import { clientePruebas, conApp, conBd, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
@@ -544,6 +546,99 @@ describe.skipIf(!conBd)('Tablero de gasto contra la BD', { timeout: TOPE_E2E }, 
         expect(ajeno.statusCode).toBe(403);
       },
       { gasto: RAPIDO },
+    );
+  });
+
+  it('conecta el gasto real con la clave cifrada, lo audita y pide leer (ADR-047)', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publica = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const privada = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const clave = `sk-admin-${'b'.repeat(30)}9876`;
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar, bd }) => {
+        await bd.credencialCosto.deleteMany({});
+        await bd.lecturaCosto.deleteMany({});
+        const ruta = '/admin-api/ia/gasto/proveedores/OPENAI/conexion';
+        const sinReauth = await enviar('PUT', ruta, { texto: clave });
+        expect(sinReauth.statusCode).toBe(403);
+        await reautenticar();
+
+        // La clave normal de la API no sirve, y el error dice cuál sí, sin repetirla.
+        const normal = await enviar('PUT', ruta, { texto: `sk-proj-${'c'.repeat(30)}` });
+        expect(normal.statusCode).toBe(400);
+        expect(normal.body).toContain('sk-admin-');
+        expect(normal.body).not.toContain('c'.repeat(30));
+        expect((await enviar('PUT', ruta, { texto: clave, extra: 1 })).statusCode).toBe(400);
+        expect(
+          (await enviar('PUT', '/admin-api/ia/gasto/proveedores/OTRO/conexion', { texto: clave }))
+            .statusCode,
+        ).toBe(400);
+
+        const conectado = await enviar('PUT', ruta, { texto: `  ${clave}\n` });
+        expect(conectado.statusCode).toBe(200);
+        expect(conectado.body).not.toContain(clave);
+        expect(cuerpo(conectado)).toEqual({ proveedor: 'OPENAI', ultimos4: '9876', tabla: null });
+        const fila = await bd.credencialCosto.findUniqueOrThrow({ where: { proveedor: 'OPENAI' } });
+        expect(fila.sobre).not.toContain(clave);
+        expect(abrirSobre(privada, 'OPENAI', fila.sobre)).toBe(clave);
+        const auditoria = await bd.auditLog.findFirstOrThrow({
+          where: { entidad: 'CredencialCosto', accion: 'costo_ia.conectado' },
+          orderBy: { createdAt: 'desc' },
+        });
+        expect(JSON.stringify(auditoria)).not.toContain(clave);
+        expect(auditoria.despues).toEqual({ ultimos4: '9876', tabla: null });
+
+        const r = cuerpo<{
+          puedeConectar: boolean;
+          proveedores: { proveedor: string; conexion: object | null; pedidoAt: string | null }[];
+        }>(await enviar('GET', '/admin-api/ia/gasto/proveedores'));
+        expect(r.puedeConectar).toBe(true);
+        const openai = r.proveedores.find((p) => p.proveedor === 'OPENAI');
+        expect(openai?.conexion).toMatchObject({ ultimos4: '9876', tabla: null });
+        expect(openai?.pedidoAt).not.toBeNull();
+        expect(JSON.stringify(r)).not.toContain(clave);
+
+        // Recién conectado ya quedó pedida la lectura: «Leer ahora» espera 2 minutos.
+        const leer = '/admin-api/ia/gasto/proveedores/OPENAI/leer';
+        expect((await enviar('POST', leer)).statusCode).toBe(429);
+        await bd.lecturaCosto.update({
+          where: { proveedor: 'OPENAI' },
+          data: { pedidoAt: new Date(Date.now() - 5 * 60_000) },
+        });
+        expect((await enviar('POST', leer)).statusCode).toBe(202);
+        expect(
+          (await enviar('POST', '/admin-api/ia/gasto/proveedores/ANTHROPIC/leer')).statusCode,
+        ).toBe(404);
+
+        expect((await enviar('DELETE', ruta)).statusCode).toBe(204);
+        expect(await bd.credencialCosto.count({ where: { proveedor: 'OPENAI' } })).toBe(0);
+        expect((await enviar('DELETE', ruta)).statusCode).toBe(404);
+        expect(
+          await bd.auditLog.count({
+            where: { entidad: 'CredencialCosto', accion: 'costo_ia.desconectado' },
+          }),
+        ).toBeGreaterThan(0);
+      },
+      { gasto: { ...RAPIDO, llavePublicaCostos: () => publica } },
+    );
+  });
+
+  it('sin la llave del servidor no deja conectar', async () => {
+    await conApp(
+      prisma,
+      async ({ enviar, reautenticar }) => {
+        await reautenticar();
+        const r = await enviar('PUT', '/admin-api/ia/gasto/proveedores/OPENAI/conexion', {
+          texto: `sk-admin-${'b'.repeat(30)}`,
+        });
+        expect(r.statusCode).toBe(503);
+        const estado = cuerpo<{ puedeConectar: boolean }>(
+          await enviar('GET', '/admin-api/ia/gasto/proveedores'),
+        );
+        expect(estado.puedeConectar).toBe(false);
+      },
+      { gasto: { ...RAPIDO, llavePublicaCostos: () => null } },
     );
   });
 });
