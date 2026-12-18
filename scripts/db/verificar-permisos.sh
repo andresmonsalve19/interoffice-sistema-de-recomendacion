@@ -47,6 +47,7 @@ Client_dv_rango
 Client_dv_solo_nit
 Client_email_minusculas
 Client_habeas_data_registro
+Client_seguimiento_completo
 ConversationEval_rubrica_0_a_5
 EvalRun_versionSet_positivo
 ImportJob_lista_destino
