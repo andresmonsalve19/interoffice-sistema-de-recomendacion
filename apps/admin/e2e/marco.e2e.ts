@@ -24,7 +24,7 @@ test.afterAll(async () => {
 test('el menú lateral marca la sección actual y muestra los totales', async () => {
   const menu = pagina.getByRole('navigation', { name: 'Secciones del panel' });
   await expect(menu.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page');
-  await expect(menu.getByRole('link', { name: /^Listas de precios, \d+$/ })).toBeVisible();
+  await expect(menu.getByRole('link', { name: /^Listas de precios \d+$/ })).toBeVisible();
   await menu.getByRole('link', { name: /^Productos/ }).click();
   await pagina.waitForURL('/productos');
   await expect(menu.getByRole('link', { name: /^Productos/ })).toHaveAttribute(
@@ -78,7 +78,8 @@ test('el menú de la cuenta se abre y se recorre con el teclado', async () => {
 test('el código de 6 casillas deja corregir un número y pegar el código entero', async () => {
   // La reautenticación pide el código en 6 casillas: se abre desde una acción sensible.
   await pagina.goto('/cuenta');
-  await pagina.getByRole('button', { name: 'Generar códigos nuevos' }).click();
+  await pagina.getByRole('tab', { name: 'Verificación en dos pasos' }).click();
+  await pagina.getByRole('button', { name: 'Generar 10 códigos nuevos' }).click();
   await pagina.getByRole('button', { name: 'Sí, generar códigos nuevos' }).click();
   const dialogo = pagina.getByRole('dialog', { name: 'Confirme que es usted' });
   await expect(dialogo).toBeVisible();

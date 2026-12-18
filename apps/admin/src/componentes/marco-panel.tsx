@@ -445,13 +445,14 @@ function Navegacion({
     const actual = actualDe(rutaActual, seccion);
     const cuenta = seccion.conteo && conteos ? conteos[seccion.conteo] : undefined;
     const textoCuenta = cuenta === undefined ? '' : numero(cuenta);
-    // En Propuestas, el número son las pendientes: se dice en el nombre accesible.
+    // En Propuestas, el número son las pendientes: se dice en el nombre accesible. Sin coma: el
+    // nombre debe empezar igual que lo que se ve, «Productos 157» (WCAG 2.5.3).
     const sufijo =
       cuenta === undefined
         ? ''
         : seccion.conteo === 'propuestasPendientes'
-          ? `, ${textoCuenta} ${cuenta === 1 ? 'pendiente' : 'pendientes'}`
-          : `, ${textoCuenta}`;
+          ? ` ${textoCuenta} ${cuenta === 1 ? 'pendiente' : 'pendientes'}`
+          : ` ${textoCuenta}`;
     return (
       <li key={seccion.ruta}>
         <Link
