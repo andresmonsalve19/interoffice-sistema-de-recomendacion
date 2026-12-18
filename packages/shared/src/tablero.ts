@@ -44,11 +44,5 @@ export const TOPE_EVENTOS_CARRITO_DIA = 20_000;
  */
 export const IP_EVALUACION = 'evaluacion';
 
-/**
- * Cola del worker que lee el gasto real de la IA en las cuentas de los proveedores (ADR-046). La
- * API no la usa: lee lo guardado en `CostoProveedor`.
- */
-export const COLA_COSTOS_PROVEEDORES = 'ia.costos-proveedores';
-
 /** Días hacia atrás que relee cada vuelta: los proveedores corrigen días ya pasados. */
 export const DIAS_RELECTURA_COSTOS = 35;

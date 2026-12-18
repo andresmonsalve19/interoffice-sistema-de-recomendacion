@@ -354,8 +354,16 @@ export function esperaReconexion(intento: number): number {
 export interface GastoProveedores {
   desde: string;
   hasta: string;
+  /** Si el servidor ya tiene la llave para guardar las claves del gasto real (ADR-047). */
+  puedeConectar: boolean;
   proveedores: {
     proveedor: string;
+    /** La credencial pegada en el panel: solo sus últimos 4 y, en Google, la tabla. */
+    conexion: { ultimos4: string; tabla: string | null; actualizadoAt: string } | null;
+    /** «Leer ahora» pendiente. */
+    pedidoAt: string | null;
+    /** Pendiente hace más de 5 minutos: el lector no está respondiendo. */
+    pedidoAtrasado: boolean;
     leido: boolean;
     leidoAt: string | null;
     datosHasta: string | null;

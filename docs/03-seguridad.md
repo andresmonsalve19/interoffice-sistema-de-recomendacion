@@ -1164,14 +1164,7 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 
 ## 47. Gasto real de la IA desde las cuentas de los proveedores (0.23, [ADR-046](adr/046-gasto-real-de-los-proveedores.md))
 
-**Claves:**
-- `openai_costos_key` y `anthropic_costos_key` son claves de administrador. Los proveedores no ofrecen una de solo lectura para los costos.
-- `google_costos_cuenta` es una cuenta de servicio con solo «BigQuery Data Viewer» y «BigQuery Job User».
-- Son secretos de Docker montados solo en `worker-costos`, un contenedor aparte que solo carga lo de los costos (sin correo ni PDF). Quedan en `ninguna` salvo que el usuario las ponga. Ni la API ni el worker de los correos las ven.
-- La cuenta de Google se entrega por la entrada estándar (`GOOGLE_COSTOS_JSON=-`) y se guarda en base64, sin copiar el JSON al VPS.
-- «BigQuery Data Viewer» se da solo en el dataset de la exportación.
-- Riesgo que queda mientras tanto: el contenedor usa la conexión de la BD de la aplicación y sale a internet sin lista de destinos (rol propio y salida limitada, context/12 B95). Las claves de administrador se rotan cada 90 días y se vigilan con la auditoría de cada proveedor.
-- No van a la BD, al panel, a los logs ni a Sentry.
+**Claves:** las de OpenAI y Anthropic son de administrador (los proveedores no ofrecen una de solo lectura para los costos); la de Google es una cuenta de servicio con solo «BigQuery Data Viewer» en el dataset de la exportación y «BigQuery Job User». Cómo se guardan y quién las abre está en el §48. No van a los logs ni a Sentry.
 
 **Llamadas:**
 - Solo GET a `api.openai.com/v1/organization/costs` y `api.anthropic.com/v1/organizations/cost_report`. En Google, el token de OAuth y una consulta de solo lectura a BigQuery.
@@ -1181,8 +1174,36 @@ El cliente ve y retoma sus conversaciones desde la vista «Conversaciones» del 
 - Una respuesta vacía o incompleta no borra días guardados.
 
 **Consulta de BigQuery:**
-- El nombre de la tabla va dentro del SQL, así que se valida entero con una expresión estricta (`proyecto.dataset.gcp_billing_export_v1_<CUENTA>`), y lo que no coincide se rechaza antes de arrancar.
+- El nombre de la tabla va dentro del SQL, así que se valida entero con una expresión estricta (`proyecto.dataset.gcp_billing_export_v1_<CUENTA>`), y lo que no coincide se rechaza al conectar (API) y antes de cada lectura (worker).
 - Las fechas van como parámetros con nombre.
 - `maximumBytesBilled` limita lo que puede costar una consulta.
 
 **Datos:** `CostoProveedor` y `LecturaCosto` solo tienen montos y fechas, sin datos de nadie.
+
+## 48. Conexión del gasto real desde el panel y lector aislado (0.23, [ADR-047](adr/047-conexion-del-gasto-real-desde-el-panel.md))
+
+**La credencial:**
+- La pega el admin en «Gasto de la IA» → «Conectar los proveedores». Conectar, cambiar y desconectar exigen confirmar la identidad y quedan en la auditoría solo con los últimos 4 y la tabla de Google.
+- La API la valida y la cifra con la llave pública de `worker-costos`: RSA-OAEP con SHA-256 para una llave AES-256-GCM al azar, con el proveedor como dato autenticado. Guarda el sobre en `CredencialCosto`.
+- La API no tiene la llave privada: ni ella ni el panel pueden volver a leer la clave. Las respuestas solo traen los últimos 4.
+- La clave normal de la API se rechaza (OpenAI exige `sk-admin-`, Anthropic `sk-ant-admin`), y el error no la repite.
+- El campo se enmascara sin ser de contraseña, para que el gestor no la guarde; si el navegador no sabe enmascarar, queda como contraseña de un solo uso (`one-time-code`). Se borra de la página al cerrar la ventana.
+- Con la API comprometida, una clave que se pegue mientras tanto se vería en claro: al reconectar se crea siempre una clave nueva y se revoca la anterior.
+
+**Las llaves:** `desplegar.sh` crea la primera vez `costos_llave_privada` (RSA de 3072 bits, solo la monta `worker-costos`) y `costos_llave_publica` (solo la monta la API). Si se pierde la privada, se crea otra y hay que pegar las claves de nuevo.
+
+**La BD:**
+- `worker-costos` entra con el rol `interoffice_costos`, por la red `costos-bd` (solo PostgreSQL y él): DML sobre `CostoProveedor` y `LecturaCosto`, solo SELECT sobre `CredencialCosto`, hasta 3 conexiones.
+- Los candados de asesoría y la creación de objetos grandes se quitan a PUBLIC (los candados vuelven a la aplicación): el rol no puede frenar a la API tomando sus candados ni llenar el disco. El lector usa un candado de fila.
+- La migración lo crea sin contraseña. `desplegar.sh` en cada despliegue lo crea si falta, le pone la de `costos_db_clave` por la entrada estándar, le vuelve a dar sus permisos (sirve tras restaurar) y no registra la sentencia ni aunque falle.
+- `verificar-permisos.sh` lo comprueba.
+
+**La salida:**
+- `worker-costos` está en la red interna `costos`, sin internet. Sale solo por `salida-costos`, un proxy que acepta `CONNECT` al 443 de `api.openai.com`, `api.anthropic.com`, `oauth2.googleapis.com`, `bigquery.googleapis.com` y el host de Sentry. Rechaza lo demás, HTTP plano incluido.
+- Tras resolver el nombre solo conecta a IP públicas; hasta 16 túneles a la vez; 502 si no llega.
+- El filtro no ve el contenido (TLS de punta a punta), no tiene secretos ni acceso a la BD. Por eso no impide que, con código ejecutándose en `worker-costos`, se usen las claves en esos mismos dominios (ADR-047, consecuencias): se vigila con la auditoría de cada organización.
+
+**«Leer ahora»:** como mucho uno cada 2 minutos por proveedor, en una sola sentencia; sin confirmar la identidad ni ir a la auditoría, porque solo pide una lectura.
+
+**Lo que muestra el panel:** el tipo del error de la lectura lo escribe el lector; el panel solo muestra textos de una lista conocida, nunca el tipo tal cual.
+

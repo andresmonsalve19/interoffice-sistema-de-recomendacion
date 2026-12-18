@@ -1,26 +1,23 @@
 /**
- * El gasto real de la IA (ADR-046): cada 6 horas el worker relee en la cuenta de cada proveedor
- * los últimos 35 días (los proveedores corrigen días pasados) y los guarda en `CostoProveedor`,
- * reemplazando lo de ese rango. Cada proveedor va aparte: si uno falla, los demás se guardan, y
+ * El gasto real de la IA (ADR-046, ADR-047): cada 6 horas, o cuando el panel lo pide, `worker-costos`
+ * relee en la cuenta de cada proveedor los últimos 35 días (los proveedores corrigen días pasados)
+ * y los guarda en `CostoProveedor`. Cada proveedor va aparte: si uno falla, los demás se guardan, y
  * `LecturaCosto` anota el tipo del error (nunca el mensaje ni la clave).
  *
- * Las claves (de administrador en OpenAI y Anthropic; una cuenta de servicio de solo lectura en
- * Google) son secretos de Docker que solo ve el worker. Sin clave, ese proveedor no se lee.
+ * Las credenciales las pega el admin en el panel; llegan cifradas con la llave pública de este
+ * contenedor (`CredencialCosto`) y solo él las abre. Sin credencial, ese proveedor no se lee.
  */
 import type { ClientePrisma, ProveedorIA } from '@interoffice/db';
-import { COLA_COSTOS_PROVEEDORES, DIAS_RELECTURA_COSTOS } from '@interoffice/shared';
+import { DIAS_RELECTURA_COSTOS } from '@interoffice/shared';
 import { reportarError } from '@interoffice/shared/errores-remotos';
-import type { PgBoss } from 'pg-boss';
-import { type FilaCosto, type LeerCostos, rangoDeLectura } from './lectores.js';
-
-/** A los 17 minutos de cada 6 horas: lejos del borrado nocturno y del cupo de Brevo. */
-export const CRON_COSTOS = '17 */6 * * *';
+import { ErrorProveedor, type FilaCosto, type LeerCostos, rangoDeLectura } from './lectores.js';
 
 export type LectoresCostos = Partial<Record<ProveedorIA, LeerCostos>>;
 
 export interface ResultadoProveedor {
   proveedor: ProveedorIA;
-  estado: 'LEIDO' | 'ERROR';
+  /** `DESCARTADO`: la credencial cambió o se quitó mientras se leía; no se guardó nada. */
+  estado: 'LEIDO' | 'ERROR' | 'DESCARTADO';
   filas?: number;
   error?: string;
 }
@@ -37,7 +34,7 @@ const dia = (texto: string) => new Date(`${texto}T00:00:00Z`);
  * Guarda lo leído de un proveedor: reemplaza solo los días que llegaron (una respuesta vacía o
  * parcial no borra días buenos). `cubreDesde` es el primer día que alguna lectura trajo: antes de
  * él no hay datos, y el panel no lo muestra como un cobro de cero. Un candado por proveedor evita
- * que dos lecturas a la vez se pisen.
+ * que dos lecturas a la vez se pisen (un candado de fila en `LecturaCosto`).
  */
 async function guardar(
   bd: ClientePrisma,
@@ -45,7 +42,8 @@ async function guardar(
   filas: FilaCosto[],
   desde: Date,
   ahora: Date,
-): Promise<void> {
+  vigencia: Date | undefined,
+): Promise<boolean> {
   const hoy = dia(ahora.toISOString().slice(0, 10));
   // El último día terminado (UTC): hoy llega incompleto.
   const ayer = new Date(hoy.getTime() - 24 * 60 * 60_000);
@@ -53,8 +51,15 @@ async function guardar(
   const dias = [...new Set(dentro.map((f) => f.dia))].map(dia);
   const terminados = dias.filter((d) => d <= ayer).map((d) => d.getTime());
   const primero = dias.length === 0 ? null : new Date(Math.min(...dias.map((d) => d.getTime())));
-  await bd.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`costos-${proveedor}`}))`;
+  return bd.$transaction(async (tx) => {
+    // Candado de fila en su propia tabla: el rol del gasto real no puede usar los de asesoría
+    // (migración costos_endurecer), que son de la aplicación.
+    await tx.$executeRaw`
+      INSERT INTO "LecturaCosto" ("proveedor") VALUES (${proveedor}::"ProveedorIA")
+      ON CONFLICT ("proveedor") DO NOTHING`;
+    await tx.$queryRaw`
+      SELECT 1 FROM "LecturaCosto" WHERE "proveedor" = ${proveedor}::"ProveedorIA" FOR UPDATE`;
+    if (!(await credencialVigente(tx, proveedor, vigencia))) return false;
     if (dias.length > 0) {
       await tx.costoProveedor.deleteMany({ where: { proveedor, dia: { in: dias } } });
       await tx.costoProveedor.createMany({
@@ -80,7 +85,24 @@ async function guardar(
       create: { proveedor, leidoAt: ahora, datosHasta, cubreDesde },
       update: { leidoAt: ahora, datosHasta, cubreDesde, error: null, errorAt: null },
     });
+    return true;
   });
+}
+
+type Transaccion = Parameters<Parameters<ClientePrisma['$transaction']>[0]>[0];
+
+/**
+ * Si la credencial con que se leyó sigue siendo la guardada. Si el admin la cambió o la quitó
+ * mientras se leía, lo leído (o el error de la clave vieja) no se guarda. Sin `vigencia` (las
+ * pruebas que llaman a los lectores directo), siempre.
+ */
+async function credencialVigente(tx: Transaccion, proveedor: ProveedorIA, vigencia?: Date) {
+  if (!vigencia) return true;
+  const fila = await tx.credencialCosto.findFirst({
+    where: { proveedor, actualizadoAt: vigencia },
+    select: { proveedor: true },
+  });
+  return fila !== null;
 }
 
 /** Lee y guarda cada proveedor con clave. Un error de uno no detiene a los demás. */
@@ -88,23 +110,44 @@ export async function leerCostosProveedores(
   bd: ClientePrisma,
   lectores: LectoresCostos,
   ahora: Date = new Date(),
+  /** El `actualizadoAt` de la credencial de cada proveedor al empezar (ADR-047). */
+  vigencias: Partial<Record<ProveedorIA, Date>> = {},
 ): Promise<ResultadoProveedor[]> {
   const rango = rangoDeLectura(ahora, DIAS_RELECTURA_COSTOS);
   const resultados: ResultadoProveedor[] = [];
   for (const [proveedor, leer] of Object.entries(lectores) as [ProveedorIA, LeerCostos][]) {
     try {
       const filas = await leer(rango);
-      await guardar(bd, proveedor, filas, rango.desde, ahora);
-      resultados.push({ proveedor, estado: 'LEIDO', filas: filas.length });
+      const guardado = await guardar(
+        bd,
+        proveedor,
+        filas,
+        rango.desde,
+        ahora,
+        vigencias[proveedor],
+      );
+      resultados.push(
+        guardado
+          ? { proveedor, estado: 'LEIDO', filas: filas.length }
+          : { proveedor, estado: 'DESCARTADO' },
+      );
     } catch (error) {
       const tipo = tipoDeError(error);
-      await bd.lecturaCosto
-        .upsert({
-          where: { proveedor },
-          create: { proveedor, errorAt: ahora, error: tipo },
-          update: { errorAt: ahora, error: tipo },
+      const anotado = await bd
+        .$transaction(async (tx) => {
+          if (!(await credencialVigente(tx, proveedor, vigencias[proveedor]))) return false;
+          await tx.lecturaCosto.upsert({
+            where: { proveedor },
+            create: { proveedor, errorAt: ahora, error: tipo },
+            update: { errorAt: ahora, error: tipo },
+          });
+          return true;
         })
-        .catch(() => undefined);
+        .catch(() => true);
+      if (!anotado) {
+        resultados.push({ proveedor, estado: 'DESCARTADO' });
+        continue;
+      }
       reportarError(error, { origen: `costos-${proveedor.toLowerCase()}` });
       resultados.push({ proveedor, estado: 'ERROR', error: tipo });
     }
@@ -112,76 +155,61 @@ export async function leerCostosProveedores(
   return resultados;
 }
 
-/** ¿Algún proveedor sin una lectura (buena o fallida) en la última hora? */
-export async function hayQueLeer(
-  bd: Pick<ClientePrisma, 'lecturaCosto'>,
-  proveedores: ProveedorIA[],
+/** Cada cuánto se relee un proveedor sin que lo pidan. */
+export const CADA_CUANTO_MS = 6 * 60 * 60_000;
+
+/** Si toca leer un proveedor: nunca leído, la última vuelta hace 6 horas o más, o lo pidieron. */
+export function debeLeer(
+  lectura: { leidoAt: Date | null; errorAt: Date | null; pedidoAt: Date | null } | null,
   ahora: Date,
-): Promise<boolean> {
-  const hace = new Date(ahora.getTime() - 60 * 60_000);
-  const recientes = await bd.lecturaCosto.findMany({
-    where: {
-      proveedor: { in: proveedores },
-      OR: [{ leidoAt: { gte: hace } }, { errorAt: { gte: hace } }],
-    },
-    select: { proveedor: true },
-  });
-  return recientes.length < proveedores.length;
+): boolean {
+  if (!lectura) return true;
+  const ultima = Math.max(lectura.leidoAt?.getTime() ?? 0, lectura.errorAt?.getTime() ?? 0);
+  if (lectura.pedidoAt && lectura.pedidoAt.getTime() > ultima) return true;
+  return ahora.getTime() - ultima >= CADA_CUANTO_MS;
 }
 
-const OPCIONES_COLA = {
-  retryLimit: 0,
-  expireInSeconds: 10 * 60,
-  retentionSeconds: 24 * 60 * 60,
-  deleteAfterSeconds: 24 * 60 * 60,
-};
-
-/** Como en cotizaciones.ts: dos workers que arrancan a la vez no fallan al crear la cola. */
-async function asegurarCola(boss: PgBoss) {
-  if (!(await boss.getQueue(COLA_COSTOS_PROVEEDORES))) {
-    const creada = await boss
-      .createQueue(COLA_COSTOS_PROVEEDORES, OPCIONES_COLA)
-      .then(() => true)
-      .catch(async (error: unknown) => {
-        if (!(await boss.getQueue(COLA_COSTOS_PROVEEDORES))) throw error;
-        return false;
-      });
-    if (creada) return;
-  }
-  await boss.updateQueue(COLA_COSTOS_PROVEEDORES, OPCIONES_COLA);
-}
+/** Arma el lector de un proveedor con su credencial ya abierta (o lanza un error con nombre). */
+export type ArmarLector = (
+  proveedor: ProveedorIA,
+  credencial: { texto: string; tabla: string | null },
+) => LeerCostos;
 
 /**
- * La cola y su horario, más una lectura al arrancar. Sin ningún lector no arranca (y quita el
- * horario que hubiera). Sin reintentos: la vuelta siguiente lee otra vez.
+ * Una vuelta: lee los proveedores con credencial a los que les toca. Abrir la credencial va dentro
+ * de la lectura de cada uno: si un sobre no se abre (otra llave), solo ese proveedor queda con el
+ * error `CredencialIlegible`.
  */
-export async function iniciarCostosProveedores(
-  boss: PgBoss,
+export async function vueltaDeCostos(
   bd: ClientePrisma,
-  lectores: LectoresCostos,
-  log: (texto: string) => void,
-): Promise<boolean> {
-  const nombres = Object.keys(lectores);
-  if (nombres.length === 0) {
-    log('[costos] sin claves de los proveedores: no se lee el gasto real de la IA.');
-    await boss.unschedule(COLA_COSTOS_PROVEEDORES);
-    return false;
+  abrir: (proveedor: ProveedorIA, sobre: string) => string,
+  armar: ArmarLector,
+  ahora: Date = new Date(),
+): Promise<ResultadoProveedor[]> {
+  const [credenciales, lecturas] = await Promise.all([
+    bd.credencialCosto.findMany({
+      select: { proveedor: true, sobre: true, tabla: true, actualizadoAt: true },
+    }),
+    bd.lecturaCosto.findMany({
+      select: { proveedor: true, leidoAt: true, errorAt: true, pedidoAt: true },
+    }),
+  ]);
+  const lectores: LectoresCostos = {};
+  const vigencias: Partial<Record<ProveedorIA, Date>> = {};
+  for (const c of credenciales) {
+    const lectura = lecturas.find((l) => l.proveedor === c.proveedor) ?? null;
+    if (!debeLeer(lectura, ahora)) continue;
+    vigencias[c.proveedor] = c.actualizadoAt;
+    lectores[c.proveedor] = async (rango) => {
+      let texto: string;
+      try {
+        texto = abrir(c.proveedor, c.sobre);
+      } catch {
+        throw new ErrorProveedor('CredencialIlegible', 'No se pudo abrir la credencial.');
+      }
+      return armar(c.proveedor, { texto, tabla: c.tabla })(rango);
+    };
   }
-  await asegurarCola(boss);
-  await boss.work(COLA_COSTOS_PROVEEDORES, { localConcurrency: 1 }, async () => {
-    const resultados = await leerCostosProveedores(bd, lectores);
-    log(
-      `[costos] ${resultados
-        .map((r) => `${r.proveedor}: ${r.estado === 'LEIDO' ? `${r.filas} filas` : r.error}`)
-        .join(', ')}`,
-    );
-  });
-  await boss.schedule(COLA_COSTOS_PROVEEDORES, CRON_COSTOS, null, { tz: 'UTC' });
-  // Al arrancar, solo si alguna lectura tiene más de una hora: un contenedor que se reinicia en
-  // bucle no llama a los proveedores (ni a BigQuery, que cobra por consulta) en cada vuelta.
-  if (await hayQueLeer(bd, nombres as ProveedorIA[], new Date())) {
-    await boss.send(COLA_COSTOS_PROVEEDORES, null);
-  }
-  log(`[costos] se lee el gasto real de: ${nombres.join(', ')}.`);
-  return true;
+  if (Object.keys(lectores).length === 0) return [];
+  return leerCostosProveedores(bd, lectores, ahora, vigencias);
 }

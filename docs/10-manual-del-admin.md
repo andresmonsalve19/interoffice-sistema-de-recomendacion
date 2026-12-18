@@ -198,11 +198,20 @@ Al editar un prompt, recuerde:
 - **Por agente** y **Por modelo**: lo gastado hoy y en el periodo, las llamadas y los tokens.
 - **Conversaciones que más gastan** en el periodo, y cuánto se gastó fuera de una conversación (búsquedas, pruebas y evaluaciones).
 - **Lo que cobró cada proveedor**: el cobro real del periodo según la cuenta de OpenAI, Anthropic y Google, en la moneda de cada uno, junto a lo que calculó el sistema («Calculado»).
-  - El worker lo lee cada 6 horas.
+  - Se lee cada 6 horas, o al presionar «Leer ahora».
   - Los proveedores cuentan por día en hora UTC y tardan hasta un día en reportar, así que los últimos días pueden estar incompletos. La columna «Lectura» dice hasta qué día está completo.
   - De Google salen todos los servicios de la cuenta de facturación, cada uno aparte.
-  - «Sin conectar» quiere decir que el servidor no tiene la clave de ese proveedor (docs/05 §5).
-  - «La última lectura falló» puede ser una clave revocada o vencida.
+  - Lo «Calculado» sí se ve al momento, con cada mensaje, si el modelo tiene su precio en la pestaña Precios.
+- **Conectar los proveedores** (debajo de la tabla): una tarjeta por proveedor.
+  1. Presione **Conectar** en la tarjeta del proveedor. Se abre su guía paso a paso, con el enlace a su consola.
+  2. Siga los pasos para crear la clave de administrador. En Google son la exportación de la facturación a BigQuery y una cuenta de servicio.
+  3. Pegue la clave (en Google, el contenido del archivo `.json` y el nombre de la tabla) y presione **Conectar**. El panel le pide confirmar su identidad.
+  4. La tarjeta dice «Leyendo…» y en uno o dos minutos muestra lo cobrado.
+  - La clave se guarda cifrada y nadie la puede volver a ver, ni siquiera desde el panel: solo sus últimos 4 caracteres.
+  - Si pega la clave normal de la API, el panel avisa: para esto sirve solo la de administrador (OpenAI: `sk-admin-…`; Anthropic: `sk-ant-admin…`).
+  - **Cambiar clave** reemplaza la guardada. **Desconectar** la borra; lo ya leído se queda. En los dos casos, revoque la anterior en la consola del proveedor.
+  - Si la tarjeta dice **Falló**, debajo explica qué pasó; por ejemplo, que el proveedor rechazó la clave porque la revocaron.
+  - Hoy se conectan OpenAI, Anthropic y Google. Otro proveedor necesita un cambio de programación.
 - El tope, la proyección y las alertas siempre son del mes, sin importar el periodo elegido. Salen del cálculo del sistema, porque el cobro real llega tarde; para que no salgan en cero, registre los precios de los modelos.
 
 En **Presupuesto mensual** se fija:

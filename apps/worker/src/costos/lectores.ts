@@ -17,6 +17,8 @@
 import { createSign } from 'node:crypto';
 import { Prisma } from '@interoffice/db';
 import { z } from 'zod';
+import { TABLA_FACTURACION } from '@interoffice/shared';
+export { TABLA_FACTURACION };
 
 /** Lo que cobró un proveedor un día (UTC), por servicio ('' si no los separa). */
 export interface FilaCosto {
@@ -275,13 +277,6 @@ export function lectorAnthropic(clave: string, pedir: typeof fetch = fetch): Lee
 }
 
 // ── Google Cloud (BigQuery) ─────────────────────────────────────────────────────────────────
-
-/**
- * La tabla de la exportación estándar de la facturación: `proyecto.dataset.gcp_billing_export_v1_
- * <CUENTA>`. Se valida entera porque va dentro de la consulta (no puede ir como parámetro).
- */
-export const TABLA_FACTURACION =
-  /^([a-z][a-z0-9-]{4,61}[a-z0-9])\.([A-Za-z0-9_]{1,1024})\.(gcp_billing_export_v1_[A-Z0-9_]{1,64})$/;
 
 const esquemaCuentaServicio = z.object({
   type: z.literal('service_account'),
