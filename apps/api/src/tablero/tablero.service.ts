@@ -39,7 +39,7 @@ export interface PeriodoTablero {
   comparar: RangoDias | null;
 }
 
-/** Umbrales del diseño (provisionales, docs/11 §5 y context/12 B94 punto 21). */
+/** Umbrales del diseño, confirmados por el usuario (docs/11 §5 y context/12 B94 punto 21). */
 export const UMBRALES_TABLERO = {
   mensajesHastaCotizar: 15,
   diasParaLlamar: 7,

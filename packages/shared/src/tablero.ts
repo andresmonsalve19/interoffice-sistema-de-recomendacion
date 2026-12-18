@@ -6,7 +6,7 @@ import { VERSION_SEGUIMIENTO } from './identificacion.js';
  */
 
 /**
- * Correos al día del plan gratuito de Brevo, según el diseño del panel. Provisional
+ * Correos al día del plan gratuito de Brevo, 300 al día, confirmado por el usuario el 2026-12-18
  * (context/12 B94 punto 19): el saldo exacto lo da Brevo; esto es el total del día para el
  * porcentaje.
  */
