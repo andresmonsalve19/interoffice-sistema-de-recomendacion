@@ -84,7 +84,7 @@ Lo que se confirmó:
    - Lo revisa la API porque solo ella descifra las claves: el worker no recibe un secreto más.
    - Solo la API lo carga (`MonitorIaModule`, aparte de `IaModule`, que también usan las consolas), y solo con `MONITOR_IA=si`, que el compose pone cuando hay `KUMA_PUSH_IA`. La API no recibe la ficha.
 5. **La API no entra a la red `aviso-kuma`: el resultado va por la cola.**
-   - La API deja `{estado, mensaje}` en la cola `monitoreo.ia` (sin reintentos; vence al minuto). El worker, que ya está en `aviso-kuma`, lo valida (estado conocido, un texto de una línea y de hasta 200 caracteres), descarta lo de más de 4 minutos y se lo dice al monitor Push de `KUMA_PUSH_IA`.
+   - La API deja `{estado, mensaje}` en la cola `monitoreo.ia` (sin reintentos; uno que nadie atiende se borra a los 10 minutos). El worker, que ya está en `aviso-kuma`, lo valida (estado conocido, un texto de una línea y de hasta 200 caracteres), descarta lo de más de 4 minutos y se lo dice al monitor Push de `KUMA_PUSH_IA`.
    - Si la API o el worker se caen, Kuma deja de recibir latidos y avisa solo.
    - Por qué: la primera versión metía la API en `aviso-kuma`. La auditoría de seguridad encontró que, con dos redes compartidas, el DNS de Docker le daba a Caddy la IP de la API en `aviso-kuma`. La API solo reconoce a Caddy como proxy por su IP en `borde-api`, así que habría visto a todos los clientes con la IP de Caddy: cada límite por IP habría sido uno solo para todos (20 intentos fallidos bloqueaban el ingreso de todos los admins). La API, que es lo expuesto a internet, tampoco gana una red.
    - `infra/caddy/probar.sh` revisa que `aviso-kuma` sea solo de Caddy y el worker, y que Caddy y la API compartan solo `borde-api`.
