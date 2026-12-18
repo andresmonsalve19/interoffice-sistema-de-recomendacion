@@ -50,6 +50,7 @@ import {
   validarPresupuesto,
 } from '../../../../lib/gasto';
 import { type EstadoFlujo, TEXTO_OCUPADO, useGastoEnVivo } from '../../../../lib/gasto-en-vivo';
+import { textoDelError } from '../../../../lib/conexion-costos';
 import { ConexionesCosto } from './conexiones';
 import { AGENTE, esProveedor, NOMBRE_PROVEEDOR, PROVEEDORES } from '../../../../lib/ia';
 import {
@@ -343,7 +344,7 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
       idTitulo="titulo-gasto-real"
       ayuda={
         <>
-          El cobro real, leído de la cuenta de cada proveedor cada 6 horas o cuando lo pide.
+          El cobro real, leído de la cuenta de cada proveedor cada 6 horas o cuando usted lo pide.
           «Calculado» es lo que estima el sistema con los precios de la pestaña Precios. Los
           proveedores cuentan por día UTC y pueden tardar hasta un día en reportar: los últimos días
           pueden estar incompletos.
@@ -399,22 +400,29 @@ function GastoReal({ desde, hasta }: { desde: string; hasta: string }) {
                 </td>
                 <td className={`${TD} ${NUM}`}>{dolares(p.estimadoUsd)}</td>
                 <td className={`${TD} text-sm`}>
-                  {p.error ? (
+                  {!p.conexion ? (
+                    <span className="text-suave">
+                      {p.leido && p.leidoAt
+                        ? `Desconectado; se muestra lo último leído el ${fechaHora(p.leidoAt)}`
+                        : 'Sin conectar.'}
+                    </span>
+                  ) : p.pedidoAt && !p.pedidoAtrasado ? (
+                    <span className="text-suave">Leyendo…</span>
+                  ) : p.error ? (
                     <span className="text-error-texto">
-                      La última lectura falló{p.error.at ? ` (${fechaHora(p.error.at)})` : ''}.
+                      La última lectura falló{p.error.at ? ` (${fechaHora(p.error.at)})` : ''}:{' '}
+                      {textoDelError(p.error.tipo)}
                       {p.leido ? ' Se muestra lo de la anterior.' : ''}
                     </span>
                   ) : !p.leido ? (
-                    <span className="text-suave">
-                      {p.conexion ? 'Esperando la primera lectura.' : 'Sin conectar.'}
-                    </span>
+                    <span className="text-suave">Esperando la primera lectura.</span>
                   ) : (
                     <span className="text-suave">
                       {p.leidoAt ? `Leído el ${fechaHora(p.leidoAt)}` : 'Leído'}
+                      {/* «p. m.» ya termina en punto: el punto final solo tras la fecha del día. */}
                       {p.datosHasta
-                        ? `; datos hasta el ${diaCorto(p.datosHasta)} (los últimos días pueden cambiar)`
+                        ? `; datos hasta el ${diaCorto(p.datosHasta)} (los últimos días pueden cambiar).`
                         : ''}
-                      .
                     </span>
                   )}
                 </td>

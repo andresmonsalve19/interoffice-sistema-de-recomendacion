@@ -1,17 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 import { Dialogo } from '../../../../componentes/dialogo';
 import { ENLACE, Etiqueta } from '../../../../componentes/tabla';
 import { AreaTexto, AYUDA, Aviso, Boton, Campo, RegionMensaje } from '../../../../componentes/ui';
+import { ErrorPanel, segmento } from '../../../../lib/api';
 import { fechaHora } from '../../../../lib/catalogo';
-import { GUIAS, problemaRapido, textoDelError } from '../../../../lib/conexion-costos';
+import {
+  GUIAS,
+  type ProblemaConexion,
+  problemaRapido,
+  textoDelError,
+} from '../../../../lib/conexion-costos';
 import { useEnvio } from '../../../../lib/datos';
 import { resultadoDeError } from '../../../../lib/errores';
 import type { GastoProveedores } from '../../../../lib/gasto';
 import { NOMBRE_PROVEEDOR, type Proveedor, PROVEEDORES } from '../../../../lib/ia';
-import { ErrorPanel, segmento } from '../../../../lib/api';
 import { useSesion } from '../../../../lib/sesion';
 
 type Mensaje = { texto: string; tono: 'error' | 'info' | 'exito' };
@@ -19,6 +24,15 @@ type EstadoProveedor = GastoProveedores['proveedores'][number];
 
 /** Mientras hay una lectura pedida, la tabla se refresca cada tanto para mostrarla al llegar. */
 const REFRESCO_PEDIDO_MS = 20_000;
+/** Tras esto deja de refrescar solo y lo dice (el lector puede estar caído). */
+const TOPE_REFRESCO_MS = 10 * 60_000;
+/** El archivo .json de una cuenta de servicio mide unos 2,4 KB. */
+const MAX_ARCHIVO = 12_000;
+
+const conectado = (e: EstadoProveedor | null) => (e?.conexion ?? null) !== null;
+/** Una lectura en curso que el lector todavía puede atender. */
+const leyendo = (e: EstadoProveedor | null) =>
+  conectado(e) && (e?.pedidoAt ?? null) !== null && e?.pedidoAtrasado !== true;
 
 /**
  * Conectar la lectura del gasto real de cada proveedor (ADR-047): la guía paso a paso y el campo
@@ -32,21 +46,56 @@ export function ConexionesCosto({
   datos: GastoProveedores;
   recargar: () => void;
 }) {
-  const { pedir } = useSesion();
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
   // Los diálogos quedan montados: al cerrarse, el navegador devuelve el foco al botón que los abrió.
   const [abierto, setAbierto] = useState<'conectar' | 'desconectar' | null>(null);
   const [proveedor, setProveedor] = useState<Proveedor>(PROVEEDORES[0]);
   const enfocarAlRecargar = useRef<Proveedor | null>(null);
-  const { ocupado: leyendo, ejecutar } = useEnvio();
   const estadoDe = (de: Proveedor) => datos.proveedores.find((p) => p.proveedor === de) ?? null;
-  const pendiente = datos.proveedores.some((p) => p.pedidoAt !== null);
+  const pendientes = PROVEEDORES.filter((p) => leyendo(estadoDe(p)));
+  const hayPendientes = pendientes.length > 0;
 
+  // Refresco mientras se lee: solo con la pestaña a la vista y hasta un tope.
   useEffect(() => {
-    if (!pendiente) return;
-    const reloj = setInterval(recargar, REFRESCO_PEDIDO_MS);
+    if (!hayPendientes) return;
+    const inicio = Date.now();
+    const reloj = setInterval(() => {
+      if (Date.now() - inicio > TOPE_REFRESCO_MS) {
+        clearInterval(reloj);
+        setMensaje({
+          texto:
+            'La lectura está tardando más de lo normal. Vuelva a revisar más tarde; si sigue igual, avise a soporte técnico.',
+          tono: 'info',
+        });
+        return;
+      }
+      if (!document.hidden) recargar();
+    }, REFRESCO_PEDIDO_MS);
     return () => clearInterval(reloj);
-  }, [pendiente, recargar]);
+  }, [hayPendientes, recargar]);
+
+  // Cuando termina una lectura que se estaba esperando, se anuncia una vez (se ajusta durante el
+  // render, como recomienda React, en vez de en un efecto).
+  const clavePendientes = pendientes.join(',');
+  const [pendientesAntes, setPendientesAntes] = useState(clavePendientes);
+  if (pendientesAntes !== clavePendientes) {
+    setPendientesAntes(clavePendientes);
+    const de = PROVEEDORES.find(
+      (p) => pendientesAntes.split(',').includes(p) && !pendientes.includes(p),
+    );
+    const estado = de ? estadoDe(de) : null;
+    if (de && estado?.conexion) {
+      const nombre = NOMBRE_PROVEEDOR[de];
+      setMensaje(
+        estado.error
+          ? {
+              texto: `Falló la lectura de ${nombre}: ${textoDelError(estado.error.tipo)}`,
+              tono: 'error',
+            }
+          : { texto: `Ya se leyó lo que cobró ${nombre}.`, tono: 'exito' },
+      );
+    }
+  }
 
   // Tras desconectar, su botón desaparece: el foco pasa a «Conectar» de ese proveedor.
   useEffect(() => {
@@ -62,25 +111,10 @@ export function ConexionesCosto({
     setAbierto(accion);
   }
 
-  function leerAhora(de: Proveedor) {
-    void ejecutar(async () => {
-      setMensaje(null);
-      try {
-        await pedir(`ia/gasto/proveedores/${segmento(de)}/leer`, { metodo: 'POST' });
-        setMensaje({
-          texto: `Se pidió leer ${NOMBRE_PROVEEDOR[de]}. Tarda uno o dos minutos; esta tabla se actualiza sola.`,
-          tono: 'exito',
-        });
-        recargar();
-      } catch (falla) {
-        setMensaje(resultadoDeError(falla));
-      }
-    });
-  }
-
+  /** El mensaje se escribe después de cerrar el diálogo: con la página inerte no se anuncia. */
   function alTerminar(texto: string) {
     setAbierto(null);
-    setMensaje({ texto, tono: 'exito' });
+    requestAnimationFrame(() => setMensaje({ texto, tono: 'exito' }));
     recargar();
   }
 
@@ -91,9 +125,9 @@ export function ConexionesCosto({
       </h3>
       <p className={AYUDA}>
         Con una clave de administrador de cada proveedor, el sistema lee lo que cobró: cada 6 horas
-        o cuando presione «Leer ahora». Los proveedores lo reportan por día y con unas horas de
-        retraso. Lo «Calculado» sí se ve al momento, con cada mensaje, si el modelo tiene su precio
-        en la pestaña{' '}
+        o cuando usted presione «Leer ahora». Los proveedores lo reportan por día y con unas horas
+        de retraso. Lo «Calculado» sí se ve al momento, con cada mensaje, si el modelo tiene su
+        precio en la pestaña{' '}
         <Link href="/ia/precios" className={ENLACE}>
           Precios
         </Link>
@@ -101,12 +135,13 @@ export function ConexionesCosto({
       </p>
       {!datos.puedeConectar ? (
         <Aviso tono="advertencia" titulo="Todavía no se puede conectar">
-          El servidor aún no tiene la llave para guardar estas claves. Se crea sola al desplegar la
-          versión que trae esta función.
+          Esta función queda lista cuando se instale la versión nueva del sistema. Si ya se instaló
+          y sigue viendo este aviso, avísele a soporte técnico.
         </Aviso>
       ) : null}
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'exito'} />
       <ul
+        role="list"
         aria-labelledby="titulo-conectar-proveedores"
         className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-3.5"
       >
@@ -116,10 +151,12 @@ export function ConexionesCosto({
             proveedor={p}
             estado={estadoDe(p)}
             puedeConectar={datos.puedeConectar}
-            leyendo={leyendo}
             alConectar={() => abrir('conectar', p)}
             alDesconectar={() => abrir('desconectar', p)}
-            alLeer={() => leerAhora(p)}
+            alPedir={(m) => {
+              setMensaje(m);
+              recargar();
+            }}
           />
         ))}
       </ul>
@@ -146,7 +183,7 @@ export function ConexionesCosto({
         }}
         alFallar={(falla) => {
           setAbierto(null);
-          setMensaje(resultadoDeError(falla));
+          requestAnimationFrame(() => setMensaje(resultadoDeError(falla)));
           if (falla instanceof ErrorPanel && falla.estado === 404) {
             enfocarAlRecargar.current = proveedor;
             recargar();
@@ -161,42 +198,61 @@ function TarjetaConexion({
   proveedor,
   estado,
   puedeConectar,
-  leyendo,
   alConectar,
   alDesconectar,
-  alLeer,
+  alPedir,
 }: {
   proveedor: Proveedor;
   estado: EstadoProveedor | null;
   puedeConectar: boolean;
-  leyendo: boolean;
   alConectar: () => void;
   alDesconectar: () => void;
-  alLeer: () => void;
+  alPedir: (mensaje: Mensaje) => void;
 }) {
+  const { pedir } = useSesion();
+  // Uno por tarjeta: pedir la lectura de un proveedor no ocupa los botones de los demás.
+  const { ocupado, ejecutar } = useEnvio();
   const nombre = NOMBRE_PROVEEDOR[proveedor];
   const idTitulo = `conexion-${proveedor.toLowerCase()}`;
   const conexion = estado?.conexion ?? null;
-  const error = estado?.error ?? null;
+  const enCurso = leyendo(estado);
+  const error = conexion && !enCurso ? (estado?.error ?? null) : null;
+
+  function leerAhora() {
+    void ejecutar(async () => {
+      try {
+        await pedir(`ia/gasto/proveedores/${segmento(proveedor)}/leer`, { metodo: 'POST' });
+        alPedir({
+          texto: `Se pidió la lectura de ${nombre}. Tarda uno o dos minutos; la tabla de arriba se actualiza sola.`,
+          tono: 'info',
+        });
+      } catch (falla) {
+        alPedir(resultadoDeError(falla));
+      }
+    });
+  }
+
   return (
     <li
       aria-labelledby={idTitulo}
       className="flex flex-col gap-2.5 rounded-xl border border-filete p-4"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
         <h4 id={idTitulo} className="font-sans text-[16px] font-bold text-tinta">
           {nombre}
         </h4>
         {!conexion ? (
           <Etiqueta tono="apagado">Sin conectar</Etiqueta>
-        ) : estado?.pedidoAt ? (
+        ) : enCurso ? (
           <Etiqueta>Leyendo…</Etiqueta>
+        ) : estado?.pedidoAtrasado ? (
+          <Etiqueta tono="alerta">Sin respuesta</Etiqueta>
         ) : error ? (
           <Etiqueta tono="error">Falló</Etiqueta>
         ) : estado?.leido ? (
           <Etiqueta tono="bien">Conectado</Etiqueta>
         ) : (
-          <Etiqueta>Esperando la primera lectura</Etiqueta>
+          <Etiqueta>Sin leer aún</Etiqueta>
         )}
       </div>
       <p className="text-[13px] leading-normal text-suave">
@@ -216,7 +272,12 @@ function TarjetaConexion({
           </>
         )}
       </p>
-      {conexion && error && !estado?.pedidoAt ? (
+      {conexion && estado?.pedidoAtrasado ? (
+        <p className="text-[13px] leading-normal font-semibold text-aviso-texto">
+          El lector del gasto no respondió. Puede pedir la lectura otra vez; si sigue igual, avise a
+          soporte técnico.
+        </p>
+      ) : error ? (
         <p className="text-[13px] leading-normal font-semibold text-error-texto">
           {textoDelError(error.tipo)}
         </p>
@@ -230,15 +291,17 @@ function TarjetaConexion({
           onClick={alConectar}
         >
           {conexion ? 'Cambiar clave' : 'Conectar'}
-          <span className="sr-only"> {nombre}</span>
+          <span className="sr-only"> de {nombre}</span>
         </Boton>
         {conexion ? (
           <>
+            {/* Sin `disabled`: un botón deshabilitado pierde el foco (WCAG 2.4.3). */}
             <Boton
               variante="secundario"
               tamano="chico"
-              disabled={leyendo || estado?.pedidoAt !== null}
-              onClick={alLeer}
+              ocupado={ocupado || enCurso}
+              textoOcupado="Leyendo…"
+              onClick={leerAhora}
             >
               Leer ahora<span className="sr-only"> {nombre}</span>
             </Boton>
@@ -274,35 +337,55 @@ function Conectar({
   // Sin tocarla, la tabla de Google que ya estaba (no es secreta).
   const [tablaEditada, setTablaEditada] = useState<string | null>(null);
   const tabla = tablaEditada ?? conexion?.tabla ?? '';
-  const [errorCampo, setErrorCampo] = useState<string | null>(null);
+  const [errores, setErrores] = useState<{ credencial?: string; tabla?: string }>({});
   const [mensaje, setMensaje] = useState<Mensaje | null>(null);
+  const [archivo, setArchivo] = useState<string | null>(null);
   const { ocupado, ejecutar } = useEnvio();
+  const formulario = useRef<HTMLDivElement>(null);
 
   /** La clave no se queda en la memoria de la página más de lo necesario. */
   function cerrar() {
     setTexto('');
     setTablaEditada(null);
-    setErrorCampo(null);
+    setArchivo(null);
+    setErrores({});
     setMensaje(null);
     alCerrar();
   }
 
+  function avisar(problema: ProblemaConexion) {
+    setErrores({ [problema.campo]: problema.texto });
+    setMensaje({ texto: `Revise lo que escribió: ${problema.texto}`, tono: 'error' });
+    requestAnimationFrame(() =>
+      formulario.current?.querySelector<HTMLElement>(`[name="${problema.campo}"]`)?.focus(),
+    );
+  }
+
+  function elegirArchivo(evento: ChangeEvent<HTMLInputElement>) {
+    const elegido = evento.target.files?.[0];
+    evento.target.value = '';
+    if (!elegido) return;
+    if (elegido.size > MAX_ARCHIVO) {
+      avisar({ campo: 'credencial', texto: 'Ese archivo es demasiado grande para ser la clave.' });
+      return;
+    }
+    void elegido.text().then((contenido) => {
+      setTexto(contenido);
+      setArchivo(elegido.name);
+      setErrores({});
+    });
+  }
+
   function conectar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const campo = evento.currentTarget.querySelector<HTMLElement>('[name="credencial"]');
-    const avisar = (problema: string) => {
-      setErrorCampo(problema);
-      setMensaje({ texto: `Revise lo que pegó: ${problema}`, tono: 'error' });
-      requestAnimationFrame(() => campo?.focus());
-    };
     void ejecutar(async () => {
       setMensaje(null);
-      const problema = problemaRapido(proveedor, texto, tabla);
+      const problema = problemaRapido(proveedor, texto, tabla, conexion !== null);
       if (problema) {
         avisar(problema);
         return;
       }
-      setErrorCampo(null);
+      setErrores({});
       try {
         const r = await pedir<{ ultimos4: string }>(
           `ia/gasto/proveedores/${segmento(proveedor)}/conexion`,
@@ -314,12 +397,14 @@ function Conectar({
         );
         setTexto('');
         setTablaEditada(null);
+        setArchivo(null);
         alConectar(
           `${nombre} quedó conectado (termina en …${r.ultimos4}). La primera lectura llega en uno o dos minutos.`,
         );
       } catch (falla) {
         if (falla instanceof ErrorPanel && falla.estado === 400) {
-          avisar(falla.message);
+          const deLaTabla = guia.conTabla && /tabla/i.test(falla.message);
+          avisar({ campo: deLaTabla ? 'tabla' : 'credencial', texto: falla.message });
         } else {
           setMensaje(resultadoDeError(falla));
         }
@@ -327,13 +412,21 @@ function Conectar({
     });
   }
 
+  const titulo = conexion ? `Cambiar la clave de ${nombre}` : `Conectar el gasto real de ${nombre}`;
+  const descripcion = conexion
+    ? `Siga la guía para crear una clave nueva. La que termina en …${conexion.ultimos4} se reemplaza: revóquela después en la consola de ${nombre}.`
+    : guia.conTabla
+      ? 'Siga estos pasos una sola vez. El archivo se guarda cifrado y después solo se ven los últimos 4 caracteres de la cuenta.'
+      : 'Siga estos pasos una sola vez. La clave se guarda cifrada y después solo se ven sus últimos 4 caracteres.';
+
   return (
     <Dialogo
       abierto={abierto}
       tamano="ancho"
       icono="llave"
-      titulo={conexion ? `Cambiar la clave de ${nombre}` : `Conectar el gasto real de ${nombre}`}
-      descripcion="Siga estos pasos una sola vez. La clave se guarda cifrada y después solo se ven sus últimos 4 caracteres."
+      enfocarTitulo
+      titulo={titulo}
+      descripcion={descripcion}
       alCerrar={cerrar}
       alEnviar={conectar}
       ocupado={ocupado}
@@ -348,7 +441,7 @@ function Conectar({
         </>
       }
     >
-      <ol className="m-0 flex list-none flex-col gap-3 p-0 [overflow-wrap:anywhere]">
+      <ol role="list" className="m-0 flex list-none flex-col gap-3 p-0 [overflow-wrap:anywhere]">
         {guia.pasos.map((paso, i) => (
           <li key={i} className="flex gap-3 text-[15px] leading-normal text-tinta">
             <span
@@ -370,6 +463,7 @@ function Conectar({
                     className={ENLACE}
                   >
                     {paso.enlace.texto}
+                    <span aria-hidden="true"> ↗</span>
                     <span className="sr-only"> (se abre en otra pestaña)</span>
                   </a>
                 </>
@@ -379,56 +473,79 @@ function Conectar({
         ))}
       </ol>
       <Aviso tono="info">{guia.nota}</Aviso>
-      {guia.conTabla ? (
-        // Los nombres de las tablas son una sola palabra larga: que se partan en el celular.
-        <div className="flex flex-col gap-4 [overflow-wrap:anywhere]">
-          <AreaTexto
+      {/* Los nombres de las tablas son una sola palabra larga: que se partan en el celular. */}
+      <div ref={formulario} className="flex flex-col gap-4 [overflow-wrap:anywhere]">
+        {guia.conTabla ? (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <label
+                className={`inline-flex min-h-11 cursor-pointer items-center rounded-boton border-[1.5px] border-indigo bg-white px-[18px] text-[15px] font-semibold text-indigo hover:bg-lila has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accion-osc`}
+              >
+                Elegir el archivo .json
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={elegirArchivo}
+                />
+              </label>
+              <span className="text-[13px] text-suave" aria-live="polite">
+                {archivo ? `Elegido: ${archivo}` : 'Ningún archivo elegido.'}
+              </span>
+            </div>
+            <AreaTexto
+              etiqueta={guia.etiquetaCampo}
+              name="credencial"
+              rows={4}
+              codigo
+              autoComplete="off"
+              spellCheck={false}
+              value={texto}
+              onChange={(e) => {
+                setTexto(e.target.value);
+                setArchivo(null);
+              }}
+              error={errores.credencial ?? null}
+              ayuda={
+                conexion
+                  ? `${guia.ayudaCampo} Déjelo vacío para conservar la cuenta guardada y cambiar solo la tabla.`
+                  : guia.ayudaCampo
+              }
+            />
+            <Campo
+              etiqueta="Nombre de la tabla en BigQuery"
+              name="tabla"
+              autoComplete="off"
+              spellCheck={false}
+              value={tabla}
+              onChange={(e) => setTablaEditada(e.target.value)}
+              error={errores.tabla ?? null}
+              ayuda="Por ejemplo: mi-proyecto.facturacion.gcp_billing_export_v1_01A2B3_C4D5E6_F7G8H9"
+            />
+          </>
+        ) : (
+          <Campo
             etiqueta={guia.etiquetaCampo}
             name="credencial"
-            rows={5}
-            codigo
-            autoComplete="off"
+            // Con puntos y sin ser «password»: el gestor de contraseñas no ofrece guardarla. Si el
+            // navegador no sabe enmascarar, queda como contraseña de un solo uso.
+            type={enmascarable() ? 'text' : 'password'}
+            enmascarado
+            autoComplete={enmascarable() ? 'off' : 'one-time-code'}
+            autoCapitalize="off"
+            autoCorrect="off"
             spellCheck={false}
+            data-1p-ignore=""
+            data-lpignore="true"
+            data-bwignore=""
+            data-form-type="other"
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
-            error={errorCampo}
+            error={errores.credencial ?? null}
             ayuda={guia.ayudaCampo}
           />
-          <Campo
-            etiqueta="Nombre de la tabla en BigQuery"
-            name="tabla"
-            autoComplete="off"
-            spellCheck={false}
-            value={tabla}
-            onChange={(e) => setTablaEditada(e.target.value)}
-            ayuda="Por ejemplo: mi-proyecto.facturacion.gcp_billing_export_v1_01A2B3_C4D5E6_F7G8H9"
-          />
-        </div>
-      ) : (
-        <Campo
-          etiqueta={guia.etiquetaCampo}
-          name="credencial"
-          // Con puntos y sin ser «password»: el gestor de contraseñas no ofrece guardarla.
-          type={enmascarable() ? 'text' : 'password'}
-          enmascarado
-          autoComplete="off"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          data-1p-ignore=""
-          data-lpignore="true"
-          data-bwignore=""
-          data-form-type="other"
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          error={errorCampo}
-          ayuda={
-            conexion
-              ? `${guia.ayudaCampo} Reemplaza la que termina en …${conexion.ultimos4}; revoque la anterior en la consola de ${nombre}.`
-              : guia.ayudaCampo
-          }
-        />
-      )}
+        )}
+      </div>
       <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
     </Dialogo>
   );

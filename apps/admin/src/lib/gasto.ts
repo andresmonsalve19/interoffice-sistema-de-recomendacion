@@ -362,6 +362,8 @@ export interface GastoProveedores {
     conexion: { ultimos4: string; tabla: string | null; actualizadoAt: string } | null;
     /** «Leer ahora» pendiente. */
     pedidoAt: string | null;
+    /** Pendiente hace más de 5 minutos: el lector no está respondiendo. */
+    pedidoAtrasado: boolean;
     leido: boolean;
     leidoAt: string | null;
     datosHasta: string | null;

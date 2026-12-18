@@ -1,6 +1,8 @@
 /**
  * Lo que se pide para conectar la lectura del gasto real de un proveedor desde el panel (ADR-047).
- * Lo usan el panel (para avisar antes de enviar) y la API (que manda). Sin dependencias de Node.
+ * Lo usa la API, que manda. El panel no depende de este paquete y repite solo lo más común para
+ * avisar antes de enviar (`apps/admin/src/lib/conexion-costos.ts`): si cambia un prefijo, cambiarlo
+ * en los dos.
  */
 
 export type ProveedorCosto = 'OPENAI' | 'ANTHROPIC' | 'GOOGLE';

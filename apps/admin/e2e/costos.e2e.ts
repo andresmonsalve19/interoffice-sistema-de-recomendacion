@@ -36,7 +36,7 @@ test.afterAll(async () => {
   await pagina.close();
 });
 
-test('conecta OpenAI con la guía, pide leer y lo desconecta', async () => {
+test('conecta OpenAI con la guía, queda leyendo y lo desconecta', async () => {
   await pagina.goto('/ia/gasto');
   const tarjetas = pagina.getByRole('list', { name: 'Conectar los proveedores' });
   await expect(tarjetas).toBeVisible();
@@ -49,8 +49,12 @@ test('conecta OpenAI con la guía, pide leer y lo desconecta', async () => {
     await expect(openai.getByText('Sin conectar')).toBeVisible();
   }
 
-  await openai.getByRole('button', { name: 'Conectar OpenAI' }).click();
+  await openai.getByRole('button', { name: 'Conectar de OpenAI' }).click();
   const guia = pagina.getByRole('dialog', { name: 'Conectar el gasto real de OpenAI' });
+  // La guía se lee antes de llenar: el foco empieza en el título.
+  await expect(
+    guia.getByRole('heading', { name: 'Conectar el gasto real de OpenAI' }),
+  ).toBeFocused();
   await expect(guia.getByRole('listitem')).toHaveCount(4);
   await expect(
     guia.getByRole('link', { name: /Abrir las claves de administrador de OpenAI/ }),
@@ -67,16 +71,19 @@ test('conecta OpenAI con la guía, pide leer y lo desconecta', async () => {
   await confirmarIdentidad();
   await expect(pagina.getByText('OpenAI quedó conectado (termina en …fin9)')).toBeVisible();
   await expect(openai.getByText('…fin9')).toBeVisible();
-  await expect(openai.getByText('Leyendo…')).toBeVisible();
-  // Recién conectado ya quedó pedida la lectura.
-  await expect(openai.getByRole('button', { name: 'Leer ahora OpenAI' })).toBeDisabled();
+  // Recién conectado ya quedó pedida la lectura: el botón lo dice y no pierde el foco.
+  await expect(openai.getByRole('button', { name: 'Leyendo…' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
   await expect(pagina.getByText(CLAVE_ADMIN)).toHaveCount(0);
 
   await openai.getByRole('button', { name: 'Desconectar OpenAI' }).click();
   const confirmar = pagina.getByRole('alertdialog', { name: '¿Desconectar OpenAI?' });
   await expect(confirmar.getByText('…fin9')).toBeVisible();
   await confirmar.getByRole('button', { name: 'Desconectar' }).click();
+  await confirmarIdentidad();
   await expect(pagina.getByText('OpenAI quedó desconectado.', { exact: false })).toBeVisible();
   await expect(openai.getByText('Sin conectar')).toBeVisible();
-  await expect(openai.getByRole('button', { name: 'Conectar OpenAI' })).toBeFocused();
+  await expect(openai.getByRole('button', { name: 'Conectar de OpenAI' })).toBeFocused();
 });
