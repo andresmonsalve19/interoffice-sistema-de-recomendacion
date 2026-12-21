@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptada
 - **Fecha:** 2026-12-21
-- **Cambia en parte:** [ADR-007](007-autorizacion-del-admin.md) y [ADR-013](013-configuracion-de-ia.md) (qué pide confirmar la identidad), [ADR-008](008-crud-del-admin-e-imagenes.md) (las listas 1 y 2 dejan de ser las únicas), [ADR-042](042-configuracion-en-la-bd.md) (el `.env` deja de frenar los interruptores de la IA), [ADR-045](045-autorizacion-de-datos-y-seguimiento.md) (los textos legales salen de la BD) y [ADR-050](050-destinatarios-de-los-correos-y-contactar-asesor.md) (WhatsApp sin el número y con nombre)
+- **Cambia en parte:** [ADR-007](007-autorizacion-del-admin.md) y [ADR-013](013-configuracion-de-ia.md) y [ADR-028](028-aprobacion-de-propuestas.md) (qué pide confirmar la identidad), [ADR-008](008-crud-del-admin-e-imagenes.md) (las listas 1 y 2 dejan de ser las únicas), [ADR-042](042-configuracion-en-la-bd.md) (el `.env` deja de frenar los interruptores de la IA), [ADR-045](045-autorizacion-de-datos-y-seguimiento.md) (los textos legales salen de la BD) y [ADR-050](050-destinatarios-de-los-correos-y-contactar-asesor.md) (WhatsApp sin el número y con nombre)
 - **Relacionado:** [docs/03 §52](../03-seguridad.md), [docs/10](../10-manual-del-admin.md), [context/12 B100](../../context/12-pendientes-y-preguntas.md)
 
 ## Contexto

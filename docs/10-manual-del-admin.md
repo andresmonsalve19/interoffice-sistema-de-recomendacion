@@ -284,7 +284,7 @@ Después decida:
 - **«Aprobar y publicar»** activa la versión nueva. Pide confirmar su identidad. Se puede aprobar hasta 30 días después de medida (plazo provisional, [context/12 B71](../context/12-pendientes-y-preguntas.md)). Además, desde la medición no pueden haber cambiado los prompts activos de ningún agente, los modelos, el set dorado ni la memoria de casos. Si algo cambió, el panel lo indica: recházela y pida que corran el optimizador otra vez.
 - **«Rechazar»** descarta la versión. El prompt activo no cambia.
 
-Si una versión aprobada no funciona bien, en **Revisión** de la misma propuesta, mientras siga activa, «Volver a la versión N» vuelve a la anterior. Pide confirmar su identidad. También se puede activar otra versión desde la página del agente.
+Si una versión aprobada no funciona bien, en **Revisión** de la misma propuesta, mientras siga activa, «Volver a la versión N» vuelve a la anterior, sin pedir confirmar su identidad. También se puede activar otra versión desde la página del agente.
 
 ### Memoria de casos exitosos
 
@@ -420,7 +420,7 @@ Razón social, sitio web, bodega, correo de comercial y los asesores comerciales
 
 - **Correo que recibe las respuestas:** cuando un cliente responde el correo de su cotización, la respuesta llega aquí. Vacío, llega a comercial.
 - Si el servidor tiene los dominios de la empresa en `DOMINIOS_CORREO_EMPRESA`, el correo de comercial y el de respuestas solo pueden ser de esos dominios; el panel lo dice en el campo.
-- **Mensaje de WhatsApp:** el texto que aparece ya escrito cuando el cliente toca WhatsApp. En el computador abre WhatsApp Web y en el celular, la aplicación. `{nombre}` es el nombre del cliente y `{cotizacion}`, el número de la cotización que pidió en esa visita; si falta un dato, se quita esa parte de la frase.
+- **Mensaje de WhatsApp:** el texto que aparece ya escrito cuando el cliente toca «Hablar con …». En el computador abre WhatsApp Web y en el celular, la aplicación. `{nombre}` es el nombre del cliente y `{cotizacion}`, el número de la cotización que pidió en esa visita; si falta un dato, se quita esa parte de la frase.
 - La copia oculta de las cotizaciones, que estaba aquí, ahora está en **Correos**, en «Cotización al cliente». El correo que tenía guardado ya quedó allá.
 
 ### Cotizaciones
