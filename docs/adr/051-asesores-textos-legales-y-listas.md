@@ -31,6 +31,7 @@ El 2026-12-21, después de publicar la v0.26.0, el usuario pidió:
 - Cada asesor tiene el enlace de WhatsApp y un botón «Llamar». Ninguno muestra el número.
 - Los nombres de los dos asesores de hoy los pone el usuario en el panel. Mientras tanto, el sitio dice «Hablar con un asesor».
 - En el PDF y en los correos sale el nombre y el número («NOMBRE: 313 529 34 49»). En el chat, solo «Hablar con NOMBRE».
+- El chat sigue bajando solo cuando el cliente envía un mensaje y mientras Offi responde, si el cliente ya estaba al final. Escribir y abrir «Hablar con un asesor» no lo mueven (lo confirmó el usuario después de la revisión).
 
 ## Decisión
 
