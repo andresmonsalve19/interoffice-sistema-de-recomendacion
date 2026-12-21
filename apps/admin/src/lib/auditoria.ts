@@ -136,6 +136,7 @@ export const NOMBRE_ACCION: Record<string, string> = {
   'presupuesto_ia.cambiado': 'Presupuesto de IA cambiado',
   'ajustes_comercial.creados': 'Copia de cotizaciones configurada',
   'ajustes_comercial.cambiados': 'Copia de cotizaciones cambiada',
+  'ajustes.destinatarios_cambiados': 'Destinatarios de un correo cambiados',
   'conversacion.consultada': 'Conversación consultada',
   'tablero.clientes_consultados': 'Listas de clientes del tablero consultadas',
   'tablero.descargado': 'Tablero descargado en Excel',

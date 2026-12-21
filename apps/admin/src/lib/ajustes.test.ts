@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aBorrador,
+  aBorradorDestinos,
   cuerpoGrupo,
   type DefinicionCorreo,
   type Definiciones,
@@ -8,6 +9,9 @@ import {
   erroresGrupo,
   hayCambios,
   insertar,
+  leerDestinos,
+  mismosDestinos,
+  problemasDestinos,
   problemasEditor,
   rellenar,
   textoOriginalDe,
@@ -60,6 +64,9 @@ describe('formularios de Configuración', () => {
     expect(errorCampo(empresa['otroTelefonoComercial']!, '')).toBeNull();
     expect(errorCampo(empresa['razonSocial']!, '  ')).toMatch(/vacío/);
     expect(errorCampo(empresa['razonSocial']!, 'x'.repeat(121))).toMatch(/hasta 120/);
+    const whatsapp = empresa['textoWhatsapp']!;
+    expect(errorCampo(whatsapp, 'Hola, soy {nombre}.')).toBeNull();
+    expect(errorCampo(whatsapp, 'Hola, soy {documento}.')).toMatch(/\{nombre\}, \{cotizacion\}/);
     const importaciones = GRUPOS_AJUSTES['importaciones']!;
     const errores = erroresGrupo(importaciones, {
       ...aBorrador(originales(importaciones)),
@@ -116,5 +123,29 @@ describe('editor de correos', () => {
     });
     expect(insertar('Hola mundo', 5, 10, '{x}')).toEqual({ texto: 'Hola {x}', cursor: 8 });
     expect(insertar('abc', 99, 99, '{x}')).toEqual({ texto: 'abc{x}', cursor: 6 });
+  });
+});
+
+describe('destinatarios de un correo (ADR-050)', () => {
+  const vacio = { para: '', cc: '', cco: '' };
+
+  it('lee los correos separados por comas, punto y coma o renglones, y vuelve a lo mismo', () => {
+    const destinos = leerDestinos({ ...vacio, para: ' Ana@x.co, luis@x.co;\nana2@x.co ,' });
+    expect(destinos).toEqual({ para: ['ana@x.co', 'luis@x.co', 'ana2@x.co'], cc: [], cco: [] });
+    expect(leerDestinos(aBorradorDestinos(destinos))).toEqual(destinos);
+    expect(mismosDestinos(destinos, { ...destinos, cc: ['z@x.co'] })).toBe(false);
+  });
+
+  it('marca el campo con un correo mal escrito, repetido o de más', () => {
+    expect(problemasDestinos({ para: 'a@x.co', cc: 'b@x.co', cco: '' }, 10)).toEqual({});
+    expect(problemasDestinos({ ...vacio, para: 'a@x.co, sin-arroba' }, 10)).toEqual({
+      para: '«sin-arroba» no es un correo válido.',
+    });
+    expect(problemasDestinos({ ...vacio, cc: 'a@x.co', cco: 'A@x.co' }, 10)).toEqual({
+      cco: 'a@x.co está repetido: escríbalo una sola vez.',
+    });
+    expect(problemasDestinos({ ...vacio, cco: 'a@x.co, b@x.co' }, 1)).toEqual({
+      cco: 'Escriba hasta 1 correos.',
+    });
   });
 });

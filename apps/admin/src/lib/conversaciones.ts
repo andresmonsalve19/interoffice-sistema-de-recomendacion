@@ -260,6 +260,10 @@ export interface CotizacionDetalle extends Omit<
   enviadaA: string[];
   /** Copia oculta a comercial fijada al cotizar; `null` si no la hubo. */
   copiaA: string | null;
+  /** Los demás destinatarios de Configuración → Correos al cotizar (ADR-050). */
+  otrosPara: string[];
+  cc: string[];
+  cco: string[];
   items: {
     id: string;
     codigo: string | null;

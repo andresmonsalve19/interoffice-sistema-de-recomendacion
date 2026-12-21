@@ -13,7 +13,8 @@ export type IdCorreo =
   | 'enlace_recuperacion'
   | 'contrasena_cambiada'
   | 'cotizacion'
-  | 'alerta_gasto';
+  | 'alerta_gasto'
+  | 'solicitud_asesor';
 
 export type Interruptor = 'evaluador' | 'comentariosOptimizador' | 'memoriaDesdeConversacion';
 
@@ -26,6 +27,7 @@ export type DefinicionAjuste =
       opcional?: true;
       correo?: true;
       telefono?: true;
+      variables?: string[];
     }
   | { tipo: 'interruptor'; original: boolean };
 
@@ -43,7 +45,18 @@ export interface DefinicionCorreo {
   requerida: string;
   porque: string;
   adjunto: string | null;
+  destinos: {
+    /** Quien lo recibe siempre; `null` si solo los que escriba el admin. */
+    fijo: string | null;
+    /** Por qué no admite más destinatarios; `null` si los admite. */
+    bloqueo: string | null;
+    ayuda: string;
+  };
 }
+
+/** A quién más llega un correo (ADR-050). */
+export type CampoDestinos = 'para' | 'cc' | 'cco';
+export type DestinosCorreo = Record<CampoDestinos, string[]>;
 
 export interface TextoCorreo {
   asuntos: string[];
@@ -53,20 +66,16 @@ export interface TextoCorreo {
 /** Lo que devuelve `GET /admin-api/configuracion`. */
 export interface TodoAjustes {
   grupos: Record<NombreGrupo, Record<string, ValorAjuste>>;
-  correos: Record<IdCorreo, { texto: TextoCorreo; editado: boolean }>;
+  correos: Record<IdCorreo, { texto: TextoCorreo; editado: boolean; destinos: DestinosCorreo }>;
   /** Interruptores de la IA que el `.env` del servidor deja apagados. */
   frenos: Record<Interruptor, boolean>;
   autorizacion: { texto: string; version: string };
   definiciones: {
     grupos: Record<NombreGrupo, Record<string, DefinicionAjuste>>;
     correos: Record<IdCorreo, DefinicionCorreo>;
+    /** Direcciones que admite cada campo de los destinatarios. */
+    maxDestinos: number;
   };
-}
-
-/** Lo que devuelve `GET /admin-api/configuracion/comercial`. */
-export interface AjustesComercial {
-  correoCopiaCotizaciones: string | null;
-  updatedAt: string | null;
 }
 
 /** Los valores de un formulario: los números y los textos como se escriben. */
@@ -99,6 +108,10 @@ export function errorCampo(def: DefinicionAjuste, valor: string | boolean): stri
   }
   if (texto === '') return def.opcional ? null : 'Este campo no puede quedar vacío.';
   if (texto.length > def.max) return `Escriba hasta ${def.max} caracteres.`;
+  const { variables } = def;
+  if (variables && variablesEn(texto).some((v) => !variables.includes(v))) {
+    return `Use solo estas palabras entre llaves: ${variables.map((v) => `{${v}}`).join(', ')}.`;
+  }
   return null;
 }
 
@@ -198,6 +211,60 @@ export function problemasEditor(def: DefinicionCorreo, texto: TextoCorreo): stri
 /** Un enlace o dirección web escrita a mano (igual que en shared). */
 const ENLACE_A_MANO =
   /\b(?:https?:\/\/|www\.)|\b[a-z0-9-]+\.(?:com|co|net|org|tech|io|info|biz|xyz|link|ly|me|app)\b(?![@.\w])/i;
+
+// ─── Destinatarios de un correo (ADR-050) ───────────────────────────────────────────────────
+
+/** Lo que se escribe en cada campo: los correos separados por comas. */
+export type BorradorDestinos = Record<CampoDestinos, string>;
+export type ErroresDestinos = Partial<Record<CampoDestinos, string | undefined>>;
+const CAMPOS: readonly CampoDestinos[] = ['para', 'cc', 'cco'];
+
+export function aBorradorDestinos(destinos: DestinosCorreo): BorradorDestinos {
+  return {
+    para: destinos.para.join(', '),
+    cc: destinos.cc.join(', '),
+    cco: destinos.cco.join(', '),
+  };
+}
+
+/** Los correos escritos: separados por comas, punto y coma o espacios, en minúsculas. */
+function correosDe(texto: string): string[] {
+  return texto
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+    .map((correo) => correo.toLowerCase());
+}
+
+export function leerDestinos(borrador: BorradorDestinos): DestinosCorreo {
+  return {
+    para: correosDe(borrador.para),
+    cc: correosDe(borrador.cc),
+    cco: correosDe(borrador.cco),
+  };
+}
+
+export function mismosDestinos(a: DestinosCorreo, b: DestinosCorreo): boolean {
+  return CAMPOS.every((campo) => a[campo].join() === b[campo].join());
+}
+
+/** El error de cada campo: un correo mal escrito, repetido o de más (la API los revisa igual). */
+export function problemasDestinos(borrador: BorradorDestinos, maximo: number): ErroresDestinos {
+  const errores: ErroresDestinos = {};
+  const vistos = new Set<string>();
+  const destinos = leerDestinos(borrador);
+  for (const campo of CAMPOS) {
+    const malo = destinos[campo].find((c) => !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(c));
+    const repetido = destinos[campo].find((c) => {
+      const ya = vistos.has(c);
+      vistos.add(c);
+      return ya;
+    });
+    if (malo) errores[campo] = `«${malo}» no es un correo válido.`;
+    else if (repetido) errores[campo] = `${repetido} está repetido: escríbalo una sola vez.`;
+    else if (destinos[campo].length > maximo) errores[campo] = `Escriba hasta ${maximo} correos.`;
+  }
+  return errores;
+}
 
 /** El texto con que vino el correo. */
 export function textoOriginalDe(def: DefinicionCorreo): TextoCorreo {
