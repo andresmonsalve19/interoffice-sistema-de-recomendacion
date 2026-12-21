@@ -108,13 +108,18 @@ export const CAMPOS_AUDITABLES = {
   SalesConfig: ['copia'],
   // Configuración (etapa 7, ADR-042): los valores de cada grupo y el texto de los correos. Los
   // correos y teléfonos de la empresa llegan enmascarados (AjustesService.paraAuditoria).
+  // Textos legales (ADR-051): el texto completo queda en su tabla, que tampoco se borra.
+  TextoLegal: ['version'],
   Ajuste: [
     'razonSocial',
     'sitioWeb',
     'direccionBodega',
     'correoComercial',
+    // Los teléfonos sueltos son de hasta la 0.26: quedan para leer las entradas viejas.
     'telefonoComercial',
     'otroTelefonoComercial',
+    // Los asesores: la inicial y los últimos 4 dígitos de cada uno (lo arma AjustesService).
+    'asesores',
     'correoRespuestas',
     'textoWhatsapp',
     'textoSobreStock',

@@ -15,7 +15,7 @@ import {
   Selector,
   Tarjeta,
 } from '../componentes/ui';
-import { mensajeDe, pedirApi } from '../lib/api';
+import { ErrorApi, esError, mensajeDe, pedirApi } from '../lib/api';
 import {
   AYUDA_CONTRASENA_NUEVA,
   DOCUMENTOS_POR_TIPO,
@@ -46,7 +46,13 @@ import { contarVisita } from '../lib/datos-tablero';
 import { AVISO_FIN_SESION, olvidarFinSesion, tomarAvisoFinSesion } from '../lib/fin-sesion';
 import { avisarCambioSesion, type EstadoIdentificacion, leerSesion } from '../lib/sesion';
 import { TextoAutorizacion } from '../componentes/autorizacion';
-import { AUTORIZACION_DATOS, SEGUIMIENTO_COMERCIAL } from '../lib/textos';
+import {
+  AUTORIZACION_DATOS,
+  resumenAutorizacion,
+  SEGUIMIENTO_COMERCIAL,
+  TEXTO_CAMBIO,
+} from '../lib/textos';
+import { useTextosLegales } from '../lib/textos-legales';
 
 /** Lo que se anuncia mientras se envía (el botón cambia de texto, pero eso no se lee solo). */
 const TEXTO_ENVIANDO: Record<Envio, string> = {
@@ -210,6 +216,11 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 
   // Al cambiar de paso, el foco va al título: el lector de pantalla anuncia dónde está.
   const tipoPaso = paso.tipo;
+  // Los textos que se van a aceptar: los que rigen al abrir el registro (ADR-051).
+  const { textos: textosLegales, recargar: recargarTextos } = useTextosLegales(
+    tipoPaso === 'registro',
+  );
+  const legales = textosLegales.estado === 'listo' ? textosLegales.textos : null;
   const primerPaso = useRef(true);
   useEffect(() => {
     if (tipoPaso === 'cargando') return;
@@ -367,18 +378,24 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
 
   function enviarRegistro(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const revisado = revisarRegistro({
-      tipo,
-      tipoDoc,
-      documento: valorDe(evento, 'documento') ?? documento,
-      dv: valorDe(evento, 'dv') ?? dv,
-      nombre: valorDe(evento, 'nombre') ?? nombre,
-      correo: valorDe(evento, 'correo') ?? correo,
-      contrasena: valorDe(evento, 'contrasena') ?? contrasena,
-      confirmacion: valorDe(evento, 'confirmacion') ?? confirmacion,
-      autorizaDatos: autoriza,
-      aceptaSeguimiento: seguimiento,
-    });
+    const revisado = revisarRegistro(
+      {
+        tipo,
+        tipoDoc,
+        documento: valorDe(evento, 'documento') ?? documento,
+        dv: valorDe(evento, 'dv') ?? dv,
+        nombre: valorDe(evento, 'nombre') ?? nombre,
+        correo: valorDe(evento, 'correo') ?? correo,
+        contrasena: valorDe(evento, 'contrasena') ?? contrasena,
+        confirmacion: valorDe(evento, 'confirmacion') ?? confirmacion,
+        autorizaDatos: autoriza,
+        aceptaSeguimiento: seguimiento,
+      },
+      legales && {
+        autorizacion: legales.autorizacion.version,
+        seguimiento: legales.seguimiento.version,
+      },
+    );
     if (!revisado.ok) {
       marcarErrores(revisado.errores);
       return;
@@ -388,7 +405,18 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
     if (!turnstile) return;
     enviar(
       'registro',
-      () => pedirApi('registro', { cuerpo: { ...revisado.registro, turnstile } }),
+      async () => {
+        try {
+          return await pedirApi('registro', { cuerpo: { ...revisado.registro, turnstile } });
+        } catch (fallo) {
+          if (!esError(fallo, 'autorizacion_desactualizada')) throw fallo;
+          // El panel publicó otro texto con la página abierta: se trae y se vuelve a aceptar.
+          setAutoriza(false);
+          setSeguimiento(false);
+          recargarTextos();
+          throw new ErrorApi(409, 'autorizacion_desactualizada', TEXTO_CAMBIO);
+        }
+      },
       () => setReinicioTurnstile((n) => n + 1),
     );
   }
@@ -803,9 +831,9 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
             }}
             error={errores.autorizaDatos ?? null}
             etiqueta={AUTORIZACION_DATOS.etiqueta}
-            ayuda={AUTORIZACION_DATOS.resumen}
+            ayuda={resumenAutorizacion(legales?.autorizacion.version ?? null)}
           />
-          <TextoAutorizacion />
+          <TextoAutorizacion textos={textosLegales} alReintentar={recargarTextos} />
           <Casilla
             name="aceptaSeguimiento"
             checked={seguimiento}
@@ -814,7 +842,7 @@ export function Acceso({ claveSitio }: { claveSitio: string }) {
               setSeguimiento(e.target.checked);
             }}
             etiqueta={SEGUIMIENTO_COMERCIAL.etiqueta}
-            ayuda={SEGUIMIENTO_COMERCIAL.texto}
+            ayuda={legales?.seguimiento.texto ?? 'Cargando el texto…'}
           />
           {/* Errores del documento (la API lo revisa otra vez al registrar). */}
           {paso.origen === 'no_encontrado' && (errores.documento || errores.dv) ? (

@@ -15,12 +15,7 @@ import {
 import { esModeloValido } from '@interoffice/ai';
 import { AgenteIA, EstadoPropuesta } from '@interoffice/db';
 import { z } from 'zod';
-import {
-  type Actor,
-  ActorAdmin,
-  ExigirReautenticacion,
-  Reautenticacion,
-} from '../auth-admin/guardia.js';
+import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { pipeId, textoLargo } from '../comun/esquemas.js';
 import { ValidacionZod } from '../comun/validacion.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -241,19 +236,17 @@ export class AgentesController {
   }
 
   /**
-   * Elegir o cambiar el proveedor o el modelo (principal o de respaldo), o subir el tope de
-   * tokens, exige reautenticación (cambia quién recibe las conversaciones o cuánto cuesta cada
-   * respuesta). Quitar el respaldo, no.
-   * Bajar el tope o mover la temperatura, no (context/12 B40).
+   * El proveedor, el modelo, el respaldo, la temperatura y el tope de tokens. Sin
+   * reautenticación (decisión del usuario, 2026-12-21, ADR-051): queda en la auditoría. Las
+   * claves de los proveedores, el presupuesto y las propuestas sí la piden.
    */
   @Put(':agente')
   configurar(
     @Param('agente', new ValidacionZod(agente)) nombre: AgenteIA,
     @Body(new ValidacionZod(esquemaAgente)) cuerpo: z.output<typeof esquemaAgente>,
     @ActorAdmin() actor: Actor,
-    @ExigirReautenticacion() exigirReautenticacion: () => void,
   ) {
-    return this.agentes.configurar(nombre, cuerpo, actor, exigirReautenticacion);
+    return this.agentes.configurar(nombre, cuerpo, actor);
   }
 
   /**
@@ -357,11 +350,10 @@ export class PromptsController {
 
   /**
    * Vuelve a la versión anterior del agente en un clic (tarea 7.4): cambia lo que la IA dice a
-   * los clientes, como activar. Exige reautenticación.
+   * los clientes, como activar. Sin reautenticación (ADR-051).
    */
   @Post('volver-atras')
   @HttpCode(200)
-  @Reautenticacion()
   volverAtras(
     @Body(new ValidacionZod(esquemaVolverAtras)) cuerpo: z.output<typeof esquemaVolverAtras>,
     @ActorAdmin() actor: Actor,
@@ -399,11 +391,11 @@ export class PromptsController {
 
   /**
    * Activa una versión: cambia lo que la IA dice a los clientes desde la siguiente respuesta.
-   * Exige reautenticación, como los cambios de mayor impacto (docs/03 §4).
+   * Sin reautenticación (decisión del usuario, 2026-12-21, ADR-051): queda en la auditoría y la
+   * versión anterior se recupera en un clic.
    */
   @Post(':id/activar')
   @HttpCode(200)
-  @Reautenticacion()
   activar(
     @Param('id', pipeId) id: string,
     @Body(new ValidacionZod(esquemaActivar)) cuerpo: z.output<typeof esquemaActivar>,

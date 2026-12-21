@@ -200,7 +200,7 @@ export const PLANTILLA_LISTA: Plantilla = {
     },
   ],
   notas: [
-    'Un archivo por lista: al importar, el admin elige si es la lista 1 o la 2.',
+    'Un archivo por lista: al importar, el admin elige de qué lista son.',
     'Antes de los productos de cada sección va una fila con solo el nombre de la sección en GRUPO.',
     'No se evalúan fórmulas: de una celda con fórmula se usa el último valor que guardó Excel.',
   ],

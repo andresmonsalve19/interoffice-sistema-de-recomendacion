@@ -95,7 +95,9 @@ AdminUser_correo_nuevo_minusculas
 AdminUser_totp_nuevo_completo
 Ajuste_clave_conocida
 Ajuste_valor_objeto
-Ajuste_valor_tamano'
+Ajuste_valor_tamano
+TextoLegal_largo
+TextoLegal_version'
 TRIGGERS_ESPERADOS='AuditLog_sin_truncate
 AuditLog_sin_update_delete'
 
@@ -148,6 +150,10 @@ debe_funcionar 'Puede insertar en AuditLog' \
 debe_fallar 'No puede modificar AuditLog' 'UPDATE "AuditLog" SET accion = accion' 'permission denied'
 debe_fallar 'No puede borrar de AuditLog' 'DELETE FROM "AuditLog"' 'permission denied'
 debe_fallar 'No puede vaciar AuditLog' 'TRUNCATE "AuditLog"' 'permission denied'
+debe_funcionar 'Puede publicar un texto legal' \
+  "INSERT INTO \"TextoLegal\" (id, tipo, version, texto) VALUES (gen_random_uuid(), 'POLITICA', '2000-01-01', 'prueba')"
+debe_fallar 'No puede modificar un texto legal' 'UPDATE "TextoLegal" SET texto = texto' 'permission denied'
+debe_fallar 'No puede borrar un texto legal' 'DELETE FROM "TextoLegal"' 'permission denied'
 debe_fallar 'No puede leer _prisma_migrations' 'SELECT 1 FROM "_prisma_migrations"' 'permission denied'
 debe_fallar 'No puede crear tablas en public' 'CREATE TABLE public.intruso (id int)' 'permission denied'
 debe_fallar 'No puede alterar tablas' 'ALTER TABLE "Product" ADD COLUMN intruso int' 'must be owner'
@@ -176,6 +182,10 @@ esperar_igual 'Todos los CHECK esperados (y ninguno de más)' \
 esperar_igual 'Triggers de AuditLog' \
   "$(consulta "SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.\"AuditLog\"'::regclass AND NOT tgisinternal AND tgenabled = 'O' ORDER BY tgname COLLATE \"C\"")" \
   "$TRIGGERS_ESPERADOS"
+
+esperar_igual 'Triggers de TextoLegal' \
+  "$(consulta "SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.\"TextoLegal\"'::regclass AND NOT tgisinternal AND tgenabled = 'O' ORDER BY tgname COLLATE \"C\"")" \
+  "$(printf 'TextoLegal_sin_truncate\nTextoLegal_sin_update_delete')"
 
 echo "Comportamiento de las reglas:"
 LISTA="INSERT INTO \"PriceList\" (id, numero, nombre, \"esDefault\", \"requiereOtp\", \"updatedAt\")

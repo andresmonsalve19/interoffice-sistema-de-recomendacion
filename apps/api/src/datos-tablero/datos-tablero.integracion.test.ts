@@ -240,26 +240,8 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
         select: { id: true },
       });
       const sesion = { id: randomUUID(), clienteVerificadoId: cliente.id };
-      // Sin su versión en la lista (la de hoy es otra), nada.
+      // Vale cualquier versión de la casilla: su texto lo cambia el panel (ADR-051).
       expect(await vinculoDeSeguimiento(bd, sesion, undefined, { riesgoAsumido: false })).toEqual({
-        clientId: null,
-        conversationId: null,
-      });
-      expect(
-        await vinculoDeSeguimiento(bd, sesion, undefined, {
-          riesgoAsumido: false,
-          versiones: ['otra'],
-        }),
-      ).toEqual({
-        clientId: null,
-        conversationId: null,
-      });
-      expect(
-        await vinculoDeSeguimiento(bd, sesion, undefined, {
-          riesgoAsumido: false,
-          versiones: ['con-seguimiento'],
-        }),
-      ).toEqual({
         clientId: cliente.id,
         conversationId: null,
       });
@@ -267,7 +249,6 @@ describe.skipIf(!conBd)('Datos para el tablero', { timeout: TOPE_E2E }, () => {
       expect(
         await vinculoDeSeguimiento(bd, sesion, conversacion, {
           riesgoAsumido: false,
-          versiones: ['con-seguimiento'],
         }),
       ).toEqual({
         clientId: cliente.id,

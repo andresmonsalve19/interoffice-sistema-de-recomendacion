@@ -871,7 +871,57 @@ describe.skipIf(!conBd)('Identificación del cliente contra la BD', { timeout: T
         );
       }));
 
-    it('quien entra con otra versión no usa el asesor hasta aceptar la vigente', () =>
+    it('un texto nuevo lo aceptan los clientes nuevos; quien aceptó uno antes sigue igual', () =>
+      conApp(prisma, async ({ web, bd, entrarCliente }) => {
+        const antiguo = documentoNuevo();
+        await web('POST', '/api/cliente/registro', registro(antiguo));
+        await bd.textoLegal.createMany({
+          data: [
+            { tipo: 'AUTORIZACION', version: '2099-01-01', texto: 'Texto nuevo.' },
+            { tipo: 'SEGUIMIENTO', version: '2099-01-02', texto: 'Casilla nueva.' },
+          ],
+        });
+        // El de antes entra y usa el asesor sin aceptar nada.
+        const galleta = await entrarCliente(antiguo, 'CC', { sinAutorizacion: true });
+        const carrito = await web('GET', '/api/cliente/carrito', undefined, { galleta });
+        expect(carrito.statusCode).toBe(200);
+        // Quien se registra acepta el que rige, y no uno que ya cambió.
+        const nuevo = documentoNuevo();
+        const vieja = await web('POST', '/api/cliente/registro', registro(nuevo));
+        expect(vieja.statusCode).toBe(409);
+        expect(cuerpo(vieja)).toMatchObject({ error: 'autorizacion_desactualizada' });
+        const conNuevo = {
+          ...registro(nuevo),
+          versionAutorizacion: '2099-01-01',
+          aceptaSeguimiento: true,
+        };
+        expect(
+          (
+            await web('POST', '/api/cliente/registro', {
+              ...conNuevo,
+              versionSeguimiento: VERSION_SEGUIMIENTO,
+            })
+          ).statusCode,
+        ).toBe(409);
+        const aceptado = await web('POST', '/api/cliente/registro', {
+          ...conNuevo,
+          versionSeguimiento: '2099-01-02',
+        });
+        expect(aceptado.statusCode).toBe(200);
+        const filas = await bd.client.findMany({
+          where: { documento: { in: [antiguo, nuevo] } },
+          select: { documento: true, habeasDataVersion: true, seguimientoVersion: true },
+        });
+        expect(filas.find((f) => f.documento === antiguo)?.habeasDataVersion).toBe(
+          VERSION_HABEAS_DATA,
+        );
+        expect(filas.find((f) => f.documento === nuevo)).toMatchObject({
+          habeasDataVersion: '2099-01-01',
+          seguimientoVersion: '2099-01-02',
+        });
+      }));
+
+    it('quien no ha aceptado una versión publicada no usa el asesor hasta aceptar la vigente', () =>
       conApp(prisma, async ({ web, bd, entrarCliente }) => {
         const documento = documentoNuevo();
         expect((await web('POST', '/api/cliente/registro', registro(documento))).statusCode).toBe(

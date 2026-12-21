@@ -1,25 +1,28 @@
 'use client';
 
-import {
-  enlaceTelefono,
-  enlaceWhatsApp,
-  HORARIO_COMERCIAL,
-  mensajeWhatsApp,
-  numeroVisible,
-} from '@interoffice/shared';
+import { HORARIO_COMERCIAL } from '@interoffice/shared';
 import { type ReactNode, type Ref, useId } from 'react';
+import {
+  type ClienteContacto,
+  ClienteDelContacto,
+  EnlaceHablarCon,
+  EnlaceLlamar,
+} from '../../componentes/asesores';
 import { FOCO } from '../../componentes/ui';
 import { useAjustes } from '../../lib/ajustes';
-import { useTactil } from '../../lib/puntero';
 import { ContactarAsesor } from './contactar-asesor';
 
 /**
- * El contacto de comercial (Configuración, ADR-042; los originales de context/01): los celulares, que también son de WhatsApp, el
- * correo, el horario y la bodega. Va en dos lugares: la tarjeta de «Hablar con un asesor» en «Mi
+ * El contacto de comercial (Configuración, ADR-051): cada asesor con su WhatsApp y su llamada, sin
+ * mostrar el número, el correo, el horario y la bodega. Va en dos lugares: la tarjeta de «Hablar con un asesor» en «Mi
  * cotización» y la vista «Contacto» del menú.
  */
 
 const TRAZOS = {
+  asesores:
+    'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 5.8M18 14.2a6.5 6.5 0 0 1 3.5 5.8',
+  // Un globo de mensaje: «Hablar con …» (WhatsApp).
+  whatsapp: 'M4 20l1.3-4A8 8 0 1 1 8.5 19zM9 10.5h6M9 13.5h4',
   telefono:
     'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z',
   correo: 'M3 6h18v12H3zM3 7l9 6 9-6',
@@ -47,8 +50,9 @@ function Trazo({ d, clase = 'size-5' }: { d: string; clase?: string }) {
 
 // Al menos 44 px de alto: se tocan con el dedo (WCAG 2.5.8 con holgura).
 const ENLACE = `inline-flex min-h-11 items-center rounded-sm font-semibold text-marino underline decoration-1 underline-offset-[3px] hover:text-indigo hover:decoration-2 ${FOCO}`;
-// «WhatsApp» como píldora pequeña junto al número: secundaria, pero con el mismo alto de toque.
-const PILDORA = `inline-flex min-h-11 items-center gap-1.5 rounded-full px-1 text-sm font-semibold text-accion-osc hover:text-accion ${FOCO}`;
+// «Hablar con …» es la acción principal de cada asesor; «Llamar», la segunda.
+const HABLAR = `inline-flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-boton border border-accion bg-white px-3 py-1.5 font-semibold break-words text-accion-osc hover:bg-arena ${FOCO}`;
+const LLAMAR = `inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-boton px-2.5 text-sm font-semibold text-marino underline-offset-[3px] hover:underline ${FOCO}`;
 
 /** Una fila: el ícono, el rótulo y su contenido, alineados en dos columnas. */
 function Fila({ icono, rotulo, children }: { icono: string; rotulo: string; children: ReactNode }) {
@@ -66,43 +70,20 @@ function Fila({ icono, rotulo, children }: { icono: string; rotulo: string; chil
   );
 }
 
-/** Lo del cliente que va en el mensaje de WhatsApp; sin sesión, nada. */
-export interface ClienteContacto {
-  nombre: string | null;
-  /** El número de la última cotización de esta visita. */
-  cotizacion: number | null;
-}
+export type { ClienteContacto };
 
-function Telefonos({ cliente }: { cliente: ClienteContacto | null }) {
-  const { telefonos, textoWhatsapp } = useAjustes().contacto;
-  // En el computador, WhatsApp Web; en el celular, la aplicación (ADR-050).
-  const web = !useTactil();
-  const cotizacion = cliente?.cotizacion ?? null;
-  const texto = mensajeWhatsApp(textoWhatsapp, {
-    nombre: cliente?.nombre ?? null,
-    cotizacion: cotizacion === null ? null : numeroVisible(cotizacion),
-  });
+function Asesores() {
+  const { asesores } = useAjustes().contacto;
   return (
-    <ul className="flex flex-col">
-      {telefonos.map((telefono) => (
-        <li key={telefono} className="flex flex-wrap items-center gap-x-4">
-          <a
-            className={`${ENLACE} tabular-nums`}
-            href={enlaceTelefono(telefono)}
-            aria-label={`Llamar al ${telefono}`}
-          >
-            {telefono}
-          </a>
-          <a
-            className={PILDORA}
-            href={enlaceWhatsApp(telefono, { texto, web })}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Escribir por WhatsApp al ${telefono} (se abre en otra pestaña)`}
-          >
-            <span aria-hidden="true" className="size-1.5 rounded-full bg-accion" />
-            WhatsApp
-          </a>
+    <ul className="flex flex-col gap-2 pt-1.5">
+      {asesores.map((asesor) => (
+        <li key={asesor.telefono} className="flex items-center gap-1.5">
+          <EnlaceHablarCon asesor={asesor} className={HABLAR}>
+            <Trazo d={TRAZOS.whatsapp} />
+          </EnlaceHablarCon>
+          <EnlaceLlamar asesor={asesor} className={LLAMAR}>
+            <Trazo d={TRAZOS.telefono} clase="size-4" />
+          </EnlaceLlamar>
         </li>
       ))}
     </ul>
@@ -150,24 +131,26 @@ function franjasSinCortes(linea: string): ReactNode[] {
 
 /** Las filas del contacto; la bodega solo en la vista, donde hay espacio. */
 function Datos({ bodega = false, cliente }: { bodega?: boolean; cliente: ClienteContacto | null }) {
-  const { direccionBodega } = useAjustes().contacto;
+  const { asesores, direccionBodega } = useAjustes().contacto;
   return (
-    <dl className="flex flex-col divide-y divide-filete">
-      <Fila icono={TRAZOS.telefono} rotulo="Llamada y WhatsApp">
-        <Telefonos cliente={cliente} />
-      </Fila>
-      <Fila icono={TRAZOS.correo} rotulo="Correo">
-        <Correo />
-      </Fila>
-      <Fila icono={TRAZOS.horario} rotulo="Horario">
-        <Horario />
-      </Fila>
-      {bodega ? (
-        <Fila icono={TRAZOS.bodega} rotulo="Bodega">
-          <p className="pt-0.5">{direccionBodega}</p>
+    <ClienteDelContacto value={cliente}>
+      <dl className="flex flex-col divide-y divide-filete">
+        <Fila icono={TRAZOS.asesores} rotulo={asesores.length === 1 ? 'Asesor' : 'Asesores'}>
+          <Asesores />
         </Fila>
-      ) : null}
-    </dl>
+        <Fila icono={TRAZOS.correo} rotulo="Correo">
+          <Correo />
+        </Fila>
+        <Fila icono={TRAZOS.horario} rotulo="Horario">
+          <Horario />
+        </Fila>
+        {bodega ? (
+          <Fila icono={TRAZOS.bodega} rotulo="Bodega">
+            <p className="pt-0.5">{direccionBodega}</p>
+          </Fila>
+        ) : null}
+      </dl>
+    </ClienteDelContacto>
   );
 }
 

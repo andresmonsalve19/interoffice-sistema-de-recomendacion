@@ -95,6 +95,14 @@ html {
   scroll-padding-bottom: calc(var(--alto-composer, 0px) + 1rem);
 }
 
+/*
+ * Al escribir en el propio composer, ese margen haría que el navegador corriera la página con cada
+ * tecla (el campo está dentro del margen): ahí no hay nada que destapar.
+ */
+html:has([data-composer] :focus) {
+  scroll-padding-bottom: 0;
+}
+
 /* En el celular la cabecera índigo de Offi también queda fija, arriba; publica su alto. */
 html {
   scroll-padding-top: calc(var(--alto-cabecera, 0px) + 0.5rem);

@@ -284,7 +284,7 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
       });
       const servicio = app.get(TableroService);
       const antes = servicio.seguimiento;
-      servicio.seguimiento = { riesgoAsumido: false, versiones: ['v-prueba'] };
+      servicio.seguimiento = { riesgoAsumido: false };
       try {
         const { desde, hasta } = ultimos30();
         const c = cuerpo<{
@@ -362,7 +362,8 @@ describe.skipIf(!conBd)('Tablero del Inicio (etapa 9, ADR-044)', { timeout: TOPE
       expect((await enviar('GET', '/admin-api/tablero')).statusCode).toBe(200);
       const futuro = await enviar('GET', '/admin-api/tablero?desde=2999-01-01&hasta=2999-01-02');
       expect(futuro.statusCode).toBe(400);
-      expect((await enviar('GET', '/admin-api/tablero?lista=3')).statusCode).toBe(400);
+      expect((await enviar('GET', '/admin-api/tablero?lista=3')).statusCode).toBe(200);
+      expect((await enviar('GET', '/admin-api/tablero?lista=0')).statusCode).toBe(400);
       expect((await enviar('GET', '/admin-api/tablero?otra=1')).statusCode).toBe(400);
     }));
 });

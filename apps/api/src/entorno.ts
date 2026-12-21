@@ -225,6 +225,8 @@ const esquemaEntorno = z
     /** `si` deja usar SMTP sin TLS con Mailpit en producción (solo el Docker de desarrollo). */
     SMTP_SIN_TLS_LOCAL: z.literal('si').optional(),
     /**
+     * Las tres siguientes solo dicen si la función arranca encendida; lo que se guarde en
+     * Configuración → Inteligencia artificial manda siempre (ADR-051).
      * `si` enciende el evaluador asíncrono (tarea 7.1, ADR-025): cada pocos minutos califica las
      * conversaciones terminadas con el modelo del agente EVALUADOR, y eso gasta. Apagado si falta.
      */

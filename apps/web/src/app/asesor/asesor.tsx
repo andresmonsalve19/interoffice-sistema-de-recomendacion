@@ -21,6 +21,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { ClienteDelContacto, TextoConAsesores } from '../../componentes/asesores';
 import { AvatarOffi } from '../../componentes/avatar-offi';
 import { Contacto } from '../../componentes/contacto';
 import { TextoAsesor } from '../../componentes/texto-asesor';
@@ -204,7 +205,6 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const seccion = useRef<HTMLElement>(null);
   // El botón que abrió la confirmación: al cancelar, el foco vuelve a él (WCAG 2.4.3).
   const origenConfirmar = useRef<HTMLElement | null>(null);
-  const final = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLDivElement>(null);
   // Largo del mensaje, máximo por línea y contacto de Configuración (ADR-042).
   const { limites, cotizacion } = useAjustes();
@@ -553,6 +553,11 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     [],
   );
 
+  /** Al final del chat, debajo del composer fijo: se va al fondo de la página. */
+  const irAlFinal = useCallback(() => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+  }, []);
+
   // La página sigue la respuesta solo si el cliente está al final (no le quita lo que lee).
   useEffect(() => {
     const alDesplazar = () => {
@@ -574,10 +579,10 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     cuadroSeguir.current = requestAnimationFrame(() => {
       cuadroSeguir.current = 0;
       if (seguir.current && vistaActual.current === 'chat') {
-        final.current?.scrollIntoView({ block: 'end' });
+        irAlFinal();
       }
     });
-  }, [mensajes]);
+  }, [mensajes, irAlFinal]);
   useEffect(
     () => () => {
       cancelAnimationFrame(cuadroSeguir.current);
@@ -639,7 +644,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     if (vista === 'chat') {
       const posicion = posicionChat.current;
       seguir.current = posicion === 'final';
-      if (posicion === 'final') final.current?.scrollIntoView({ block: 'end' });
+      if (posicion === 'final') irAlFinal();
       else window.scrollTo(0, posicion);
       if (foco) foco();
       else enfocarSinDesplazar(seccion.current);
@@ -648,7 +653,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
       if (foco) foco();
       else enfocarSinDesplazar(tituloVista.current);
     }
-  }, [vista]);
+  }, [vista, irAlFinal]);
 
   // El alto de lo fijo abajo (el composer en el chat; en las otras vistas, el menú del celular),
   // para que el desplazamiento (al tabular o al seguir la respuesta) no deje lo enfocado debajo
@@ -1098,6 +1103,14 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
     />
   );
 
+  // Para los enlaces «Hablar con …» del chat: el mensaje de WhatsApp lleva su nombre y su cotización.
+  const nombreSesion = 'nombre' in sesion ? sesion.nombre : null;
+  const ultimaCotizacion = carrito?.ultimaCotizacion ?? null;
+  const clienteContacto = useMemo(
+    () => ({ nombre: nombreSesion, cotizacion: ultimaCotizacion }),
+    [nombreSesion, ultimaCotizacion],
+  );
+
   if (sesion.tipo === 'autorizacion') {
     return (
       <Marco riel={riel} derecha={null}>
@@ -1156,322 +1169,324 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const productos = carrito?.lineas.length ?? 0;
 
   return (
-    <Marco
-      riel={riel}
-      derecha={
-        <Carrito
-          lateral={lateral}
-          abierto={carritoAbierto}
-          nombre={sesion.nombre}
-          carrito={carrito}
-          errorCarga={errorCarrito}
-          cargando={cargandoCarrito}
-          leerConversacion={leerConversacion}
-          alCerrar={cerrarCarrito}
-          alCambiar={aplicarCambio}
-          alRecargar={recargarCarrito}
-          alSinSesion={alSinSesion}
-        />
-      }
-    >
-      <Cabecera titulo={titulo}>
-        <button
-          type="button"
-          onClick={nuevaConversacion}
-          // En el escritorio está en el menú lateral (B93): aquí solo en el celular y la tableta.
-          className="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-boton bg-white text-sm font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3.5 lg:hidden"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.25"
-            strokeLinecap="round"
-            aria-hidden="true"
-            className="size-5 sm:size-4"
-          >
-            <path d={ICONOS.nueva} />
-          </svg>
-          {/* En el celular solo el «+»: con el texto, la cabecera ocupaba dos líneas. */}
-          <span className="sr-only sm:not-sr-only">Nueva conversación</span>
-        </button>
-      </Cabecera>
-      {confirmar ? (
-        <Confirmacion
-          texto="Se cierra la sesión. Su conversación queda guardada en Conversaciones. ¿Salir?"
-          accion="Sí, salir"
-          alConfirmar={() => void cerrar()}
-          alCancelar={() => {
-            setConfirmar(null);
-            const origen = origenConfirmar.current;
-            requestAnimationFrame(() => {
-              if (origen?.isConnected) origen.focus();
-            });
-          }}
-        />
-      ) : null}
-      <RegionMensaje mensaje={errorSalir} />
-
-      {/* Anuncios para lector de pantalla: el progreso y la respuesta completa, no cada letra. */}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {anuncio}
-      </div>
-
-      {/* El chat queda montado en las otras vistas: no se pierde lo escrito ni la respuesta en
-          curso, y al volver sigue donde estaba (ADR-037). */}
-      <div hidden={vista !== 'chat'} className="flex flex-1 flex-col gap-4 lg:gap-5">
-        <section
-          ref={seccion}
-          tabIndex={-1}
-          aria-label="Conversación"
-          className="flex flex-1 flex-col gap-5 outline-none"
-        >
-          <MensajeOffi>
-            <p>{saludoOffi(sesion.nombre)}</p>
-          </MensajeOffi>
-          {mensajes.length === 0 ? (
-            <div className="flex flex-col gap-3 rounded-tarjeta border border-filete bg-arena-clara p-4 sm:p-5">
-              <p className="font-semibold">Puede empezar con una de estas preguntas:</p>
-              <ul className="flex flex-col gap-2">
-                {EJEMPLOS.map((ejemplo) => (
-                  <li key={ejemplo}>
-                    <Boton
-                      variante="secundario"
-                      ancho
-                      onClick={(e) => {
-                        alQuitarControl(e);
-                        void enviar(ejemplo);
-                      }}
-                    >
-                      <span className="w-full text-left">{ejemplo}</span>
-                    </Boton>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {mensajes.map((m, i) =>
-            m.rol === 'cliente' ? (
-              <div key={m.id} className="flex justify-end">
-                <div className="max-w-[min(85%,440px)] rounded-[16px_16px_4px_16px] border-[1.5px] border-indigo bg-white px-4 py-2.5">
-                  <h2 className="sr-only">Su mensaje {numeros[i]}</h2>
-                  <p className="break-words whitespace-pre-wrap">{m.texto}</p>
-                </div>
-              </div>
-            ) : (
-              <RespuestaAsesor
-                key={m.id}
-                numero={numeros[i] ?? 1}
-                ultima={i === mensajes.length - 1}
-                alReintentar={i === mensajes.length - 1 ? alReintentar : null}
-                mensaje={m}
-                tarjetas={tarjetas}
-                comparar={comparar}
-                alComparar={alComparar}
-                alOtraOpcion={alOtraOpcion}
-                alReintentarTarjetas={alReintentarTarjetas}
-                cantidades={cantidades}
-                alAgregar={alAgregar}
-                ofrecerAsesor={i === mensajes.length - 1 && productos > 0}
-                alSinSesion={alSinSesion}
-              />
-            ),
-          )}
-          <div ref={final} />
-        </section>
-
-        {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. En el
-          celular lleva también la barra de la cotización y el menú de abajo (diseño ChatCel). */}
-        <div
-          ref={composer}
-          className={`sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-sol px-4 pt-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))] ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
-        >
-          <RegionMensaje
-            mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
-            className="has-[>div>*]:mb-1"
+    <ClienteDelContacto value={clienteContacto}>
+      <Marco
+        riel={riel}
+        derecha={
+          <Carrito
+            lateral={lateral}
+            abierto={carritoAbierto}
+            nombre={sesion.nombre}
+            carrito={carrito}
+            errorCarga={errorCarrito}
+            cargando={cargandoCarrito}
+            leerConversacion={leerConversacion}
+            alCerrar={cerrarCarrito}
+            alCambiar={aplicarCambio}
+            alRecargar={recargarCarrito}
+            alSinSesion={alSinSesion}
           />
-          {errorEnvio?.contacto ? <Contacto className="text-sm" /> : null}
-          {errorEnvio?.nueva ? (
-            <div>
-              <Boton variante="secundario" onClick={nuevaConversacion}>
-                Empezar una conversación nueva
-              </Boton>
-            </div>
-          ) : null}
-
-          {comparar.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span>
-                {comparar.length} de {MAX_COMPARAR} para comparar
-              </span>
-              <Boton
-                variante="enlace"
-                aria-disabled={comparar.length < 2 || undefined}
-                aria-describedby={comparar.length < 2 ? `${idComposer}-minimo` : undefined}
-                onClick={() => {
-                  if (comparar.length >= 2) setComparacionAbierta(true);
-                }}
-              >
-                Comparar
-              </Boton>
-              <Boton
-                variante="enlace"
-                onClick={(e) => {
-                  alQuitarControl(e);
-                  setComparar([]);
-                }}
-              >
-                Quitar todos
-              </Boton>
-              {comparar.length < 2 ? (
-                <span id={`${idComposer}-minimo`} className="text-suave">
-                  Elija al menos 2.
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {!lateral && productos > 0 && carrito ? (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={abrirCarrito}
-              className="flex min-h-12 items-center gap-3 rounded-boton bg-marino px-4 text-left text-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accion-osc"
+        }
+      >
+        <Cabecera titulo={titulo}>
+          <button
+            type="button"
+            onClick={nuevaConversacion}
+            // En el escritorio está en el menú lateral (B93): aquí solo en el celular y la tableta.
+            className="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-boton bg-white text-sm font-semibold text-indigo shadow-boton hover:bg-lila focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-3.5 lg:hidden"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinecap="round"
+              aria-hidden="true"
+              className="size-5 sm:size-4"
             >
-              <span className="min-w-0 flex-1 font-semibold">
-                Mi cotización <span aria-hidden="true">·</span> {productos}{' '}
-                {productos === 1 ? 'producto' : 'productos'}
-              </span>
-              <span className="tabular-nums">
-                {pesos(carrito.totales.subtotal)} <span className="text-sm">+ IVA</span>
-              </span>
-              <span className="font-semibold underline underline-offset-2">Ver</span>
-            </button>
-          ) : null}
+              <path d={ICONOS.nueva} />
+            </svg>
+            {/* En el celular solo el «+»: con el texto, la cabecera ocupaba dos líneas. */}
+            <span className="sr-only sm:not-sr-only">Nueva conversación</span>
+          </button>
+        </Cabecera>
+        {confirmar ? (
+          <Confirmacion
+            texto="Se cierra la sesión. Su conversación queda guardada en Conversaciones. ¿Salir?"
+            accion="Sí, salir"
+            alConfirmar={() => void cerrar()}
+            alCancelar={() => {
+              setConfirmar(null);
+              const origen = origenConfirmar.current;
+              requestAnimationFrame(() => {
+                if (origen?.isConnected) origen.focus();
+              });
+            }}
+          />
+        ) : null}
+        <RegionMensaje mensaje={errorSalir} />
 
-          <form onSubmit={alEnviar} className="flex flex-col gap-1.5">
-            <label htmlFor={idComposer} className="sr-only">
-              Escriba su mensaje
-            </label>
-            {recuperado && borrador ? (
-              <div className="flex flex-wrap items-center gap-x-3 text-sm text-suave">
-                <p id={`${idComposer}-recuperado`}>Recuperamos lo que estaba escribiendo.</p>
-                <Boton
-                  type="button"
-                  variante="enlace"
-                  onClick={() => {
-                    setBorrador('');
-                    setRecuperado(false);
-                    campo.current?.focus();
-                  }}
-                >
-                  Borrarlo
+        {/* Anuncios para lector de pantalla: el progreso y la respuesta completa, no cada letra. */}
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {anuncio}
+        </div>
+
+        {/* El chat queda montado en las otras vistas: no se pierde lo escrito ni la respuesta en
+          curso, y al volver sigue donde estaba (ADR-037). */}
+        <div hidden={vista !== 'chat'} className="flex flex-1 flex-col gap-4 lg:gap-5">
+          <section
+            ref={seccion}
+            tabIndex={-1}
+            aria-label="Conversación"
+            className="flex flex-1 flex-col gap-5 outline-none"
+          >
+            <MensajeOffi>
+              <p>{saludoOffi(sesion.nombre)}</p>
+            </MensajeOffi>
+            {mensajes.length === 0 ? (
+              <div className="flex flex-col gap-3 rounded-tarjeta border border-filete bg-arena-clara p-4 sm:p-5">
+                <p className="font-semibold">Puede empezar con una de estas preguntas:</p>
+                <ul className="flex flex-col gap-2">
+                  {EJEMPLOS.map((ejemplo) => (
+                    <li key={ejemplo}>
+                      <Boton
+                        variante="secundario"
+                        ancho
+                        onClick={(e) => {
+                          alQuitarControl(e);
+                          void enviar(ejemplo);
+                        }}
+                      >
+                        <span className="w-full text-left">{ejemplo}</span>
+                      </Boton>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {mensajes.map((m, i) =>
+              m.rol === 'cliente' ? (
+                <div key={m.id} className="flex justify-end">
+                  <div className="max-w-[min(85%,440px)] rounded-[16px_16px_4px_16px] border-[1.5px] border-indigo bg-white px-4 py-2.5">
+                    <h2 className="sr-only">Su mensaje {numeros[i]}</h2>
+                    <p className="break-words whitespace-pre-wrap">{m.texto}</p>
+                  </div>
+                </div>
+              ) : (
+                <RespuestaAsesor
+                  key={m.id}
+                  numero={numeros[i] ?? 1}
+                  ultima={i === mensajes.length - 1}
+                  alReintentar={i === mensajes.length - 1 ? alReintentar : null}
+                  mensaje={m}
+                  tarjetas={tarjetas}
+                  comparar={comparar}
+                  alComparar={alComparar}
+                  alOtraOpcion={alOtraOpcion}
+                  alReintentarTarjetas={alReintentarTarjetas}
+                  cantidades={cantidades}
+                  alAgregar={alAgregar}
+                  ofrecerAsesor={i === mensajes.length - 1 && productos > 0}
+                  alSinSesion={alSinSesion}
+                />
+              ),
+            )}
+          </section>
+
+          {/* Fijo abajo, salvo en ventanas bajas (zoom o teclado abierto), donde taparía todo. En el
+          celular lleva también la barra de la cotización y el menú de abajo (diseño ChatCel). */}
+          <div
+            ref={composer}
+            data-composer
+            className={`sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 bg-sol px-4 pt-3 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pt-4 lg:pb-[max(1.25rem,env(safe-area-inset-bottom))] ${BANDA_ANCHA} [@media(max-height:30rem)]:static`}
+          >
+            <RegionMensaje
+              mensaje={errorEnvio ? errorEnvio.mensaje : carritoAbierto ? null : errorAgregar}
+              className="has-[>div>*]:mb-1"
+            />
+            {errorEnvio?.contacto ? <Contacto className="text-sm" /> : null}
+            {errorEnvio?.nueva ? (
+              <div>
+                <Boton variante="secundario" onClick={nuevaConversacion}>
+                  Empezar una conversación nueva
                 </Boton>
               </div>
             ) : null}
-            {/* La caja del diseño: borde índigo y sombra corrida; el anillo de foco va en la caja. */}
-            <div className="flex items-end gap-2 rounded-tarjeta border-[1.5px] border-indigo bg-white py-2 pr-2 pl-4 shadow-[6px_6px_0_rgb(0_53_122/0.16)] has-[textarea:focus-visible]:outline-3 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accion-osc">
-              <textarea
-                ref={campo}
-                id={idComposer}
-                value={borrador}
-                rows={1}
-                placeholder="Escriba su mensaje…"
-                maxLength={largoMensaje}
-                aria-invalid={borrador.length > largoMensaje || undefined}
-                aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
-                enterKeyHint={tactil ? 'enter' : 'send'}
-                onChange={(e) => {
-                  const texto = e.target.value;
-                  if (texto.length >= AVISO_LARGO && borrador.length < AVISO_LARGO) {
-                    setAnuncio(`Puede escribir hasta ${largoMensaje} caracteres.`);
-                  }
-                  setBorrador(texto);
-                }}
-                onKeyDown={(e) => {
-                  // Safari confirma la composición (IME) con un Enter que trae keyCode 229.
-                  const componiendo = e.nativeEvent.isComposing || e.keyCode === 229;
-                  if (e.key === 'Enter' && !e.shiftKey && !componiendo && !tactil) {
-                    e.preventDefault();
-                    void enviar(borrador);
-                  }
-                }}
-                className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-base outline-none [field-sizing:content] placeholder:text-suave"
-              />
-              {/* Un solo botón que cambia de acción: así el foco no se pierde al cambiar. */}
-              <Boton
-                type={enCurso ? 'button' : 'submit'}
-                variante={enCurso ? 'secundario' : 'principal'}
-                aria-disabled={(!enCurso && vacio) || undefined}
-                onClick={(e) => {
-                  if (enCurso) {
-                    e.preventDefault();
-                    // El segundo clic de un doble clic sobre Enviar no detiene lo recién enviado.
-                    if (Date.now() - inicioEnvio.current < PAUSA_DETENER_MS) return;
-                    control.current?.abort();
-                  } else if (vacio) e.preventDefault();
-                }}
+
+            {comparar.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                <span>
+                  {comparar.length} de {MAX_COMPARAR} para comparar
+                </span>
+                <Boton
+                  variante="enlace"
+                  aria-disabled={comparar.length < 2 || undefined}
+                  aria-describedby={comparar.length < 2 ? `${idComposer}-minimo` : undefined}
+                  onClick={() => {
+                    if (comparar.length >= 2) setComparacionAbierta(true);
+                  }}
+                >
+                  Comparar
+                </Boton>
+                <Boton
+                  variante="enlace"
+                  onClick={(e) => {
+                    alQuitarControl(e);
+                    setComparar([]);
+                  }}
+                >
+                  Quitar todos
+                </Boton>
+                {comparar.length < 2 ? (
+                  <span id={`${idComposer}-minimo`} className="text-suave">
+                    Elija al menos 2.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
+            {!lateral && productos > 0 && carrito ? (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={abrirCarrito}
+                className="flex min-h-12 items-center gap-3 rounded-boton bg-marino px-4 text-left text-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accion-osc"
               >
-                {enCurso ? 'Detener' : 'Enviar'}
-              </Boton>
-            </div>
-            <p id={`${idComposer}-ayuda`} className="mt-1.5 text-xs text-suave">
-              {tactil
-                ? 'Envíe con el botón Enviar.'
-                : 'Enter envía; Mayús + Enter hace un salto de línea.'}
-              {borrador.length > largoMensaje ? (
-                <strong className="font-semibold text-error">
-                  {` Su mensaje pasa de ${largoMensaje} caracteres (lleva ${borrador.length}): acórtelo para enviarlo.`}
-                </strong>
-              ) : borrador.length >= AVISO_LARGO ? (
-                ` ${borrador.length} de ${largoMensaje} caracteres.`
+                <span className="min-w-0 flex-1 font-semibold">
+                  Mi cotización <span aria-hidden="true">·</span> {productos}{' '}
+                  {productos === 1 ? 'producto' : 'productos'}
+                </span>
+                <span className="tabular-nums">
+                  {pesos(carrito.totales.subtotal)} <span className="text-sm">+ IVA</span>
+                </span>
+                <span className="font-semibold underline underline-offset-2">Ver</span>
+              </button>
+            ) : null}
+
+            <form onSubmit={alEnviar} className="flex flex-col gap-1.5">
+              <label htmlFor={idComposer} className="sr-only">
+                Escriba su mensaje
+              </label>
+              {recuperado && borrador ? (
+                <div className="flex flex-wrap items-center gap-x-3 text-sm text-suave">
+                  <p id={`${idComposer}-recuperado`}>Recuperamos lo que estaba escribiendo.</p>
+                  <Boton
+                    type="button"
+                    variante="enlace"
+                    onClick={() => {
+                      setBorrador('');
+                      setRecuperado(false);
+                      campo.current?.focus();
+                    }}
+                  >
+                    Borrarlo
+                  </Boton>
+                </div>
               ) : null}
-            </p>
-          </form>
+              {/* La caja del diseño: borde índigo y sombra corrida; el anillo de foco va en la caja. */}
+              <div className="flex items-end gap-2 rounded-tarjeta border-[1.5px] border-indigo bg-white py-2 pr-2 pl-4 shadow-[6px_6px_0_rgb(0_53_122/0.16)] has-[textarea:focus-visible]:outline-3 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accion-osc">
+                <textarea
+                  ref={campo}
+                  id={idComposer}
+                  value={borrador}
+                  rows={1}
+                  placeholder="Escriba su mensaje…"
+                  maxLength={largoMensaje}
+                  aria-invalid={borrador.length > largoMensaje || undefined}
+                  aria-describedby={`${recuperado && borrador ? `${idComposer}-recuperado ` : ''}${idComposer}-ayuda`}
+                  enterKeyHint={tactil ? 'enter' : 'send'}
+                  onChange={(e) => {
+                    const texto = e.target.value;
+                    if (texto.length >= AVISO_LARGO && borrador.length < AVISO_LARGO) {
+                      setAnuncio(`Puede escribir hasta ${largoMensaje} caracteres.`);
+                    }
+                    setBorrador(texto);
+                  }}
+                  onKeyDown={(e) => {
+                    // Safari confirma la composición (IME) con un Enter que trae keyCode 229.
+                    const componiendo = e.nativeEvent.isComposing || e.keyCode === 229;
+                    if (e.key === 'Enter' && !e.shiftKey && !componiendo && !tactil) {
+                      e.preventDefault();
+                      void enviar(borrador);
+                    }
+                  }}
+                  className="max-h-40 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-base outline-none [field-sizing:content] placeholder:text-suave"
+                />
+                {/* Un solo botón que cambia de acción: así el foco no se pierde al cambiar. */}
+                <Boton
+                  type={enCurso ? 'button' : 'submit'}
+                  variante={enCurso ? 'secundario' : 'principal'}
+                  aria-disabled={(!enCurso && vacio) || undefined}
+                  onClick={(e) => {
+                    if (enCurso) {
+                      e.preventDefault();
+                      // El segundo clic de un doble clic sobre Enviar no detiene lo recién enviado.
+                      if (Date.now() - inicioEnvio.current < PAUSA_DETENER_MS) return;
+                      control.current?.abort();
+                    } else if (vacio) e.preventDefault();
+                  }}
+                >
+                  {enCurso ? 'Detener' : 'Enviar'}
+                </Boton>
+              </div>
+              <p id={`${idComposer}-ayuda`} className="mt-1.5 text-xs text-suave">
+                {tactil
+                  ? 'Envíe con el botón Enviar.'
+                  : 'Enter envía; Mayús + Enter hace un salto de línea.'}
+                {borrador.length > largoMensaje ? (
+                  <strong className="font-semibold text-error">
+                    {` Su mensaje pasa de ${largoMensaje} caracteres (lleva ${borrador.length}): acórtelo para enviarlo.`}
+                  </strong>
+                ) : borrador.length >= AVISO_LARGO ? (
+                  ` ${borrador.length} de ${largoMensaje} caracteres.`
+                ) : null}
+              </p>
+            </form>
 
-          {/* En el celular, el menú de abajo va con el campo del mensaje (diseño ChatCel). */}
-          <div className="-mx-4 mt-1 sm:-mx-6 lg:hidden">{menuCelular}</div>
+            {/* En el celular, el menú de abajo va con el campo del mensaje (diseño ChatCel). */}
+            <div className="-mx-4 mt-1 sm:-mx-6 lg:hidden">{menuCelular}</div>
+          </div>
         </div>
-      </div>
 
-      {vista === 'conversaciones' ? (
-        <VistaConversaciones
-          refTitulo={tituloVista}
-          actual={conversacionEnPantalla(mensajes)}
-          respondiendo={enCurso}
-          alAbierta={alAbierta}
-          alVolver={alVolverAlChat}
-          alSinSesion={alSinSesion}
-        />
-      ) : null}
-      {vista === 'contacto' ? (
-        <VistaContacto
-          refTitulo={tituloVista}
-          cliente={{ nombre: sesion.nombre, cotizacion: carrito?.ultimaCotizacion ?? null }}
-          alSinSesion={alSinSesion}
-        />
-      ) : null}
-      {vista !== 'chat' ? (
-        // Fuera del chat, el menú de abajo queda pegado al borde inferior.
-        <div ref={barraAbajo} className="sticky bottom-0 z-10 -mx-4 mt-auto sm:-mx-6 lg:hidden">
-          {menuCelular}
-        </div>
-      ) : null}
+        {vista === 'conversaciones' ? (
+          <VistaConversaciones
+            refTitulo={tituloVista}
+            actual={conversacionEnPantalla(mensajes)}
+            respondiendo={enCurso}
+            alAbierta={alAbierta}
+            alVolver={alVolverAlChat}
+            alSinSesion={alSinSesion}
+          />
+        ) : null}
+        {vista === 'contacto' ? (
+          <VistaContacto
+            refTitulo={tituloVista}
+            cliente={{ nombre: sesion.nombre, cotizacion: carrito?.ultimaCotizacion ?? null }}
+            alSinSesion={alSinSesion}
+          />
+        ) : null}
+        {vista !== 'chat' ? (
+          // Fuera del chat, el menú de abajo queda pegado al borde inferior.
+          <div ref={barraAbajo} className="sticky bottom-0 z-10 -mx-4 mt-auto sm:-mx-6 lg:hidden">
+            {menuCelular}
+          </div>
+        ) : null}
 
-      <Comparacion
-        tarjetas={enComparacion}
-        abierta={comparacionAbierta}
-        alCerrar={alCerrarComparacion}
-        alQuitar={quitarDeComparacion}
-      />
-      <AvisoInactividad
-        cierre={cierreInactividad}
-        ocupado={confirmandoSesion}
-        error={errorInactividad}
-        alSeguir={seguirConectado}
-      />
-    </Marco>
+        <Comparacion
+          tarjetas={enComparacion}
+          abierta={comparacionAbierta}
+          alCerrar={alCerrarComparacion}
+          alQuitar={quitarDeComparacion}
+        />
+        <AvisoInactividad
+          cierre={cierreInactividad}
+          ocupado={confirmandoSesion}
+          error={errorInactividad}
+          alSeguir={seguirConectado}
+        />
+      </Marco>
+    </ClienteDelContacto>
   );
 }
 
@@ -1560,6 +1575,10 @@ function Cabecera({
         />
       </span>
       {/* Recibe el foco por código al cargar (lector de pantalla): no es un control, sin anillo. */}
+      {/* El robot de Offi junto a su nombre; en la barra índigo del celular, sobre blanco. */}
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white lg:size-12 lg:bg-transparent">
+        <AvatarOffi className="size-8 lg:size-12" />
+      </span>
       <h1
         ref={titulo}
         tabIndex={-1}
@@ -1785,7 +1804,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
         ) : null}
         {respuesta.fin === 'error' ? (
           <Aviso tono="error">
-            {respuesta.error}
+            {respuesta.error ? <TextoConAsesores texto={respuesta.error} /> : null}
             {/* El mensaje de la API ya trae el contacto; los de la web no. */}
             {respuesta.error?.includes(contacto.correo) ? null : <Contacto className="mt-1" />}
           </Aviso>
@@ -1924,13 +1943,6 @@ function Calificacion({
   const idComentario = useId();
   const agradecimiento = useRef<HTMLParagraphElement>(null);
   const campoComentario = useRef<HTMLTextAreaElement>(null);
-  const formulario = useRef<HTMLFormElement>(null);
-
-  // Tras 👎, el formulario puede quedar bajo el campo de mensaje fijo (en el celular): se
-  // desplaza hasta él, sin animación y sin enfocarlo (no abre el teclado).
-  useEffect(() => {
-    if (voto === 'DOWN' && !comentado) formulario.current?.scrollIntoView({ block: 'nearest' });
-  }, [voto, comentado]);
 
   const mandar = async (valor: ValorRetroalimentacion, texto?: string): Promise<boolean> => {
     setError(null);
@@ -2056,11 +2068,7 @@ function Calificacion({
         ) : null}
       </div>
       {voto === 'DOWN' && !comentado ? (
-        <form
-          ref={formulario}
-          onSubmit={(e) => void comentar(e)}
-          className="mt-2 flex scroll-mb-44 flex-col gap-2"
-        >
+        <form onSubmit={(e) => void comentar(e)} className="mt-2 flex scroll-mb-44 flex-col gap-2">
           <label htmlFor={idComentario} className="font-medium">
             ¿Qué esperaba que le respondiera?
           </label>

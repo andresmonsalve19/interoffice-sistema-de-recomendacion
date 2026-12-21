@@ -1,4 +1,3 @@
-import { VERSION_HABEAS_DATA, VERSION_SEGUIMIENTO } from '@interoffice/shared';
 import { describe, expect, it } from 'vitest';
 import {
   erroresDeDetalles,
@@ -78,6 +77,7 @@ describe('revisarDocumento', () => {
 });
 
 describe('revisarRegistro', () => {
+  const versiones = { autorizacion: '2027-01-05', seguimiento: '2027-01-06' };
   const registro = {
     ...empresa,
     nombre: '  Ofi \t Prueba  ',
@@ -89,7 +89,7 @@ describe('revisarRegistro', () => {
   };
 
   it('arma el cuerpo con el nombre como lo deja la API, el correo en minúsculas y la versión', () => {
-    expect(revisarRegistro(registro)).toEqual({
+    expect(revisarRegistro(registro, versiones)).toEqual({
       ok: true,
       registro: {
         tipo: 'EMPRESA',
@@ -100,28 +100,38 @@ describe('revisarRegistro', () => {
         correo: 'compras@example.com',
         contrasena: 'mesa-verde-lampara-27',
         autorizaDatos: true,
-        versionAutorizacion: VERSION_HABEAS_DATA,
+        versionAutorizacion: '2027-01-05',
         aceptaSeguimiento: false,
       },
     });
   });
 
   it('el seguimiento comercial va solo si se aceptó, con la versión de su texto', () => {
-    expect(revisarRegistro({ ...registro, aceptaSeguimiento: true })).toMatchObject({
-      registro: { aceptaSeguimiento: true, versionSeguimiento: VERSION_SEGUIMIENTO },
+    expect(revisarRegistro({ ...registro, aceptaSeguimiento: true }, versiones)).toMatchObject({
+      registro: { aceptaSeguimiento: true, versionSeguimiento: '2027-01-06' },
+    });
+  });
+
+  it('sin el texto cargado no se puede aceptar', () => {
+    expect(revisarRegistro(registro, null)).toMatchObject({
+      ok: false,
+      errores: { autorizaDatos: expect.stringMatching(/cargue el texto/) as string },
     });
   });
 
   it('junta todos los errores, también los del documento', () => {
     expect(
-      revisarRegistro({
-        ...registro,
-        dv: '',
-        nombre: ' ',
-        correo: 'sin-arroba',
-        confirmacion: 'otra-cosa',
-        autorizaDatos: false,
-      }),
+      revisarRegistro(
+        {
+          ...registro,
+          dv: '',
+          nombre: ' ',
+          correo: 'sin-arroba',
+          confirmacion: 'otra-cosa',
+          autorizaDatos: false,
+        },
+        versiones,
+      ),
     ).toEqual({
       ok: false,
       errores: {
@@ -135,16 +145,16 @@ describe('revisarRegistro', () => {
   });
 
   it('rechaza un nombre muy largo o con caracteres invisibles, y un correo vacío', () => {
-    expect(revisarRegistro({ ...registro, nombre: 'a'.repeat(201) })).toMatchObject({
+    expect(revisarRegistro({ ...registro, nombre: 'a'.repeat(201) }, versiones)).toMatchObject({
       errores: { nombre: 'Debe tener como máximo 200 caracteres.' },
     });
     // Los mismos que rechaza la API (`tieneInvisibles`): formato, relleno Hangul y braille en blanco.
     for (const nombre of ['Ofi\u202ePrueba', 'Ofi\u3164Prueba', 'Ofi\u2800Prueba']) {
-      expect(revisarRegistro({ ...registro, nombre })).toMatchObject({
+      expect(revisarRegistro({ ...registro, nombre }, versiones)).toMatchObject({
         errores: { nombre: 'Tiene caracteres invisibles; escríbalo de nuevo.' },
       });
     }
-    expect(revisarRegistro({ ...registro, correo: '  ' })).toMatchObject({
+    expect(revisarRegistro({ ...registro, correo: '  ' }, versiones)).toMatchObject({
       errores: { correo: 'Escriba su correo.' },
     });
   });

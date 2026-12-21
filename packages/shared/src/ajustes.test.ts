@@ -47,10 +47,23 @@ describe('ajustes', () => {
     });
     expect(vigentes).toEqual({ ...valoresOriginales('seguridad'), minutosSinUso: 15 });
     expect(valoresVigentes('empresa', null)).toEqual(valoresOriginales('empresa'));
+    // Lo guardado hasta la 0.26: los teléfonos sueltos valen como asesores sin nombre.
     expect(
-      valoresVigentes('empresa', { correoComercial: 'no-es-correo', otroTelefonoComercial: null })
-        .otroTelefonoComercial,
-    ).toBeNull();
+      valoresVigentes('empresa', {
+        correoComercial: 'no-es-correo',
+        telefonoComercial: '300 111 22 33',
+        otroTelefonoComercial: null,
+      }),
+    ).toMatchObject({
+      correoComercial: valoresOriginales('empresa').correoComercial,
+      asesores: [{ nombre: null, telefono: '300 111 22 33' }],
+    });
+    // Una lista que no sirve (vacía, repetida) no se usa.
+    for (const asesores of [[], [{ nombre: 'Ana', telefono: 'llame ya' }]]) {
+      expect(valoresVigentes('empresa', { asesores }).asesores).toEqual(
+        valoresOriginales('empresa').asesores,
+      );
+    }
   });
 
   it('los correos originales dan el texto de antes', () => {
@@ -74,7 +87,7 @@ describe('ajustes', () => {
         'Total: $ 3',
         '',
         'Para hacer el pedido, envíe la orden de compra como indican las condiciones comerciales',
-        'del PDF, o comuníquese con comercial: 1 o 2, c@x.co.',
+        'del PDF, o comuníquese con comercial (1 o 2) o escriba a c@x.co.',
         '',
         'Si usted no pidió esta cotización, ignore este correo.',
       ].join('\n'),

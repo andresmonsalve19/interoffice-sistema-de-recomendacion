@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma } from '@interoffice/db';
-import { ANOTAR_USO_SESION_MS, VERSION_HABEAS_DATA } from '@interoffice/shared';
+import { ANOTAR_USO_SESION_MS, autorizacionAceptada } from '@interoffice/shared';
 import { AjustesService } from '../ajustes/ajustes.service.js';
 import { sha256 } from '../auth-admin/codigos.js';
 import { PRISMA, RELOJ, type Reloj } from '../configuracion.js';
@@ -19,7 +19,7 @@ export interface SesionValidada {
    */
   clienteVerificadoId: string;
   /**
-   * El cliente no ha aceptado la autorización de datos vigente (`VERSION_HABEAS_DATA`): la web
+   * El cliente no ha aceptado ninguna autorización de datos (`autorizacionAceptada`): la web
    * se la muestra y `GuardiaCliente` no deja usar el asesor hasta que la acepte (B94 punto 20).
    */
   autorizacionPendiente?: boolean;
@@ -119,7 +119,7 @@ export class SesionClienteService {
       id: sesion.id,
       priceListId: sesion.priceListId,
       clienteVerificadoId: clientId,
-      autorizacionPendiente: cliente.habeasDataVersion !== VERSION_HABEAS_DATA,
+      autorizacionPendiente: !autorizacionAceptada(cliente.habeasDataVersion),
     };
   }
 }

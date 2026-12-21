@@ -26,7 +26,11 @@ export const esquemaConsultaTablero = z.strictObject({
   hasta: dia,
   compDesde: dia,
   compHasta: dia,
-  lista: z.enum(['1', '2']).optional(),
+  /** El número de una lista de precios; el usuario puede crear las que quiera (ADR-051). */
+  lista: z
+    .string()
+    .regex(/^[1-9]\d{0,2}$/)
+    .optional(),
   tipo: z.enum(TipoCliente).optional(),
   dias: z.enum(DIAS_NO_VUELVEN.map(String) as [string, ...string[]]).optional(),
 });

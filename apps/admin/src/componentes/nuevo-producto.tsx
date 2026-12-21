@@ -1,6 +1,7 @@
 'use client';
 
 import { type FormEvent, useRef, useState } from 'react';
+import { segmento } from '../lib/api';
 import {
   type Categoria,
   enteroDe,
@@ -13,9 +14,10 @@ import {
 } from '../lib/catalogo';
 import { erroresPorCampo, resultadoDeError } from '../lib/errores';
 import { useSesion } from '../lib/sesion';
+import { CampoImagen } from './campo-imagen';
 import { Dialogo } from './dialogo';
 import { valorDe } from './tabla';
-import { AreaTexto, AYUDA, Boton, Campo, Casilla, RegionMensaje, Selector } from './ui';
+import { AreaTexto, Boton, Campo, Casilla, RegionMensaje, Selector } from './ui';
 
 /** Ayuda del stock según el estado, como el diseño. */
 const AYUDA_STOCK: Record<EstadoProducto, string> = {
@@ -27,10 +29,16 @@ const AYUDA_STOCK: Record<EstadoProducto, string> = {
 
 type Errores = Record<string, string>;
 
+/** Las listas 1 y 2 piden el precio; en las que crea el usuario se puede poner después (ADR-051). */
+function esOpcional(lista: Lista): boolean {
+  return lista.numero > 2;
+}
+
 /**
  * «Nuevo producto» (diseño de PanelProductos): uno a la vez, con sus precios en cada lista
  * (`POST productos` con `precios`, ADR-040). Para muchos, la importación de Excel. Todo queda en
- * la auditoría; la imagen se sube después, en la ficha. La página le cambia la `key` al abrirlo:
+ * la auditoría. La imagen se sube enseguida de crearlo: si falla, el producto queda creado y se
+ * dice que falta. La página le cambia la `key` al abrirlo:
  * así cada vez empieza vacío.
  */
 export function NuevoProducto({
@@ -44,13 +52,15 @@ export function NuevoProducto({
   categorias: readonly Categoria[];
   listas: readonly Lista[];
   alCerrar: () => void;
-  alCrear: (producto: { id: string; referencia: string }) => void;
+  /** `falloImagen`: el producto quedó creado, pero su imagen no se pudo subir. */
+  alCrear: (producto: { id: string; referencia: string }, falloImagen: string | null) => void;
 }) {
   const { pedir } = useSesion();
   const [estado, setEstado] = useState<EstadoProducto>('DISPONIBLE');
   const [errores, setErrores] = useState<Errores>({});
   const [mensaje, setMensaje] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
+  const [imagen, setImagen] = useState<File | null>(null);
+  const [enviando, setEnviando] = useState<false | 'producto' | 'imagen'>(false);
   const enviandoRef = useRef(false);
   const cuerpo = useRef<HTMLDivElement>(null);
 
@@ -81,11 +91,13 @@ export function NuevoProducto({
         ? problemaInventario(estado, null)
         : problemaInventario(estado, stock);
     if (problemaStock) locales['stock'] = problemaStock;
-    const precios = listas.map((lista) => {
-      const precio = enteroDe(valorDe(datos, `precio-${lista.id}`));
+    const precios = listas.flatMap((lista) => {
+      const escrito = valorDe(datos, `precio-${lista.id}`);
+      if (escrito === '' && esOpcional(lista)) return [];
+      const precio = enteroDe(escrito);
       const problema = problemaPrecio(precio);
       if (problema) locales[`precio-${lista.id}`] = problema;
-      return { listaId: lista.id, precio: precio ?? 0 };
+      return [{ listaId: lista.id, precio: precio ?? 0 }];
     });
     if (!descripcion) locales['descripcion'] = 'Escriba la descripción.';
     setErrores(locales);
@@ -96,7 +108,7 @@ export function NuevoProducto({
       return;
     }
     enviandoRef.current = true;
-    setEnviando(true);
+    setEnviando('producto');
     setMensaje(null);
     try {
       const creado = await pedir<{ id: string; referencia: string }>('productos', {
@@ -114,7 +126,19 @@ export function NuevoProducto({
           precios,
         },
       });
-      alCrear(creado);
+      let falloImagen: string | null = null;
+      if (imagen) {
+        setEnviando('imagen');
+        try {
+          await pedir(`productos/${segmento(creado.id)}/imagenes`, {
+            metodo: 'POST',
+            archivo: { datos: imagen, tipo: imagen.type },
+          });
+        } catch (fallo) {
+          falloImagen = resultadoDeError(fallo).texto;
+        }
+      }
+      alCrear(creado, falloImagen);
     } catch (fallo) {
       // La API marca un precio como `precios.<id de la lista>`; aquí el campo es `precio-<id>`.
       const porCampo = Object.fromEntries(
@@ -141,7 +165,7 @@ export function NuevoProducto({
       titulo="Nuevo producto"
       descripcion="Para uno a la vez. Para muchos, use Importar desde Excel. Queda en la auditoría."
       alEnviar={(evento) => void enviar(evento)}
-      ocupado={enviando}
+      ocupado={enviando !== false}
       pie={
         <>
           <Boton
@@ -150,11 +174,15 @@ export function NuevoProducto({
             onClick={() => {
               if (!enviandoRef.current) alCerrar();
             }}
-            aria-disabled={enviando || undefined}
+            aria-disabled={enviando !== false || undefined}
           >
             Cancelar
           </Boton>
-          <Boton type="submit" ocupado={enviando} textoOcupado="Creando…">
+          <Boton
+            type="submit"
+            ocupado={enviando !== false}
+            textoOcupado={enviando === 'imagen' ? 'Subiendo la imagen…' : 'Creando…'}
+          >
             Crear producto
           </Boton>
         </>
@@ -223,10 +251,10 @@ export function NuevoProducto({
           {listas.map((lista) => (
             <Campo
               key={lista.id}
-              etiqueta={`Precio lista ${lista.numero}, sin IVA`}
+              etiqueta={`Precio lista ${lista.numero}, sin IVA${esOpcional(lista) ? ' (opcional)' : ''}`}
               name={`precio-${lista.id}`}
               inputMode="numeric"
-              required
+              required={!esOpcional(lista)}
               autoComplete="off"
               error={errores[`precio-${lista.id}`] ?? errores['precios'] ?? null}
             />
@@ -241,8 +269,8 @@ export function NuevoProducto({
           ayuda="La IA la lee para recomendar: medidas, materiales, mecanismo y para quién sirve."
           error={errores['descripcion'] ?? null}
         />
+        <CampoImagen imagen={imagen} alCambiar={setImagen} soloLectura={enviando !== false} />
         <Casilla etiqueta="Visible para clientes y para la IA" name="activo" defaultChecked />
-        <p className={AYUDA}>La imagen se sube después, en la ficha del producto.</p>
         <RegionMensaje mensaje={mensaje} />
       </div>
     </Dialogo>

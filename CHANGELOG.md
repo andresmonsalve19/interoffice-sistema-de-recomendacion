@@ -5,6 +5,23 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+### Agregado
+- Asesores comerciales en Configuración → Empresa y contacto: nombre y celular, con «Agregar asesor», editar y eliminar. En el sitio cada uno sale como «Hablar con NOMBRE» (WhatsApp) y «Llamar», sin mostrar el número; en el PDF y en los correos van el nombre y el número ([ADR-051](docs/adr/051-asesores-textos-legales-y-listas.md)).
+- Los tres textos legales (autorización de datos, casilla del seguimiento y política de tratamiento de datos) se editan en Configuración → Clientes y acceso. Cada publicación es una versión nueva y las anteriores quedan guardadas.
+- «Nueva lista» en Listas de precios: tantas listas como haga falta, vacías al crearlas, y «Borrar la lista» para las que no tienen clientes. Las listas 1 y 2 no se borran.
+- «Nuevo producto» sube la imagen con su vista previa.
+- El robot de Offi junto al título del chat.
+
+### Cambiado
+- Activar una versión del prompt, volver a la anterior y guardar el modelo de un agente ya no piden la contraseña y el código.
+- La ventana «Confirme que es usted» va centrada.
+- Los interruptores de mejora de la IA se encienden y se apagan desde el panel: el `.env` solo dice cómo arrancan.
+- Un texto nuevo de la autorización lo aceptan los clientes nuevos; quien ya aceptó una versión no la vuelve a aceptar.
+
+### Corregido
+- En «Hablar con un asesor», el número que se veía era un enlace para llamar, y por eso no abría WhatsApp Web; ahora el enlace con el nombre abre WhatsApp y «Llamar» marca. Además, un computador con pantalla táctil ya no abre la aplicación de WhatsApp sino WhatsApp Web.
+- El chat se movía solo al escribir y al abrir «Hablar con un asesor». Ahora lo mueve el cliente; solo sigue la respuesta de Offi si el cliente ya estaba al final.
+
 ## [0.26.0] - 2026-12-21
 
 ### Agregado

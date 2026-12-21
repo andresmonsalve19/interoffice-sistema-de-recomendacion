@@ -115,7 +115,7 @@ test('un correo se edita con las palabras que se llenan solas y vuelve a su orig
   await expect(texto).toHaveValue('Hola.\nLlame al {telefonos}');
   await expect(editor.getByText(/Falta \{telefonos\}/)).toHaveCount(0);
   await expect(editor.getByLabel('Vista previa con datos de ejemplo')).toContainText(
-    'Llame al 313 529 34 49 o al 314 594 89 23',
+    'Llame al 313 529 34 49 o 314 594 89 23',
   );
   await editor.getByRole('button', { name: 'Guardar el correo' }).click();
   await expect(

@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { NuevaLista } from '../../../componentes/nueva-lista';
 import {
   Encabezado,
   ErrorCarga,
@@ -12,7 +14,7 @@ import {
   TH_NUM,
   Tabla,
 } from '../../../componentes/tabla';
-import { AYUDA, FOCO } from '../../../componentes/ui';
+import { AYUDA, Boton, FOCO, RegionMensaje } from '../../../componentes/ui';
 import { type Lista, numero } from '../../../lib/catalogo';
 import { useConsulta } from '../../../lib/datos';
 
@@ -23,16 +25,41 @@ import { useConsulta } from '../../../lib/datos';
 export default function PaginaListas() {
   const router = useRouter();
   const listas = useConsulta<{ filas: Lista[] }>('listas');
+  const [nueva, setNueva] = useState({ abierto: false, vez: 0 });
+  const [mensaje, setMensaje] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-[18px]">
-      <div>
-        <h1 className="text-[28px] leading-tight font-bold text-indigo">Listas de precios</h1>
-        <p className="mt-1.5 max-w-[72ch] text-suave">
-          Cada cliente ve su lista al entrar con su documento y su contraseña. La lista por defecto
-          la ven los clientes que se registran solos y los asignados a ella. Los precios son en
-          pesos, sin IVA.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-[1_1_320px]">
+          <h1 className="text-[28px] leading-tight font-bold text-indigo">Listas de precios</h1>
+          <p className="mt-1.5 max-w-[72ch] text-suave">
+            Cada cliente ve su lista al entrar con su documento y su contraseña. La lista por
+            defecto la ven los clientes que se registran solos y los asignados a ella. Los precios
+            son en pesos, sin IVA.
+          </p>
+        </div>
+        <Boton
+          onClick={() => {
+            setMensaje(null);
+            setNueva((n) => ({ abierto: true, vez: n.vez + 1 }));
+          }}
+        >
+          Nueva lista
+        </Boton>
       </div>
+      <RegionMensaje mensaje={mensaje} tono="exito" />
+      <NuevaLista
+        key={nueva.vez}
+        abierto={nueva.abierto}
+        alCerrar={() => setNueva((n) => ({ ...n, abierto: false }))}
+        alCrear={(lista) => {
+          setNueva((n) => ({ ...n, abierto: false }));
+          setMensaje(
+            `Lista ${lista.numero} · ${lista.nombre} creada, sin precios todavía. Queda en la auditoría.`,
+          );
+          listas.recargar();
+        }}
+      />
       {listas.error ? <ErrorCarga mensaje={listas.error} alReintentar={listas.recargar} /> : null}
       {!listas.datos ? (
         listas.error ? null : (
@@ -98,8 +125,9 @@ export default function PaginaListas() {
         </Tabla>
       )}
       <p className={AYUDA}>
-        Las listas 1 y 2 vienen con el sistema. Sus precios se cargan desde Excel en Importaciones,
-        o se cambian uno a uno en el detalle de la lista o en la ficha del producto.
+        Los precios se cargan desde Excel en Importaciones, o se cambian uno a uno en la ficha del
+        producto o en el detalle de la lista. Un cliente ve otra lista cuando se la asigna en su
+        ficha. Las listas 1 y 2 vienen con el sistema y no se borran.
       </p>
     </div>
   );
