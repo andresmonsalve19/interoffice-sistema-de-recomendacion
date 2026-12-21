@@ -40,7 +40,7 @@ Si sigue sin poder entrar con la contraseña correcta, pida que desbloqueen su c
 
 ### Confirmar su identidad
 
-Los cambios delicados le piden de nuevo la contraseña y un código de la app. Por ejemplo: aplicar una importación de precios o de clientes, cambiar una clave de IA o el modelo de un agente, activar un prompt, guardar el presupuesto, registrar el precio de un modelo, aprobar una propuesta, crear un caso o suprimir los datos de un cliente. Después de confirmar tiene **5 minutos** para hacer otros cambios de ese tipo sin que se lo vuelva a pedir.
+Los cambios delicados le piden de nuevo la contraseña y un código de la app. Por ejemplo: aplicar una importación de precios o de clientes, cambiar una clave de IA, guardar el presupuesto, registrar el precio de un modelo, aprobar una propuesta, crear un caso, cambiar los asesores, publicar un texto legal o suprimir los datos de un cliente. Lo del agente (su modelo y activar o volver a una versión del prompt) no lo pide. Después de confirmar tiene **5 minutos** para hacer otros cambios de ese tipo sin que se lo vuelva a pedir.
 
 ### Mi cuenta
 
@@ -123,7 +123,7 @@ El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va
 
 - La tabla se filtra mientras escribe o elige: buscar, categoría, tipo, estado y visibilidad. No hay botón «Filtrar».
 - **Cambiar un precio en la tabla:** toque el precio, escriba el nuevo y oprima Enter. Esc cancela. En el celular o la tableta salen los botones «Guardar» y «Cancelar». Los precios van en pesos, **sin IVA**.
-- **Nuevo producto:** pide referencia, nombre, tipo, categoría, estado, unidades, el precio de cada lista y la descripción. La imagen se sube después, en la ficha. Para muchos productos a la vez, use **Importar desde Excel**.
+- **Nuevo producto:** pide referencia, nombre, tipo, categoría, estado, unidades, el precio de las listas 1 y 2 y la descripción. El precio de las demás listas es opcional. **Imagen (opcional):** «Subir una imagen» (JPG, PNG o WebP de hasta 5 MB) muestra una vista previa y queda como la principal. Si la imagen no se puede subir, el producto queda creado y se la pone después en su ficha. Para muchos productos a la vez, use **Importar desde Excel**.
 - **Eliminar:** si el producto ya está en una cotización o en un paquete, no se puede borrar y el panel ofrece **Ocultarlo**: deja de verse en el asesor, pero las cotizaciones viejas lo conservan. Borrar pide confirmar su identidad.
 - La ficha de cada producto tiene:
   - **Datos del catálogo**: referencia, nombre, código, modelo, tipo, categoría, alias (separados por coma) y descripción. La casilla «Visible para clientes y para la IA» saca un producto de las recomendaciones sin borrarlo.
@@ -138,7 +138,9 @@ El asistente de **Importaciones** tiene cuatro pasos, marcados arriba: «Qué va
 - En la ficha de cada lista se cambian el nombre, la descripción y la vigencia.
 - Sus precios se buscan y se cambian en la celda, como en Productos. **Mostrar** filtra productos o paquetes, y al editar un precio sale **Quitar**, que lo saca de la lista.
 - Para poner el precio de un producto que no aparece en la lista, abra su ficha en **Productos** y use **Cambiar precios**.
-- La **lista 1** es la de defecto. La **lista 2** la ven solo los clientes asignados a ella. Todos entran igual, con su documento y su contraseña.
+- La **lista 1** es la de defecto. Las demás las ven solo los clientes asignados a ellas. Todos entran igual, con su documento y su contraseña.
+- **Nueva lista:** escriba el nombre (y si quiere, la descripción y la vigencia). Toma el número que sigue y nace **vacía**: sus precios se cargan desde Excel, en la tabla de Productos o en el detalle de la lista. Un cliente la ve cuando se la asigna en su ficha.
+- **Borrar la lista:** en su detalle, solo si no tiene clientes ni importaciones. Pide confirmar su identidad y quita sus precios. Las listas 1 y 2 vienen con el sistema y no se borran.
 
 ### Clientes
 
@@ -187,11 +189,11 @@ La pestaña **Agentes** muestra para cada agente:
 El nombre del agente abre su página, en dos columnas: a la izquierda el modelo y la prueba, a la derecha el prompt y sus versiones.
 
 - **Modelo**: elegir proveedor y modelo, y un **respaldo** por si el principal falla. El campo del modelo tiene buscador: escriba parte del nombre o use la flecha abajo para ver los modelos que su clave del proveedor puede usar. Si el que busca no está, escríbalo completo y elija «Otro: usar «…»». Sin clave guardada, o si el proveedor no da la lista, se escribe el nombre. El modelo económico del tope se elige igual. Un agente sin modelo trae una temperatura y un tope de tokens sugeridos (0,3 y de 1 500 a 4 000), que puede cambiar antes de guardar. Conviene que el respaldo sea de otro proveedor, para que una caída no afecte a los dos.
-  - Cambiar el proveedor o el modelo, principal o de respaldo, o subir el tope de tokens, pide confirmar su identidad. La temperatura, bajar el tope o quitar el respaldo no lo piden.
+  - Guardar el modelo no pide confirmar su identidad. El cambio queda en la auditoría.
 - **Probar el modelo**: «Probar» manda un mensaje corto, sin el prompt ni datos de clientes, para comprobar que la clave y el modelo responden. Cuesta unos pocos tokens, que cuentan en el gasto y quedan en la auditoría. «Probar el modelo económico» hace lo mismo con el modelo del presupuesto.
 - **Prompt**: las instrucciones del agente, guardadas por versiones. El texto de la versión en pantalla se edita ahí mismo.
   - «Guardar borrador» guarda los cambios de un borrador. En cualquier versión, «Guardar como borrador nuevo» guarda el texto como una versión nueva y «Descartar cambios» lo deja como estaba.
-  - «Activar esta versión» pone en uso un borrador o una versión archivada. Pide confirmar su identidad. La que estaba activa queda archivada.
+  - «Activar esta versión» pone en uso un borrador o una versión archivada, sin pedir confirmar su identidad. La que estaba activa queda archivada y el cambio queda en la auditoría.
   - Para volver a una versión anterior, ábrala en **Versiones del prompt** y pulse «Activar esta versión».
   - Un borrador que no sirve se quita con «Borrar borrador».
 
@@ -307,7 +309,7 @@ Si una versión aprobada no funciona bien, en **Revisión** de la misma propuest
 ### Evaluador
 
 - El evaluador califica solo las conversaciones terminadas, con una rúbrica de 7 criterios, y el puntaje se ve en cada conversación.
-- **Está apagado** hasta resolver la autorización de datos para ese uso ([context/12 B68](../context/12-pendientes-y-preguntas.md)).
+- Se enciende en **Configuración → Inteligencia artificial**. Gasta IA y necesita que el agente Evaluador tenga un modelo. Conviene dejarlo apagado hasta resolver la autorización de datos para ese uso ([context/12 B68](../context/12-pendientes-y-preguntas.md)).
 
 ## 6. Seguimiento
 
@@ -409,7 +411,12 @@ Son los correos que envía el asesor: los tres de la contraseña del cliente, la
 
 ### Empresa y contacto
 
-Razón social, sitio web, bodega, correo y teléfonos de comercial. Salen en el PDF de la cotización, en los correos, en «Hablar con un asesor» del chat y en lo que dice Offi. Un cambio aquí llega a Offi sin tocar su prompt. Si cambia el correo o los teléfonos de comercial, o el correo que recibe las respuestas, todos los administradores reciben un aviso.
+Razón social, sitio web, bodega, correo de comercial y los asesores comerciales. Salen en el PDF de la cotización, en los correos, en «Hablar con un asesor» del chat y en lo que dice Offi. Un cambio aquí llega a Offi sin tocar su prompt. Si cambia el correo de comercial, los asesores o el correo que recibe las respuestas, todos los administradores reciben un aviso.
+
+- **Asesores comerciales:** cada uno con su nombre y su celular con WhatsApp (de Colombia, los 10 dígitos; de otro país, con + y su indicativo), hasta 20.
+  - «Agregar asesor» abre la ventana para escribirlos. «Editar» o «Poner nombre» los cambia y «Eliminar» lo quita. Cada cambio pide confirmar su identidad y queda en la auditoría.
+  - En el sitio, cada uno sale como **«Hablar con NOMBRE»**, que abre WhatsApp (en el computador, WhatsApp Web; en el celular, la aplicación), y **«Llamar»**. El número no se ve en el chat, pero sí en el PDF y en los correos («NOMBRE: 313 529 34 49»).
+  - Un asesor sin nombre sale como «Hablar con un asesor». Los dos que venían de antes están así hasta que les ponga nombre.
 
 - **Correo que recibe las respuestas:** cuando un cliente responde el correo de su cotización, la respuesta llega aquí. Vacío, llega a comercial.
 - Si el servidor tiene los dominios de la empresa en `DOMINIOS_CORREO_EMPRESA`, el correo de comercial y el de respuestas solo pueden ser de esos dominios; el panel lo dice en el campo.
@@ -426,7 +433,11 @@ El IVA y las condiciones, la garantía y las advertencias no se cambian aquí.
 
 - **Cerrar la sesión del cliente tras un rato sin uso:** de 10 a 30 minutos. El chat le avisa antes de cerrarla.
 - **Largo de los mensajes del chat y de los comentarios** de los votos.
-- **Autorización de datos:** se ve el texto que acepta quien se registra, con su versión. No se cambia aquí: un texto nuevo es una versión nueva y la hace quien administra el sistema.
+- **Textos legales:** la autorización de datos, la casilla del seguimiento comercial y la página «Política de tratamiento de datos», cada uno con su versión.
+  - «Editar» abre el texto. «Publicar el texto» pide confirmar su identidad y crea una **versión nueva** con la fecha del día. La anterior queda guardada como prueba de lo que aceptó cada cliente: una versión publicada no se borra.
+  - «Versiones» muestra las publicadas y la que trae el sistema.
+  - Un texto nuevo de la autorización lo aceptan los clientes nuevos. Quien ya aceptó una versión no la vuelve a aceptar. Quien nunca la aceptó (por ejemplo, los que cargó desde Excel) la acepta antes de usar el asesor.
+  - Son textos de la Ley 1581: conviene que los revise un abogado antes de publicarlos. Todos los administradores reciben un aviso.
 
 ### Seguridad del panel
 
@@ -436,8 +447,7 @@ Los tiempos solo se pueden acortar y el bloqueo solo se puede alargar. Los cambi
 
 ### Inteligencia artificial
 
-- Encienda o apague el evaluador, el uso de los comentarios de los clientes en el optimizador y la creación de casos desde una conversación. Vienen apagados: enciéndalos cuando la autorización de datos los cubra.
-- Si uno dice «Apagado por el servidor», quien administra el servidor lo apagó y no se puede encender desde aquí.
+- Encienda o apague el evaluador, el uso de los comentarios de los clientes en el optimizador y la creación de casos desde una conversación, y pulse «Guardar los cambios». Vienen apagados: enciéndalos cuando la autorización de datos los cubra. El evaluador gasta IA.
 - **Una medición vale por** los días que fije. Pasado ese tiempo, aprobar una propuesta pide medirla de nuevo.
 - El tope del gasto está en **Gasto de la IA**; las claves, los modelos y los prompts, en **Agentes y claves**.
 

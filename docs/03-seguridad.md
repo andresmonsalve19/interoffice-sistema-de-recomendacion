@@ -1271,3 +1271,33 @@ Nunca un correo, la URL de la BD, el mensaje del SMTP ni una clave.
 - El mensaje de WhatsApp lleva el nombre del cliente y el número de su cotización en la URL, que solo se abre si el cliente la toca (`noopener noreferrer`).
 
 **Offi no envía nada.** Explica dónde está el botón y tiene prohibido decir que ya avisó a alguien o cuándo lo van a contactar.
+
+## 52. Asesores, textos legales, listas y agentes sin confirmar la identidad (0.27, [ADR-051](adr/051-asesores-textos-legales-y-listas.md))
+
+**Lo que deja de pedir la identidad.** Activar una versión del prompt, volver a la anterior y guardar el modelo de un agente (`POST …/prompts/:id/activar`, `POST …/volver-atras`, `PUT /admin-api/ia/agentes/:agente`). Lo decidió el usuario el 2026-12-21 y cambia lo dicho en §20.
+- Siguen con la sesión del admin, el CSRF, Cloudflare Access y la auditoría con el antes y el después.
+- Riesgo que se acepta: con una sesión robada, alguien podría cambiar el modelo o poner otro prompt sin el código de la app. Lo muestran la auditoría y el tablero del gasto.
+- Las claves de los proveedores, el presupuesto, los precios de los modelos, las propuestas y los casos de la memoria siguen pidiendo la identidad.
+
+**Los interruptores de la IA.** El `.env` ya no los frena (cambia lo dicho en §33, §35 y §37): solo dice si arrancan encendidos. Encenderlos lo hace un admin y queda en la auditoría.
+
+**Asesores comerciales** (`PUT /admin-api/configuracion/asesores`):
+- Pide la identidad. Responde 409 `asesores_desactualizados` si otro admin cambió la lista en el medio, y nadie pisa lo del otro.
+- Zod revisa cada uno: nombre de hasta 60 caracteres, solo letras, espacios, puntos, apóstrofos y guiones; celular válido y sin repetir; hasta 20.
+- La auditoría guarda los nombres y solo los 4 últimos dígitos. A todos los admins les llega un aviso.
+- En el sitio, el número no se escribe en pantalla, pero va en `tel:` y en el enlace de WhatsApp: no es un dato secreto, es el de la empresa.
+
+**Textos legales** (tabla `TextoLegal`):
+- Una fila por versión. Los triggers de la BD no dejan `UPDATE` ni `DELETE`: la versión que aceptó cada cliente queda como prueba (Ley 1581).
+- Publicar pide la identidad, usa un candado de Postgres y responde 409 `texto_desactualizado` si otro admin publicó antes. A todos los admins les llega un aviso.
+- Largos: la autorización de 200 a 20 000 caracteres, la casilla de 40 a 2 000 y la política hasta 40 000.
+- La web los pinta como texto (React escapa todo; sin `dangerouslySetInnerHTML`). La política solo interpreta `## ` como título, viñetas y negrita.
+- `GET /api/cliente/textos-legales` es público (lo necesitan el registro y la página de la política), con un límite de 300 por IP cada 10 minutos.
+- La API compara la versión que acepta el cliente con la vigente en la BD, no con la del código. Si cambió mientras llenaba el formulario, responde 409 y la web vuelve a cargar el texto.
+
+**Listas de precios:**
+- `POST /admin-api/listas` toma el número con un candado de Postgres, hasta la 999.
+- Una lista nueva no trae precios: ningún cliente ve precios de otra lista.
+- Borrar pide la identidad. No se borran la de defecto, la 1, la 2 ni una con clientes o importaciones (409).
+
+**La imagen de «Nuevo producto»** va por la misma ruta de las imágenes (§13): revisa el tipo por sus primeros bytes, el tamaño y los píxeles, y la recodifica a WebP sin los datos escondidos. El panel revisa el tipo y el tamaño antes de enviar, pero eso es solo para avisar antes.
