@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-21
+
 ### Agregado
 - En Configuración → Correos se elige a quién llega cada correo: Para, Copia y Copia oculta. El cliente y los administradores siguen recibiendo los suyos, y el enlace para cambiar la contraseña no admite copias ([ADR-050](docs/adr/050-destinatarios-de-los-correos-y-contactar-asesor.md)).
 - «Contactar asesor» en «Hablar con un asesor», en la vista Contacto y debajo de la respuesta de Offi cuando ya hay productos en la cotización. Lleva un comentario opcional y avisa por correo a los asesores, con la cotización de la visita adjunta y los productos sin cotizar.
