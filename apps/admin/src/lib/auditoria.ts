@@ -26,6 +26,7 @@ export const NOMBRE_ENTIDAD: Record<string, string> = {
   ProductImage: 'Imagen de producto',
   ProductBundle: 'Paquete',
   PriceList: 'Lista de precios',
+  TextoLegal: 'Texto legal',
   PriceListItem: 'Precio',
   Client: 'Cliente',
   ImportJob: 'Importación',

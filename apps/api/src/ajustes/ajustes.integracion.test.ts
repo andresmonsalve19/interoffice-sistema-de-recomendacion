@@ -319,12 +319,13 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
 
         const auditoria = await bd.auditLog.findMany({
           where: { accion: 'texto_legal.publicado' },
-          select: { antes: true, despues: true },
+          select: { entidadId: true, antes: true, despues: true },
         });
         expect(auditoria).toHaveLength(2);
         expect(auditoria).toContainEqual({
+          entidadId: 'AUTORIZACION',
           antes: { version: antes.version },
-          despues: { tipo: 'AUTORIZACION', version: nueva.version },
+          despues: { version: nueva.version },
         });
         expect(encolados.map((e) => e.datos)).toContainEqual({
           cambio: 'texto_legal',

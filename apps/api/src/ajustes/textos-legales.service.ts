@@ -110,10 +110,10 @@ export class TextosLegalesService {
           ...actor,
           accion: 'texto_legal.publicado',
           entidad: 'TextoLegal',
-          entidadId: creado.id,
-          // Solo quedan los campos que cambian: `tipo` va en el «después».
+          // El tipo de texto: el «antes» y el «después» solo guardan lo que cambia (la versión).
+          entidadId: tipo,
           antes: { version: antes.version },
-          despues: { tipo, version },
+          despues: { version },
         },
         tx,
       );

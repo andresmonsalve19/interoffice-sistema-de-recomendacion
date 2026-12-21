@@ -109,7 +109,7 @@ export const CAMPOS_AUDITABLES = {
   // Configuración (etapa 7, ADR-042): los valores de cada grupo y el texto de los correos. Los
   // correos y teléfonos de la empresa llegan enmascarados (AjustesService.paraAuditoria).
   // Textos legales (ADR-051): el texto completo queda en su tabla, que tampoco se borra.
-  TextoLegal: ['tipo', 'version'],
+  TextoLegal: ['version'],
   Ajuste: [
     'razonSocial',
     'sitioWeb',
