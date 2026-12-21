@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   aBorrador,
   aBorradorDestinos,
@@ -36,6 +36,10 @@ async function compartido() {
 function originales(defs: Definiciones) {
   return Object.fromEntries(Object.entries(defs).map(([c, d]) => [c, d.original]));
 }
+
+// La primera carga transforma el paquete entero: con todas las pruebas a la vez tarda más que el
+// tope de una prueba. Se hace una vez aquí, con su propio tope; las demás la toman de la caché.
+beforeAll(() => compartido(), 60_000);
 
 describe('formularios de Configuración', () => {
   it('pasa los valores a texto y de vuelta, con el opcional vacío como null', async () => {
