@@ -15,7 +15,12 @@ describe('ajustes de Configuración en la web (ADR-042)', () => {
 
   it('toma los de la API y pone los minutos sin uso', async () => {
     const datos = {
-      contacto: { telefonos: ['300 111 22 33'], correo: 'v@x.test', direccionBodega: 'Calle 1' },
+      contacto: {
+        telefonos: ['300 111 22 33'],
+        correo: 'v@x.test',
+        direccionBodega: 'Calle 1',
+        textoWhatsapp: 'Hola, soy {nombre}.',
+      },
       limites: { minutosSinUso: 15, largoMensaje: 500, largoComentario: 200 },
       cotizacion: { ...AJUSTES_ORIGINALES.cotizacion, maxUnidadesLinea: 50 },
     };

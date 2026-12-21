@@ -39,6 +39,8 @@ interface Props {
    */
   lateral: boolean;
   abierto: boolean;
+  /** El nombre del cliente, para el mensaje de WhatsApp. */
+  nombre: string | null;
   carrito: CarritoCliente | null;
   /** Se está leyendo el carrito. */
   cargando: boolean;
@@ -72,6 +74,7 @@ export const Carrito = memo(PanelCarrito);
 function PanelCarrito({
   lateral,
   abierto,
+  nombre,
   carrito,
   cargando,
   errorCarga,
@@ -218,6 +221,8 @@ function PanelCarrito({
       setCreada(nueva);
       setErrorPdf(null);
       setDesactualizada(false);
+      // Trae el número de esta cotización, que va en el mensaje de WhatsApp (ADR-050).
+      alRecargar();
       anunciar(
         nueva.correoEnCamino
           ? `Cotización número ${numeroVisible(nueva.numero)} enviada.`
@@ -248,12 +253,18 @@ function PanelCarrito({
     }
   }
 
+  // La tarjeta de contacto abre debajo del botón, casi siempre fuera de la vista.
+  const alPieContacto = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (verContacto) alPieContacto.current?.scrollIntoView({ block: 'start' });
+  }, [verContacto]);
+
   const todas = lineas ?? [];
   const marcadas = todas.some(sujetaAConfirmar);
   const bloqueantes = todas.filter(bloquea);
 
   const contacto = (
-    <>
+    <div ref={alPieContacto} className="flex flex-col gap-4">
       <Boton
         variante="suave"
         ancho
@@ -267,8 +278,14 @@ function PanelCarrito({
       >
         Hablar con un asesor
       </Boton>
-      {verContacto ? <TarjetaContacto id={idTarjetaContacto} /> : null}
-    </>
+      {verContacto ? (
+        <TarjetaContacto
+          id={idTarjetaContacto}
+          cliente={{ nombre, cotizacion: carrito?.ultimaCotizacion ?? null }}
+          alSinSesion={alSinSesion}
+        />
+      ) : null}
+    </div>
   );
 
   /** Anuncios para lector de pantalla (los cambios del asesor, aunque el panel esté plegado). */
@@ -443,8 +460,11 @@ function PanelCarrito({
   if (lateral) {
     const idRegion = `${id}-region`;
     return (
-      <aside aria-labelledby={`${id}-titulo`} className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-col gap-1 px-[26px] pt-[26px] pb-3">
+      <aside
+        aria-labelledby={`${id}-titulo`}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        <div className="flex shrink-0 flex-col gap-1 px-[26px] pt-[26px] pb-3">
           {/* Desplegable (B93): el botón va dentro del h2, como un acordeón. */}
           <h2 id={`${id}-titulo`} className="text-[1.1875rem] font-bold text-indigo">
             <button
@@ -484,13 +504,16 @@ function PanelCarrito({
         </div>
         {regionAnuncio}
         {/* Plegado se oculta (hidden): fuera del orden del teclado y del lector. */}
-        <div id={idRegion} hidden={!desplegado} className="flex min-h-0 flex-1 flex-col">
+        {/* Con el contacto abierto se desplaza el panel entero; si no, solo la lista. */}
+        <div
+          id={idRegion}
+          hidden={!desplegado}
+          className={`flex flex-col ${verContacto ? 'shrink-0' : 'min-h-0 flex-1'}`}
+        >
           {cuerpo}
         </div>
         {/* Plegado o no, el contacto de comercial queda al pie del panel. */}
-        <div className={`flex flex-col gap-4 px-[26px] pb-5 ${desplegado ? '' : 'mt-auto'}`}>
-          {contacto}
-        </div>
+        <div className={`shrink-0 px-[26px] pb-5 ${desplegado ? '' : 'mt-auto'}`}>{contacto}</div>
       </aside>
     );
   }

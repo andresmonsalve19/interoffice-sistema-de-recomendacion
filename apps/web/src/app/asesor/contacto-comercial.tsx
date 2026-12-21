@@ -1,9 +1,17 @@
 'use client';
 
-import { enlaceTelefono, enlaceWhatsApp, HORARIO_COMERCIAL } from '@interoffice/shared';
+import {
+  enlaceTelefono,
+  enlaceWhatsApp,
+  HORARIO_COMERCIAL,
+  mensajeWhatsApp,
+  numeroVisible,
+} from '@interoffice/shared';
 import { type ReactNode, type Ref, useId } from 'react';
 import { FOCO } from '../../componentes/ui';
 import { useAjustes } from '../../lib/ajustes';
+import { useTactil } from '../../lib/puntero';
+import { ContactarAsesor } from './contactar-asesor';
 
 /**
  * El contacto de comercial (Configuración, ADR-042; los originales de context/01): los celulares, que también son de WhatsApp, el
@@ -58,8 +66,22 @@ function Fila({ icono, rotulo, children }: { icono: string; rotulo: string; chil
   );
 }
 
-function Telefonos() {
-  const { telefonos } = useAjustes().contacto;
+/** Lo del cliente que va en el mensaje de WhatsApp; sin sesión, nada. */
+export interface ClienteContacto {
+  nombre: string | null;
+  /** El número de la última cotización de esta visita. */
+  cotizacion: number | null;
+}
+
+function Telefonos({ cliente }: { cliente: ClienteContacto | null }) {
+  const { telefonos, textoWhatsapp } = useAjustes().contacto;
+  // En el computador, WhatsApp Web; en el celular, la aplicación (ADR-050).
+  const web = !useTactil();
+  const cotizacion = cliente?.cotizacion ?? null;
+  const texto = mensajeWhatsApp(textoWhatsapp, {
+    nombre: cliente?.nombre ?? null,
+    cotizacion: cotizacion === null ? null : numeroVisible(cotizacion),
+  });
   return (
     <ul className="flex flex-col">
       {telefonos.map((telefono) => (
@@ -73,7 +95,7 @@ function Telefonos() {
           </a>
           <a
             className={PILDORA}
-            href={enlaceWhatsApp(telefono)}
+            href={enlaceWhatsApp(telefono, { texto, web })}
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`Escribir por WhatsApp al ${telefono} (se abre en otra pestaña)`}
@@ -127,12 +149,12 @@ function franjasSinCortes(linea: string): ReactNode[] {
 }
 
 /** Las filas del contacto; la bodega solo en la vista, donde hay espacio. */
-function Datos({ bodega = false }: { bodega?: boolean }) {
+function Datos({ bodega = false, cliente }: { bodega?: boolean; cliente: ClienteContacto | null }) {
   const { direccionBodega } = useAjustes().contacto;
   return (
     <dl className="flex flex-col divide-y divide-filete">
       <Fila icono={TRAZOS.telefono} rotulo="Llamada y WhatsApp">
-        <Telefonos />
+        <Telefonos cliente={cliente} />
       </Fila>
       <Fila icono={TRAZOS.correo} rotulo="Correo">
         <Correo />
@@ -154,7 +176,15 @@ function Datos({ bodega = false }: { bodega?: boolean }) {
  * que la abre y la cierra. No es un diálogo: no tapa el chat ni atrapa el foco, y tampoco mueve
  * la página al abrirse (el botón queda donde estaba, a la vista).
  */
-export function TarjetaContacto({ id }: { id: string }) {
+export function TarjetaContacto({
+  id,
+  cliente,
+  alSinSesion,
+}: {
+  id: string;
+  cliente: ClienteContacto;
+  alSinSesion: () => void;
+}) {
   const titulo = useId();
   return (
     <section
@@ -165,7 +195,8 @@ export function TarjetaContacto({ id }: { id: string }) {
       <h3 id={titulo} className="font-titulo text-base leading-snug font-bold text-indigo">
         Hablar con una persona del equipo comercial
       </h3>
-      <Datos />
+      <ContactarAsesor ancho alSinSesion={alSinSesion} />
+      <Datos cliente={cliente} />
     </section>
   );
 }
@@ -174,7 +205,16 @@ export function TarjetaContacto({ id }: { id: string }) {
  * La vista «Contacto» del menú: el contacto de comercial en la columna del chat, sin tapar
  * nada. El título recibe el foco al llegar (lo pone quien cambia de vista).
  */
-export function VistaContacto({ refTitulo }: { refTitulo: Ref<HTMLHeadingElement> }) {
+export function VistaContacto({
+  refTitulo,
+  cliente = null,
+  alSinSesion,
+}: {
+  refTitulo: Ref<HTMLHeadingElement>;
+  /** Sin sesión no hay cliente: solo se ven los datos de comercial. */
+  cliente?: ClienteContacto | null;
+  alSinSesion?: () => void;
+}) {
   const titulo = useId();
   return (
     <section aria-labelledby={titulo} className="flex w-full max-w-[640px] flex-col gap-6">
@@ -190,10 +230,12 @@ export function VistaContacto({ refTitulo }: { refTitulo: Ref<HTMLHeadingElement
         <p className="text-base text-suave">
           ¿Prefiere hablar con una persona? El equipo comercial de Interoffice le atiende por
           llamada, WhatsApp o correo.
+          {cliente ? ' También puede pedir que un asesor lo contacte.' : ''}
         </p>
       </header>
+      {cliente && alSinSesion ? <ContactarAsesor ancho alSinSesion={alSinSesion} /> : null}
       <div className="rounded-tarjeta border border-filete bg-white p-5 shadow-[4px_4px_0_rgb(0_53_122/0.12)] sm:p-6">
-        <Datos bodega />
+        <Datos bodega cliente={cliente} />
       </div>
     </section>
   );

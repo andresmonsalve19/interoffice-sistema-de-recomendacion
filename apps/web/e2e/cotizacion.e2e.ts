@@ -102,6 +102,7 @@ function carritoSimulado() {
       cotizable:
         lineas.length > 0 && lineas.every((l) => l.precioSinIva !== null && l.motivo !== 'AGOTADO'),
       destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
+      ultimaCotizacion: null,
     };
   };
   return { cantidades, estado };
