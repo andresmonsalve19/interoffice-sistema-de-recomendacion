@@ -4,7 +4,7 @@ import {
   numeroVisible,
   pesos,
   rellenarCorreo,
-  telefonosDe,
+  telefonoConNombre,
   valoresOriginales,
   type ValoresAjustes,
 } from '@interoffice/shared';
@@ -62,7 +62,7 @@ export function correoCotizacion(datos: DatosCotizacion): { asunto: string; text
     iva: pesos(datos.totales.iva),
     total: pesos(datos.totales.total),
     nota_confirmacion: confirmar ? 'Algunas líneas están sujetas a confirmación de comercial.' : '',
-    telefonos: telefonosDe(empresa).join(' o '),
+    telefonos: empresa.asesores.map(telefonoConNombre).join(' o '),
     correo_comercial: empresa.correoComercial,
   };
   return {

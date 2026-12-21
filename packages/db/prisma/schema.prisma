@@ -83,6 +83,7 @@ model AdminUser {
   movimientosStock    StockMovement[]
   ventasMarcadas      Quote[]
   ajustesCambiados    Ajuste[]
+  textosLegales       TextoLegal[]
 }
 
 model AdminSession {
@@ -1303,6 +1304,31 @@ model Ajuste {
   updatedAt    DateTime   @updatedAt
   updatedPorId String?    @db.Uuid
   updatedPor   AdminUser? @relation(fields: [updatedPorId], references: [id], onDelete: SetNull)
+}
+
+/// Los textos legales que publica el panel (ADR-051): la autorización de datos, la casilla del
+/// seguimiento comercial y la política. Una fila por versión; no se cambian ni se borran (trigger):
+/// son la prueba del texto que aceptó cada cliente. Sin filas de un tipo rige el original del
+/// código. La vigente es la última.
+model TextoLegal {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  tipo        TipoTextoLegal
+  /// `AAAA-MM-DD`, o `AAAA-MM-DD.2` si ese día hubo otra. La guarda `Client.habeasDataVersion`.
+  version     String         @db.VarChar(64)
+  texto       String
+  createdAt   DateTime       @default(now())
+  creadoPorId String?        @db.Uuid
+  creadoPor   AdminUser?     @relation(fields: [creadoPorId], references: [id], onDelete: Restrict)
+
+  @@unique([tipo, version])
+  @@index([tipo, createdAt])
+  @@index([creadoPorId])
+}
+
+enum TipoTextoLegal {
+  AUTORIZACION
+  SEGUIMIENTO
+  POLITICA
 }
 
 /// Umbrales de alerta del gasto ya alcanzados (tarea 8.5): uno por mes, porcentaje y tope (si el

@@ -6,9 +6,19 @@ export const TELEFONOS_COMERCIAL = ['313 529 34 49', '314 594 89 23'] as const;
 
 export const CORREO_COMERCIAL = 'comercial@interoffice.com.co';
 
-/** Número para `tel:` (con el indicativo de Colombia), sin espacios. */
+/**
+ * El número con su indicativo y solo dígitos: 573135293449. Sin `+` es de Colombia; con `+`, el
+ * indicativo es el que trae.
+ */
+export function numeroInternacional(telefono: string): string {
+  const digitos = telefono.replace(/\D/g, '');
+  if (telefono.trim().startsWith('+')) return digitos;
+  return `57${digitos.replace(/^57(?=\d{10}$)/, '')}`;
+}
+
+/** Enlace para llamar, con el indicativo y sin espacios. */
 export function enlaceTelefono(telefono: string): string {
-  return `tel:+57${telefono.replace(/\s/g, '')}`;
+  return `tel:+${numeroInternacional(telefono)}`;
 }
 
 /**
@@ -20,7 +30,7 @@ export function enlaceWhatsApp(
   telefono: string,
   { texto = '', web = false }: { texto?: string; web?: boolean } = {},
 ): string {
-  const numero = `57${telefono.replace(/\D/g, '').replace(/^57(?=\d{10}$)/, '')}`;
+  const numero = numeroInternacional(telefono);
   const mensaje = encodeURIComponent(texto);
   if (web) {
     return `https://web.whatsapp.com/send?phone=${numero}${mensaje ? `&text=${mensaje}` : ''}`;

@@ -1,4 +1,9 @@
-import { CORREO_COMERCIAL, TELEFONOS_COMERCIAL } from '@interoffice/shared';
+import {
+  type AsesorComercial,
+  asesorConTelefono,
+  ASESORES_ORIGINALES,
+  CORREO_COMERCIAL,
+} from '@interoffice/shared';
 import type { AgenteIA } from '../proveedores.js';
 
 /**
@@ -11,12 +16,19 @@ import type { AgenteIA } from '../proveedores.js';
  * Los datos de contacto se copian de context/01 tal como están en el catálogo.
  */
 
-/** El renglón del contacto de comercial, con los datos que rigen (Configuración, ADR-042). */
-export function contactoComercial(telefonos: readonly string[], correo: string): string {
-  return `Teléfonos y WhatsApp de comercial: ${telefonos.join(' y ')}. Correo: ${correo}.`;
+/**
+ * El renglón del contacto de comercial, con los asesores que rigen (Configuración, ADR-042 y
+ * ADR-051): «313…» o, con nombre, «Ana: 313…». En el chat, la web cambia cada número por el enlace
+ * «Hablar con Ana».
+ */
+export function contactoComercial(asesores: readonly AsesorComercial[], correo: string): string {
+  const lista = asesores.map(asesorConTelefono);
+  const todos =
+    lista.length < 2 ? lista.join('') : `${lista.slice(0, -1).join(', ')} y ${lista.at(-1)}`;
+  return `Teléfonos y WhatsApp de comercial: ${todos}. Correo: ${correo}.`;
 }
 
-const CONTACTO = contactoComercial(TELEFONOS_COMERCIAL, CORREO_COMERCIAL);
+const CONTACTO = contactoComercial(ASESORES_ORIGINALES, CORREO_COMERCIAL);
 
 /** Marca que un prompt editado puede usar en lugar del renglón del contacto. */
 export const MARCA_CONTACTO = '{contacto_comercial}';

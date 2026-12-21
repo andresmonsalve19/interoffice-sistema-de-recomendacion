@@ -4,6 +4,7 @@
  * (CLAUDE.md regla 4): aquí solo se suman.
  */
 import type { DestinosCorreo } from './ajustes.js';
+import type { TipoTextoLegal } from './textos-legales.js';
 import { ivaDe } from './asesor.js';
 
 /** Unidades por línea del carrito (igual que el CHECK de `CartItem.cantidad`). */
@@ -155,20 +156,20 @@ export const COLA_AVISO_COPIA_COMERCIAL = 'comercial.aviso-copia';
 
 /**
  * Lo que cambió en Configuración y avisa la cola (ADR-042): el contacto que ven los clientes, el
- * texto de un correo o a quién más llega (ADR-050). Con una sesión robada, alguien podría poner su
+ * texto de un correo, a quién más llega (ADR-050) o un texto legal (ADR-051). Con una sesión robada, alguien podría poner su
  * teléfono, un texto engañoso o su correo de copia; solo viajan los nombres de lo cambiado y, de
  * los destinatarios, los correos enmascarados (`a***@dominio`).
  */
 export type TrabajoAvisoAjustes =
   | { cambio: 'contacto'; campos: CampoAvisoContacto[] }
   | { cambio: 'correo'; correo: string; restaurado: boolean }
-  | { cambio: 'destinos'; correo: string; antes: DestinosCorreo; despues: DestinosCorreo };
+  | { cambio: 'destinos'; correo: string; antes: DestinosCorreo; despues: DestinosCorreo }
+  | { cambio: 'texto_legal'; tipo: TipoTextoLegal; version: string };
 
 /** Los datos del contacto cuyo cambio se avisa, con el nombre que lleva el aviso. */
 export const CAMPOS_AVISO_CONTACTO = {
   correoComercial: 'el correo de comercial',
-  telefonoComercial: 'el teléfono de comercial',
-  otroTelefonoComercial: 'el otro teléfono de comercial',
+  asesores: 'los asesores comerciales (nombres y teléfonos)',
   correoRespuestas: 'el correo que recibe las respuestas a las cotizaciones',
 } as const;
 export type CampoAvisoContacto = keyof typeof CAMPOS_AVISO_CONTACTO;
