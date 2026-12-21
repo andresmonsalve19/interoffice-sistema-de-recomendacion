@@ -23,7 +23,6 @@ import {
   IP_EVALUACION,
   limiteBorradoHasta,
   SEGUIMIENTO_RIESGO_ASUMIDO,
-  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
   ZONA_RETENCION_CONVERSACIONES,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
@@ -175,21 +174,18 @@ async function borrarDatosTablero(bd: ClientePrisma, limite: Date): Promise<numb
  */
 async function desvincularSinSeguimiento(bd: ClientePrisma): Promise<number> {
   if (SEGUIMIENTO_RIESGO_ASUMIDO) return 0;
-  const versiones = [...VERSIONES_AUTORIZACION_CON_SEGUIMIENTO];
   const [carrito, clics] = await Promise.all([
     bd.$executeRaw`
       UPDATE "CartEvent" e SET "clientId" = NULL, "conversationId" = NULL
       FROM "Client" cl
       WHERE cl.id = e."clientId"
         AND (cl."seguimientoVersion" IS NULL
-          OR NOT (cl."seguimientoVersion" = ANY(${versiones}::text[]))
           OR e."createdAt" < cl."seguimientoAt")`,
     bd.$executeRaw`
       UPDATE "ContactClick" k SET "clientId" = NULL, "conversationId" = NULL
       FROM "Client" cl
       WHERE cl.id = k."clientId"
         AND (cl."seguimientoVersion" IS NULL
-          OR NOT (cl."seguimientoVersion" = ANY(${versiones}::text[]))
           OR k."createdAt" < cl."seguimientoAt")`,
   ]);
   return carrito + clics;

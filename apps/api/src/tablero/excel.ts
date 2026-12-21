@@ -43,7 +43,7 @@ export function hojasDelTablero(r: Resumen, c: Clientes): Promise<Uint8Array> {
       ],
       filas: [
         ['Periodo', `${r.periodo.desde} a ${r.periodo.hasta} (hora de Bogotá)`],
-        ['Lista', r.filtros.lista ? `Lista ${r.filtros.lista}` : 'Las dos'],
+        ['Lista', r.filtros.lista ? `Lista ${r.filtros.lista}` : 'Todas'],
         ['Tipo de cliente', r.filtros.tipo ? (TIPO[r.filtros.tipo] ?? r.filtros.tipo) : 'Todos'],
         ['Conversaciones', k.conversaciones],
         ['Cotizaciones', k.cotizaciones],

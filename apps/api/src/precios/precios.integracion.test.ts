@@ -24,28 +24,33 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
     it('crea una lista que exige OTP y no es la de defecto, la edita y la borra con reautenticación', async () => {
       await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
         const creada = await enviar('POST', '/admin-api/listas', {
-          numero: 9001,
+          numero: 901,
           nombre: ' Distribuidores  E2E ',
           vigencia: 'ENERO 2027',
         });
         expect(creada.statusCode).toBe(201);
         const lista = cuerpo<Fila>(creada);
         expect(lista).toMatchObject({
-          numero: 9001,
+          numero: 901,
           nombre: 'Distribuidores E2E',
           descripcion: null,
           esDefault: false,
           requiereOtp: true,
         });
         const repetida = await enviar('POST', '/admin-api/listas', {
-          numero: 9001,
+          numero: 901,
           nombre: 'Otra',
         });
         expect(repetida.statusCode).toBe(409);
+        // Sin número, el siguiente al mayor (el panel las crea así).
+        const automatica = await enviar('POST', '/admin-api/listas', { nombre: 'Mayoristas E2E' });
+        expect(automatica.statusCode).toBe(201);
+        expect(cuerpo(automatica)).toMatchObject({ numero: 902, esDefault: false });
         for (const datos of [
+          { numero: 1000, nombre: 'X' },
           { numero: 0, nombre: 'X' },
-          { numero: 9002, nombre: 'X', esDefault: true },
-          { numero: 9002, nombre: 'X', requiereOtp: false },
+          { numero: 903, nombre: 'X', esDefault: true },
+          { numero: 903, nombre: 'X', requiereOtp: false },
         ]) {
           expect((await enviar('POST', '/admin-api/listas', datos)).statusCode).toBe(400);
         }

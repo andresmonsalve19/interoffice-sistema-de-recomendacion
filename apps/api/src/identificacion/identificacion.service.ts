@@ -1,14 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ClientePrisma, TipoCliente, TipoDocumento } from '@interoffice/db';
 import {
+  autorizacionAceptada,
   enmascararCorreo,
   enmascararDocumento,
   type EstadoIdentificacion,
   MIN_CONTRASENA_CLIENTE,
   RUTA_RESTABLECER,
   type SesionCliente,
-  VERSION_HABEAS_DATA,
-  VERSION_SEGUIMIENTO,
   VIGENCIA_ENLACE_RECUPERACION_MIN,
 } from '@interoffice/shared';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
@@ -66,7 +65,7 @@ export interface Registro extends Identificacion {
   correo: string;
   contrasena: string;
   /** Aceptó la casilla aparte del seguimiento comercial. */
-  aceptaSeguimiento: boolean;
+  versiones: { autorizacion: string; seguimiento: string | null };
 }
 
 type Consultas = Pick<ClientePrisma, 'clientSession' | 'priceList'>;
@@ -354,9 +353,9 @@ export class IdentificacionService {
             priceListId: lista,
             origen: 'REGISTRO',
             habeasDataAt: ahora,
-            habeasDataVersion: VERSION_HABEAS_DATA,
-            ...(datos.aceptaSeguimiento
-              ? { seguimientoAt: ahora, seguimientoVersion: VERSION_SEGUIMIENTO }
+            habeasDataVersion: datos.versiones.autorizacion,
+            ...(datos.versiones.seguimiento !== null
+              ? { seguimientoAt: ahora, seguimientoVersion: datos.versiones.seguimiento }
               : {}),
             contrasenaHash: hash,
             contrasenaAt: ahora,
@@ -619,13 +618,13 @@ export class IdentificacionService {
 
   /**
    * Acepta la autorización vigente y decide la casilla del seguimiento (B94 punto 20). Solo
-   * cambia algo si el cliente tenía otra versión: si ya tiene la vigente (otra pestaña la aceptó)
+   * cambia algo si el cliente no había aceptado ninguna: si ya tiene una (otra pestaña la aceptó)
    * devuelve el estado sin tocar nada, así una pestaña vieja no retira el seguimiento sin querer;
    * retirarlo después es una acción del panel. Con límite por sesión; sin sesión, 401.
    */
   async aceptarAutorizacion(
     token: string | null,
-    aceptaSeguimiento: boolean,
+    versiones: { autorizacion: string; seguimiento: string | null },
   ): Promise<SesionCliente> {
     const sesion = await this.sesiones.sesionValidada(token);
     if (!sesion) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
@@ -644,30 +643,28 @@ export class IdentificacionService {
         WHERE id = ${sesion.clienteVerificadoId}::uuid FOR UPDATE`;
       const fila = filas[0];
       if (!fila) throw new ErrorApi(401, 'sin_sesion', 'Identifíquese para continuar.');
-      if (fila.habeasDataVersion === VERSION_HABEAS_DATA) return;
+      if (autorizacionAceptada(fila.habeasDataVersion)) return;
       const antes = {
         habeasDataVersion: fila.habeasDataVersion,
         seguimientoVersion: fila.seguimientoVersion,
       };
       // Si ya tenía el seguimiento vigente, se conserva desde cuándo: lo de ese tiempo sigue
       // siendo suyo con nombre.
-      const seguimientoAt = !aceptaSeguimiento
-        ? null
-        : fila.seguimientoVersion === VERSION_SEGUIMIENTO && fila.seguimientoAt
-          ? fila.seguimientoAt
-          : ahora;
+      const seguimientoAt =
+        versiones.seguimiento === null ? null : fila.seguimientoAt ? fila.seguimientoAt : ahora;
       const despues = await tx.client.update({
         where: { id: sesion.clienteVerificadoId },
         data: {
           habeasDataAt: ahora,
-          habeasDataVersion: VERSION_HABEAS_DATA,
+          habeasDataVersion: versiones.autorizacion,
           seguimientoAt,
-          seguimientoVersion: aceptaSeguimiento ? VERSION_SEGUIMIENTO : null,
+          seguimientoVersion: versiones.seguimiento,
         },
         select: { habeasDataVersion: true, seguimientoVersion: true },
       });
       // Sin el seguimiento, lo guardado antes con su nombre deja de ser suyo.
-      if (!aceptaSeguimiento) await desvincularSeguimiento(tx, sesion.clienteVerificadoId);
+      if (versiones.seguimiento === null)
+        await desvincularSeguimiento(tx, sesion.clienteVerificadoId);
       await this.auditoria.registrarCambio(
         {
           actorId: null,

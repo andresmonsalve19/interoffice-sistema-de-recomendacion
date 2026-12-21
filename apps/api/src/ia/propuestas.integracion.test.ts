@@ -233,19 +233,13 @@ describe.skipIf(!conBd)(
         expect((detalle['grupos'] as Record<string, unknown>[])[0]).not.toHaveProperty('extra');
         expect(detalle['metricas']).not.toHaveProperty('cumpleRegla');
 
-        // Aprobar publica lo que la IA dice: exige reautenticación, como activar.
+        // Aprobar una propuesta del optimizador sí exige confirmar la identidad (ADR-051).
         const sinReauth = await enviar(
           'POST',
           `/admin-api/ia/propuestas/${p.propuestaId}/aprobar`,
           huella,
         );
         expect(sinReauth.statusCode).toBe(403);
-        const volverSinReauth = await enviar('POST', '/admin-api/ia/prompts/volver-atras', {
-          agente: 'ASESOR',
-          activaId: p.baseId,
-          anteriorId: p.candidatoId,
-        });
-        expect(volverSinReauth.statusCode).toBe(403);
         await reautenticar();
 
         // Por la ruta de los prompts no se activa: solo desde la propuesta.

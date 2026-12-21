@@ -65,12 +65,22 @@ describe('el aviso de los cambios de Configuración (ADR-042)', () => {
   it('nombra lo que cambió del contacto, sin los valores', () => {
     const { asunto, texto } = redactarAvisoAjustes({
       cambio: 'contacto',
-      campos: ['telefonoComercial', 'correoRespuestas'],
+      campos: ['asesores', 'correoRespuestas'],
     });
     expect(asunto).toBe('Cambió el contacto que ven los clientes');
     expect(texto).toContain(
-      'cambió en el panel el teléfono de comercial y el correo que recibe las respuestas',
+      'cambió en el panel los asesores comerciales (nombres y teléfonos) y el correo que recibe las respuestas',
     );
+  });
+
+  it('dice qué texto legal se publicó y su versión', () => {
+    const { asunto, texto } = redactarAvisoAjustes({
+      cambio: 'texto_legal',
+      tipo: 'AUTORIZACION',
+      version: '2026-12-21.2',
+    });
+    expect(asunto).toBe('Se publicó una versión nueva: Autorización de datos');
+    expect(texto).toContain('la versión 2026-12-21.2 de «Autorización de datos»');
   });
 
   it('dice qué correo se editó o volvió al original', () => {

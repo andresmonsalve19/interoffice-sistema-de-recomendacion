@@ -11,7 +11,7 @@ import { EvaluadorService } from './evaluador.service.js';
  *   pnpm --filter @interoffice/api calificar [--confirmar]
  *
  * En el VPS: `docker compose exec api node dist/evaluador/cli.js --confirmar` (docs/05).
- * Califica un lote de conversaciones terminadas como lo hace la API con `EVALUADOR_ACTIVO=si`, y
+ * Califica un lote de conversaciones terminadas como lo hace la API con el evaluador encendido, y
  * gasta como ella (queda en el tablero de gasto). En producción pide `--confirmar`. Sale con 0
  * si corrió, 1 si no pudo empezar (IA detenida o sin configurar), 2 si el uso está mal y 3 si
  * algo falló.

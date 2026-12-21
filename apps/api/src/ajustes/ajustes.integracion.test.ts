@@ -1,7 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ClientePrisma } from '@interoffice/db';
 import { CONTACTO_COMERCIAL } from '@interoffice/ai';
-import { COLA_AVISO_COPIA_COMERCIAL, textoOriginal, valoresOriginales } from '@interoffice/shared';
+import {
+  COLA_AVISO_COPIA_COMERCIAL,
+  textoOriginal,
+  valoresOriginales,
+  type ValoresAjustes,
+} from '@interoffice/shared';
 import { GatewayIaService } from '../ia/gateway.service.js';
 import { clientePruebas, conApp, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prueba.js';
 
@@ -10,13 +15,20 @@ import { clientePruebas, conApp, cuerpo, TOPE_E2E } from '../pruebas/app-bd.prue
 interface Todo {
   grupos: Record<string, Record<string, unknown>>;
   correos: Record<string, { texto: { asuntos: string[]; cuerpo: string }; editado: boolean }>;
-  frenos: Record<string, boolean>;
-  autorizacion: { texto: string; version: string };
+  textosLegales: Record<string, { texto: string; version: string }>;
   definiciones: {
     grupos: Record<string, Record<string, unknown>>;
     correos: Record<string, { requerida: string }>;
   };
 }
+
+/** Lo que manda el formulario de la empresa: sin los asesores, que se guardan aparte (ADR-051). */
+function formularioEmpresa(): Omit<ValoresAjustes<'empresa'>, 'asesores'> {
+  const resto: Partial<ValoresAjustes<'empresa'>> = { ...valoresOriginales('empresa') };
+  delete resto.asesores;
+  return resto as Omit<ValoresAjustes<'empresa'>, 'asesores'>;
+}
+const ASESORES = valoresOriginales('empresa').asesores;
 
 describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () => {
   const prisma: ClientePrisma = clientePruebas();
@@ -31,7 +43,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         await bd.ajuste.deleteMany();
         const inicial = cuerpo<Todo>(await enviar('GET', '/admin-api/configuracion'));
         expect(inicial.grupos['seguridad']).toEqual(valoresOriginales('seguridad'));
-        expect(inicial.autorizacion.version).toMatch(/\S/);
+        expect(inicial.textosLegales['AUTORIZACION']?.version).toMatch(/\S/);
         expect(inicial.definiciones.grupos['seguridad']?.['minutosSinUso']).toEqual({
           tipo: 'numero',
           min: 5,
@@ -132,18 +144,18 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         await bd.ajuste.deleteMany();
         await reautenticar();
         const empresa = {
-          ...valoresOriginales('empresa'),
+          ...formularioEmpresa(),
           correoComercial: 'ventas@interoffice.com.co',
-          telefonoComercial: '300 123 45 67',
-          otroTelefonoComercial: '',
-          correoRespuestas: 'respuestas@interoffice.com.co',
+          correoRespuestas: '',
         };
         const r = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', empresa);
         expect(r.statusCode).toBe(200);
-        expect(cuerpo<Record<string, unknown>>(r)['otroTelefonoComercial']).toBeNull();
+        expect(cuerpo<Record<string, unknown>>(r)['correoRespuestas']).toBeNull();
+        // Los asesores no vienen en este formulario y se conservan.
+        expect(cuerpo<Record<string, unknown>>(r)['asesores']).toEqual(ASESORES);
         const malo = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', {
           ...empresa,
-          telefonoComercial: 'llame ya',
+          asesores: [],
         });
         expect(malo.statusCode).toBe(400);
         const fila = await bd.auditLog.findFirstOrThrow({
@@ -152,38 +164,174 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         });
         const texto = JSON.stringify(fila);
         expect(texto).not.toContain('ventas@interoffice.com.co');
-        expect(texto).not.toContain('300 123 45 67');
-        expect(texto).toContain('…4567');
+        expect(texto).not.toContain(ASESORES[0]!.telefono);
+        // Los asesores no cambiaron: no salen en el antes y el después.
+        expect(texto).not.toContain('asesores');
       }),
     TOPE_E2E,
   );
 
   it(
-    'el .env frena un interruptor de la IA; sin freno, el panel lo enciende',
+    'el panel enciende y apaga las funciones de la IA, diga lo que diga el .env (ADR-051)',
     () =>
       conApp(
         prisma,
         async ({ enviar, reautenticar, bd }) => {
           await bd.ajuste.deleteMany();
           await reautenticar();
-          const todo = cuerpo<Todo>(await enviar('GET', '/admin-api/configuracion'));
-          expect(todo.frenos).toMatchObject({ memoriaDesdeConversacion: true, evaluador: false });
-          expect(todo.grupos['ia']).toMatchObject({ memoriaDesdeConversacion: false });
           const ruta = '/admin-api/configuracion/grupos/ia';
-          const frenada = await enviar('PUT', ruta, {
-            ...valoresOriginales('ia'),
-            memoriaDesdeConversacion: true,
-          });
-          expect(frenada.statusCode).toBe(409);
-          const r = await enviar('PUT', ruta, { ...valoresOriginales('ia'), evaluador: true });
-          expect(r.statusCode).toBe(200);
-          expect(cuerpo<Record<string, unknown>>(r)).toMatchObject({
-            evaluador: true,
-            memoriaDesdeConversacion: false,
-          });
+          const base = valoresOriginales('ia');
+          for (const encendidas of [true, false]) {
+            const valores = {
+              ...base,
+              evaluador: encendidas,
+              comentariosOptimizador: encendidas,
+              memoriaDesdeConversacion: encendidas,
+            };
+            const r = await enviar('PUT', ruta, valores);
+            expect(r.statusCode).toBe(200);
+            const todo = cuerpo<Todo>(await enviar('GET', '/admin-api/configuracion'));
+            expect(todo.grupos['ia']).toEqual(valores);
+          }
         },
         { entorno: { MEMORIA_DESDE_CONVERSACION: 'no' } },
       ),
+    TOPE_E2E,
+  );
+
+  it(
+    'los asesores: agrega, cambia y quita, con aviso a los admins y sin datos en la auditoría',
+    () =>
+      conApp(prisma, async ({ app, enviar, reautenticar, web, bd, encolados }) => {
+        await bd.ajuste.deleteMany();
+        const ruta = '/admin-api/configuracion/asesores';
+        const ana = { nombre: 'Ana Pérez', telefono: '300 123 45 67' };
+        const con = [{ ...ASESORES[0]!, nombre: 'Luis Díaz' }, ASESORES[1]!, ana];
+        const sinReauth = await enviar('PUT', ruta, { asesores: con, vista: ASESORES });
+        expect(sinReauth.statusCode).toBe(403);
+        await reautenticar();
+        const r = await enviar('PUT', ruta, { asesores: con, vista: ASESORES });
+        expect(r.statusCode).toBe(200);
+        expect(cuerpo(r)).toEqual({ asesores: con });
+
+        // La web del cliente y Offi los ven enseguida.
+        expect(cuerpo(await web('GET', '/api/cliente/configuracion'))).toMatchObject({
+          contacto: { asesores: con },
+        });
+        expect(await app.get(GatewayIaService).contactoVigente()).toContain(
+          'Luis Díaz: 313 529 34 49, 314 594 89 23 y Ana Pérez: 300 123 45 67',
+        );
+        // Guardar el resto de la empresa no los toca.
+        const empresa = { ...formularioEmpresa(), sitioWeb: 'www.prueba.co' };
+        expect(
+          cuerpo(await enviar('PUT', '/admin-api/configuracion/grupos/empresa', empresa)),
+        ).toMatchObject({ asesores: con, sitioWeb: 'www.prueba.co' });
+
+        // Quien editaba la lista de antes no pisa la de ahora.
+        const vieja = await enviar('PUT', ruta, { asesores: [ana], vista: ASESORES });
+        expect(vieja.statusCode).toBe(409);
+        const quita = await enviar('PUT', ruta, { asesores: [ana], vista: con });
+        expect(cuerpo(quita)).toEqual({ asesores: [ana] });
+
+        for (const [asesores, campo] of [
+          [[], 'asesores'],
+          [[ana, { nombre: 'Otra', telefono: '+57 3001234567' }], 'asesores.1.telefono'],
+          [[ana, { nombre: 'Otra', telefono: '605 123 45 67' }], 'asesores.1.telefono'],
+          [[ana, { nombre: null, telefono: '301 123 45 67' }], 'asesores.1.nombre'],
+          [[{ nombre: 'Ana\n{enlace}', telefono: ana.telefono }], 'asesores.0.nombre'],
+        ] as const) {
+          const malo = await enviar('PUT', ruta, { asesores, vista: [ana] });
+          expect(malo.statusCode, campo).toBe(400);
+          expect(cuerpo<{ detalles: { campo: string }[] }>(malo).detalles[0]?.campo).toBe(campo);
+        }
+
+        const auditoria = await bd.auditLog.findMany({
+          where: { accion: 'ajustes.asesores_cambiados' },
+          select: { antes: true, despues: true },
+        });
+        expect(auditoria).toHaveLength(2);
+        expect(JSON.stringify(auditoria)).not.toMatch(/Ana|Luis|300 123/);
+        expect(JSON.stringify(auditoria)).toContain('L. …3449, sin nombre …8923, A. …4567');
+        expect(
+          encolados.filter((e) => e.cola === COLA_AVISO_COPIA_COMERCIAL).map((e) => e.datos),
+        ).toEqual([
+          { cambio: 'contacto', campos: ['asesores'] },
+          { cambio: 'contacto', campos: ['asesores'] },
+        ]);
+      }),
+    TOPE_E2E,
+  );
+
+  it(
+    'publica un texto legal como versión nueva; lo aceptan solo los clientes nuevos',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, web, bd, encolados }) => {
+        const base = '/admin-api/configuracion/textos-legales';
+        const leer = async () =>
+          cuerpo<Record<string, { version: string; texto: string }>>(
+            await web('GET', '/api/cliente/textos-legales'),
+          );
+        const antes = (await leer())['autorizacion']!;
+        const texto = `${antes.texto}\n\nUn párrafo nuevo.`;
+        const cambio = { texto: `  ${texto}\r\n`, versionVista: antes.version };
+        expect((await enviar('PUT', `${base}/AUTORIZACION`, cambio)).statusCode).toBe(403);
+        await reautenticar();
+        const r = await enviar('PUT', `${base}/AUTORIZACION`, cambio);
+        expect(r.statusCode).toBe(200);
+        const nueva = cuerpo<{ version: string; texto: string }>(r);
+        expect(nueva.version).toMatch(/^\d{4}-\d{2}-\d{2}(\.\d+)?$/);
+        expect(nueva.version).not.toBe(antes.version);
+        expect(nueva.texto).toBe(texto);
+        expect((await leer())['autorizacion']).toEqual(nueva);
+
+        // Con la versión de antes a la vista, no se pisa; sin cambios, no hay otra versión.
+        expect((await enviar('PUT', `${base}/AUTORIZACION`, cambio)).statusCode).toBe(409);
+        const igual = await enviar('PUT', `${base}/AUTORIZACION`, {
+          texto,
+          versionVista: nueva.version,
+        });
+        expect(cuerpo(igual)).toEqual(nueva);
+        // Dos el mismo día llevan número.
+        const otra = cuerpo<{ version: string }>(
+          await enviar('PUT', `${base}/AUTORIZACION`, {
+            texto: `${texto} Otra vez.`,
+            versionVista: nueva.version,
+          }),
+        );
+        expect(otra.version).toBe(`${nueva.version.slice(0, 10)}.2`);
+
+        for (const [tipo, malo] of [
+          ['AUTORIZACION', 'muy corto'],
+          ['SEGUIMIENTO', 'x'.repeat(2001)],
+        ]) {
+          const mal = await enviar('PUT', `${base}/${tipo}`, { texto: malo, versionVista: 'x' });
+          expect(mal.statusCode).toBe(400);
+        }
+        expect((await enviar('GET', `${base}/OTRO`)).statusCode).toBe(404);
+        const versiones = cuerpo<{ filas: { version: string; createdAt: string | null }[] }>(
+          await enviar('GET', `${base}/AUTORIZACION`),
+        );
+        expect(versiones.filas.slice(0, 2).map((f) => f.version)).toEqual([
+          otra.version,
+          nueva.version,
+        ]);
+        expect(versiones.filas.at(-1)?.createdAt).toBeNull();
+
+        const auditoria = await bd.auditLog.findMany({
+          where: { accion: 'texto_legal.publicado' },
+          select: { antes: true, despues: true },
+        });
+        expect(auditoria).toHaveLength(2);
+        expect(auditoria).toContainEqual({
+          antes: { version: antes.version },
+          despues: { tipo: 'AUTORIZACION', version: nueva.version },
+        });
+        expect(encolados.map((e) => e.datos)).toContainEqual({
+          cambio: 'texto_legal',
+          tipo: 'AUTORIZACION',
+          version: nueva.version,
+        });
+      }),
     TOPE_E2E,
   );
 
@@ -237,7 +385,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
       conApp(prisma, async ({ app, enviar, reautenticar, bd, encolados }) => {
         await bd.ajuste.deleteMany();
         await reautenticar();
-        const empresa = { ...valoresOriginales('empresa'), telefonoComercial: '300 111 22 33' };
+        const empresa = { ...formularioEmpresa(), correoComercial: 'ventas@interoffice.com.co' };
         expect(
           (await enviar('PUT', '/admin-api/configuracion/grupos/empresa', empresa)).statusCode,
         ).toBe(200);
@@ -257,7 +405,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         expect(
           encolados.filter((e) => e.cola === COLA_AVISO_COPIA_COMERCIAL).map((e) => e.datos),
         ).toEqual([
-          { cambio: 'contacto', campos: ['telefonoComercial'] },
+          { cambio: 'contacto', campos: ['correoComercial'] },
           { cambio: 'correo', correo: 'cotizacion', restaurado: false },
         ]);
         // Un enlace escrito a mano no se guarda.
@@ -297,8 +445,8 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         const ia = app.get(GatewayIaService);
         const conContacto = (await ia.configuracion('ASESOR'))?.prompt?.contenido ?? '';
         const crudo = (await ia.configuracion('ASESOR', { crudo: true }))?.prompt?.contenido ?? '';
-        expect(conContacto).toContain('300 111 22 33');
-        expect(crudo).not.toContain('300 111 22 33');
+        expect(conContacto).toContain('ventas@interoffice.com.co');
+        expect(crudo).not.toContain('ventas@interoffice.com.co');
         expect(crudo).toContain(CONTACTO_COMERCIAL);
       }),
     TOPE_E2E,
@@ -396,7 +544,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         async ({ enviar, reautenticar, bd }) => {
           await bd.ajuste.deleteMany();
           await reautenticar();
-          const empresa = valoresOriginales('empresa');
+          const empresa = formularioEmpresa();
           const fuera = await enviar('PUT', '/admin-api/configuracion/grupos/empresa', {
             ...empresa,
             correoRespuestas: 'otro@gmail.com',
@@ -425,9 +573,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         await bd.ajuste.deleteMany();
         await reautenticar();
         const empresa = {
-          ...valoresOriginales('empresa'),
-          telefonoComercial: '300 111 22 33',
-          otroTelefonoComercial: null,
+          ...formularioEmpresa(),
           correoRespuestas: 'respuestas@interoffice.com.co',
         };
         const clientes = { minutosSinUso: 15, largoMensaje: 500, largoComentario: 200 };
@@ -443,7 +589,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
         expect(respuesta.statusCode).toBe(200);
         expect(cuerpo(respuesta)).toEqual({
           contacto: {
-            telefonos: ['300 111 22 33'],
+            asesores: ASESORES,
             correo: empresa.correoComercial,
             direccionBodega: empresa.direccionBodega,
             textoWhatsapp: empresa.textoWhatsapp,

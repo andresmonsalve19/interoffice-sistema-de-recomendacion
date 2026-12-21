@@ -4,7 +4,6 @@ import {
   CUPO_DIARIO_CORREOS,
   PCT_AVISO_CUPO_CORREOS,
   SEGUIMIENTO_RIESGO_ASUMIDO,
-  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
 } from '@interoffice/shared';
 import { ErrorApi } from '../comun/error-api.js';
 import { Semaforo } from '../cotizaciones/cotizaciones.service.js';
@@ -68,10 +67,7 @@ export class TableroService {
    * Quién sale con nombre en las listas. Al poner `SEGUIMIENTO_RIESGO_ASUMIDO` en `false`, solo
    * quien aceptó la autorización nueva (ADR-044 punto 1). Las pruebas lo cambian.
    */
-  seguimiento: ReglaSeguimiento = {
-    riesgoAsumido: SEGUIMIENTO_RIESGO_ASUMIDO,
-    versiones: VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
-  };
+  seguimiento: ReglaSeguimiento = { riesgoAsumido: SEGUIMIENTO_RIESGO_ASUMIDO };
 
   /**
    * Cada tablero lanza unas 25 consultas a la vez: solo 2 se calculan juntos y 4 esperan, para

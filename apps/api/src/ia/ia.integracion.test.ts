@@ -193,18 +193,11 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
             contenido: 'Prompt de prueba E2E',
           }),
         );
-        const configSinReauth = await enviar('PUT', '/admin-api/ia/agentes/REPUESTOS', {
-          proveedor: 'OPENAI',
-          modelo: 'gpt-prueba-mini',
-          temperatura: 0.5,
-          maxTokens: 800,
-          respaldo: null,
-        });
-        expect(configSinReauth.statusCode).toBe(403);
-        await reautenticar();
-        await enviar('POST', `/admin-api/ia/prompts/${borrador.id}/activar`, {
+        // Ni activar el prompt ni guardar el agente piden confirmar la identidad (ADR-051).
+        const activada = await enviar('POST', `/admin-api/ia/prompts/${borrador.id}/activar`, {
           huella: huellaPrompt('Prompt de prueba E2E'),
         });
+        expect(activada.statusCode).toBe(200);
 
         const guardada = await enviar('PUT', '/admin-api/ia/agentes/REPUESTOS', {
           proveedor: 'OPENAI',
@@ -229,6 +222,7 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
           proveedorConClave: false,
           promptActivo: { id: borrador.id },
         });
+        await reautenticar();
         await enviar('POST', '/admin-api/ia/claves', { proveedor: 'OPENAI', clave: CLAVE_1 });
         const conClave = cuerpo<{ filas: Fila[] }>(await enviar('GET', '/admin-api/ia/agentes'));
         expect(conClave.filas[1]).toMatchObject({ proveedorConClave: true });
@@ -274,43 +268,29 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
       });
     });
 
-    it('poner o cambiar el respaldo exige reautenticación; quitarlo, no', async () => {
-      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+    it('cambia el modelo, el respaldo y los tokens sin confirmar la identidad (ADR-051)', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
         const base = { proveedor: 'OPENAI', modelo: 'gpt-x', temperatura: 0.3, maxTokens: 10 };
-        await reautenticar();
         const respaldo = { proveedor: 'GOOGLE', modelo: 'gemini-x' };
-        expect(
-          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo })).statusCode,
-        ).toBe(200);
-        await bd.adminSession.updateMany({ data: { reauthAt: null } });
-
-        for (const otro of [
-          { proveedor: 'ANTHROPIC', modelo: 'gemini-x' },
-          { proveedor: 'GOOGLE', modelo: 'gemini-y' },
+        for (const datos of [
+          { ...base, respaldo },
+          { ...base, proveedor: 'ANTHROPIC', modelo: 'claude-x', respaldo },
+          { ...base, maxTokens: 2000, respaldo: { ...respaldo, modelo: 'gemini-y' } },
+          { ...base, respaldo: null },
         ]) {
-          const respuesta = await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', {
-            ...base,
-            respaldo: otro,
-          });
-          expect(respuesta.statusCode, JSON.stringify(otro)).toBe(403);
+          const r = await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', datos);
+          expect(r.statusCode, JSON.stringify(datos)).toBe(200);
         }
-        // Repetir el mismo respaldo o quitarlo no cambia quién recibe las conversaciones.
-        expect(
-          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo })).statusCode,
-        ).toBe(200);
-        expect(
-          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo: null }))
-            .statusCode,
-        ).toBe(200);
         expect(
           await bd.agentConfig.findUniqueOrThrow({
             where: { agente: 'GUARDIAN' },
-            select: { proveedorRespaldo: true, modeloRespaldo: true },
+            select: { proveedor: true, proveedorRespaldo: true, modeloRespaldo: true },
           }),
-        ).toEqual({ proveedorRespaldo: null, modeloRespaldo: null });
+        ).toEqual({ proveedor: 'OPENAI', proveedorRespaldo: null, modeloRespaldo: null });
+        // Cada cambio queda en la auditoría.
         expect(
-          (await enviar('PUT', '/admin-api/ia/agentes/GUARDIAN', { ...base, respaldo })).statusCode,
-        ).toBe(403);
+          await bd.auditLog.count({ where: { accion: { startsWith: 'agente_ia.' } } }),
+        ).toBeGreaterThanOrEqual(4);
       });
     });
 
@@ -356,8 +336,8 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
   });
 
   describe('prompts', () => {
-    it('crea borradores numerados, edita y borra solo borradores, y activa con reautenticación', async () => {
-      await conApp(prisma, async ({ enviar, reautenticar, bd }) => {
+    it('crea borradores numerados, edita y borra solo borradores, y activa sin confirmar la identidad', async () => {
+      await conApp(prisma, async ({ enviar, bd }) => {
         const previa = await bd.promptVersion.findFirst({
           where: { agente: 'COTIZADOR' },
           orderBy: { version: 'desc' },
@@ -398,9 +378,6 @@ describe.skipIf(!conBd)('IA: claves, agentes y prompts contra la BD', { timeout:
 
         const h1 = { huella: huellaPrompt('Primera versión, corregida') };
         const h2 = { huella: huellaPrompt('Segunda versión') };
-        const sinReauth = await enviar('POST', `/admin-api/ia/prompts/${v1.id}/activar`, h1);
-        expect(sinReauth.statusCode).toBe(403);
-        await reautenticar();
         // La huella de un texto que ya no es el del borrador: no se activa lo que nadie vio.
         const vieja = await enviar('POST', `/admin-api/ia/prompts/${v1.id}/activar`, {
           huella: huellaPrompt('Primera versión\nCon dos líneas'),
