@@ -14,7 +14,10 @@ import {
   RAZON_SOCIAL,
   SITIO_WEB,
   TELEFONOS_COMERCIAL,
+  TEXTO_WHATSAPP,
+  VARIABLES_WHATSAPP,
 } from './contacto.js';
+import { esCorreoValido } from './correo.js';
 import { MAX_UNIDADES_LINEA, NOTA_CONFIRMACION, TEXTO_SOBRE_STOCK } from './cotizacion.js';
 import { LARGO_MAXIMO_MENSAJE_CHAT } from './asesor.js';
 import { LARGO_MAXIMO_COMENTARIO } from './retroalimentacion.js';
@@ -37,6 +40,8 @@ export interface DefinicionTexto {
   correo?: true;
   /** Debe ser un teléfono: dígitos, espacios, `+` y guiones. */
   telefono?: true;
+  /** Las palabras entre llaves que puede llevar; las demás no se aceptan. */
+  variables?: readonly string[];
 }
 
 export interface DefinicionInterruptor {
@@ -72,6 +77,13 @@ export const GRUPOS_AJUSTES = {
       original: TELEFONOS_COMERCIAL[1],
       telefono: true,
       opcional: true,
+    },
+    /** El mensaje ya escrito al abrir WhatsApp desde los teléfonos (`mensajeWhatsApp`). */
+    textoWhatsapp: {
+      tipo: 'texto',
+      max: 300,
+      original: TEXTO_WHATSAPP,
+      variables: VARIABLES_WHATSAPP,
     },
     /** Reply-To del correo de la cotización: la respuesta del cliente llega aquí. */
     correoRespuestas: { tipo: 'texto', max: 254, original: null, correo: true, opcional: true },
@@ -163,6 +175,12 @@ export function valorValido(definicion: DefinicionAjuste, valor: unknown): boole
       }
       if (definicion.correo && !CORREO.test(valor)) return false;
       if (definicion.telefono && !TELEFONO.test(valor)) return false;
+      if (
+        definicion.variables &&
+        variablesEn(valor).some((v) => !definicion.variables?.includes(v))
+      ) {
+        return false;
+      }
       return true;
   }
 }
@@ -221,13 +239,40 @@ export interface DefinicionCorreo {
   porque: string;
   /** El adjunto, si lleva. */
   adjunto: string | null;
+  /** A quién llega y si el panel puede agregar destinatarios. */
+  destinos: DefinicionDestinos;
 }
+
+export interface DefinicionDestinos {
+  /** Quien lo recibe siempre; `null` si solo lo reciben los que escriba el admin. */
+  fijo: string | null;
+  /** Por qué no se le pueden agregar destinatarios; `null` si se puede. */
+  bloqueo: string | null;
+  /** Ayuda del campo «Para» en el panel. */
+  ayuda: string;
+}
+
+/** A quién más llega un correo: lo que el admin escribe en Para, Copia y Copia oculta. */
+export interface DestinosCorreo {
+  para: string[];
+  cc: string[];
+  cco: string[];
+}
+
+/** Direcciones por campo: cada una gasta del cupo diario del proveedor. */
+export const MAX_DESTINOS_CORREO = 10;
 
 /** Largos máximos de un asunto y del texto de un correo. */
 export const MAX_ASUNTO_CORREO = 160;
 export const MAX_CUERPO_CORREO = 4000;
 
 const TELEFONOS_EJEMPLO_O_AL = `${TELEFONOS_COMERCIAL[0]} o al ${TELEFONOS_COMERCIAL[1]}`;
+
+const PARA_CLIENTE: DefinicionDestinos = {
+  fijo: 'El cliente',
+  bloqueo: null,
+  ayuda: 'El cliente lo recibe siempre. Los que agregue aquí los ve el cliente en el correo.',
+};
 
 /**
  * Los correos que se editan en el panel (decisión del usuario, 2026-12-17). Los textos originales
@@ -253,6 +298,7 @@ export const CORREOS_EDITABLES = {
     requerida: 'telefonos',
     porque: 'si no fue el cliente, no sabría a quién llamar.',
     adjunto: null,
+    destinos: PARA_CLIENTE,
   },
   enlace_recuperacion: {
     nombre: 'Enlace para cambiar la contraseña',
@@ -276,6 +322,12 @@ export const CORREOS_EDITABLES = {
     requerida: 'enlace',
     porque: 'sin él, el cliente no puede cambiar su contraseña.',
     adjunto: null,
+    destinos: {
+      fijo: 'El cliente',
+      bloqueo:
+        'Este correo le llega solo al cliente: lleva un enlace para cambiar su contraseña, y quien reciba una copia podría entrar a su cuenta.',
+      ayuda: '',
+    },
   },
   contrasena_cambiada: {
     nombre: 'Contraseña cambiada',
@@ -295,6 +347,7 @@ export const CORREOS_EDITABLES = {
     requerida: 'telefonos',
     porque: 'si no fue el cliente, no sabría a quién llamar.',
     adjunto: null,
+    destinos: PARA_CLIENTE,
   },
   cotizacion: {
     nombre: 'Cotización al cliente',
@@ -333,6 +386,7 @@ export const CORREOS_EDITABLES = {
     porque: 'el cliente no sabría qué cotización recibió.',
     adjunto:
       'cotizacion-000123.pdf, con las condiciones, la garantía y las advertencias al pie de la letra.',
+    destinos: PARA_CLIENTE,
   },
   alerta_gasto: {
     nombre: 'Alerta del gasto de la IA',
@@ -370,11 +424,119 @@ export const CORREOS_EDITABLES = {
     requerida: 'umbrales',
     porque: 'el aviso no diría cuánto se ha gastado.',
     adjunto: null,
+    destinos: {
+      fijo: 'Todos los administradores activos del panel',
+      bloqueo: null,
+      ayuda:
+        'Los administradores la reciben siempre, en copia oculta. Los que agregue aquí se suman.',
+    },
+  },
+  solicitud_asesor: {
+    nombre: 'Un cliente pide un asesor',
+    para: 'los asesores que usted escriba; sin ninguno, el correo de comercial',
+    cuando: 'cuando el cliente toca «Contactar asesor» y envía la solicitud.',
+    asuntos: [['Asunto', '{cliente} necesita hablar con un asesor']],
+    cuerpo: [
+      '{cliente} necesita que un asesor lo contacte. Lo pidió en el asesor virtual de Interoffice.',
+      '',
+      'Documento: {documento}',
+      'Correo: {correo_cliente}',
+      '',
+      '{comentario}',
+      '',
+      '{cotizacion}',
+      '',
+      '{productos}',
+      '',
+      'Si responde este correo, la respuesta le llega al cliente.',
+    ].join('\n'),
+    variables: [
+      ['cliente', 'Nombre del cliente', 'Muebles del Caribe S.A.S.'],
+      ['documento', 'Documento', 'NIT 900123456-7'],
+      ['correo_cliente', 'Correo del cliente', 'compras@ejemplo.co'],
+      [
+        'comentario',
+        'Lo que escribió el cliente',
+        'Comentario del cliente:\n> Quiero revisar las cantidades. Me pueden llamar en la tarde.',
+      ],
+      [
+        'cotizacion',
+        'Solo si cotizó en esta visita',
+        'Va adjunta la cotización N.º 000123 que pidió en esta visita.',
+      ],
+      [
+        'productos',
+        'Solo si tiene productos sin cotizar',
+        'Productos que eligió y no ha enviado en una cotización:\n- 4 × TREK',
+      ],
+    ],
+    requerida: 'correo_cliente',
+    porque: 'el asesor no sabría a quién responder.',
+    adjunto: 'cotizacion-000123.pdf, solo si el cliente pidió una cotización en esta visita.',
+    destinos: {
+      fijo: null,
+      bloqueo: null,
+      ayuda:
+        'Los asesores que reciben la solicitud. Si lo deja vacío, llega al correo de comercial (Empresa y contacto).',
+    },
   },
 } as const satisfies Record<string, DefinicionCorreo>;
 
 export type IdCorreo = keyof typeof CORREOS_EDITABLES;
 export const IDS_CORREOS = Object.keys(CORREOS_EDITABLES) as IdCorreo[];
+
+/** ¿El admin puede agregarle destinatarios? El enlace de la contraseña, no. */
+export function admiteDestinos(id: IdCorreo): boolean {
+  const d: DefinicionCorreo = CORREOS_EDITABLES[id];
+  return d.destinos.bloqueo === null;
+}
+
+const CAMPOS_DESTINOS = ['para', 'cc', 'cco'] as const;
+
+/**
+ * Los destinatarios guardados que sirven. Los de un correo que no los admite no cuentan, aunque
+ * alguien los haya escrito en la BD.
+ */
+export function destinosVigentes(id: IdCorreo, crudo: unknown): DestinosCorreo {
+  const destinos: DestinosCorreo = { para: [], cc: [], cco: [] };
+  if (!admiteDestinos(id) || crudo === null || typeof crudo !== 'object') return destinos;
+  for (const campo of CAMPOS_DESTINOS) {
+    const lista = (crudo as Record<string, unknown>)[campo];
+    if (!Array.isArray(lista)) continue;
+    destinos[campo] = lista
+      .filter((c): c is string => typeof c === 'string' && esCorreoValido(c))
+      .slice(0, MAX_DESTINOS_CORREO);
+  }
+  return destinos;
+}
+
+/**
+ * Los destinatarios de un envío: los de siempre más los del panel, sin repetir a nadie. Quien va
+ * en Para no recibe además copia, y quien va en Copia no recibe copia oculta.
+ */
+export function repartirDestinos(
+  fijos: readonly string[],
+  destinos: DestinosCorreo,
+): DestinosCorreo {
+  const vistos = new Set<string>();
+  const nuevos = (lista: readonly string[]) =>
+    lista.filter((correo) => {
+      const clave = correo.toLowerCase();
+      if (vistos.has(clave)) return false;
+      vistos.add(clave);
+      return true;
+    });
+  return {
+    para: nuevos([...fijos, ...destinos.para]),
+    cc: nuevos(destinos.cc),
+    cco: nuevos(destinos.cco),
+  };
+}
+
+/** Cuántos correos gasta un envío (el proveedor cuenta cada destinatario). */
+export function contarDestinos({ para, cc, cco }: DestinosCorreo): number {
+  return para.length + cc.length + cco.length;
+}
 
 /** Un correo como se guarda: un texto por asunto y el cuerpo. */
 export interface TextoCorreo {

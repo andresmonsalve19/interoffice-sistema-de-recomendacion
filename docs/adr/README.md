@@ -53,6 +53,7 @@ Cada decisión de arquitectura relevante queda registrada con su contexto, las a
 | [047](047-conexion-del-gasto-real-desde-el-panel.md) | Conexión del gasto real desde el panel (clave cifrada para el lector), rol propio de la BD y salida solo a los proveedores | Aceptada | 2026-12-17 |
 | [048](048-precios-de-referencia-y-modelo-con-buscador.md) | Precios de referencia de los modelos (lista pública de LiteLLM, cada día) que el admin aprueba, y modelo con buscador | Aceptada | 2026-12-18 |
 | [049](049-kuma-con-el-tema-del-panel-y-dos-monitores.md) | Uptime Kuma con el tema del panel (archivos montados, sin imagen propia) y los monitores «Chat con la IA» y «Envío de cotizaciones» | Aceptada | 2026-12-18 |
+| [050](050-destinatarios-de-los-correos-y-contactar-asesor.md) | Destinatarios de los correos en el panel, «Contactar asesor» y el mensaje de WhatsApp | Aceptada | 2026-12-21 |
 
 **Pendientes** (se escriben en la fase donde se implementan; lista en [docs/02 §8](../02-arquitectura.md)): ninguno por ahora.
 

@@ -3,6 +3,7 @@
  * (tarea 6.3, ADR-023). Los precios salen siempre de la lista de la sesión en el servidor
  * (CLAUDE.md regla 4): aquí solo se suman.
  */
+import type { DestinosCorreo } from './ajustes.js';
 import { ivaDe } from './asesor.js';
 
 /** Unidades por línea del carrito (igual que el CHECK de `CartItem.cantidad`). */
@@ -80,6 +81,8 @@ export interface CarritoCliente {
    */
   cotizable: boolean;
   destino: DestinoCotizacion;
+  /** El número de la última cotización de esta visita (va en el mensaje de WhatsApp), o `null`. */
+  ultimaCotizacion: number | null;
 }
 
 /** Por qué no se pudo cambiar el carrito (409 `carrito_rechazado`). */
@@ -144,26 +147,22 @@ export interface TrabajoEnvioCotizacion {
 }
 
 /**
- * Cola del worker que avisa a los admins activos que cambió el correo de la copia a comercial
- * (docs/03 §30): con una sesión de admin robada, alguien podría ponerse a sí mismo de copia.
- * Datos: `TrabajoAvisoCopiaComercial`.
+ * Cola del worker que avisa a los admins activos que cambió algo sensible de Configuración
+ * (docs/03 §30): con una sesión de admin robada, alguien podría ponerse a sí mismo de copia. El
+ * nombre viene de cuando solo avisaba la copia a comercial. Datos: `TrabajoAvisoAjustes`.
  */
 export const COLA_AVISO_COPIA_COMERCIAL = 'comercial.aviso-copia';
 
-export interface TrabajoAvisoCopiaComercial {
-  /** Los correos enmascarados (`a***@dominio`); `null`: nadie recibía o recibe copia. */
-  antes: string | null;
-  despues: string | null;
-}
-
 /**
- * Lo que cambió en Configuración y avisa la misma cola (ADR-042): el contacto que ven los
- * clientes o el texto de un correo. Con una sesión robada, alguien podría poner su teléfono o un
- * texto engañoso; solo viajan los nombres de lo cambiado, nunca los valores.
+ * Lo que cambió en Configuración y avisa la cola (ADR-042): el contacto que ven los clientes, el
+ * texto de un correo o a quién más llega (ADR-050). Con una sesión robada, alguien podría poner su
+ * teléfono, un texto engañoso o su correo de copia; solo viajan los nombres de lo cambiado y, de
+ * los destinatarios, los correos enmascarados (`a***@dominio`).
  */
 export type TrabajoAvisoAjustes =
   | { cambio: 'contacto'; campos: CampoAvisoContacto[] }
-  | { cambio: 'correo'; correo: string; restaurado: boolean };
+  | { cambio: 'correo'; correo: string; restaurado: boolean }
+  | { cambio: 'destinos'; correo: string; antes: DestinosCorreo; despues: DestinosCorreo };
 
 /** Los datos del contacto cuyo cambio se avisa, con el nombre que lleva el aviso. */
 export const CAMPOS_AVISO_CONTACTO = {

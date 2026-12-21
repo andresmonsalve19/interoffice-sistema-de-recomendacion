@@ -26,17 +26,24 @@ import {
 } from '../../../componentes/ui';
 import {
   aBorrador,
-  type AjustesComercial,
+  aBorradorDestinos,
   type Borrador,
+  type BorradorDestinos,
+  type CampoDestinos,
   cuerpoGrupo,
   type Definiciones,
   type DefinicionCorreo,
+  type DestinosCorreo,
+  type ErroresDestinos,
   erroresGrupo,
   hayCambios,
   type IdCorreo,
   insertar,
   type Interruptor,
+  leerDestinos,
+  mismosDestinos,
   type NombreGrupo,
+  problemasDestinos,
   problemasEditor,
   type TextoCorreo,
   textoOriginalDe,
@@ -69,20 +76,15 @@ const SECCION =
 const TITULO = 'text-[19px] leading-snug font-bold text-tinta';
 /** Diseño `.grupo`: el subtítulo en mayúsculas de un grupo de ajustes. */
 const SUBTITULO = 'mt-1.5 text-[13px] font-bold tracking-[.04em] text-suave uppercase';
-const RUTA_COMERCIAL = 'configuracion/comercial';
 
 /** Ajustes del asesor y del panel, por tema (docs/11 etapa 7, ADR-042). */
 export default function PaginaConfiguracion() {
   const consulta = useConsulta<TodoAjustes>('configuracion');
-  const comercial = useConsulta<AjustesComercial>(RUTA_COMERCIAL);
   const [pestana, setPestana] = useState<Pestana>('correos');
   const [mensaje, setMensaje] = useState<Resultado | null>(null);
   const datos = consulta.datos;
 
-  function recargar() {
-    consulta.recargar();
-    comercial.recargar();
-  }
+  const recargar = consulta.recargar;
 
   return (
     <div className="flex flex-col gap-[18px]">
@@ -101,7 +103,7 @@ export default function PaginaConfiguracion() {
       >
         <div className="flex flex-col gap-4">
           <RegionMensaje mensaje={mensaje?.texto ?? null} tono={mensaje?.tono ?? 'error'} />
-          <RegionMensaje mensaje={consulta.error ?? comercial.error} />
+          <RegionMensaje mensaje={consulta.error} />
           <p role="status" className="text-suave empty:hidden">
             {!datos && !consulta.error ? 'Cargando la configuración…' : ''}
           </p>
@@ -112,16 +114,7 @@ export default function PaginaConfiguracion() {
                 <Correos datos={datos} avisar={setMensaje} alGuardar={recargar} />
               </div>
               <div hidden={pestana !== 'empresa'}>
-                {comercial.datos ? (
-                  <Empresa
-                    datos={datos}
-                    comercial={comercial.datos}
-                    avisar={setMensaje}
-                    alGuardar={recargar}
-                  />
-                ) : comercial.error ? null : (
-                  <p className="text-suave">Cargando…</p>
-                )}
+                <Empresa datos={datos} avisar={setMensaje} alGuardar={recargar} />
               </div>
               <div hidden={pestana !== 'cotizaciones'}>
                 <Cotizaciones datos={datos} avisar={setMensaje} alGuardar={recargar} />
@@ -171,8 +164,7 @@ function useFormulario(): ContextoFormulario {
 
 /**
  * Un grupo de ajustes en un formulario: valida con los topes que manda la API, no envía si no hay
- * cambios y guarda el grupo entero (la API pide confirmar la identidad). `extra` es otro guardado
- * del mismo botón (el correo de la copia oculta, que tiene su propia ruta).
+ * cambios y guarda el grupo entero (la API pide confirmar la identidad).
  */
 function FormularioGrupo({
   grupo,
@@ -181,7 +173,6 @@ function FormularioGrupo({
   alGuardar,
   titulo,
   ayuda,
-  extra,
   children,
 }: PropsTema & {
   grupo: NombreGrupo;
@@ -189,12 +180,6 @@ function FormularioGrupo({
   nombre: string;
   titulo: string;
   ayuda?: string;
-  extra?: {
-    cambia: boolean;
-    guardar: () => Promise<void>;
-    /** Errores del campo de más, por su nombre en la API. */
-    alError: (errores: Record<string, string>) => boolean;
-  };
   children: ReactNode;
 }) {
   const { pedir } = useSesion();
@@ -228,20 +213,16 @@ function FormularioGrupo({
         enfocarError();
         return;
       }
-      const cambiaGrupo = hayCambios(defs, guardado, valores);
-      if (!cambiaGrupo && !extra?.cambia) {
+      if (!hayCambios(defs, guardado, valores)) {
         setMensaje({ texto: 'No hay cambios que guardar.', tono: 'info' });
         return;
       }
       try {
-        if (cambiaGrupo) {
-          await pedir(`configuracion/grupos/${grupo}`, {
-            metodo: 'PUT',
-            cuerpo: cuerpoGrupo(defs, valores),
-            accion: `guardar los cambios de «${nombre}»`,
-          });
-        }
-        if (extra?.cambia) await extra.guardar();
+        await pedir(`configuracion/grupos/${grupo}`, {
+          metodo: 'PUT',
+          cuerpo: cuerpoGrupo(defs, valores),
+          accion: `guardar los cambios de «${nombre}»`,
+        });
         marcarGuardado();
         setMensaje({
           texto: `Cambios guardados en «${nombre}». Quedan en la auditoría.`,
@@ -250,15 +231,13 @@ function FormularioGrupo({
         alGuardar();
       } catch (falla) {
         const porCampo = erroresPorCampo(falla);
-        const delExtra = extra?.alError(porCampo) ?? false;
         if (Object.keys(porCampo).length > 0) {
           setErrores(porCampo);
           setMensaje({ texto: 'Revise los campos marcados.', tono: 'error' });
           enfocarError();
-        } else if (!delExtra) {
+        } else {
           setMensaje(resultadoDeError(falla));
         }
-        if (cambiaGrupo && extra?.cambia) alGuardar();
       }
     });
   }
@@ -324,6 +303,24 @@ function CampoGrupo({
       ayuda={ayuda}
       error={errores[campo] ?? null}
       enRejilla={enRejilla}
+    />
+  );
+}
+
+/** Un texto largo del grupo, en varias líneas. */
+function AreaGrupo({ campo, etiqueta, ayuda }: { campo: string; etiqueta: string; ayuda: string }) {
+  const { defs, borrador, cambiar, errores } = useFormulario();
+  const def = defs[campo];
+  return (
+    <AreaTexto
+      etiqueta={etiqueta}
+      name={campo}
+      rows={3}
+      maxLength={def?.tipo === 'texto' ? def.max : undefined}
+      value={String(borrador[campo] ?? '')}
+      onChange={(e) => cambiar(campo, e.target.value)}
+      ayuda={ayuda}
+      error={errores[campo] ?? null}
     />
   );
 }
@@ -527,9 +524,9 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
           </Icono>
         </span>
         <span>
-          Estos son los correos que envía el asesor. Puede cambiar el asunto y el texto; las
-          palabras entre llaves, como {'{enlace}'}, se llenan solas al enviar. Los correos salen de
-          la dirección que fija el servidor; esa no se cambia aquí.
+          Estos son los correos que envía el asesor. Puede cambiar a quién llegan, el asunto y el
+          texto; las palabras entre llaves, como {'{enlace}'}, se llenan solas al enviar. Los
+          correos salen de la dirección que fija el servidor; esa no se cambia aquí.
         </span>
       </p>
       <h2 className="sr-only">Correos que envía el asesor</h2>
@@ -539,7 +536,7 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
       >
         {ids.map((id) => {
           const def = datos.definiciones.correos[id];
-          const { texto, editado } = datos.correos[id];
+          const { texto, editado, destinos } = datos.correos[id];
           return (
             <li
               key={id}
@@ -560,6 +557,16 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
                 <span>
                   <b className="font-semibold text-tinta">Cuándo:</b> {def.cuando}
                 </span>
+                {CAMPOS_DESTINOS.map(([campo, etiqueta]) =>
+                  destinos[campo].length > 0 ? (
+                    <span key={campo} className="wrap-anywhere">
+                      <b className="font-semibold text-tinta">
+                        {campo === 'para' && def.destinos.fijo ? 'También a' : etiqueta}:
+                      </b>{' '}
+                      {destinos[campo].join(', ')}
+                    </span>
+                  ) : null,
+                )}
               </div>
               <div className="flex flex-col gap-1.5 rounded-[10px] border border-arena bg-sol px-3.5 py-3 text-[13.5px]">
                 <span className="font-bold text-tinta">{texto.asuntos[0]}</span>
@@ -602,6 +609,9 @@ function Correos({ datos, avisar, alGuardar }: PropsTema) {
           id={editando}
           def={datos.definiciones.correos[editando]}
           texto={datos.correos[editando].texto}
+          destinos={datos.correos[editando].destinos}
+          maxDestinos={datos.definiciones.maxDestinos}
+          alGuardarParte={alGuardar}
           alCerrar={() => setEditando(null)}
           alGuardado={(texto) => {
             setEditando(null);
@@ -646,25 +656,96 @@ function mismoTexto(a: TextoCorreo, b: TextoCorreo): boolean {
   return a.cuerpo === b.cuerpo && a.asuntos.every((asunto, i) => asunto === b.asuntos[i]);
 }
 
+/** Los campos de los destinatarios, como en un programa de correo. */
+const CAMPOS_DESTINOS = [
+  ['para', 'Para'],
+  ['cc', 'Copia (CC)'],
+  ['cco', 'Copia oculta (CCO)'],
+] as const;
+
+/** A quién llega el correo: quien lo recibe siempre y los que agrega el admin. */
+function DestinatariosCorreo({
+  def,
+  borrador,
+  errores,
+  alCambiar,
+}: {
+  def: DefinicionCorreo;
+  borrador: BorradorDestinos;
+  errores: ErroresDestinos;
+  alCambiar: (campo: CampoDestinos, valor: string) => void;
+}) {
+  const { fijo, bloqueo, ayuda } = def.destinos;
+  const AYUDAS: Record<CampoDestinos, string> = {
+    para: ayuda,
+    cc: 'Todos los que reciben el correo ven a quién va la copia.',
+    cco: 'Nadie más ve a estos destinatarios.',
+  };
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-3.5 rounded-xl border border-filete px-4 pt-2 pb-4">
+      <legend className="px-1 text-sm font-bold text-tinta">A quién llega</legend>
+      {fijo ? (
+        <p className="text-sm text-tinta">
+          <b className="font-semibold">Siempre:</b> {fijo}
+        </p>
+      ) : null}
+      {bloqueo ? (
+        <Aviso tono="info">{bloqueo}</Aviso>
+      ) : (
+        <>
+          {CAMPOS_DESTINOS.map(([campo, etiqueta]) => (
+            <Campo
+              key={campo}
+              etiqueta={campo === 'para' && fijo ? 'Para (otros destinatarios)' : etiqueta}
+              name={campo}
+              inputMode="email"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="nombre@empresa.com, otro@empresa.com"
+              value={borrador[campo]}
+              onChange={(e) => alCambiar(campo, e.target.value)}
+              ayuda={AYUDAS[campo]}
+              error={errores[campo] ?? null}
+            />
+          ))}
+          <p className={AYUDA}>
+            Separe los correos con comas. Cada destinatario gasta un envío del cupo diario.
+          </p>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 /**
- * El editor de un correo: los asuntos, el texto, las palabras que se llenan solas (se ponen donde
+ * El editor de un correo: a quién llega, los asuntos, el texto, las palabras que se llenan solas (se ponen donde
  * está el cursor) y la vista previa con datos de ejemplo. Guardar el texto original es restaurar.
  */
 function EditorCorreo({
   id,
   def,
   texto,
+  destinos,
+  maxDestinos,
   alCerrar,
+  alGuardarParte,
   alGuardado,
 }: {
   id: IdCorreo;
   def: DefinicionCorreo;
   texto: TextoCorreo;
+  destinos: DestinosCorreo;
+  maxDestinos: number;
   alCerrar: () => void;
+  /** Los destinatarios quedaron guardados y el editor sigue abierto (el texto falló). */
+  alGuardarParte: () => void;
   alGuardado: (mensaje: string) => void;
 }) {
   const { pedir } = useSesion();
   const [borrador, setBorrador] = useState<TextoCorreo>(texto);
+  const [aQuien, setAQuien] = useState<BorradorDestinos>(() => aBorradorDestinos(destinos));
+  const [erroresDestinos, setErroresDestinos] = useState<ErroresDestinos>({});
   // Un error que no es de un campo (la API, la red o la identidad sin confirmar).
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [intentado, setIntentado] = useState(false);
@@ -679,7 +760,7 @@ function EditorCorreo({
 
   /** Cerrar con cambios sin guardar pregunta antes (Escape, la «X», el fondo o «Cancelar»). */
   function pedirCerrar() {
-    if (mismoTexto(borrador, texto)) alCerrar();
+    if (mismoTexto(borrador, texto) && mismosDestinos(leerDestinos(aQuien), destinos)) alCerrar();
     else setDescartando(true);
   }
   const previa = vistaPrevia(def, borrador);
@@ -703,7 +784,9 @@ function EditorCorreo({
     evento.preventDefault();
     void ejecutar(async () => {
       setResultado(null);
-      if (problemas.length > 0) {
+      const encontrados = problemasDestinos(aQuien, maxDestinos);
+      setErroresDestinos(encontrados);
+      if (problemas.length > 0 || Object.keys(encontrados).length > 0) {
         setIntentado(true);
         // Tras pintar los errores, al primer campo marcado: un asunto vacío o el texto.
         requestAnimationFrame(() =>
@@ -711,8 +794,39 @@ function EditorCorreo({
         );
         return;
       }
+      const cambiaTexto = !mismoTexto(borrador, texto);
+      const nuevos = leerDestinos(aQuien);
+      const cambianDestinos = !mismosDestinos(nuevos, destinos);
+      if (!cambiaTexto && !cambianDestinos) {
+        setResultado({ texto: 'No hay cambios que guardar.', tono: 'info' });
+        return;
+      }
       try {
-        if (mismoTexto(borrador, original)) {
+        // Primero los destinatarios: si la API rechaza un correo, el texto tampoco se guarda.
+        if (cambianDestinos) {
+          await pedir(`configuracion/correos/${id}/destinos`, {
+            metodo: 'PUT',
+            cuerpo: nuevos,
+            accion: 'cambiar a quién llega el correo',
+          });
+        }
+      } catch (falla) {
+        const porCampo = erroresPorCampo(falla);
+        const deDestinos = Object.fromEntries(
+          CAMPOS_DESTINOS.flatMap(([campo]) => {
+            // La API señala el correo de la lista (`cc.0`): el error va en su campo.
+            const error = Object.entries(porCampo).find(([c]) => c.split('.')[0] === campo);
+            return error ? [[campo, error[1]]] : [];
+          }),
+        ) as ErroresDestinos;
+        setErroresDestinos(deDestinos);
+        setResultado(resultadoDeError(falla));
+        return;
+      }
+      try {
+        if (!cambiaTexto) {
+          alGuardado('Destinatarios guardados. Los próximos envíos les llegan a ellos.');
+        } else if (mismoTexto(borrador, original)) {
           await pedir(`configuracion/correos/${id}`, {
             metodo: 'DELETE',
             accion: 'volver al texto original del correo',
@@ -727,10 +841,17 @@ function EditorCorreo({
             },
             accion: 'guardar el correo',
           });
-          alGuardado('Correo guardado. Los próximos envíos usan el texto nuevo.');
+          alGuardado('Correo guardado. Los próximos envíos usan los cambios.');
         }
       } catch (falla) {
-        setResultado(resultadoDeError(falla));
+        const { texto: motivo, tono } = resultadoDeError(falla);
+        setResultado({
+          texto: cambianDestinos
+            ? `Los destinatarios quedaron guardados, pero el texto no. ${motivo}`
+            : motivo,
+          tono,
+        });
+        if (cambianDestinos) alGuardarParte();
       }
     });
   }
@@ -765,6 +886,15 @@ function EditorCorreo({
         <RegionMensaje mensaje={resultado?.texto ?? null} tono={resultado?.tono ?? 'error'} />
         <div className="grid gap-[22px] min-[900px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <div className="flex min-w-0 flex-col gap-3.5">
+            <DestinatariosCorreo
+              def={def}
+              borrador={aQuien}
+              errores={erroresDestinos}
+              alCambiar={(campo, valor) => {
+                setAQuien((b) => ({ ...b, [campo]: valor }));
+                setErroresDestinos((e) => ({ ...e, [campo]: undefined }));
+              }}
+            />
             {def.asuntos.map(([etiqueta], i) => (
               <Campo
                 key={etiqueta}
@@ -869,48 +999,14 @@ function EditorCorreo({
 
 // ─── Empresa y contacto ─────────────────────────────────────────────────────────────────────
 
-function Empresa({
-  datos,
-  comercial,
-  avisar,
-  alGuardar,
-}: PropsTema & { comercial: AjustesComercial }) {
-  const { pedir } = useSesion();
-  const guardada = comercial.correoCopiaCotizaciones ?? '';
-  const { valores, cambiar, marcarGuardado } = useValores(
-    { copia: guardada },
-    comercial.updatedAt ?? 'nuevo',
-  );
-  const [errorCopia, setErrorCopia] = useState<string | null>(null);
-  const copia = valores.copia.trim();
-
+function Empresa(props: PropsTema) {
   return (
     <FormularioGrupo
       grupo="empresa"
       nombre="Empresa y contacto"
       titulo="Empresa y contacto"
       ayuda="Salen en la cotización en PDF, en los correos, en lo que dice el asesor y en «Hablar con un asesor» del chat."
-      datos={datos}
-      avisar={avisar}
-      alGuardar={alGuardar}
-      extra={{
-        cambia: copia !== guardada,
-        guardar: async () => {
-          setErrorCopia(null);
-          await pedir(RUTA_COMERCIAL, {
-            metodo: 'PUT',
-            cuerpo: { correoCopiaCotizaciones: copia === '' ? null : copia },
-            accion: 'cambiar el correo de la copia de las cotizaciones',
-          });
-          marcarGuardado();
-        },
-        alError: (errores) => {
-          const error = errores['correoCopiaCotizaciones'];
-          if (!error) return false;
-          setErrorCopia(error);
-          return true;
-        },
-      }}
+      {...props}
     >
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-5 gap-y-3.5">
         <CampoGrupo enRejilla campo="razonSocial" etiqueta="Razón social" />
@@ -937,21 +1033,16 @@ function Empresa({
           placeholder="Si lo deja vacío, llegan a comercial"
           ayuda="Cuando un cliente responde el correo de su cotización, la respuesta llega aquí."
         />
-        <Campo
-          enRejilla
-          etiqueta="Correo con copia oculta de cada cotización (opcional)"
-          name="correoCopiaCotizaciones"
-          type="email"
-          inputMode="email"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={254}
-          value={valores.copia}
-          onChange={(e) => cambiar('copia', e.target.value)}
-          ayuda="Recibe una copia oculta de cada cotización que el asesor envía, con el PDF. Si lo deja vacío, la cotización le llega solo al cliente."
-          error={errorCopia}
-        />
       </div>
+      <AreaGrupo
+        campo="textoWhatsapp"
+        etiqueta="Mensaje de WhatsApp"
+        ayuda="Aparece ya escrito cuando el cliente toca WhatsApp en los teléfonos de comercial; lo puede cambiar antes de enviarlo. {nombre} es el nombre del cliente y {cotizacion}, el número de la cotización que pidió en esa visita. Si falta un dato, se quita esa parte de la frase."
+      />
+      <p className={AYUDA}>
+        Para enviar copias de las cotizaciones o de otro correo, edite sus destinatarios en
+        «Correos».
+      </p>
     </FormularioGrupo>
   );
 }

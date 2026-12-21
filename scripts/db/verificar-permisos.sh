@@ -82,6 +82,7 @@ Quote_venta_nota
 Quote_venta_nota_largo
 SalesConfig_fila_unica
 SearchMiss_texto_no_vacio
+SolicitudAsesor_productos_lista
 SuccessCase_activo_con_vector
 SuccessCase_largos
 SuccessCase_retiro_con_fecha

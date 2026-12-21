@@ -44,6 +44,7 @@ import {
   suscribirActividad,
   ultimaActividad,
 } from '../../lib/inactividad';
+import { useTactil } from '../../lib/puntero';
 import { useAjustes } from '../../lib/ajustes';
 import type { ConversacionGuardada } from '../../lib/conversaciones';
 import { calificar } from '../../lib/retroalimentacion';
@@ -58,6 +59,7 @@ import { AutorizacionPendiente } from './autorizacion-pendiente';
 import { AvisoInactividad } from './aviso-inactividad';
 import { Carrito } from './carrito';
 import { Comparacion } from './comparacion';
+import { ContactarAsesor } from './contactar-asesor';
 import { VistaContacto } from './contacto-comercial';
 import { VistaConversaciones } from './conversaciones';
 import { Icono, ICONOS, ItemSalir, Riel } from './riel';
@@ -135,17 +137,6 @@ const EJEMPLOS = [
 ] as const;
 
 const nuevoId = () => crypto.randomUUID();
-
-/** En pantallas táctiles no hay Mayús: Enter hace salto de línea y se envía con el botón. */
-const PUNTERO_TACTIL = '(pointer: coarse)';
-const esTactil = () =>
-  typeof window.matchMedia === 'function' && window.matchMedia(PUNTERO_TACTIL).matches;
-const suscribirPuntero = (avisar: () => void) => {
-  if (typeof window.matchMedia !== 'function') return () => undefined;
-  const consulta = window.matchMedia(PUNTERO_TACTIL);
-  consulta.addEventListener('change', avisar);
-  return () => consulta.removeEventListener('change', avisar);
-};
 
 /** Desde este ancho «Mi cotización» va fija a la derecha en vez de en un diálogo. */
 const ANCHO_LATERAL = '(min-width: 64rem)';
@@ -280,7 +271,8 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
   const tituloVista = useRef<HTMLHeadingElement>(null);
   // Dónde estaba el chat al dejarlo: al volver se queda ahí, o al final si lo seguía.
   const posicionChat = useRef<number | 'final'>('final');
-  const tactil = useSyncExternalStore(suscribirPuntero, esTactil, () => false);
+  // Con el dedo no hay Mayús: Enter hace salto de línea y se envía con el botón.
+  const tactil = useTactil();
   // En pantallas anchas el carrito va en la columna derecha; en las angostas, en un diálogo.
   const lateral = useSyncExternalStore(suscribirAncho, esAncho, () => false);
   if (lateral && carritoAbierto) setCarritoAbierto(false);
@@ -1170,6 +1162,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
         <Carrito
           lateral={lateral}
           abierto={carritoAbierto}
+          nombre={sesion.nombre}
           carrito={carrito}
           errorCarga={errorCarrito}
           cargando={cargandoCarrito}
@@ -1280,6 +1273,7 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
                 alReintentarTarjetas={alReintentarTarjetas}
                 cantidades={cantidades}
                 alAgregar={alAgregar}
+                ofrecerAsesor={i === mensajes.length - 1 && productos > 0}
                 alSinSesion={alSinSesion}
               />
             ),
@@ -1451,7 +1445,13 @@ export function Asesor({ rielAbierto }: { rielAbierto: boolean }) {
           alSinSesion={alSinSesion}
         />
       ) : null}
-      {vista === 'contacto' ? <VistaContacto refTitulo={tituloVista} /> : null}
+      {vista === 'contacto' ? (
+        <VistaContacto
+          refTitulo={tituloVista}
+          cliente={{ nombre: sesion.nombre, cotizacion: carrito?.ultimaCotizacion ?? null }}
+          alSinSesion={alSinSesion}
+        />
+      ) : null}
       {vista !== 'chat' ? (
         // Fuera del chat, el menú de abajo queda pegado al borde inferior.
         <div ref={barraAbajo} className="sticky bottom-0 z-10 -mx-4 mt-auto sm:-mx-6 lg:hidden">
@@ -1670,7 +1670,9 @@ type PropsRespuesta = {
   /** Unidades de cada producto en la cotización, por id. */
   cantidades: Record<string, number>;
   alAgregar: ((t: Datos) => void) | null;
-  /** La sesión se perdió al calificar: vuelve al inicio. */
+  /** La última respuesta, con productos en la cotización: lleva «Contactar asesor» (ADR-050). */
+  ofrecerAsesor: boolean;
+  /** La sesión se perdió al calificar o al pedir un asesor: vuelve al inicio. */
   alSinSesion: () => void;
 };
 
@@ -1745,6 +1747,7 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
   alReintentarTarjetas,
   cantidades,
   alAgregar,
+  ofrecerAsesor,
   alSinSesion,
 }: PropsRespuesta) {
   const { contacto } = useAjustes();
@@ -1827,6 +1830,9 @@ const RespuestaAsesor = memo(function RespuestaAsesor({
             ))}
           </ul>
         ) : null}
+        {ofrecerAsesor && respuesta.fin === 'terminada' ? (
+          <ContactarAsesor alSinSesion={alSinSesion} />
+        ) : null}
         {/* Una respuesta sin texto queda guardada vacía y no se puede calificar. */}
         {respuesta.fin === 'terminada' &&
         respuesta.conversacionId &&
@@ -1859,6 +1865,7 @@ const COMO_COMPARAR = {
   alOtraOpcion: 'referencia',
   alReintentarTarjetas: 'referencia',
   alAgregar: 'referencia',
+  ofrecerAsesor: 'referencia',
   alSinSesion: 'referencia',
   // Solo lo de los productos de la respuesta (y si la comparación está llena).
   tarjetas: 'por producto',

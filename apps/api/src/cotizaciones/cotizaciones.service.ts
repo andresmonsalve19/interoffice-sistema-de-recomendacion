@@ -6,9 +6,11 @@ import {
   type CarritoCliente,
   COLA_ENVIAR_COTIZACION,
   type CotizacionCreada,
+  destinosVigentes,
   enmascararCorreo,
   type LineaCarritoCliente,
   quitarInvisibles,
+  repartirDestinos,
   TASA_IVA,
   totalesDe,
   type TrabajoEnvioCotizacion,
@@ -143,6 +145,14 @@ export class CotizacionesService {
       ),
       cotizable: esCotizable(lineas),
       destino: await this.destino(sesion),
+      ultimaCotizacion:
+        (
+          await this.bd.quote.findFirst({
+            where: { sessionId: sesion.id },
+            orderBy: { numero: 'desc' },
+            select: { numero: true },
+          })
+        )?.numero ?? null,
     };
   }
 
@@ -194,11 +204,22 @@ export class CotizacionesService {
       const correo = await correoRegistrado(tx, lista.clientId);
       const otroCorreo = pedido.correoContado !== undefined && correo !== pedido.correoContado;
       const enviarCorreo = correo !== null && (pedido.enviarCorreo ?? true) && !otroCorreo;
-      // La copia a comercial se copia al cotizar: si el admin la cambia después, esta
-      // cotización sale a quien estaba fijado (y así lo ve el panel).
-      const copiaA = correo
-        ? ((await tx.salesConfig.findUnique({ where: { id: 1 } }))?.correoCopiaCotiza ?? null)
-        : null;
+      // Los destinatarios del panel se copian al cotizar (ADR-050): si el admin los cambia
+      // después, esta cotización sale a quien estaba fijado (y así lo ve el panel).
+      const { para, cc, cco } = repartirDestinos(
+        correo ? [correo] : [],
+        destinosVigentes(
+          'cotizacion',
+          correo
+            ? (
+                await tx.ajuste.findUnique({
+                  where: { clave: 'destinos.cotizacion' },
+                  select: { valor: true },
+                })
+              )?.valor
+            : null,
+        ),
+      );
 
       // La cotización se enlaza a la conversación solo si es de esta sesión. Si el cliente la
       // abrió en otro equipo (ADR-037), el carrito sigue siendo de esta sesión: la cotización
@@ -231,7 +252,9 @@ export class CotizacionesService {
           iva: BigInt(totales.iva),
           total: BigInt(totales.total),
           enviadaA: correo ? [correo] : [],
-          copiaA,
+          otrosPara: para.slice(1),
+          cc,
+          cco,
           ...(enviarCorreo ? {} : { envioEstado: 'NO_ENVIADA' as const }),
           items: {
             create: conPrecio.map((l, orden) => ({

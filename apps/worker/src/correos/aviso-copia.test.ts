@@ -1,21 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AvisoAdmin } from './alertas-gasto.js';
-import { avisarCambioCopia, redactarAvisoAjustes, redactarAvisoCopia } from './aviso-copia.js';
+import { avisarCambioCopia, redactarAvisoAjustes } from './aviso-copia.js';
 
 function bdCon(correos: string[]) {
   const findMany = vi.fn(() => Promise.resolve(correos.map((email) => ({ email }))));
   return { bd: { adminUser: { findMany } } as never, findMany };
 }
 
-describe('el aviso del cambio de la copia a comercial', () => {
+const NADIE = { para: [], cc: [], cco: [] };
+const cambio = (cco: string[]) => ({
+  cambio: 'destinos' as const,
+  correo: 'cotizacion',
+  antes: NADIE,
+  despues: { ...NADIE, cco },
+});
+
+describe('el aviso del cambio de los destinatarios (ADR-050)', () => {
   it('dice el antes y el ahora enmascarados, y «nadie» si estaba o queda vacío', () => {
-    const { asunto, texto } = redactarAvisoCopia({ antes: null, despues: 'v***@ejemplo.co' });
-    expect(asunto).toBe('Cambió el correo que recibe copia de las cotizaciones');
-    expect(texto).toContain('Antes: nadie');
-    expect(texto).toContain('Ahora: v***@ejemplo.co');
-    expect(redactarAvisoCopia({ antes: 'v***@ejemplo.co', despues: null }).texto).toContain(
-      'Ahora: nadie',
-    );
+    const { asunto, texto } = redactarAvisoAjustes(cambio(['v***@ejemplo.co', 'x***@otro.co']));
+    expect(asunto).toBe('Cambió a quién llega el correo «Cotización al cliente»');
+    const [antes, ahora] = texto.split('Ahora:');
+    expect(antes).toContain('- Copia oculta: nadie');
+    expect(ahora).toContain('- Copia oculta: v***@ejemplo.co, x***@otro.co');
+    expect(ahora).toContain('- Copia: nadie');
   });
 
   it('va a todos los admins activos en un solo envío', async () => {
@@ -24,7 +31,7 @@ describe('el aviso del cambio de la copia a comercial', () => {
     const r = await avisarCambioCopia(
       bd,
       { enviar: (aviso) => Promise.resolve(void enviados.push(aviso)) },
-      { antes: 'v***@ejemplo.co', despues: 'x***@otro.co' },
+      cambio(['x***@otro.co']),
     );
     expect(r).toEqual({ estado: 'ENVIADO', admins: 2 });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { activo: true } }));
@@ -35,24 +42,22 @@ describe('el aviso del cambio de la copia a comercial', () => {
   it('no envía un correo completo ni datos de más, ni sin admins', async () => {
     const enviar = vi.fn(() => Promise.resolve());
     const { bd } = bdCon(['a@ejemplo.co']);
-    expect(
-      await avisarCambioCopia(bd, { enviar }, { antes: null, despues: 'ventas@ejemplo.co' }),
-    ).toEqual({ estado: 'INVALIDO' });
-    expect(
-      await avisarCambioCopia(bd, { enviar }, { antes: null, despues: null, otro: 1 }),
-    ).toEqual({ estado: 'INVALIDO' });
-    expect(
-      await avisarCambioCopia(bdCon([]).bd, { enviar }, { antes: null, despues: 'v***@e.co' }),
-    ).toEqual({ estado: 'SIN_DESTINATARIOS' });
+    expect(await avisarCambioCopia(bd, { enviar }, cambio(['ventas@ejemplo.co']))).toEqual({
+      estado: 'INVALIDO',
+    });
+    expect(await avisarCambioCopia(bd, { enviar }, { ...cambio([]), otro: 1 })).toEqual({
+      estado: 'INVALIDO',
+    });
+    expect(await avisarCambioCopia(bdCon([]).bd, { enviar }, cambio(['v***@e.co']))).toEqual({
+      estado: 'SIN_DESTINATARIOS',
+    });
     expect(enviar).not.toHaveBeenCalled();
   });
 
   it('si el SMTP falla, lanza para que la cola lo reintente', async () => {
     const { bd } = bdCon(['a@ejemplo.co']);
     const enviar = vi.fn(() => Promise.reject(new Error('caído')));
-    await expect(
-      avisarCambioCopia(bd, { enviar }, { antes: null, despues: 'v***@e.co' }),
-    ).rejects.toThrow('caído');
+    await expect(avisarCambioCopia(bd, { enviar }, cambio(['v***@e.co']))).rejects.toThrow('caído');
   });
 });
 

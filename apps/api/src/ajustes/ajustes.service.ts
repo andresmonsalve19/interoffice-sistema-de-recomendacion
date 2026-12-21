@@ -4,6 +4,8 @@ import {
   CAMPOS_AVISO_CONTACTO,
   type CampoAvisoContacto,
   COLA_AVISO_COPIA_COMERCIAL,
+  type DestinosCorreo,
+  destinosVigentes,
   enmascararCorreo,
   GRUPOS_AJUSTES,
   type GrupoAjustes,
@@ -39,6 +41,7 @@ const INTERRUPTORES = {
 export type InterruptorIa = keyof typeof INTERRUPTORES;
 
 const claveCorreo = (id: IdCorreo) => `correo.${id}`;
+const claveDestinos = (id: IdCorreo) => `destinos.${id}`;
 
 /** Últimos 4 dígitos de un teléfono: la auditoría no guarda teléfonos completos. */
 function enmascararTelefono(telefono: string): string {
@@ -145,14 +148,27 @@ export class AjustesService {
     return { texto, editado: esEditado(id, texto) };
   }
 
+  /** A quién más llega un correo, además de quien lo recibe siempre (ADR-050). */
+  async leerDestinos(id: IdCorreo): Promise<DestinosCorreo> {
+    return destinosVigentes(id, await this.crudo(claveDestinos(id)));
+  }
+
+  /** Lo que ve el panel de un correo: el texto, si está editado y sus destinatarios. */
+  private async correoCompleto(id: IdCorreo) {
+    const [correo, destinos] = await Promise.all([this.leerCorreo(id), this.leerDestinos(id)]);
+    return { ...correo, destinos };
+  }
+
   /** Todo lo que muestra «Configuración». */
   async todo() {
     const grupos = Object.fromEntries(
       await Promise.all(NOMBRES_GRUPOS.map(async (g) => [g, await this.leer(g)] as const)),
     ) as { [G in GrupoAjustes]: ValoresAjustes<G> };
     const correos = Object.fromEntries(
-      await Promise.all(IDS_CORREOS.map(async (id) => [id, await this.leerCorreo(id)] as const)),
-    ) as Record<IdCorreo, { texto: TextoCorreo; editado: boolean }>;
+      await Promise.all(
+        IDS_CORREOS.map(async (id) => [id, await this.correoCompleto(id)] as const),
+      ),
+    ) as Record<IdCorreo, { texto: TextoCorreo; editado: boolean; destinos: DestinosCorreo }>;
     const frenos = Object.fromEntries(
       (Object.keys(INTERRUPTORES) as InterruptorIa[]).map((i) => [i, this.frenado(i)]),
     ) as Record<InterruptorIa, boolean>;
@@ -245,6 +261,50 @@ export class AjustesService {
     return this.leerCorreo(id);
   }
 
+  /**
+   * Guarda a quién más llega un correo (ya validado). Van aparte del texto: volver al texto
+   * original no los borra. Con una sesión robada alguien podría ponerse de copia, así que el
+   * cambio se audita y se avisa a todos los admins, con los correos enmascarados.
+   */
+  async guardarDestinos(id: IdCorreo, destinos: DestinosCorreo, actor: Actor) {
+    const clave = claveDestinos(id);
+    const antes = await this.bd.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_AJUSTES})`;
+      const antes = destinosVigentes(id, await this.crudoEn(tx, clave));
+      // Lo mismo otra vez no se escribe, ni se audita, ni se avisa.
+      if (mismosDestinos(antes, destinos)) return null;
+      const valor = { para: destinos.para, cc: destinos.cc, cco: destinos.cco };
+      await tx.ajuste.upsert({
+        where: { clave },
+        create: { clave, valor, updatedPorId: actor.actorId },
+        update: { valor, updatedPorId: actor.actorId },
+      });
+      await this.auditoria.registrarCambio(
+        {
+          actorId: actor.actorId,
+          accion: 'ajustes.destinatarios_cambiados',
+          entidad: 'Ajuste',
+          entidadId: clave,
+          antes: destinosParaAuditoria(antes),
+          despues: destinosParaAuditoria(destinos),
+          ip: actor.ip,
+        },
+        tx,
+      );
+      return antes;
+    });
+    this.cache.delete(clave);
+    if (antes) {
+      await this.avisar({
+        cambio: 'destinos',
+        correo: id,
+        antes: enmascararDestinos(antes),
+        despues: enmascararDestinos(destinos),
+      });
+    }
+    return this.leerDestinos(id);
+  }
+
   /** Vuelve al texto original: borra lo guardado (así sigue al original si el sistema lo cambia). */
   async restaurarCorreo(id: IdCorreo, actor: Actor) {
     const clave = claveCorreo(id);
@@ -298,6 +358,23 @@ function paraAuditoria(grupo: GrupoAjustes, valores: object): Record<string, unk
     if (definiciones[campo]?.telefono) foto[campo] = enmascararTelefono(valor);
   }
   return foto;
+}
+
+function mismosDestinos(a: DestinosCorreo, b: DestinosCorreo): boolean {
+  return (['para', 'cc', 'cco'] as const).every((campo) => a[campo].join() === b[campo].join());
+}
+
+function enmascararDestinos({ para, cc, cco }: DestinosCorreo): DestinosCorreo {
+  return {
+    para: para.map(enmascararCorreo),
+    cc: cc.map(enmascararCorreo),
+    cco: cco.map(enmascararCorreo),
+  };
+}
+
+function destinosParaAuditoria(destinos: DestinosCorreo): Record<string, unknown> {
+  const { para, cc, cco } = enmascararDestinos(destinos);
+  return { para: para.join(', '), copia: cc.join(', '), copiaOculta: cco.join(', ') };
 }
 
 function correoParaAuditoria(texto: TextoCorreo): Record<string, unknown> {

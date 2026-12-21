@@ -33,6 +33,7 @@ async function simular(pagina: Page) {
         totales: totalesDe([]),
         cotizable: false,
         destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
+        ultimaCotizacion: null,
       },
     }),
   );

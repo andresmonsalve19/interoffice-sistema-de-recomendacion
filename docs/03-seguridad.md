@@ -1247,3 +1247,27 @@ Nunca un correo, la URL de la BD, el mensaje del SMTP ni una clave.
 **Sin gasto ni bloqueos:**
 - El correo se revisa con `verify()`: se conecta y se identifica, sin enviar. Tras una clave rechazada espera una hora antes de volver a identificarse, para que el proveedor no frene la IP.
 - La IA se revisa con la lista de modelos del proveedor, que no cobra y se guarda 10 minutos. No con un mensaje de prueba.
+
+## 51. Destinatarios de los correos y «Contactar asesor» (0.26, [ADR-050](adr/050-destinatarios-de-los-correos-y-contactar-asesor.md))
+
+**Quién puede cambiar a quién llega un correo:**
+- Con una sesión de admin robada, alguien podría ponerse de copia de cada cotización. Por eso el cambio pide confirmar la identidad, queda en la auditoría enmascarado y les llega un aviso a todos los administradores activos, con los destinatarios de antes y de ahora.
+- `DOMINIOS_CORREO_EMPRESA` no limita estos campos, igual que no limitaba la copia de antes.
+- La API revisa cada dirección con Zod: una por elemento, sin comas ni saltos de línea, sin repetidas y hasta 10 por campo. nodemailer recibe arreglos, no texto unido: nadie agrega un encabezado.
+
+**El enlace para cambiar la contraseña nunca lleva copias.** Quien lo tenga puede entrar a la cuenta del cliente. Está bloqueado en el panel, en la API (409), en `destinosVigentes` y en la BD (CHECK `Ajuste_clave_conocida`).
+
+**Lo que manda el cliente:**
+- `POST /api/cliente/solicitud-asesor` acepta solo `comentario`, hasta 500 caracteres. Otro campo da 400: el cliente no elige a quién le llega.
+- El cliente, la cotización y los productos salen de la sesión. Solo se adjunta una cotización de esa misma sesión.
+- El comentario va citado renglón por renglón (`> `) y sin caracteres invisibles. Sus llaves no se llenan. Así no se hace pasar por texto del sistema.
+- Una solicitud por hora por cliente, aunque abra otra sesión. Si no se pudo enviar, no cuenta.
+- Pide la sesión y el mismo origen, como las demás rutas del cliente.
+
+**Datos personales:**
+- El correo a los asesores lleva el nombre, el documento, el correo y lo que escribió el cliente. Sale solo a los destinatarios que define el admin.
+- Los logs llevan el id de la solicitud, nunca el comentario ni un correo.
+- `SolicitudAsesor` se borra a los 90 días y en cascada al suprimir al cliente. Suprimirlo también vacía los destinatarios de sus cotizaciones. Los correos ya enviados quedan en el buzón de quien los recibió.
+- El mensaje de WhatsApp lleva el nombre del cliente y el número de su cotización en la URL, que solo se abre si el cliente la toca (`noopener noreferrer`).
+
+**Offi no envía nada.** Explica dónde está el botón y tiene prohibido decir que ya avisó a alguien o cuándo lo van a contactar.

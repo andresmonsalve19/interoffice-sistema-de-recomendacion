@@ -1,5 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Param, Put } from '@nestjs/common';
 import {
+  admiteDestinos,
+  type DestinosCorreo,
   type GrupoAjustes,
   type IdCorreo,
   IDS_CORREOS,
@@ -10,13 +12,14 @@ import {
   VERSION_HABEAS_DATA,
   CORREOS_EDITABLES,
   GRUPOS_AJUSTES,
+  MAX_DESTINOS_CORREO,
 } from '@interoffice/shared';
 import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { ValidacionZod } from '../comun/validacion.js';
-import { esquemaCorreo, esquemaGrupo } from './ajustes.esquemas.js';
+import { esquemaCorreo, esquemaDestinos, esquemaGrupo } from './ajustes.esquemas.js';
 import { AjustesService, ErrorFrenado } from './ajustes.service.js';
 
 const noExiste = () => new ErrorApi(404, 'no_encontrado', 'Ese ajuste no existe.');
@@ -75,7 +78,11 @@ export class AjustesController {
       autorizacion: { texto: TEXTO_HABEAS_DATA, version: VERSION_HABEAS_DATA },
       // Los topes, los originales y las palabras de cada correo: el panel no depende de
       // @interoffice/shared (su imagen no lo trae) y valida con los mismos que la API.
-      definiciones: { grupos: GRUPOS_AJUSTES, correos: CORREOS_EDITABLES },
+      definiciones: {
+        grupos: GRUPOS_AJUSTES,
+        correos: CORREOS_EDITABLES,
+        maxDestinos: MAX_DESTINOS_CORREO,
+      },
     };
   }
 
@@ -118,6 +125,24 @@ export class AjustesController {
       throw new ErrorApi(400, 'correo_invalido', problemas.join(' '));
     }
     return this.ajustes.guardarCorreo(id, cuerpo, actor);
+  }
+
+  /**
+   * A quién más llega un correo (ADR-050). El del enlace de la contraseña no admite a nadie más:
+   * con una copia se entra a la cuenta del cliente.
+   */
+  @Put('correos/:id/destinos')
+  @Reautenticacion()
+  async guardarDestinos(
+    @Param('id') nombre: string,
+    @Body(new ValidacionZod(esquemaDestinos)) destinos: DestinosCorreo,
+    @ActorAdmin() actor: Actor,
+  ) {
+    const id = correoDe(nombre);
+    if (!admiteDestinos(id)) {
+      throw new ErrorApi(409, 'sin_destinatarios', CORREOS_EDITABLES[id].destinos.bloqueo ?? '');
+    }
+    return this.ajustes.guardarDestinos(id, destinos, actor);
   }
 
   @Delete('correos/:id')

@@ -73,9 +73,11 @@ export {
   enlaceTelefono,
   enlaceWhatsApp,
   HORARIO_COMERCIAL,
+  mensajeWhatsApp,
   RAZON_SOCIAL,
   SITIO_WEB,
   TELEFONOS_COMERCIAL,
+  TEXTO_WHATSAPP,
 } from './contacto.js';
 export {
   COLA_AVISO_COPIA_COMERCIAL,
@@ -100,7 +102,6 @@ export {
   type MotivoConfirmacion,
   type MotivoRechazoCarrito,
   type TotalesCotizacion,
-  type TrabajoAvisoCopiaComercial,
   type TrabajoEnvioCotizacion,
 } from './cotizacion.js';
 export {
@@ -121,22 +122,36 @@ export {
   type EstadoProducto,
   type TarjetaProducto,
 } from './asesor.js';
+export {
+  COLA_SOLICITUD_ASESOR,
+  LARGO_MAXIMO_COMENTARIO_SOLICITUD,
+  OPCIONES_COLA_SOLICITUD_ASESOR,
+  type ProductoSolicitud,
+  type SolicitudAsesorCreada,
+  type TrabajoSolicitudAsesor,
+} from './solicitud-asesor.js';
 export { idsParaTarjetas, type LlamadaVista, posicionDeReferencia } from './tarjetas.js';
 export {
+  admiteDestinos,
+  contarDestinos,
   CORREOS_EDITABLES,
   type DefinicionAjuste,
   type DefinicionCorreo,
   type DefinicionNumero,
   type DefinicionTexto,
+  type DestinosCorreo,
+  destinosVigentes,
   GRUPOS_AJUSTES,
   type GrupoAjustes,
   type IdCorreo,
   IDS_CORREOS,
   MAX_ASUNTO_CORREO,
   MAX_CUERPO_CORREO,
+  MAX_DESTINOS_CORREO,
   NOMBRES_GRUPOS,
   problemasCorreo,
   rellenarCorreo,
+  repartirDestinos,
   telefonosDe,
   type TextoCorreo,
   textoOriginal,

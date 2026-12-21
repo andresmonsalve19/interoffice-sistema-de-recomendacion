@@ -19,7 +19,15 @@ function bdFalsa(opciones: { leer?: () => Promise<unknown>; marcar?: () => Promi
     quote: {
       findUnique:
         opciones.leer ??
-        (() => Promise.resolve({ envioEstado: 'PENDIENTE', enviadaA: ['cliente@prueba.test'] })),
+        (() =>
+          Promise.resolve({
+            envioEstado: 'PENDIENTE',
+            enviadaA: ['cliente@prueba.test'],
+            copiaA: null,
+            otrosPara: [],
+            cc: [],
+            cco: [],
+          })),
       update: vi.fn(opciones.marcar ?? (() => Promise.resolve({}))),
       updateMany: vi.fn((args: unknown) => {
         marcas.push(args);
@@ -92,6 +100,8 @@ describe('esUltimoIntento', () => {
   });
 });
 
+const solo = (correo: string) => ({ para: [correo], cc: [], cco: [] });
+
 describe('enviadorSmtp', () => {
   it('responde al correo de Configuración, luego al del .env y luego a comercial', async () => {
     const replyTo: unknown[] = [];
@@ -102,7 +112,7 @@ describe('enviadorSmtp', () => {
       },
     };
     const base = {
-      para: ['c@prueba.test'],
+      destinos: solo('c@prueba.test'),
       asunto: 'A',
       texto: 'T',
       adjunto: { nombre: 'a.pdf', datos: Buffer.from('%PDF-') },
@@ -130,7 +140,7 @@ describe('enviadorSmtp', () => {
     );
     const datos = Buffer.from('%PDF-1.7');
     await enviador.enviar({
-      para: ['cliente@prueba.test'],
+      destinos: solo('cliente@prueba.test'),
       asunto: 'Asunto',
       texto: 'Texto',
       adjunto: { nombre: 'cotizacion-000001.pdf', datos },
@@ -162,7 +172,7 @@ describe('enviadorSmtp', () => {
       'respuestas@prueba.test',
     );
     await enviador.enviar({
-      para: ['cliente@prueba.test'],
+      destinos: solo('cliente@prueba.test'),
       asunto: 'Asunto',
       texto: 'Texto',
       adjunto: { nombre: 'cotizacion-000001.pdf', datos: Buffer.from('%PDF-1.7') },
@@ -170,8 +180,9 @@ describe('enviadorSmtp', () => {
     expect(enviados[0]?.replyTo).toBe('respuestas@prueba.test');
   });
 
-  it('la copia a comercial va oculta (bcc) y sin ella no hay bcc', async () => {
-    const enviados: { to?: string[]; bcc?: string }[] = [];
+  it('los agregados van en Para y Copia; la copia oculta, en bcc, y vacías no van', async () => {
+    const enviados: object[] = [];
+    const contados: number[] = [];
     const enviador = enviadorSmtp(
       {
         sendMail: (mensaje) => {
@@ -181,16 +192,32 @@ describe('enviadorSmtp', () => {
       },
       'Interoffice <no-responder@interoffice.localhost>',
       'comercial@interoffice.com.co',
+      null,
+      (_tipo, destinatarios) => Promise.resolve(void contados.push(destinatarios)),
     );
     const mensaje = {
-      para: ['cliente@prueba.test'],
       asunto: 'Asunto',
       texto: 'Texto',
       adjunto: { nombre: 'cotizacion-000001.pdf', datos: Buffer.from('%PDF-1.7') },
     };
-    await enviador.enviar({ ...mensaje, copiaOculta: 'ventas@prueba.test' });
-    await enviador.enviar({ ...mensaje, copiaOculta: null });
-    expect(enviados[0]).toMatchObject({ to: ['cliente@prueba.test'], bcc: 'ventas@prueba.test' });
+    await enviador.enviar({
+      ...mensaje,
+      destinos: {
+        para: ['cliente@prueba.test', 'jefe@prueba.test'],
+        cc: ['caja@prueba.test'],
+        cco: ['ventas@prueba.test'],
+      },
+    });
+    await enviador.enviar({ ...mensaje, destinos: solo('cliente@prueba.test') });
+    expect(enviados[0]).toMatchObject({
+      to: ['cliente@prueba.test', 'jefe@prueba.test'],
+      cc: ['caja@prueba.test'],
+      bcc: ['ventas@prueba.test'],
+    });
+    expect(enviados[1]).toMatchObject({ to: ['cliente@prueba.test'] });
+    expect(enviados[1]).not.toHaveProperty('cc');
     expect(enviados[1]).not.toHaveProperty('bcc');
+    // El proveedor cuenta cada destinatario.
+    expect(contados).toEqual([4, 1]);
   });
 });

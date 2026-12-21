@@ -26,7 +26,11 @@ function enviadorDePrueba(caido = false) {
   return { enviador, enviados };
 }
 
-async function cotizacion(bd: ClientePrisma, enviadaA = ['cliente@prueba.test']) {
+async function cotizacion(
+  bd: ClientePrisma,
+  enviadaA = ['cliente@prueba.test'],
+  copias: { copiaA?: string; otrosPara?: string[]; cc?: string[]; cco?: string[] } = {},
+) {
   return bd.quote.create({
     data: {
       priceListNumero: 1,
@@ -35,6 +39,7 @@ async function cotizacion(bd: ClientePrisma, enviadaA = ['cliente@prueba.test'])
       iva: 38_000n,
       total: 238_000n,
       enviadaA,
+      ...copias,
       items: {
         create: [
           {
@@ -79,7 +84,7 @@ describe.skipIf(!conBd)('envío de la cotización contra la BD', { timeout: 30_0
       expect(resultado).toBe('ENVIADA');
       expect(enviados).toHaveLength(1);
       const [mensaje] = enviados;
-      expect(mensaje?.para).toEqual(['cliente@prueba.test']);
+      expect(mensaje?.destinos).toEqual({ para: ['cliente@prueba.test'], cc: [], cco: [] });
       expect(mensaje?.adjunto.nombre).toBe(nombreArchivo(numero));
       expect(mensaje?.adjunto.datos.subarray(0, 5).toString()).toBe('%PDF-');
       const guardada = await bd.quote.findUniqueOrThrow({ where: { id } });
@@ -89,6 +94,24 @@ describe.skipIf(!conBd)('envío de la cotización contra la BD', { timeout: 30_0
       // Un reintento (o un job repetido) no la vuelve a enviar.
       expect(await enviarCotizacion(bd, enviador, id, { ultimoIntento: false })).toBe('YA_ENVIADA');
       expect(enviados).toHaveLength(1);
+    });
+  });
+
+  it('sale a los destinatarios guardados, también a la copia de antes de la 0.26', async () => {
+    await enTransaccion(async (bd) => {
+      const { id } = await cotizacion(bd, ['cliente@prueba.test'], {
+        copiaA: 'vieja@prueba.test',
+        otrosPara: ['jefe@prueba.test'],
+        cc: ['caja@prueba.test'],
+        cco: ['ventas@prueba.test'],
+      });
+      const { enviador, enviados } = enviadorDePrueba();
+      await enviarCotizacion(bd, enviador, id, { ultimoIntento: false });
+      expect(enviados[0]?.destinos).toEqual({
+        para: ['cliente@prueba.test', 'jefe@prueba.test'],
+        cc: ['caja@prueba.test'],
+        cco: ['ventas@prueba.test', 'vieja@prueba.test'],
+      });
     });
   });
 

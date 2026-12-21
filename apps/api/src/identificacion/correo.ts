@@ -1,8 +1,12 @@
 import { Inject, Injectable, type OnApplicationShutdown, Optional } from '@nestjs/common';
 import { AjustesService } from '../ajustes/ajustes.service.js';
 import {
+  contarDestinos,
+  type DestinosCorreo,
+  destinosVigentes,
   type IdCorreo,
   rellenarCorreo,
+  repartirDestinos,
   telefonosDe,
   type TextoCorreo,
   textoOriginal,
@@ -35,12 +39,15 @@ export interface EnviadorCorreo {
 export interface FuenteCorreos {
   leer(grupo: 'empresa'): Promise<ValoresAjustes<'empresa'>>;
   leerCorreo(id: IdCorreo): Promise<{ texto: TextoCorreo }>;
+  /** A quién más llega (ADR-050). */
+  leerDestinos(id: IdCorreo): Promise<DestinosCorreo>;
 }
 
 /** Sin Configuración (pruebas): los originales. */
 export const CORREOS_ORIGINALES: FuenteCorreos = {
   leer: () => Promise.resolve(valoresOriginales('empresa')),
   leerCorreo: (id) => Promise.resolve({ texto: textoOriginal(id) }),
+  leerDestinos: (id) => Promise.resolve(destinosVigentes(id, null)),
 };
 
 /** Los valores de la empresa que llevan los avisos: «313… o al 314…» y el correo de comercial. */
@@ -139,12 +146,22 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
       this.ajustes.leerCorreo('contrasena_creada'),
       this.ajustes.leer('empresa'),
     ]);
-    return this.enviar('CONTRASENA_CLIENTE', destino, textoAvisoContrasena(texto, empresa));
+    return this.enviar(
+      'CONTRASENA_CLIENTE',
+      'contrasena_creada',
+      destino,
+      textoAvisoContrasena(texto, empresa),
+    );
   }
 
   async enviarEnlaceRecuperacion(destino: string, enlace: string): Promise<void> {
     const { texto } = await this.ajustes.leerCorreo('enlace_recuperacion');
-    return this.enviar('RECUPERACION', destino, textoEnlaceRecuperacion(enlace, texto));
+    return this.enviar(
+      'RECUPERACION',
+      'enlace_recuperacion',
+      destino,
+      textoEnlaceRecuperacion(enlace, texto),
+    );
   }
 
   async enviarAvisoContrasenaCambiada(destino: string): Promise<void> {
@@ -152,18 +169,28 @@ export class CorreoSmtp implements EnviadorCorreo, OnApplicationShutdown {
       this.ajustes.leerCorreo('contrasena_cambiada'),
       this.ajustes.leer('empresa'),
     ]);
-    return this.enviar('CONTRASENA_CLIENTE', destino, textoAvisoContrasenaCambiada(texto, empresa));
+    return this.enviar(
+      'CONTRASENA_CLIENTE',
+      'contrasena_cambiada',
+      destino,
+      textoAvisoContrasenaCambiada(texto, empresa),
+    );
   }
 
   private async enviar(
     tipo: TipoCorreo,
+    id: IdCorreo,
     destino: string,
     { asunto, texto }: { asunto: string; texto: string },
   ) {
-    await enviarYAnotar(this.bd, tipo, 1, () =>
+    // El del enlace siempre sale solo al cliente: `destinosVigentes` no le admite a nadie más.
+    const destinos = repartirDestinos([destino], await this.ajustes.leerDestinos(id));
+    await enviarYAnotar(this.bd, tipo, contarDestinos(destinos), () =>
       this.transporte.sendMail({
         from: this.entorno.CORREO_REMITENTE,
-        to: destino,
+        to: destinos.para,
+        ...(destinos.cc.length > 0 ? { cc: destinos.cc } : {}),
+        ...(destinos.cco.length > 0 ? { bcc: destinos.cco } : {}),
         subject: asunto,
         text: texto,
       }),
