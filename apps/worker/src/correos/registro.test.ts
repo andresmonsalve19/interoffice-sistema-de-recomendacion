@@ -30,8 +30,7 @@ describe('correos anotados por tipo (ADR-044)', () => {
     const registrar = vi.fn(() => Promise.resolve());
     const transporte = { sendMail: vi.fn(() => Promise.resolve()) };
     await enviadorSmtp(transporte, 'r@ejemplo.co', 'c@ejemplo.co', null, registrar).enviar({
-      para: ['a@ejemplo.co'],
-      copiaOculta: 'comercial@ejemplo.co',
+      destinos: { para: ['a@ejemplo.co'], cc: [], cco: ['comercial@ejemplo.co'] },
       asunto: 'x',
       texto: 'y',
       adjunto: { nombre: 'c.pdf', datos: Buffer.from('') },

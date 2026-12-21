@@ -1,7 +1,7 @@
 /**
  * El envío de la cotización por correo (tarea 6.3, ADR-023). La API guarda la cotización con los
  * precios de la lista de la sesión y encola su id; aquí se arma el PDF solo con lo guardado y se
- * envía a los destinatarios que fijó la API, con copia oculta a comercial si la fijó (B4).
+ * envía a los destinatarios que fijó la API: el cliente y los de Configuración (ADR-050).
  * Reintentos con espera creciente: un servidor de correo caído suele volver pronto.
  */
 import { conRegistro, type RegistrarCorreo, sinRegistro } from './registro.js';
@@ -15,7 +15,10 @@ import type { ClientePrisma } from '@interoffice/db';
 import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   COLA_ENVIAR_COTIZACION,
+  contarDestinos,
+  type DestinosCorreo,
   OPCIONES_COLA_COTIZACION,
+  repartirDestinos,
   type TrabajoEnvioCotizacion,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
@@ -24,9 +27,8 @@ import { z } from 'zod';
 /** Lo que el worker necesita del correo: un mensaje con un adjunto en memoria. */
 export interface EnviadorCotizacion {
   enviar(mensaje: {
-    para: string[];
-    /** Copia oculta: el cliente no ve a quién más le llegó. */
-    copiaOculta?: string | null;
+    /** El cliente y los demás; de la copia oculta, el cliente no ve a nadie. */
+    destinos: DestinosCorreo;
     asunto: string;
     texto: string;
     adjunto: { nombre: string; datos: Buffer };
@@ -70,7 +72,14 @@ export async function enviarCotizacion(
   try {
     const cotizacion = await bd.quote.findUnique({
       where: { id: cotizacionId },
-      select: { envioEstado: true, enviadaA: true, copiaA: true },
+      select: {
+        envioEstado: true,
+        enviadaA: true,
+        copiaA: true,
+        otrosPara: true,
+        cc: true,
+        cco: true,
+      },
     });
     if (!cotizacion || cotizacion.enviadaA.length === 0) return 'NO_EXISTE';
     if (cotizacion.envioEstado === 'ENVIADA') return 'YA_ENVIADA';
@@ -80,8 +89,12 @@ export async function enviarCotizacion(
     if (!datos) return 'NO_EXISTE';
     const { asunto, texto } = correoCotizacion(datos);
     await enviador.enviar({
-      para: cotizacion.enviadaA,
-      copiaOculta: cotizacion.copiaA,
+      destinos: repartirDestinos(cotizacion.enviadaA, {
+        para: cotizacion.otrosPara,
+        cc: cotizacion.cc,
+        // `copiaA`: las cotizaciones de antes de la 0.26 que aún no salían.
+        cco: cotizacion.copiaA ? [...cotizacion.cco, cotizacion.copiaA] : cotizacion.cco,
+      }),
       asunto,
       texto,
       adjunto: { nombre: nombreArchivo(datos.numero), datos: await generarPdf(datos) },
@@ -117,6 +130,15 @@ export async function enviarCotizacion(
   return 'SIN_MARCA';
 }
 
+/** `to`, `cc` y `bcc` de nodemailer: sin copias, no van. */
+export function encabezadosDe({ para, cc, cco }: DestinosCorreo) {
+  return {
+    to: para,
+    ...(cc.length > 0 ? { cc } : {}),
+    ...(cco.length > 0 ? { bcc: cco } : {}),
+  };
+}
+
 /**
  * El enviador SMTP: remitente fijo (no se lee) y las respuestas, en este orden, al correo de
  * respuestas de Configuración, al de `CORREO_RESPUESTAS` (el piloto, context/12 C3) o al de
@@ -132,13 +154,11 @@ export function enviadorSmtp(
   registrar: RegistrarCorreo = sinRegistro,
 ): EnviadorCotizacion {
   return {
-    async enviar({ para, copiaOculta, asunto, texto, adjunto, respuestas: fijado, comercial }) {
-      const destinatarios = para.length + (copiaOculta ? 1 : 0);
-      await conRegistro(registrar, 'COTIZACION', destinatarios, () =>
+    async enviar({ destinos, asunto, texto, adjunto, respuestas: fijado, comercial }) {
+      await conRegistro(registrar, 'COTIZACION', contarDestinos(destinos), () =>
         transporte.sendMail({
           from: remitente,
-          to: para,
-          ...(copiaOculta ? { bcc: copiaOculta } : {}),
+          ...encabezadosDe(destinos),
           replyTo: fijado ?? respuestasEntorno ?? comercial ?? respuestas,
           subject: asunto,
           text: texto,

@@ -48,7 +48,7 @@ export interface ResultadoRetencion {
   enlacesBorrados: number;
   /**
    * Datos del tablero de más de 90 días (ADR-043): cambios del carrito, clics en «Hablar con un
-   * asesor» y búsquedas sin resultado. Los de una conversación borrada se van con ella.
+   * asesor», solicitudes de asesor (ADR-050) y búsquedas sin resultado. Los de una conversación borrada se van con ella.
    */
   datosTableroBorrados: number;
   /** Quedó trabajo para la noche siguiente (se llegó a `MAX_LOTES`). */
@@ -150,6 +150,7 @@ async function borrarDatosTablero(bd: ClientePrisma, limite: Date): Promise<numb
   const tablero = await Promise.all([
     bd.cartEvent.deleteMany({ where: viejos }),
     bd.contactClick.deleteMany({ where: viejos }),
+    bd.solicitudAsesor.deleteMany({ where: viejos }),
     bd.searchMiss.deleteMany({ where: viejos }),
     bd.clientSession.updateMany({
       where: { carritoAt: { lt: limite } },

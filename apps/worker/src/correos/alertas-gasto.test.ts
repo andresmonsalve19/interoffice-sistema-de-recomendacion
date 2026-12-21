@@ -111,4 +111,30 @@ describe('el correo de las alertas de gasto (8.5)', () => {
       },
     ]);
   });
+
+  it('los destinatarios de Configuración se suman a los admins (ADR-050)', async () => {
+    const enviados: object[] = [];
+    const contados: number[] = [];
+    const enviador = enviadorAvisosSmtp(
+      { sendMail: (mensaje) => Promise.resolve(enviados.push(mensaje)) },
+      'avisos@interoffice.test',
+      (_tipo, destinatarios) => Promise.resolve(void contados.push(destinatarios)),
+    );
+    await enviador.enviar({
+      para: ['a@prueba.test'],
+      agregados: {
+        para: ['gerencia@prueba.test'],
+        cc: ['caja@prueba.test'],
+        cco: ['a@prueba.test'],
+      },
+      asunto: 'A',
+      texto: 'T',
+    });
+    expect(enviados[0]).toMatchObject({
+      to: ['gerencia@prueba.test'],
+      cc: ['caja@prueba.test'],
+      bcc: ['a@prueba.test'],
+    });
+    expect(contados).toEqual([3]);
+  });
 });

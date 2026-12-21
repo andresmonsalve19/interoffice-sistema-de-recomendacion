@@ -251,6 +251,13 @@ describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeo
         });
       const viejo = await clic(95);
       const reciente = await clic(10);
+      const solicitud = (dias: number) =>
+        bd.solicitudAsesor.create({
+          data: { clientId: cliente.id, productos: [], createdAt: hace(dias) },
+          select: { id: true },
+        });
+      const solicitudVieja = await solicitud(95);
+      const solicitudReciente = await solicitud(10);
       const evento = await bd.cartEvent.create({
         data: {
           clientId: cliente.id,
@@ -294,5 +301,12 @@ describe.skipIf(!conBd)('retención de las conversaciones contra la BD', { timeo
         }),
       ).toEqual([{ id: reciente.id }]);
       expect(await bd.cartEvent.count({ where: { id: evento.id } })).toBe(0);
+      // Lo que escribió el cliente al pedir un asesor, con el mismo corte (ADR-050).
+      expect(
+        await bd.solicitudAsesor.findMany({
+          where: { id: { in: [solicitudVieja.id, solicitudReciente.id] } },
+          select: { id: true },
+        }),
+      ).toEqual([{ id: solicitudReciente.id }]);
     }));
 });
