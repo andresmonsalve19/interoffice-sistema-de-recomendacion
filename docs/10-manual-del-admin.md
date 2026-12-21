@@ -372,12 +372,7 @@ Al entrar al panel, el **Inicio** muestra cómo llegan, qué piden y cuánto cot
   - Se filtra por tipo, acción, identificador y fechas. «N cambios» muestra el antes (tachado) y el después; «Cargar más antiguos» trae los siguientes.
   - Los registros no se pueden editar ni borrar.
   - Nunca muestran contraseñas, claves ni códigos.
-- **Configuración**: el **correo de comercial** que recibe una copia oculta de cada cotización que se envía a un cliente.
-  - Escríbalo y pulse **Guardar**; el panel le pide su código de verificación otra vez.
-  - Déjelo vacío si no quiere recibir copia.
-  - El cambio vale para las cotizaciones nuevas; el detalle de cada cotización muestra a qué correo de comercial salió la copia.
-  - Cada vez que alguien cambia este correo, todos los administradores reciben un aviso con el correo anterior y el nuevo, ocultos en parte. Si usted no hizo el cambio, revise la **Auditoría** y cierre las sesiones desde **Mi cuenta**.
-  - Las copias quedan en el buzón de comercial: suprimir a un cliente no las borra de ahí.
+- **Configuración**: los ajustes del asesor y del panel, y a quién llega cada correo (sección 7).
 
 ## 7. Configuración
 
@@ -391,13 +386,24 @@ Los valores con los que vino el asesor son los **originales**. Cada número mues
 
 ### Correos
 
-Son los correos que envía el asesor: los tres de la contraseña del cliente, la cotización y la alerta del gasto de la IA.
+Son los correos que envía el asesor: los tres de la contraseña del cliente, la cotización, la alerta del gasto de la IA y el de «Contactar asesor».
 
-- «Editar el correo» abre el asunto, el texto y una vista previa con datos de ejemplo.
+- «Editar el correo» abre a quién llega, el asunto, el texto y una vista previa con datos de ejemplo.
+- **A quién llega.** Escriba uno o varios correos separados por comas, hasta 10 en cada campo:
+  - **Para:** otros destinatarios. Todos los que reciben el correo los ven, también el cliente.
+  - **Copia (CC):** igual que Para, todos ven a quién va.
+  - **Copia oculta (CCO):** nadie más los ve.
+- Quien dice «Siempre» lo recibe aunque agregue otros: el cliente en los suyos y los administradores en la alerta del gasto.
+- **Enlace para cambiar la contraseña** le llega solo al cliente: quien tenga ese enlace podría entrar a su cuenta.
+- **Un cliente pide un asesor** llega a los asesores que escriba en «Para». Si no escribe ninguno, llega al correo de comercial.
+- Un cambio vale para los correos que se pidan desde ese momento. El detalle de cada cotización muestra a quién se envió.
+- Si alguien cambia los destinatarios, todos los administradores reciben un aviso con los de antes y los de ahora, ocultos en parte. Si usted no hizo el cambio, revise la **Auditoría** y cierre las sesiones desde **Mi cuenta**.
+- Las copias quedan en el buzón de quien las recibe: suprimir a un cliente no las borra de ahí.
+- Cada destinatario gasta un envío del cupo diario del correo.
 - Las palabras entre llaves, como `{enlace}` o `{numero}`, se llenan solas al enviar. Para ponerlas, elija la palabra en «Palabras que se llenan solas» y queda donde está el cursor.
 - No escriba direcciones web (como `https://…` o `www.…`): el panel no deja guardar. Los enlaces los pone solo el sistema, y `{enlace}` va una sola vez, en el texto.
 - Cada correo tiene una palabra que no puede faltar, como el enlace en el correo para cambiar la contraseña. Sin ella, el panel no deja guardar.
-- «Restaurar el original» devuelve el correo al texto con que vino.
+- «Restaurar el original» devuelve el correo al texto con que vino. No cambia los destinatarios.
 - Si cambia o restaura un correo, todos los administradores reciben un aviso.
 - Los correos de seguridad de los administradores no se editan.
 
@@ -407,7 +413,8 @@ Razón social, sitio web, bodega, correo y teléfonos de comercial. Salen en el 
 
 - **Correo que recibe las respuestas:** cuando un cliente responde el correo de su cotización, la respuesta llega aquí. Vacío, llega a comercial.
 - Si el servidor tiene los dominios de la empresa en `DOMINIOS_CORREO_EMPRESA`, el correo de comercial y el de respuestas solo pueden ser de esos dominios; el panel lo dice en el campo.
-- **Correo con copia oculta:** recibe una copia de cada cotización, con el PDF. Si lo cambia, todos los administradores reciben un aviso.
+- **Mensaje de WhatsApp:** el texto que aparece ya escrito cuando el cliente toca WhatsApp. En el computador abre WhatsApp Web y en el celular, la aplicación. `{nombre}` es el nombre del cliente y `{cotizacion}`, el número de la cotización que pidió en esa visita; si falta un dato, se quita esa parte de la frase.
+- La copia oculta de las cotizaciones, que estaba aquí, ahora está en **Correos**, en «Cotización al cliente». El correo que tenía guardado ya quedó allá.
 
 ### Cotizaciones
 
