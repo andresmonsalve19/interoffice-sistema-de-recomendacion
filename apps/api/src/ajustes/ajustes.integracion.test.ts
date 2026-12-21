@@ -305,6 +305,90 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
   );
 
   it(
+    'cambia los destinatarios de un correo, los audita y avisa enmascarados; el del enlace, no',
+    () =>
+      conApp(prisma, async ({ enviar, reautenticar, bd, encolados }) => {
+        await bd.ajuste.deleteMany();
+        const ruta = '/admin-api/configuracion/correos/cotizacion/destinos';
+        const destinos = {
+          para: [],
+          cc: ['Caja@Ejemplo.co'],
+          cco: ['ventas@ejemplo.co', 'otra@ejemplo.co'],
+        };
+        expect((await enviar('PUT', ruta, destinos)).statusCode).toBe(403);
+        await reautenticar();
+        for (const [malo, campo] of [
+          [{ ...destinos, para: ['no-es-correo'] }, 'para'],
+          [{ ...destinos, para: ['a@b.co, c@d.co'] }, 'para'],
+          // El mismo correo en dos campos, aunque cambien las mayúsculas.
+          [{ ...destinos, cco: ['caja@ejemplo.co'] }, 'cco'],
+          [{ ...destinos, cc: Array.from({ length: 11 }, (_, i) => `a${i}@b.co`) }, 'cc'],
+        ] as const) {
+          const r = await enviar('PUT', ruta, malo);
+          expect(r.statusCode).toBe(400);
+          expect(cuerpo<{ detalles: { campo: string }[] }>(r).detalles[0]?.campo).toMatch(
+            new RegExp(`^${campo}`),
+          );
+        }
+        const guardado = await enviar('PUT', ruta, destinos);
+        expect(guardado.statusCode).toBe(200);
+        const esperado = { ...destinos, cc: ['caja@ejemplo.co'] };
+        expect(cuerpo(guardado)).toEqual(esperado);
+        // Lo mismo otra vez: ni auditoría ni aviso.
+        expect((await enviar('PUT', ruta, destinos)).statusCode).toBe(200);
+        const todo = cuerpo<Todo & { correos: Record<string, { destinos: unknown }> }>(
+          await enviar('GET', '/admin-api/configuracion'),
+        );
+        expect(todo.correos['cotizacion']?.destinos).toEqual(esperado);
+        // Volver al texto original no borra los destinatarios.
+        await enviar('DELETE', '/admin-api/configuracion/correos/cotizacion');
+        expect(await bd.ajuste.count({ where: { clave: 'destinos.cotizacion' } })).toBe(1);
+
+        const enmascarados = {
+          para: [],
+          cc: ['c***@ejemplo.co'],
+          cco: ['v***@ejemplo.co', 'o***@ejemplo.co'],
+        };
+        expect(encolados).toEqual([
+          {
+            cola: COLA_AVISO_COPIA_COMERCIAL,
+            datos: {
+              cambio: 'destinos',
+              correo: 'cotizacion',
+              antes: { para: [], cc: [], cco: [] },
+              despues: enmascarados,
+            },
+          },
+        ]);
+        const auditoria = await bd.auditLog.findMany({
+          where: { accion: 'ajustes.destinatarios_cambiados' },
+          select: { entidadId: true, antes: true, despues: true },
+        });
+        expect(auditoria).toEqual([
+          {
+            entidadId: 'destinos.cotizacion',
+            antes: { copia: '', copiaOculta: '' },
+            despues: { copia: 'c***@ejemplo.co', copiaOculta: 'v***@ejemplo.co, o***@ejemplo.co' },
+          },
+        ]);
+
+        const enlace = await enviar(
+          'PUT',
+          '/admin-api/configuracion/correos/enlace_recuperacion/destinos',
+          destinos,
+        );
+        expect(enlace.statusCode).toBe(409);
+        // Tampoco la BD lo deja escribir (CHECK de la migración).
+        await expect(
+          bd.$transaction((tx) =>
+            tx.ajuste.create({ data: { clave: 'destinos.enlace_recuperacion', valor: destinos } }),
+          ),
+        ).rejects.toThrow();
+      }),
+    TOPE_E2E,
+  );
+
+  it(
     'con DOMINIOS_CORREO_EMPRESA, el correo de comercial y el de respuestas son de la empresa',
     () =>
       conApp(
@@ -362,6 +446,7 @@ describe.skipIf(!process.env['PRUEBAS_BD'])('Configuración (integración)', () 
             telefonos: ['300 111 22 33'],
             correo: empresa.correoComercial,
             direccionBodega: empresa.direccionBodega,
+            textoWhatsapp: empresa.textoWhatsapp,
           },
           limites: clientes,
           cotizacion: valoresOriginales('cotizacion'),

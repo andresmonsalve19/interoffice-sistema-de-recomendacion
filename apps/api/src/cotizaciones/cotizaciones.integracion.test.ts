@@ -149,6 +149,7 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(c1).toMatchObject({
         cotizable: true,
         destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
+        ultimaCotizacion: null,
       });
 
       const { galleta: g2 } = await sesionLista2(contexto);
@@ -297,7 +298,7 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       expect(ajena.statusCode).toBe(404);
     }));
 
-  it('va al correo registrado del cliente, con copia a comercial', () =>
+  it('va al correo registrado del cliente y a los destinatarios del panel (ADR-050)', () =>
     conApp(prisma, async (contexto) => {
       const p = await producto(contexto.bd, 1000, 900);
       const { cliente, galleta } = await sesionLista2(contexto);
@@ -306,12 +307,17 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
       const otro = await cotizar(contexto.web, galleta, { correo: 'otro@ejemplo.co' });
       expect(otro.statusCode).toBe(400);
 
-      await contexto.bd.salesConfig.upsert({
-        where: { id: 1 },
-        create: { id: 1, correoCopiaCotiza: 'ventas@prueba.test' },
-        update: { correoCopiaCotiza: 'ventas@prueba.test' },
+      const valor = {
+        para: ['jefe@prueba.test'],
+        cc: ['cliente.prueba@ejemplo.co'],
+        cco: ['ventas@prueba.test'],
+      };
+      await contexto.bd.ajuste.upsert({
+        where: { clave: 'destinos.cotizacion' },
+        create: { clave: 'destinos.cotizacion', valor },
+        update: { valor },
       });
-      try {
+      {
         const r = await cotizar(contexto.web, galleta);
         expect(r.statusCode).toBe(201);
         const creada = cuerpo<CotizacionCreada>(r);
@@ -322,11 +328,13 @@ describe.skipIf(!conBd)('Carrito y cotización del cliente', { timeout: TOPE_E2E
           clientId: cliente.id,
           priceListNumero: 2,
           enviadaA: ['cliente.prueba@ejemplo.co'],
-          copiaA: 'ventas@prueba.test',
+          copiaA: null,
+          otrosPara: ['jefe@prueba.test'],
+          // El cliente ya va en Para: no recibe además copia.
+          cc: [],
+          cco: ['ventas@prueba.test'],
           subtotal: 1800n,
         });
-      } finally {
-        await contexto.bd.salesConfig.deleteMany({});
       }
     }));
 

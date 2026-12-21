@@ -308,6 +308,18 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
           iva: 19n,
           total: 119n,
           enviadaA: ['compras@ejemplo.co', 'comercial@interoffice.invalid'],
+          otrosPara: ['jefe@ejemplo.co'],
+          cc: ['caja@ejemplo.co'],
+          cco: ['ventas@ejemplo.co'],
+        },
+        select: { id: true },
+      });
+      const solicitud = await bd.solicitudAsesor.create({
+        data: {
+          clientId: cliente.id,
+          quoteId: cotizacion.id,
+          comentario: 'Mi teléfono es 300 111 22 33.',
+          productos: [],
         },
         select: { id: true },
       });
@@ -404,9 +416,10 @@ describe.skipIf(!conBd)('Clientes del admin contra la BD', { timeout: TOPE_E2E }
       expect(
         await bd.quote.findUnique({
           where: { id: cotizacion.id },
-          select: { clientId: true, enviadaA: true },
+          select: { clientId: true, enviadaA: true, otrosPara: true, cc: true, cco: true },
         }),
-      ).toEqual({ clientId: null, enviadaA: [] });
+      ).toEqual({ clientId: null, enviadaA: [], otrosPara: [], cc: [], cco: [] });
+      expect(await bd.solicitudAsesor.count({ where: { id: solicitud.id } })).toBe(0);
       expect(
         await bd.quote.findUnique({ where: { id: escrita.id }, select: { enviadaA: true } }),
       ).toEqual({ enviadaA: [] });

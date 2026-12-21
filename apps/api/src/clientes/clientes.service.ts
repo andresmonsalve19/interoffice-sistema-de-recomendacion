@@ -279,8 +279,8 @@ export class ClientesService {
    * suyas y las de sus sesiones sin código) quedan sin cliente y sin destinatarios: se vacían
    * todos, porque el correo pudo cambiar después de enviarlas (auditorías de la 3.4 y la 6.3). Sus conversaciones quedan sin sesión y sin texto: se
    * borra lo escrito (mensajes, resumen, motivos y comentarios) y quedan los conteos, el uso y
-   * las calificaciones, para las métricas (`conversacion.anonimizada`, docs/03 §22). Los casos
-   * de la memoria sacados de ellas se borran (`caso.borrado`, 7.5).
+   * las calificaciones, para las métricas (`conversacion.anonimizada`, docs/03 §22). Sus
+   * solicitudes de asesor se borran con él (en cascada, ADR-050). Los casos de la memoria sacados de ellas se borran (`caso.borrado`, 7.5).
    * La auditoría guarda solo campos sin datos personales (`@interoffice/db/auditoria`).
    */
   async suprimir(id: string, actor: Actor) {
@@ -309,7 +309,7 @@ export class ClientesService {
       // que se escribió. Antes de cerrar las sesiones, que después ya no se pueden ubicar. Y las
       // que se mandaron a su correo desde cualquier otra sesión (un visitante que lo escribió).
       await tx.$executeRaw`
-        UPDATE "Quote" SET "enviadaA" = '{}',
+        UPDATE "Quote" SET "enviadaA" = '{}', "otrosPara" = '{}', "cc" = '{}', "cco" = '{}',
           -- La nota de una venta perdida la escribe un admin y podría nombrar al cliente.
           "ventaNota" = CASE WHEN "ventaMotivo" = 'OTRO' THEN ${TEXTO_SUPRIMIDO} ELSE NULL END
         WHERE "clientId" = ${id}::uuid

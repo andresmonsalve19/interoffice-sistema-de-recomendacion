@@ -161,6 +161,7 @@ export class IdentificacionController {
         telefonos: telefonosDe(empresa),
         correo: empresa.correoComercial,
         direccionBodega: empresa.direccionBodega,
+        textoWhatsapp: empresa.textoWhatsapp,
       },
       limites: clientes,
       cotizacion,
