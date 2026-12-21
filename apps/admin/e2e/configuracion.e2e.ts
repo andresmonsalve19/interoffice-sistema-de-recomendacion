@@ -64,6 +64,45 @@ test('un número fuera de su tope no se envía; dentro, se guarda con la identid
   ).toBeVisible();
 });
 
+test('se elige a quién llega un correo; el del enlace de la contraseña no lo permite', async () => {
+  await pagina.getByRole('tab', { name: 'Correos' }).click();
+  await pagina
+    .getByRole('button', { name: 'Editar el correo «Un cliente pide un asesor»' })
+    .click();
+  const editor = pagina.getByRole('dialog', { name: 'Un cliente pide un asesor' });
+  const para = editor.getByLabel('Para', { exact: true });
+  await para.fill('asesor@ejemplo.co, sin-arroba');
+  await editor.getByLabel('Copia oculta (CCO)').fill('jefe@ejemplo.co');
+  await editor.getByRole('button', { name: 'Guardar el correo' }).click();
+  await expect(editor.getByText('«sin-arroba» no es un correo válido.')).toBeVisible();
+  await expect(para).toBeFocused();
+  await para.fill('asesor@ejemplo.co');
+  await editor.getByRole('button', { name: 'Guardar el correo' }).click();
+  await expect(
+    pagina.getByRole('status').filter({ hasText: 'Destinatarios guardados.' }),
+  ).toBeVisible();
+  const tarjeta = pagina.getByRole('listitem').filter({ hasText: 'Un cliente pide un asesor' });
+  await expect(tarjeta).toContainText('Para: asesor@ejemplo.co');
+  await expect(tarjeta).toContainText('Copia oculta (CCO): jefe@ejemplo.co');
+
+  // Vuelve a como estaba.
+  await pagina
+    .getByRole('button', { name: 'Editar el correo «Un cliente pide un asesor»' })
+    .click();
+  await para.fill('');
+  await editor.getByLabel('Copia oculta (CCO)').fill('');
+  await editor.getByRole('button', { name: 'Guardar el correo' }).click();
+  await expect(tarjeta).not.toContainText('asesor@ejemplo.co');
+
+  await pagina
+    .getByRole('button', { name: 'Editar el correo «Enlace para cambiar la contraseña»' })
+    .click();
+  const enlace = pagina.getByRole('dialog', { name: 'Enlace para cambiar la contraseña' });
+  await expect(enlace.getByText('Este correo le llega solo al cliente')).toBeVisible();
+  await expect(enlace.getByLabel('Copia (CC)')).toHaveCount(0);
+  await enlace.getByRole('button', { name: 'Cancelar' }).click();
+});
+
 test('un correo se edita con las palabras que se llenan solas y vuelve a su original', async () => {
   await pagina.getByRole('tab', { name: 'Correos' }).click();
   await pagina.getByRole('button', { name: 'Editar el correo «Contraseña creada»' }).click();
@@ -82,7 +121,7 @@ test('un correo se edita con las palabras que se llenan solas y vuelve a su orig
   await expect(
     pagina
       .getByRole('status')
-      .filter({ hasText: 'Correo guardado. Los próximos envíos usan el texto nuevo.' }),
+      .filter({ hasText: 'Correo guardado. Los próximos envíos usan los cambios.' }),
   ).toBeVisible();
   await expect(pagina.getByRole('listitem').filter({ hasText: 'Contraseña creada' })).toContainText(
     'Editado',

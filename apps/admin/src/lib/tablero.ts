@@ -7,7 +7,12 @@ import type { TipoCliente } from './catalogo';
 import type { Rango } from './periodo-gasto';
 
 export type TipoCorreo =
-  'COTIZACION' | 'CONTRASENA_CLIENTE' | 'RECUPERACION' | 'CUENTA_ADMIN' | 'AVISO_ADMIN';
+  | 'COTIZACION'
+  | 'CONTRASENA_CLIENTE'
+  | 'RECUPERACION'
+  | 'CUENTA_ADMIN'
+  | 'AVISO_ADMIN'
+  | 'SOLICITUD_ASESOR';
 export type Grupo = 'ALTO' | 'RIESGO' | 'NUEVO' | 'OCASIONAL';
 
 export interface FiltrosTablero {
@@ -219,6 +224,7 @@ export const NOMBRE_CORREO: Record<TipoCorreo, [singular: string, plural: string
   RECUPERACION: ['enlace para recuperar la contraseña', 'enlaces para recuperar la contraseña'],
   CUENTA_ADMIN: ['correo de las cuentas del panel', 'correos de las cuentas del panel'],
   AVISO_ADMIN: ['aviso a los administradores', 'avisos a los administradores'],
+  SOLICITUD_ASESOR: ['solicitud de asesor', 'solicitudes de asesor'],
 };
 
 /** «24 avisos de contraseña y 14 cotizaciones»: los tipos con correos, de más a menos. */

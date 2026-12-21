@@ -63,6 +63,7 @@ async function simular(pagina: Page, { llena = false } = {}) {
         totales: totalesDe([]),
         cotizable: false,
         destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
+        ultimaCotizacion: null,
       },
     }),
   );
@@ -254,7 +255,10 @@ test('«Contacto» tiene su vista con los teléfonos, el WhatsApp y el horario',
   );
   await expect(
     page.getByRole('link', { name: /Escribir por WhatsApp al 314 594 89 23/ }),
-  ).toHaveAttribute('href', 'https://wa.me/573145948923');
+  ).toHaveAttribute(
+    'href',
+    /^https:\/\/web\.whatsapp\.com\/send\?phone=573145948923&text=Hola%2C%20soy%20DANIEL%20CASTRO\./,
+  );
   await expect(page.getByRole('link', { name: 'comercial@interoffice.com.co' })).toBeVisible();
   await expect(
     page.getByText('Lunes a jueves 7:30 a. m.–12:00 m. y 1:00–5:30 p. m.'),

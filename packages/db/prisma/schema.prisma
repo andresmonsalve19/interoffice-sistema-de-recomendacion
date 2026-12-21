@@ -153,45 +153,46 @@ enum OrigenCliente {
 }
 
 model Client {
-  id                String        @id @default(uuid(7)) @db.Uuid
-  tipo              TipoCliente
-  tipoDoc           TipoDocumento
+  id                 String        @id @default(uuid(7)) @db.Uuid
+  tipo               TipoCliente
+  tipoDoc            TipoDocumento
   /// Solo dígitos (1 a 15, igual que packages/shared), sin DV ni separadores.
-  documento         String
+  documento          String
   /// Dígito de verificación (solo NIT).
-  dv                Int?          @db.SmallInt
-  nombre            String
+  dv                 Int?          @db.SmallInt
+  nombre             String
   /// En minúsculas (CHECK).
-  email             String
-  priceListId       String        @db.Uuid
-  origen            OrigenCliente
+  email              String
+  priceListId        String        @db.Uuid
+  origen             OrigenCliente
   /// Fecha de la autorización de tratamiento de datos (Ley 1581, docs/03 §4). Obligatoria
   /// para los clientes que se registran solos (CHECK).
-  habeasDataAt      DateTime?
+  habeasDataAt       DateTime?
   /// Versión del texto de autorización que aceptó (prueba del consentimiento).
-  habeasDataVersion String?
+  habeasDataVersion  String?
   /// Cuándo aceptó la casilla aparte y opcional del seguimiento comercial (context/12 B94 punto
   /// 20). Nulo: no la aceptó o la retiró. Va junto con la versión (CHECK).
   seguimientoAt      DateTime?
   /// Versión del texto de esa casilla (`VERSION_SEGUIMIENTO`).
   seguimientoVersion String?
-  activo            Boolean       @default(true)
-  esPrueba          Boolean       @default(false)
+  activo             Boolean       @default(true)
+  esPrueba           Boolean       @default(false)
   /// Hash argon2id (PHC) de la contraseña del cliente (ADR-036). Columna secreta: se omite en
   /// toda consulta (`COLUMNAS_SECRETAS`). Nulo: aún no la crea o el admin la borró.
-  contrasenaHash    String?
+  contrasenaHash     String?
   /// Cuándo la creó. Va junto con el hash (CHECK).
-  contrasenaAt      DateTime?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  contrasenaAt       DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
-  priceList      PriceList             @relation(fields: [priceListId], references: [id], onDelete: Restrict)
-  otps           OtpCode[]
-  sesiones       ClientSession[]
-  cotizaciones   Quote[]
-  recuperaciones ClientPasswordReset[]
-  eventosCarrito CartEvent[]
-  clicsContacto  ContactClick[]
+  priceList         PriceList             @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  otps              OtpCode[]
+  sesiones          ClientSession[]
+  cotizaciones      Quote[]
+  recuperaciones    ClientPasswordReset[]
+  eventosCarrito    CartEvent[]
+  clicsContacto     ContactClick[]
+  solicitudesAsesor SolicitudAsesor[]
 
   @@unique([tipoDoc, documento])
   @@index([priceListId])
@@ -260,12 +261,13 @@ model ClientSession {
   /// HMAC-SHA256 de la IP con una clave derivada de MASTER_KEY (docs/03 §4).
   ipHash          String
 
-  client         Client?        @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  priceList      PriceList      @relation(fields: [priceListId], references: [id], onDelete: Restrict)
-  otps           OtpCode[]
-  conversaciones Conversation[]
-  carrito        CartItem[]
-  cotizaciones   Quote[]
+  client            Client?           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  priceList         PriceList         @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  otps              OtpCode[]
+  conversaciones    Conversation[]
+  carrito           CartItem[]
+  cotizaciones      Quote[]
+  solicitudesAsesor SolicitudAsesor[]
 
   @@index([clientId, ultimoUsoAt])
   @@index([priceListId])
@@ -741,17 +743,18 @@ enum TipoCorreo {
   RECUPERACION
   CUENTA_ADMIN
   AVISO_ADMIN
+  SOLICITUD_ASESOR
 }
 
 /// Un correo que salió o falló (etapa 9, ADR-044): para repartir el cupo del día por tipo. Sin el
 /// destinatario ni el texto: solo el tipo, cuántos destinatarios (Brevo cuenta cada uno) y si
 /// salió.
 model EmailSent {
-  id             String     @id @default(uuid(7)) @db.Uuid
-  tipo           TipoCorreo
-  destinatarios  Int        @db.SmallInt
-  ok             Boolean
-  createdAt      DateTime   @default(now())
+  id            String     @id @default(uuid(7)) @db.Uuid
+  tipo          TipoCorreo
+  destinatarios Int        @db.SmallInt
+  ok            Boolean
+  createdAt     DateTime   @default(now())
 
   @@index([createdAt])
 }
@@ -799,9 +802,14 @@ model Quote {
   pdfPath         String?
   /// Destinatarios del correo (se fijan al cotizar; el worker los usa).
   enviadaA        String[]
-  /// Copia oculta a comercial (se copia de `SalesConfig` al cotizar; el worker la usa). Nula si
-  /// el admin no fijó el correo.
+  /// Copia oculta a comercial de las cotizaciones de antes de la 0.26 (ADR-050). Las nuevas usan
+  /// `cco`; el worker lee las dos.
   copiaA          String?
+  /// Los destinatarios de Configuración → Correos al cotizar (ADR-050): los otros de «Para»
+  /// (además del cliente, que va en `enviadaA`), la copia y la copia oculta.
+  otrosPara       String[]              @default([])
+  cc              String[]              @default([])
+  cco             String[]              @default([])
   envioEstado     EstadoEnvioCotizacion @default(PENDIENTE)
   enviadaAt       DateTime?
   createdAt       DateTime              @default(now())
@@ -814,11 +822,12 @@ model Quote {
   ventaAt         DateTime?
   ventaPorId      String?               @db.Uuid
 
-  conversacion Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
-  cliente      Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  sesion       ClientSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
-  ventaPor     AdminUser?     @relation(fields: [ventaPorId], references: [id], onDelete: SetNull)
+  conversacion Conversation?     @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  cliente      Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  sesion       ClientSession?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  ventaPor     AdminUser?        @relation(fields: [ventaPorId], references: [id], onDelete: SetNull)
   items        QuoteItem[]
+  solicitudes  SolicitudAsesor[]
 
   @@index([conversationId])
   @@index([clientId])
@@ -826,6 +835,32 @@ model Quote {
   @@index([createdAt])
   @@index([ventaEstado])
   @@index([ventaPorId])
+}
+
+/// Un cliente pidió que lo contacte un asesor (ADR-050): el worker les envía el correo a los que
+/// fijó el admin. Se borra a los 90 días, como sus conversaciones, y con el cliente.
+model SolicitudAsesor {
+  id          String                @id @default(uuid(7)) @db.Uuid
+  clientId    String                @db.Uuid
+  sessionId   String?               @db.Uuid
+  /// La última cotización de esa visita: su PDF va adjunto.
+  quoteId     String?               @db.Uuid
+  /// Lo que escribió el cliente, si escribió algo.
+  comentario  String?               @db.VarChar(500)
+  /// Los productos elegidos que no van en esa cotización (`ProductoSolicitud[]` de shared).
+  productos   Json
+  envioEstado EstadoEnvioCotizacion @default(PENDIENTE)
+  enviadaAt   DateTime?
+  createdAt   DateTime              @default(now())
+
+  cliente    Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sesion     ClientSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  cotizacion Quote?         @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([quoteId])
+  @@index([createdAt])
 }
 
 /// Copia código, referencia, descripción y precio del momento: la cotización no cambia si
@@ -1133,29 +1168,29 @@ model CostoProveedor {
 /// La última lectura del gasto de cada proveedor (ADR-046): cuándo salió bien, y el tipo del
 /// último error, sin el mensaje (puede repetir datos de la cuenta).
 model LecturaCosto {
-  proveedor    ProveedorIA @id
-  leidoAt      DateTime?
+  proveedor  ProveedorIA @id
+  leidoAt    DateTime?
   /// El primer día que cubre alguna lectura buena: antes no hay datos (no es un cobro de cero).
-  cubreDesde   DateTime?   @db.Date
-  datosHasta   DateTime?   @db.Date
-  errorAt      DateTime?
-  error        String?     @db.VarChar(80)
+  cubreDesde DateTime?   @db.Date
+  datosHasta DateTime?   @db.Date
+  errorAt    DateTime?
+  error      String?     @db.VarChar(80)
   /// «Leer ahora» del panel (o una credencial nueva): el lector lo atiende en su próxima vuelta.
-  pedidoAt     DateTime?
+  pedidoAt   DateTime?
 }
 
 /// La credencial con la que se lee el gasto real de un proveedor (ADR-047): la pega el admin en el
 /// panel y se guarda cifrada con la llave pública de `worker-costos`. Solo ese contenedor tiene la
 /// llave privada: ni la API ni el panel pueden volver a leerla. Se ven solo sus últimos 4.
 model CredencialCosto {
-  proveedor     ProveedorIA @id
+  proveedor        ProveedorIA @id
   /// Sobre cifrado (RSA-OAEP + AES-256-GCM), en JSON.
-  sobre         String      @db.Text
-  ultimos4      String      @db.VarChar(4)
+  sobre            String      @db.Text
+  ultimos4         String      @db.VarChar(4)
   /// Solo Google: la tabla de la exportación de la facturación (no es secreta).
-  tabla         String?     @db.VarChar(1200)
-  actualizadoAt DateTime    @updatedAt
-  actualizadoPorId String?  @db.Uuid
+  tabla            String?     @db.VarChar(1200)
+  actualizadoAt    DateTime    @updatedAt
+  actualizadoPorId String?     @db.Uuid
 }
 
 /// Una fila por llamada al modelo: base del tablero de gasto en vivo.
@@ -1252,13 +1287,15 @@ model BudgetConfig {
 /// nulo, nadie recibe copia de las cotizaciones (context/12 B4).
 model SalesConfig {
   id                Int      @id @default(1) @db.SmallInt
-  /// Recibe una copia oculta de cada cotización enviada.
+  /// Sin uso desde la 0.26 (ADR-050): la migración lo pasó a `Ajuste` (`destinos.cotizacion`). Se
+  /// conserva para poder volver a la versión anterior.
   correoCopiaCotiza String?
   updatedAt         DateTime @updatedAt
 }
 
 /// Ajustes de «Configuración» (etapa 7, ADR-042): una fila por grupo (`empresa`, `seguridad`…) o
-/// por correo editable (`correo.cotizacion`…), con lo guardado en JSON. Sin fila, rige el valor
+/// por correo editable (`correo.cotizacion`…) y sus destinatarios (`destinos.cotizacion`…), con lo
+/// guardado en JSON. Sin fila, rige el valor
 /// original; `valoresVigentes` (shared) nunca deja pasar un valor fuera de sus topes.
 model Ajuste {
   clave        String     @id @db.VarChar(40)

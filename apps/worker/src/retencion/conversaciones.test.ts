@@ -15,6 +15,7 @@ function bdVacia(): ClientePrisma {
     clientPasswordReset: { deleteMany: () => Promise.resolve({ count: 0 }) },
     cartEvent: { deleteMany: () => Promise.resolve({ count: 0 }) },
     contactClick: { deleteMany: () => Promise.resolve({ count: 0 }) },
+    solicitudAsesor: { deleteMany: () => Promise.resolve({ count: 0 }) },
     searchMiss: { deleteMany: () => Promise.resolve({ count: 0 }) },
     clientSession: { updateMany: () => Promise.resolve({ count: 0 }) },
   } as unknown as ClientePrisma;

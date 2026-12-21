@@ -4,8 +4,8 @@
  * La tabla es inmutable y la Ley 1581 exige poder suprimir datos personales: por eso se usa
  * una **lista permitida** por entidad. Un campo que no esté aquí no llega a la auditoría,
  * aunque el código le pase la fila entera. Nunca se agregan secretos, hashes, documentos,
- * correos ni teléfonos (las excepciones son `SalesConfig.copia` y el contacto de la empresa en
- * `Ajuste`, que llegan enmascarados). Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
+ * correos ni teléfonos (las excepciones, en `Ajuste`, son el contacto de la empresa y los
+ * destinatarios de los correos, que llegan enmascarados). Cada módulo que audite una entidad nueva (3.4 en adelante) agrega su
  * lista aquí, con revisión de auditor-seguridad.
  */
 export const CAMPOS_AUDITABLES = {
@@ -102,7 +102,7 @@ export const CAMPOS_AUDITABLES = {
   // Presupuesto de la IA (4.5). `alertasPct`, separados por comas (lo arma el servicio).
   // `economico`: el modelo de `DEGRADAR` como `PROVEEDOR:modelo`, o nulo (5.5).
   BudgetConfig: ['topeMensualUsd', 'alertasPct', 'accionAlTope', 'economico'],
-  // Ajustes de comercial (B4). `copia`: el correo que recibe copia de las cotizaciones,
+  // Ajustes de comercial (B4, hasta la 0.25). `copia`: el correo que recibía copia de las cotizaciones,
   // enmascarado como lo muestra la web (`enmascararCorreo`, lo arma el servicio): deja ver el
   // dominio al que se desvían las cotizaciones sin guardar el correo completo.
   SalesConfig: ['copia'],
@@ -116,6 +116,7 @@ export const CAMPOS_AUDITABLES = {
     'telefonoComercial',
     'otroTelefonoComercial',
     'correoRespuestas',
+    'textoWhatsapp',
     'textoSobreStock',
     'textoAgotado',
     'textoProximamente',
@@ -141,6 +142,10 @@ export const CAMPOS_AUDITABLES = {
     'asunto2',
     'asunto3',
     'cuerpo',
+    // Los destinatarios de un correo (ADR-050): cada lista enmascarada y separada por comas.
+    'para',
+    'copia',
+    'copiaOculta',
   ],
   // Precios de los modelos (5.5): solo se agregan filas, cada una con su fecha de vigencia.
   ModelPricing: [

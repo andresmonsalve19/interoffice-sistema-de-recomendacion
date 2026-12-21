@@ -15,12 +15,14 @@ import { iniciarPreciosReferencia } from './precios/referencia.js';
 import { iniciarMonitorIa } from './monitoreo/ia.js';
 import { iniciarSaludCorreos } from './correos/salud-correos.js';
 import { enviadorSmtp, iniciarColaCotizaciones } from './correos/cotizaciones.js';
+import { enviadorSolicitudesSmtp, iniciarColaSolicitudes } from './correos/solicitudes-asesor.js';
 import { crearTransporte } from './correos/transporte.js';
 import { leerEntornoCorreo } from './entorno.js';
 import { iniciarRetencionConversaciones } from './retencion/conversaciones.js';
 
 /**
  * Worker de trabajos en segundo plano: el envío de las cotizaciones por correo (tarea 6.3), las
+ * solicitudes de «Contactar asesor» a los asesores (ADR-050), las
  * alertas del gasto de la IA a los admins (tarea 8.5) y el borrado de las conversaciones de más
  * de 90 días (ADR-037). La importación de Excel corre aparte
  * (`importaciones.ts`, ADR-009).
@@ -96,6 +98,13 @@ try {
       entorno.CORREO_RESPUESTAS === CORREO_COMERCIAL ? null : entorno.CORREO_RESPUESTAS,
       registrar,
     ),
+    (texto) => console.info(texto),
+  );
+  // «Contactar asesor» (ADR-050): como las cotizaciones, sin esta cola el worker no arranca.
+  await iniciarColaSolicitudes(
+    boss,
+    bd,
+    enviadorSolicitudesSmtp(transporte, entorno.CORREO_REMITENTE, registrar),
     (texto) => console.info(texto),
   );
   // Las alertas son un aviso: si no arrancan, las cotizaciones siguen saliendo (revisión 8.5).

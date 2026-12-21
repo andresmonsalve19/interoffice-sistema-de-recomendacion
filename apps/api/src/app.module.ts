@@ -14,6 +14,7 @@ import { AuthAdminModule, type OpcionesAuthAdmin } from './auth-admin/auth-admin
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { ColaModule } from './cola/cola.module.js';
 import { CotizacionesModule } from './cotizaciones/cotizaciones.module.js';
+import { SolicitudAsesorModule } from './solicitud-asesor/solicitud-asesor.module.js';
 import { DatosTableroModule } from './datos-tablero/datos-tablero.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
 import { ConversacionesModule } from './conversaciones/conversaciones.module.js';
@@ -21,7 +22,6 @@ import { EvaluacionModule } from './evaluacion/evaluacion.module.js';
 import { EvaluadorModule } from './evaluador/evaluador.module.js';
 import type { OpcionesEvaluador } from './evaluador/evaluador.service.js';
 import type { Encolador } from './cola/cola.js';
-import { ComercialModule } from './comercial/comercial.module.js';
 import { PanelModule } from './panel/panel.module.js';
 import { GastoModule } from './gasto/gasto.module.js';
 import { TableroModule } from './tablero/tablero.module.js';
@@ -124,11 +124,11 @@ export class AppModule {
         AsesorModule,
         CotizacionesModule,
         DatosTableroModule,
+        SolicitudAsesorModule,
         EvaluacionModule,
         EvaluadorModule.con(opciones.evaluador),
         GastoModule.con(opciones.gasto),
         TableroModule,
-        ComercialModule,
         PanelModule,
         ConversacionesModule,
         IdentificacionModule.con(opciones.identificacion),

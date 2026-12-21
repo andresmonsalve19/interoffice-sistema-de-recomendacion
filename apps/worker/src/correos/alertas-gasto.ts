@@ -17,19 +17,25 @@ import { reportarError } from '@interoffice/shared/errores-remotos';
 import {
   alertasAlcanzadas,
   COLA_ALERTAS_GASTO,
+  contarDestinos,
+  type DestinosCorreo,
   mesEnColombia,
   TECHO_DEGRADAR,
   techoDegradar,
   topeAlcanzado,
   rellenarCorreo,
+  repartirDestinos,
   type TextoCorreo,
   textoOriginal,
 } from '@interoffice/shared';
 import type { PgBoss } from 'pg-boss';
-import { leerCorreo } from '../ajustes.js';
+import { leerCorreo, leerDestinos } from '../ajustes.js';
 
 export interface AvisoAdmin {
+  /** Los admins: van en copia oculta. */
   para: string[];
+  /** Los que agregó el admin en Configuración → Correos (ADR-050). */
+  agregados?: DestinosCorreo;
   asunto: string;
   texto: string;
 }
@@ -225,7 +231,8 @@ export async function revisarAlertasDeGasto(
         select: { email: true },
         orderBy: { email: 'asc' },
       });
-      if (admins.length === 0) {
+      const agregados = await leerDestinos(tx, 'alerta_gasto');
+      if (admins.length === 0 && contarDestinos(agregados) === 0) {
         return { estado: 'SIN_DESTINATARIOS', pendientes: pendientes.length } as const;
       }
 
@@ -245,7 +252,7 @@ export async function revisarAlertasDeGasto(
         plantilla,
       );
       try {
-        await enviador.enviar({ para: admins.map((a) => a.email), ...aviso });
+        await enviador.enviar({ para: admins.map((a) => a.email), agregados, ...aviso });
       } catch (error) {
         fallo = { error };
         return undefined;
@@ -277,12 +284,20 @@ export function enviadorAvisosSmtp(
   registrar: RegistrarCorreo = sinRegistro,
 ): EnviadorAvisos {
   return {
-    async enviar({ para, asunto, texto }) {
-      await conRegistro(registrar, 'AVISO_ADMIN', para.length + 1, () =>
+    async enviar({ para: admins, agregados, asunto, texto }) {
+      const { para, cc, cco } = repartirDestinos(agregados?.para ?? [], {
+        para: [],
+        cc: agregados?.cc ?? [],
+        cco: [...admins, ...(agregados?.cco ?? [])],
+      });
+      // Sin nadie en «Para», el remitente: un correo no puede ir sin destinatario visible.
+      const visibles = para.length > 0 ? para : [remitente];
+      await conRegistro(registrar, 'AVISO_ADMIN', visibles.length + cc.length + cco.length, () =>
         transporte.sendMail({
           from: remitente,
-          to: remitente,
-          bcc: para,
+          to: para.length > 0 ? para : remitente,
+          ...(cc.length > 0 ? { cc } : {}),
+          bcc: cco,
           subject: asunto,
           text: texto,
         }),

@@ -3,6 +3,7 @@ import {
   CORREO_COMERCIAL,
   DIRECCION_BODEGA,
   TELEFONOS_COMERCIAL,
+  TEXTO_WHATSAPP,
   valoresOriginales,
   type ValoresAjustes,
 } from '@interoffice/shared';
@@ -16,7 +17,13 @@ import { fijarMinutosSinUso } from './inactividad';
  * pueden ser iguales o más bajos que los originales, y la API los revisa igual.
  */
 export interface AjustesWeb {
-  contacto: { telefonos: string[]; correo: string; direccionBodega: string };
+  contacto: {
+    telefonos: string[];
+    correo: string;
+    direccionBodega: string;
+    /** El mensaje de WhatsApp, con sus palabras entre llaves (`mensajeWhatsApp`). */
+    textoWhatsapp: string;
+  };
   limites: ValoresAjustes<'clientes'>;
   cotizacion: ValoresAjustes<'cotizacion'>;
 }
@@ -26,6 +33,7 @@ export const AJUSTES_ORIGINALES: AjustesWeb = {
     telefonos: [...TELEFONOS_COMERCIAL],
     correo: CORREO_COMERCIAL,
     direccionBodega: DIRECCION_BODEGA,
+    textoWhatsapp: TEXTO_WHATSAPP,
   },
   limites: valoresOriginales('clientes'),
   cotizacion: valoresOriginales('cotizacion'),
@@ -47,6 +55,7 @@ function valida(datos: unknown): datos is AjustesWeb {
     contacto.telefonos.every((t) => typeof t === 'string') &&
     typeof contacto.correo === 'string' &&
     typeof contacto.direccionBodega === 'string' &&
+    typeof contacto.textoWhatsapp === 'string' &&
     typeof limites?.minutosSinUso === 'number' &&
     typeof limites.largoMensaje === 'number' &&
     typeof limites.largoComentario === 'number' &&

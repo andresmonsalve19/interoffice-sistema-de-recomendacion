@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  admiteDestinos,
+  contarDestinos,
   CORREOS_EDITABLES,
+  destinosVigentes,
   GRUPOS_AJUSTES,
   IDS_CORREOS,
+  MAX_DESTINOS_CORREO,
   problemasCorreo,
   rellenarCorreo,
+  repartirDestinos,
   textoOriginal,
   textoVigente,
   valoresOriginales,
@@ -121,6 +126,44 @@ describe('ajustes', () => {
     expect(
       textoVigente('cotizacion', { asuntos: ['N.º {numero}'], cuerpo: 'Va {numero}' }),
     ).toEqual({ asuntos: ['N.º {numero}'], cuerpo: 'Va {numero}' });
-    expect(Object.keys(CORREOS_EDITABLES)).toHaveLength(5);
+    expect(Object.keys(CORREOS_EDITABLES)).toHaveLength(6);
+  });
+
+  it('el texto de WhatsApp solo acepta sus palabras', () => {
+    const def = GRUPOS_AJUSTES.empresa.textoWhatsapp;
+    expect(valorValido(def, def.original)).toBe(true);
+    expect(valorValido(def, 'Hola, soy {nombre}.')).toBe(true);
+    expect(valorValido(def, 'Hola, soy {documento}.')).toBe(false);
+  });
+});
+
+describe('los destinatarios de un correo (ADR-050)', () => {
+  it('el enlace de la contraseña no admite copias, aunque estén en la BD', () => {
+    const guardado = { para: ['x@otro.co'], cc: [], cco: ['y@otro.co'] };
+    expect(admiteDestinos('enlace_recuperacion')).toBe(false);
+    expect(destinosVigentes('enlace_recuperacion', guardado)).toEqual({
+      para: [],
+      cc: [],
+      cco: [],
+    });
+    expect(destinosVigentes('cotizacion', guardado)).toEqual(guardado);
+  });
+
+  it('descarta lo que no es un correo y lo que pasa del máximo', () => {
+    const muchos = Array.from({ length: MAX_DESTINOS_CORREO + 3 }, (_, i) => `a${i}@x.co`);
+    expect(
+      destinosVigentes('cotizacion', { para: 'a@x.co', cc: ['a@x.co, b@x.co', 7], cco: muchos }),
+    ).toEqual({ para: [], cc: [], cco: muchos.slice(0, MAX_DESTINOS_CORREO) });
+    expect(destinosVigentes('cotizacion', null)).toEqual({ para: [], cc: [], cco: [] });
+  });
+
+  it('reparte sin repetir a nadie: Para gana a Copia, y Copia a Copia oculta', () => {
+    const r = repartirDestinos(['cliente@x.co'], {
+      para: ['a@x.co', 'Cliente@x.co'],
+      cc: ['a@x.co', 'b@x.co'],
+      cco: ['b@x.co', 'cliente@x.co', 'c@x.co'],
+    });
+    expect(r).toEqual({ para: ['cliente@x.co', 'a@x.co'], cc: ['b@x.co'], cco: ['c@x.co'] });
+    expect(contarDestinos(r)).toBe(4);
   });
 });

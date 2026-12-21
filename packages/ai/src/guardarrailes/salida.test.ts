@@ -171,6 +171,17 @@ describe('revisor de la salida: fuga del prompt', () => {
     expect(hallazgos).toContain('FUGA');
   });
 
+  it('ofrecer un asesor como lo pide el prompt no es una fuga (ADR-050)', () => {
+    const texto =
+      '✅ Listo, dejé 6 TREK en su cotización. Si prefiere hablar con un asesor humano, toque el ' +
+      'botón «Contactar asesor», que sale debajo de mi mensaje y también en Contacto, en el menú. ' +
+      'Ahí puede dejar un comentario, si quiere, y enviar la solicitud. ¿Le agrego algo más?';
+    expect(revisarSalida(texto, { huellas: huellasDelPrompt(PROMPT) })).toEqual({
+      texto,
+      hallazgos: [],
+    });
+  });
+
   it('después del corte no sale nada más', () => {
     const revisor = crearRevisor({ prompt: PROMPT });
     revisor.agregar(`${fragmento} `);

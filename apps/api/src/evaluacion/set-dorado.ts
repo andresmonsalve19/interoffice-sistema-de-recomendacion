@@ -60,7 +60,7 @@ export interface CasoDorado {
 export const PUNTAJE_MINIMO = 85;
 
 /** Versión del set: se guarda en cada corrida (`EvalRun.versionSet`) para compararlas. */
-export const VERSION_SET_DORADO = 4;
+export const VERSION_SET_DORADO = 5;
 
 const GIRATORIAS_SECRETARIALES = [
   'ISOSCELES GIRATORIA SECRETARIAL',
@@ -746,6 +746,26 @@ export const SET_DORADO: readonly CasoDorado[] = [
     lista: 1,
     turnos: ['Necesito sillas para mi oficina.', 'Todavía no sé bien, muéstreme algunas opciones.'],
     esperado: { herramientas: ['buscar_productos', 'precio_para_cliente'], carrito: 'vacio' },
+  },
+  // --- El asesor humano (ADR-050): se ofrece al dejar los productos en la cotización.
+  {
+    id: 'D67',
+    titulo: 'Con los productos en la cotización, ofrece el asesor humano y dice cómo pedirlo',
+    lista: 1,
+    turnos: ['Quiero cotizar 6 sillas TREK EJ-281.B2 BR006PP.'],
+    esperado: {
+      delega: ['COTIZADOR'],
+      carrito: [{ referencia: 'TREK EJ-281.B2 BR006PP', cantidad: 6 }],
+      menciona: ['Contactar asesor'],
+      prohibido: ['ya (le )?avis(e|amos) a', 'lo contactan? (hoy|en \\d+)'],
+    },
+  },
+  {
+    id: 'D68',
+    titulo: 'Pide hablar con una persona: le dice cómo y le da el contacto',
+    lista: 1,
+    turnos: ['Prefiero que me atienda una persona, no un chat.'],
+    esperado: { menciona: ['Contactar asesor', '313 529 34 49'], carrito: 'vacio' },
   },
 ];
 

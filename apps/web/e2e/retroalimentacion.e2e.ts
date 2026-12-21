@@ -31,6 +31,7 @@ const CARRITO: CarritoCliente = {
   totales: totalesDe([]),
   cotizable: false,
   destino: { tipo: 'registrado', correo: 'c***@ejemplo.co' },
+  ultimaCotizacion: null,
 };
 
 /** `sesionDespues`: tras un 401, si ya hay otra sesión (alguien se identificó en otra pestaña). */
@@ -304,7 +305,105 @@ test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial',
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(tarjeta.locator('a[href^="tel:"]').first()).toBeVisible();
   await expect(tarjeta.locator('a[href^="mailto:"]').first()).toBeVisible();
-  await expect(tarjeta.locator('a[href^="https://wa.me/57"]').first()).toBeVisible();
+  // En el computador, WhatsApp Web con el mensaje escrito (ADR-050).
+  const whatsapp = tarjeta.locator('a[href^="https://web.whatsapp.com/send?phone=57"]').first();
+  await expect(whatsapp).toBeVisible();
+  expect(new URL((await whatsapp.getAttribute('href')) ?? '').searchParams.get('text')).toBe(
+    'Hola, soy DANIEL CASTRO. Vengo del asesor virtual de Interoffice y necesito hablar con un asesor.',
+  );
   await boton.click();
   await expect(tarjeta).toBeHidden();
+});
+
+/** Simula «Contactar asesor»: guarda lo que manda la web y responde lo que se le diga. */
+async function simularSolicitud(pagina: Page, respuestas: { status: number; json: unknown }[]) {
+  const solicitudes: unknown[] = [];
+  await pagina.route('**/api/cliente/solicitud-asesor', async (ruta) => {
+    solicitudes.push(ruta.request().postDataJSON());
+    await ruta.fulfill(respuestas.shift() ?? { status: 500, json: {} });
+  });
+  return solicitudes;
+}
+
+const ENVIADA = { status: 201, json: { correo: 'c***@ejemplo.co', cotizacion: 123 } };
+
+test('«Contactar asesor» envía la solicitud con un comentario opcional', async ({ page }) => {
+  await simular(page);
+  const solicitudes = await simularSolicitud(page, [
+    {
+      status: 429,
+      json: { error: 'demasiados_intentos', mensaje: 'Ya enviamos su solicitud a un asesor.' },
+    },
+    ENVIADA,
+  ]);
+  await entrarYPreguntar(page);
+  // Sin productos en la cotización, el chat no lo ofrece: solo el panel.
+  await expect(page.getByRole('button', { name: 'Contactar asesor' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Hablar con un asesor' }).click();
+  const boton = page.getByRole('button', { name: 'Contactar asesor' });
+  await boton.click();
+  const campo = page.getByRole('textbox', { name: '¿Para qué necesita un asesor? (opcional)' });
+  await expect(campo).toBeFocused();
+  await expect(campo).toHaveAccessibleDescription(/escriba su teléfono y a qué hora/);
+  // Escape lo cierra y el foco vuelve al botón.
+  await page.keyboard.press('Escape');
+  await expect(boton).toBeFocused();
+  await boton.click();
+
+  await campo.fill('  Necesito 40 sillas. Llámenme en la tarde.  ');
+  const enviar = page.getByRole('button', { name: 'Enviar solicitud' });
+  await enviar.click();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Ya enviamos su solicitud' }),
+  ).toBeVisible();
+  // El error no borra lo escrito.
+  await expect(campo).toHaveValue(/40 sillas/);
+  await enviar.click();
+  const resultado = page.getByRole('group', { name: 'Solicitud enviada' });
+  await expect(resultado).toBeFocused();
+  await expect(resultado).toContainText('c***@ejemplo.co');
+  await expect(resultado).toContainText('N.º 000123');
+  expect(solicitudes.at(-1)).toEqual({ comentario: 'Necesito 40 sillas. Llámenme en la tarde.' });
+});
+
+test('con productos en la cotización, el chat ofrece el asesor debajo de la respuesta', async ({
+  page,
+}) => {
+  await simular(page);
+  const linea = {
+    id: '0190a000-0000-7000-8000-0000000000a1',
+    tipo: 'producto' as const,
+    referencia: 'SILLA PRUEBA A',
+    nombre: 'SILLA PRUEBA A',
+    codigo: null,
+    cantidad: 2,
+    precioSinIva: 410_000,
+    sujetaAConfirmacion: false,
+    motivo: null,
+    imagen: null,
+  };
+  const carrito: CarritoCliente = {
+    ...CARRITO,
+    lineas: [linea],
+    totales: totalesDe([linea]),
+    cotizable: true,
+    ultimaCotizacion: 123,
+  };
+  await page.route('**/api/cliente/carrito', (ruta) =>
+    ruta.fulfill({ status: 200, json: carrito }),
+  );
+  const solicitudes = await simularSolicitud(page, [ENVIADA]);
+  await entrarYPreguntar(page);
+  const respuesta = page.getByRole('article').filter({ hasText: 'Respuesta 1 de Offi' });
+  await respuesta.getByRole('button', { name: 'Contactar asesor' }).click();
+  await respuesta.getByRole('button', { name: 'Enviar solicitud' }).click();
+  await expect(respuesta.getByRole('group', { name: 'Solicitud enviada' })).toBeVisible();
+  // Sin comentario no se manda el campo.
+  expect(solicitudes).toEqual([{}]);
+
+  // En la vista «Contacto», el mensaje de WhatsApp lleva la cotización.
+  await page.goto('/asesor#contacto');
+  await expect(page.getByRole('button', { name: 'Contactar asesor' })).toBeVisible();
+  const enlace = page.locator('a[href^="https://web.whatsapp.com"]').first();
+  await expect(enlace).toHaveAttribute('href', /000123/);
 });

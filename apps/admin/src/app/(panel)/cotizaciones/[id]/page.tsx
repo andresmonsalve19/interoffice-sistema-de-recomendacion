@@ -166,11 +166,22 @@ export default function PaginaCotizacion() {
                       : envio.texto}
                   </span>
                 ) : null}
-                {datos.copiaA && datos.enviadaA.length > 0 ? (
-                  <span className={`block wrap-anywhere ${AYUDA}`}>
-                    Copia oculta a comercial: {datos.copiaA}
-                  </span>
-                ) : null}
+                {datos.enviadaA.length > 0
+                  ? (
+                      [
+                        ['También a', datos.otrosPara],
+                        ['Copia', datos.cc],
+                        // `copiaA`: la copia de las cotizaciones de antes de la 0.26.
+                        ['Copia oculta', datos.copiaA ? [...datos.cco, datos.copiaA] : datos.cco],
+                      ] as const
+                    ).map(([rotulo, correos]) =>
+                      correos.length > 0 ? (
+                        <span key={rotulo} className={`block wrap-anywhere ${AYUDA}`}>
+                          {rotulo}: {correos.join(', ')}
+                        </span>
+                      ) : null,
+                    )
+                  : null}
               </dd>
             </dl>
           </Seccion>

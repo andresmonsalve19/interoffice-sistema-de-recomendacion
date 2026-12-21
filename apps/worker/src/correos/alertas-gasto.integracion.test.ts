@@ -126,6 +126,28 @@ describe.skipIf(!conBd)('alertas del gasto contra la BD', { timeout: 30_000 }, (
       expect(enviados[1]?.texto).not.toContain('50 %');
     }));
 
+  it('también va a los destinatarios de Configuración, aunque no haya admins (ADR-050)', () =>
+    enTransaccion(async (bd) => {
+      await preparar(bd);
+      const valor = { para: ['gerencia@prueba.test'], cc: [], cco: [] };
+      await bd.ajuste.upsert({
+        where: { clave: 'destinos.alerta_gasto' },
+        create: { clave: 'destinos.alerta_gasto', valor },
+        update: { valor },
+      });
+      await gastar(bd, 25);
+      const { enviador, enviados } = enviadorDePrueba();
+      await revisarAlertasDeGasto(bd, enviador, AHORA);
+      expect(enviados[0]?.para).toEqual(['a@prueba.test', 'b@prueba.test']);
+      expect(enviados[0]?.agregados).toEqual(valor);
+      await bd.adminUser.updateMany({ data: { activo: false } });
+      await gastar(bd, 15);
+      expect(await revisarAlertasDeGasto(bd, enviador, AHORA)).toMatchObject({
+        estado: 'ENVIADAS',
+      });
+      expect(enviados[1]?.para).toEqual([]);
+    }));
+
   it('el tope siempre avisa, aunque no esté entre las alertas, con lo que hace la IA', () =>
     enTransaccion(async (bd) => {
       await preparar(bd, { alertasPct: [80], accion: 'BLOQUEAR' });

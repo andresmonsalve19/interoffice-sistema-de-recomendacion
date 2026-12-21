@@ -1,5 +1,7 @@
 import type { ClientePrisma } from '@interoffice/db';
 import {
+  type DestinosCorreo,
+  destinosVigentes,
   type GrupoAjustes,
   type IdCorreo,
   type TextoCorreo,
@@ -18,6 +20,18 @@ export async function leerAjustes<G extends GrupoAjustes>(
 ): Promise<ValoresAjustes<G>> {
   const fila = await bd.ajuste.findUnique({ where: { clave: grupo }, select: { valor: true } });
   return valoresVigentes(grupo, fila?.valor ?? null);
+}
+
+/** A quién más llega un correo, además de quien lo recibe siempre (ADR-050). */
+export async function leerDestinos(
+  bd: Pick<ClientePrisma, 'ajuste'>,
+  id: IdCorreo,
+): Promise<DestinosCorreo> {
+  const fila = await bd.ajuste.findUnique({
+    where: { clave: `destinos.${id}` },
+    select: { valor: true },
+  });
+  return destinosVigentes(id, fila?.valor ?? null);
 }
 
 /** El texto vigente de un correo editable. */
