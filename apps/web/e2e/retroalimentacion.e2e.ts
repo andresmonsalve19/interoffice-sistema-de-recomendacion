@@ -290,7 +290,7 @@ test('al llegar al inicio con la sesión de otra persona, no se le pasa el borra
   await expect(page.getByText('Su sesión terminó.', { exact: false })).toHaveCount(0);
 });
 
-test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial', async ({ page }) => {
+test('«Hablar con un asesor» muestra los asesores y el correo de comercial', async ({ page }) => {
   await simular(page);
   await entrarYPreguntar(page);
   // Como en el diseño (AsesorChat): una tarjeta en «Mi cotización», sin ventana modal y sin
@@ -303,7 +303,9 @@ test('«Hablar con un asesor» muestra los teléfonos y el correo de comercial',
   await expect(tarjeta).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(antes);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(tarjeta.locator('a[href^="tel:"]').first()).toBeVisible();
+  await expect(tarjeta.locator('a[href^="tel:"]').first()).toHaveText('Llamar');
+  // El número no se muestra (ADR-051).
+  await expect(tarjeta).not.toContainText('313 529 34 49');
   await expect(tarjeta.locator('a[href^="mailto:"]').first()).toBeVisible();
   // En el computador, WhatsApp Web con el mensaje escrito (ADR-050).
   const whatsapp = tarjeta.locator('a[href^="https://web.whatsapp.com/send?phone=57"]').first();

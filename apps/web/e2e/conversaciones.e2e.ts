@@ -240,7 +240,7 @@ test('una conversación llena se lee, pero no se sigue', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('«Contacto» tiene su vista con los teléfonos, el WhatsApp y el horario', async ({ page }) => {
+test('«Contacto» tiene su vista con los asesores, el correo y el horario', async ({ page }) => {
   await simular(page);
   await page.goto('/asesor');
   await expect(page.getByText('¡Hola, DANIEL CASTRO! 👋 Soy Offi')).toBeVisible();
@@ -249,12 +249,13 @@ test('«Contacto» tiene su vista con los teléfonos, el WhatsApp y el horario',
   await secciones(page).getByRole('link', { name: 'Contacto' }).click();
   await expect(page).toHaveURL(/#contacto$/);
   await expect(page.getByRole('heading', { name: 'Contacto', level: 2 })).toBeFocused();
-  await expect(page.getByRole('link', { name: 'Llamar al 313 529 34 49' })).toHaveAttribute(
+  // Sin nombre todavía: «Hablar con un asesor», sin el número (ADR-051).
+  await expect(page.getByRole('link', { name: 'Llamar a un asesor (1 de 2)' })).toHaveAttribute(
     'href',
     'tel:+573135293449',
   );
   await expect(
-    page.getByRole('link', { name: /Escribir por WhatsApp al 314 594 89 23/ }),
+    page.getByRole('link', { name: /^Hablar con un asesor \(2 de 2\) por WhatsApp/ }),
   ).toHaveAttribute(
     'href',
     /^https:\/\/web\.whatsapp\.com\/send\?phone=573145948923&text=Hola%2C%20soy%20DANIEL%20CASTRO\./,

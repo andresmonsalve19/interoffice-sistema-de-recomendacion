@@ -245,7 +245,7 @@ test('si el asesor no está disponible, el mensaje vuelve al campo con el aviso'
   await page.getByRole('button', { name: 'Enviar', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'no está disponible' })).toBeVisible();
   await expect(campo).toHaveValue('Hola');
-  await expect(page.getByRole('link', { name: '313 529 34 49' }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Hablar con un asesor/ }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Salir' }).click();
   await expect(page).toHaveURL(/\/$/);
 });
