@@ -6,9 +6,11 @@ import {
   enlaceTelefono,
   enlaceWhatsApp,
   HORARIO_COMERCIAL,
+  mensajeWhatsApp,
   RAZON_SOCIAL,
   SITIO_WEB,
   TELEFONOS_COMERCIAL,
+  TEXTO_WHATSAPP,
 } from './contacto.js';
 
 describe('contacto de comercial', () => {
@@ -23,6 +25,37 @@ describe('contacto de comercial', () => {
 
   it('arma el enlace de WhatsApp con el indicativo y sin espacios', () => {
     expect(enlaceWhatsApp('314 594 89 23')).toBe('https://wa.me/573145948923');
+    expect(enlaceWhatsApp('+57 314-594 89 23')).toBe('https://wa.me/573145948923');
+  });
+
+  it('lleva el mensaje escrito, en la aplicación o en WhatsApp Web', () => {
+    const texto = 'Hola & «N.º 1»';
+    const codificado = encodeURIComponent(texto);
+    expect(enlaceWhatsApp('314 594 89 23', { texto })).toBe(
+      `https://wa.me/573145948923?text=${codificado}`,
+    );
+    expect(enlaceWhatsApp('314 594 89 23', { texto, web: true })).toBe(
+      `https://web.whatsapp.com/send?phone=573145948923&text=${codificado}`,
+    );
+  });
+
+  it('el mensaje quita la parte de la frase cuyo dato falta', () => {
+    const cierre = 'Vengo del asesor virtual de Interoffice y necesito hablar con un asesor.';
+    expect(mensajeWhatsApp(TEXTO_WHATSAPP, { nombre: 'Ana Pérez', cotizacion: '000123' })).toBe(
+      `Hola, soy Ana Pérez. ${cierre} Mi cotización es la N.º 000123.`,
+    );
+    expect(mensajeWhatsApp(TEXTO_WHATSAPP, { nombre: 'Ana Pérez', cotizacion: null })).toBe(
+      `Hola, soy Ana Pérez. ${cierre}`,
+    );
+    expect(mensajeWhatsApp(TEXTO_WHATSAPP, {})).toBe(`Hola. ${cierre}`);
+    // Un nombre con puntos no se corta ni deja dos puntos seguidos.
+    expect(mensajeWhatsApp(TEXTO_WHATSAPP, { nombre: 'SILLAS S.A.S.' })).toBe(
+      `Hola, soy SILLAS S.A.S. ${cierre}`,
+    );
+    // Lo que escriba el cliente en su nombre no se vuelve a llenar.
+    expect(mensajeWhatsApp('Soy {nombre}.', { nombre: '{cotizacion}', cotizacion: '1' })).toBe(
+      'Soy {cotizacion}.',
+    );
   });
 
   it('razón social, bodega y sitio web están en la ficha de context/01', () => {

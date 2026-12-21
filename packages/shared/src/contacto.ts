@@ -11,9 +11,58 @@ export function enlaceTelefono(telefono: string): string {
   return `tel:+57${telefono.replace(/\s/g, '')}`;
 }
 
-/** Enlace para escribir por WhatsApp (los mismos celulares, context/01). */
-export function enlaceWhatsApp(telefono: string): string {
-  return `https://wa.me/57${telefono.replace(/\s/g, '')}`;
+/**
+ * Enlace para escribir por WhatsApp (los mismos celulares, context/01), con el mensaje ya escrito.
+ * En el computador abre WhatsApp Web; en el celular, `wa.me`, que abre la aplicación (WhatsApp Web
+ * no funciona en el navegador de un teléfono).
+ */
+export function enlaceWhatsApp(
+  telefono: string,
+  { texto = '', web = false }: { texto?: string; web?: boolean } = {},
+): string {
+  const numero = `57${telefono.replace(/\D/g, '').replace(/^57(?=\d{10}$)/, '')}`;
+  const mensaje = encodeURIComponent(texto);
+  if (web) {
+    return `https://web.whatsapp.com/send?phone=${numero}${mensaje ? `&text=${mensaje}` : ''}`;
+  }
+  return `https://wa.me/${numero}${mensaje ? `?text=${mensaje}` : ''}`;
+}
+
+/** Lo que se puede poner en el texto de WhatsApp (Configuración → Empresa y contacto). */
+export const VARIABLES_WHATSAPP = ['nombre', 'cotizacion'] as const;
+
+/** El mensaje con que el cliente abre WhatsApp (decisión del usuario, 2026-12-21). */
+export const TEXTO_WHATSAPP =
+  'Hola, soy {nombre}. Vengo del asesor virtual de Interoffice y necesito hablar con un asesor. ' +
+  'Mi cotización es la N.º {cotizacion}.';
+
+/**
+ * El mensaje de WhatsApp con los datos del cliente. La parte de la frase que lleva un dato que no
+ * hay (sin sesión, sin cotización) se quita entera: «Hola, soy {nombre}. Vengo…» queda «Hola.
+ * Vengo…».
+ */
+export function mensajeWhatsApp(
+  plantilla: string,
+  datos: { nombre?: string | null; cotizacion?: string | null },
+): string {
+  const valores: Record<string, string | null | undefined> = { ...datos };
+  const partes: string[] = [];
+  // Se parte la plantilla, no el resultado: un nombre como «INTER S.A.S.» no se corta.
+  for (const parte of plantilla.trim().split(/(?<=[.,;:!?])\s+/)) {
+    const claves = [...parte.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]!);
+    if (claves.some((clave) => !valores[clave])) {
+      const anterior = partes.at(-1);
+      if (anterior && /[.!?]$/.test(parte))
+        partes[partes.length - 1] = anterior.replace(/[,;:]$/, '.');
+      continue;
+    }
+    partes.push(
+      parte
+        .replace(/\{([a-z_]+)\}/g, (_, clave: string) => valores[clave] ?? '')
+        .replace(/\.\.$/, '.'),
+    );
+  }
+  return partes.join(' ');
 }
 
 /** Horario de atención de comercial, literal de context/01 (un renglón por grupo de días). */
