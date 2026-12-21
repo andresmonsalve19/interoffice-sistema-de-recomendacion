@@ -156,7 +156,6 @@ test('el chat no se mueve solo: ni al escribir ni al abrir «Hablar con un aseso
   await simular(page, Array.from({ length: 14 }, () => PARRAFO).join('\n\n'));
   await preguntar(page);
   await expect(page.getByText(PARRAFO).nth(13)).toBeVisible();
-  // El cliente sube a leer.
   // Offi siguió la respuesta hasta el final.
   const alFinal = () =>
     page.evaluate(
@@ -187,6 +186,33 @@ test('el chat no se mueve solo: ni al escribir ni al abrir «Hablar con un aseso
     page.getByRole('region', { name: 'Hablar con una persona del equipo comercial' }),
   ).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(antes);
+});
+
+test.describe('en el celular', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('el chat no se mueve solo al escribir', async ({ page }) => {
+    await simular(page, Array.from({ length: 14 }, () => PARRAFO).join('\n\n'));
+    await preguntar(page);
+    await expect(page.getByText(PARRAFO).nth(13)).toBeVisible();
+    const alFinal = () =>
+      page.evaluate(
+        () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2,
+      );
+    await expect.poll(alFinal).toBe(true);
+    // El cliente sube a leer con el dedo (aquí, el mismo desplazamiento de la página).
+    await page.evaluate(() => window.scrollBy(0, -400));
+    await expect.poll(alFinal).toBe(false);
+    const antes = await page.evaluate(() => window.scrollY);
+
+    const campo = page.getByRole('textbox', { name: 'Escriba su mensaje' });
+    await campo.tap();
+    await page.keyboard.type('Quiero ver otra con brazos fijos', { delay: 15 });
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('y en color negro', { delay: 15 });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.scrollY)).toBe(antes);
+  });
 });
 
 test('el robot de Offi va junto al título, en el computador y en el celular', async ({ page }) => {
