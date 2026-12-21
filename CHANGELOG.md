@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-21
+
 ### Agregado
 - Asesores comerciales en Configuración → Empresa y contacto: nombre y celular, con «Agregar asesor», editar y eliminar. En el sitio cada uno sale como «Hablar con NOMBRE» (WhatsApp) y «Llamar», sin mostrar el número; en el PDF y en los correos van el nombre y el número ([ADR-051](docs/adr/051-asesores-textos-legales-y-listas.md)).
 - Los tres textos legales (autorización de datos, casilla del seguimiento y política de tratamiento de datos) se editan en Configuración → Clientes y acceso. Cada publicación es una versión nueva y las anteriores quedan guardadas.
