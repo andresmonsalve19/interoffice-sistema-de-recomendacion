@@ -93,6 +93,15 @@ describe.skipIf(!conBd)('Listas, precios y paquetes contra la BD', { timeout: TO
         const deDefecto = await enviar('DELETE', `/admin-api/listas/${porDefecto.id}`);
         expect(deDefecto.statusCode).toBe(409);
         expect(cuerpo(deDefecto)).toMatchObject({ error: 'lista_por_defecto' });
+        const base = await bd.priceList.findFirst({
+          where: { numero: { lte: 2 }, esDefault: false },
+          select: { id: true },
+        });
+        if (base) {
+          const deBase = await enviar('DELETE', `/admin-api/listas/${base.id}`);
+          expect(deBase.statusCode).toBe(409);
+          expect(cuerpo(deBase)).toMatchObject({ error: 'lista_base' });
+        }
 
         const lista = await bd.priceList.create({
           data: { numero: 9003, nombre: 'Con clientes E2E' },

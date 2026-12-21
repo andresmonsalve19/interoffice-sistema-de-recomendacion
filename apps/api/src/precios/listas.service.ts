@@ -28,6 +28,9 @@ const NO_EXISTE = 'La lista de precios no existe.';
  */
 export const MAX_NUMERO_LISTA = 999;
 
+/** Hasta esta, las listas vienen con el sistema y no se borran (migración `listas_base`). */
+export const NUMERO_LISTA_BASE = 2;
+
 /** Llave del bloqueo de Postgres que da los números de dos listas creadas a la vez. */
 const BLOQUEO_NUMERO_LISTA = 4_005_009;
 
@@ -160,6 +163,10 @@ export class ListasService {
       });
       if (antes.esDefault) {
         throw new ErrorApi(409, 'lista_por_defecto', 'La lista por defecto no se puede borrar.');
+      }
+      // Las listas 1 y 2 las crea la migración `listas_base` y el sistema cuenta con ellas.
+      if (antes.numero <= NUMERO_LISTA_BASE) {
+        throw new ErrorApi(409, 'lista_base', 'Las listas 1 y 2 vienen con el sistema.');
       }
       if (usos._count.clientes > 0) {
         throw new ErrorApi(
