@@ -87,14 +87,14 @@ export function EnlaceLlamar({
   );
 }
 
-/** «, 2 de 3,» si hay varios asesores sin nombre; si no, nada. */
+/** « (2 de 3)» si hay varios asesores sin nombre; si no, nada. */
 function useLugar(asesor: AsesorComercial): string {
   const { asesores } = useAjustes().contacto;
   if (asesor.nombre !== null) return '';
   const sinNombre = asesores.filter((a) => a.nombre === null);
   if (sinNombre.length < 2) return '';
   const lugar = sinNombre.findIndex((a) => a.telefono === asesor.telefono);
-  return `, ${lugar + 1} de ${sinNombre.length},`;
+  return ` (${lugar + 1} de ${sinNombre.length})`;
 }
 
 /** Un texto en el que cada teléfono de un asesor se cambia por su enlace «Hablar con …». */
