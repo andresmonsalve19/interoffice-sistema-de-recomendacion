@@ -277,7 +277,8 @@ export const MAX_DESTINOS_CORREO = 10;
 export const MAX_ASUNTO_CORREO = 160;
 export const MAX_CUERPO_CORREO = 4000;
 
-const TELEFONOS_EJEMPLO_O_AL = `${TELEFONOS_COMERCIAL[0]} o al ${TELEFONOS_COMERCIAL[1]}`;
+/** Como los llena `telefonosDeAsesores` con los dos asesores que aún no tienen nombre. */
+const TELEFONOS_EJEMPLO = TELEFONOS_COMERCIAL.join(' o ');
 
 const PARA_CLIENTE: DefinicionDestinos = {
   fijo: 'El cliente',
@@ -300,10 +301,10 @@ export const CORREOS_EDITABLES = {
       'Se creó una contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
       '',
       'Si fue usted, no tiene que hacer nada.',
-      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame al {telefonos}, o escriba a {correo_comercial}.',
+      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame a comercial ({telefonos}) o escriba a {correo_comercial}.',
     ].join('\n'),
     variables: [
-      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO_O_AL],
+      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO],
       ['correo_comercial', 'Correo de comercial', CORREO_COMERCIAL],
     ],
     requerida: 'telefonos',
@@ -349,10 +350,10 @@ export const CORREOS_EDITABLES = {
       'Se cambió la contraseña para entrar con su documento al asesor de Comercializadora Interoffice, con el enlace que enviamos a este correo.',
       '',
       'Si fue usted, no tiene que hacer nada.',
-      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame al {telefonos}, o escriba a {correo_comercial}.',
+      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame a comercial ({telefonos}) o escriba a {correo_comercial}.',
     ].join('\n'),
     variables: [
-      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO_O_AL],
+      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO],
       ['correo_comercial', 'Correo de comercial', CORREO_COMERCIAL],
     ],
     requerida: 'telefonos',
@@ -375,7 +376,7 @@ export const CORREOS_EDITABLES = {
       '{nota_confirmacion}',
       '',
       'Para hacer el pedido, envíe la orden de compra como indican las condiciones comerciales',
-      'del PDF, o comuníquese con comercial: {telefonos}, {correo_comercial}.',
+      'del PDF, o comuníquese con comercial ({telefonos}) o escriba a {correo_comercial}.',
       '',
       'Si usted no pidió esta cotización, ignore este correo.',
     ].join('\n'),
@@ -390,7 +391,7 @@ export const CORREOS_EDITABLES = {
         'Solo si hay líneas por confirmar',
         'Algunas líneas están sujetas a confirmación de comercial.',
       ],
-      ['telefonos', 'Teléfonos de comercial', TELEFONOS_COMERCIAL.join(' o ')],
+      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO],
       ['correo_comercial', 'Correo de comercial', CORREO_COMERCIAL],
     ],
     requerida: 'numero',

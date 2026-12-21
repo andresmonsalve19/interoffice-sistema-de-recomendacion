@@ -87,7 +87,7 @@ describe('ajustes', () => {
         'Total: $ 3',
         '',
         'Para hacer el pedido, envíe la orden de compra como indican las condiciones comerciales',
-        'del PDF, o comuníquese con comercial: 1 o 2, c@x.co.',
+        'del PDF, o comuníquese con comercial (1 o 2) o escriba a c@x.co.',
         '',
         'Si usted no pidió esta cotización, ignore este correo.',
       ].join('\n'),

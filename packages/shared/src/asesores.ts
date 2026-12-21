@@ -61,14 +61,14 @@ export function hablarCon({ nombre }: Pick<AsesorComercial, 'nombre'>): string {
   return `Hablar con ${nombre ?? 'un asesor'}`;
 }
 
-/** «Ana Pérez: 313 529 34 49»; sin nombre, solo el número (PDF y contacto de Offi). */
+/** «Ana Pérez: 313 529 34 49»; sin nombre, solo el número (PDF, correos y contacto de Offi). */
 export function asesorConTelefono({ nombre, telefono }: AsesorComercial): string {
   return nombre === null ? telefono : `${nombre}: ${telefono}`;
 }
 
-/** Dentro de una frase («llame al …»): «313 529 34 49 (Ana Pérez)». */
-export function telefonoConNombre({ nombre, telefono }: AsesorComercial): string {
-  return nombre === null ? telefono : `${telefono} (${nombre})`;
+/** Los asesores en un correo: «Ana Pérez: 313 529 34 49 o 314 594 89 23». */
+export function telefonosDeAsesores(asesores: readonly AsesorComercial[]): string {
+  return asesores.map(asesorConTelefono).join(' o ');
 }
 
 export type TramoContacto =

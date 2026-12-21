@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { valoresOriginales } from '@interoffice/shared';
 import { ENTORNO_PRUEBA } from '../entorno.prueba.js';
 import {
   textoAvisoContrasena,
@@ -28,6 +29,19 @@ describe('Huellas', () => {
 });
 
 describe('Aviso de contraseña creada', () => {
+  it('nombra a cada asesor como «NOMBRE: número» (ADR-051)', () => {
+    const empresa = {
+      ...valoresOriginales('empresa'),
+      asesores: [
+        { nombre: 'Ana Pérez', telefono: '313 529 34 49' },
+        { nombre: null, telefono: '314 594 89 23' },
+      ],
+    };
+    expect(textoAvisoContrasena(undefined, empresa).texto).toContain(
+      'llame a comercial (Ana Pérez: 313 529 34 49 o 314 594 89 23) o escriba a',
+    );
+  });
+
   it('dice qué pasó y a quién llamar, sin datos del cliente', () => {
     const { asunto, texto } = textoAvisoContrasena();
     expect(asunto).toBe('Se creó una contraseña para su cuenta en Interoffice');
@@ -43,7 +57,7 @@ describe('Aviso de contraseña creada', () => {
         'Se creó una contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
         '',
         'Si fue usted, no tiene que hacer nada.',
-        'Si no fue usted, comuníquese con Interoffice cuanto antes: llame al 313 529 34 49 o al 314 594 89 23, o escriba a comercial@interoffice.com.co.',
+        'Si no fue usted, comuníquese con Interoffice cuanto antes: llame a comercial (313 529 34 49 o 314 594 89 23) o escriba a comercial@interoffice.com.co.',
       ].join('\n'),
     );
     const enlace = textoEnlaceRecuperacion('https://x.test/recuperar#t');

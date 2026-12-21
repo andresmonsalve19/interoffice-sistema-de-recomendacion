@@ -7,7 +7,7 @@ import {
   hablarCon,
   MAX_ASESORES,
   partirPorAsesores,
-  telefonoConNombre,
+  telefonosDeAsesores,
 } from './asesores.js';
 
 const ana = { nombre: 'Ana Pérez', telefono: '313 529 34 49' };
@@ -73,7 +73,7 @@ describe('asesores comerciales', () => {
       'Ana Pérez: 313 529 34 49',
       '314 594 89 23',
     ]);
-    expect(telefonoConNombre(ana)).toBe('313 529 34 49 (Ana Pérez)');
+    expect(telefonosDeAsesores([ana, sinNombre])).toBe('Ana Pérez: 313 529 34 49 o 314 594 89 23');
   });
 
   it('cambia los números de los asesores por su enlace, con el nombre que los acompaña', () => {

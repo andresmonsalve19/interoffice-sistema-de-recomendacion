@@ -7,7 +7,7 @@ import {
   type IdCorreo,
   rellenarCorreo,
   repartirDestinos,
-  telefonoConNombre,
+  telefonosDeAsesores,
   type TextoCorreo,
   textoOriginal,
   valoresOriginales,
@@ -50,10 +50,10 @@ export const CORREOS_ORIGINALES: FuenteCorreos = {
   leerDestinos: (id) => Promise.resolve(destinosVigentes(id, null)),
 };
 
-/** Lo de la empresa que llevan los avisos: «313… (Ana) o al 314… (Luis)» y el correo de comercial. */
+/** Lo de la empresa que llevan los avisos: «Ana Pérez: 313… o 314…» y el correo de comercial. */
 function contactoDe(empresa: ValoresAjustes<'empresa'>) {
   return {
-    telefonos: empresa.asesores.map(telefonoConNombre).join(' o al '),
+    telefonos: telefonosDeAsesores(empresa.asesores),
     correo_comercial: empresa.correoComercial,
   };
 }
