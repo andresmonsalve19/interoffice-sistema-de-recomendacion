@@ -19,7 +19,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Un texto nuevo de la autorización lo aceptan los clientes nuevos; quien ya aceptó una versión no la vuelve a aceptar.
 
 ### Corregido
-- Los enlaces de WhatsApp abrían la aplicación en un computador con pantalla táctil; ahora abren WhatsApp Web en todo computador.
+- En «Hablar con un asesor», el número que se veía era un enlace para llamar, y por eso no abría WhatsApp Web; ahora el enlace con el nombre abre WhatsApp y «Llamar» marca. Además, un computador con pantalla táctil ya no abre la aplicación de WhatsApp sino WhatsApp Web.
 - El chat se movía solo al escribir y al abrir «Hablar con un asesor». Ahora lo mueve el cliente; solo sigue la respuesta de Offi si el cliente ya estaba al final.
 
 ## [0.26.0] - 2026-12-21

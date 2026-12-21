@@ -48,7 +48,8 @@ El 2026-12-21, después de publicar la v0.26.0, el usuario pidió:
    - Sin la lista guardada, salen los teléfonos de comercial de antes, sin nombre.
 4. **En el sitio, cada asesor es «Hablar con NOMBRE»** (o «Hablar con un asesor» sin nombre) más «Llamar». El número no se escribe, pero va en el enlace (`tel:`, `wa.me`), porque WhatsApp y el teléfono lo necesitan.
    - Offi escribe el nombre en su respuesta y la web lo vuelve enlace.
-   - **WhatsApp Web:** el sitio decidía con el puntero. Un computador con pantalla táctil abría `wa.me`, que no abre WhatsApp Web. Ahora decide por el navegador (`userAgentData.mobile`, Android, iPhone, iPad): solo un celular o una tableta abre la aplicación.
+   - **Por qué no abría WhatsApp Web:** en la v0.26 el número que se veía era un enlace para **llamar** (`tel:`), y WhatsApp era un botón aparte, más pequeño, al lado. En un computador, tocar el número intenta abrir una aplicación de llamadas, no WhatsApp. En el Chrome del usuario, el botón «WhatsApp» sí armaba el enlace de WhatsApp Web (se comprobó el 2026-12-21: sin pantalla táctil, puntero de ratón). Ahora el enlace con el nombre del asesor es el de WhatsApp, y «Llamar» es el de la llamada.
+   - **Pantalla táctil:** el sitio decidía con el puntero, y un computador con pantalla táctil abría `wa.me`. Ahora decide por el navegador (`userAgentData.mobile`, Android, iPhone, iPad): solo un celular o una tableta abre la aplicación.
 5. **Textos legales en la tabla `TextoLegal`**, una fila por versión, sin `UPDATE` ni `DELETE` (triggers):
    - Tres tipos: autorización, casilla del seguimiento y política.
    - La versión nueva es la fecha del día; si ese día ya hubo una, lleva `.2`, `.3`…
