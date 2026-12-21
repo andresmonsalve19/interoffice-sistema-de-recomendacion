@@ -245,20 +245,67 @@ test('«Nuevo producto» sube la imagen con su vista previa', async () => {
   await expect(pagina.getByRole('button', { name: 'Cambiar la imagen' })).toBeVisible();
 });
 
-test('guardar el modelo de un agente no pide la identidad', async () => {
-  // Pasados los minutos de la última confirmación, igual no la pide (ADR-051). Cambia el tope de
-  // tokens y lo devuelve; necesita que el Guardián ya tenga un modelo en la base local.
-  await pagina.goto('/ia/GUARDIAN');
-  const modelo = pagina.getByRole('combobox', { name: 'Modelo', exact: true });
+test('el agente guarda su modelo, activa una versión y vuelve a la anterior sin pedir la identidad', async ({
+  browser,
+}) => {
+  // Un admin recién entrado: nunca confirmó su identidad, así que una acción que la pidiera
+  // abriría «Confirme que es usted» (ADR-051). Necesita el modelo del Guardián y los prompts
+  // iniciales en la base local (`ia prompts-iniciales --activar`).
+  const nueva = await browser.newPage({ viewport: { width: 1440, height: 980 } });
+  await primerIngreso(nueva);
+  const identidad = nueva.getByRole('dialog', { name: 'Confirme que es usted' });
+
+  await nueva.goto('/ia/GUARDIAN');
+  const modelo = nueva.getByRole('combobox', { name: 'Modelo', exact: true });
   await modelo.waitFor();
-  test.skip(await modelo.isDisabled(), 'El Guardián no tiene modelo en esta base.');
-  const tope = pagina.getByLabel('Tope de tokens por respuesta');
+  // Mientras cargan los modelos el campo está deshabilitado; si sigue así, no hay modelo.
+  const conModelo = await expect(modelo)
+    .toBeEnabled({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  test.skip(!conModelo, 'El Guardián no tiene modelo en esta base.');
+  const tope = nueva.getByLabel('Tope de tokens por respuesta');
   const estaba = Number((await tope.inputValue()).replace(/\D/g, ''));
   for (const valor of [estaba + 1, estaba]) {
     await tope.fill(String(valor));
-    await pagina.getByRole('button', { name: 'Guardar', exact: true }).click();
-    await expect(pagina.getByText('Modelo del Guardián de políticas guardado.')).toBeVisible();
-    await expect(dialogoIdentidad()).toBeHidden();
+    await nueva.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(nueva.getByText('Modelo del Guardián de políticas guardado.')).toBeVisible();
+    await expect(identidad).toBeHidden();
   }
-  await expect(pagina.getByText(/Activar una versión pide confirmar su identidad/)).toHaveCount(0);
+
+  await nueva.goto('/ia/EVALUADOR');
+  const texto = nueva.getByLabel('Texto del prompt');
+  await expect(texto).not.toHaveValue('');
+  const activa = /Versión (\d+)/.exec(
+    (await nueva
+      .getByRole('button', { name: /^Versión \d+$/ })
+      .last()
+      .textContent()) ?? '',
+  )?.[1];
+  await texto.fill(`${await texto.inputValue()} Prueba e2e.`);
+  await nueva.getByRole('button', { name: 'Guardar como borrador nuevo' }).click();
+  const guardado = nueva.getByText(/^Borrador guardado: es la versión (\d+)\.$/);
+  await expect(guardado).toBeVisible();
+  const nuevaVersion = /versión (\d+)/.exec((await guardado.textContent()) ?? '')![1];
+
+  await nueva.getByRole('button', { name: 'Activar esta versión' }).click();
+  await nueva
+    .getByRole('dialog', { name: `¿Activar la versión ${nuevaVersion}?` })
+    .getByRole('button', { name: 'Activar', exact: true })
+    .click();
+  await expect(identidad).toBeHidden();
+  await expect(
+    nueva.getByText(new RegExp(`^La versión ${nuevaVersion} quedó activa`)),
+  ).toBeVisible();
+
+  // Volver a la anterior: se abre en «Versiones del prompt» y se activa.
+  await nueva.getByRole('button', { name: `Versión ${activa}`, exact: true }).click();
+  await nueva.getByRole('button', { name: 'Activar esta versión' }).click();
+  await nueva
+    .getByRole('dialog', { name: `¿Activar la versión ${activa}?` })
+    .getByRole('button', { name: 'Activar', exact: true })
+    .click();
+  await expect(identidad).toBeHidden();
+  await expect(nueva.getByText(new RegExp(`^La versión ${activa} quedó activa`))).toBeVisible();
+  await nueva.close();
 });
