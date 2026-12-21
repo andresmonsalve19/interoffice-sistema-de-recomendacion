@@ -1,8 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import {
+  type AsesorComercial,
+  ASESORES_ORIGINALES,
   CORREO_COMERCIAL,
   DIRECCION_BODEGA,
-  TELEFONOS_COMERCIAL,
+  esListaAsesores,
   TEXTO_WHATSAPP,
   valoresOriginales,
   type ValoresAjustes,
@@ -18,7 +20,8 @@ import { fijarMinutosSinUso } from './inactividad';
  */
 export interface AjustesWeb {
   contacto: {
-    telefonos: string[];
+    /** Los asesores comerciales: el sitio muestra su nombre, no el número (ADR-051). */
+    asesores: AsesorComercial[];
     correo: string;
     direccionBodega: string;
     /** El mensaje de WhatsApp, con sus palabras entre llaves (`mensajeWhatsApp`). */
@@ -30,7 +33,7 @@ export interface AjustesWeb {
 
 export const AJUSTES_ORIGINALES: AjustesWeb = {
   contacto: {
-    telefonos: [...TELEFONOS_COMERCIAL],
+    asesores: [...ASESORES_ORIGINALES],
     correo: CORREO_COMERCIAL,
     direccionBodega: DIRECCION_BODEGA,
     textoWhatsapp: TEXTO_WHATSAPP,
@@ -51,8 +54,8 @@ function valida(datos: unknown): datos is AjustesWeb {
   if (datos === null || typeof datos !== 'object') return false;
   const { contacto, limites, cotizacion } = datos as Partial<AjustesWeb>;
   return (
-    Array.isArray(contacto?.telefonos) &&
-    contacto.telefonos.every((t) => typeof t === 'string') &&
+    contacto !== undefined &&
+    esListaAsesores(contacto.asesores) &&
     typeof contacto.correo === 'string' &&
     typeof contacto.direccionBodega === 'string' &&
     typeof contacto.textoWhatsapp === 'string' &&

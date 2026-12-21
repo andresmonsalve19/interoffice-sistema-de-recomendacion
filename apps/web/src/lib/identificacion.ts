@@ -7,8 +7,6 @@ import {
   normalizarCorreo,
   normalizarDocumento,
   tieneInvisibles,
-  VERSION_HABEAS_DATA,
-  VERSION_SEGUIMIENTO,
 } from '@interoffice/shared';
 import type { DetalleError } from './api';
 
@@ -185,6 +183,8 @@ export interface Registro extends Documento {
 /** Revisa todo el registro: documento, nombre, correo, contraseña y la autorización de datos. */
 export function revisarRegistro(
   datos: DatosRegistro,
+  /** Las versiones de los textos que la web mostró; `null` si no cargaron. */
+  versiones: { autorizacion: string; seguimiento: string } | null,
 ): { ok: true; registro: Registro } | { ok: false; errores: Errores } {
   const documento = revisarDocumento(datos);
   const errores: Errores = documento.ok ? {} : { ...documento.errores };
@@ -206,8 +206,11 @@ export function revisarRegistro(
   Object.assign(errores, revisarContrasenaNueva(datos));
 
   if (!datos.autorizaDatos) errores.autorizaDatos = 'Debe autorizar el tratamiento de sus datos.';
+  else if (!versiones) {
+    errores.autorizaDatos = 'Espere a que cargue el texto de la autorización y léalo.';
+  }
 
-  if (!documento.ok || Object.keys(errores).length > 0) return { ok: false, errores };
+  if (!documento.ok || !versiones || Object.keys(errores).length > 0) return { ok: false, errores };
   return {
     ok: true,
     registro: {
@@ -217,9 +220,9 @@ export function revisarRegistro(
       correo,
       contrasena: datos.contrasena,
       autorizaDatos: true,
-      versionAutorizacion: VERSION_HABEAS_DATA,
+      versionAutorizacion: versiones.autorizacion,
       aceptaSeguimiento: datos.aceptaSeguimiento,
-      ...(datos.aceptaSeguimiento ? { versionSeguimiento: VERSION_SEGUIMIENTO } : {}),
+      ...(datos.aceptaSeguimiento ? { versionSeguimiento: versiones.seguimiento } : {}),
     },
   };
 }

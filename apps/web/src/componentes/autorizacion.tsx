@@ -1,14 +1,35 @@
 'use client';
 
 import Link from 'next/link';
+import type { EstadoTextos } from '../lib/textos-legales';
 import { AUTORIZACION_DATOS } from '../lib/textos';
-import { FOCO } from './ui';
+import { Boton, FOCO } from './ui';
 
 /**
  * El texto completo de la autorización de datos, plegado debajo de su casilla: se lee sin salir
  * del formulario. Lleva el enlace a la política de tratamiento de datos.
  */
-export function TextoAutorizacion({ abierto = false }: { abierto?: boolean }) {
+export function TextoAutorizacion({
+  textos,
+  alReintentar,
+  abierto = false,
+}: {
+  textos: EstadoTextos;
+  alReintentar: () => void;
+  abierto?: boolean;
+}) {
+  if (textos.estado === 'error') {
+    return (
+      <div className="flex flex-col items-start gap-2 pl-14 text-sm text-tinta">
+        <p role="alert" className="font-semibold text-error">
+          No se pudo cargar el texto de la autorización. {textos.mensaje}
+        </p>
+        <Boton variante="secundario" onClick={alReintentar}>
+          Intentar de nuevo
+        </Boton>
+      </div>
+    );
+  }
   return (
     <details open={abierto} className="pl-14 text-sm text-tinta">
       <summary
@@ -16,10 +37,24 @@ export function TextoAutorizacion({ abierto = false }: { abierto?: boolean }) {
       >
         Leer la autorización completa
       </summary>
-      <div className="mt-2 flex max-h-80 flex-col gap-2 overflow-y-auto rounded-lg border border-filete bg-white p-3">
-        {AUTORIZACION_DATOS.parrafos.map((parrafo) => (
-          <p key={parrafo.slice(0, 40)}>{parrafo}</p>
-        ))}
+      <div
+        role="region"
+        aria-label="Autorización de tratamiento de datos"
+        // Se recorre también con el teclado.
+        tabIndex={0}
+        className={`mt-2 flex max-h-80 flex-col gap-2 overflow-y-auto rounded-lg border border-filete bg-white p-3 ${FOCO}`}
+      >
+        {textos.estado === 'cargando' ? (
+          <p role="status" className="text-suave">
+            Cargando el texto…
+          </p>
+        ) : (
+          textos.textos.autorizacion.texto.split(/\n{2,}/).map((parrafo, i) => (
+            <p key={i} className="whitespace-pre-line">
+              {parrafo}
+            </p>
+          ))
+        )}
         <p>
           <Link
             href={AUTORIZACION_DATOS.rutaPolitica}
