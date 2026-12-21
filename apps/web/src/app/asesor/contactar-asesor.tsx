@@ -8,6 +8,7 @@ import {
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
+import { mostrarEnSuCaja } from '../../lib/desplazar';
 import { pedirAsesor } from '../../lib/solicitud-asesor';
 
 const esSinSesion = (e: unknown) =>
@@ -43,8 +44,8 @@ export function ContactarAsesor({
   useEffect(() => {
     if (!abierto) return;
     campo.current?.focus({ preventScroll: true });
-    // En el chat, el campo de mensaje fijo de abajo lo podría tapar.
-    formulario.current?.scrollIntoView({ block: 'nearest' });
+    // Dentro de «Mi cotización» se desplaza su caja; el chat no se mueve.
+    mostrarEnSuCaja(formulario.current, 'cerca');
   }, [abierto]);
   useEffect(() => {
     if (enviada) resultado.current?.focus();

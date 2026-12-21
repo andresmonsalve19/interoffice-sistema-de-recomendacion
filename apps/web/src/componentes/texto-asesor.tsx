@@ -1,23 +1,33 @@
 import { Fragment, useMemo } from 'react';
 import { bloques, type Tramo } from '../lib/formato';
+import { TextoConAsesores } from './asesores';
 
-function Linea({ tramos }: { tramos: Tramo[] }) {
-  return tramos.map((t, i) =>
-    t.negrita ? (
+function Linea({ tramos, conAsesores }: { tramos: Tramo[]; conAsesores: boolean }) {
+  return tramos.map((t, i) => {
+    const texto = conAsesores ? <TextoConAsesores texto={t.texto} /> : t.texto;
+    return t.negrita ? (
       <strong key={i} className="font-semibold">
-        {t.texto}
+        {texto}
       </strong>
     ) : (
-      <Fragment key={i}>{t.texto}</Fragment>
-    ),
-  );
+      <Fragment key={i}>{texto}</Fragment>
+    );
+  });
 }
 
 /**
- * El texto del asesor con párrafos, listas y negrita. Sin `dangerouslySetInnerHTML` ni enlaces:
- * React escapa todo lo que escribe el modelo.
+ * El texto del asesor con párrafos, listas y negrita. Sin `dangerouslySetInnerHTML`: React escapa
+ * todo lo que escribe el modelo. El único enlace lo pone la web: donde Offi escribe el teléfono de
+ * un asesor va «Hablar con …», que abre su WhatsApp (ADR-051).
  */
-export function TextoAsesor({ texto }: { texto: string }) {
+export function TextoAsesor({
+  texto,
+  conAsesores = true,
+}: {
+  texto: string;
+  /** `false` en la política de datos: ahí el número se escribe. */
+  conAsesores?: boolean;
+}) {
   // Mientras llega la respuesta solo cambia el último texto: los demás no se vuelven a analizar.
   const lista = useMemo(() => bloques(texto), [texto]);
   return (
@@ -29,7 +39,7 @@ export function TextoAsesor({ texto }: { texto: string }) {
               {bloque.lineas.map((linea, j) => (
                 <Fragment key={j}>
                   {j > 0 ? <br /> : null}
-                  <Linea tramos={linea} />
+                  <Linea tramos={linea} conAsesores={conAsesores} />
                 </Fragment>
               ))}
             </p>
@@ -43,7 +53,7 @@ export function TextoAsesor({ texto }: { texto: string }) {
           >
             {bloque.items.map((item, j) => (
               <li key={j}>
-                <Linea tramos={item} />
+                <Linea tramos={item} conAsesores={conAsesores} />
               </li>
             ))}
           </Lista>

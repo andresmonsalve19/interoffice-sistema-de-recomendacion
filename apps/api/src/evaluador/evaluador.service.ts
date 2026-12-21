@@ -23,8 +23,7 @@ import { type ClientePrisma, Prisma } from '@interoffice/db';
 import { AjustesService } from '../ajustes/ajustes.service.js';
 import { crearOcultador } from '../asesor/chat/ocultador.js';
 import { uuid7 } from '../comun/uuid7.js';
-import { ENTORNO, PRISMA } from '../configuracion.js';
-import type { Entorno } from '../entorno.js';
+import { PRISMA } from '../configuracion.js';
 import { periodos } from '../gasto/periodos.js';
 import { GatewayIaService } from '../ia/gateway.service.js';
 
@@ -47,8 +46,8 @@ export interface OpcionesEvaluador {
   esperaReintentoMs: number;
   /** Una toma sin terminar en este tiempo se puede retomar (la API se cayó a mitad). */
   plazoTomaMs: number;
-  /** Cada cuánto corre la pasada automática (con `EVALUADOR_ACTIVO=si`). */
-  intervaloMs: number;
+  /** Cada cuánto corre la pasada automática; `null`, nunca (la consola pide la suya). */
+  intervaloMs: number | null;
   /** Tiempo máximo de cada llamada al modelo, con reintentos y respaldo. */
   tiempoPorConversacionMs: number;
   /**
@@ -198,7 +197,7 @@ export function senalesDe(
  * (sin mensajes en `inactividadMs`) que no tienen calificación o que siguieron después de la
  * última, las califica con el agente EVALUADOR del gateway (su modelo, su prompt activo y el
  * tope de gasto) y guarda la rúbrica en `ConversationEval` y el puntaje y el resumen en la
- * conversación. Encendido en Configuración (y sin `EVALUADOR_ACTIVO=no`), corre solo cada `intervaloMs`; las pruebas llaman
+ * conversación. Encendido en Configuración, corre solo cada `intervaloMs`; las pruebas llaman
  * `pasada()`. Varias instancias no se pisan: cada conversación se toma en la BD antes de leerla.
  */
 @Injectable()
@@ -211,19 +210,19 @@ export class EvaluadorService implements OnApplicationBootstrap, BeforeApplicati
 
   constructor(
     @Inject(PRISMA) private readonly bd: ClientePrisma,
-    @Inject(ENTORNO) private readonly entorno: Entorno,
     @Inject(OPCIONES_EVALUADOR) private readonly opciones: OpcionesEvaluador,
     @Inject(GatewayIaService) private readonly ia: GatewayIaService,
     @Inject(AjustesService) private readonly ajustes: Pick<AjustesService, 'encendida'>,
   ) {}
 
   onApplicationBootstrap(): void {
-    // `no` en el `.env` es el freno: ni se programa. Si no, cada vuelta mira el interruptor de
-    // Configuración (ADR-042), que se enciende y apaga sin reiniciar.
-    if (this.entorno.EVALUADOR_ACTIVO === 'no') return;
-    this.reloj = setInterval(() => void this.vueltaProgramada(), this.opciones.intervaloMs);
+    // Cada vuelta mira el interruptor de Configuración (ADR-042), que se enciende y apaga sin
+    // reiniciar.
+    const { intervaloMs } = this.opciones;
+    if (intervaloMs === null) return;
+    this.reloj = setInterval(() => void this.vueltaProgramada(), intervaloMs);
     this.reloj.unref();
-    this.registro.log({ evento: 'evaluador.activo', cadaMs: this.opciones.intervaloMs });
+    this.registro.log({ evento: 'evaluador.programado', cadaMs: intervaloMs });
   }
 
   /** Antes de cerrar la BD (que se cierra en `onApplicationShutdown`): así alcanza a soltar. */

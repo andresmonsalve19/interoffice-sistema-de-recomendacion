@@ -6,7 +6,7 @@ import { IP_EVALUACION } from '../asesor/sesion-evaluacion.js';
  * llega en la consulta se pega al texto del SQL.
  */
 
-/** Los filtros del tablero: la lista (1 o 2) y el tipo de cliente; `null` es «todos». */
+/** Los filtros del tablero: el número de la lista y el tipo de cliente; `null` es «todos». */
 export interface FiltroTablero {
   lista: number | null;
   tipo: TipoCliente | null;
@@ -31,17 +31,15 @@ export function porListaYTipo(f: FiltroTablero, numero: Prisma.Sql): Prisma.Sql 
 export interface ReglaSeguimiento {
   /** El usuario asumió el riesgo legal: todos van con nombre. */
   riesgoAsumido: boolean;
-  /** Versiones de la autorización que cubren el seguimiento comercial. */
-  versiones: readonly string[];
 }
 
 /**
  * El cliente `cl` puede salir con nombre en el tablero: con el riesgo asumido, todos; si no, solo
- * quien aceptó una versión de la autorización que cubre el seguimiento comercial.
+ * quien aceptó la casilla del seguimiento comercial, en cualquiera de sus versiones (ADR-051).
  */
 export function conSeguimiento(regla: ReglaSeguimiento): Prisma.Sql {
   return Prisma.sql`(${regla.riesgoAsumido}::boolean
-    OR cl."seguimientoVersion" = ANY(${[...regla.versiones]}::text[]))`;
+    OR cl."seguimientoVersion" IS NOT NULL)`;
 }
 
 /**

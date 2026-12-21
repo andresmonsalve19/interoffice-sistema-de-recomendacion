@@ -1,14 +1,9 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import {
-  MAX_CONTRASENA_CLIENTE,
-  MIN_CONTRASENA_CLIENTE,
-  VERSION_HABEAS_DATA,
-  VERSION_SEGUIMIENTO,
-  telefonosDe,
-} from '@interoffice/shared';
+import { MAX_CONTRASENA_CLIENTE, MIN_CONTRASENA_CLIENTE } from '@interoffice/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AjustesService } from '../ajustes/ajustes.service.js';
+import { TextosLegalesService } from '../ajustes/textos-legales.service.js';
 import { origenValido, sitioPermitido } from '../auth-admin/csrf.js';
 import {
   GALLETA_CLIENTE,
@@ -110,18 +105,44 @@ const esquemaAutorizacion = z.strictObject({
   versionSeguimiento: z.string().min(1).max(64).optional(),
 });
 
-/** Quien acepta el seguimiento debe haber visto el texto vigente de esa casilla. */
-function exigirVersionSeguimiento(cuerpo: {
-  aceptaSeguimiento: boolean;
-  versionSeguimiento?: string | undefined;
-}) {
-  if (cuerpo.aceptaSeguimiento && cuerpo.versionSeguimiento !== VERSION_SEGUIMIENTO) {
+/** Las versiones que acepta el cliente: las que rigen y que la web le mostró (ADR-051). */
+interface VersionesAceptadas {
+  autorizacion: string;
+  /** `null` si no marcó la casilla. */
+  seguimiento: string | null;
+}
+
+/**
+ * Quien acepta debe haber visto el texto que rige: una web desfasada (otro despliegue, o un texto
+ * publicado con la página abierta) mostró otro.
+ */
+async function versionesAceptadas(
+  textos: TextosLegalesService,
+  cuerpo: {
+    versionAutorizacion: string;
+    aceptaSeguimiento: boolean;
+    versionSeguimiento?: string | undefined;
+  },
+): Promise<VersionesAceptadas> {
+  const { AUTORIZACION, SEGUIMIENTO } = await textos.vigentes();
+  if (cuerpo.versionAutorizacion !== AUTORIZACION.version) {
+    throw new ErrorApi(
+      409,
+      'autorizacion_desactualizada',
+      'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
+    );
+  }
+  if (cuerpo.aceptaSeguimiento && cuerpo.versionSeguimiento !== SEGUIMIENTO.version) {
     throw new ErrorApi(
       409,
       'autorizacion_desactualizada',
       'El texto del seguimiento comercial cambió. Recargue la página, léalo y acéptelo de nuevo.',
     );
   }
+  return {
+    autorizacion: AUTORIZACION.version,
+    seguimiento: cuerpo.aceptaSeguimiento ? SEGUIMIENTO.version : null,
+  };
 }
 
 /**
@@ -137,6 +158,7 @@ export class IdentificacionController {
     @Inject(TIEMPO_MINIMO) private readonly tiempoMinimo: number,
     @Inject(AjustesService) private readonly ajustes: AjustesService,
     @Inject(Limitador) private readonly limitador: Limitador,
+    @Inject(TextosLegalesService) private readonly textos: TextosLegalesService,
   ) {}
 
   /**
@@ -158,7 +180,7 @@ export class IdentificacionController {
     ]);
     return {
       contacto: {
-        telefonos: telefonosDe(empresa),
+        asesores: empresa.asesores,
         correo: empresa.correoComercial,
         direccionBodega: empresa.direccionBodega,
         textoWhatsapp: empresa.textoWhatsapp,
@@ -166,6 +188,19 @@ export class IdentificacionController {
       limites: clientes,
       cotizacion,
     };
+  }
+
+  /** Los textos legales que rigen (ADR-051): públicos, los ve quien aún no se ha registrado. */
+  @Get('textos-legales')
+  async textosLegales(@Req() peticion: FastifyRequest) {
+    if (!sitioPermitido(peticion)) {
+      throw new ErrorApi(403, 'origen_invalido', 'Solicitud rechazada.');
+    }
+    await this.limitador.consumir([
+      { regla: REGLAS.textosLegalesIp, valor: agruparIp(peticion.ip) },
+    ]);
+    const { AUTORIZACION, SEGUIMIENTO, POLITICA } = await this.textos.vigentes();
+    return { autorizacion: AUTORIZACION, seguimiento: SEGUIMIENTO, politica: POLITICA };
   }
 
   @Post('identificar')
@@ -186,24 +221,17 @@ export class IdentificacionController {
 
   @Post('registro')
   @HttpCode(200)
-  registro(
+  async registro(
     @Body(new ValidacionZod(esquemaRegistro)) cuerpo: z.output<typeof esquemaRegistro>,
     @Req() peticion: FastifyRequest,
     @Res({ passthrough: true }) respuesta: FastifyReply,
   ) {
-    // Una web desfasada (otro despliegue) mostró otro texto: no se guarda una autorización que
-    // no corresponde. Se revisa antes de Turnstile y de los límites: no gasta intentos.
-    if (cuerpo.versionAutorizacion !== VERSION_HABEAS_DATA) {
-      throw new ErrorApi(
-        409,
-        'autorizacion_desactualizada',
-        'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
-      );
-    }
-    exigirVersionSeguimiento(cuerpo);
+    this.exigirOrigen(peticion);
+    // Se revisa antes de Turnstile y de los límites: no gasta intentos.
+    const versiones = await versionesAceptadas(this.textos, cuerpo);
     // `autorizaDatos` ya es `true` (lo exige el esquema): queda en habeasDataAt y la versión.
     const datos = {
-      aceptaSeguimiento: cuerpo.aceptaSeguimiento,
+      versiones,
       tipo: cuerpo.tipo,
       tipoDoc: cuerpo.tipoDoc,
       documento: cuerpo.documento,
@@ -218,7 +246,7 @@ export class IdentificacionController {
   }
 
   /**
-   * El cliente que entró con una autorización anterior (o sin ninguna, si lo cargó el admin)
+   * El cliente que entró sin haber aceptado ninguna (lo cargó el admin) o con el borrador viejo
    * acepta la vigente y decide la casilla del seguimiento comercial (B94 punto 20). Exige su
    * sesión, el origen de la web y la versión que se vio; queda en la auditoría.
    */
@@ -229,17 +257,9 @@ export class IdentificacionController {
     @Req() peticion: FastifyRequest,
   ) {
     this.exigirOrigen(peticion);
-    if (cuerpo.versionAutorizacion !== VERSION_HABEAS_DATA) {
-      throw new ErrorApi(
-        409,
-        'autorizacion_desactualizada',
-        'El texto de la autorización de datos cambió. Recargue la página, léalo y acéptelo de nuevo.',
-      );
-    }
-    exigirVersionSeguimiento(cuerpo);
     return this.servicio.aceptarAutorizacion(
       leerToken(peticion.headers.cookie, GALLETA_CLIENTE),
-      cuerpo.aceptaSeguimiento,
+      await versionesAceptadas(this.textos, cuerpo),
     );
   }
 

@@ -48,6 +48,7 @@ export function CodigoSeis({
   alCambiar,
   nombre = 'codigo',
   soloLectura = false,
+  centrado = false,
   grande = false,
 }: {
   ref?: Ref<ControlCodigoSeis>;
@@ -58,6 +59,8 @@ export function CodigoSeis({
   alCambiar: (valor: string) => void;
   nombre?: string;
   soloLectura?: boolean;
+  /** Las casillas en el centro, para un diálogo centrado. */
+  centrado?: boolean;
   /** Casillas de 58 px de alto, como en el ingreso; las de los diálogos miden 52. */
   grande?: boolean;
 }) {
@@ -121,7 +124,7 @@ export function CodigoSeis({
       <div
         role="group"
         aria-labelledby={`${id}-etiqueta`}
-        className={`grid grid-cols-6 gap-2 ${grande ? '' : 'max-w-[304px]'}`}
+        className={`grid grid-cols-6 gap-2 ${grande ? '' : 'w-full max-w-[304px]'} ${centrado ? 'mx-auto' : ''}`}
       >
         {casillas.map((digito, indice) => (
           <input

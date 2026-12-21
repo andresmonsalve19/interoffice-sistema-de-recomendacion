@@ -16,7 +16,7 @@ describe('ajustes de Configuración en la web (ADR-042)', () => {
   it('toma los de la API y pone los minutos sin uso', async () => {
     const datos = {
       contacto: {
-        telefonos: ['300 111 22 33'],
+        asesores: [{ nombre: 'Ana Pérez', telefono: '300 111 22 33' }],
         correo: 'v@x.test',
         direccionBodega: 'Calle 1',
         textoWhatsapp: 'Hola, soy {nombre}.',
@@ -32,7 +32,7 @@ describe('ajustes de Configuración en la web (ADR-042)', () => {
   });
 
   it('una respuesta rara o un fallo dejan los originales', async () => {
-    pedirApi.mockResolvedValue({ contacto: { telefonos: 'no' } });
+    pedirApi.mockResolvedValue({ contacto: { asesores: 'no' } });
     await cargarAjustes();
     expect(ajustes()).toBe(AJUSTES_ORIGINALES);
     reiniciarAjustes();

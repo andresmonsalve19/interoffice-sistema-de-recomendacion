@@ -32,6 +32,8 @@ type PropsCampo = Omit<ComponentProps<'input'>, 'id' | 'className'> & {
   enmascarado?: boolean;
   /** Texto centrado y en monoespaciada: para códigos (el de recuperación). */
   centrado?: boolean;
+  /** El texto escrito, en el centro (la contraseña del diálogo «Confirme que es usted»). */
+  textoCentrado?: boolean;
   /** Código de 6 dígitos en un solo campo (diseño de Mi cuenta): 200 px, 18 px y espaciado. */
   digitos?: boolean;
   /**
@@ -54,6 +56,7 @@ export function Campo({
   error,
   enmascarado = false,
   centrado = false,
+  textoCentrado = false,
   digitos = false,
   invalido = false,
   enRejilla = false,
@@ -84,7 +87,7 @@ export function Campo({
           // borde-campo sobre blanco: 3,8:1 (WCAG 1.4.11 pide 3:1 para el borde del campo).
           error || invalido ? 'border-error' : 'border-borde-campo'
         } ${enmascarado ? '[-webkit-text-security:disc]' : ''} ${
-          centrado ? 'text-center font-mono tracking-[0.04em]' : ''
+          centrado ? 'text-center font-mono tracking-[0.04em]' : textoCentrado ? 'text-center' : ''
         } ${digitos ? 'max-w-[200px] text-lg tracking-[.2em]' : ''} ${
           // Números (documento, DV, precios): cifras del mismo ancho, como `.cifra` del diseño.
           props.inputMode === 'numeric' ? 'tabular-nums' : ''

@@ -74,11 +74,14 @@ export {
   enlaceWhatsApp,
   HORARIO_COMERCIAL,
   mensajeWhatsApp,
+  numeroInternacional,
   RAZON_SOCIAL,
   SITIO_WEB,
   TELEFONOS_COMERCIAL,
   TEXTO_WHATSAPP,
 } from './contacto.js';
+export * from './asesores.js';
+export * from './textos-legales.js';
 export {
   COLA_AVISO_COPIA_COMERCIAL,
   CAMPOS_AVISO_CONTACTO,
@@ -152,7 +155,6 @@ export {
   problemasCorreo,
   rellenarCorreo,
   repartirDestinos,
-  telefonosDe,
   type TextoCorreo,
   textoOriginal,
   textoVigente,
@@ -174,7 +176,6 @@ export {
   PCT_AVISO_CUPO_CORREOS,
   SEGUIMIENTO_RIESGO_ASUMIDO,
   TOPE_EVENTOS_CARRITO_DIA,
-  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
   IP_EVALUACION,
   DIAS_RELECTURA_COSTOS,
 } from './tablero.js';

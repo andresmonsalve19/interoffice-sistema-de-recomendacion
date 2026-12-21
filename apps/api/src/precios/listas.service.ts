@@ -23,6 +23,17 @@ const CAMPOS = {
 
 const NO_EXISTE = 'La lista de precios no existe.';
 
+/**
+ * El mayor número de lista: el lector del Excel de clientes y su plantilla admiten hasta 999.
+ */
+export const MAX_NUMERO_LISTA = 999;
+
+/** Hasta esta, las listas vienen con el sistema y no se borran (migración `listas_base`). */
+export const NUMERO_LISTA_BASE = 2;
+
+/** Llave del bloqueo de Postgres que da los números de dos listas creadas a la vez. */
+const BLOQUEO_NUMERO_LISTA = 4_005_009;
+
 export interface DatosLista {
   numero: number;
   nombre: string;
@@ -65,11 +76,17 @@ export class ListasService {
     return { ...fila, precios: _count.items, clientes: _count.clientes };
   }
 
-  async crear(datos: DatosLista, actor: Actor) {
+  /** Nace vacía (decisión del usuario, 2026-12-21): los precios se ponen a mano o por Excel. */
+  async crear(
+    { numero: pedido, ...datos }: Omit<DatosLista, 'numero'> & { numero?: number | undefined },
+    actor: Actor,
+  ) {
     try {
       return await this.bd.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_NUMERO_LISTA})`;
+        const numero = pedido ?? (await this.siguienteNumero(tx));
         const creada = await tx.priceList.create({
-          data: { ...datos, esDefault: false, requiereOtp: true },
+          data: { ...datos, numero, esDefault: false, requiereOtp: true },
           select: CAMPOS,
         });
         await this.auditoria.registrarCambio(
@@ -88,6 +105,17 @@ export class ListasService {
     } catch (error) {
       traducirErrorBd(error, { duplicado: 'Ya existe una lista con ese número.' });
     }
+  }
+
+  /** El siguiente al mayor; si ya no hay, el primero libre. */
+  private async siguienteNumero(tx: Pick<Prisma.TransactionClient, 'priceList'>): Promise<number> {
+    const usados = new Set(
+      (await tx.priceList.findMany({ select: { numero: true } })).map((l) => l.numero),
+    );
+    const siguiente = Math.max(0, ...usados) + 1;
+    if (siguiente <= MAX_NUMERO_LISTA) return siguiente;
+    for (let n = 1; n <= MAX_NUMERO_LISTA; n += 1) if (!usados.has(n)) return n;
+    throw new ErrorApi(409, 'sin_numeros', `No caben más de ${MAX_NUMERO_LISTA} listas.`);
   }
 
   async editar(id: string, datos: Edicion<Omit<DatosLista, 'numero'>>, actor: Actor) {
@@ -135,6 +163,10 @@ export class ListasService {
       });
       if (antes.esDefault) {
         throw new ErrorApi(409, 'lista_por_defecto', 'La lista por defecto no se puede borrar.');
+      }
+      // Las listas 1 y 2 las crea la migración `listas_base` y el sistema cuenta con ellas.
+      if (antes.numero <= NUMERO_LISTA_BASE) {
+        throw new ErrorApi(409, 'lista_base', 'Las listas 1 y 2 vienen con el sistema.');
       }
       if (usos._count.clientes > 0) {
         throw new ErrorApi(

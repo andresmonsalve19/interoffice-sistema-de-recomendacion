@@ -1,5 +1,3 @@
-import { VERSION_SEGUIMIENTO } from './identificacion.js';
-
 /**
  * Datos del tablero del Inicio (docs/11 etapas 8 y 9, ADR-043) que comparten la API, el worker
  * y el panel.
@@ -17,15 +15,6 @@ export const PCT_AVISO_CUPO_CORREOS = 80;
 
 /** Cola del worker que lee el saldo de Brevo cada 15 minutos (hora de Colombia). */
 export const COLA_CUPO_CORREOS = 'correo.cupo-brevo';
-
-/**
- * Versiones de la casilla del seguimiento comercial (`VERSION_SEGUIMIENTO`, guardada en
- * `Client.seguimientoVersion`) que cubren el seguimiento con nombre. Solo con una de ellas se
- * guardan el cliente y la conversación en los cambios del carrito y en los clics en «Hablar con
- * un asesor», y el cliente sale con nombre en el tablero (Ley 1581, finalidad; context/12 B94
- * puntos 20 y 21).
- */
-export const VERSIONES_AUTORIZACION_CON_SEGUIMIENTO: readonly string[] = [VERSION_SEGUIMIENTO];
 
 /**
  * El usuario asumió el riesgo legal de usar con nombre los datos del tablero antes de la

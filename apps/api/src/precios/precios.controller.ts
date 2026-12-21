@@ -17,11 +17,12 @@ import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.j
 import { conAlgunCampo, pipeId, texto, textoOpcional } from '../comun/esquemas.js';
 import { camposPaginacion, textoBusqueda } from '../comun/paginacion.js';
 import { ValidacionZod } from '../comun/validacion.js';
-import { ListasService } from './listas.service.js';
+import { ListasService, MAX_NUMERO_LISTA } from './listas.service.js';
 import { PreciosService } from './precios.service.js';
 
 const esquemaListaNueva = z.strictObject({
-  numero: z.number().int().min(1).max(32_767),
+  /** Sin número, el siguiente al mayor (así la crea el panel, ADR-051). */
+  numero: z.number().int().min(1).max(MAX_NUMERO_LISTA).optional(),
   nombre: texto(100),
   descripcion: textoOpcional(300).default(null),
   /** Texto de la fuente, p. ej. "ABRIL 2026". */

@@ -7,20 +7,30 @@ import {
   IDS_CORREOS,
   NOMBRES_GRUPOS,
   problemasCorreo,
-  TEXTO_HABEAS_DATA,
+  TEXTOS_LEGALES,
+  TIPOS_TEXTO_LEGAL,
+  type TipoTextoLegal,
   type ValoresAjustes,
-  VERSION_HABEAS_DATA,
   CORREOS_EDITABLES,
   GRUPOS_AJUSTES,
+  LARGO_NOMBRE_ASESOR,
   MAX_DESTINOS_CORREO,
 } from '@interoffice/shared';
+import type { z } from 'zod';
 import { type Actor, ActorAdmin, Reautenticacion } from '../auth-admin/guardia.js';
 import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 import { ValidacionZod } from '../comun/validacion.js';
-import { esquemaCorreo, esquemaDestinos, esquemaGrupo } from './ajustes.esquemas.js';
-import { AjustesService, ErrorFrenado } from './ajustes.service.js';
+import {
+  esquemaAsesores,
+  esquemaCorreo,
+  esquemaDestinos,
+  esquemaGrupo,
+  esquemaTextoLegal,
+} from './ajustes.esquemas.js';
+import { AjustesService } from './ajustes.service.js';
+import { TextosLegalesService } from './textos-legales.service.js';
 
 const noExiste = () => new ErrorApi(404, 'no_encontrado', 'Ese ajuste no existe.');
 
@@ -34,6 +44,11 @@ function correoDe(valor: string): IdCorreo {
   return valor as IdCorreo;
 }
 
+function tipoLegalDe(valor: string): TipoTextoLegal {
+  if (!(TIPOS_TEXTO_LEGAL as readonly string[]).includes(valor)) throw noExiste();
+  return valor as TipoTextoLegal;
+}
+
 /**
  * «Configuración» del panel (etapa 7, ADR-042). Guardar exige reautenticación y queda en la
  * auditoría con el antes y el después.
@@ -42,6 +57,7 @@ function correoDe(valor: string): IdCorreo {
 export class AjustesController {
   constructor(
     @Inject(AjustesService) private readonly ajustes: AjustesService,
+    @Inject(TextosLegalesService) private readonly textos: TextosLegalesService,
     @Inject(ENTORNO) private readonly entorno: Pick<Entorno, 'DOMINIOS_CORREO_EMPRESA'>,
   ) {}
 
@@ -74,14 +90,20 @@ export class AjustesController {
   async ver() {
     return {
       ...(await this.ajustes.todo()),
-      // Solo a la vista (decisión del usuario): se cambia en el sistema con su versión.
-      autorizacion: { texto: TEXTO_HABEAS_DATA, version: VERSION_HABEAS_DATA },
+      textosLegales: await this.textos.vigentes(),
       // Los topes, los originales y las palabras de cada correo: el panel no depende de
       // @interoffice/shared (su imagen no lo trae) y valida con los mismos que la API.
       definiciones: {
         grupos: GRUPOS_AJUSTES,
         correos: CORREOS_EDITABLES,
         maxDestinos: MAX_DESTINOS_CORREO,
+        largoNombreAsesor: LARGO_NOMBRE_ASESOR,
+        textosLegales: Object.fromEntries(
+          TIPOS_TEXTO_LEGAL.map((t) => [
+            t,
+            { min: TEXTOS_LEGALES[t].min, max: TEXTOS_LEGALES[t].max },
+          ]),
+        ),
       },
     };
   }
@@ -98,18 +120,51 @@ export class AjustesController {
       cuerpo,
     )) as ValoresAjustes<typeof grupo>;
     if (grupo === 'empresa') await this.revisarDominios(valores as ValoresAjustes<'empresa'>);
-    try {
-      return await this.ajustes.guardar(grupo, valores, actor);
-    } catch (error) {
-      if (error instanceof ErrorFrenado) {
-        throw new ErrorApi(
-          409,
-          'frenado_por_el_servidor',
-          'El servidor tiene esta función apagada: no se puede encender desde el panel.',
-        );
-      }
-      throw error;
+    return this.ajustes.guardar(grupo, valores, actor);
+  }
+
+  /** Los asesores comerciales: agregar, cambiar, quitar (ADR-051). Se guarda la lista entera. */
+  @Put('asesores')
+  @Reautenticacion()
+  async guardarAsesores(
+    @Body(new ValidacionZod(esquemaAsesores)) cuerpo: z.output<typeof esquemaAsesores>,
+    @ActorAdmin() actor: Actor,
+  ) {
+    // Sin nombre solo puede seguir quien ya estaba así: a uno nuevo se le pide.
+    const sinNombre = new Set(cuerpo.vista.filter((a) => a.nombre === null).map((a) => a.telefono));
+    const detalles = cuerpo.asesores.flatMap((a, i) =>
+      a.nombre === null && !sinNombre.has(a.telefono)
+        ? [{ campo: `asesores.${i}.nombre`, mensaje: 'Escriba el nombre del asesor.' }]
+        : [],
+    );
+    if (detalles.length > 0) {
+      throw new ErrorApi(400, 'entrada_invalida', 'Revise los campos marcados.', detalles);
     }
+    return { asesores: await this.ajustes.guardarAsesores(cuerpo.vista, cuerpo.asesores, actor) };
+  }
+
+  /** Todas las versiones de un texto legal, de la más nueva a la original. */
+  @Get('textos-legales/:tipo')
+  versiones(@Param('tipo') tipo: string) {
+    return this.textos.versiones(tipoLegalDe(tipo));
+  }
+
+  /**
+   * Publica una versión nueva de un texto legal (ADR-051). La aceptan los clientes nuevos; los
+   * que ya aceptaron una conservan la suya (decisión del usuario, 2026-12-21).
+   */
+  @Put('textos-legales/:tipo')
+  @Reautenticacion()
+  async publicarTexto(
+    @Param('tipo') nombre: string,
+    @Body() cuerpo: unknown,
+    @ActorAdmin() actor: Actor,
+  ) {
+    const tipo = tipoLegalDe(nombre);
+    const { texto, versionVista } = await new ValidacionZod(esquemaTextoLegal(tipo)).transform(
+      cuerpo,
+    );
+    return this.textos.publicar(tipo, texto, versionVista, actor);
   }
 
   @Put('correos/:id')

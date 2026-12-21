@@ -134,7 +134,8 @@ export function DialogoReautenticacion({
       <form
         method="post"
         onSubmit={(evento) => void enviar(evento)}
-        className="flex flex-col gap-3 px-[26px] pt-7 pb-[22px]"
+        // Todo centrado (pedido del usuario): el escudo, los textos, los campos y los botones.
+        className="flex flex-col items-stretch gap-3 px-[26px] pt-7 pb-[22px] text-center"
         noValidate
       >
         <IconoDialogo />
@@ -167,6 +168,7 @@ export function DialogoReautenticacion({
           onChange={(evento) => setContrasena(evento.target.value)}
           error={errorContrasena}
           readOnly={enviando}
+          textoCentrado
         />
         <CodigoSeis
           ref={campoCodigo}
@@ -175,8 +177,9 @@ export function DialogoReautenticacion({
           alCambiar={setCodigo}
           error={errorCodigo}
           soloLectura={enviando}
+          centrado
         />
-        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-center">
           <Boton variante="secundario" onClick={cancelar} aria-disabled={enviando || undefined}>
             Cancelar
           </Boton>
@@ -194,7 +197,7 @@ function IconoDialogo() {
   return (
     <span
       aria-hidden="true"
-      className="mb-1 grid size-[52px] flex-none place-items-center rounded-full bg-lila text-indigo"
+      className="mx-auto mb-1 grid size-[52px] flex-none place-items-center rounded-full bg-lila text-indigo"
     >
       <svg
         width="26"

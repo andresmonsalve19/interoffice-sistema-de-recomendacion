@@ -32,6 +32,7 @@ import {
   type CampoDestinos,
   cuerpoGrupo,
   type Definiciones,
+  definicionesDeFormulario,
   type DefinicionCorreo,
   type DestinosCorreo,
   type ErroresDestinos,
@@ -55,8 +56,10 @@ import { useConsulta, useEnvio } from '../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../lib/errores';
 import { useValores } from '../../../lib/formulario';
 import { useSesion } from '../../../lib/sesion';
+import { Asesores } from './asesores';
+import { type Resultado, SECCION, TITULO } from './estilos';
+import { TextosLegales } from './textos-legales';
 
-type Resultado = { texto: string; tono: 'error' | 'info' | 'exito' };
 type Avisar = (resultado: Resultado | null) => void;
 
 const PESTANAS = [
@@ -70,10 +73,6 @@ const PESTANAS = [
 ] as const;
 type Pestana = (typeof PESTANAS)[number][0];
 
-/** Diseño `.sec-c`. */
-const SECCION =
-  'flex min-w-0 flex-col gap-3.5 rounded-tarjeta border border-filete bg-white p-4 sm:px-[22px] sm:py-5';
-const TITULO = 'text-[19px] leading-snug font-bold text-tinta';
 /** Diseño `.grupo`: el subtítulo en mayúsculas de un grupo de ajustes. */
 const SUBTITULO = 'mt-1.5 text-[13px] font-bold tracking-[.04em] text-suave uppercase';
 
@@ -185,7 +184,7 @@ function FormularioGrupo({
   const { pedir } = useSesion();
   // El mensaje va junto al botón: en el celular, arriba quedaría fuera de la pantalla.
   const [mensaje, setMensaje] = useState<Resultado | null>(null);
-  const defs = datos.definiciones.grupos[grupo];
+  const defs = definicionesDeFormulario(datos.definiciones.grupos[grupo]);
   const guardado = aBorrador(datos.grupos[grupo]);
   const { valores, cambiar, marcarGuardado } = useValores<Borrador>(
     guardado,
@@ -283,7 +282,7 @@ function CampoGrupo({
   enRejilla?: boolean;
   etiqueta: string;
   ayuda?: string;
-  tipo?: 'text' | 'email' | 'tel';
+  tipo?: 'text' | 'email';
   placeholder?: string;
 }) {
   const { defs, borrador, cambiar, errores } = useFormulario();
@@ -293,7 +292,7 @@ function CampoGrupo({
       etiqueta={etiqueta}
       name={campo}
       type={tipo}
-      inputMode={tipo === 'email' ? 'email' : tipo === 'tel' ? 'tel' : undefined}
+      inputMode={tipo === 'email' ? 'email' : undefined}
       autoComplete="off"
       spellCheck={tipo === 'text'}
       maxLength={def?.tipo === 'texto' ? def.max : undefined}
@@ -414,19 +413,17 @@ function FilaNumero({
 }
 
 /**
- * Un interruptor de la IA (diseño `.interr`). Si el `.env` del servidor lo frena, se ve apagado y
- * no se puede encender (decisión del usuario: el `.env` es el freno).
+ * Un interruptor de la IA (diseño `.interr`). Se enciende y apaga aquí, diga lo que diga el `.env`
+ * del servidor (decisión del usuario, 2026-12-21, ADR-051).
  */
 function FilaInterruptor({
   campo,
   etiqueta,
   ayuda,
-  frenado,
 }: {
   campo: Interruptor;
   etiqueta: string;
   ayuda: string;
-  frenado: boolean;
 }) {
   const { borrador, cambiar } = useFormulario();
   const id = useId();
@@ -435,9 +432,7 @@ function FilaInterruptor({
     <Fila
       id={id}
       etiqueta={etiqueta}
-      ayuda={
-        frenado ? `${ayuda} El servidor la tiene apagada: no se puede encender desde aquí.` : ayuda
-      }
+      ayuda={ayuda}
       control={
         <>
           <input
@@ -446,18 +441,12 @@ function FilaInterruptor({
             type="checkbox"
             role="switch"
             checked={encendido}
-            // Frenado sigue en el orden de Tab para que se oiga por qué no cambia.
-            aria-disabled={frenado || undefined}
-            onChange={(e) => {
-              if (!frenado) cambiar(campo, e.target.checked);
-            }}
+            onChange={(e) => cambiar(campo, e.target.checked)}
             aria-describedby={`${id}-ayuda`}
             // El apagado lleva el borde de los campos (3,8:1 sobre blanco, WCAG 1.4.11).
-            className={`relative h-[30px] w-[52px] flex-none cursor-pointer appearance-none rounded-full bg-borde-campo transition-colors after:absolute after:top-[3px] after:left-[3px] after:size-6 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(27,31,59,.3)] after:transition-transform checked:bg-accion checked:after:translate-x-[22px] aria-disabled:cursor-not-allowed aria-disabled:opacity-60 before:absolute before:-inset-y-[7px] before:inset-x-0 before:content-[''] motion-reduce:transition-none motion-reduce:after:transition-none ${FOCO}`}
+            className={`relative h-[30px] w-[52px] flex-none cursor-pointer appearance-none rounded-full bg-borde-campo transition-colors after:absolute after:top-[3px] after:left-[3px] after:size-6 after:rounded-full after:bg-white after:shadow-[0_1px_3px_rgba(27,31,59,.3)] after:transition-transform checked:bg-accion checked:after:translate-x-[22px] before:absolute before:-inset-y-[7px] before:inset-x-0 before:content-[''] motion-reduce:transition-none motion-reduce:after:transition-none ${FOCO}`}
           />
-          <span className="text-sm text-suave">
-            {frenado ? 'Apagado por el servidor' : encendido ? 'Encendido' : 'Apagado'}
-          </span>
+          <span className="text-sm text-suave">{encendido ? 'Encendido' : 'Apagado'}</span>
         </>
       }
     />
@@ -1000,50 +989,53 @@ function EditorCorreo({
 // ─── Empresa y contacto ─────────────────────────────────────────────────────────────────────
 
 function Empresa(props: PropsTema) {
+  const { datos, alGuardar } = props;
+  const def = datos.definiciones.grupos.empresa['asesores'];
   return (
-    <FormularioGrupo
-      grupo="empresa"
-      nombre="Empresa y contacto"
-      titulo="Empresa y contacto"
-      ayuda="Salen en la cotización en PDF, en los correos, en lo que dice el asesor y en «Hablar con un asesor» del chat."
-      {...props}
-    >
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-5 gap-y-3.5">
-        <CampoGrupo enRejilla campo="razonSocial" etiqueta="Razón social" />
-        <CampoGrupo enRejilla campo="sitioWeb" etiqueta="Sitio web" />
-        <CampoGrupo enRejilla campo="direccionBodega" etiqueta="Dirección de la bodega" />
-        <CampoGrupo enRejilla campo="correoComercial" etiqueta="Correo de comercial" tipo="email" />
-        <CampoGrupo
-          enRejilla
-          campo="telefonoComercial"
-          etiqueta="Teléfono de comercial"
-          tipo="tel"
+    <div className="flex flex-col gap-4">
+      <FormularioGrupo
+        grupo="empresa"
+        nombre="Empresa y contacto"
+        titulo="Empresa y contacto"
+        ayuda="Salen en la cotización en PDF, en los correos, en lo que dice el asesor y en «Hablar con un asesor» del chat."
+        {...props}
+      >
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-5 gap-y-3.5">
+          <CampoGrupo enRejilla campo="razonSocial" etiqueta="Razón social" />
+          <CampoGrupo enRejilla campo="sitioWeb" etiqueta="Sitio web" />
+          <CampoGrupo enRejilla campo="direccionBodega" etiqueta="Dirección de la bodega" />
+          <CampoGrupo
+            enRejilla
+            campo="correoComercial"
+            etiqueta="Correo de comercial"
+            tipo="email"
+          />
+          <CampoGrupo
+            enRejilla
+            campo="correoRespuestas"
+            etiqueta="Correo que recibe las respuestas a las cotizaciones (opcional)"
+            tipo="email"
+            placeholder="Si lo deja vacío, llegan a comercial"
+            ayuda="Cuando un cliente responde el correo de su cotización, la respuesta llega aquí."
+          />
+        </div>
+        <AreaGrupo
+          campo="textoWhatsapp"
+          etiqueta="Mensaje de WhatsApp"
+          ayuda="Aparece ya escrito cuando el cliente toca «Hablar con» y el nombre de un asesor; lo puede cambiar antes de enviarlo. {nombre} es el nombre del cliente y {cotizacion}, el número de la cotización que pidió en esa visita. Si falta un dato, se quita esa parte de la frase."
         />
-        <CampoGrupo
-          enRejilla
-          campo="otroTelefonoComercial"
-          etiqueta="Otro teléfono de comercial (opcional)"
-          tipo="tel"
-        />
-        <CampoGrupo
-          enRejilla
-          campo="correoRespuestas"
-          etiqueta="Correo que recibe las respuestas a las cotizaciones (opcional)"
-          tipo="email"
-          placeholder="Si lo deja vacío, llegan a comercial"
-          ayuda="Cuando un cliente responde el correo de su cotización, la respuesta llega aquí."
-        />
-      </div>
-      <AreaGrupo
-        campo="textoWhatsapp"
-        etiqueta="Mensaje de WhatsApp"
-        ayuda="Aparece ya escrito cuando el cliente toca WhatsApp en los teléfonos de comercial; lo puede cambiar antes de enviarlo. {nombre} es el nombre del cliente y {cotizacion}, el número de la cotización que pidió en esa visita. Si falta un dato, se quita esa parte de la frase."
+        <p className={AYUDA}>
+          Para enviar copias de las cotizaciones o de otro correo, edite sus destinatarios en
+          «Correos».
+        </p>
+      </FormularioGrupo>
+      <Asesores
+        asesores={datos.grupos.empresa.asesores}
+        maximo={def?.tipo === 'asesores' ? def.max : 1}
+        largoNombre={datos.definiciones.largoNombreAsesor}
+        alGuardar={alGuardar}
       />
-      <p className={AYUDA}>
-        Para enviar copias de las cotizaciones o de otro correo, edite sus destinatarios en
-        «Correos».
-      </p>
-    </FormularioGrupo>
+    </div>
   );
 }
 
@@ -1123,8 +1115,6 @@ function Cotizaciones(props: PropsTema) {
 // ─── Clientes y acceso ──────────────────────────────────────────────────────────────────────
 
 function Clientes(props: PropsTema) {
-  const { texto, version } = props.datos.autorizacion;
-  const idTexto = useId();
   return (
     <div className="flex flex-col gap-4">
       <FormularioGrupo
@@ -1159,29 +1149,7 @@ function Clientes(props: PropsTema) {
           />
         </div>
       </FormularioGrupo>
-      <section aria-labelledby={`${idTexto}-titulo`} className={SECCION}>
-        <h2 id={`${idTexto}-titulo`} className={TITULO}>
-          Autorización de datos
-        </h2>
-        {version.startsWith('borrador') ? (
-          <Aviso tono="advertencia">
-            El texto actual es un borrador: falta que lo apruebe quien lleva la parte legal.
-          </Aviso>
-        ) : null}
-        <div className="flex flex-col gap-1.5">
-          <p className="flex flex-wrap items-center gap-1.5 text-[15px] font-semibold text-tinta">
-            Texto que acepta quien se registra <Etiqueta>Versión {version}</Etiqueta>
-          </p>
-          <blockquote className="m-0 rounded-campo border-[1.5px] border-filete bg-arena-clara px-3 py-2.5 leading-normal text-tinta">
-            {texto}
-          </blockquote>
-          <p className={AYUDA}>
-            No se cambia aquí: un texto nuevo es una versión nueva y se ajusta en el sistema. Quien
-            se registre después acepta la nueva; los que ya se registraron conservan la que
-            aceptaron.
-          </p>
-        </div>
-      </section>
+      <TextosLegales datos={props.datos} alGuardar={props.alGuardar} />
     </div>
   );
 }
@@ -1263,7 +1231,6 @@ function EnlaceTarjeta({ href, titulo, ayuda }: { href: string; titulo: string; 
 }
 
 function InteligenciaArtificial(props: PropsTema) {
-  const { frenos } = props.datos;
   return (
     <div className="flex flex-col gap-4">
       <FormularioGrupo
@@ -1271,26 +1238,23 @@ function InteligenciaArtificial(props: PropsTema) {
         grupo="ia"
         nombre="Inteligencia artificial"
         titulo="Funciones de mejora de la IA"
-        ayuda="Vienen apagadas. Enciéndalas cuando la autorización de datos las cubra."
+        ayuda="Enciéndalas o apáguelas cuando quiera: el cambio rige de inmediato, sin reiniciar el servidor."
       >
         <div>
           <FilaInterruptor
             campo="evaluador"
             etiqueta="Calificar las conversaciones terminadas"
-            ayuda="El evaluador revisa cada conversación con la rúbrica de 7 criterios. Gasta IA."
-            frenado={frenos.evaluador}
+            ayuda="El evaluador revisa cada conversación con la rúbrica de 7 criterios. Gasta IA y necesita que el agente Evaluador tenga un modelo."
           />
           <FilaInterruptor
             campo="comentariosOptimizador"
             etiqueta="Usar los comentarios de los clientes en el optimizador"
             ayuda="Solo de clientes que cargó Interoffice y que aceptaron la autorización de datos; no cuentan los que se registraron solos."
-            frenado={frenos.comentariosOptimizador}
           />
           <FilaInterruptor
             campo="memoriaDesdeConversacion"
             etiqueta="Crear casos de la memoria desde una conversación"
             ayuda="Sin datos personales, precios ni promesas."
-            frenado={frenos.memoriaDesdeConversacion}
           />
           <FilaNumero
             campo="diasVigenciaMedicion"

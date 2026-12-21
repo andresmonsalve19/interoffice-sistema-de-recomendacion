@@ -163,11 +163,13 @@ function Productos() {
         categorias={categorias.datos?.filas ?? []}
         listas={columnasListas}
         alCerrar={() => setNuevo((anterior) => ({ ...anterior, abierto: false }))}
-        alCrear={(creado) => {
+        alCrear={(creado, falloImagen) => {
           setNuevo((anterior) => ({ ...anterior, abierto: false }));
           setMensaje({
-            texto: `${creado.referencia} creado. Queda en la auditoría.`,
-            tono: 'exito',
+            texto: falloImagen
+              ? `${creado.referencia} quedó creado, pero sin su imagen. ${falloImagen} Súbala en la ficha del producto.`
+              : `${creado.referencia} creado. Queda en la auditoría.`,
+            tono: falloImagen ? 'error' : 'exito',
           });
           productos.recargar();
         }}
@@ -255,7 +257,8 @@ function Productos() {
           titulo="Productos"
           leyenda="Toque un precio para cambiarlo. Enter guarda; Esc cancela. Precios en pesos, sin IVA."
           ocupada={productos.cargando}
-          anchoMinimo={1080}
+          // Una columna por lista: cada una de más ensancha la tabla, que se desplaza.
+          anchoMinimo={1080 + Math.max(0, columnasListas.length - 2) * 110}
           compacta
           pie={
             <Paginacion

@@ -3,7 +3,7 @@ import {
   numeroVisible,
   pesos,
   POLITICAS,
-  telefonosDe,
+  asesorConTelefono,
   type ValoresAjustes,
 } from '@interoffice/shared';
 import { type DatosCotizacion, type LineaPdf, presentacionOriginal } from './datos.js';
@@ -99,7 +99,9 @@ export function DocumentoCotizacion({ datos }: { datos: DatosCotizacion }) {
             <View>
               <Text style={estilos.empresa}>{empresa.razonSocial}</Text>
               <Text style={estilos.suave}>{empresa.direccionBodega}</Text>
-              <Text style={estilos.suave}>{`Tel. ${telefonosDe(empresa).join(' · ')}`}</Text>
+              <Text
+                style={estilos.suave}
+              >{`Tel. ${empresa.asesores.map(asesorConTelefono).join(' · ')}`}</Text>
               <Text
                 style={estilos.suave}
               >{`${empresa.correoComercial} · ${empresa.sitioWeb}`}</Text>

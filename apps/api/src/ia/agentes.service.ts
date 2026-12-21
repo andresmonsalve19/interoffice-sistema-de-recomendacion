@@ -78,12 +78,7 @@ export class AgentesService {
   }
 
   /** Crea o cambia la configuración del agente y la ata a su prompt activo. */
-  async configurar(
-    agente: AgenteIA,
-    datos: DatosAgente,
-    actor: Actor,
-    exigirReautenticacion: () => void,
-  ) {
+  async configurar(agente: AgenteIA, datos: DatosAgente, actor: Actor) {
     const temperatura = new Prisma.Decimal(datos.temperatura).toDecimalPlaces(2);
     try {
       return await this.bd.$transaction(async (tx) => {
@@ -91,17 +86,6 @@ export class AgentesService {
         // quedar archivado por una activación que se cruce.
         await bloquearAgente(tx, agente);
         const antes = await tx.agentConfig.findUnique({ where: { agente }, select: CAMPOS });
-        if (
-          !antes ||
-          antes.proveedor !== datos.proveedor ||
-          antes.modelo !== datos.modelo ||
-          datos.maxTokens > antes.maxTokens ||
-          (datos.respaldo !== null &&
-            (antes.proveedorRespaldo !== datos.respaldo.proveedor ||
-              antes.modeloRespaldo !== datos.respaldo.modelo))
-        ) {
-          exigirReautenticacion();
-        }
         const activa = await tx.promptVersion.findFirst({
           where: { agente, estado: 'ACTIVA' },
           select: { id: true },

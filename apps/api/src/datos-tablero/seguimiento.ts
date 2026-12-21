@@ -1,7 +1,4 @@
-import {
-  SEGUIMIENTO_RIESGO_ASUMIDO,
-  VERSIONES_AUTORIZACION_CON_SEGUIMIENTO,
-} from '@interoffice/shared';
+import { SEGUIMIENTO_RIESGO_ASUMIDO } from '@interoffice/shared';
 
 /** De quién es un dato del tablero: los dos en `null` si no se puede saber (Ley 1581). */
 export interface VinculoSeguimiento {
@@ -30,7 +27,6 @@ const SIN_VINCULO: VinculoSeguimiento = { clientId: null, conversationId: null }
 
 /** Qué decide el vínculo; por defecto, lo de `@interoffice/shared` (B94 puntos 20 y 21). */
 export interface ReglaSeguimiento {
-  versiones?: readonly string[];
   riesgoAsumido?: boolean;
 }
 
@@ -47,16 +43,13 @@ export async function vinculoDeSeguimiento(
   conversacionId?: string,
   regla: ReglaSeguimiento = {},
 ): Promise<VinculoSeguimiento> {
-  const versiones = regla.versiones ?? VERSIONES_AUTORIZACION_CON_SEGUIMIENTO;
   if (!(regla.riesgoAsumido ?? SEGUIMIENTO_RIESGO_ASUMIDO)) {
-    if (versiones.length === 0) return SIN_VINCULO;
     const cliente = await bd.client.findUnique({
       where: { id: sesion.clienteVerificadoId },
       select: { seguimientoVersion: true },
     });
-    if (!cliente?.seguimientoVersion || !versiones.includes(cliente.seguimientoVersion)) {
-      return SIN_VINCULO;
-    }
+    // Cualquier versión de la casilla: el texto lo cambia el panel (ADR-051).
+    if (!cliente?.seguimientoVersion) return SIN_VINCULO;
   }
   const conversationId =
     conversacionId ??

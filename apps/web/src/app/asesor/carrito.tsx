@@ -11,6 +11,7 @@ import { type FormEvent, memo, useCallback, useEffect, useId, useRef, useState }
 import { Contacto } from '../../componentes/contacto';
 import { Aviso, Boton, FOCO, RegionMensaje } from '../../componentes/ui';
 import { useAjustes } from '../../lib/ajustes';
+import { mostrarEnSuCaja } from '../../lib/desplazar';
 import { ErrorApi, esError, mensajeDe } from '../../lib/api';
 import { bloquea, descargarPdf, fijarLinea, pedirCotizacion, textoLinea } from '../../lib/carrito';
 import { avisarContacto } from '../../lib/datos-tablero';
@@ -256,7 +257,8 @@ function PanelCarrito({
   // La tarjeta de contacto abre debajo del botón, casi siempre fuera de la vista.
   const alPieContacto = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (verContacto) alPieContacto.current?.scrollIntoView({ block: 'start' });
+    // Solo se mueve «Mi cotización»: el chat queda donde el cliente lo dejó.
+    if (verContacto) mostrarEnSuCaja(alPieContacto.current, 'arriba');
   }, [verContacto]);
 
   const todas = lineas ?? [];

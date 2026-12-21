@@ -1,4 +1,3 @@
-import { telefonosDe } from '@interoffice/shared';
 import { AjustesService } from '../ajustes/ajustes.service.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
@@ -321,7 +320,7 @@ export class GatewayIaService {
   async contactoVigente(): Promise<string> {
     if (!this.ajustes) return CONTACTO_COMERCIAL;
     const empresa = await this.ajustes.leer('empresa');
-    return contactoComercial(telefonosDe(empresa), empresa.correoComercial);
+    return contactoComercial(empresa.asesores, empresa.correoComercial);
   }
 
   /**

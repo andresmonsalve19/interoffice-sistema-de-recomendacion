@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type ClientePrisma } from '@interoffice/db';
 import {
+  type AsesorComercial,
   CAMPOS_AVISO_CONTACTO,
   type CampoAvisoContacto,
   COLA_AVISO_COPIA_COMERCIAL,
@@ -23,6 +24,7 @@ import {
 import type { Actor } from '../auth-admin/guardia.js';
 import { AuditoriaService } from '../auditoria/auditoria.service.js';
 import { ENCOLADOR, type Encolador } from '../cola/cola.js';
+import { ErrorApi } from '../comun/error-api.js';
 import { ENTORNO, PRISMA, RELOJ, type Reloj } from '../configuracion.js';
 import type { Entorno } from '../entorno.js';
 
@@ -32,7 +34,7 @@ export const VIGENCIA_CACHE_AJUSTES_MS = 15_000;
 /** Llave del bloqueo de Postgres que ordena dos guardados del mismo ajuste a la vez. */
 const BLOQUEO_AJUSTES = 4_005_007;
 
-/** Los interruptores de la IA y su variable del `.env` (el freno). */
+/** Los interruptores de la IA y la variable del `.env` que dice si arrancan encendidos. */
 const INTERRUPTORES = {
   evaluador: 'EVALUADOR_ACTIVO',
   comentariosOptimizador: 'OPTIMIZADOR_COMENTARIOS',
@@ -99,12 +101,10 @@ export class AjustesService {
     return crudo;
   }
 
-  /** ¿El `.env` frena este interruptor? Si dice `no`, el panel no lo puede encender. */
-  frenado(interruptor: InterruptorIa): boolean {
-    return this.entorno[INTERRUPTORES[interruptor]] === 'no';
-  }
-
-  /** Los originales de un grupo: en la IA, el `.env` con `si` enciende de partida. */
+  /**
+   * Los originales de un grupo: en la IA, el `.env` con `si` enciende de partida. Lo que se guarda
+   * en el panel manda siempre (ADR-051; hasta la 0.26, `no` en el `.env` lo impedía).
+   */
   originales<G extends GrupoAjustes>(grupo: G): ValoresAjustes<G> {
     const originales = valoresOriginales(grupo);
     if (grupo !== 'ia') return originales;
@@ -127,14 +127,7 @@ export class AjustesService {
       ...originales,
       ...(crudo !== null && typeof crudo === 'object' ? crudo : {}),
     };
-    const valores = valoresVigentes(grupo, base);
-    if (grupo === 'ia') {
-      const ia = valores as ValoresAjustes<'ia'>;
-      for (const interruptor of Object.keys(INTERRUPTORES) as InterruptorIa[]) {
-        if (this.frenado(interruptor)) ia[interruptor] = false;
-      }
-    }
-    return valores;
+    return valoresVigentes(grupo, base);
   }
 
   /** ¿Está encendida esta función de la IA? (lo que leen el evaluador, el optimizador y la memoria). */
@@ -169,41 +162,34 @@ export class AjustesService {
         IDS_CORREOS.map(async (id) => [id, await this.correoCompleto(id)] as const),
       ),
     ) as Record<IdCorreo, { texto: TextoCorreo; editado: boolean; destinos: DestinosCorreo }>;
-    const frenos = Object.fromEntries(
-      (Object.keys(INTERRUPTORES) as InterruptorIa[]).map((i) => [i, this.frenado(i)]),
-    ) as Record<InterruptorIa, boolean>;
-    return { grupos, correos, frenos };
+    return { grupos, correos };
   }
 
   /**
-   * Guarda un grupo entero (ya validado). Un interruptor frenado por el `.env` no se enciende.
-   * Devuelve los valores que rigen.
+   * Guarda un grupo entero (ya validado) y devuelve los valores que rigen. Los asesores no vienen
+   * en el formulario de la empresa: se guardan aparte (`guardarAsesores`) y aquí se conservan.
    */
   async guardar<G extends GrupoAjustes>(
     grupo: G,
-    valores: ValoresAjustes<G>,
+    formulario: Partial<ValoresAjustes<G>>,
     actor: Actor,
   ): Promise<ValoresAjustes<G>> {
-    if (grupo === 'ia') {
-      const ia = valores as ValoresAjustes<'ia'>;
-      for (const interruptor of Object.keys(INTERRUPTORES) as InterruptorIa[]) {
-        if (ia[interruptor] && this.frenado(interruptor)) {
-          throw new ErrorFrenado(interruptor);
-        }
-      }
-    }
-    const antes = await this.bd.$transaction(async (tx) => {
+    const { antes, valores } = await this.bd.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_AJUSTES})`;
       // El «antes» de la auditoría, leído con el candado: el de verdad aunque guarden dos a la vez.
       const antes = this.componer(grupo, await this.crudoEn(tx, grupo));
+      const valores: ValoresAjustes<G> = { ...antes, ...formulario };
       await tx.ajuste.upsert({
         where: { clave: grupo },
         create: {
           clave: grupo,
-          valor: valores as Prisma.InputJsonObject,
+          valor: valores as unknown as Prisma.InputJsonObject,
           updatedPorId: actor.actorId,
         },
-        update: { valor: valores as Prisma.InputJsonObject, updatedPorId: actor.actorId },
+        update: {
+          valor: valores as unknown as Prisma.InputJsonObject,
+          updatedPorId: actor.actorId,
+        },
       });
       await this.auditoria.registrarCambio(
         {
@@ -217,18 +203,67 @@ export class AjustesService {
         },
         tx,
       );
-      return antes;
+      return { antes, valores };
     });
     this.cache.delete(grupo);
     if (grupo === 'empresa') {
       const previo = antes as ValoresAjustes<'empresa'>;
       const nuevo = valores as ValoresAjustes<'empresa'>;
       const campos = (Object.keys(CAMPOS_AVISO_CONTACTO) as CampoAvisoContacto[]).filter(
-        (campo) => (previo[campo] ?? null) !== (nuevo[campo] ?? null),
+        (campo) => campo !== 'asesores' && (previo[campo] ?? null) !== (nuevo[campo] ?? null),
       );
       if (campos.length > 0) await this.avisar({ cambio: 'contacto', campos });
     }
     return this.leer(grupo);
+  }
+
+  /**
+   * Guarda la lista de asesores comerciales (ya validada, ADR-051). Con una sesión robada alguien
+   * podría desviar a los clientes a su teléfono: se audita y se avisa a todos los admins.
+   * `vista` es la lista que se editó: si otra persona la cambió en el medio, 409.
+   */
+  async guardarAsesores(
+    vista: readonly AsesorComercial[],
+    asesores: readonly AsesorComercial[],
+    actor: Actor,
+  ): Promise<AsesorComercial[]> {
+    const cambio = await this.bd.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BLOQUEO_AJUSTES})`;
+      const antes = this.componer('empresa', await this.crudoEn(tx, 'empresa'));
+      if (!mismosAsesores(antes.asesores, vista)) {
+        throw new ErrorApi(
+          409,
+          'asesores_desactualizados',
+          'Otra persona cambió la lista de asesores. Recargue la página para verla antes de cambiarla.',
+        );
+      }
+      if (mismosAsesores(antes.asesores, asesores)) return false;
+      const valor = {
+        ...antes,
+        asesores: asesores.map(({ nombre, telefono }) => ({ nombre, telefono })),
+      } as unknown as Prisma.InputJsonObject;
+      await tx.ajuste.upsert({
+        where: { clave: 'empresa' },
+        create: { clave: 'empresa', valor, updatedPorId: actor.actorId },
+        update: { valor, updatedPorId: actor.actorId },
+      });
+      await this.auditoria.registrarCambio(
+        {
+          actorId: actor.actorId,
+          accion: 'ajustes.asesores_cambiados',
+          entidad: 'Ajuste',
+          entidadId: 'empresa',
+          antes: { asesores: asesoresParaAuditoria(antes.asesores) },
+          despues: { asesores: asesoresParaAuditoria(asesores) },
+          ip: actor.ip,
+        },
+        tx,
+      );
+      return true;
+    });
+    this.cache.delete('empresa');
+    if (cambio) await this.avisar({ cambio: 'contacto', campos: ['asesores'] });
+    return (await this.leer('empresa')).asesores;
   }
 
   /** Guarda el texto de un correo (ya revisado con `problemasCorreo`). */
@@ -333,11 +368,21 @@ export class AjustesService {
   }
 }
 
-/** Un interruptor de la IA que el `.env` tiene en `no`. */
-export class ErrorFrenado extends Error {
-  constructor(readonly interruptor: InterruptorIa) {
-    super(`El .env no deja encender ${interruptor}`);
-  }
+function mismosAsesores(a: readonly AsesorComercial[], b: readonly AsesorComercial[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((x, i) => x.nombre === b[i]!.nombre && x.telefono === b[i]!.telefono)
+  );
+}
+
+/**
+ * «A. …3449, sin nombre …8923». Los clientes ven el nombre completo, pero la auditoría no se
+ * puede suprimir (Ley 1581): va solo la inicial.
+ */
+function asesoresParaAuditoria(asesores: readonly AsesorComercial[]): string {
+  const uno = ({ nombre, telefono }: AsesorComercial) =>
+    `${nombre === null ? 'sin nombre' : `${[...nombre][0]!.toUpperCase()}.`} ${enmascararTelefono(telefono)}`;
+  return asesores.map(uno).join(', ');
 }
 
 function esEditado(id: IdCorreo, texto: TextoCorreo): boolean {
@@ -351,11 +396,11 @@ function esEditado(id: IdCorreo, texto: TextoCorreo): boolean {
 function paraAuditoria(grupo: GrupoAjustes, valores: object): Record<string, unknown> {
   const foto: Record<string, unknown> = { ...valores };
   if (grupo !== 'empresa') return foto;
-  const definiciones = GRUPOS_AJUSTES.empresa as Record<string, { correo?: true; telefono?: true }>;
+  foto['asesores'] = asesoresParaAuditoria((valores as ValoresAjustes<'empresa'>).asesores);
+  const definiciones = GRUPOS_AJUSTES.empresa as Record<string, { correo?: true }>;
   for (const [campo, valor] of Object.entries(foto)) {
     if (typeof valor !== 'string') continue;
     if (definiciones[campo]?.correo) foto[campo] = enmascararCorreo(valor);
-    if (definiciones[campo]?.telefono) foto[campo] = enmascararTelefono(valor);
   }
   return foto;
 }

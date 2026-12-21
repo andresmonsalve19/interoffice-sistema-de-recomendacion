@@ -50,6 +50,7 @@ import {
 import { useConsulta, useEnvio } from '../../../../lib/datos';
 import { erroresPorCampo, resultadoDeError } from '../../../../lib/errores';
 import { esUuid } from '../../../../lib/filtros';
+import { TIPOS_IMAGEN } from '../../../../lib/imagen';
 import { useValores } from '../../../../lib/formulario';
 import { useSesion } from '../../../../lib/sesion';
 import { useTitulo } from '../../../../lib/titulo';
@@ -63,9 +64,6 @@ const TONO_ESTADO = {
   PROXIMAMENTE: 'alerta',
   NO_APLICA: 'alerta',
 } as const satisfies Record<EstadoProducto, string>;
-
-/** Tipos de imagen que acepta la API (se recodifican a WebP). */
-const TIPOS_IMAGEN = 'image/jpeg,image/png,image/webp';
 
 export default function PaginaProducto() {
   const { id } = useParams<{ id: string }>();

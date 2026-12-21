@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   aBorrador,
   aBorradorDestinos,
   cuerpoGrupo,
   type DefinicionCorreo,
   type Definiciones,
+  definicionesDeFormulario,
   errorCampo,
   erroresGrupo,
   hayCambios,
@@ -36,12 +37,17 @@ function originales(defs: Definiciones) {
   return Object.fromEntries(Object.entries(defs).map(([c, d]) => [c, d.original]));
 }
 
+// La primera carga transforma el paquete entero: con todas las pruebas a la vez tarda más que el
+// tope de una prueba. Se hace una vez aquí, con su propio tope; las demás la toman de la caché.
+beforeAll(() => compartido(), 60_000);
+
 describe('formularios de Configuración', () => {
   it('pasa los valores a texto y de vuelta, con el opcional vacío como null', async () => {
     const { GRUPOS_AJUSTES } = await compartido();
     for (const defs of Object.values(GRUPOS_AJUSTES)) {
-      const valores = originales(defs);
-      expect(cuerpoGrupo(defs, aBorrador(valores))).toEqual(valores);
+      const valores = { ...originales(defs) };
+      delete valores['asesores'];
+      expect(cuerpoGrupo(definicionesDeFormulario(defs), aBorrador(valores))).toEqual(valores);
     }
     const empresa = GRUPOS_AJUSTES['empresa']!;
     expect(aBorrador(originales(empresa))['correoRespuestas']).toBe('');
@@ -61,7 +67,7 @@ describe('formularios de Configuración', () => {
     }
     expect(errorCampo(minutos, ' 15 ')).toBeNull();
     const empresa = GRUPOS_AJUSTES['empresa']!;
-    expect(errorCampo(empresa['otroTelefonoComercial']!, '')).toBeNull();
+    expect(errorCampo(empresa['correoRespuestas']!, '')).toBeNull();
     expect(errorCampo(empresa['razonSocial']!, '  ')).toMatch(/vacío/);
     expect(errorCampo(empresa['razonSocial']!, 'x'.repeat(121))).toMatch(/hasta 120/);
     const whatsapp = empresa['textoWhatsapp']!;

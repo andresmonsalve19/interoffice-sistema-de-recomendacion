@@ -315,7 +315,6 @@ function FormularioModelo({
         await pedir<ConfigAgente>(`ia/agentes/${segmento(agente)}`, {
           metodo: 'PUT',
           cuerpo: datos,
-          accion: `cambiar el modelo de ${AGENTE[agente].nombre}`,
         });
         marcarGuardado();
         avisar(`Modelo del ${AGENTE[agente].nombre} guardado.`);
@@ -474,7 +473,7 @@ function ayudaLargo(texto: string): string {
 /**
  * El prompt del agente (diseño PanelAgente): la versión en pantalla, con su texto editable, y la
  * tabla de versiones. Lo escrito se guarda como un borrador nuevo; un borrador también se puede
- * guardar en su lugar o borrar. Activar pide confirmar la identidad.
+ * guardar en su lugar o borrar. Activar no pide confirmar la identidad (ADR-051): queda en la auditoría.
  */
 function Prompts({
   agente,
@@ -624,7 +623,6 @@ function Prompts({
           metodo: 'POST',
           // La huella del texto que se revisó: si cambió en otra pestaña, la API no lo activa.
           cuerpo: { huella: await huellaDe(guardado) },
-          accion: `activar la versión ${version.version} del prompt`,
         });
         setConfirmar(null);
         alActivar();
@@ -808,8 +806,7 @@ function Prompts({
               ) : null}
             </div>
             <p className="text-[13px] leading-normal text-suave">
-              Activar una versión pide confirmar su identidad. La anterior queda archivada y se
-              puede volver a ella.
+              Al activar una versión, la anterior queda archivada y se puede volver a ella.
             </p>
           </form>
         ) : versiones.error || detalle.error ? null : (

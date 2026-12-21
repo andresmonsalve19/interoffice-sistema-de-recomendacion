@@ -1,6 +1,6 @@
 import { POLITICAS, pesos, totalesDe } from '@interoffice/shared';
 import { describe, expect, it } from 'vitest';
-import type { DatosCotizacion } from './datos.js';
+import { presentacionOriginal, type DatosCotizacion } from './datos.js';
 import { generarPdf } from './pdf.js';
 import { textoDelPdf } from './texto-pdf.prueba.js';
 import { correoCotizacion, nombreArchivo, NOTA_CONFIRMACION } from './textos.js';
@@ -36,6 +36,19 @@ function datos(cambios: Partial<DatosCotizacion> = {}): DatosCotizacion {
     totales: totalesDe(LINEAS.map((l) => ({ precioSinIva: l.precioUnit, cantidad: l.cantidad }))),
     ...cambios,
   };
+}
+
+/** Un asesor con nombre y otro que todavía no lo tiene (ADR-051). */
+function conAsesores(): DatosCotizacion {
+  const presentacion = presentacionOriginal();
+  presentacion.empresa = {
+    ...presentacion.empresa,
+    asesores: [
+      { nombre: 'Ana Pérez', telefono: '313 529 34 49' },
+      { nombre: null, telefono: '314 594 89 23' },
+    ],
+  };
+  return datos({ presentacion });
 }
 
 /** Sin espacios: pdf.js separa las piezas de texto a su manera. */
@@ -96,6 +109,20 @@ describe('generarPdf', () => {
     expect(paginas).toBeGreaterThan(1);
     expect(junto(pies)).toContain(junto(`Página ${paginas} de ${paginas}`));
     expect(junto(texto)).toContain('R-39');
+  });
+});
+
+describe('los asesores en el PDF y el correo', () => {
+  it('el PDF trae «NOMBRE: número» y el número solo si no tiene nombre', async () => {
+    const t = junto((await textoDelPdf(await generarPdf(conAsesores()))).texto);
+    expect(t).toContain(junto('Ana Pérez: 313 529 34 49'));
+    expect(t).toContain(junto('314 594 89 23'));
+  });
+
+  it('el correo trae «NOMBRE: número» en la frase de comercial', () => {
+    expect(correoCotizacion(conAsesores()).texto).toContain(
+      'comuníquese con comercial (Ana Pérez: 313 529 34 49 o 314 594 89 23) o escriba a',
+    );
   });
 });
 

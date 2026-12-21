@@ -16,6 +16,8 @@ import {
   IDS_CORREOS,
   type DestinosCorreo,
   MAX_DESTINOS_CORREO,
+  TEXTOS_LEGALES,
+  TIPOS_TEXTO_LEGAL,
   OPCIONES_COLA_AVISO_COPIA,
   type TrabajoAvisoAjustes,
 } from '@interoffice/shared';
@@ -54,6 +56,11 @@ const esquemaTrabajo = z.discriminatedUnion('cambio', [
     antes: destinos,
     despues: destinos,
   }),
+  z.strictObject({
+    cambio: z.literal('texto_legal'),
+    tipo: z.enum(TIPOS_TEXTO_LEGAL),
+    version: z.string().regex(/^[0-9.-]{10,64}$/),
+  }),
 ]);
 
 const REVISE =
@@ -80,6 +87,18 @@ export function redactarAvisoAjustes(trabajo: TrabajoAvisoAjustes): Omit<AvisoAd
       texto: [
         `Un admin cambió en el panel ${lista}.`,
         'Es lo que ven los clientes en el asesor, en los correos y en la cotización.',
+        '',
+        REVISE,
+      ].join('\n'),
+    };
+  }
+  if (trabajo.cambio === 'texto_legal') {
+    const { nombre } = TEXTOS_LEGALES[trabajo.tipo];
+    return {
+      asunto: `Se publicó una versión nueva: ${nombre}`,
+      texto: [
+        `Un admin publicó en el panel la versión ${trabajo.version} de «${nombre}».`,
+        'Es el texto que ven desde ahora los clientes en el asesor.',
         '',
         REVISE,
       ].join('\n'),

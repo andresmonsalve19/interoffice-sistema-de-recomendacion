@@ -146,6 +146,13 @@ export const REGLAS = {
     ventanaMs: 10 * MINUTO,
     mensaje: 'Demasiadas solicitudes desde esta conexión. Espere unos minutos.',
   },
+  /** Los textos legales (ADR-051): los pide el registro, la autorización y la política. */
+  textosLegalesIp: {
+    nombre: 'textos-legales-ip',
+    max: 300,
+    ventanaMs: 10 * MINUTO,
+    mensaje: 'Demasiadas solicitudes desde esta conexión. Espere unos minutos.',
+  },
   /** Aceptar la autorización de datos (ADR-045): basta una vez; frena a quien la repite. */
   autorizacionSesion: {
     nombre: 'autorizacion-sesion',

@@ -9,6 +9,12 @@
  * cumple, vale el original: `valoresVigentes` nunca devuelve algo fuera de los topes.
  */
 import {
+  type AsesorComercial,
+  ASESORES_ORIGINALES,
+  esListaAsesores,
+  MAX_ASESORES,
+} from './asesores.js';
+import {
   CORREO_COMERCIAL,
   DIRECCION_BODEGA,
   RAZON_SOCIAL,
@@ -38,8 +44,6 @@ export interface DefinicionTexto {
   opcional?: true;
   /** Debe ser un correo. */
   correo?: true;
-  /** Debe ser un teléfono: dígitos, espacios, `+` y guiones. */
-  telefono?: true;
   /** Las palabras entre llaves que puede llevar; las demás no se aceptan. */
   variables?: readonly string[];
 }
@@ -49,7 +53,16 @@ export interface DefinicionInterruptor {
   original: boolean;
 }
 
-export type DefinicionAjuste = DefinicionNumero | DefinicionTexto | DefinicionInterruptor;
+/** La lista de asesores comerciales (ADR-051): se guarda aparte del resto de su grupo. */
+export interface DefinicionAsesores {
+  tipo: 'asesores';
+  /** Cuántos como máximo; siempre queda al menos uno. */
+  max: number;
+  original: readonly AsesorComercial[];
+}
+
+export type DefinicionAjuste =
+  DefinicionNumero | DefinicionTexto | DefinicionInterruptor | DefinicionAsesores;
 
 const numero = (min: number, max: number, original: number): DefinicionNumero => ({
   tipo: 'numero',
@@ -65,20 +78,9 @@ export const GRUPOS_AJUSTES = {
     sitioWeb: { tipo: 'texto', max: 120, original: SITIO_WEB },
     direccionBodega: { tipo: 'texto', max: 160, original: DIRECCION_BODEGA },
     correoComercial: { tipo: 'texto', max: 254, original: CORREO_COMERCIAL, correo: true },
-    telefonoComercial: {
-      tipo: 'texto',
-      max: 30,
-      original: TELEFONOS_COMERCIAL[0],
-      telefono: true,
-    },
-    otroTelefonoComercial: {
-      tipo: 'texto',
-      max: 30,
-      original: TELEFONOS_COMERCIAL[1],
-      telefono: true,
-      opcional: true,
-    },
-    /** El mensaje ya escrito al abrir WhatsApp desde los teléfonos (`mensajeWhatsApp`). */
+    /** Quiénes atienden por WhatsApp y por teléfono, en el orden en que salen (ADR-051). */
+    asesores: { tipo: 'asesores', max: MAX_ASESORES, original: ASESORES_ORIGINALES },
+    /** El mensaje ya escrito al abrir WhatsApp desde «Hablar con …» (`mensajeWhatsApp`). */
     textoWhatsapp: {
       tipo: 'texto',
       max: 300,
@@ -119,7 +121,7 @@ export const GRUPOS_AJUSTES = {
     intentosBloqueo: numero(3, 5, 5),
     minutosPrimerBloqueo: numero(15, 60, 15),
   },
-  /** Apagadas por defecto; el `.env` es el freno: si dice «no», el panel no las enciende. */
+  /** Apagadas por defecto; las enciende y apaga el panel (ADR-051). */
   ia: {
     evaluador: { tipo: 'interruptor', original: false },
     comentariosOptimizador: { tipo: 'interruptor', original: false },
@@ -141,9 +143,11 @@ type ValorDe<D> = D extends DefinicionNumero
   ? number
   : D extends DefinicionInterruptor
     ? boolean
-    : D extends { opcional: true }
-      ? string | null
-      : string;
+    : D extends DefinicionAsesores
+      ? AsesorComercial[]
+      : D extends { opcional: true }
+        ? string | null
+        : string;
 
 export type ValoresAjustes<G extends GrupoAjustes> = {
   -readonly [K in keyof (typeof GRUPOS_AJUSTES)[G]]: ValorDe<(typeof GRUPOS_AJUSTES)[G][K]>;
@@ -154,7 +158,6 @@ export type ValoresAjustes<G extends GrupoAjustes> = {
  * podrían agregar otro destinatario.
  */
 const CORREO = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
-const TELEFONO = /^\+?[0-9][0-9 -]{5,28}$/;
 
 /** ¿El valor cumple la definición? (lo mismo que revisa la API al guardar). */
 export function valorValido(definicion: DefinicionAjuste, valor: unknown): boolean {
@@ -168,13 +171,14 @@ export function valorValido(definicion: DefinicionAjuste, valor: unknown): boole
       );
     case 'interruptor':
       return typeof valor === 'boolean';
+    case 'asesores':
+      return esListaAsesores(valor);
     case 'texto':
       if (valor === null) return definicion.opcional === true;
       if (typeof valor !== 'string' || valor.trim() === '' || valor.length > definicion.max) {
         return false;
       }
       if (definicion.correo && !CORREO.test(valor)) return false;
-      if (definicion.telefono && !TELEFONO.test(valor)) return false;
       if (
         definicion.variables &&
         variablesEn(valor).some((v) => !definicion.variables?.includes(v))
@@ -204,7 +208,9 @@ export function valoresVigentes<G extends GrupoAjustes>(
   const definiciones = GRUPOS_AJUSTES[grupo] as Record<string, DefinicionAjuste>;
   const guardado =
     crudo !== null && typeof crudo === 'object' && !Array.isArray(crudo)
-      ? (crudo as Record<string, unknown>)
+      ? grupo === 'empresa'
+        ? conAsesores(crudo as Record<string, unknown>)
+        : (crudo as Record<string, unknown>)
       : {};
   return Object.fromEntries(
     Object.entries(definiciones).map(([clave, d]) => {
@@ -214,11 +220,16 @@ export function valoresVigentes<G extends GrupoAjustes>(
   ) as ValoresAjustes<G>;
 }
 
-/** Los teléfonos de comercial que rigen, sin el opcional vacío. */
-export function telefonosDe(empresa: ValoresAjustes<'empresa'>): string[] {
-  return [empresa.telefonoComercial, empresa.otroTelefonoComercial].filter(
-    (t): t is string => typeof t === 'string' && t !== '',
-  );
+/**
+ * Lo que se guardó hasta la 0.26 traía uno o dos teléfonos sueltos, sin nombre: valen como lista
+ * de asesores hasta que alguien la guarde.
+ */
+function conAsesores(crudo: Record<string, unknown>): Record<string, unknown> {
+  if (crudo['asesores'] !== undefined || crudo['telefonoComercial'] === undefined) return crudo;
+  const asesores = [crudo['telefonoComercial'], crudo['otroTelefonoComercial']]
+    .filter((t) => typeof t === 'string' && t !== '')
+    .map((telefono) => ({ nombre: null, telefono }));
+  return { ...crudo, asesores };
 }
 
 // ─── Correos ────────────────────────────────────────────────────────────────────────────────
@@ -266,7 +277,8 @@ export const MAX_DESTINOS_CORREO = 10;
 export const MAX_ASUNTO_CORREO = 160;
 export const MAX_CUERPO_CORREO = 4000;
 
-const TELEFONOS_EJEMPLO_O_AL = `${TELEFONOS_COMERCIAL[0]} o al ${TELEFONOS_COMERCIAL[1]}`;
+/** Como los llena `telefonosDeAsesores` con los dos asesores que aún no tienen nombre. */
+const TELEFONOS_EJEMPLO = TELEFONOS_COMERCIAL.join(' o ');
 
 const PARA_CLIENTE: DefinicionDestinos = {
   fijo: 'El cliente',
@@ -289,10 +301,10 @@ export const CORREOS_EDITABLES = {
       'Se creó una contraseña para entrar con su documento al asesor de Comercializadora Interoffice.',
       '',
       'Si fue usted, no tiene que hacer nada.',
-      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame al {telefonos}, o escriba a {correo_comercial}.',
+      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame a comercial ({telefonos}) o escriba a {correo_comercial}.',
     ].join('\n'),
     variables: [
-      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO_O_AL],
+      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO],
       ['correo_comercial', 'Correo de comercial', CORREO_COMERCIAL],
     ],
     requerida: 'telefonos',
@@ -338,10 +350,10 @@ export const CORREOS_EDITABLES = {
       'Se cambió la contraseña para entrar con su documento al asesor de Comercializadora Interoffice, con el enlace que enviamos a este correo.',
       '',
       'Si fue usted, no tiene que hacer nada.',
-      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame al {telefonos}, o escriba a {correo_comercial}.',
+      'Si no fue usted, comuníquese con Interoffice cuanto antes: llame a comercial ({telefonos}) o escriba a {correo_comercial}.',
     ].join('\n'),
     variables: [
-      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO_O_AL],
+      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO],
       ['correo_comercial', 'Correo de comercial', CORREO_COMERCIAL],
     ],
     requerida: 'telefonos',
@@ -364,7 +376,7 @@ export const CORREOS_EDITABLES = {
       '{nota_confirmacion}',
       '',
       'Para hacer el pedido, envíe la orden de compra como indican las condiciones comerciales',
-      'del PDF, o comuníquese con comercial: {telefonos}, {correo_comercial}.',
+      'del PDF, o comuníquese con comercial ({telefonos}) o escriba a {correo_comercial}.',
       '',
       'Si usted no pidió esta cotización, ignore este correo.',
     ].join('\n'),
@@ -379,7 +391,7 @@ export const CORREOS_EDITABLES = {
         'Solo si hay líneas por confirmar',
         'Algunas líneas están sujetas a confirmación de comercial.',
       ],
-      ['telefonos', 'Teléfonos de comercial', TELEFONOS_COMERCIAL.join(' o ')],
+      ['telefonos', 'Teléfonos de comercial', TELEFONOS_EJEMPLO],
       ['correo_comercial', 'Correo de comercial', CORREO_COMERCIAL],
     ],
     requerida: 'numero',
