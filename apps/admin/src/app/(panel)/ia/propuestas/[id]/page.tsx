@@ -565,7 +565,6 @@ function Revision({
           metodo: 'POST',
           // Los ids que se ven: si otro admin cambió el prompt, la API no hace nada.
           cuerpo: { agente: datos.agente, activaId: activa.id, anteriorId: anterior.id },
-          accion: `volver a la versión ${anterior.version} del prompt`,
         });
         setConfirmar(null);
         prompts.recargar();
@@ -729,7 +728,7 @@ function Revision({
           tamano="chico"
           icono="alerta"
           titulo={`¿Volver a la versión ${anterior.version}?`}
-          descripcion={`El ${nombreAgente} usará otra vez la versión ${anterior.version}. La versión ${activa.version}, activa ahora, queda archivada y puede volver a ella de la misma forma. Pide confirmar su identidad.`}
+          descripcion={`El ${nombreAgente} usará otra vez la versión ${anterior.version}. La versión ${activa.version}, activa ahora, queda archivada y puede volver a ella de la misma forma.`}
           alCerrar={() => setConfirmar(null)}
           ocupado={ocupado}
           pie={

@@ -119,9 +119,89 @@ function ListaDePrecios() {
               alFallar={(texto) => setMensaje({ texto, tono: 'error' })}
             />
           </div>
+          {datos.numero > 2 && !datos.esDefault ? <BorrarLista lista={datos} /> : null}
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Borrar una lista que creó el usuario (`DELETE listas/:id`, con confirmación de identidad). La API
+ * no borra una con clientes o con importaciones en el historial.
+ */
+function BorrarLista({ lista }: { lista: Lista }) {
+  const { pedir } = useSesion();
+  const router = useRouter();
+  const [abierto, setAbierto] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { ocupado, ejecutar } = useEnvio();
+  const conClientes = lista.clientes > 0;
+
+  function borrar() {
+    void ejecutar(async () => {
+      setError(null);
+      try {
+        await pedir(`listas/${segmento(lista.id)}`, {
+          metodo: 'DELETE',
+          accion: `borrar la lista ${lista.numero}`,
+        });
+        router.replace('/listas');
+      } catch (falla) {
+        setError(resultadoDeError(falla).texto);
+      }
+    });
+  }
+
+  return (
+    <Seccion titulo="Borrar la lista">
+      <p className={AYUDA}>
+        {conClientes
+          ? 'Tiene clientes: asígneles otra lista en su ficha antes de borrarla.'
+          : 'Se borra con sus precios y no se puede deshacer. Si tiene importaciones en el historial, se conserva.'}
+      </p>
+      <div>
+        <Boton
+          variante="peligro"
+          aria-disabled={conClientes || undefined}
+          onClick={() => {
+            if (conClientes) return;
+            setError(null);
+            setAbierto(true);
+          }}
+        >
+          Borrar la lista
+        </Boton>
+      </div>
+      <Dialogo
+        abierto={abierto}
+        alCerrar={() => setAbierto(false)}
+        tamano="chico"
+        peligro
+        icono="alerta"
+        titulo={`¿Borrar la lista ${lista.numero} · ${lista.nombre}?`}
+        descripcion={`Se borra con sus ${numero(lista.precios)} precios. No se puede deshacer; queda en la auditoría.`}
+        ocupado={ocupado}
+        pie={
+          <>
+            <Boton
+              variante="secundario"
+              onClick={() => {
+                if (!ocupado) setAbierto(false);
+              }}
+              aria-disabled={ocupado || undefined}
+            >
+              Cancelar
+            </Boton>
+            <Boton variante="peligro" ocupado={ocupado} textoOcupado="Borrando…" onClick={borrar}>
+              Borrar
+            </Boton>
+          </>
+        }
+      >
+        <RegionMensaje mensaje={error} />
+      </Dialogo>
+    </Seccion>
   );
 }
 

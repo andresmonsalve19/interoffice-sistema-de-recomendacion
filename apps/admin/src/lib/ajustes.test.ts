@@ -5,6 +5,7 @@ import {
   cuerpoGrupo,
   type DefinicionCorreo,
   type Definiciones,
+  definicionesDeFormulario,
   errorCampo,
   erroresGrupo,
   hayCambios,
@@ -40,8 +41,9 @@ describe('formularios de Configuración', () => {
   it('pasa los valores a texto y de vuelta, con el opcional vacío como null', async () => {
     const { GRUPOS_AJUSTES } = await compartido();
     for (const defs of Object.values(GRUPOS_AJUSTES)) {
-      const valores = originales(defs);
-      expect(cuerpoGrupo(defs, aBorrador(valores))).toEqual(valores);
+      const valores = { ...originales(defs) };
+      delete valores['asesores'];
+      expect(cuerpoGrupo(definicionesDeFormulario(defs), aBorrador(valores))).toEqual(valores);
     }
     const empresa = GRUPOS_AJUSTES['empresa']!;
     expect(aBorrador(originales(empresa))['correoRespuestas']).toBe('');
@@ -61,7 +63,7 @@ describe('formularios de Configuración', () => {
     }
     expect(errorCampo(minutos, ' 15 ')).toBeNull();
     const empresa = GRUPOS_AJUSTES['empresa']!;
-    expect(errorCampo(empresa['otroTelefonoComercial']!, '')).toBeNull();
+    expect(errorCampo(empresa['correoRespuestas']!, '')).toBeNull();
     expect(errorCampo(empresa['razonSocial']!, '  ')).toMatch(/vacío/);
     expect(errorCampo(empresa['razonSocial']!, 'x'.repeat(121))).toMatch(/hasta 120/);
     const whatsapp = empresa['textoWhatsapp']!;

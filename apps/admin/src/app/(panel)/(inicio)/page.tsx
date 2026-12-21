@@ -27,7 +27,7 @@ import {
 } from '../../../componentes/tablero';
 import { Boton, FOCO, RegionMensaje } from '../../../componentes/ui';
 import type { ArchivoDescargado } from '../../../lib/api';
-import { pesos } from '../../../lib/catalogo';
+import { type Lista, pesos } from '../../../lib/catalogo';
 import { useConsulta, useEnvio } from '../../../lib/datos';
 import { llevarALaVista, mascaraDeBordes, useBordesOcultos } from '../../../lib/desborde';
 import { guardarArchivo } from '../../../lib/descarga';
@@ -61,7 +61,6 @@ type Rapido = Exclude<IdPeriodo, 'pers'>;
 
 const RECIENTES = 'interoffice.tablero.recientes';
 const RECIENTES_INICIALES: Rapido[] = ['d7', 'mes', 'mesPas'];
-const LISTAS = ['', '1', '2'] as const;
 const TIPOS = ['', 'EMPRESA', 'PERSONA_NATURAL'] as const;
 const DIAS_VUELVEN = ['30', '60', '90'] as const;
 /** Espera con la sección quieta antes de pedir las listas con nombres (quedan en la auditoría). */
@@ -104,6 +103,18 @@ function periodoDeLaDireccion(parametros: URLSearchParams, hoy: string): Periodo
   return { id: rapido, rango: rangoDe(rapido, hoy), comparar };
 }
 
+/** El número de una lista en la dirección, o vacío: el usuario puede crear las que quiera. */
+function numeroDeLista(valor: string | null): string {
+  return valor && /^[1-9]\d{0,2}$/.test(valor) ? valor : '';
+}
+
+/** Las listas del filtro; la elegida está siempre, aunque aún no lleguen o ya no exista. */
+function opcionesDeLista(listas: readonly Lista[], elegida: string): [string, string][] {
+  const numeros = listas.map((l) => String(l.numero));
+  if (elegida && !numeros.includes(elegida)) numeros.push(elegida);
+  return numeros.map((n) => [n, `Lista ${n}`]);
+}
+
 function deLista<T extends string>(valor: string | null, opciones: readonly T[]): T {
   const texto = valor ?? '';
   return (opciones as readonly string[]).includes(texto) ? (texto as T) : opciones[0]!;
@@ -140,7 +151,8 @@ function Tablero() {
   const [hoyApi, setHoyApi] = useState<string | null>(null);
   const hoy = hoyApi ?? hoyEnColombia();
   const periodo = periodoDeLaDireccion(new URLSearchParams(parametros.toString()), hoy);
-  const lista = deLista(parametros.get('lista'), LISTAS);
+  const lista = numeroDeLista(parametros.get('lista'));
+  const listas = useConsulta<{ filas: Lista[] }>('listas');
   const tipo = deLista(parametros.get('tipo'), TIPOS);
   const seccion: Seccion = esSeccion(parametros.get('seccion'))
     ? (parametros.get('seccion') as Seccion)
@@ -270,11 +282,7 @@ function Tablero() {
           <Filtro
             etiqueta="Lista"
             valor={lista}
-            opciones={[
-              ['', 'Las dos'],
-              ['1', 'Lista 1'],
-              ['2', 'Lista 2'],
-            ]}
+            opciones={[['', 'Todas'], ...opcionesDeLista(listas.datos?.filas ?? [], lista)]}
             alCambiar={(valor) => cambiarDireccion({ lista: valor || null })}
           />
           <Filtro

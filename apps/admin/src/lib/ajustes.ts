@@ -1,3 +1,5 @@
+import type { Asesor } from './asesores';
+
 /**
  * «Configuración» del panel (docs/11 etapa 7, ADR-042): lo que devuelve la API y las cuentas de
  * los formularios, sin React (se prueban aparte). El panel no depende de `@interoffice/shared`
@@ -26,12 +28,20 @@ export type DefinicionAjuste =
       original: string | null;
       opcional?: true;
       correo?: true;
-      telefono?: true;
       variables?: string[];
     }
-  | { tipo: 'interruptor'; original: boolean };
+  | { tipo: 'interruptor'; original: boolean }
+  /** La lista de asesores comerciales: se guarda aparte (`PUT configuracion/asesores`). */
+  | { tipo: 'asesores'; max: number; original: Asesor[] };
 
 export type ValorAjuste = string | number | boolean | null;
+
+/** Los textos legales del sitio (ADR-051). */
+export type TipoTextoLegal = 'AUTORIZACION' | 'SEGUIMIENTO' | 'POLITICA';
+export interface TextoLegal {
+  version: string;
+  texto: string;
+}
 
 export interface DefinicionCorreo {
   nombre: string;
@@ -65,16 +75,18 @@ export interface TextoCorreo {
 
 /** Lo que devuelve `GET /admin-api/configuracion`. */
 export interface TodoAjustes {
-  grupos: Record<NombreGrupo, Record<string, ValorAjuste>>;
+  grupos: Record<Exclude<NombreGrupo, 'empresa'>, Record<string, ValorAjuste>> & {
+    empresa: { asesores: Asesor[]; [campo: string]: ValorAjuste | Asesor[] };
+  };
   correos: Record<IdCorreo, { texto: TextoCorreo; editado: boolean; destinos: DestinosCorreo }>;
-  /** Interruptores de la IA que el `.env` del servidor deja apagados. */
-  frenos: Record<Interruptor, boolean>;
-  autorizacion: { texto: string; version: string };
+  textosLegales: Record<TipoTextoLegal, TextoLegal>;
   definiciones: {
     grupos: Record<NombreGrupo, Record<string, DefinicionAjuste>>;
     correos: Record<IdCorreo, DefinicionCorreo>;
     /** Direcciones que admite cada campo de los destinatarios. */
     maxDestinos: number;
+    largoNombreAsesor: number;
+    textosLegales: Record<TipoTextoLegal, { min: number; max: number }>;
   };
 }
 
@@ -82,22 +94,31 @@ export interface TodoAjustes {
 export type Borrador = Record<string, string | boolean>;
 export type Definiciones = Record<string, DefinicionAjuste>;
 
-/** Los valores guardados como borrador de formulario (`null` queda vacío). */
-export function aBorrador(valores: Record<string, ValorAjuste>): Borrador {
+/** Las definiciones de los campos de un formulario: todas menos los asesores. */
+export function definicionesDeFormulario(defs: Definiciones): Definiciones {
+  return Object.fromEntries(Object.entries(defs).filter(([, def]) => def.tipo !== 'asesores'));
+}
+
+/**
+ * Los valores guardados como borrador de formulario (`null` queda vacío). Los asesores no son un
+ * campo: van en su lista.
+ */
+export function aBorrador(valores: Record<string, ValorAjuste | Asesor[]>): Borrador {
   return Object.fromEntries(
-    Object.entries(valores).map(([campo, valor]) => [
-      campo,
-      typeof valor === 'boolean' ? valor : valor === null ? '' : String(valor),
-    ]),
+    Object.entries(valores).flatMap(([campo, valor]): [string, string | boolean][] =>
+      Array.isArray(valor)
+        ? []
+        : [[campo, typeof valor === 'boolean' ? valor : valor === null ? '' : String(valor)]],
+    ),
   );
 }
 
 /**
  * El error de un campo, o `null`: el rango de los números, los vacíos y el largo. El formato del
- * correo y del teléfono lo revisa la API, que devuelve el error de su campo.
+ * correo lo revisa la API, que devuelve el error de su campo.
  */
 export function errorCampo(def: DefinicionAjuste, valor: string | boolean): string | null {
-  if (def.tipo === 'interruptor') return null;
+  if (def.tipo === 'interruptor' || def.tipo === 'asesores') return null;
   const texto = String(valor).trim();
   if (def.tipo === 'numero') {
     const n = Number(texto);
@@ -133,7 +154,7 @@ export function cuerpoGrupo(defs: Definiciones, borrador: Borrador): Record<stri
       if (def.tipo === 'interruptor') return [campo, valor === true];
       if (def.tipo === 'numero') return [campo, Number(String(valor).trim())];
       const texto = String(valor).trim();
-      return [campo, texto === '' && def.opcional ? null : texto];
+      return [campo, texto === '' && def.tipo === 'texto' && def.opcional ? null : texto];
     }),
   );
 }

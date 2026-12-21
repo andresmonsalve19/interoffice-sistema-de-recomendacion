@@ -94,7 +94,7 @@ export const GUIAS: Record<TipoImportacion, GuiaImportacion> = {
         'Descargue la plantilla',
         'O use el Excel de listas de siempre: se acepta con sus celdas combinadas.',
       ],
-      ['Un archivo por lista', 'Al importar elige si es la lista 1 o la 2.'],
+      ['Un archivo por lista', 'Al importar elige de qué lista son los precios.'],
       ['Guárdelo como .xlsx', 'Libro de Excel, hasta 10 MB.'],
       ['Súbalo y revise', 'La vista previa muestra los errores por fila y lo que cambiaría.'],
       ['Aplique', 'Nada cambia hasta que usted lo aplique.'],
