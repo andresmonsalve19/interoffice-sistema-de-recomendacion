@@ -4,7 +4,7 @@
 
 # Imagen base fijada por versión y digest (Dependabot la actualiza); la etapa final suma los
 # parches de Debian del día del build.
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
@@ -32,7 +32,7 @@ RUN mkdir -p "apps/${APP}/public" \
  && cp -r "apps/${APP}/.next/static" "apps/${APP}/.next/standalone/apps/${APP}/.next/static" \
  && cp -r "apps/${APP}/public" "apps/${APP}/.next/standalone/apps/${APP}/public"
 
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS ejecucion
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS ejecucion
 ARG APP
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
