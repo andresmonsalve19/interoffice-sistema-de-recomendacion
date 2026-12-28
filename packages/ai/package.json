@@ -22,11 +22,11 @@
   },
   "dependencies": {
     "@interoffice/shared": "workspace:*",
-    "@ai-sdk/anthropic": "^4.0.115",
-    "@ai-sdk/google": "^4.0.133",
-    "@ai-sdk/openai": "^4.0.129",
-    "@ai-sdk/provider": "^4.0.40",
-    "ai": "^7.1.0",
+    "@ai-sdk/anthropic": "^4.0.126",
+    "@ai-sdk/google": "^4.0.147",
+    "@ai-sdk/openai": "^4.0.142",
+    "@ai-sdk/provider": "^4.0.43",
+    "ai": "^7.1.16",
     "zod": "^4.6.7"
   }
 }
